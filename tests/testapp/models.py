@@ -149,6 +149,17 @@ class NullMoneyFieldModel(models.Model):
     field = MoneyField(max_digits=10, decimal_places=2, null=True, default_currency="USD", blank=True)
 
 
+class NullableMoneyFieldWithCustomCurrencyModel(models.Model):
+    field = MoneyField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        default_currency="USD",
+        currency_field_name="custom_currency",
+    )
+
+
 class ModelManager(models.Manager):
     pass
 

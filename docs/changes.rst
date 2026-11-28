@@ -5,7 +5,9 @@ Changelog
 `Unreleased`_
 -------------
 
-...
+**Fixed**
+
+- Explicitly clearing a nullable ``MoneyField`` with ``None`` now also nullifies the paired currency column, both on per-instance assignment (``instance.money = None``) and on ``QuerySet.update(money=None)``. A withdrawn price (both columns ``NULL``) is thus distinguishable from a free one (zero amount with a currency), and the stale currency no longer leaks into queries or exports. Custom currency column names (``currency_field_name``) are respected, re-clearing an already cleared value stays side-effect free, and non-nullable fields keep rejecting ``NULL``.
 
 `3.6.1`_ - 2026-06-07
 ---------------------

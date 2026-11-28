@@ -7,7 +7,11 @@ from djmoney.money import Money
 from djmoney.utils import get_amount
 from moneyed import Money as OldMoney
 
-from .testapp.models import ModelWithNonMoneyField
+from .testapp.models import (
+    ModelWithNonMoneyField,
+    NullMoneyFieldModel,
+    NullableMoneyFieldWithCustomCurrencyModel,
+)
 
 
 def assert_leafs(children):
@@ -193,3 +197,43 @@ class TestKwargsExpand:
         assert isinstance(kwargs["money_currency"], F)
         assert kwargs["money_currency"].name == "money_currency"
         assert kwargs["money"].name == "money"
+
+    def test_none_does_not_expand_outside_update(self):
+        # Filtering/excluding by NULL keeps the historical single-column behaviour.
+        _, kwargs = _expand_money_kwargs(NullMoneyFieldModel, kwargs={"field": None})
+        assert kwargs == {"field": None}
+
+    @pytest.mark.parametrize(
+        "model, field_name, currency_field_name",
+        (
+            (NullMoneyFieldModel, "field", "field_currency"),
+            (NullableMoneyFieldWithCustomCurrencyModel, "field", "custom_currency"),
+        ),
+    )
+    def test_none_clears_currency_on_update(self, model, field_name, currency_field_name):
+        _, kwargs = _expand_money_kwargs(
+            model, kwargs={field_name: None}, clear_currency_on_none=True
+        )
+        assert kwargs == {field_name: None, currency_field_name: None}
+
+    @pytest.mark.parametrize(
+        "model, field_name, currency_field_name",
+        (
+            (NullMoneyFieldModel, "field", "field_currency"),
+            (NullableMoneyFieldWithCustomCurrencyModel, "field", "custom_currency"),
+        ),
+    )
+    def test_none_update_keeps_explicit_currency(self, model, field_name, currency_field_name):
+        _, kwargs = _expand_money_kwargs(
+            model,
+            kwargs={field_name: None, currency_field_name: "USD"},
+            clear_currency_on_none=True,
+        )
+        assert kwargs == {field_name: None, currency_field_name: "USD"}
+
+    def test_none_update_leaves_non_nullable_field_alone(self):
+        # Non-nullable MoneyFields must not gain an implicit writable NULL currency.
+        _, kwargs = _expand_money_kwargs(
+            ModelWithNonMoneyField, kwargs={"money": None}, clear_currency_on_none=True
+        )
+        assert kwargs == {"money": None}

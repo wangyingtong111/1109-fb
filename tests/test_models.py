@@ -55,6 +55,7 @@ from .testapp.models import (
     ModelWithVanillaMoneyField,
     NotNullMoneyFieldModel,
     NullMoneyFieldModel,
+    NullableMoneyFieldWithCustomCurrencyModel,
     ProxyModel,
     ProxyModelWrapper,
     SimpleModel,
@@ -504,6 +505,64 @@ class TestNullableCurrency:
         instance = ModelWithNullableCurrency.objects.get()
         assert instance.money is None
         assert instance.money_currency is None
+
+
+@pytest.mark.parametrize(
+    "model, field_name, currency_field_name",
+    (
+        (NullMoneyFieldModel, "field", "field_currency"),
+        (NullableMoneyFieldWithCustomCurrencyModel, "field", "custom_currency"),
+    ),
+)
+class TestExplicitClear:
+    def test_attribute_assignment_clears_currency(self, model, field_name, currency_field_name):
+        instance = model.objects.create(**{field_name: Money(0, "EUR")})
+        # Saving an unrelated attribute must leave the currency untouched.
+        instance.save()
+        instance.refresh_from_db()
+        assert getattr(instance, currency_field_name) == "EUR"
+        # An explicit clear has to nullify both the amount and the currency.
+        setattr(instance, field_name, None)
+        instance.save()
+        instance.refresh_from_db()
+        assert getattr(instance, field_name) is None
+        assert getattr(instance, currency_field_name) is None
+        assert model.objects.filter(**{field_name: None}).count() == 1
+        assert model.objects.filter(**{currency_field_name: None}).count() == 1
+
+    def test_repeated_clear_has_no_side_effects(self, model, field_name, currency_field_name):
+        instance = model.objects.create(**{field_name: Money(0, "EUR")})
+        setattr(instance, field_name, None)
+        instance.save()
+        setattr(instance, field_name, None)
+        instance.save()
+        instance.refresh_from_db()
+        assert getattr(instance, field_name) is None
+        assert getattr(instance, currency_field_name) is None
+
+    def test_queryset_update_clears_currency(self, model, field_name, currency_field_name):
+        instance = model.objects.create(**{field_name: Money(0, "EUR")})
+        model.objects.update(**{field_name: None})
+        instance.refresh_from_db()
+        assert getattr(instance, field_name) is None
+        assert getattr(instance, currency_field_name) is None
+
+    def test_queryset_update_keeps_explicit_currency(self, model, field_name, currency_field_name):
+        instance = model.objects.create(**{field_name: Money(0, "EUR")})
+        # An explicitly supplied currency value must not be overwritten.
+        model.objects.update(**{field_name: None, currency_field_name: "USD"})
+        instance.refresh_from_db()
+        assert getattr(instance, field_name) is None
+        assert getattr(instance, currency_field_name) == "USD"
+
+
+def test_non_nullable_field_cannot_be_cleared():
+    instance = ModelWithVanillaMoneyField.objects.create(money=Money(0, "EUR"))
+    instance.money = None
+    with pytest.raises(IntegrityError):
+        instance.save()
+    # The non-nullable currency column must not be turned into a writable NULL.
+    assert instance.money_currency == "EUR"
 
 
 class TestFExpressions:

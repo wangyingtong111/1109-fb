@@ -127,14 +127,27 @@ def _is_money_field(model, rhs, lhs_name):
     return isinstance(target_field, MoneyField)
 
 
-def _expand_money_kwargs(model, args=(), kwargs=None, exclusions=()):
+def _expand_money_kwargs(model, args=(), kwargs=None, exclusions=(), clear_currency_on_none=False):
     """
     Augments kwargs so that they contain _currency lookups.
     """
+    original_kwargs = set(kwargs)
     for name, value in list(kwargs.items()):
         if name in exclusions:
             continue
         field = _get_field(model, name)
+        if (
+            value is None
+            and clear_currency_on_none
+            and isinstance(field, MoneyField)
+            and field.null
+            and get_currency_field_name(name, field) not in original_kwargs
+        ):
+            # An explicit ``.update(money=None)`` on a nullable MoneyField has to nullify
+            # the paired currency column too, otherwise the stale currency keeps showing up
+            # in queries/exports and the row looks like a free (zero) price instead of a
+            # withdrawn one. An explicitly provided currency value is left untouched.
+            kwargs[get_currency_field_name(name, field)] = None
         if isinstance(value, MONEY_CLASSES):
             clean_name = _get_clean_name(model, name)
             kwargs[name] = value.amount
@@ -203,7 +216,9 @@ def understands_money(func):
         model = _get_model(args, func)
         args = _expand_money_args(model, args)
         exclusions = EXPAND_EXCLUSIONS.get(func.__name__, ())
-        args, kwargs = _expand_money_kwargs(model, args, kwargs, exclusions)
+        args, kwargs = _expand_money_kwargs(
+            model, args, kwargs, exclusions, clear_currency_on_none=func.__name__ == "update"
+        )
         queryset = func(*args, **kwargs)
         return add_money_comprehension_to_queryset(queryset)
 

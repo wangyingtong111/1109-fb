@@ -106,6 +106,7 @@ class MoneyFieldProxy:
         return data[self.field.name]
 
     def __set__(self, obj, value):  # noqa
+        hydrating = obj.__dict__.get("_money_field_hydrating", False)
         if (
             value is not None
             and self.field._currency_field.null
@@ -114,6 +115,18 @@ class MoneyFieldProxy:
         ):
             # For nullable fields we need either both NULL amount and currency or both NOT NULL
             raise ValueError("Missing currency value")
+        if value is None and self.field.null and not hydrating:
+            # Explicitly clearing a nullable MoneyField must clear the paired
+            # currency column as well, so that a withdrawn price is not confused
+            # with a free one (zero amount with a currency attached).
+            #
+            # ORM hydration (``Model.from_db`` -> ``__init__`` and ``refresh_from_db``)
+            # sets the ``_money_field_hydrating`` marker, so it is skipped here and rows
+            # that legitimately hold a currency next to a NULL amount (e.g. after an
+            # explicit ``.update(field=None, ..._currency="USD")``) keep that currency.
+            # Re-clearing an already cleared instance simply rewrites NULL and stays
+            # side-effect free.
+            setattr(obj, self.currency_field_name, None)
         if isinstance(value, BaseExpression):
             if isinstance(value, Value):
                 value = self.prepare_value(obj, value.value)
@@ -364,7 +377,52 @@ def patch_managers(sender, **kwargs):
         has_money_field = hasattr(sender._meta, "has_money_field")
 
     if has_money_field:
+        patch_model_lifecycle(sender)
         setup_managers(sender)
+
+
+def patch_model_lifecycle(model):
+    """
+    Keeps the ``_money_field_hydrating`` marker active while Django materializes raw
+    column values into an instance.
+
+    ``Model.from_db`` builds instances with positional values only (``cls(*values)``),
+    which normal callers do not do, so wrapping ``__init__`` detects database hydration
+    without replicating Django's internal ``DEFERRED`` handling. ``refresh_from_db`` is
+    wrapped as well because it copies the freshly loaded values back onto an existing
+    instance through plain attribute assignment.
+
+    The descriptor relies on the marker to avoid treating a NULL amount loaded from the
+    database as an explicit user clear, which would otherwise erase a currency that is
+    legitimately stored in the same row.
+    """
+    if getattr(model.__init__, "_money_patched", False):
+        return
+
+    original_init = model.__init__
+    original_refresh_from_db = model.refresh_from_db
+
+    def __init__(self, *args, **kwargs):
+        hydrating = bool(args) and not kwargs
+        if hydrating:
+            self.__dict__["_money_field_hydrating"] = True
+        try:
+            original_init(self, *args, **kwargs)
+        finally:
+            if hydrating:
+                self.__dict__.pop("_money_field_hydrating", None)
+
+    def refresh_from_db(self, *args, **kwargs):
+        self.__dict__["_money_field_hydrating"] = True
+        try:
+            return original_refresh_from_db(self, *args, **kwargs)
+        finally:
+            self.__dict__.pop("_money_field_hydrating", None)
+
+    __init__._money_patched = True
+    refresh_from_db._money_patched = True
+    model.__init__ = __init__
+    model.refresh_from_db = refresh_from_db
 
 
 class_prepared.connect(patch_managers)
