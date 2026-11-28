@@ -5,6 +5,22 @@ module AASM
     def initialize(instance, name=:default) # instance of the class including AASM, name of the state machine
       @instance = instance
       @name = name
+      @event_context_stack = []
+    end
+
+    # Sets the event for the duration of the block. If an event is fired from
+    # within a callback, restore the enclosing event context once it finishes
+    # so that the remaining callbacks still see their own event and transition.
+    def with_current_event(event)
+      event_context_stack = (@event_context_stack ||= [])
+      event_context_stack.push([current_event, from_state, to_state])
+      self.current_event = event
+      yield
+    ensure
+      previous_context = event_context_stack.pop
+      unless event_context_stack.empty?
+        self.current_event, self.from_state, self.to_state = previous_context
+      end
     end
 
     def current_state
