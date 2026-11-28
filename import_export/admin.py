@@ -276,10 +276,10 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         success_message = _(
             "Import finished: {} new, {} updated, {} deleted and {} skipped {}."
         ).format(
-            result.totals[RowResult.IMPORT_TYPE_NEW],
-            result.totals[RowResult.IMPORT_TYPE_UPDATE],
-            result.totals[RowResult.IMPORT_TYPE_DELETE],
-            result.totals[RowResult.IMPORT_TYPE_SKIP],
+            result.committed_totals[RowResult.IMPORT_TYPE_NEW],
+            result.committed_totals[RowResult.IMPORT_TYPE_UPDATE],
+            result.committed_totals[RowResult.IMPORT_TYPE_DELETE],
+            result.committed_totals[RowResult.IMPORT_TYPE_SKIP],
             opts.verbose_name_plural,
         )
 
@@ -990,6 +990,8 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         """
         rows = {}
         for row in result:
+            if not row.committed:
+                continue
             rows.setdefault(row.import_type, [])
             rows[row.import_type].append(row.instance)
 

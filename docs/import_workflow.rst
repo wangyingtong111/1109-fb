@@ -122,4 +122,13 @@ transaction and rolled back or committed respectively.
 All methods called from inside of :meth:`~import_export.resources.Resource.import_data`
 (create / delete / update) receive ``False`` for ``dry_run`` argument.
 
+The returned :class:`~import_export.results.Result` keeps these two states
+separate.  :attr:`~import_export.results.Result.totals` records the row types
+which were attempted, while :attr:`~import_export.results.Result.committed`
+states whether the transaction was committed and
+:attr:`~import_export.results.Result.committed_totals` counts only the rows
+which remain in the database.  Each :class:`~import_export.results.RowResult`
+also exposes this as :attr:`~import_export.results.RowResult.committed`.  A dry
+run is never reported as committed.
+
 .. _Dataset: https://tablib.readthedocs.io/en/stable/api.html#dataset-object

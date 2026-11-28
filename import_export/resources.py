@@ -1012,6 +1012,7 @@ class Resource(metaclass=DeclarativeMetaclass):
         ):
             raise ValueError("Batch size must be a positive integer")
 
+        rollback = False
         with atomic_if_using_transaction(using_transactions, using=db_connection):
             result = self.import_data_inner(
                 dataset,
@@ -1026,8 +1027,20 @@ class Resource(metaclass=DeclarativeMetaclass):
                 or result.has_errors()
                 or (rollback_on_validation_errors and result.has_validation_errors())
             ):
+                rollback = True
                 set_rollback(True, using=db_connection)
-            return result
+
+        if using_transactions and not rollback:
+            result.mark_committed()
+        else:
+            if not using_transactions:
+                result.committed = (
+                    not dry_run
+                    and not result.has_errors()
+                    and not result.has_validation_errors()
+                )
+            result.recalculate_committed_totals()
+        return result
 
     def import_data_inner(
         self,
@@ -1110,6 +1123,16 @@ class Resource(metaclass=DeclarativeMetaclass):
                         self.bulk_delete(
                             using_transactions, dry_run, raise_errors, result=result
                         )
+
+            if (
+                not using_transactions
+                and not dry_run
+                and not self._meta.use_bulk
+                and row_result.is_valid()
+            ):
+                # Without transactions each row is persisted as it is processed,
+                # even if a later row fails.
+                row_result.committed = True
 
             result.increment_row_result_total(row_result)
 

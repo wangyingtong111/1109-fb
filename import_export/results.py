@@ -91,6 +91,11 @@ class RowResult:
         #: This value is only set for updates.
         self.original = None
 
+        #: ``True`` if the change represented by this row was committed to the
+        #: database.  This is always ``False`` for a dry run or when the
+        #: enclosing transaction was rolled back.
+        self.committed = False
+
     def is_update(self):
         """
         :return: ``True`` if import type is 'update', otherwise ``False``.
@@ -126,6 +131,13 @@ class RowResult:
         :return: ``True`` if import type is 'invalid', otherwise ``False``.
         """
         return self.import_type == RowResult.IMPORT_TYPE_INVALID
+
+    def is_committed(self):
+        """
+        :return: ``True`` if the change represented by this row was committed,
+          otherwise ``False``.
+        """
+        return self.committed
 
     def is_valid(self):
         """
@@ -220,6 +232,12 @@ class Result:
                 (RowResult.IMPORT_TYPE_INVALID, 0),
             ]
         )
+        #: Per-import-type totals for rows whose changes were committed.
+        self.committed_totals = OrderedDict(
+            (import_type, 0) for import_type in self.totals
+        )
+        #: ``True`` if all changes made by the import were committed.
+        self.committed = False
         self.total_rows = 0
 
     def valid_rows(self):
@@ -257,6 +275,45 @@ class Result:
     def increment_row_result_total(self, row_result):
         if row_result.import_type:
             self.totals[row_result.import_type] += 1
+            if row_result.committed:
+                self.committed_totals[row_result.import_type] += 1
+
+    @property
+    def attempted_totals(self):
+        """Per-import-type totals for the rows which were attempted."""
+        return self.totals
+
+    @property
+    def committed_rows(self):
+        """The rows whose changes were committed to the database."""
+        return [row for row in self.rows if row.committed]
+
+    def is_committed(self):
+        """
+        :return: ``True`` if the import was committed, otherwise ``False``.
+        """
+        return self.committed
+
+    def recalculate_committed_totals(self):
+        """Rebuild :attr:`committed_totals` from the committed row results."""
+        self.committed_totals = OrderedDict(
+            (import_type, 0) for import_type in self.totals
+        )
+        for row in self.rows:
+            if row.committed and row.import_type in self.committed_totals:
+                self.committed_totals[row.import_type] += 1
+
+    def mark_committed(self):
+        """Mark the result and all its valid rows as committed."""
+        self.committed = True
+        for row in self.rows:
+            if row.is_valid():
+                row.committed = True
+        self.recalculate_committed_totals()
+        # Skipped rows are not retained in ``rows`` unless ``report_skipped``
+        # is enabled, but they are part of the committed result.
+        for import_type in RowResult.valid_import_types:
+            self.committed_totals[import_type] = self.totals[import_type]
 
     def row_errors(self):
         return [(i + 1, row.errors) for i, row in enumerate(self.rows) if row.errors]

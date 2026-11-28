@@ -105,10 +105,10 @@ class Command(BaseCommand):
             success_message = (
                 "Import finished: {} new, {} updated, {} deleted and {} skipped {}."
             ).format(
-                result.totals[RowResult.IMPORT_TYPE_NEW],
-                result.totals[RowResult.IMPORT_TYPE_UPDATE],
-                result.totals[RowResult.IMPORT_TYPE_DELETE],
-                result.totals[RowResult.IMPORT_TYPE_SKIP],
+                result.committed_totals[RowResult.IMPORT_TYPE_NEW],
+                result.committed_totals[RowResult.IMPORT_TYPE_UPDATE],
+                result.committed_totals[RowResult.IMPORT_TYPE_DELETE],
+                result.committed_totals[RowResult.IMPORT_TYPE_SKIP],
                 resource._meta.model._meta.verbose_name_plural,
             )
             self.stderr.write(self.style.NOTICE(success_message))

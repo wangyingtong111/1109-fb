@@ -10,6 +10,8 @@ from django.test import TransactionTestCase, skipUnlessDBFeature
 from django.utils.encoding import force_str
 from django.utils.html import strip_tags
 
+from import_export.results import RowResult
+
 
 class ModelResourceTransactionTest(TransactionTestCase):
     @skipUnlessDBFeature("supports_transactions")
@@ -116,3 +118,52 @@ class ModelResourceTransactionTest(TransactionTestCase):
 
         # Ensure the rollback has worked properly, no instances were created.
         self.assertFalse(Author.objects.exists())
+
+    @skipUnlessDBFeature("supports_transactions")
+    def test_result_distinguishes_attempted_from_committed_on_rollback(self):
+        resource = BookResource()
+        headers = ["id", "name", "price"]
+        rows = [
+            [None, "A valid book", "1.00"],
+            [None, "An invalid book", "not-a-number"],
+        ]
+        dataset = tablib.Dataset(*rows, headers=headers)
+
+        result = resource.import_data(dataset, use_transactions=True)
+
+        self.assertFalse(result.committed)
+        self.assertEqual(1, result.totals[RowResult.IMPORT_TYPE_NEW])
+        self.assertEqual(1, result.totals[RowResult.IMPORT_TYPE_ERROR])
+        self.assertEqual(0, result.committed_totals[RowResult.IMPORT_TYPE_NEW])
+        self.assertEqual(RowResult.IMPORT_TYPE_NEW, result.rows[0].import_type)
+        self.assertFalse(result.rows[0].committed)
+        self.assertEqual(RowResult.IMPORT_TYPE_ERROR, result.rows[1].import_type)
+        self.assertTrue(result.rows[1].errors)
+        self.assertFalse(Book.objects.exists())
+
+    @skipUnlessDBFeature("supports_transactions")
+    def test_result_is_not_committed_on_preview(self):
+        resource = BookResource()
+        headers = ["id", "name", "price"]
+        row = [None, "Preview book", "1.00"]
+        dataset = tablib.Dataset(row, headers=headers)
+
+        result = resource.import_data(dataset, dry_run=True, use_transactions=True)
+
+        self.assertFalse(result.committed)
+        self.assertFalse(result.rows[0].committed)
+        self.assertEqual(0, result.committed_totals[RowResult.IMPORT_TYPE_NEW])
+        self.assertFalse(Book.objects.exists())
+
+    def test_result_committed_without_transactions(self):
+        resource = BookResource()
+        headers = ["id", "name", "price"]
+        row = [None, "Committed book", "1.00"]
+        dataset = tablib.Dataset(row, headers=headers)
+
+        result = resource.import_data(dataset, use_transactions=False)
+
+        self.assertTrue(result.committed)
+        self.assertTrue(result.rows[0].committed)
+        self.assertEqual(1, result.committed_totals[RowResult.IMPORT_TYPE_NEW])
+        self.assertTrue(Book.objects.filter(name="Committed book").exists())
