@@ -16,9 +16,13 @@ class Money
     #   - When an Integer N, splits are rounded to N decimal places.
     #   - When false or nil, no rounding/truncation is applied.
     #   Defaults to true (whole amounts).
+    # @param bounds [Array[Integer | Hash[Symbol, Integer?]?] | nil] Optional per-part
+    #   integer limits aligned with +parts+: +nil+ (unbounded), an Integer maximum,
+    #   or a +{ min:, max: }+ Hash where either value may be +nil+.
     #
     # @return [Array[Numeric]] An array containing the allocated amounts.
     # @raise [ArgumentError] If parts is empty or not provided.
-    def self.generate: (Numeric amount, (Numeric | Array[Numeric]) parts, ?(bool | Integer) decimal_cutoff) -> Array[Numeric]
+    # @raise [RuntimeError] If the bounds cannot hold the full amount.
+    def self.generate: (Numeric amount, (Numeric | Array[Numeric]) parts, ?(bool | Integer) decimal_cutoff, ?bounds: Array[Integer | Hash[Symbol, Integer?]?]?) -> Array[Numeric]
   end
 end

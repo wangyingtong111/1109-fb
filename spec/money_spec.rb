@@ -940,6 +940,26 @@ RSpec.describe Money do
         expect(moneys.sum).to eq(Money.new(100))
       end
     end
+
+    context "with bounds" do
+      it "spills the capped part's excess into the other part" do
+        moneys = Money.new(13, "USD").allocate([2, 1], bounds: [6, nil])
+
+        expect(moneys.map(&:fractional)).to eq([6, 7])
+        expect(moneys).to all(be_a(Money))
+      end
+
+      it "honours a minimum alongside a maximum" do
+        moneys = Money.new(13, "USD").allocate([2, 1], bounds: [6, { min: 3 }])
+
+        expect(moneys.map(&:fractional)).to eq([6, 7])
+      end
+
+      it "raises when the bounds cannot hold the full amount" do
+        expect { Money.new(13, "USD").allocate([2, 1], bounds: [6, 6]) }
+          .to raise_error(RuntimeError, "insufficient capacity for allocation")
+      end
+    end
   end
 
   describe "#split" do

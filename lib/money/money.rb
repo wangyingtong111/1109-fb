@@ -574,8 +574,16 @@ class Money
   #   Money.new(100, "USD").allocate(2) #=> [Money.new(50), Money.new(50)]
   #   Money.new(100, "USD").allocate(3) #=> [Money.new(34), Money.new(33), Money.new(33)]
   #
-  def allocate(parts)
-    amounts = Money::Allocation.generate(fractional, parts, !Money.default_infinite_precision)
+  # Pass +bounds:+ to cap or floor individual parts. Each entry is +nil+ for an
+  # unlimited part, an Integer maximum, or a +{ min:, max: }+ Hash. Amount that
+  # exceeds a part's maximum is redistributed to the other parts with capacity.
+  # A RuntimeError is raised when the bounds cannot hold the full amount.
+  #
+  # @example
+  #   Money.new(13, "USD").allocate([2, 1], bounds: [6, nil]) #=> [Money.new(6), Money.new(7)]
+  #
+  def allocate(parts, bounds: nil)
+    amounts = Money::Allocation.generate(fractional, parts, !Money.default_infinite_precision, bounds: bounds)
     amounts.map { |amount| dup_with(fractional: amount) }
   end
 

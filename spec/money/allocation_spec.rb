@@ -143,6 +143,109 @@ RSpec.describe Money::Allocation do
     end
   end
 
+  context "with per-part bounds" do
+    it "keeps the original algorithm when no bounds are supplied" do
+      expect(described_class.generate(13, [2, 1])).to eq([9, 4])
+      expect(described_class.generate(100, 2)).to eq([50, 50])
+    end
+
+    context "with maximums" do
+      it "spills the excess over a capped part into the parts with capacity" do
+        expect(described_class.generate(13, [2, 1], bounds: [6, nil])).to eq([6, 7])
+        expect(described_class.generate(13, [2, 1], bounds: [{ max: 6 }, nil])).to eq([6, 7])
+      end
+
+      it "cascades the excess through several capped parts" do
+        expect(described_class.generate(10, [1, 1, 1], bounds: [2, 2, nil])).to eq([2, 2, 6])
+      end
+
+      it "fills every part to capacity when the total cap equals the amount" do
+        expect(described_class.generate(12, [2, 1], bounds: [6, 6])).to eq([6, 6])
+      end
+
+      it "leaves the proportional result untouched when the cap does not bind" do
+        expect(described_class.generate(10, [1, 1], bounds: [100, 100])).to eq([5, 5])
+      end
+
+      it "raises without returning a partial allocation when capacity is insufficient" do
+        expect { described_class.generate(13, [2, 1], bounds: [6, 6]) }
+          .to raise_error(RuntimeError, "insufficient capacity for allocation")
+      end
+    end
+
+    context "with minimums" do
+      it "does not alter a part already above its minimum" do
+        expect(described_class.generate(13, [2, 1], bounds: [nil, { min: 3 }])).to eq([9, 4])
+      end
+
+      it "tops up a part below its minimum by drawing from the others" do
+        expect(described_class.generate(10, [3, 1], bounds: [nil, { min: 5 }])).to eq([5, 5])
+        expect(described_class.generate(10, [1, 1], bounds: [{ min: 8 }, nil])).to eq([8, 2])
+      end
+
+      it "raises when the minimums together exceed the amount" do
+        expect { described_class.generate(5, [1, 1], bounds: [{ min: 6 }, nil]) }
+          .to raise_error(RuntimeError, "minimum allocation exceeds amount")
+      end
+
+      it "raises when a minimum is greater than its own maximum" do
+        expect { described_class.generate(10, [1, 1], bounds: [{ min: 5, max: 3 }, nil]) }
+          .to raise_error(RuntimeError, "minimum allocation exceeds maximum")
+      end
+    end
+
+    context "with mixed minimums and maximums" do
+      it "honours both the floor and the ceiling" do
+        expect(described_class.generate(13, [2, 1], bounds: [6, { min: 3 }])).to eq([6, 7])
+      end
+
+      it "always allocates the full amount and respects every bound" do
+        bounds = [{ min: 10 }, { max: 5 }, nil]
+        result = described_class.generate(50, [3, 2, 5], bounds: bounds)
+
+        expect(result.sum).to eq(50)
+        expect(result[0]).to be >= 10
+        expect(result[1]).to be <= 5
+      end
+    end
+
+    context "with zero-weight parts" do
+      it "still pays a zero-weight part its minimum" do
+        expect(described_class.generate(10, [1, 0], bounds: [nil, { min: 2 }])).to eq([8, 2])
+      end
+
+      it "gives nothing to a zero-weight part capped at zero" do
+        expect(described_class.generate(10, [1, 0], bounds: [nil, 0])).to eq([10, 0])
+      end
+    end
+
+    context "with fractional amounts" do
+      it "keeps the total and respects the cap" do
+        result = described_class.generate(BigDecimal("13"), [2, 1], false, bounds: [6, nil])
+
+        expect(result).to eq([BigDecimal("6"), BigDecimal("7")])
+        expect(result.sum).to eq(BigDecimal("13"))
+      end
+
+      it "honours a rounded precision cap" do
+        result = described_class.generate(10, [1, 1], 2, bounds: [4, nil])
+
+        expect(result.sum).to eq(10)
+        expect(result.first).to be <= 4
+      end
+    end
+
+    it "rejects bounds for a numeric number of parts" do
+      expect { described_class.generate(10, 2, bounds: [3, nil]) }
+        .to raise_error(ArgumentError, "bounds require an array of parts")
+    end
+
+    it "rejects negative amounts rather than producing a partial result" do
+      expect { described_class.generate(-10, [1, 1], bounds: [6, nil]) }
+        .to raise_error(RuntimeError, "negative amounts cannot be bounded")
+    end
+  end
+
   context "with an allocation seen in the wild" do
     it "allocates the full amount" do
       amount = 700273

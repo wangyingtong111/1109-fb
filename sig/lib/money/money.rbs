@@ -471,7 +471,11 @@ class Money
   #   Money.new(100, "USD").allocate(2) #=> [Money.new(50), Money.new(50)]
   #   Money.new(100, "USD").allocate(3) #=> [Money.new(34), Money.new(33), Money.new(33)]
   #
-  def allocate: ((Array[Numeric] | Numeric) parts) -> Array[Money]
+  # @param bounds [Array[Integer | Hash[Symbol, Integer?]?] | nil] Optional per-part
+  #   integer limits. Each entry is +nil+ (unlimited), an Integer maximum, or a
+  #   +{ min:, max: }+ Hash. Overflow spills into other parts with capacity; a
+  #   RuntimeError is raised when the bounds cannot hold the amount.
+  def allocate: ((Array[Numeric] | Numeric) parts, ?bounds: Array[Integer | Hash[Symbol, Integer?]?]?) -> Array[Money]
 
   alias split allocate
 
