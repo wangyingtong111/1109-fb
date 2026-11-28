@@ -98,10 +98,18 @@ module PragmaticTokenizer
       raise "In Pragmatic Tokenizer long_word_split must be an Integer" unless @long_word_split.class == integer_class || @long_word_split.nil?
     end
 
-    # @param [String] text to be tokenized
+    # @param [String, Array] text to be tokenized - either a String or an Array of
+    #   adjacent segments of the same sentence. Each segment is either a plain String
+    #   (no language annotation) or a Hash with a :text key and an optional :language
+    #   key (two character ISO 639-1 code as a String or symbol). Segments are
+    #   concatenated as-is and tokenized together - a segment boundary is not a
+    #   tokenization boundary. When a word spans a boundary, the intra-word apostrophe
+    #   rules of the language declared at the word's first character are used;
+    #   segments without a language annotation fall back to the main :language option.
 
     def tokenize(text)
       return [] unless text
+      return tokenize_segments(text) if text.is_a?(Array)
       raise "In PragmaticTokenizer text must be a String or subclass of String" unless text.class <= String
       CGI.unescapeHTML(text)
           .scan(Regex::CHUNK_LONG_INPUT_TEXT)
@@ -109,6 +117,63 @@ module PragmaticTokenizer
     end
 
     private
+
+      def tokenize_segments(segments)
+        normalized = segments.map { |segment| normalize_segment(segment) }
+        return [] if normalized.empty?
+        full_text = normalized.map(&:first).join
+        return [] if full_text.empty?
+        char_languages = character_languages(normalized)
+        chunk_ranges(full_text).flat_map do |range|
+          process_multilingual_segment(full_text[range], char_languages[range])
+        end
+      end
+
+      def normalize_segment(segment)
+        if segment.is_a?(Hash)
+          text     = segment[:text]     || segment['text']
+          language = segment[:language] || segment['language']
+        else
+          text     = segment
+          language = nil
+        end
+        raise "In PragmaticTokenizer each segment must be a String or a Hash with a :text key" unless text.class <= String
+        [CGI.unescapeHTML(text), language]
+      end
+
+      def character_languages(segments)
+        segments.flat_map do |text, language|
+          language_module = language ? Languages.get_language_by_code(language) : nil
+          [language_module] * text.length
+        end
+      end
+
+      def chunk_ranges(text)
+        text.to_enum(:scan, Regex::CHUNK_LONG_INPUT_TEXT).map do
+          Regexp.last_match.begin(0)...Regexp.last_match.end(0)
+        end
+      end
+
+      def process_multilingual_segment(segment, char_languages)
+        pre_processed = pre_process_multilingual(segment, char_languages)
+        cased_segment = chosen_case(pre_processed)
+        @tokens       = PostProcessor.new(text: cased_segment, abbreviations: @abbreviations, downcase: @downcase).call
+        post_process_tokens
+      end
+
+      def pre_process_multilingual(segment, char_languages)
+        segment.to_enum(:scan, /\S+/).map do
+          match   = Regexp.last_match
+          language = char_languages[match.begin(0)] || @language_module
+          pre_process_word(match[0], language)
+        end.join(SPACE)
+      end
+
+      def pre_process_word(word, language_module)
+        " #{word} "
+            .extend(PragmaticTokenizer::PreProcessor)
+            .pre_process(language: language_module)
+      end
 
       def process_segment(segment)
         pre_processed = pre_process(segment)

@@ -32,6 +32,22 @@ text = "\"I said, 'what're you? Crazy?'\" said Sandowsky. \"I can't afford to do
 PragmaticTokenizer::Tokenizer.new.tokenize(text)
 # => ["\"", "i", "said", ",", "'", "what're", "you", "?", "crazy", "?", "'", "\"", "said", "sandowsky", ".", "\"", "i", "can't", "afford", "to", "do", "that", ".", "\""]
 
+# You can also tokenize adjacent segments of the same sentence, each carrying
+# an optional language annotation. Segments are concatenated as-is (spacing is
+# interpreted exactly as provided - a segment boundary is not a tokenization
+# boundary) and words, quotes and URLs are recognized on the concatenated text.
+# When a word spans a segment boundary, the intra-word apostrophe rules of the
+# language declared at the word's first character are used; segments without a
+# language annotation fall back to the main :language option.
+segments = [
+  { text: "l",              language: :fr },
+  { text: "'amour "                      },
+  { text: "'can't' https:", language: :en },
+  { text: "//a.test"                     }
+]
+PragmaticTokenizer::Tokenizer.new(language: :en).tokenize(segments)
+# => ["l'", "amour", "'", "can't", "'", "https://a.test"]
+
 # You can pass many different options to #initialize:
 options = {
   language:            :en, # the language of the string you are tokenizing
