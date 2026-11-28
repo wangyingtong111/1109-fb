@@ -1,0 +1,7 @@
+[
+    {
+        "model": "testapp.modelwithsharedcurrency",
+        "pk": 1,
+        "fields": {"first": "1.00", "second": "2.00", "currency": "USD"}
+    }
+]

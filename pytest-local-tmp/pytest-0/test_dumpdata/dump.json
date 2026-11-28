@@ -1,0 +1,1 @@
+[{"model": "testapp.modelwithdefaultasint", "pk": 1, "fields": {"money_currency": "EUR", "money": "10.00"}}]

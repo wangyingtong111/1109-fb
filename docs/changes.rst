@@ -5,7 +5,9 @@ Changelog
 `Unreleased`_
 -------------
 
-...
+**Added**
+
+- The JSON ``Deserializer`` accepts a ``default_currencies`` option for importing legacy snapshots that predate the currency column. Missing currencies are taken from the provided per-snapshot configuration, while current files keep strict validation: explicitly empty currencies raise a ``DeserializationError`` that names the record, and the system currency is never used as a silent fallback.
 
 `3.6.1`_ - 2026-06-07
 ---------------------
