@@ -339,9 +339,9 @@ class I18nTest < I18n::TestCase
     assert_equal [], I18n.interpolation_keys("does-not-exist")
   end
 
-  test "interpolation_keys returns an empty array when nested translation" do
+  test "interpolation_keys returns paths when nested translation" do
     store_translations(:en, "example_nested" => { "one" => "One %{foo}", "two" => "Two %{bar}" })
-    assert_equal [], I18n.interpolation_keys("example_nested")
+    assert_equal [[[:one], ["foo"]], [[:two], ["bar"]]], I18n.interpolation_keys("example_nested")
   end
 
   test "interpolation_keys returns an array of keys when translation is an Array" do

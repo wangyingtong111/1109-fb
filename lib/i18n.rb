@@ -7,6 +7,7 @@ require 'i18n/version'
 require 'i18n/utils'
 require 'i18n/exceptions'
 require 'i18n/interpolate/ruby'
+require 'i18n/interpolation_scanner'
 
 module I18n
   autoload :Backend, 'i18n/backend'
@@ -262,7 +263,12 @@ module I18n
     end
     alias :t! :translate!
 
-    # Returns an array of interpolation keys for the given translation key
+    # Returns an array of interpolation keys for the given translation key.
+    #
+    # Single strings and plain arrays of strings keep returning a flat list of
+    # variable names. For nested translation trees the result is a list of
+    # +[path, keys]+ pairs, where +path+ contains the original Hash keys and
+    # Array indices. Deferred translations (Procs) are never invoked.
     #
     # *Examples*
     #
@@ -280,16 +286,42 @@ module I18n
     #   I18n.interpolation_keys('example.three') #=> ['foo', 'bar', 'baz']
     #   I18n.interpolation_keys('one', scope: 'example', locale: :other) #=> ['baz']
     #   I18n.interpolation_keys('does-not-exist') #=> []
-    #   I18n.interpolation_keys('example') #=> []
+    #   I18n.interpolation_keys('example') #=> [[[:one], ['foo']], [[:two], ['bar']]]
+    #   I18n.interpolation_keys('example', paths: true) #=> [[[:one], ['foo']], [[:two], ['bar']]]
     def interpolation_keys(key, **options)
       raise I18n::ArgumentError if !key.is_a?(String) || key.empty?
 
-      return [] unless exists?(key, **options.slice(:locale, :scope))
+      with_paths = options.delete(:paths)
+      translation = translation_for_interpolation_check(key, options)
+      return [] if translation.nil?
 
-      translation = translate(key, **options.slice(:locale, :scope))
-      interpolation_keys_from_translation(translation)
-        .flatten.compact
+      if !with_paths && simple_interpolation_translation?(translation)
+        interpolation_keys_from_translation(translation)
+      else
+        I18n::InterpolationScanner.scan(translation).paths
+      end
     end
+
+    # Inspects a stored translation without rendering it. Returns an
+    # I18n::InterpolationScanner::Report with every string/literal node, lazy
+    # node, and cycle encountered while walking the tree. A non-String argument
+    # is treated as an in-memory translation tree.
+    def interpolation_check(key, **options)
+      return I18n::InterpolationScanner.scan(key) unless key.is_a?(String)
+      raise I18n::ArgumentError if key.empty?
+
+      translation = translation_for_interpolation_check(key, options)
+      return I18n::InterpolationScanner::Report.new if translation.nil?
+
+      I18n::InterpolationScanner.scan(translation)
+    end
+
+    # Returns a Hash mapping every interpolation variable to the paths where
+    # it occurs.
+    def interpolation_paths(key, **options)
+      interpolation_check(key, **options).variables
+    end
+    alias interpolation_variables interpolation_paths
 
     # Returns true if a translation exists for a given key, otherwise returns false.
     def exists?(key, _locale = nil, locale: _locale, **options)
@@ -491,12 +523,43 @@ module I18n
         end
     end
 
+    def simple_interpolation_translation?(translation)
+      case translation
+      when ::String
+        true
+      when ::Array
+        translation.all? { |element| simple_interpolation_translation?(element) }
+      else
+        false
+      end
+    end
+
+    def translation_for_interpolation_check(key, options)
+      scoped_options = options.slice(:locale, :scope)
+      translation = fetch_interpolation_translation(key, scoped_options)
+      seen = nil
+      while translation.is_a?(Symbol)
+        seen ||= {}
+        break if seen[translation]
+
+        seen[translation] = true
+        translation = fetch_interpolation_translation(translation, scoped_options)
+      end
+      translation
+    end
+
+    def fetch_interpolation_translation(key, scoped_options)
+      translate(key, **scoped_options, resolve: false, raise: true)
+    rescue I18n::MissingTranslationData, I18n::InvalidLocale
+      nil
+    end
+
     def interpolation_keys_from_translation(translation)
       case translation
       when ::String
-        translation.scan(Regexp.union(I18n.config.interpolation_patterns))
+        I18n::InterpolationScanner.keys_in(translation)
       when ::Array
-        translation.map { |element| interpolation_keys_from_translation(element) }
+        translation.flat_map { |element| interpolation_keys_from_translation(element) }
       else
         []
       end

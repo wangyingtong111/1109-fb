@@ -66,6 +66,38 @@ I18n.config.with(locale: :ja).set!
 `set!` stores a frozen config in the current execution context.
 This keeps inherited state safe and lets updates happen by replacing config objects.
 
+### Inspecting interpolation variables
+
+`I18n.interpolation_keys` keeps returning a flat list of variable names for a
+single string or an array of strings. For a nested translation tree it returns
+`[path, keys]` pairs, where the path uses the original Hash keys and Array
+indices:
+
+```ruby
+I18n.backend.store_translations(:en, notice: {
+  body: 'Hi %{name}',
+  buttons: ['Skip', 'Open %<target>s']
+})
+
+I18n.interpolation_keys('notice')
+# => [[[:body], ["name"]], [[:buttons, 1], ["target"]]]
+```
+
+`I18n.interpolation_check` returns a report with every text node, including
+literal text, deferred (`Proc`) nodes, and cycle back-edges. Deferred
+translations are never called:
+
+```ruby
+report = I18n.interpolation_check('notice')
+report.paths       # => [[[:body], ["name"]], [[:buttons, 1], ["target"]]]
+report.variables   # => {"name" => [[:body]], "target" => [[:buttons, 1]]}
+report.unchecked   # => deferred nodes, located by path
+report.cycle_paths # => paths whose value points back to an ancestor
+```
+
+For an in-memory tree that has not been stored in a backend, use
+`I18n::InterpolationScanner.scan(tree)` to get the same report.
+
 ## Features
 
 * Translation and localization
