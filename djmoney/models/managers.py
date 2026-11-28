@@ -59,6 +59,13 @@ def _convert_in_lookup(model, field_name, options):
 
         Q(amount=10, amount_currency='EUR') or Q(amount=5, amount_currency='USD')
     """
+    options = list(options)
+    if not options:
+        # An empty ``in`` lookup matches nothing. Keep it as a real lookup
+        # instead of converting it to ``Q()``, which would match everything
+        # and change the result when combined with other lookups.
+        return Q(pk__in=[])
+
     field = _get_field(model, field_name)
     new_query = Q()
     for value in options:
