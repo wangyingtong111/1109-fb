@@ -40,22 +40,27 @@ module FastJsonapi
       @serializers_for_name = {}
     end
 
-    def serialize(record, included, serialization_params, output_hash)
+    def serialize(record, included, serialization_params, output_hash, relationships_cache = {})
       if include_relationship?(record, serialization_params)
         empty_case = relationship_type == :has_many ? [] : nil
 
         output_hash[key] = {}
-        output_hash[key][:data] = ids_hash_from_record_and_relationship(record, serialization_params) || empty_case unless lazy_load_data && !included
+        output_hash[key][:data] = ids_hash_from_record_and_relationship(record, serialization_params, relationships_cache) || empty_case unless lazy_load_data && !included
 
         add_meta_hash(record, serialization_params, output_hash) if meta.present?
         add_links_hash(record, serialization_params, output_hash) if links.present?
       end
     end
 
-    def fetch_associated_object(record, params)
-      return FastJsonapi.call_proc(object_block, record, params) unless object_block.nil?
+    def fetch_associated_object(record, params, relationships_cache = nil)
+      if relationships_cache
+        per_record_cache = relationships_cache_for(relationships_cache, record)
+        return per_record_cache[name] if per_record_cache.key?(name)
 
-      record.send(object_method_name)
+        per_record_cache[name] = fetch_associated_object_without_cache(record, params)
+      else
+        fetch_associated_object_without_cache(record, params)
+      end
     end
 
     def include_relationship?(record, serialization_params)
@@ -100,12 +105,12 @@ module FastJsonapi
 
     private
 
-    def ids_hash_from_record_and_relationship(record, params = {})
+    def ids_hash_from_record_and_relationship(record, params = {}, relationships_cache = {})
       initialize_static_serializer unless @initialized_static_serializer
 
-      return ids_hash(fetch_id(record, params), @static_record_type) if @static_record_type
+      return ids_hash(fetch_id(record, params, relationships_cache), @static_record_type) if @static_record_type
 
-      return unless associated_object = fetch_associated_object(record, params)
+      return unless associated_object = fetch_associated_object(record, params, relationships_cache)
 
       if associated_object.respond_to? :map
         return associated_object.map do |object|
@@ -114,6 +119,16 @@ module FastJsonapi
       end
 
       id_hash_from_record associated_object, params
+    end
+
+    def relationships_cache_for(relationships_cache, record)
+      relationships_cache[record.object_id] ||= {}
+    end
+
+    def fetch_associated_object_without_cache(record, params)
+      return FastJsonapi.call_proc(object_block, record, params) unless object_block.nil?
+
+      record.send(object_method_name)
     end
 
     def id_hash_from_record(record, params)
@@ -135,9 +150,9 @@ module FastJsonapi
       end
     end
 
-    def fetch_id(record, params)
+    def fetch_id(record, params, relationships_cache)
       if object_block.present?
-        object = FastJsonapi.call_proc(object_block, record, params)
+        object = fetch_associated_object(record, params, relationships_cache)
         return object.map { |item| item.public_send(id_method_name) } if object.respond_to? :map
 
         return object.try(id_method_name)

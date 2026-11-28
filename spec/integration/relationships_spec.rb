@@ -1,5 +1,33 @@
 require 'spec_helper'
 
+# A record whose `owner` reader simulates a precise query: every read returns
+# the next object and records how many times it was invoked. This lets us prove
+# that the relationship linkage and the included record share one read.
+class RotatingOwnerRecord
+  attr_reader :id, :read_count
+
+  def initialize(id, owners)
+    @id = id
+    @owners = owners
+    @read_count = 0
+  end
+
+  def owner
+    @read_count += 1
+    @owners[@read_count - 1] || @owners.last
+  end
+end
+
+class RotatingOwnerSerializer
+  include JSONAPI::Serializer
+
+  set_type :rotating_owner_record
+
+  belongs_to :owner, id_method_name: :uid, serializer: UserSerializer do |object|
+    object.owner
+  end
+end
+
 RSpec.describe JSONAPI::Serializer do
   let(:movie) do
     mov = Movie.fake
@@ -140,6 +168,45 @@ RSpec.describe JSONAPI::Serializer do
             have_type('actor').and(have_id(movie.actor_or_user.uid))
           )
         end
+      end
+    end
+
+    describe 'relationship read consistency' do
+      let(:first_owner) { User.fake }
+      let(:second_owner) { User.fake }
+      let(:record) { RotatingOwnerRecord.new('record-1', [first_owner, second_owner]) }
+
+      it 'reads the owner once and reuses it for the linkage and the included record' do
+        payload = RotatingOwnerSerializer.new(record, include: [:owner]).serializable_hash.as_json
+
+        expect(payload['data']['relationships']['owner']['data']['id']).to eq(first_owner.uid)
+        expect(payload['included'].map { |item| item['id'] }).to include(first_owner.uid)
+        expect(payload['included'].map { |item| item['id'] }).not_to include(second_owner.uid)
+        expect(record.read_count).to eq(1)
+      end
+
+      it 'allows an independent serialization to observe the next read result' do
+        RotatingOwnerSerializer.new(record, include: [:owner]).serializable_hash
+
+        payload = RotatingOwnerSerializer.new(record, include: [:owner]).serializable_hash.as_json
+        expect(payload['data']['relationships']['owner']['data']['id']).to eq(second_owner.uid)
+        expect(payload['included'].first['id']).to eq(second_owner.uid)
+      end
+
+      it 'does not reuse owners across different resources' do
+        other_owner = User.fake
+        other_record = RotatingOwnerRecord.new('record-2', [other_owner])
+
+        payload = RotatingOwnerSerializer.new(
+          [record, other_record],
+          is_collection: true,
+          include: [:owner]
+        ).serializable_hash.as_json
+
+        ids = payload['data'].map { |item| item['relationships']['owner']['data']['id'] }
+        expect(ids).to eq([first_owner.uid, other_owner.uid])
+        expect(record.read_count).to eq(1)
+        expect(other_record.read_count).to eq(1)
       end
     end
   end

@@ -5,7 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- ...
+### Fixed
+- Read each relationship only once per serialization so the linkage data and
+  the included record always use the same object. The per-serialization cache
+  is scoped per record, so different resources never share an associated
+  object, while independent serializations still observe fresh values.
 
 ## [2.2.0] - 2021-03-11
 
