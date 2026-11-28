@@ -207,3 +207,11 @@ class UUIDBook(models.Model):
 class WithPositiveIntegerFields(models.Model):
     big = models.PositiveBigIntegerField(null=True)
     small = models.PositiveSmallIntegerField(null=True)
+
+
+class SupplementaryImport(models.Model):
+    name = models.CharField(max_length=100)
+    note = models.CharField(max_length=100, null=True, blank=True)
+    price = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )

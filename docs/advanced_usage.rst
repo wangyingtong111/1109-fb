@@ -788,6 +788,62 @@ import to add the dynamic field as a header::
             import_id_fields = ("hash_id",)
 
 
+Supplementary (partial) imports
+-------------------------------
+
+By default, every column present in an import row is applied to the matched
+instance, including empty cells, which overwrite existing values.  For
+*supplementary* imports you may want a different, per-field contract:
+
+#. a column which is absent from the row must not touch the existing value;
+#. a cell which only contains whitespace must also leave the existing value
+   untouched, without the field's widget being called;
+#. an explicit marker (``NULL`` by default) clears the field to SQL ``NULL``,
+   again without calling the widget;
+#. any other value is converted by the field's declared widget as normal.
+
+Opt in per field by setting ``partial_update=True``::
+
+    from import_export import fields, resources
+
+
+    class BookResource(resources.ModelResource):
+        note = fields.Field(
+            attribute="note",
+            column_name="note",
+            partial_update=True,
+        )
+
+        class Meta:
+            model = Book
+            fields = ("id", "name", "note")
+
+With this declaration, updating an existing book behaves as follows:
+
+* a row without a ``note`` column keeps the persisted note;
+* a row with a blank or whitespace-only ``note`` cell keeps the persisted
+  note;
+* a row whose ``note`` cell is ``NULL`` sets the note to ``None``;
+* any other cell content is passed through the field's widget and stored.
+
+The same logic drives both the dry-run preview diff and the real import, so
+the change shown in the preview is exactly what gets persisted.  Rows which
+create a new instance are unaffected: a missing column still lets the model
+field's default apply, while an explicit marker still clears the new
+instance's value.
+
+The marker can be changed or disabled with ``null_marker``.  If legitimate
+data can itself be equal to the marker, enter the marker twice in the cell:
+it is unescaped to a single literal marker and imported as ordinary text.
+Set ``escape_marker=False`` to turn this behaviour off::
+
+    note = fields.Field(
+        attribute="note",
+        column_name="note",
+        partial_update=True,
+        null_marker="~",   # use "~" instead of "NULL"
+    )
+
 Access instances after import
 =============================
 

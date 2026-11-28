@@ -16,6 +16,7 @@ Deprecations
 Enhancements
 ############
 
+- Added the ``partial_update`` option to :class:`~import_export.fields.Field` so that supplementary imports can be enabled per field: whitespace-only cells retain the existing value without invoking the widget, a configurable ``null_marker`` (default ``NULL``) explicitly clears the value to SQL ``NULL``, and a doubled marker imports the literal marker text.  The same interpretation is used by the dry-run preview and the real import.
 - Added :meth:`~import_export.widgets.Widget.is_equal` hook so that widgets control how :meth:`~import_export.resources.Resource.skip_row` compares imported values against persisted values. The date / time widgets and ``ManyToManyWidget`` override it (`2174 <https://github.com/django-import-export/django-import-export/pull/2174>`_)
 - Added :meth:`~import_export.widgets.ManyToManyWidget.get_queryset` to customize the related objects available during import (`2172 <https://github.com/django-import-export/django-import-export/pull/2172>`_)
 - Replace ``DEFAULT_FORMATS`` and ``BINARY_FORMATS`` constants with ``get_default_formats()`` and ``get_binary_formats()`` functions to avoid expensive library imports at Django startup (`2149 <https://github.com/django-import-export/django-import-export/issues/2149>`_)
