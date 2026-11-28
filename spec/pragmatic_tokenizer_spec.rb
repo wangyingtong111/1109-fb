@@ -22,6 +22,10 @@ describe PragmaticTokenizer do
       -> { expect(PragmaticTokenizer::Tokenizer.new("heeloo", long_word_split: "yes!").tokenize).to raise_error }
     end
 
+    it 'raises an error if maximum_length is not a positive Integer' do
+      -> { expect(PragmaticTokenizer::Tokenizer.new("heeloo", maximum_length: "yes!").tokenize).to raise_error }
+    end
+
     it 'raises an error if the text is not a String' do
       -> { expect(PragmaticTokenizer::Tokenizer.new(5).tokenize).to raise_error }
     end

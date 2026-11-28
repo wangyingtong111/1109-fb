@@ -17,6 +17,7 @@ module PragmaticTokenizer
     DOT                       = '.'.freeze
     SPACE                     = ' '.freeze
     SINGLE_QUOTE              = "'".freeze
+    GRAPHEME_CLUSTER          = /\X/.freeze
 
     # @param [Hash] opts optional arguments
 
@@ -44,6 +45,7 @@ module PragmaticTokenizer
       # Numbers 'only': Removes everything except tokens that include a number
     # @option opts [Integer] :minimum_length - minimum length of the token in characters
     # @option opts [Integer] :long_word_split - the specified length to split long words at any hyphen or underscore.
+    # @option opts [Integer] :maximum_length - maximum length of the token in grapheme clusters
     # @option opts [String] :mentions - :remove (will completely remove it), :keep_and_clean (will prefix) and :keep_original (don't alter the token at all). - can be a String or symbol (i.e. :keep_and_clean or 'keep_and_clean')
     # @option opts [String] :hashtags - :remove (will completely remove it), :keep_and_clean (will prefix) and :keep_original (don't alter the token at all). - can be a String or symbol (i.e. :keep_and_clean or 'keep_and_clean')
     # @option opts [Boolean] :downcase - (default: true)
@@ -63,6 +65,7 @@ module PragmaticTokenizer
       @numbers             = opts[:numbers] ? opts[:numbers].to_sym : :all
       @minimum_length      = opts[:minimum_length] || 0
       @long_word_split     = opts[:long_word_split]
+      @maximum_length      = opts[:maximum_length]
       @mentions            = opts[:mentions] ? opts[:mentions].to_sym : :keep_original
       @hashtags            = opts[:hashtags] ? opts[:hashtags].to_sym : :keep_original
       @downcase            = opts[:downcase].nil? ? true : opts[:downcase]
@@ -96,6 +99,7 @@ module PragmaticTokenizer
 
       raise "In Pragmatic Tokenizer minimum_length must be an Integer"  unless @minimum_length.class  == integer_class || @minimum_length.nil?
       raise "In Pragmatic Tokenizer long_word_split must be an Integer" unless @long_word_split.class == integer_class || @long_word_split.nil?
+      raise "In Pragmatic Tokenizer maximum_length must be a positive Integer" unless @maximum_length.nil? || (@maximum_length.class == integer_class && @maximum_length > 0)
     end
 
     # @param [String] text to be tokenized
@@ -134,7 +138,7 @@ module PragmaticTokenizer
         remove_stop_words!   if @remove_stop_words
         mentions!            if @mentions
         hashtags!            if @hashtags
-        split_long_words!    if @long_word_split
+        split_long_words!    if @long_word_split || @maximum_length
         @tokens.reject(&:empty?)
       end
 
@@ -249,11 +253,43 @@ module PragmaticTokenizer
       end
 
       def split_long_word(token)
-        return token unless @long_word_split
-        return token if token.length <= @long_word_split
+        return token unless @long_word_split || @maximum_length
+        return token if @maximum_length.nil? && token.length <= @long_word_split
         return token if token =~ Regex::ONLY_HASHTAG_MENTION
         return token if token =~ Regex::DOMAIN_OR_EMAIL
-        token.split(Regex::LONG_WORD_SPLIT)
+        token.split(Regex::LONG_WORD_SPLIT).flat_map { |word_part| limit_token_length(word_part) }
+      end
+
+      def limit_token_length(token)
+        return token unless @maximum_length
+        graphemes = token.scan(GRAPHEME_CLUSTER)
+        return token if graphemes.length <= @maximum_length
+        split_graphemes(graphemes).map(&:join)
+      end
+
+      def split_graphemes(graphemes)
+        return graphemes.each_slice(@maximum_length).to_a unless graphemes_partitionable?(graphemes.length)
+
+        chunks = []
+        until graphemes.empty?
+          remaining_length = graphemes.length
+          chunk_length = @maximum_length.downto(minimum_grapheme_length).find do |candidate_length|
+            candidate_length <= remaining_length && graphemes_partitionable?(remaining_length - candidate_length)
+          end
+          chunks << graphemes.shift(chunk_length)
+        end
+        chunks
+      end
+
+      def graphemes_partitionable?(length)
+        return true if length.zero?
+        return false if length < minimum_grapheme_length
+        chunk_count = (length + @maximum_length - 1) / @maximum_length
+        length >= chunk_count * minimum_grapheme_length
+      end
+
+      def minimum_grapheme_length
+        [1, @minimum_length].max
       end
 
       def chosen_case(text)

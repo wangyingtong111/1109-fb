@@ -53,7 +53,8 @@ options = {
   classic_filter:      true, # removes dots from acronyms and 's from the end of tokens
   downcase:            false, # do not downcase tokens
   minimum_length:      3, # remove any tokens less than 3 characters
-  long_word_split:     10 # split tokens longer than 10 characters at hypens or underscores
+  long_word_split:     10, # split tokens longer than 10 characters at hypens or underscores
+  maximum_length:      10 # split tokens longer than 10 grapheme clusters
 }
 ```
 
@@ -223,6 +224,12 @@ options = {
 ##### `long_word_split`
   **default** = `nil`  
   The number of characters after which a token should be split at hypens or underscores.
+
+<hr>
+
+##### `maximum_length`
+  **default** = `nil`
+  The maximum number of grapheme clusters an ordinary token should contain. Longer tokens are first split at hyphens or underscores, and each resulting part is split independently. Grapheme clusters such as a letter with a combining mark count as one. When a part cannot be split entirely into pieces of at least `minimum_length`, it is split from the left at the maximum length and a shorter final piece is retained. Emails, domains, URLs, hashtags and mentions are not split.
 
 ## Language Support
 

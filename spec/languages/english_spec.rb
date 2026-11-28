@@ -556,6 +556,33 @@ describe PragmaticTokenizer do
           )
           expect(pt.tokenize(text)).to eq(["eo", "aa", "m", "f", "veterans", "disability", "sexual", "orientation", "gender", "identity"])
         end
+
+        it 'limits ordinary tokens by grapheme cluster length' do
+          text = "abcdefghijklm x@y.com"
+          pt = PragmaticTokenizer::Tokenizer.new(
+              minimum_length: 4,
+              maximum_length: 5
+          )
+          expect(pt.tokenize(text)).to eq(["abcde", "fghi", "jklm", "x@y.com"])
+        end
+
+        it 'splits separator parts independently when a maximum length is set' do
+          text = "a\u0301bcdefghijklmnop abcdef-ghi ab x@y.com"
+          pt = PragmaticTokenizer::Tokenizer.new(
+              minimum_length: 4,
+              maximum_length: 5,
+              long_word_split: 10
+          )
+          expect(pt.tokenize(text)).to eq(["a\u0301bcd", "efgh", "ijkl", "mnop", "abcde", "f", "ghi", "x@y.com"])
+        end
+
+        it 'keeps the long word threshold when no maximum length is set' do
+          text = "abcdef-ghi"
+          pt = PragmaticTokenizer::Tokenizer.new(
+              long_word_split: 10
+          )
+          expect(pt.tokenize(text)).to eq(["abcdef-ghi"])
+        end
       end
 
       context 'option (clean)' do
