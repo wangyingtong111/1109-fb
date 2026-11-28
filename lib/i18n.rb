@@ -7,6 +7,7 @@ require 'i18n/version'
 require 'i18n/utils'
 require 'i18n/exceptions'
 require 'i18n/interpolate/ruby'
+require 'i18n/trial_translation'
 
 module I18n
   autoload :Backend, 'i18n/backend'
@@ -262,6 +263,50 @@ module I18n
     end
     alias :t! :translate!
 
+    # Translates a given key like #translate, but instead of raising on the
+    # first missing interpolation variable it collects all missing variables
+    # per node and keeps the original placeholders in the translated text.
+    # Useful for previewing/approving a whole (possibly deeply nested) piece
+    # of copy, e.g. a service notification with buttons, where the parts
+    # that can be filled should be visible and the spots that still need
+    # values should be located precisely.
+    #
+    # Given the translations:
+    #
+    #   en:
+    #     service_notification:
+    #       title: "Your order %{title}"
+    #       body: "Hi %{name}, your order %{name} is ready"
+    #       buttons:
+    #         - "Got it"
+    #         - "Track order %{order}"
+    #
+    # Then:
+    #
+    #   result = I18n.trial_translate(:service_notification, :title => '#123')
+    #   result.text
+    #   # => { :title => "Your order #123",
+    #   #      :body => "Hi %{name}, your order %{name} is ready",
+    #   #      :buttons => ["Got it", "Track order %{order}"] }
+    #   result.missing
+    #   # => { [:body] => [:name], [:buttons, 1] => [:order] }
+    #   result.missing? # => true
+    #
+    # A variable used multiple times in the same node is listed once, while
+    # the same variable missing in different nodes is listed per node.
+    #
+    # Lookup, defaults, pluralization and missing translation handling
+    # behave exactly like #translate. #translate itself keeps raising
+    # I18n::MissingInterpolationArgument for missing variables.
+    def trial_translate(key = nil, locale: nil, **options)
+      entry = translate(key, **options, :locale => locale, :skip_interpolation => true)
+      values = options.empty? ? EMPTY_HASH : Utils.except(options, *RESERVED_KEYS)
+      pattern = Regexp.union(config.interpolation_patterns)
+      missing = {}
+      text = trial_interpolate_entry(entry, values, pattern, [], missing)
+      TrialTranslation.new(text, missing)
+    end
+
     # Returns an array of interpolation keys for the given translation key
     #
     # *Examples*
@@ -428,6 +473,48 @@ module I18n
         handle_exception((throw && :throw || raise && :raise), result, locale, key, options)
       else
         result
+      end
+    end
+
+    # Walks a translation entry and interpolates the given values into every
+    # string, collecting the names of missing interpolation variables per
+    # node path instead of raising.
+    def trial_interpolate_entry(entry, values, pattern, path, missing)
+      case entry
+      when ::String
+        trial_interpolate_string(entry, values, pattern, path, missing)
+      when ::Hash
+        entry.each_with_object({}) do |(key, value), result|
+          result[key] = trial_interpolate_entry(value, values, pattern, path + [key], missing)
+        end
+      when ::Array
+        entry.each_with_index.map do |value, index|
+          trial_interpolate_entry(value, values, pattern, path + [index], missing)
+        end
+      else
+        entry
+      end
+    end
+
+    # Interpolates the given values into the string. Placeholders without a
+    # given value are kept as-is and their names are collected under the
+    # current path (listed once, even if used multiple times).
+    def trial_interpolate_string(string, values, pattern, path, missing)
+      string.gsub(pattern) do |match|
+        if match == '%%'
+          '%'
+        else
+          key = ($1 || $2 || match.tr("%{}", "")).to_sym
+          if values.key?(key)
+            value = values[key]
+            value = value.call(values) if value.respond_to?(:call)
+            $3 ? sprintf("%#{$3}", value) : value
+          else
+            names = (missing[path] ||= [])
+            names << key unless names.include?(key)
+            match
+          end
+        end
       end
     end
 
