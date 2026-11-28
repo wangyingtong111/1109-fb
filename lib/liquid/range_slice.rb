@@ -40,5 +40,20 @@ module Liquid
       end
       self
     end
+
+    # Returns a new RangeSlice with the first +count+ traversed items removed,
+    # preserving the current traversal direction (set via #reverse!).
+    def slice(count)
+      count = 0 if count.negative?
+      remaining = @length - count
+      remaining = 0 if remaining.negative?
+
+      RangeSlice.allocate.tap do |slice|
+        slice.instance_variable_set(:@first, @first + @direction * [count, @length].min)
+        slice.instance_variable_set(:@length, remaining)
+        slice.instance_variable_set(:@direction, @direction)
+        slice.instance_variable_set(:@resource_limits, @resource_limits)
+      end
+    end
   end
 end

@@ -82,4 +82,24 @@ class RangeSliceUnitTest < Minitest::Test
     assert(Liquid::RangeSlice.new(5..1, 0, nil, limits).empty?)
     assert_equal([1, 2, 3, 4], Liquid::RangeSlice.new(1...5, 0, nil, limits).each.to_a)
   end
+
+  def test_slice_drops_visited_values_while_preserving_direction
+    limits = Liquid::ResourceLimits.new({})
+
+    forward = Liquid::RangeSlice.new(1..5, 0, 5, limits)
+    assert_equal([3, 4, 5], forward.slice(2).each.to_a)
+
+    reversed = Liquid::RangeSlice.new(1..5, 0, 5, limits).reverse!
+    sliced = reversed.slice(2)
+    assert_equal(3, sliced.length)
+    assert_equal([3, 2, 1], sliced.each.to_a)
+  end
+
+  def test_slice_beyond_the_window_returns_an_empty_slice
+    limits = Liquid::ResourceLimits.new({})
+    slice = Liquid::RangeSlice.new(1..3, 0, 3, limits)
+
+    assert_equal([], slice.slice(5).each.to_a)
+    assert_equal(0, slice.slice(5).length)
+  end
 end

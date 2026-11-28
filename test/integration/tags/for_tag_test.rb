@@ -228,6 +228,79 @@ HERE
     assert_template_result(expected, markup, assigns)
   end
 
+  def test_offset_continue_advances_one_position_per_visited_item
+    assigns = { 'items' => %w[A B C D E] }
+
+    # A is skipped with continue, B renders two lines then breaks. Each visited
+    # input position advances the cursor only once, regardless of output length.
+    first = '{% for item in items limit:3 %}' \
+            '{% if item == "A" %}{% continue %}{% endif %}' \
+            '{{ item }}-1 {{ item }}-2 ' \
+            '{% if item == "B" %}{% break %}{% endif %}' \
+            '{% endfor %}'
+    resume = '{% for item in items offset:continue limit:3 %}{{ item }} {% endfor %}'
+
+    assert_template_result('B-1 B-2 |C ', "#{first}|#{resume}", assigns)
+  end
+
+  def test_offset_continue_resumes_after_continue_without_skipping
+    assigns = { 'items' => [1, 2, 3, 4, 5] }
+
+    first = '{% for item in items limit:3 %}' \
+            '{% if item == 1 %}{% continue %}{% endif %}' \
+            '{{ item }} ' \
+            '{% endfor %}'
+    resume = '{% for item in items offset:continue limit:3 %}{{ item }} {% endfor %}'
+
+    assert_template_result('2 3 |4 5 ', "#{first}|#{resume}", assigns)
+  end
+
+  def test_offset_continue_resumes_within_a_reversed_window
+    assigns = { 'items' => %w[A B C D E] }
+
+    # The first window [A B C] is rendered in reverse. C is visited, then B is
+    # visited and breaks before A is reached.
+    first = '{% for item in items reversed limit:3 %}' \
+            '{{ item }} ' \
+            '{% if item == "B" %}{% break %}{% endif %}' \
+            '{% endfor %}'
+    resume = '{% for item in items reversed offset:continue limit:3 %}{{ item }} {% endfor %}'
+
+    # Resuming still reaches A without repeating B or C.
+    assert_template_result('C B |A ', "#{first}|#{resume}", assigns)
+  end
+
+  def test_offset_continue_reversed_full_windows_do_not_repeat_or_skip
+    assigns = { 'items' => %w[A B C D E] }
+    markup = '{% for item in items reversed limit:3 %}{{ item }} {% endfor %}|' \
+             '{% for item in items reversed offset:continue limit:3 %}{{ item }} {% endfor %}'
+
+    assert_template_result('C B A |E D ', markup, assigns)
+  end
+
+  def test_offset_continue_in_rendered_partial_does_not_disturb_outer_loop
+    assigns = { 'items' => %w[A B C D E] }
+    partials = {
+      'partial' => '{% for item in items limit:2 %}' \
+                   '{% if item == "A" %}{% continue %}{% endif %}' \
+                   '{{ item }}' \
+                   '{% if item == "B" %}{% break %}{% endif %}' \
+                   '{% endfor %}',
+    }
+
+    outer = '{% render "partial" with items as items %}|' \
+            '{% for item in items limit:3 %}' \
+            '{% if item == "A" %}{% continue %}{% endif %}' \
+            '{% if item == "B" %}{% break %}{% endif %}' \
+            '{% endfor %}|' \
+            '{% for item in items offset:continue limit:3 %}{{ item }} {% endfor %}|' \
+            '{% render "partial" with items as items %}'
+
+    # The partial keeps its own isolated progress, so the outer loop still
+    # resumes at C and a second partial render restarts from its own window.
+    assert_template_result('B||C |B', outer, assigns, partials: partials)
+  end
+
   def test_for_with_break
     assigns = { 'array' => { 'items' => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } }
 

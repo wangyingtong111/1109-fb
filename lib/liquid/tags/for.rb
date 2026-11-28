@@ -59,12 +59,13 @@ module Liquid
     end
 
     def render_to_output_buffer(context, output)
-      segment = collection_segment(context)
+      segment, window_from, window_length = collection_segment(context)
 
       if segment.empty?
         render_else(context, output)
       else
-        render_segment(context, output, segment)
+        iterations = render_segment(context, output, segment)
+        record_iterations(context, window_from, window_length, iterations) unless numeric_offset?
       end
 
       output
@@ -115,18 +116,17 @@ module Liquid
       strict_parse(markup)
     end
 
-    def collection_segment(context)
-      offsets = context.registers[:for] ||= {}
+    def for_registers(context)
+      context.registers[:for] ||= {}
+    end
 
-      from = if @from == :continue
-        offsets[@name].to_i
+    def collection_segment(context)
+      offsets = for_registers(context)
+
+      from, visited = if @from == :continue
+        continue_window(offsets[@name])
       else
-        from_value = context.evaluate(@from)
-        if from_value.nil?
-          0
-        else
-          Utils.to_integer(from_value)
-        end
+        [numeric_from(context), 0]
       end
 
       collection = context.evaluate(@collection_name)
@@ -141,16 +141,64 @@ module Liquid
       segment = Utils.slice_collection_for_iteration(
         collection, from, to, context.resource_limits, use_range_to_a: true
       )
+
+      window_length = segment.length
       segment.reverse! if @reversed
+      segment = slice_visited(segment, visited)
 
-      offsets[@name] = from + segment.length
+      [segment, from, window_length]
+    end
 
-      segment
+    # Drops the window items already consumed by an earlier offset:continue
+    # render. The segment is already in render order (reversed if requested).
+    def slice_visited(segment, visited)
+      return segment if visited.zero?
+
+      if segment.is_a?(RangeSlice)
+        segment.slice(visited)
+      else
+        segment[visited..] || []
+      end
+    end
+
+    def numeric_from(context)
+      from_value = context.evaluate(@from)
+      return 0 if from_value.nil?
+
+      Utils.to_integer(from_value)
+    end
+
+    # Explicit numeric offsets (e.g. offset:2) start an independent loop and do
+    # not participate in offset:continue progress tracking.
+    def numeric_offset?
+      !@from.nil? && @from != :continue
+    end
+
+    # Returns the [from, already_visited] pair for an offset:continue render.
+    def continue_window(state)
+      window_from, _window_length, visited = state
+      return [0, 0] if state.nil? || window_from.nil?
+
+      [window_from, visited]
+    end
+
+    def record_iterations(context, window_from, window_length, iterations)
+      offsets = for_registers(context)
+      next_from, next_visited = if iterations >= window_length
+        # The window is fully consumed, so the next render opens the next one.
+        [window_from + window_length, 0]
+      else
+        # The loop stopped early (break/continue); resume within this window.
+        [window_from, iterations]
+      end
+
+      offsets[@name] = [next_from, window_length, next_visited]
     end
 
     def render_segment(context, output, segment)
       for_stack = context.registers[:for_stack] ||= []
       length    = segment.length
+      iterations = 0
 
       context.stack do
         loop_vars = Liquid::ForloopDrop.new(@name, length, for_stack[-1])
@@ -164,6 +212,7 @@ module Liquid
             context[@variable_name] = item
             @for_block.render_to_output_buffer(context, output)
             loop_vars.send(:increment!)
+            iterations += 1
 
             # Handle any interrupts if they exist.
             next unless context.interrupt?
@@ -176,7 +225,7 @@ module Liquid
         end
       end
 
-      output
+      iterations
     end
 
     def set_attribute(key, expr, safe: false)
