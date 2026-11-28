@@ -4,6 +4,8 @@ from itertools import chain
 from time import monotonic
 from typing import TYPE_CHECKING
 
+from ..branch_result import BranchReceipt
+from ..branch_result import BranchResult
 from ..event_data import EventData
 from ..event_data import TriggerData
 from ..exceptions import InvalidDefinition
@@ -143,27 +145,36 @@ class AsyncEngine(BaseEngine):
         state: State,
         trigger_data: TriggerData,
         predicate: Callable,
+        rejected: "list[Transition] | None" = None,
     ) -> "Transition | None":
+        candidates: "list[Transition]" = []
         for s in chain([state], state.ancestors()):
             transition: "Transition"
             for transition in s.transitions:
-                if (
-                    not transition.initial
-                    and predicate(transition, trigger_data.event)
-                    and await self._conditions_match(transition, trigger_data)
-                ):
+                if transition.initial or not predicate(transition, trigger_data.event):
+                    continue
+                if await self._conditions_match(transition, trigger_data):
                     return transition
+                if rejected is not None:
+                    candidates.append(transition)
+        if rejected is not None:
+            rejected.extend(candidates)
         return None
 
     async def _select_transitions(
-        self, trigger_data: TriggerData, predicate: Callable
+        self,
+        trigger_data: TriggerData,
+        predicate: Callable,
+        rejected: "list[Transition] | None" = None,
     ) -> "OrderedSet[Transition]":
         enabled_transitions: "OrderedSet[Transition]" = OrderedSet()
 
         atomic_states = (state for state in self.sm.configuration if state.is_atomic)
 
         for state in atomic_states:
-            transition = await self._first_transition_that_matches(state, trigger_data, predicate)
+            transition = await self._first_transition_that_matches(
+                state, trigger_data, predicate, rejected
+            )
             if transition is not None:
                 enabled_transitions.add(transition)
 
@@ -181,6 +192,7 @@ class AsyncEngine(BaseEngine):
         trigger_data: TriggerData,
         get_key: "Callable[[Transition], str]",
         set_target_as_state: bool = False,
+        branch_results: "list[BranchResult] | None" = None,
         **kwargs_extra,
     ):
         result = []
@@ -193,7 +205,10 @@ class AsyncEngine(BaseEngine):
             )
             kwargs.update(kwargs_extra)
 
-            result += await self.sm._callbacks.async_call(get_key(transition), *args, **kwargs)
+            values = await self.sm._callbacks.async_call(get_key(transition), *args, **kwargs)
+            if branch_results is not None:
+                branch_results.append(BranchResult.from_values(transition, values))
+            result += values
 
         return result
 
@@ -226,6 +241,7 @@ class AsyncEngine(BaseEngine):
         trigger_data: TriggerData,
         states_to_exit: "OrderedSet[State]",
         previous_configuration: "OrderedSet[State]",
+        branch_results: "list[BranchResult] | None" = None,
     ):
         on_error = self._on_error_handler()
         ordered_states, states_for_default_entry, default_history_content, new_configuration = (
@@ -252,6 +268,7 @@ class AsyncEngine(BaseEngine):
             on_error=on_error_transition,
             previous_configuration=previous_configuration,
             new_configuration=new_configuration,
+            branch_results=branch_results,
         )
 
         if self.sm.atomic_configuration_update:
@@ -312,6 +329,8 @@ class AsyncEngine(BaseEngine):
             self._microstep_count,
             transitions,
         )
+        collect = trigger_data.branch_results
+        branch_results: "list[BranchResult] | None" = [] if collect else None
         previous_configuration = self.sm.configuration
         try:
             result = await self._execute_transition_content(
@@ -320,7 +339,11 @@ class AsyncEngine(BaseEngine):
 
             states_to_exit = await self._exit_states(transitions, trigger_data)
             result += await self._enter_states(
-                transitions, trigger_data, states_to_exit, previous_configuration
+                transitions,
+                trigger_data,
+                states_to_exit,
+                previous_configuration,
+                branch_results=branch_results,
             )
         except InvalidDefinition:
             self.sm.configuration = previous_configuration
@@ -328,7 +351,7 @@ class AsyncEngine(BaseEngine):
         except Exception as e:
             self.sm.configuration = previous_configuration
             self._handle_error(e, trigger_data)
-            return None
+            return BranchReceipt(None, branch_results) if collect else None
 
         try:
             await self._execute_transition_content(
@@ -343,11 +366,14 @@ class AsyncEngine(BaseEngine):
             self._handle_error(e, trigger_data)
 
         if len(result) == 0:
-            result = None
+            merged = None
         elif len(result) == 1:
-            result = result[0]
-
-        return result
+            merged = result[0]
+        else:
+            merged = result
+        if collect:
+            return BranchReceipt(merged, branch_results)
+        return merged
 
     # --- Engine loop ---
 
@@ -533,13 +559,23 @@ class AsyncEngine(BaseEngine):
         # Finalize + autoforward for active invocations
         self._invoke_manager.handle_external_event(external_event)
 
-        enabled_transitions = await self.select_transitions(external_event)
+        collect = external_event.branch_results
+        rejected: "list[Transition] | None" = [] if collect else None
+        enabled_transitions = await self._select_transitions(
+            external_event, lambda t, e: t.match(e), rejected
+        )
         self._debug("%s Enabled transitions: %s", self._log_id, enabled_transitions)
-        if enabled_transitions:
-            return await self.microstep(list(enabled_transitions), external_event)
-        if not self.sm.allow_event_without_transition:
-            raise TransitionNotAllowed(external_event.event, self.sm.configuration)
-        return self._sentinel
+        if not enabled_transitions:
+            if not self.sm.allow_event_without_transition:
+                raise TransitionNotAllowed(external_event.event, self.sm.configuration)
+            if rejected:
+                return BranchReceipt(None, [BranchResult.not_executed(t) for t in rejected])
+            return self._sentinel
+
+        result = await self.microstep(list(enabled_transitions), external_event)
+        if rejected is not None:
+            result.branches.extend(BranchResult.not_executed(t) for t in rejected)
+        return result
 
     async def enabled_events(self, *args, **kwargs):
         sm = self.sm

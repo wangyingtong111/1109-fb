@@ -468,6 +468,7 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         delay: "float | None" = None,
         send_id: "str | None" = None,
         internal: "bool | None" = None,
+        branch_results: bool = False,
         **kwargs,
     ) -> Any:
         """Send an :ref:`Event` to the state machine.
@@ -482,6 +483,9 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
             macrostep. Defaults to the event's declaration. Honored from a callback; sent from
             outside a step, the event goes to the external queue and its result is returned.
             Cannot be combined with ``delay``.
+        :param branch_results: Return a :class:`BranchReceipt` telling what each branch did
+            with the event — the value it returned, that it ran without returning a value,
+            or that a guard kept it from running — instead of only the merged result.
         :param kwargs: Additional keyword arguments to pass to the event.
 
         .. seealso::
@@ -497,7 +501,7 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         event_instance = BoundEvent(
             id=event, name=event_name, delay=delay, internal=internal, _sm=self
         )
-        result = event_instance(*args, send_id=send_id, **kwargs)
+        result = event_instance(*args, send_id=send_id, branch_results=branch_results, **kwargs)
         if not isawaitable(result):
             return result
         return run_async_from_sync(result)

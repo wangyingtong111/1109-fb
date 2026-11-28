@@ -101,6 +101,28 @@
     :members:
 ```
 
+## BranchReceipt
+
+```{eval-rst}
+.. autoclass:: statemachine.branch_result.BranchReceipt
+    :members:
+```
+
+## BranchResult
+
+```{eval-rst}
+.. autoclass:: statemachine.branch_result.BranchResult
+    :members:
+```
+
+## BranchStatus
+
+```{eval-rst}
+.. autoclass:: statemachine.branch_result.BranchStatus
+    :members:
+    :undoc-members:
+```
+
 ## Callback conventions
 
 These are convention-based callbacks that you can define on your state machine

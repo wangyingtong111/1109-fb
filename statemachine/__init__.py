@@ -1,3 +1,6 @@
+from .branch_result import BranchReceipt
+from .branch_result import BranchResult
+from .branch_result import BranchStatus
 from .event import Event
 from .state import HistoryState
 from .state import HistoryType
@@ -11,6 +14,9 @@ __email__ = "fgmacedo@gmail.com"
 __version__ = "3.2.2"
 
 __all__ = [
+    "BranchReceipt",
+    "BranchResult",
+    "BranchStatus",
     "StateChart",
     "StateMachine",
     "State",

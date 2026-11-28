@@ -53,6 +53,10 @@ class TriggerData:
     result (or exception), allowing the caller to ``await`` it.
     """
 
+    branch_results: bool = field(default=False, compare=False)
+    """Whether the caller asked for a :class:`BranchReceipt` breaking the result down
+    per branch, instead of only the merged result."""
+
     cancelled: bool = field(default=False, compare=False, init=False)
     """Whether :meth:`~statemachine.StateChart.cancel_event` cancelled this trigger. A cancelled
     trigger stays in its queue, so the triggers around it keep their due order, and is dropped

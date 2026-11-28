@@ -6,6 +6,8 @@ from time import sleep
 from statemachine.event import BoundEvent
 from statemachine.orderedset import OrderedSet
 
+from ..branch_result import BranchReceipt
+from ..branch_result import BranchResult
 from ..event_data import TriggerData
 from ..exceptions import InvalidDefinition
 from ..exceptions import TransitionNotAllowed
@@ -161,20 +163,29 @@ class SyncEngine(BaseEngine):
         # Finalize + autoforward for active invocations
         self._invoke_manager.handle_external_event(external_event)
 
-        enabled_transitions = self.select_transitions(external_event)
+        collect = external_event.branch_results
+        rejected: "list[Transition] | None" = [] if collect else None
+        enabled_transitions = self._select_transitions(
+            external_event, lambda t, e: t.match(e), rejected
+        )
         self._debug("%s Enabled transitions: %s", self._log_id, enabled_transitions)
         if not enabled_transitions:
             if not self.sm.allow_event_without_transition:
                 raise TransitionNotAllowed(external_event.event, self.sm.configuration)
+            if rejected:
+                return BranchReceipt(None, [BranchResult.not_executed(t) for t in rejected])
             return self._sentinel
 
         try:
-            return self.microstep(list(enabled_transitions), external_event)
+            result = self.microstep(list(enabled_transitions), external_event)
         except Exception:
             # We clear the queue as we don't have an expected behavior
             # and cannot keep processing
             self.clear()
             raise
+        if rejected is not None:
+            result.branches.extend(BranchResult.not_executed(t) for t in rejected)
+        return result
 
     def select_eventless_transitions(self, trigger_data: TriggerData):
         """
@@ -193,20 +204,27 @@ class SyncEngine(BaseEngine):
         state: State,
         trigger_data: TriggerData,
         predicate: Callable,
+        rejected: "list[Transition] | None" = None,
     ) -> "Transition | None":
+        candidates: list[Transition] = []
         for s in chain([state], state.ancestors()):
             transition: Transition
             for transition in s.transitions:
-                if (
-                    not transition.initial
-                    and predicate(transition, trigger_data.event)
-                    and self._conditions_match(transition, trigger_data)
-                ):
+                if transition.initial or not predicate(transition, trigger_data.event):
+                    continue
+                if self._conditions_match(transition, trigger_data):
                     return transition
+                if rejected is not None:
+                    candidates.append(transition)
+        if rejected is not None:
+            rejected.extend(candidates)
         return None
 
     def _select_transitions(
-        self, trigger_data: TriggerData, predicate: Callable
+        self,
+        trigger_data: TriggerData,
+        predicate: Callable,
+        rejected: "list[Transition] | None" = None,
     ) -> OrderedSet[Transition]:
         """Select the transitions that match the trigger data."""
         enabled_transitions = OrderedSet[Transition]()
@@ -215,7 +233,9 @@ class SyncEngine(BaseEngine):
         atomic_states = (state for state in self.sm.configuration if state.is_atomic)
 
         for state in atomic_states:
-            transition = self._first_transition_that_matches(state, trigger_data, predicate)
+            transition = self._first_transition_that_matches(
+                state, trigger_data, predicate, rejected
+            )
             if transition is not None:
                 enabled_transitions.add(transition)
 
@@ -233,6 +253,8 @@ class SyncEngine(BaseEngine):
             self._microstep_count,
             transitions,
         )
+        collect = trigger_data.branch_results
+        branch_results: "list[BranchResult] | None" = [] if collect else None
         previous_configuration = self.sm.configuration
         try:
             result = self._execute_transition_content(
@@ -241,7 +263,11 @@ class SyncEngine(BaseEngine):
 
             states_to_exit = self._exit_states(transitions, trigger_data)
             result += self._enter_states(
-                transitions, trigger_data, states_to_exit, previous_configuration
+                transitions,
+                trigger_data,
+                states_to_exit,
+                previous_configuration,
+                branch_results=branch_results,
             )
         except InvalidDefinition:
             self.sm.configuration = previous_configuration
@@ -249,7 +275,7 @@ class SyncEngine(BaseEngine):
         except Exception as e:
             self.sm.configuration = previous_configuration
             self._handle_error(e, trigger_data)
-            return None
+            return BranchReceipt(None, branch_results) if collect else None
 
         try:
             self._execute_transition_content(
@@ -264,11 +290,14 @@ class SyncEngine(BaseEngine):
             self._handle_error(e, trigger_data)
 
         if len(result) == 0:
-            result = None
+            merged = None
         elif len(result) == 1:
-            result = result[0]
-
-        return result
+            merged = result[0]
+        else:
+            merged = result
+        if collect:
+            return BranchReceipt(merged, branch_results)
+        return merged
 
     def _exit_states(
         self, enabled_transitions: list[Transition], trigger_data: TriggerData

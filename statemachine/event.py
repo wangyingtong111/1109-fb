@@ -167,17 +167,26 @@ class Event(AddCallbacksMixin, str):
             id=self.id, name=self.name, delay=self.delay, internal=self.internal, _sm=instance
         )
 
-    def put(self, *args, send_id: "str | None" = None, **kwargs):
+    def put(self, *args, send_id: "str | None" = None, branch_results: bool = False, **kwargs):
         # The `__call__` is declared here to help IDEs knowing that an `Event`
         # can be called as a method. But it is not meant to be called without
         # an SM instance. Such SM instance is provided by `__get__` method when
         # used as a property descriptor.
         assert self._sm is not None
-        trigger_data = self.build_trigger(*args, machine=self._sm, send_id=send_id, **kwargs)
+        trigger_data = self.build_trigger(
+            *args, machine=self._sm, send_id=send_id, branch_results=branch_results, **kwargs
+        )
         self._sm._put_nonblocking(trigger_data, internal=self.internal)
         return trigger_data
 
-    def build_trigger(self, *args, machine: "StateChart", send_id: "str | None" = None, **kwargs):
+    def build_trigger(
+        self,
+        *args,
+        machine: "StateChart",
+        send_id: "str | None" = None,
+        branch_results: bool = False,
+        **kwargs,
+    ):
         if machine is None:
             raise RuntimeError(_("Event {} cannot be called without a SM instance").format(self))
 
@@ -188,6 +197,7 @@ class Event(AddCallbacksMixin, str):
             send_id=send_id,
             args=args,
             kwargs=kwargs,
+            branch_results=branch_results,
         )
 
         return trigger_data

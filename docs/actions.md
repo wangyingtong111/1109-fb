@@ -643,3 +643,58 @@ True
 If a callback is defined but returns `None` explicitly, it is included in the
 result list. Only callbacks that are not defined at all are excluded.
 ```
+
+## Per-branch results
+
+When one event fans out to several {ref}`parallel <parallel-states>` regions,
+the merged result alone cannot tell what each region did. Pass
+`branch_results=True` to `send()` (or to the event call) to get a
+{ref}`BranchReceipt <api:BranchReceipt>` instead: its `result` is the same merged value, and
+its `branches` tell per branch whether it returned a value (`VALUE`), ran but
+returned nothing (`EXECUTED_NO_VALUE`), or was kept from running by a guard
+(`NOT_EXECUTED`).
+
+```py
+>>> from statemachine import BranchStatus, State, StateChart
+
+>>> class Fulfillment(StateChart):
+...     finance_allowed = False
+...
+...     class processing(State.Parallel):
+...         class material(State.Compound):
+...             idle_m = State(initial=True)
+...             done_m = State(final=True)
+...             confirm = idle_m.to(done_m, on="do_material")
+...
+...         class finance(State.Compound):
+...             idle_f = State(initial=True)
+...             done_f = State(final=True)
+...             confirm = idle_f.to(done_f, cond="finance_allowed")
+...
+...         class logistics(State.Compound):
+...             idle_l = State(initial=True)
+...             done_l = State(final=True)
+...             confirm = idle_l.to(done_l, on="do_logistics")
+...
+...     def do_material(self):
+...         return "M7"
+...
+...     def do_logistics(self):
+...         pass
+
+>>> sm = Fulfillment()
+>>> receipt = sm.send("confirm", branch_results=True)
+>>> receipt.result  # the same merged value returned without the option
+['M7', None]
+
+>>> for branch in receipt:
+...     print(branch.transition.source.id, branch.status.name, repr(branch.value))
+idle_m VALUE 'M7'
+idle_l EXECUTED_NO_VALUE None
+idle_f NOT_EXECUTED None
+
+```
+
+Each branch carries the transition actually selected for it — for a
+`NOT_EXECUTED` branch, the transition whose guard rejected the event. Without
+the option, the return value and the callback timing are unchanged.

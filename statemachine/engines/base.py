@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 from typing import cast
 
+from ..branch_result import BranchResult
 from ..event import BoundEvent
 from ..event_data import EventData
 from ..event_data import TriggerData
@@ -487,6 +488,7 @@ class BaseEngine:
         trigger_data: TriggerData,
         get_key: Callable[[Transition], str],
         set_target_as_state: bool = False,
+        branch_results: "list[BranchResult] | None" = None,
         **kwargs_extra,
     ):
         result = []
@@ -499,7 +501,10 @@ class BaseEngine:
             )
             kwargs.update(kwargs_extra)
 
-            result += self.sm._callbacks.call(get_key(transition), *args, **kwargs)
+            values = self.sm._callbacks.call(get_key(transition), *args, **kwargs)
+            if branch_results is not None:
+                branch_results.append(BranchResult.from_values(transition, values))
+            result += values
 
         return result
 
@@ -598,6 +603,7 @@ class BaseEngine:
         trigger_data: TriggerData,
         states_to_exit: OrderedSet[State],
         previous_configuration: OrderedSet[State],
+        branch_results: "list[BranchResult] | None" = None,
     ):
         """Enter the states as determined by the given transitions."""
         on_error = self._on_error_handler()
@@ -625,6 +631,7 @@ class BaseEngine:
             on_error=on_error_transition,
             previous_configuration=previous_configuration,
             new_configuration=new_configuration,
+            branch_results=branch_results,
         )
 
         if self.sm.atomic_configuration_update:
