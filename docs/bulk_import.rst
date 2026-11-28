@@ -21,7 +21,9 @@ Caveats
 
 * ``bulk_update()`` is only supported in Django 2.2 upwards.
 
-* Bulk operations do not work with many-to-many relationships.
+* Bulk operations do not write many-to-many relationships by default.  Set
+  :attr:`~import_export.options.ResourceOptions.use_bulk_m2m` to ``True`` to
+  persist them after each successful parent batch (see :ref:`bulk_m2m`).
 
 * Take care to ensure that instances are validated before bulk operations are called.  This means ensuring that
   resource fields are declared appropriately with the correct widgets.  If an exception is raised by a bulk operation,
@@ -37,6 +39,33 @@ Caveats
 For more information, please read the Django documentation on
 `bulk_create() <https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-create>`_ and
 `bulk_update() <https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-update>`_.
+
+.. _bulk_m2m:
+
+Many-to-many relationships
+==========================
+
+``bulk_create()`` and ``bulk_update()`` cannot write many-to-many relationships.
+By default, m2m fields are therefore skipped in bulk mode.  Set
+:attr:`~import_export.options.ResourceOptions.use_bulk_m2m` to ``True`` to run an
+explicit post-batch association phase::
+
+    class BookResource(resources.ModelResource):
+        class Meta:
+            model = Book
+            use_bulk = True
+            use_bulk_m2m = True
+
+Parent instances are written first, and then the m2m relationships for that batch
+are saved using the field's normal import behaviour.  The existing ``m2m_add``
+option is honoured, so a field configured with ``m2m_add=True`` adds to the
+existing relationships, while a field without it replaces them.
+
+The association phase only runs after the parent batch has been written
+successfully.  A failed parent batch (or a dry run) does not write relationships,
+so it cannot leave orphaned relationship rows.  Saving the relationships is
+performed per row, so each row is associated only with its own values; this
+partially reduces the performance benefit of bulk imports.
 
 .. _foreign_key_widget_performance:
 

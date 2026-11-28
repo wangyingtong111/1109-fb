@@ -146,6 +146,20 @@ class ResourceOptions:
     When bulk is enabled, objects are saved using bulk operations.
     """
 
+    use_bulk_m2m = False
+    """
+    Controls whether many-to-many relationships are saved after a bulk import.
+
+    Django's ``bulk_create()`` and ``bulk_update()`` do not support many-to-many
+    fields, so relationships are skipped when :attr:`use_bulk` is enabled.
+    Set this to ``True`` to persist the relationships after each batch of parent
+    instances has been written successfully.
+
+    The related objects are looked up for every row, so enabling this reduces
+    some of the performance benefit of bulk imports.  The default value is
+    ``False``.
+    """
+
     batch_size = 1000
     """
     The batch_size parameter controls how many objects are created in a single query.

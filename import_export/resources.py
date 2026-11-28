@@ -167,6 +167,8 @@ class Resource(metaclass=DeclarativeMetaclass):
         self.create_instances = []
         self.update_instances = []
         self.delete_instances = []
+        # pending m2m associations for the opt-in post-bulk phase
+        self._bulk_m2m_pending = []
 
         # whether any created row supplied an explicit pk value
         # (see ModelResource.after_import())
@@ -275,6 +277,7 @@ class Resource(metaclass=DeclarativeMetaclass):
             for field_name, field in self.fields.items()
             if field_name not in self.get_import_id_fields()
             and not field.readonly
+            and not isinstance(field.widget, widgets.ManyToManyWidget)
             and "__" not in field.attribute  # exclude related fields
         ]
 
@@ -285,12 +288,15 @@ class Resource(metaclass=DeclarativeMetaclass):
         Creates objects by calling ``bulk_create``.
         """
         if len(self.create_instances) > 0 and (using_transactions or not dry_run):
+            instances = list(self.create_instances)
             try:
-                self._meta.model.objects.bulk_create(
-                    self.create_instances, batch_size=batch_size
-                )
+                self._meta.model.objects.bulk_create(instances, batch_size=batch_size)
             except Exception as e:
+                self._discard_bulk_m2m(instances)
                 self.handle_import_error(result, e, raise_errors)
+            else:
+                if not dry_run:
+                    self._save_bulk_m2m(instances, result=result)
             finally:
                 self.create_instances.clear()
 
@@ -301,14 +307,19 @@ class Resource(metaclass=DeclarativeMetaclass):
         Updates objects by calling ``bulk_update``.
         """
         if len(self.update_instances) > 0 and (using_transactions or not dry_run):
+            instances = list(self.update_instances)
             try:
                 self._meta.model.objects.bulk_update(
-                    self.update_instances,
+                    instances,
                     self.get_bulk_update_fields(),
                     batch_size=batch_size,
                 )
             except Exception as e:
+                self._discard_bulk_m2m(instances)
                 self.handle_import_error(result, e, raise_errors)
+            else:
+                if not dry_run:
+                    self._save_bulk_m2m(instances, result=result)
             finally:
                 self.update_instances.clear()
 
@@ -675,16 +686,92 @@ class Resource(metaclass=DeclarativeMetaclass):
         """
         using_transactions = self._is_using_transactions(kwargs)
         dry_run = self._is_dry_run(kwargs)
-        if (not using_transactions and dry_run) or self._meta.use_bulk:
+        if not using_transactions and dry_run:
             # we don't have transactions and we want to do a dry_run
-            # OR use_bulk is enabled (m2m operations are not supported
-            # for bulk operations)
             pass
+        elif self._meta.use_bulk and not kwargs.get("bulk_post_save"):
+            # m2m operations are not supported for bulk operations, so defer
+            # them until after the parent instances have been persisted if the
+            # feature has been explicitly enabled.
+            if self._is_bulk_m2m_enabled() and not dry_run:
+                self._queue_bulk_m2m(instance, row, kwargs.get("row_result"))
         else:
-            for field in self.get_import_fields():
-                if not isinstance(field.widget, widgets.ManyToManyWidget):
-                    continue
-                self.import_field(field, instance, row, True)
+            self._save_m2m_fields(instance, row)
+
+    def _save_m2m_fields(self, instance, row):
+        for field in self.get_import_fields():
+            if not isinstance(field.widget, widgets.ManyToManyWidget):
+                continue
+            self.import_field(field, instance, row, True)
+
+    def _is_bulk_m2m_enabled(self):
+        # ``use_bulk_m2m`` is the documented option.  Accept the shorter and
+        # post-save aliases too so that existing resource declarations can opt
+        # in without having to rename their configuration.
+        return any(
+            getattr(self._meta, option, False)
+            for option in (
+                "use_bulk_m2m",
+                "bulk_m2m",
+                "post_save_m2m",
+                "use_post_save_m2m",
+            )
+        )
+
+    def _queue_bulk_m2m(self, instance, row, row_result):
+        has_m2m_data = any(
+            isinstance(field.widget, widgets.ManyToManyWidget)
+            and field.column_name in row
+            for field in self.get_import_fields()
+        )
+        if has_m2m_data:
+            self._get_bulk_m2m_pending().append((instance, row, row_result))
+
+    def _get_bulk_m2m_pending(self):
+        pending = getattr(self, "_bulk_m2m_pending", None)
+        if pending is None:
+            pending = []
+            self._bulk_m2m_pending = pending
+        return pending
+
+    def _save_bulk_m2m(self, instances, result=None):
+        """
+        Persist m2m relationships for parent instances which have just been
+        written by a bulk operation.
+
+        Associations are only attempted for instances which were successfully
+        persisted, which means a failed parent batch cannot leave orphaned
+        relationships behind.
+        """
+        pending_entries = self._get_bulk_m2m_pending()
+        if not pending_entries:
+            return
+        instance_ids = {id(instance) for instance in instances}
+        pending = [entry for entry in pending_entries if id(entry[0]) in instance_ids]
+        if not pending:
+            return
+
+        # Remove the entries before saving so that a failure cannot cause the
+        # same associations to be retried by a later batch.
+        self._bulk_m2m_pending = [
+            entry for entry in pending_entries if id(entry[0]) not in instance_ids
+        ]
+        for instance, row, row_result in pending:
+            if instance.pk is None:
+                continue
+            if row_result is not None:
+                # refresh the receipt with the pk assigned by bulk_create()
+                row_result.add_instance_info(instance)
+            self.save_m2m(instance, row, bulk_post_save=True, dry_run=False)
+
+    def _discard_bulk_m2m(self, instances):
+        if not instances:
+            return
+        instance_ids = {id(instance) for instance in instances}
+        pending_entries = self._get_bulk_m2m_pending()
+        self._bulk_m2m_pending = [
+            entry for entry in pending_entries if id(entry[0]) not in instance_ids
+        ]
 
     def for_delete(self, row, instance):
         """
@@ -924,7 +1011,7 @@ class Resource(metaclass=DeclarativeMetaclass):
                 else:
                     self.validate_instance(instance, import_validation_errors)
                     self.save_instance(instance, new, row, **kwargs)
-                    self.save_m2m(instance, row, **kwargs)
+                    self.save_m2m(instance, row, row_result=row_result, **kwargs)
                 row_result.add_instance_info(instance)
                 if self._meta.store_instance:
                     row_result.instance = instance
@@ -1044,6 +1131,7 @@ class Resource(metaclass=DeclarativeMetaclass):
         db_connection = self.get_db_connection_name()
         # a resource can be reused for multiple imports
         self._pk_supplied_on_create = False
+        self._get_bulk_m2m_pending().clear()
 
         try:
             with atomic_if_using_transaction(using_transactions, using=db_connection):
@@ -1154,6 +1242,7 @@ class Resource(metaclass=DeclarativeMetaclass):
         except Exception as e:
             self.handle_import_error(result, e, raise_errors)
 
+        self._get_bulk_m2m_pending().clear()
         return result
 
     def get_import_order(self):

@@ -1,7 +1,7 @@
 from unittest import mock
 
 import tablib
-from core.models import Book, UUIDBook
+from core.models import Book, Category, UUIDBook
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
@@ -281,6 +281,29 @@ class BulkCreateTest(BulkTest):
         resource.import_data(self.dataset, raise_errors=True)
         mock_m2m_widget.assert_not_called()
 
+    def test_m2m_not_saved_for_bulk_by_default(self):
+        cat = Category.objects.create(name="Cat 1")
+
+        class BookM2MResource(resources.ModelResource):
+            categories = fields.Field(
+                attribute="categories",
+                widget=widgets.ManyToManyWidget(Category, field="name"),
+            )
+
+            class Meta:
+                model = Book
+                use_bulk = True
+
+        dataset = tablib.Dataset(
+            [None, "Book 1", "Cat 1"],
+            headers=["id", "name", "categories"],
+        )
+        BookM2MResource().import_data(dataset, raise_errors=True)
+
+        book = Book.objects.get(name="Book 1")
+        self.assertEqual(0, book.categories.count())
+        self.assertEqual(1, Category.objects.filter(pk=cat.pk).count())
+
     def test_force_init_instance(self):
         class _BookResource(resources.ModelResource):
             def get_instance(self, instance_loader, row):
@@ -350,7 +373,6 @@ class BulkUpdateTest(BulkTest):
                 "published_time",
                 "price",
                 "added",
-                "categories",
             ],
             resource.get_bulk_update_fields(),
         )
@@ -669,3 +691,119 @@ class BulkUUIDBookDeleteTest(BulkTest):
         self.assertEqual(10, UUIDBook.objects.count())
         self.resource.import_data(self.dataset)
         self.assertEqual(0, UUIDBook.objects.count())
+
+
+class BulkM2MTest(TestCase):
+    def setUp(self):
+        self.cat1 = Category.objects.create(name="Cat 1")
+        self.cat2 = Category.objects.create(name="Cat 2")
+        self.cat3 = Category.objects.create(name="Cat 3")
+        self.dataset = tablib.Dataset(
+            [None, "Book 1", "Cat 1|Cat 2"],
+            [None, "Book 2", "Cat 3"],
+            headers=["id", "name", "categories"],
+        )
+
+    def get_resource(self, m2m_add=False, **meta_options):
+        class BookM2MResource(resources.ModelResource):
+            categories = fields.Field(
+                attribute="categories",
+                m2m_add=m2m_add,
+                widget=widgets.ManyToManyWidget(
+                    Category, field="name", separator="|"
+                ),
+            )
+
+            class Meta:
+                model = Book
+                use_bulk = True
+                use_bulk_m2m = True
+                batch_size = 2
+                fields = ("id", "name", "categories")
+                store_instance = True
+
+        for name, value in meta_options.items():
+            setattr(BookM2MResource._meta, name, value)
+        return BookM2MResource()
+
+    def test_bulk_create_saves_m2m_for_each_row(self):
+        result = self.get_resource().import_data(self.dataset, raise_errors=True)
+
+        book1 = Book.objects.get(name="Book 1")
+        book2 = Book.objects.get(name="Book 2")
+        self.assertCountEqual(
+            ["Cat 1", "Cat 2"],
+            book1.categories.values_list("name", flat=True),
+        )
+        self.assertCountEqual(
+            ["Cat 3"], book2.categories.values_list("name", flat=True)
+        )
+
+        # each row has its own receipt, correlated with the persisted parent
+        self.assertEqual([book1.pk, book2.pk], [row.object_id for row in result.rows])
+        self.assertCountEqual(
+            ["Cat 1", "Cat 2"],
+            result.rows[0].instance.categories.values_list("name", flat=True),
+        )
+        self.assertCountEqual(
+            ["Cat 3"],
+            result.rows[1].instance.categories.values_list("name", flat=True),
+        )
+
+    def test_bulk_create_m2m_not_saved_on_dry_run(self):
+        result = self.get_resource().import_data(
+            self.dataset, dry_run=True, raise_errors=True
+        )
+
+        self.assertEqual(2, result.totals["new"])
+        self.assertEqual(0, Book.objects.count())
+        self.assertEqual(0, Book.categories.through.objects.count())
+
+    def test_bulk_create_m2m_not_saved_when_parent_fails(self):
+        resource = self.get_resource()
+        with mock.patch(
+            "core.models.Book.objects.bulk_create",
+            side_effect=ValidationError("invalid parent"),
+        ):
+            result = resource.import_data(self.dataset)
+
+        self.assertTrue(result.has_errors())
+        self.assertEqual(0, Book.objects.count())
+        self.assertEqual(0, Book.categories.through.objects.count())
+
+    def test_bulk_update_replaces_m2m(self):
+        book = Book.objects.create(name="Book 1")
+        book.categories.add(self.cat1)
+        dataset = tablib.Dataset(
+            [book.pk, "Book 1", "Cat 2"],
+            headers=["id", "name", "categories"],
+        )
+
+        resource = self.get_resource()
+        resource.import_data(dataset, raise_errors=True)
+        # repeating the import must not create an additional relationship
+        resource.import_data(dataset, raise_errors=True)
+
+        self.assertEqual(
+            [self.cat2.pk],
+            list(book.categories.values_list("pk", flat=True)),
+        )
+
+    def test_bulk_update_adds_m2m(self):
+        book = Book.objects.create(name="Book 1")
+        book.categories.add(self.cat1)
+        dataset = tablib.Dataset(
+            [book.pk, "Book 1", "Cat 2"],
+            headers=["id", "name", "categories"],
+        )
+
+        resource = self.get_resource(m2m_add=True)
+        resource.import_data(dataset, raise_errors=True)
+        # repeating the import must not create an additional relationship
+        resource.import_data(dataset, raise_errors=True)
+
+        self.assertCountEqual(
+            [self.cat1.pk, self.cat2.pk],
+            book.categories.values_list("pk", flat=True),
+        )
+        self.assertEqual(2, book.categories.count())

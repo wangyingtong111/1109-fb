@@ -16,6 +16,7 @@ Deprecations
 Enhancements
 ############
 
+- Added the :attr:`~import_export.options.ResourceOptions.use_bulk_m2m` option to persist many-to-many relationships after each successful bulk create or update batch. Relationships are saved per row, are skipped on dry runs and failed parent batches, and honour the existing ``m2m_add`` add / replace behaviour.
 - Added :meth:`~import_export.widgets.Widget.is_equal` hook so that widgets control how :meth:`~import_export.resources.Resource.skip_row` compares imported values against persisted values. The date / time widgets and ``ManyToManyWidget`` override it (`2174 <https://github.com/django-import-export/django-import-export/pull/2174>`_)
 - Added :meth:`~import_export.widgets.ManyToManyWidget.get_queryset` to customize the related objects available during import (`2172 <https://github.com/django-import-export/django-import-export/pull/2172>`_)
 - Replace ``DEFAULT_FORMATS`` and ``BINARY_FORMATS`` constants with ``get_default_formats()`` and ``get_binary_formats()`` functions to avoid expensive library imports at Django startup (`2149 <https://github.com/django-import-export/django-import-export/issues/2149>`_)

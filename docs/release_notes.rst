@@ -81,6 +81,7 @@ Breaking changes
 
 * `PR 2145 <https://github.com/django-import-export/django-import-export/issues/2145>`_ enhanced the fields included in bulk updates.
   Read-only fields and related fields (those with ``__`` in the attribute) are excluded from bulk update.
+  Many-to-many fields are also excluded, because Django's `bulk_update()` only accepts concrete fields.
   This PR also fixed an issue where field name is used instead of attribute name, which is incorrect.
   If you have enabled ``use_bulk`` for imports then please test and ensure rows are still updated as expected.
 
