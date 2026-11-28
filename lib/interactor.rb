@@ -1,3 +1,4 @@
+require "interactor/compensation"
 require "interactor/context"
 require "interactor/error"
 require "interactor/hooks"
@@ -21,6 +22,7 @@ module Interactor
     base.class_eval do
       extend ClassMethods
       include Hooks
+      prepend Compensation
 
       # Public: Gets the Interactor::Context of the Interactor instance.
       attr_reader :context
@@ -147,6 +149,7 @@ module Interactor
       context.called!(self)
     end
   rescue
+    run_compensations
     context.rollback!
     raise
   end
@@ -165,5 +168,60 @@ module Interactor
   #
   # Returns nothing.
   def rollback
+  end
+
+  # Public: Register a compensation for a segment of work completed during
+  # invocation. Compensations may be registered as the interactor progresses
+  # through its individual actions. If the interactor fails partway through
+  # invocation, only the compensations registered so far are run, in reverse
+  # order of registration. If the interactor succeeds but the context is
+  # rolled back later, the registered compensations are run before the
+  # interactor's "rollback" method. Each registered compensation is run at
+  # most once.
+  #
+  # block - A block undoing the segment of work just completed.
+  #
+  # Examples
+  #
+  #   class IssueCredential
+  #     include Interactor
+  #
+  #     def call
+  #       box = allocate_box!
+  #       compensate { release_box(box) }
+  #
+  #       reservation = reserve_number!
+  #       compensate { release_reservation(reservation) }
+  #
+  #       context.credential = print_credential!(reservation)
+  #       compensate { revoke_credential(context.credential) }
+  #     end
+  #   end
+  #
+  # Returns nothing.
+  def compensate(&block)
+    _compensations << block
+    nil
+  end
+
+  # Internal: Run and clear any compensations registered via the "compensate"
+  # method, in reverse order of registration. Clearing the registered
+  # compensations before running them ensures that each compensation is run
+  # at most once.
+  #
+  # Returns nothing.
+  def run_compensations
+    compensations = _compensations
+    @_compensations = []
+    compensations.reverse_each(&:call)
+    nil
+  end
+
+  # Internal: An Array of compensation blocks registered against this
+  # interactor instance.
+  #
+  # Returns an Array of Procs or an empty Array.
+  def _compensations
+    @_compensations ||= []
   end
 end

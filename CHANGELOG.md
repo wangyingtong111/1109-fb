@@ -1,3 +1,6 @@
+## Unreleased
+* [FEATURE] Add `compensate` for registering per-segment compensations during interactor invocation
+
 ## 3.2.0 / 2025-07-10
 * [BUGFIX] Raise failures from nested contexts [#170]
 * [FEATURE] Add `ostruct` dependency to gemspec.

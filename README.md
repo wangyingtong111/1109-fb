@@ -470,6 +470,40 @@ end
 interactor should have a single purpose, there should be no need to clean up
 after any failed interactor.
 
+#### Compensation
+
+Sometimes a single interactor performs several external actions in sequence,
+and a failure partway through leaves earlier actions already committed. Use
+the `compensate` method to register a compensation for each segment of work
+as soon as it completes:
+
+```ruby
+class IssueCredential
+  include Interactor
+
+  def call
+    box = allocate_box!
+    compensate { release_box(box) }
+
+    reservation = reserve_number!
+    compensate { release_reservation(reservation) }
+
+    context.credential = print_credential!(reservation)
+    compensate { revoke_credential(context.credential) }
+  end
+end
+```
+
+If the interactor fails partway through, only the compensations registered so
+far are run, in reverse order of registration. In the example above, if
+printing the credential is rejected, the reservation and the box are released
+but no revocation is issued for a credential that was never printed.
+
+If the interactor succeeds but a later interactor fails, the registered
+compensations run when the context is rolled back, before the interactor's
+own `rollback` method. Each registered compensation runs at most once, and
+interactors that never use `compensate` are unaffected.
+
 ## Testing Interactors
 
 When written correctly, an interactor is easy to test because it only *does* one
