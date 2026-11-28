@@ -422,6 +422,116 @@ describe Grape::DSL::InsideRoute do
         end
       end
     end
+
+    describe 'deep' do
+      it 'fills complementary fields of one key into one segment' do
+        subject.present :summary, { source: 'manual' }, deep: true
+        subject.present :summary, { count: 3 }, deep: true
+
+        expect(subject.body).to eq(summary: { source: 'manual', count: 3 })
+      end
+
+      it 'fills the response root when no key is given' do
+        subject.present({ report: { summary: { source: 'manual' } } }, deep: true)
+        subject.present({ report: { summary: { count: 3 } } }, deep: true)
+
+        expect(subject.body).to eq(report: { summary: { source: 'manual', count: 3 } })
+      end
+
+      it 'accepts merge, deep_merge and combine as explicit opt-ins' do
+        subject.present :summary, { source: 'manual' }, merge: true
+        subject.present :summary, { count: 3 }, deep_merge: true
+        subject.present :summary, { checked: true }, combine: true
+
+        expect(subject.body).to eq(summary: { source: 'manual', count: 3, checked: true })
+      end
+
+      it 'keeps a value the two presents agree on' do
+        subject.present :summary, { count: 3 }, deep: true
+        subject.present :summary, { count: 3, source: 'manual' }, deep: true
+
+        expect(subject.body).to eq(summary: { count: 3, source: 'manual' })
+      end
+
+      it 'reports the path of a scalar the two presents disagree on' do
+        subject.present :summary, { source: 'manual', count: 2 }, deep: true
+        expect do
+          subject.present :summary, { count: 3 }, deep: true
+        end.to raise_error Grape::Exceptions::ConflictingPresent, /summary\.count/
+      end
+
+      it 'reports the same path whichever present ran first' do
+        subject.present :summary, { count: 3 }, deep: true
+        expect do
+          subject.present :summary, { source: 'manual', count: 2 }, deep: true
+        end.to raise_error Grape::Exceptions::ConflictingPresent, /summary\.count/
+      end
+
+      it 'reports every conflicting path in a stable order' do
+        subject.present :summary, { count: 2, source: 'manual' }, deep: true
+        expect { subject.present :summary, { source: 'generated', count: 3 }, deep: true }.to raise_error(Grape::Exceptions::ConflictingPresent) do |error|
+          expect(error.paths).to eq [%i[summary count], %i[summary source]]
+        end
+      end
+
+      it 'reports the response root when the two presents are not both Hashes' do
+        subject.present 'manual', deep: true
+        expect do
+          subject.present 'counted', deep: true
+        end.to raise_error Grape::Exceptions::ConflictingPresent, /\(root\)/
+      end
+
+      it 'reports a segment that is a scalar in one present and a Hash in the other' do
+        subject.present :summary, { source: 'manual' }, deep: true
+        expect do
+          subject.present :summary, 'text', deep: true
+        end.to raise_error Grape::Exceptions::ConflictingPresent, /summary/
+      end
+
+      it 'does not concatenate two different lists' do
+        subject.present :summary, { items: [1] }, deep: true
+        expect do
+          subject.present :summary, { items: [2] }, deep: true
+        end.to raise_error Grape::Exceptions::ConflictingPresent, /summary\.items/
+      end
+
+      it 'keeps an equal list' do
+        subject.present :summary, { items: [1] }, deep: true
+        subject.present :summary, { items: [1], count: 3 }, deep: true
+
+        expect(subject.body).to eq(summary: { items: [1], count: 3 })
+      end
+
+      it 'keeps the entity conversion and the root wrapper' do
+        entity = Class.new do
+          def self.represent(object, **)
+            Struct.new(:object) do
+              def serializable_hash = object
+            end.new(object)
+          end
+        end
+
+        subject.present :body, { source: 'manual' }, root: :summary, deep: true
+        subject.present :body, { count: 3 }, with: entity, root: :summary, deep: true
+
+        expect(subject.body).to eq(body: { summary: { source: 'manual', count: 3 } })
+      end
+
+      it 'keeps the plain override available without the option' do
+        subject.present :summary, { source: 'manual' }
+        subject.present :summary, { count: 3 }
+
+        expect(subject.body).to eq(summary: { count: 3 })
+      end
+
+      it 'does not modify the Hash it was handed' do
+        representation = { source: 'manual' }
+        subject.present :summary, representation, deep: true
+        subject.present :summary, { count: 3 }, deep: true
+
+        expect(representation).to eq(source: 'manual')
+      end
+    end
   end
 
   describe '#declared' do

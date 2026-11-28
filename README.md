@@ -3800,6 +3800,28 @@ The response will be
   }
 ```
 
+By default, a later `present` under the same key replaces the segment an earlier one set. Pass `deep: true` when several modules fill in complementary fields of one segment:
+
+```ruby
+get '/report' do
+  present :summary, { source: 'manual' }, deep: true
+  present :summary, { count: 3 }, deep: true
+end
+```
+
+The response contains both fields:
+
+```ruby
+{
+  summary: {
+    source: 'manual',
+    count: 3
+  }
+}
+```
+
+`deep: true` combines hashes field by field and keeps a value the presentations agree on. If the same path is presented with different values, Grape raises `Grape::Exceptions::ConflictingPresent` naming that path, such as `summary.count`, so the result does not depend on the order the calls ran in. An array is treated as one value: equal arrays are kept, and different arrays are reported as a conflict rather than concatenated. Without `deep: true`, the previous replace-the-whole-segment behavior is unchanged.
+
 In addition to separately organizing entities, it may be useful to put them as namespaced classes underneath the model they represent.
 
 ```ruby
