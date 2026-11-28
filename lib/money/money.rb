@@ -252,9 +252,7 @@ class Money
   #
   # @return [BigDecimal::ROUND_MODE] rounding mode
   def self.rounding_mode
-    return Thread.current[:money_rounding_mode] if Thread.current[:money_rounding_mode]
-
-    @rounding_mode
+    thread_local_rounding_mode.nil? ? @rounding_mode : thread_local_rounding_mode
   end
 
   # Temporarily changes the rounding mode in a given block.
@@ -271,12 +269,21 @@ class Money
   #     Money.new(1200) * BigDecimal('0.029')
   #   end
   def self.with_rounding_mode(mode)
-    original_mode = Thread.current[:money_rounding_mode]
+    original_mode = thread_local_rounding_mode
     Thread.current[:money_rounding_mode] = mode
     yield
   ensure
     Thread.current[:money_rounding_mode] = original_mode
   end
+
+  # Reads the per-thread rounding mode override without treating a falsy
+  # value (e.g. +BigDecimal::ROUND_DOWN+, which is +0+) as "unset".
+  #
+  # @return [BigDecimal::ROUND_MODE, nil]
+  def self.thread_local_rounding_mode
+    Thread.current[:money_rounding_mode]
+  end
+  private_class_method :thread_local_rounding_mode
 
   # Adds a new exchange rate to the default bank and return the rate.
   #

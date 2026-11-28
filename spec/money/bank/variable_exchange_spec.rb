@@ -84,6 +84,18 @@ RSpec.describe Money::Bank::VariableExchange do
         it "doesn't lose precision when handling larger amounts" do
           expect(bank.exchange_with(Money.new(100_000_000_000_000_01, "USD"), "EUR")).to eq Money.new(133_000_000_000_000_01, "EUR")
         end
+
+        it "rounds the exchanged result using the declared rounding mode" do
+          bank.add_rate("USD", "JPY", 1.0)
+
+          Money.with_rounding_mode(BigDecimal::ROUND_HALF_EVEN) do
+            expect(bank.exchange_with(Money.new(250, "USD"), "JPY").fractional).to eq 2
+          end
+
+          Money.with_rounding_mode(BigDecimal::ROUND_HALF_UP) do
+            expect(bank.exchange_with(Money.new(250, "USD"), "JPY").fractional).to eq 3
+          end
+        end
       end
     end
 

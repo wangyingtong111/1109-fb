@@ -316,6 +316,68 @@ RSpec.describe Money do
 
       expect(Money.rounding_mode).to eq(BigDecimal::ROUND_HALF_UP)
     end
+
+    it "keeps interleaved half-up and half-even branches independent" do
+      amount = BigDecimal("2.5")
+      payment_result = nil
+      reconciliation_result = nil
+
+      payment = Thread.new do
+        Money.with_rounding_mode(BigDecimal::ROUND_HALF_UP) do
+          sleep 0.05
+          payment_result = Money.new(amount).round.fractional
+        end
+      end
+
+      reconciliation = Thread.new do
+        sleep 0.01
+        Money.with_rounding_mode(BigDecimal::ROUND_HALF_EVEN) do
+          reconciliation_result = Money.new(amount).round.fractional
+        end
+      end
+
+      [payment, reconciliation].each(&:join)
+
+      expect(payment_result).to eq(3)
+      expect(reconciliation_result).to eq(2)
+      expect(Money.rounding_mode).to eq(BigDecimal::ROUND_HALF_UP)
+    end
+
+    it "honors a falsy rounding mode such as ROUND_DOWN" do
+      Money.with_rounding_mode(BigDecimal::ROUND_DOWN) do
+        expect(Money.rounding_mode).to eq(BigDecimal::ROUND_DOWN)
+        expect(Money.from_amount(1.999).to_d).to eq(BigDecimal("1.99"))
+      end
+
+      expect(Money.rounding_mode).to eq(BigDecimal::ROUND_HALF_UP)
+    end
+
+    it "restores the original mode when the block raises" do
+      begin
+        Money.with_rounding_mode(BigDecimal::ROUND_HALF_EVEN) do
+          raise "branch failed"
+        end
+      rescue RuntimeError
+      end
+
+      expect(Money.rounding_mode).to eq(BigDecimal::ROUND_HALF_UP)
+      expect(Money.new(BigDecimal("2.5")).round.fractional).to eq(3)
+    end
+
+    it "restores the outer mode when a nested block raises" do
+      Money.with_rounding_mode(BigDecimal::ROUND_DOWN) do
+        begin
+          Money.with_rounding_mode(BigDecimal::ROUND_HALF_EVEN) do
+            raise "inner branch failed"
+          end
+        rescue RuntimeError
+        end
+
+        expect(Money.rounding_mode).to eq(BigDecimal::ROUND_DOWN)
+      end
+
+      expect(Money.rounding_mode).to eq(BigDecimal::ROUND_HALF_UP)
+    end
   end
 
   describe ".with_bank" do

@@ -240,6 +240,10 @@ class Money
   #   end
   def self.with_rounding_mode: (untyped mode) { () -> untyped } -> untyped
 
+  # Reads the per-thread rounding mode override without treating a falsy
+  # value (e.g. BigDecimal::ROUND_DOWN, which is 0) as "unset".
+  private def self.thread_local_rounding_mode: () -> untyped
+
   # Temporarily changes the default bank in the current thread only
   #
   # @param [Money::Bank::Base] bank The bank to use within the block

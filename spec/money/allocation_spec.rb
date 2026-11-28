@@ -64,6 +64,16 @@ RSpec.describe Money::Allocation do
         )
         expect(parts.sum).to eq(amount)
       end
+
+      it "rounds precision splits using the declared rounding mode" do
+        Money.with_rounding_mode(BigDecimal::ROUND_HALF_EVEN) do
+          expect(described_class.generate(BigDecimal("2.5"), [1], 0)).to eq([BigDecimal("2")])
+        end
+
+        Money.with_rounding_mode(BigDecimal::ROUND_HALF_UP) do
+          expect(described_class.generate(BigDecimal("2.5"), [1], 0)).to eq([BigDecimal("3")])
+        end
+      end
     end
   end
 

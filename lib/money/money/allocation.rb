@@ -55,7 +55,7 @@ class Money
             if round_to_whole
               current_split.truncate
             elsif round_to_precision
-              current_split.round(decimal_cutoff)
+              current_split.round(decimal_cutoff, Money.rounding_mode)
             else
               current_split
             end
