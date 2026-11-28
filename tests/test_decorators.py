@@ -15,6 +15,7 @@ from marshmallow import (
     validates,
     validates_schema,
 )
+from marshmallow.exceptions import MarshmallowError
 from tests.base import predicate
 
 
@@ -985,3 +986,232 @@ def test_post_load_method_that_appends_to_data():
 
     schema = MySchema(many=True)
     assert schema.load([{"foo": 24}]) == [{"foo": 24}, {"foo": 42}]
+
+
+def test_hook_order_without_depends_on_remains_alphabetical():
+    class OrderedSchema(Schema):
+        @pre_load
+        def zeta(self, data, **kwargs):
+            return data
+
+        @pre_load
+        def alpha(self, data, **kwargs):
+            return data
+
+    assert [name for name, _, _ in OrderedSchema._hooks[pre_load.__name__]] == [
+        "alpha",
+        "zeta",
+    ]
+
+
+def test_depends_on_runs_prerequisite_first_even_when_name_sorts_later():
+    class DeclarationSchema(Schema):
+        value = fields.Integer()
+
+        @pre_load
+        def normalize_units(self, data, **kwargs):
+            data["value"] = int(data["value"]) * 10
+            return data
+
+        @pre_load(depends_on="normalize_units")
+        def validate_sum(self, data, **kwargs):
+            if data["value"] != 40:
+                raise ValidationError("sum mismatch")
+            return data
+
+    assert [
+        name for name, _, _ in DeclarationSchema._hooks[pre_load.__name__]
+    ] == ["normalize_units", "validate_sum"]
+    assert DeclarationSchema().load({"value": "4"}) == {"value": 40}
+    with pytest.raises(ValidationError):
+        DeclarationSchema().load({"value": "5"})
+
+
+def test_depends_on_respects_overridden_prerequisite_in_subclass():
+    class BaseSchema(Schema):
+        value = fields.Integer()
+
+        @pre_load
+        def normalize_units(self, data, **kwargs):
+            data["value"] = int(data["value"])
+            return data
+
+        @pre_load(depends_on="normalize_units")
+        def validate_sum(self, data, **kwargs):
+            if data["value"] <= 0:
+                raise ValidationError("non-positive value")
+            return data
+
+    class ChildSchema(BaseSchema):
+        @pre_load
+        def normalize_units(self, data, **kwargs):
+            data["value"] = int(data["value"]) * 2
+            return data
+
+    assert [name for name, _, _ in ChildSchema._hooks[pre_load.__name__]] == [
+        "normalize_units",
+        "validate_sum",
+    ]
+    assert ChildSchema().load({"value": "3"}) == {"value": 6}
+    with pytest.raises(ValidationError):
+        ChildSchema().load({"value": "0"})
+
+
+def test_depends_on_accepts_a_sequence_of_prerequisites():
+    class MultiDepSchema(Schema):
+        @pre_load
+        def step_a(self, data, **kwargs):
+            data["trace"].append("a")
+            return data
+
+        @pre_load
+        def step_b(self, data, **kwargs):
+            data["trace"].append("b")
+            return data
+
+        @pre_load(depends_on=("step_a", "step_b"))
+        def step_c(self, data, **kwargs):
+            assert data["trace"] == ["a", "b"]
+            data["trace"].append("c")
+            return data
+
+    schema = MultiDepSchema(unknown=EXCLUDE)
+    assert [name for name, _, _ in MultiDepSchema._hooks[pre_load.__name__]] == [
+        "step_a",
+        "step_b",
+        "step_c",
+    ]
+    schema.load({"trace": []})
+
+
+def test_depends_on_supports_transitive_chain_against_name_order():
+    class ChainSchema(Schema):
+        trace = fields.List(fields.String())
+
+        # Name order is z_first, z_second, z_third, but the declarations
+        # describe the opposite execution direction.
+        @pre_load(depends_on="z_second")
+        def z_first(self, data, **kwargs):
+            data["trace"].append("first")
+            return data
+
+        @pre_load(depends_on="z_third")
+        def z_second(self, data, **kwargs):
+            data["trace"].append("second")
+            return data
+
+        @pre_load
+        def z_third(self, data, **kwargs):
+            data["trace"].append("third")
+            return data
+
+    schema = ChainSchema(unknown=EXCLUDE)
+    assert [name for name, _, _ in ChainSchema._hooks[pre_load.__name__]] == [
+        "z_third",
+        "z_second",
+        "z_first",
+    ]
+    result = schema.load({"trace": []})
+    assert result["trace"] == ["third", "second", "first"]
+
+
+def test_depends_on_works_for_every_hook_group():
+    class AllHooksSchema(Schema):
+        value = fields.Integer()
+
+        @pre_dump(depends_on="second_pre_dump")
+        def first_pre_dump(self, item, **kwargs):
+            item["value"] += 1
+            return item
+
+        @pre_dump
+        def second_pre_dump(self, item, **kwargs):
+            item["value"] *= 2
+            return item
+
+        @validates_schema(depends_on="second_validator")
+        def first_validator(self, data, **kwargs):
+            assert data["value"] > 5
+
+        @validates_schema
+        def second_validator(self, data, **kwargs):
+            pass
+
+        @post_load(depends_on="second_post_load")
+        def first_post_load(self, data, **kwargs):
+            data["post"] = "first"
+            return data
+
+        @post_load
+        def second_post_load(self, data, **kwargs):
+            data["post"] = "second"
+            return data
+
+    assert [name for name, _, _ in AllHooksSchema._hooks[pre_dump.__name__]] == [
+        "second_pre_dump",
+        "first_pre_dump",
+    ]
+    assert [
+        name for name, _, _ in AllHooksSchema._hooks[validates_schema.__name__]
+    ] == ["second_validator", "first_validator"]
+    assert [name for name, _, _ in AllHooksSchema._hooks[post_load.__name__]] == [
+        "second_post_load",
+        "first_post_load",
+    ]
+    assert AllHooksSchema().load({"value": 6}) == {
+        "value": 6,
+        "post": "first",
+    }
+    assert AllHooksSchema().dump({"value": 6}) == {"value": 13}
+
+
+def test_depends_on_cycle_is_reported_at_class_creation():
+    with pytest.raises(MarshmallowError, match="Cyclic depends_on"):
+
+        class CyclicSchema(Schema):
+            @pre_load(depends_on="step_b")
+            def step_a(self, data, **kwargs):
+                return data
+
+            @pre_load(depends_on="step_a")
+            def step_b(self, data, **kwargs):
+                return data
+
+
+def test_depends_on_unknown_prerequisite_is_reported_at_class_creation():
+    with pytest.raises(MarshmallowError, match="no hook method with that name"):
+
+        class MissingDepSchema(Schema):
+            @pre_load(depends_on="missing_step")
+            def step_a(self, data, **kwargs):
+                return data
+
+
+def test_depends_on_is_scoped_to_the_hook_group():
+    with pytest.raises(MarshmallowError, match="validates_schema"):
+
+        class CrossGroupSchema(Schema):
+            @pre_load
+            def normalize_units(self, data, **kwargs):
+                return data
+
+            @validates_schema(depends_on="normalize_units")
+            def validate_sum(self, data, **kwargs):
+                pass
+
+
+def test_depends_on_stored_on_resolved_hooks():
+    class StoredSchema(Schema):
+        @pre_load
+        def prerequisite(self, data, **kwargs):
+            return data
+
+        @pre_load(depends_on="prerequisite")
+        def dependent(self, data, **kwargs):
+            return data
+
+    kwargs_by_name = {
+        name: kwargs for name, _, kwargs in StoredSchema._hooks[pre_load.__name__]
+    }
+    assert kwargs_by_name["prerequisite"] == {}
+    assert kwargs_by_name["dependent"]["depends_on"] == ("prerequisite",)

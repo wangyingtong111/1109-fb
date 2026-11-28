@@ -60,9 +60,11 @@ Example: ::
     methods are not supported.
 
 .. warning::
-    The invocation order of decorated methods of the same type is not guaranteed.
-    If you need to guarantee order of different processing steps, you should put
-    them in the same processing method.
+    By default, the invocation order of decorated methods of the same type is
+    not guaranteed: they are collected in method-name order. Pass a
+    ``depends_on`` argument (a method name or a sequence of method names) to a
+    decorator to declare same-group prerequisites that must run first. If you
+    need even tighter coupling, put the processing steps in the same method.
 """
 
 from __future__ import annotations
@@ -70,6 +72,7 @@ from __future__ import annotations
 import functools
 import typing
 from collections import defaultdict
+from collections.abc import Sequence
 
 PRE_DUMP = "pre_dump"
 POST_DUMP = "post_dump"
@@ -83,15 +86,23 @@ class MarshmallowHook:
     __marshmallow_hook__: dict[str, list[tuple[bool, typing.Any]]] | None = None
 
 
-def validates(*field_names: str) -> typing.Callable[..., typing.Any]:
+def validates(
+    *field_names: str,
+    depends_on: str | Sequence[str] | None = None,
+) -> typing.Callable[..., typing.Any]:
     """Register a validator method for field(s).
 
     :param field_names: Names of the fields that the method validates.
+    :param depends_on: Name (or names) of another hook method of the same
+        group that must run before this one.
 
     .. versionchanged:: 4.0.0 Accepts multiple field names as positional arguments.
     .. versionchanged:: 4.0.0 Decorated methods receive ``data_key`` as a keyword argument.
+    .. versionchanged:: 4.5.0 Add the ``depends_on`` parameter.
     """
-    return set_hook(None, VALIDATES, field_names=field_names)
+    return set_hook(
+        None, VALIDATES, field_names=field_names, depends_on=depends_on
+    )
 
 
 def validates_schema(
@@ -100,6 +111,7 @@ def validates_schema(
     pass_collection: bool = False,
     pass_original: bool = False,
     skip_on_field_errors: bool = True,
+    depends_on: str | Sequence[str] | None = None,
 ) -> typing.Callable[..., typing.Any]:
     """Register a schema-level validator.
 
@@ -120,6 +132,8 @@ def validates_schema(
     .. versionchanged:: 4.0.0 ``pass_many`` is renamed to ``pass_collection``.
     .. versionchanged:: 4.0.0 ``pass_collection``, ``pass_original``, and ``skip_on_field_errors``
         are keyword-only arguments.
+    .. versionchanged:: 4.5.0 Add the ``depends_on`` parameter to control the
+        invocation order of hooks of the same type.
     """
     return set_hook(
         fn,
@@ -127,6 +141,7 @@ def validates_schema(
         many=pass_collection,
         pass_original=pass_original,
         skip_on_field_errors=skip_on_field_errors,
+        depends_on=depends_on,
     )
 
 
@@ -134,6 +149,7 @@ def pre_dump(
     fn: typing.Callable[..., typing.Any] | None = None,
     *,
     pass_collection: bool = False,
+    depends_on: str | Sequence[str] | None = None,
 ) -> typing.Callable[..., typing.Any]:
     """Register a method to invoke before serializing an object. The method
     receives the object to be serialized and returns the processed object.
@@ -145,8 +161,10 @@ def pre_dump(
     .. versionchanged:: 3.0.0 ``many`` is always passed as a keyword argument to the decorated method.
     .. versionchanged:: 4.0.0 ``pass_many`` is renamed to ``pass_collection``.
     .. versionchanged:: 4.0.0 ``pass_collection`` is a keyword-only argument.
+    .. versionchanged:: 4.5.0 Add the ``depends_on`` parameter to control the
+        invocation order of hooks of the same type.
     """
-    return set_hook(fn, PRE_DUMP, many=pass_collection)
+    return set_hook(fn, PRE_DUMP, many=pass_collection, depends_on=depends_on)
 
 
 def post_dump(
@@ -154,6 +172,7 @@ def post_dump(
     *,
     pass_collection: bool = False,
     pass_original: bool = False,
+    depends_on: str | Sequence[str] | None = None,
 ) -> typing.Callable[..., typing.Any]:
     """Register a method to invoke after serializing an object. The method
     receives the serialized object and returns the processed object.
@@ -168,14 +187,23 @@ def post_dump(
     .. versionchanged:: 3.0.0 ``many`` is always passed as a keyword argument to the decorated method.
     .. versionchanged:: 4.0.0 ``pass_many`` is renamed to ``pass_collection``.
     .. versionchanged:: 4.0.0 ``pass_collection`` and ``pass_original`` are keyword-only arguments.
+    .. versionchanged:: 4.5.0 Add the ``depends_on`` parameter to control the
+        invocation order of hooks of the same type.
     """
-    return set_hook(fn, POST_DUMP, many=pass_collection, pass_original=pass_original)
+    return set_hook(
+        fn,
+        POST_DUMP,
+        many=pass_collection,
+        pass_original=pass_original,
+        depends_on=depends_on,
+    )
 
 
 def pre_load(
     fn: typing.Callable[..., typing.Any] | None = None,
     *,
     pass_collection: bool = False,
+    depends_on: str | Sequence[str] | None = None,
 ) -> typing.Callable[..., typing.Any]:
     """Register a method to invoke before deserializing an object. The method
     receives the data to be deserialized and returns the processed data.
@@ -189,8 +217,10 @@ def pre_load(
     .. versionchanged:: 4.0.0 ``pass_many`` is renamed to ``pass_collection``.
     .. versionchanged:: 4.0.0 ``pass_collection`` is a keyword-only argument.
     .. versionchanged:: 4.0.0 ``unknown`` is passed as a keyword argument to the decorated method.
+    .. versionchanged:: 4.5.0 Add the ``depends_on`` parameter to control the
+        invocation order of hooks of the same type.
     """
-    return set_hook(fn, PRE_LOAD, many=pass_collection)
+    return set_hook(fn, PRE_LOAD, many=pass_collection, depends_on=depends_on)
 
 
 def post_load(
@@ -198,6 +228,7 @@ def post_load(
     *,
     pass_collection: bool = False,
     pass_original: bool = False,
+    depends_on: str | Sequence[str] | None = None,
 ) -> typing.Callable[..., typing.Any]:
     """Register a method to invoke after deserializing an object. The method
     receives the deserialized data and returns the processed data.
@@ -214,8 +245,16 @@ def post_load(
     .. versionchanged:: 4.0.0 ``pass_many`` is renamed to ``pass_collection``.
     .. versionchanged:: 4.0.0 ``pass_collection`` and ``pass_original`` are keyword-only arguments.
     .. versionchanged:: 4.0.0 ``unknown`` is passed as a keyword argument to the decorated method.
+    .. versionchanged:: 4.5.0 Add the ``depends_on`` parameter to control the
+        invocation order of hooks of the same type.
     """
-    return set_hook(fn, POST_LOAD, many=pass_collection, pass_original=pass_original)
+    return set_hook(
+        fn,
+        POST_LOAD,
+        many=pass_collection,
+        pass_original=pass_original,
+        depends_on=depends_on,
+    )
 
 
 def set_hook(
@@ -223,6 +262,7 @@ def set_hook(
     tag: str,
     *,
     many: bool = False,
+    depends_on: str | Sequence[str] | None = None,
     **kwargs: typing.Any,
 ) -> typing.Callable[..., typing.Any]:
     """Mark decorated function as a hook to be picked up later.
@@ -237,7 +277,9 @@ def set_hook(
     """
     # Allow using this as either a decorator or a decorator factory.
     if fn is None:
-        return functools.partial(set_hook, tag=tag, many=many, **kwargs)
+        return functools.partial(
+            set_hook, tag=tag, many=many, depends_on=depends_on, **kwargs
+        )
 
     # Set a __marshmallow_hook__ attribute instead of wrapping in some class,
     # because I still want this to end up as a normal (unbound) method.
@@ -247,7 +289,12 @@ def set_hook(
     except AttributeError:
         function.__marshmallow_hook__ = hook_config = defaultdict(list)
     # Also save the kwargs for the tagged function on
-    # __marshmallow_hook__, keyed by <tag>
+    # __marshmallow_hook__, keyed by <tag>. Normalize depends_on to a tuple
+    # of prerequisite method names so the metaclass can order the hooks.
+    if isinstance(depends_on, str):
+        kwargs["depends_on"] = (depends_on,)
+    elif depends_on is not None:
+        kwargs["depends_on"] = tuple(depends_on)
     if hook_config is not None:
         hook_config[tag].append((many, kwargs))
 

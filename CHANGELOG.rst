@@ -1,6 +1,19 @@
 Changelog
 =========
 
+4.5.0 (unreleased)
+------------------
+
+Features:
+
+- Add a ``depends_on`` parameter to the hook decorators (``pre_load``,
+  ``post_load``, ``pre_dump``, ``post_dump``, ``validates_schema`` and
+  ``validates``) to declare same-group prerequisite hooks. Declared
+  prerequisites run before the dependent hook regardless of method-name
+  ordering. Cyclic or unknown ``depends_on`` declarations raise
+  `MarshmallowError <marshmallow.exceptions.MarshmallowError>` at class
+  creation. Hooks without a declaration keep their previous, name-based order.
+
 4.4.0 (2026-11-03)
 ------------------
 

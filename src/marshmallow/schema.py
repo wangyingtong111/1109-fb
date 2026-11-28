@@ -30,7 +30,12 @@ from marshmallow.decorators import (
     VALIDATES_SCHEMA,
 )
 from marshmallow.error_store import ErrorStore
-from marshmallow.exceptions import SCHEMA, StringNotCollectionError, ValidationError
+from marshmallow.exceptions import (
+    SCHEMA,
+    MarshmallowError,
+    StringNotCollectionError,
+    ValidationError,
+)
 from marshmallow.orderedset import OrderedSet
 from marshmallow.utils import (
     get_value,
@@ -84,6 +89,65 @@ def _get_fields_by_mro(klass: SchemaMeta):
         ),
         [],
     )
+
+
+def _order_hooks(
+    tag: str,
+    hooks: list[tuple[str, bool, dict]],
+) -> list[tuple[str, bool, dict]]:
+    """Order the hooks of a single tag based on their ``depends_on`` declarations.
+
+    Hooks without a ``depends_on`` declaration keep the order in which they
+    were resolved (method-name order). Declared prerequisites are run first,
+    even when their names would otherwise sort later. A stable topological
+    sort is used, so hooks that are not related by a declaration remain in
+    their original relative order.
+    """
+    entries: dict[str, list[tuple[bool, dict]]] = defaultdict(list)
+    names: list[str] = []
+    for attr_name, many, kwargs in hooks:
+        if attr_name not in entries:
+            names.append(attr_name)
+        entries[attr_name].append((many, kwargs))
+
+    prerequisites: dict[str, set[str]] = {}
+    for attr_name in names:
+        deps: set[str] = set()
+        for _, kwargs in entries[attr_name]:
+            deps.update(kwargs.get("depends_on", ()))
+        for dependency in deps:
+            if dependency not in entries:
+                raise MarshmallowError(
+                    f'Hook "{attr_name}" depends on "{dependency}", but no '
+                    f'hook method with that name was found in the "{tag}" group.'
+                )
+        prerequisites[attr_name] = deps
+
+    ordered_names: list[str] = []
+    resolved: set[str] = set()
+    remaining = set(names)
+    while remaining:
+        progressed = False
+        for attr_name in names:
+            if attr_name in resolved:
+                continue
+            if prerequisites[attr_name] <= resolved:
+                ordered_names.append(attr_name)
+                resolved.add(attr_name)
+                remaining.discard(attr_name)
+                progressed = True
+        if not progressed:
+            cycle = sorted(remaining)
+            raise MarshmallowError(
+                f"Cyclic depends_on declaration detected among {tag} hooks: "
+                + ", ".join(cycle)
+            )
+
+    return [
+        (attr_name, many, kwargs)
+        for attr_name in ordered_names
+        for many, kwargs in entries[attr_name]
+    ]
 
 
 class SchemaMeta(ABCMeta):
@@ -196,7 +260,10 @@ class SchemaMeta(ABCMeta):
                         (attr_name, many, kwargs) for many, kwargs in config
                     )
 
-        return hooks
+        return defaultdict(
+            list,
+            {tag: _order_hooks(tag, tag_hooks) for tag, tag_hooks in hooks.items()},
+        )
 
 
 class SchemaOpts:

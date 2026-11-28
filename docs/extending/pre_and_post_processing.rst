@@ -211,7 +211,38 @@ The pipeline for serialization is similar, except that the ``pass_many=True`` pr
 
 .. warning::
 
-    You may register multiple processor methods on a Schema. Keep in mind, however, that **the invocation order of decorated methods of the same type is not guaranteed**. If you need to guarantee order of processing steps, you should put them in the same method.
+    You may register multiple processor methods on a Schema. By default, **the invocation order of decorated methods of the same type is not guaranteed**: they run in method-name order. Pass a ``depends_on`` argument to a decorator to declare same-group prerequisites, or put the processing steps in the same method for even tighter coupling.
+
+Ordering hooks with ``depends_on``
+----------------------------------
+
+When one hook needs another hook of the same type to run first (for example, normalizing units before validating a sum), pass the prerequisite method name as ``depends_on``. A sequence of names is also accepted. The declared prerequisites always run before the dependent hook, regardless of method-name ordering.
+
+.. code-block:: python
+
+    from marshmallow import Schema, fields, pre_load
+
+
+    class DeclarationSchema(Schema):
+        amount = fields.Integer()
+
+        @pre_load
+        def normalize_units(self, data, **kwargs):
+            data["amount"] = int(data["amount"]) * 10
+            return data
+
+        @pre_load(depends_on="normalize_units")
+        def validate_sum(self, data, **kwargs):
+            ...
+
+
+    # Even though "validate_sum" sorts before "normalize_units"
+    # alphabetically, normalize_units runs first.
+    DeclarationSchema().load({"amount": "4"})
+
+``depends_on`` is scoped to the hook's group: a ``pre_load`` hook can only depend on another ``pre_load`` hook, a ``validates_schema`` hook on another ``validates_schema`` hook, and so on. Unknown prerequisites and cyclic ``depends_on`` declarations raise `MarshmallowError <marshmallow.exceptions.MarshmallowError>` when the schema class is created. The resolved invocation order is available on the ``_hooks`` class attribute.
+
+Hooks without a ``depends_on`` declaration keep their previous behavior and run in method-name order, so existing schemas are unaffected.
 
 
     .. code-block:: python
