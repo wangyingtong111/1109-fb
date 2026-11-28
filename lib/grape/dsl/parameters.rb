@@ -6,6 +6,8 @@ module Grape
     # and describe the parameters accepted by an endpoint, or all endpoints
     # within a namespace.
     module Parameters
+      include ParameterOverrides
+
       # Set the builder used to build the request.params.
       #
       # @param build_with [Symbol] +:hash_with_indifferent_access+ (default,
@@ -51,23 +53,13 @@ module Grape
       def use(*names, **options)
         return redispatch_legacy_options(:use, names, options) if legacy_options?(names)
 
+        override = options.delete(:override)
+        override = options.delete(:replace) if override.nil?
+        override = options.delete(:overrides) if override.nil?
+        overrides = override if override.is_a?(Hash)
         named_params = @api.inheritable_setting.named_params || {}
-        names.each do |name|
-          params_block = named_params[name]
-          # An API's params are evaluated before it is mounted, and the scope
-          # it is mounted in may define the name (see Grape::API.mount_instance).
-          # The endpoint raises if it is still missing when it compiles.
-          unless params_block
-            @api.inheritable_setting.route_setting(:unresolved_named_param, name)
-            next
-          end
-
-          if options.empty?
-            instance_exec(options, &params_block)
-          else
-            instance_exec(**options, &params_block)
-          end
-        end
+        names.each { |name| expand_named_param(name, named_params, options, overrides ? nil : override) }
+        apply_override_map(overrides)
       end
       alias use_scope use
       alias includes use
@@ -132,10 +124,10 @@ module Grape
       #   @param (see Grape::DSL::Parameters#requires)
       #   @option (see Grape::DSL::Parameters#requires)
       { requires: true, optional: false }.each do |method_name, required|
-        define_method(method_name) do |*attrs, using: nil, except: nil, as: nil, **opts, &block|
+        define_method(method_name) do |*attrs, using: nil, except: nil, as: nil, override: false, **opts, &block|
           return redispatch_legacy_options(method_name, attrs, { using:, except:, as: }.compact.merge(opts), &block) if legacy_options?(attrs)
 
-          declare(param_names(attrs), opts, required:, using:, except:, as:, &block)
+          declare(param_names(attrs), opts, required:, using:, except:, as:, override:, &block)
         end
       end
 
@@ -193,29 +185,39 @@ module Grape
       # with a flag flipped: +requires+ treats +except+ as "these go in the
       # other bucket", while +optional+ has no other bucket — +:all+ ignores
       # +except+ and +:none+ uses it to drop fields entirely.
-      def declare(attrs, opts, required:, using:, except:, as:, &block)
+      def declare(attrs, opts, required:, using:, except:, as:, override: false, &block)
         merged_opts = with_group_options(opts)
+        override = resolve_override(override, merged_opts, attrs)
         declared_as = as || merged_opts[:as]
-
-        if using
-          return require_required_and_optional_fields(attrs.first, using:, except:) if required
-
-          return require_optional_fields(attrs.first, using:, except:)
-        end
+        return declare_using(attrs, required:, using:, except:, override:) if using
 
         # A block declares the keys of one param. Without a name its params
         # landed one level up; with several, only the first got them.
         raise ArgumentError, "a params block needs exactly one parameter name, got `#{attrs.size}`" if block && attrs.size != 1
 
-        validates(attrs, merged_opts, required:)
-        return push_declared_params(attrs, as: declared_as) unless block
-
-        new_scope(attrs.first, type: merged_opts[:type], as: declared_as, optional: !required, &block)
+        validators, documentation = validates(attrs, merged_opts, required:)
+        declared = block ? declare_block(attrs, merged_opts[:type], declared_as, required, &block) : push_declared_params(attrs, as: declared_as)
+        register_parameter_overrides(attrs, validators, declared, documentation) if override
+        declared
       end
 
       # +opts+ over the options of the +with+ blocks enclosing the declaration.
       def with_group_options(opts)
         @group&.deep_merge(opts) || opts
+      end
+
+      def declare_using(attrs, required:, using:, except:, override:)
+        options = { using:, except: }
+        options[:override] = true if override
+        return require_required_and_optional_fields(attrs.first, **options) if required
+
+        require_optional_fields(attrs.first, **options)
+      end
+
+      def declare_block(attrs, type, as, required, &)
+        declared_before = @declared_params&.length || 0
+        new_scope(attrs.first, type:, as:, optional: !required, &)
+        Array(@declared_params)[declared_before..] || []
       end
 
       # A trailing positional options Hash (deprecated): since Ruby 3 keyword

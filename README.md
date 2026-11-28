@@ -2591,6 +2591,38 @@ end
 
 A name `use` finds nowhere raises `Params :pagination not found!` when the API compiles, either on its first request or at [`compile!`](#all), so `Posts` served on its own raises, while mounted in `API` it does not.
 
+### Overriding Params Per Version
+
+A shared parameter group can be reused in each version. To replace one definition in a version without changing the shared group, pass `override: true`:
+
+```ruby
+class API < Grape::API
+  helpers do
+    params :shared do
+      optional :ref, type: Integer
+      optional :note, type: String
+    end
+  end
+
+  version 'v1' do
+    params { use :shared }
+    get('/items') { { ref: params[:ref], note: params[:note] } }
+  end
+
+  version 'v2' do
+    params do
+      use :shared
+      optional :ref, type: String, override: true
+    end
+    get('/items') { { ref: params[:ref], note: params[:note] } }
+  end
+end
+```
+
+`GET /v1/items?ref=007` returns `7`, while `GET /v2/items?ref=007` returns `"007"`. The inherited `note` parameter remains available in both versions, and defining the `v2` override does not change routes already declared for `v1`.
+
+`override :ref, type: String` is shorthand for the same replacement, and `params(override: true) do ... end` makes every declaration in that block an override. Declaring the same override twice in one scope raises `ArgumentError` when the API is defined.
+
 Helpers support blocks that can help set default values. The following API can return a collection sorted by `id` or `created_at` in `asc` or `desc` order.
 
 ```ruby

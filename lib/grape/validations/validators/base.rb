@@ -73,6 +73,16 @@ module Grape
           choose_validation_path(scope)
         end
 
+        # Every parameter this validator applies to, as a full path from the
+        # root scope. A declaration such as +requires :ref+ in a nested scope
+        # yields +['user', 'ref']+, which is what parameter overrides match on.
+        def parameter_paths
+          @attrs.map do |attr|
+            name = attr.is_a?(Hash) ? attr.keys.first : attr
+            (@scope.full_path + [name]).map(&:to_s).freeze
+          end.freeze
+        end
+
         # Validates a given request.
         # @note Override #validate! unless you need to access the entire request.
         # @param request [Grape::Request] the request currently being handled

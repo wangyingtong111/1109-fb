@@ -12,6 +12,7 @@ module Grape
           [full_name(name), extract_details(spec)]
         end
         @api.inheritable_setting.add_params_documentation(documented_attrs)
+        documented_attrs
       end
 
       private

@@ -18,6 +18,8 @@ module Grape
     # a value an enclosing scope gains later is visible through scopes already
     # nested inside it.
     class InheritableSetting
+      include ParameterOverrideSetting
+
       # Maps the callbacks DSL method names to their pluralized
       # namespace-stackable storage keys (see #callbacks / #add_callback).
       CALLBACK_STORE_KEYS = {
@@ -213,18 +215,6 @@ module Grape
         @route[key] = value
       end
 
-      # Fold a mounting parent scope's accumulated validations and declared
-      # params into this endpoint copy's per-route snapshots (see
-      # Endpoint#inherit_settings). Both are appended, so the parent's entries
-      # follow the ones already seeded from the surrounding scopes.
-      def inherit_route_params(parent)
-        parent_validations = parent.validations
-        route_validations.concat(parent_validations) unless parent_validations.empty?
-
-        parent_declared_params = parent.declared_params
-        route_declared_params.concat(parent_declared_params.flatten) unless parent_declared_params.empty?
-      end
-
       # Return a serializable hash of our values.
       def to_hash
         {
@@ -268,35 +258,12 @@ module Grape
         to_hash.hash
       end
 
-      # Validator instances registered by +params+ and +contract+ blocks,
-      # outermost scope first. Record them with #add_validation; the backing
-      # store is an internal detail.
-      def validations
-        stacked(:validations)
-      end
-
       def add_validation(validator)
         stack(:validations, validator)
       end
 
-      # Declared-params entries registered by +params+ blocks, one Array per
-      # scope, outermost scope first. Record them with #add_declared_params;
-      # the backing store is an internal detail.
-      def declared_params
-        stacked(:declared_params)
-      end
-
       def add_declared_params(params)
         stack(:declared_params, params)
-      end
-
-      # Param documentation recorded by +params+ blocks (see
-      # Validations::ParamsDocumentation) as one attribute-name => details
-      # Hash per scope, deep-merged on read; nil when nothing is documented.
-      # Record entries with #add_params_documentation; the backing store is
-      # an internal detail.
-      def params_documentation
-        namespace_stackable_with_hash(:params)
       end
 
       def add_params_documentation(documented_attrs)
@@ -307,7 +274,7 @@ module Grape
       # documentation once an endpoint has consumed them (see
       # +reset_validations!+ in DSL::Validations). Inherited entries are kept.
       def reset_validations!
-        unstack(:declared_params, :params, :validations)
+        unstack(:declared_params, :params, :validations, :parameter_overrides)
       end
 
       # Reusable +params :name do ... end+ blocks defined in helpers, as one

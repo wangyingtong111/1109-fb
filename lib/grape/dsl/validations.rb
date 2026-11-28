@@ -6,8 +6,11 @@ module Grape
       # Opens a root-level ParamsScope, defining parameter coercions and
       # validations for the endpoint.
       # @yield instance context of the new scope
-      def params(&)
-        Grape::Validations::ParamsScope.new(api: self, type: Hash, &)
+      def params(override: false, overrides: nil, &)
+        override = overrides unless overrides.nil?
+        args = { api: self, type: Hash }
+        args[:default_override] = override unless override == false
+        Grape::Validations::ParamsScope.new(**args, &)
       end
 
       # Declare the contract to be used for the endpoint's parameters.

@@ -68,6 +68,13 @@ module Grape
           @scope = scope
         end
 
+        def parameter_path
+          @parameter_path ||= begin
+            name = key.is_a?(Hash) ? key.keys.first : key
+            (scope.full_path + [name]).map(&:to_s).freeze
+          end
+        end
+
         # @return Array[Symbol, Hash[Symbol => Array]] declared_params with symbol instead of Attr
         def self.attrs_keys(declared_params)
           declared_params.map do |declared_param_attr|
@@ -102,7 +109,8 @@ module Grape
       # @param dependent_on [Array<Symbol, Hash>] if present, this scope should
       #   only validate if these params are present in the parent scope
       # @yield the instance context, open for parameter definitions
-      def initialize(api:, element: nil, element_renamed: nil, parent: nil, optional: false, type: nil, group: nil, dependent_on: nil, &block)
+      def initialize(api:, element: nil, element_renamed: nil, parent: nil, optional: false, type: nil, group: nil, dependent_on: nil,
+                     default_override: false, &block)
         @element          = element
         @element_renamed  = element_renamed
         @parent           = parent
@@ -111,6 +119,7 @@ module Grape
         @type             = type
         @group            = group
         @dependent_on     = dependent_on
+        @default_override = default_override
         # See #independent?. Settled here because a scope's block may declare
         # children, and each of them asks its parent.
         @independent      = !dependent_on && (parent.nil? || parent.independent?)
@@ -297,7 +306,9 @@ module Grape
         return @parent.push_declared_params(attrs, as:, declared_params_scope:) if lateral?
 
         push_renamed_param(full_path + [attrs.first], as) if as
-        @declared_params.concat(attrs.map { |attr| ::Grape::Validations::ParamsScope::Attr.new(attr, declared_params_scope) })
+        declared = attrs.map { |attr| ::Grape::Validations::ParamsScope::Attr.new(attr, declared_params_scope) }
+        @declared_params.concat(declared)
+        declared
       end
 
       private
@@ -355,7 +366,7 @@ module Grape
         @api.inheritable_setting.add_route_renamed_param(Array(path).map(&:to_s), new_name.to_s)
       end
 
-      def require_required_and_optional_fields(context, using:, except: nil)
+      def require_required_and_optional_fields(context, using:, except: nil, override: false)
         except_fields = Array.wrap(except)
         using_fields = using.keys.delete_if { |f| except_fields.include?(f) }
 
@@ -370,26 +381,26 @@ module Grape
           field_opts = using[field]
           raise ArgumentError, "required field not exist: `#{field}`" unless field_opts
 
-          requires(field, **field_opts)
+          requires(field, **(override ? field_opts.merge(override: true) : field_opts))
         end
-        declare_optional_fields(optional_fields, using)
+        declare_optional_fields(optional_fields, using, override:)
       end
 
-      def require_optional_fields(context, using:, except: nil)
+      def require_optional_fields(context, using:, except: nil, override: false)
         optional_fields = using.keys
         unless context == :all
           except_fields = Array.wrap(except)
           optional_fields.delete_if { |f| except_fields.include?(f) }
         end
-        declare_optional_fields(optional_fields, using)
+        declare_optional_fields(optional_fields, using, override:)
       end
 
       # Each of +fields+ as optional, with its options in +using+; one +using+
       # does not hold is left out.
-      def declare_optional_fields(fields, using)
+      def declare_optional_fields(fields, using, override: false)
         fields.each do |field|
           field_opts = using[field]
-          optional(field, **field_opts) if field_opts
+          optional(field, **(override ? field_opts.merge(override: true) : field_opts)) if field_opts
         end
       end
 
@@ -421,6 +432,7 @@ module Grape
           optional:,
           type:,
           group: @group,
+          default_override: @default_override,
           &
         )
       end
@@ -437,6 +449,7 @@ module Grape
           optional: @optional,
           type: type == Array ? Array : Hash,
           dependent_on:,
+          default_override: @default_override,
           &
         )
       end
@@ -446,7 +459,7 @@ module Grape
       # @param group [Hash] common options to merge into each parameter in the scope
       # @yield parameter scope
       def new_group_scope(group, &)
-        self.class.new(api: @api, parent: self, group:, &)
+        self.class.new(api: @api, parent: self, group:, default_override: @default_override, &)
       end
 
       # Pushes declared params to parent or settings, then clears @declared_params.
@@ -486,18 +499,21 @@ module Grape
       def validates(attrs, validations, required: false)
         spec = ValidationsSpec.from(declared_validations(validations, required))
 
-        document_params(attrs, spec)
+        documentation = document_params(attrs, spec)
+        validators = []
 
         # Presence runs first — `required` is forwarded to every subsequent
         # validator (some short-circuit on it).
-        validate_presence(spec, attrs)
+        validators << validate_presence(spec, attrs)
 
         # Coerce runs second — later validators see the typed value.
-        validate_coerce(spec, attrs)
+        validators << validate_coerce(spec, attrs)
 
         spec.validator_entries.each do |type, options|
-          validate(type, options, attrs, spec.required?, spec.shared_opts)
+          validators << validate(type, options, attrs, spec.required?, spec.shared_opts)
         end
+
+        [validators.compact, documentation]
       end
 
       # +required+ is the DSL's own signal — +requires+ passes true, +optional+
