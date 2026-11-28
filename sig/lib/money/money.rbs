@@ -421,7 +421,7 @@ class Money
   #   Money.new(2000, "USD").exchange_to("EUR")
   #   Money.new(2000, "USD").exchange_to("EUR") {|x| x.round}
   #   Money.new(2000, "USD").exchange_to(Currency.new("EUR"))
-  def exchange_to: ((Money::Currency | string | Symbol) other_currency) { () -> int } -> Money
+  def exchange_to: ((Money::Currency | string | Symbol) other_currency, ?via: (Money::Currency | string | Symbol | ::Array[Money::Currency | string | Symbol] | nil)) { () -> int } -> Money
 
   # Receive a money object with the same amount as the current Money object
   # in United States dollar.

@@ -2,6 +2,7 @@
 
 require "money/bank/base"
 require "money/rates_store/memory"
+require "money/bank/variable_exchange/route"
 require "json"
 require "yaml"
 
@@ -83,6 +84,10 @@ class Money
       #         The +Money+ object to exchange.
       # @param  [Currency, String, Symbol] to_currency
       #         The currency to exchange to.
+      # @param [Currency, String, Symbol, Array] via Ordered intermediate
+      #  currencies the conversion may pass through when no direct quote is
+      #  available. Only explicitly quoted pairs are used, so missing legs
+      #  (including unquoted reverse rates and self loops) raise UnknownRate.
       #
       # @yield [n] Optional block to use when rounding after exchanging one
       #  currency for another.
@@ -107,20 +112,66 @@ class Money
       #
       #   # Exchange 100 CAD to USD:
       #   bank.exchange_with(c2, "USD") #=> #<Money fractional:8031 currency:USD>
-      def exchange_with(from, to_currency, &)
+      #
+      #   # Exchange through explicitly quoted intermediate currencies:
+      #   bank.add_rate("USD", "JPY", 150)
+      #   bank.add_rate("JPY", "CAD", 0.013)
+      #   bank.exchange_route("USD", "CAD", "JPY").path #=> "USD -> JPY -> CAD"
+      #   bank.exchange_with(Money.new(1000, "USD"), "CAD", via: "JPY")
+      #   #=> #<Money fractional:1950 currency:CAD>
+      def exchange_with(from, to_currency, via: nil, &)
         to_currency = Currency.wrap(to_currency)
         if from.currency == to_currency
           from
-        elsif (rate = get_rate(from.currency, to_currency))
-          fractional = calculate_fractional(from, to_currency)
+        else
+          route = exchange_route(from.currency, to_currency, via)
           from.dup_with(
-            fractional: exchange(fractional, rate, &),
+            fractional: exchange(calculate_fractional(from, to_currency), route.rate, &),
             currency: to_currency,
             bank: self,
           )
-        else
-          raise UnknownRate, "No conversion rate known for '#{from.currency.iso_code}' -> '#{to_currency}'"
         end
+      end
+
+      # Builds the ordered, directly quoted route between two currencies.
+      #
+      # A directly quoted pair always wins, even when intermediate currencies
+      # are supplied. Otherwise the given intermediates are traversed in their
+      # fixed order. Reverse rates and self loops are never inferred, so a
+      # missing quote raises +UnknownRate+ and the default behavior (without
+      # +via+) only consults direct quotes.
+      #
+      # @param [Currency, String, Symbol] from Currency to exchange from.
+      # @param [Currency, String, Symbol] to_currency Currency to exchange to.
+      # @param [Currency, String, Symbol, Array] via Ordered intermediate
+      #  currencies that may be used when no direct quote exists.
+      #
+      # @return [Route]
+      #
+      # @raise +Money::Bank::UnknownRate+ if any leg of the route is not
+      #  explicitly quoted.
+      def exchange_route(from, to_currency, via = nil)
+        from = Currency.wrap(from)
+        to_currency = Currency.wrap(to_currency)
+        return Route.new if from == to_currency
+
+        direct_rate = get_rate(from, to_currency)
+        if direct_rate
+          return Route.new([Route::Step.new(from.iso_code, to_currency.iso_code, direct_rate)])
+        end
+
+        currencies = [from, *Array(via).map { |currency| Currency.wrap(currency) }, to_currency]
+        steps = currencies.each_cons(2).map do |leg_from, leg_to|
+          rate = get_rate(leg_from, leg_to)
+          unless rate
+            raise UnknownRate,
+                  "No conversion rate known for '#{leg_from.iso_code}' -> '#{leg_to.iso_code}'"
+          end
+
+          Route::Step.new(leg_from.iso_code, leg_to.iso_code, rate)
+        end
+
+        Route.new(steps)
       end
 
       def calculate_fractional(from, to_currency)

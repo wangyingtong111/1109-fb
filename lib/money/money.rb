@@ -511,12 +511,13 @@ class Money
   #   Money.new(2000, "USD").exchange_to("EUR")
   #   Money.new(2000, "USD").exchange_to("EUR") {|x| x.round}
   #   Money.new(2000, "USD").exchange_to(Currency.new("EUR"))
-  def exchange_to(other_currency, &)
+  #   Money.new(1, "USD").exchange_to("CAD", via: "JPY")
+  def exchange_to(other_currency, via: nil, &)
     other_currency = Currency.wrap(other_currency)
     if currency == other_currency
       self
     else
-      @bank.exchange_with(self, other_currency, &)
+      @bank.exchange_with(self, other_currency, via: via, &)
     end
   end
 

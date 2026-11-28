@@ -1,0 +1,37 @@
+class Money
+  module Bank
+    class VariableExchange < Base
+      class Step < Struct[untyped]
+        attr_accessor from: string
+
+        attr_accessor to: string
+
+        attr_accessor rate: Numeric
+
+        def to_s: () -> String
+      end
+
+      class Route
+        PATH_SEPARATOR: string
+
+        Step: singleton(Step)
+
+        def initialize: (?::Array[Step] steps) -> void
+
+        attr_reader steps: Array[Step]
+
+        def currencies: () -> Array[string]
+
+        def direct?: () -> bool
+
+        def empty?: () -> bool
+
+        def rate: () -> BigDecimal?
+
+        def path: () -> String
+
+        alias to_s path
+      end
+    end
+  end
+end

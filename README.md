@@ -245,6 +245,34 @@ Money.add_rate("USD", "EUR", 0.5)
 Money.from_cents(1000, "EUR") + Money.from_cents(1000, "USD") == Money.from_cents(1500, "EUR")
 ```
 
+### Exchanging through intermediate currencies
+
+When no direct quote exists, a conversion can pass through explicitly quoted
+intermediate currencies by passing them to `exchange_to` (or the bank's
+`exchange_with`) with `via:`. The intermediates are traversed in the fixed
+order you give them, and every leg must be quoted directly. Reverse rates and
+self loops are never inferred, and without `via:` only direct quotes are
+consulted, preserving the default behavior.
+
+```ruby
+bank = Money::Bank::VariableExchange.new
+bank.add_rate("USD", "JPY", 150)
+bank.add_rate("JPY", "CAD", 0.013)
+
+route = bank.exchange_route("USD", "CAD", "JPY")
+route.path            # => "USD -> JPY -> CAD"
+route.steps.map(&:to) # => ["JPY", "CAD"]
+
+# One USD cent becomes 1.95 CAD cents; intermediate legs keep full precision
+# and rounding happens only once, in the final currency.
+Money.new(1, "USD", bank: bank).exchange_to("CAD", via: "JPY")
+# => #<Money fractional:2 currency:CAD> (ROUND_HALF_UP is the default)
+```
+
+A directly quoted pair always takes precedence over the intermediates. If any
+leg of the route is missing, `Money::Bank::UnknownRate` is raised and the
+error names the unquoted pair.
+
 ### Exchange rate stores
 
 The default bank is initialized with an in-memory store for exchange rates.

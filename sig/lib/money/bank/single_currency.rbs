@@ -9,7 +9,7 @@ class Money
     class SingleCurrency < Base
       # Raises a DifferentCurrencyError to remove possibility of accidentally
       # exchanging currencies
-      def exchange_with: (Money from, (Money::Currency | string | Symbol) to_currency) ?{ (untyped) -> untyped } -> untyped
+      def exchange_with: (Money from, (Money::Currency | string | Symbol) to_currency, ?via: untyped) ?{ (untyped) -> untyped } -> untyped
     end
   end
 end

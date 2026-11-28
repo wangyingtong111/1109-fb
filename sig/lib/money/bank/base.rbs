@@ -93,7 +93,7 @@ class Money
       # @yieldreturn [Integer]
       #
       # @return [Money]
-      def exchange_with: (Money from, (Money::Currency | string | Symbol) to_currency) { () -> int } -> Money
+      def exchange_with: (Money from, (Money::Currency | string | Symbol) to_currency, ?via: untyped) { () -> int } -> Money
 
       # Given two currency strings or object, checks whether they're both the
       # same currency. Return +true+ if the currencies are the same, +false+

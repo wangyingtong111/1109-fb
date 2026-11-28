@@ -92,7 +92,9 @@ class Money
       #
       #   # Exchange 100 CAD to USD:
       #   bank.exchange_with(c2, "USD") #=> #<Money fractional:8031 currency:USD>
-      def exchange_with: (Money from, (Money::Currency | string | Symbol) to_currency) { () -> int } -> Money
+      def exchange_with: (Money from, (Money::Currency | string | Symbol) to_currency, ?via: (Money::Currency | string | Symbol | ::Array[Money::Currency | string | Symbol] | nil)) { () -> int } -> Money
+
+      def exchange_route: ((Money::Currency | string | Symbol) from, (Money::Currency | string | Symbol) to_currency, ?(Money::Currency | string | Symbol | ::Array[Money::Currency | string | Symbol] | nil) via) -> Route
 
       def calculate_fractional: (untyped from, untyped to_currency) -> untyped
 
