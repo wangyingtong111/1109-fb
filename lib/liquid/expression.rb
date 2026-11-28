@@ -13,6 +13,7 @@ module Liquid
       'false' => false,
       'blank' => '',
       'empty' => '',
+      'missing' => Liquid::MISSING,
       # in lax mode, minus sign can be a VariableLookup
       # For simplicity and performace, we treat it like a literal
       '-' => VariableLookup.parse("-", nil).freeze,

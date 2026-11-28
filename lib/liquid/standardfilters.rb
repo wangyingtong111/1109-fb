@@ -8,6 +8,9 @@ module Liquid
     MAX_I32 = (1 << 31) - 1
     private_constant :MAX_I32
 
+    UNSET = Object.new.freeze
+    private_constant :UNSET
+
     supports_64bit_indices = begin
       [][1 << 33, 1 << 33]
       true
@@ -451,9 +454,12 @@ module Liquid
     #   Filters an array to include only items with a specific property value.
     # @liquid_description
     #   This requires you to provide both the property name and the associated value.
+    #   Passing `nil` matches a property that is present with a nil value, while
+    #   the `missing` literal matches items where the property is absent. Dotted
+    #   property names are resolved through nested hashes and drops.
     # @liquid_syntax array | where: string, string
     # @liquid_return [array[untyped]]
-    def where(input, property, target_value = nil)
+    def where(input, property, target_value = UNSET)
       filter_array(input, property, target_value) { |ary, &block| ary.select(&block) }
     end
 
@@ -466,7 +472,7 @@ module Liquid
     #   This requires you to provide both the property name and the associated value.
     # @liquid_syntax array | reject: string, string
     # @liquid_return [array[untyped]]
-    def reject(input, property, target_value = nil)
+    def reject(input, property, target_value = UNSET)
       filter_array(input, property, target_value) { |ary, &block| ary.reject(&block) }
     end
 
@@ -479,7 +485,7 @@ module Liquid
     #   This requires you to provide both the property name and the associated value.
     # @liquid_syntax array | has: string, string
     # @liquid_return [boolean]
-    def has(input, property, target_value = nil)
+    def has(input, property, target_value = UNSET)
       filter_array(input, property, target_value, false) { |ary, &block| ary.any?(&block) }
     end
 
@@ -492,7 +498,7 @@ module Liquid
     #   This requires you to provide both the property name and the associated value.
     # @liquid_syntax array | find: string, string
     # @liquid_return [untyped]
-    def find(input, property, target_value = nil)
+    def find(input, property, target_value = UNSET)
       filter_array(input, property, target_value, nil) { |ary, &block| ary.find(&block) }
     end
 
@@ -505,7 +511,7 @@ module Liquid
     #   This requires you to provide both the property name and the associated value.
     # @liquid_syntax array | find_index: string, string
     # @liquid_return [number]
-    def find_index(input, property, target_value = nil)
+    def find_index(input, property, target_value = UNSET)
       filter_array(input, property, target_value, nil) { |ary, &block| ary.find_index(&block) }
     end
 
@@ -1008,11 +1014,17 @@ module Liquid
 
       return default_value if ary.empty?
 
+      exact = !target_value.equal?(UNSET)
+
       block.call(ary) do |item|
-        if target_value.nil?
-          item[property]
+        return nil unless item.respond_to?(:[])
+
+        value = resolve_property(item, property)
+
+        if exact
+          matches_target?(value, target_value)
         else
-          item[property] == target_value
+          !value.equal?(Liquid::MISSING) && value
         end
       rescue TypeError
         raise_property_error(property)
@@ -1020,6 +1032,73 @@ module Liquid
         return nil unless item.respond_to?(:[])
         raise
       end
+    end
+
+    def resolve_property(item, property)
+      segments = if property.is_a?(String)
+        property.empty? ? [property] : property.split('.')
+      else
+        [property]
+      end
+
+      value = item
+      segments.each do |segment|
+        found, value = lookup_property(value, segment)
+        return Liquid::MISSING unless found
+        value = value.to_liquid if value.respond_to?(:to_liquid)
+        value.context = context if value.respond_to?(:context=)
+      end
+      value
+    end
+
+    def lookup_property(object, key)
+      return [false, nil] if object.nil?
+
+      if object.is_a?(Liquid::Drop)
+        lookup_drop_property(object, key)
+      elsif object.respond_to?(:key?) && object.respond_to?(:[])
+        actual_key = key
+        unless object.key?(key)
+          symbol_key = key.to_sym if key.is_a?(String) && !key.empty?
+          return [false, nil] unless symbol_key && object.key?(symbol_key)
+          actual_key = symbol_key
+        end
+        [true, object[actual_key]]
+      elsif object.respond_to?(:[])
+        [true, object[key]]
+      else
+        [false, nil]
+      end
+    end
+
+    def lookup_drop_property(drop, key)
+      if drop.method(:key?).owner != Liquid::Drop
+        return [false, nil] unless drop.key?(key)
+        return [true, drop[key]]
+      end
+
+      if drop.class.invokable?(key)
+        [true, drop[key]]
+      elsif drop.method(:liquid_method_missing).owner != Liquid::Drop
+        [true, drop[key]]
+      else
+        [false, nil]
+      end
+    end
+
+    def matches_target?(value, target_value)
+      if missing_query?(target_value)
+        value.equal?(Liquid::MISSING)
+      else
+        !value.equal?(Liquid::MISSING) && value == target_value
+      end
+    end
+
+    def missing_query?(target_value)
+      target_value.equal?(Liquid::MISSING) ||
+        target_value == :missing ||
+        target_value == "missing" ||
+        (target_value.is_a?(Hash) && target_value.size == 1 && target_value["missing"] == true)
     end
 
     def raise_property_error(property)

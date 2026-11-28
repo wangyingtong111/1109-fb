@@ -64,6 +64,37 @@ class NumberLikeThing < Liquid::Drop
   end
 end
 
+class CountingDecisionDrop < Liquid::Drop
+  attr_reader :detail_reads
+
+  def initialize(id, detail_present, detail, error: false)
+    @id = id
+    @detail_present = detail_present
+    @detail = detail
+    @error = error
+    @detail_reads = 0
+  end
+
+  def id
+    @id
+  end
+
+  def key?(name)
+    return @detail_present if name.to_s == 'detail'
+    super
+  end
+
+  def [](name)
+    @detail_reads += 1 if name.to_s == 'detail'
+    super
+  end
+
+  def detail
+    raise "detail failed" if @error
+    @detail
+  end
+end
+
 class StandardFiltersTest < Minitest::Test
   Filters = Class.new(Liquid::StrainerTemplate)
   Filters.add_filter(Liquid::StandardFilters)
@@ -1229,6 +1260,65 @@ class StandardFiltersTest < Minitest::Test
     ]
 
     assert_equal([{ "foo" => true }, { "foo" => "for sure" }], @filters.where(input, "foo"))
+  end
+
+  def test_where_matches_explicit_nil_false_and_missing_nested_drop_values
+    entries = [
+      { "id" => "A", "decision" => CountingDecisionDrop.new("A", true, nil) },
+      { "id" => "B", "decision" => CountingDecisionDrop.new("B", true, false) },
+      { "id" => "C", "decision" => CountingDecisionDrop.new("C", false, :ignored) },
+    ]
+
+    assert_nested_where_result("A", entries, "nil")
+    assert_nested_where_result("B", entries, "false")
+    assert_nested_where_result("C", entries, "missing")
+  end
+
+  def test_where_without_target_still_filters_by_truthiness_for_nested_drop_values
+    entries = [
+      { "id" => "A", "decision" => CountingDecisionDrop.new("A", true, nil) },
+      { "id" => "B", "decision" => CountingDecisionDrop.new("B", true, false) },
+      { "id" => "C", "decision" => CountingDecisionDrop.new("C", false, :ignored) },
+      { "id" => "D", "decision" => CountingDecisionDrop.new("D", true, true) },
+    ]
+
+    template = "{{ list | where: 'decision.detail' | map: 'id' | join: ',' }}"
+    assert_equal("D", Liquid::Template.parse(template).render({ "list" => entries }, strict_variables: true))
+  end
+
+  def test_where_does_not_treat_a_real_drop_read_error_as_a_missing_value
+    entries = [
+      { "id" => "X", "decision" => CountingDecisionDrop.new("X", true, nil, error: true) },
+    ]
+
+    template = Liquid::Template.parse("{{ list | where: 'decision.detail', missing | map: 'id' | join: ',' }}")
+
+    assert_raises(RuntimeError) do
+      template.render!({ "list" => entries }, strict_variables: true)
+    end
+  end
+
+  def test_array_filters_share_explicit_nil_false_and_missing_comparison
+    entries = [
+      { "id" => "A", "decision" => CountingDecisionDrop.new("A", true, nil) },
+      { "id" => "B", "decision" => CountingDecisionDrop.new("B", true, false) },
+      { "id" => "C", "decision" => CountingDecisionDrop.new("C", false, :ignored) },
+    ]
+
+    assert_equal(true, @filters.has(entries, "decision.detail", nil))
+    assert_equal(entries[1], @filters.find(entries, "decision.detail", false))
+    assert_equal(2, @filters.find_index(entries, "decision.detail", Liquid::MISSING))
+    assert_equal([entries[1], entries[2]], @filters.reject(entries, "decision.detail", nil))
+  end
+
+  def assert_nested_where_result(expected, entries, target)
+    before = entries.map { |entry| entry["decision"].detail_reads }
+    template = "{{ list | where: 'decision.detail', #{target} | map: 'id' | join: ',' }}"
+    output = Liquid::Template.parse(template).render({ "list" => entries }, strict_variables: true)
+    after = entries.map { |entry| entry["decision"].detail_reads }
+
+    assert_equal(expected, output)
+    assert_equal([1, 1, 0], after.zip(before).map { |latest, previous| latest - previous })
   end
 
   def test_sum_with_all_numbers
