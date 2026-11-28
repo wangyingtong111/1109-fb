@@ -5,7 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- ...
+### Fixed
+- Circular/self-referential includes no longer duplicate the primary resource
+  (or any already-expanded `type` + `id`) into `included`. Relationship linkages
+  that point back to the primary resource are preserved, and resources of
+  different types sharing an id are tracked independently.
 
 ## [2.2.0] - 2021-03-11
 

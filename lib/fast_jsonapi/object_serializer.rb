@@ -50,6 +50,7 @@ module FastJsonapi
 
       return serializable_hash unless @resource
 
+      self.class.remember_primary_records(@resource, @known_included_objects, @params) if @includes.present?
       serializable_hash[:data] = self.class.record_hash(@resource, @fieldsets[self.class.record_type.to_sym], @includes, @params)
       serializable_hash[:included] = self.class.get_included_records(@resource, @includes, @known_included_objects, @fieldsets, @params) if @includes.present?
       serializable_hash
@@ -62,6 +63,7 @@ module FastJsonapi
       included = []
       fieldset = @fieldsets[self.class.record_type.to_sym]
       @resource.each do |record|
+        self.class.remember_primary_records(record, @known_included_objects, @params) if @includes.present?
         data << self.class.record_hash(record, fieldset, @includes, @params)
         included.concat self.class.get_included_records(record, @includes, @known_included_objects, @fieldsets, @params) if @includes.present?
       end

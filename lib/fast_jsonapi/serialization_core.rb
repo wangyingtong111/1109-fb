@@ -127,6 +127,17 @@ module FastJsonapi
         record.id
       end
 
+      # Registers the primary resource(s) up front so that a relationship that
+      # loops back to them (a node's `parent`, a self reference, ...) is kept as
+      # a relationship linkage but never serialized again into `included`.
+      # The key combines type and id, so resources of different types sharing an
+      # id are tracked independently.
+      def remember_primary_records(record, known_included_objects, params = {})
+        Array(record).each do |resource|
+          known_included_objects << "#{record_type}_#{id_from_record(resource, params)}"
+        end
+      end
+
       # It chops out the root association (first part) from each include.
       #
       # It keeps an unique list and collects all of the rest of the include
@@ -183,15 +194,20 @@ module FastJsonapi
             serializer = static_serializer || relationship_item.serializer_for(inc_obj, params)
             record_type = static_record_type || serializer.record_type
 
+            code = "#{record_type}_#{serializer.id_from_record(inc_obj, params)}"
+            # An object that is already part of the document (the primary
+            # data, or one already expanded through another path) must not be
+            # processed again. Skipping it here also short-circuits cyclic
+            # relationships, e.g. a child whose `parent` points back to the
+            # root, without dropping the relationship linkage itself.
+            next if known_included_objects.include?(code)
+
+            known_included_objects << code
+
             if include_item.last.any?
               serializer_records = serializer.get_included_records(inc_obj, include_item.last, known_included_objects, fieldsets, params)
               included_records.concat(serializer_records) unless serializer_records.empty?
             end
-
-            code = "#{record_type}_#{serializer.id_from_record(inc_obj, params)}"
-            next if known_included_objects.include?(code)
-
-            known_included_objects << code
 
             included_records << serializer.record_hash(inc_obj, fieldsets[record_type], includes_list, params)
           end
