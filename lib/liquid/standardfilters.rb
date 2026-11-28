@@ -259,6 +259,51 @@ module Liquid
     # @liquid_type filter
     # @liquid_category string
     # @liquid_summary
+    #   Truncates a string down to a given number of grapheme clusters, while also respecting a UTF-8 byte budget.
+    # @liquid_description
+    #   The string is only truncated when it exceeds either the grapheme or the byte budget. When truncation happens, the
+    #   longest contiguous prefix made up of whole grapheme clusters is kept, and the truncation string is appended to it.
+    #   A grapheme cluster that would not fit (for example a combined emoji) is dropped entirely rather than split or
+    #   skipped over. Both the kept prefix and the appended truncation string must fit together inside both budgets. If the
+    #   truncation string itself does not fit, it is shortened at whole grapheme cluster boundaries. No truncation string is
+    #   appended when the input already fits inside both budgets.
+    # @liquid_syntax string | truncate_graphemes: grapheme_limit, byte_limit, truncate_string
+    # @liquid_return [string]
+    def truncate_graphemes(input, grapheme_limit, byte_limit, truncate_string = "…")
+      return if input.nil?
+      input_str            = Utils.to_s(input)
+      grapheme_limit       = Utils.to_integer(grapheme_limit)
+      byte_limit           = Utils.to_integer(byte_limit)
+      truncate_string_str  = Utils.to_s(truncate_string)
+
+      input_clusters = input_str.grapheme_clusters
+      return input_str if input_clusters.length <= grapheme_limit && input_str.bytesize <= byte_limit
+
+      tail = grapheme_prefix_within_bytes(truncate_string_str, byte_limit)
+
+      prefix = +""
+      prefix_graphemes = 0
+      prefix_bytes = 0
+      tail_bytes = tail.bytesize
+
+      input_clusters.each do |cluster|
+        break if prefix_graphemes >= grapheme_limit
+
+        cluster_bytes = cluster.bytesize
+        break if prefix_bytes + cluster_bytes + tail_bytes > byte_limit
+
+        prefix.concat(cluster)
+        prefix_graphemes += 1
+        prefix_bytes += cluster_bytes
+      end
+
+      prefix.concat(tail)
+    end
+
+    # @liquid_public_docs
+    # @liquid_type filter
+    # @liquid_category string
+    # @liquid_summary
     #   Truncates a string down to a given number of words.
     # @liquid_description
     #   If the specified number of words is less than the number of words in the string, then an ellipsis (`...`) is appended to
@@ -1002,6 +1047,17 @@ module Liquid
     private
 
     attr_reader :context
+
+    def grapheme_prefix_within_bytes(string, byte_limit)
+      return +"" if byte_limit <= 0
+
+      prefix = +""
+      string.grapheme_clusters.each do |cluster|
+        break if prefix.bytesize + cluster.bytesize > byte_limit
+        prefix.concat(cluster)
+      end
+      prefix
+    end
 
     def filter_array(input, property, target_value, default_value = [], &block)
       ary = InputIterator.new(input, context)

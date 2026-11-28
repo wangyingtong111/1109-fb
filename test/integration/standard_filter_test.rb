@@ -156,6 +156,45 @@ class StandardFiltersTest < Minitest::Test
     assert_equal("...", @filters.truncate("foobar", -(1 << 63)))
   end
 
+  def test_truncate_graphemes
+    # A, the woman technologist ZWJ sequence (one 11-byte grapheme), B, C
+    combined_emoji = "A👩‍💻BC"
+
+    assert_equal("A👩‍💻…", @filters.truncate_graphemes(combined_emoji, 3, 15))
+    assert_equal(15, @filters.truncate_graphemes(combined_emoji, 3, 15).bytesize)
+
+    # With a 14 byte budget the 11-byte emoji can no longer fit alongside the
+    # ellipsis, so the whole grapheme is dropped rather than split in half.
+    assert_equal("A…", @filters.truncate_graphemes(combined_emoji, 3, 14))
+    assert_equal(4, @filters.truncate_graphemes(combined_emoji, 3, 14).bytesize)
+
+    # Inputs that fit both budgets exactly are returned untouched.
+    assert_equal("éB", @filters.truncate_graphemes("éB", 2, 3))
+    assert_equal("éB", @filters.truncate_graphemes("éB", 2, 4))
+
+    # The grapheme budget binds before the byte budget.
+    assert_equal("A👩‍💻…", @filters.truncate_graphemes(combined_emoji, 2, 100))
+
+    # A truncation string that exceeds the byte budget is shortened at whole
+    # grapheme boundaries, keeping only its complete leading graphemes.
+    assert_equal("xab", @filters.truncate_graphemes("xyz", 1, 3, "ab…"))
+    assert_equal("ab", @filters.truncate_graphemes("xyz", 1, 2, "ab…"))
+    assert_equal("aba", @filters.truncate_graphemes("abcdef", 2, 3, "a…"))
+
+    # An ellipsis that cannot fit the byte budget at all is shortened away.
+    assert_equal("a", @filters.truncate_graphemes("abcdef", 1, 2, "…"))
+
+    # A grapheme that does not fit stops the prefix instead of being skipped.
+    assert_equal("a", @filters.truncate_graphemes("aéB", 3, 2, ""))
+
+    # An empty tail means nothing is appended while the budgets still apply.
+    assert_equal("ab", @filters.truncate_graphemes("abcdef", 2, 2, ""))
+
+    assert_nil(@filters.truncate_graphemes(nil, 3, 15))
+    assert_equal("", @filters.truncate_graphemes("", 3, 15))
+    assert_equal("", @filters.truncate_graphemes("abc", 3, 0))
+  end
+
   def test_split
     assert_equal(['12', '34'], @filters.split('12~34', '~'))
     assert_equal(['A? ', ' ,Z'], @filters.split('A? ~ ~ ~ ,Z', '~ ~ ~'))
