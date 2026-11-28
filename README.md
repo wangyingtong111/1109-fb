@@ -602,6 +602,42 @@ Money.from_cents(10_000_00, 'EUR').format # => €10000.00
 In case you're working with collections of `Money` instances, have a look at [money-collection](https://github.com/RubyMoney/money-collection)
 for improved performance and accuracy.
 
+### Amount identity
+
+Reconciliation summaries often need to group, deduplicate or look up `Money`
+values by amount. Using the objects themselves as Hash keys mixes `#hash`
+and `#eql?`, whose zero-handling is controlled by the global
+`Money.strict_eql_compare` switch; flipping that switch changes which keys
+match. Instead, pick an explicit amount identity strategy for one
+aggregation and build immutable keys with `#identity_key`.
+
+- `Money::Identity::STRICT_CURRENCY` (also `:strict_currency`): every
+  currency keeps its own identity, including zero amounts.
+- `Money::Identity::LAX_ZERO` (also `:lax_zero`): zero amounts of every
+  currency share one identity; non-zero amounts keep amount and currency.
+
+```ruby
+amounts = [Money.new(0, "USD"), Money.new(0, "EUR"), Money.new(100, "USD")]
+
+# Loose zero handling: the two zeros collapse into one group.
+amounts.group_by { |money| money.identity_key(:lax_zero) }.size #=> 2
+
+# Currency-strict handling: each zero stays in its own currency group.
+amounts.group_by { |money| money.identity_key(:strict_currency) }.size #=> 3
+
+# Fix the rule for a whole aggregation without passing it around.
+Money.with_amount_identity(:lax_zero) do
+  amounts.group_by(&:identity_key)
+  amounts.map(&:identity_key).to_set # consistent Hash, Set and group_by keys
+end
+```
+
+Keys are frozen value objects whose `#hash` and `#eql?` always agree, and
+they store plain values. Keys built by one summary therefore keep matching
+after another summary selects a different strategy or the global
+`strict_eql_compare` switch changes. Ordinary `Money` comparison (`#==`,
+`#eql?`, `#<=>`, `#hash`) is unaffected.
+
 ### Troubleshooting
 
 If you don't have some locale and don't want to get a runtime error such as:

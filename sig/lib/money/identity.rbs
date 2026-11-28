@@ -1,0 +1,41 @@
+class Money
+  module Identity
+    class Key
+      attr_reader amount: untyped
+
+      attr_reader currency: Money::Currency?
+
+      def initialize: (untyped amount, Money::Currency? currency) -> void
+
+      def eql?: (untyped other) -> bool
+
+      def hash: () -> Integer
+
+      def inspect: () -> String
+    end
+
+    module StrictCurrency
+      def self.identity_key_for: (Money money) -> Key
+    end
+
+    module LaxZero
+      def self.identity_key_for: (Money money) -> Key
+    end
+
+    # Strategy that always includes the currency in the identity.
+    STRICT_CURRENCY: singleton(StrictCurrency)
+
+    # Strategy that collapses every zero amount into a single identity.
+    LAX_ZERO: singleton(LaxZero)
+
+    def self.strategy: (Symbol | Module strategy) -> Module
+
+    def self.current: () -> Module?
+
+    def self.with_strategy: (Symbol | Module strategy) { () -> untyped } -> untyped
+  end
+
+  def identity_key: (?Symbol | Module? strategy) -> Identity::Key
+
+  def self.with_amount_identity: (Symbol | Module strategy) { () -> untyped } -> untyped
+end
