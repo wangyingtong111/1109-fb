@@ -28,6 +28,14 @@ class Money
 
     def self._instances: () -> untyped
 
+    # Builds a +Currency+ instance backed by the given registration table
+    # without consulting the live registry.
+    def self.build: (Symbol id, Hash[untyped, untyped] table) -> Money::Currency
+
+    # Captures a read-only, immutable view of the currently registered
+    # currencies. The view is unaffected by later registry changes.
+    def self.snapshot: () -> Money::Currency::View
+
     # Lookup a currency with given +id+ an returns a +Currency+ instance on
     # success, +nil+ otherwise.
     #
@@ -132,6 +140,8 @@ class Money
     # @return [Boolean] true if the currency previously existed, false
     #   if it didn't.
     def self.unregister: (Hash[untyped, untyped] curr) -> bool
+
+    alias self.view self.snapshot
 
     def self.each: () { (untyped) -> untyped } -> untyped
 

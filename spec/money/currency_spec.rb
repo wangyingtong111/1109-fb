@@ -545,4 +545,134 @@ RSpec.describe Money::Currency do
         .to raise_error(described_class::UnknownCurrency)
     end
   end
+
+  describe "shared ISO numeric codes" do
+    def register_temp(code, priority:)
+      described_class.register(
+        priority: priority,
+        iso_code: code,
+        iso_numeric: "840",
+        name: "#{code} dollar",
+        symbol: code,
+        subunit: "Cent",
+        subunit_to_unit: 100,
+      )
+    end
+
+    after do
+      described_class.unregister("XQA") if described_class.find("XQA")
+      described_class.unregister("XQB") if described_class.find("XQB")
+      described_class.reset!
+    end
+
+    it "keeps the highest priority currency current for the shared numeric" do
+      expect(described_class.find_by_iso_numeric(840)).to eq described_class.new(:usd)
+
+      register_temp("XQA", priority: -10)
+      register_temp("XQB", priority: -5)
+
+      expect(described_class.find_by_iso_numeric(840)).to eq described_class.find("XQA")
+      expect(described_class.find("XQA")).to be described_class.find_by_iso_numeric(840)
+    end
+
+    it "falls back to the next currency when the current one is unregistered" do
+      register_temp("XQA", priority: -10)
+      register_temp("XQB", priority: -5)
+
+      expect(described_class.unregister("XQA")).to be true
+
+      expect(described_class.find_by_iso_numeric(840)).to eq described_class.find("XQB")
+      expect(described_class.find("XQA")).to be_nil
+
+      described_class.unregister("XQB")
+
+      expect(described_class.find_by_iso_numeric(840)).to eq described_class.new(:usd)
+      expect(described_class.find("XQB")).to be_nil
+    end
+
+    it "returns false when unregistering an unknown currency" do
+      expect(described_class.unregister("XQA")).to be false
+    end
+  end
+
+  describe ".snapshot" do
+    def register_temp(code, priority:)
+      described_class.register(
+        priority: priority,
+        iso_code: code,
+        iso_numeric: "840",
+        name: "#{code} dollar",
+        symbol: code,
+        subunit: "Cent",
+        subunit_to_unit: 100,
+      )
+    end
+
+    after do
+      described_class.unregister("XQA") if described_class.find("XQA")
+      described_class.unregister("XQB") if described_class.find("XQB")
+      described_class.reset!
+    end
+
+    it "is also exposed as .view" do
+      expect(described_class.view).to be_a described_class::View
+    end
+
+    it "captures an independent read-only view of the current definitions" do
+      described_class.find_by_iso_numeric(840)
+      register_temp("XQA", priority: -10)
+      register_temp("XQB", priority: -5)
+
+      view = described_class.snapshot
+
+      expect(view).to be_frozen
+      expect(view.find("XQA")).to eq described_class.find("XQA")
+      expect(view.find("XQA")).not_to be described_class.find("XQA")
+      expect(view.find("XQA")).to be view.find_by_iso_numeric(840)
+      expect(view.find("missing")).to be_nil
+      expect(view.find_by_iso_numeric("999")).to be_nil
+    end
+
+    it "keeps its definitions after the live registry changes" do
+      register_temp("XQA", priority: -10)
+      register_temp("XQB", priority: -5)
+      view = described_class.snapshot
+      money = Money.new(123, "XQA")
+
+      described_class.unregister("XQA")
+
+      expect(described_class.find_by_iso_numeric(840)).to eq described_class.find("XQB")
+      expect(described_class.find("XQA")).to be_nil
+      expect(view.find("XQA").iso_code).to eq "XQA"
+      expect(view.find_by_iso_numeric(840)).to be view.find("XQA")
+
+      described_class.unregister("XQB")
+
+      expect(described_class.find_by_iso_numeric(840)).to eq described_class.new(:usd)
+      expect(view.find("XQB").iso_code).to eq "XQB"
+
+      expect(money.currency.iso_code).to eq "XQA"
+      expect(money.currency.name).to eq "XQA dollar"
+      expect(money.format).to eq "1.23 XQA"
+    end
+
+    it "is unaffected by reset!" do
+      register_temp("XQA", priority: -10)
+      view = described_class.snapshot
+
+      described_class.reset!
+
+      expect(described_class.find("XQA")).to be_nil
+      expect(view.find("XQA").iso_code).to eq "XQA"
+      expect(view.find_by_iso_numeric(840).iso_code).to eq "XQA"
+    end
+
+    it "freezes its captured registration data" do
+      register_temp("XQA", priority: -10)
+      view = described_class.snapshot
+      table = view.instance_variable_get(:@table)
+
+      expect { table[:xqa][:name] = "changed" }.to raise_error(FrozenError)
+    end
+  end
 end

@@ -1,0 +1,18 @@
+class Money
+  class Currency
+    # An immutable, read-only view over the currencies registered at the time
+    # the view was captured.
+    class View
+      # Captures a read-only view of the currently registered currencies.
+      def self.capture: () -> Money::Currency::View
+
+      # Lookup a currency with given +id+ and returns a +Currency+ instance on
+      # success, +nil+ otherwise.
+      def find: (untyped id) -> (Money::Currency | nil)
+
+      # Lookup a currency with given +num+ as an ISO 4217 numeric and returns a
+      # +Currency+ instance on success, +nil+ otherwise.
+      def find_by_iso_numeric: (untyped num) -> (Money::Currency | nil)
+    end
+  end
+end

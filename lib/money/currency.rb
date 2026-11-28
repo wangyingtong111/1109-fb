@@ -3,6 +3,7 @@
 require "json"
 require "money/currency/loader"
 require "money/currency/heuristics"
+require "money/currency/view"
 
 class Money
   # Represents a specific currency unit.
@@ -48,6 +49,31 @@ class Money
       def _instances
         @@instances
       end
+
+      # Builds a +Currency+ instance backed by the given registration +table+
+      # without consulting the live registry. Used by the captured read-only
+      # views so their instances stay independent of later registrations.
+      #
+      # @param [Symbol] id the downcased currency id
+      # @param [Hash] table the registration data to read attributes from
+      #
+      # @return [Money::Currency]
+      def build(id, table)
+        allocate.tap do |currency|
+          currency.instance_variable_set(:@id, id.to_sym)
+          currency.send(:initialize_data!, table)
+        end
+      end
+
+      # Captures a read-only, immutable view of the currencies registered at
+      # this point in time. The view is unaffected by later registrations,
+      # unregistrations or {reset!}.
+      #
+      # @return [Money::Currency::View]
+      def snapshot
+        View.capture
+      end
+      alias view snapshot
 
       # Lookup a currency with given +id+ an returns a +Currency+ instance on
       # success, +nil+ otherwise.
@@ -204,8 +230,15 @@ class Money
           else
             curr.downcase.to_sym
           end
-        existed = @table.delete(key)
-        @stringified_keys = nil if existed
+        existed = nil
+        @@mutex.synchronize do
+          existed = table.delete(key)
+          if existed
+            _instances.delete(key.to_s)
+            @stringified_keys = nil
+            clear_iso_numeric_cache
+          end
+        end
         existed ? true : false
       end
       # rubocop:enable Naming/PredicateMethod
@@ -224,8 +257,22 @@ class Money
       private
 
       def iso_numeric_index
-        @iso_numeric_index ||= table.each_with_object({}) do |(id, attrs), index|
-          index[attrs[:iso_numeric]] = id
+        @iso_numeric_index ||= build_iso_numeric_index(table)
+      end
+
+      # Builds a map of ISO 4217 numeric codes to the id of the currency that
+      # currently wins that code.
+      #
+      # Several currencies may share a numeric code. They are ordered by
+      # +priority+ (lower first) and then by +id+, mirroring the ordering used
+      # by +Currency#<=>+, and only the leading one is kept. Unregistering the
+      # winner therefore lets the next currency take over the code.
+      def build_iso_numeric_index(table)
+        table.each_pair
+             .group_by { |_id, attrs| attrs[:iso_numeric] }
+             .each_with_object({}) do |(numeric, entries), index|
+          id, = entries.min_by { |entry_id, attrs| [attrs[:priority] || Float::INFINITY, entry_id.to_s] }
+          index[numeric] = id
         end
       end
 
@@ -477,8 +524,8 @@ class Money
     end
     # rubocop:enable Naming/PredicateMethod
 
-    def initialize_data!
-      data = self.class.table[@id]
+    def initialize_data!(table = self.class.table)
+      data = table.fetch(@id)
       @alternate_symbols     = data[:alternate_symbols]
       @decimal_mark          = data[:decimal_mark]
       @disambiguate_symbol   = data[:disambiguate_symbol]
