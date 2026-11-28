@@ -470,6 +470,60 @@ end
 interactor should have a single purpose, there should be no need to clean up
 after any failed interactor.
 
+#### Pinning Rollback Values
+
+Every organized interactor shares the same context object. When the same kind
+of action runs more than once (for example reserving quota `Q1` and then `Q2`),
+the later action overwrites the shared reference. Reading that reference from
+`context` during `rollback` would therefore undo the wrong value:
+
+```ruby
+class ReserveQuota
+  include Interactor
+
+  def call
+    context.quota_id = quota_service.reserve
+  end
+
+  def rollback
+    # `context.quota_id` now points at the last reservation, not this one.
+    quota_service.release(context.quota_id)
+  end
+end
+```
+
+Use `rollback_with` to declare the context values each instance must keep fixed
+for its own compensation. When the instance is registered for rollback, those
+values are snapshotted onto the instance and exposed through
+`rollback_context`:
+
+```ruby
+class ReserveQuota
+  include Interactor
+
+  rollback_with :quota_id
+
+  def call
+    context.quota_id = quota_service.reserve
+  end
+
+  def rollback
+    quota_service.release(rollback_context.quota_id)
+  end
+end
+```
+
+With two reservations followed by a failure, rollback runs in reverse and
+releases `Q2` then `Q1`, each exactly once, using the value each instance held
+when it ran.
+
+Only the explicitly declared keys are pinned. Values that are not declared keep
+being read live from the shared context, and the shared context itself is never
+duplicated, so the failure reason returned to the caller and the final business
+input remain available on the result. Array and Hash values are copied when they
+are captured, so mutating an object that was passed into the context cannot
+swap a pinned value afterwards.
+
 ## Testing Interactors
 
 When written correctly, an interactor is easy to test because it only *does* one
