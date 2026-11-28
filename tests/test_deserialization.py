@@ -12,6 +12,7 @@ import pytest
 from marshmallow import (
     EXCLUDE,
     INCLUDE,
+    InputPartial,
     RAISE,
     Schema,
     fields,
@@ -2349,6 +2350,132 @@ class TestValidation:
         with pytest.raises(ValidationError) as excinfo:
             PersonSchema().load(data)
         assert "zip_code" in excinfo.value.messages["homeAddress"]
+
+    def test_nested_partial_input_partial_with_data_key(self):
+        class AddressSchema(Schema):
+            street = fields.String(required=True, data_key="streetName")
+            city = fields.String(required=True)
+
+        class OrderSchema(Schema):
+            dispatch = fields.Nested(
+                AddressSchema, data_key="delivery", required=True
+            )
+            billing = fields.Nested(
+                AddressSchema, data_key="invoice", required=True
+            )
+
+        complete_invoice = {"invoice": {"streetName": "A", "city": "NYC"}}
+
+        # InputPartial matches data_key names ("delivery.streetName"), allowing
+        # that single missing field while everything else still loads.
+        result = OrderSchema().load(
+            {"delivery": {"city": "NYC"}, **complete_invoice},
+            partial=InputPartial(["delivery.streetName"]),
+        )
+        assert result["dispatch"] == {"city": "NYC"}
+        assert "street" not in result["dispatch"]
+
+        # Explicit null is still validated against the field definition.
+        with pytest.raises(ValidationError) as excinfo:
+            OrderSchema().load(
+                {
+                    "delivery": {"streetName": None, "city": "NYC"},
+                    **complete_invoice,
+                },
+                partial=InputPartial(["delivery.streetName"]),
+            )
+        assert "streetName" in excinfo.value.messages["delivery"]
+
+        # The other streetName (invoice) remains required.
+        with pytest.raises(ValidationError) as excinfo:
+            OrderSchema().load(
+                {"delivery": {"city": "NYC"}, "invoice": {"city": "NYC"}},
+                partial=InputPartial(["delivery.streetName"]),
+            )
+        assert "streetName" in excinfo.value.messages["invoice"]
+
+        # Other required fields inside delivery remain required.
+        with pytest.raises(ValidationError) as excinfo:
+            OrderSchema().load(
+                {"delivery": {}, **complete_invoice},
+                partial=InputPartial(["delivery.streetName"]),
+            )
+        assert "city" in excinfo.value.messages["delivery"]
+
+        # Internal attribute names must not be recognized as input paths.
+        with pytest.raises(ValidationError) as excinfo:
+            OrderSchema().load(
+                {"delivery": {"city": "NYC"}, **complete_invoice},
+                partial=InputPartial(["dispatch.street"]),
+            )
+        assert "streetName" in excinfo.value.messages["delivery"]
+
+    def test_input_partial_deeply_nested_aliases(self):
+        class Level3(Schema):
+            value = fields.String(required=True, data_key="valueName")
+
+        class Level2(Schema):
+            child = fields.Nested(Level3, data_key="childAlias", required=True)
+
+        class Level1(Schema):
+            nested = fields.Nested(Level2, data_key="nestedAlias", required=True)
+
+        result = Level1().load(
+            {"nestedAlias": {"childAlias": {}}},
+            partial=InputPartial(["nestedAlias.childAlias.valueName"]),
+        )
+        assert result == {"nested": {"child": {}}}
+
+    def test_input_partial_top_level_data_key(self):
+        class PersonSchema(Schema):
+            full_name = fields.String(required=True, data_key="fullName")
+            age = fields.Integer(required=True)
+
+        result = PersonSchema().load(
+            {"age": 30}, partial=InputPartial(["fullName"])
+        )
+        assert result == {"age": 30}
+
+        with pytest.raises(ValidationError):
+            PersonSchema().load(
+                {"age": 30}, partial=InputPartial(["full_name"])
+            )
+
+    def test_input_partial_constructor_and_validate(self):
+        class PersonSchema(Schema):
+            full_name = fields.String(required=True, data_key="fullName")
+            age = fields.Integer(required=True)
+
+        schema = PersonSchema(partial=InputPartial(["fullName"]))
+        assert schema.load({"age": 1}) == {"age": 1}
+        assert schema.validate({"age": 1}) == {}
+        assert "fullName" in schema.validate({"age": 1}, partial=InputPartial())
+
+    def test_input_partial_does_not_change_legacy_attribute_paths(self):
+        class AddressSchema(Schema):
+            street = fields.String(required=True, data_key="streetName")
+            city = fields.String(required=True)
+
+        class OrderSchema(Schema):
+            dispatch = fields.Nested(
+                AddressSchema, data_key="delivery", required=True
+            )
+
+        data = {"delivery": {"city": "NYC"}}
+        # Legacy partial keeps using internal attribute names.
+        assert OrderSchema().load(data, partial=("dispatch.street",)) == {
+            "dispatch": {"city": "NYC"}
+        }
+        # Input names are not accepted by the legacy path.
+        with pytest.raises(ValidationError) as excinfo:
+            OrderSchema().load(data, partial=("delivery.streetName",))
+        assert "streetName" in excinfo.value.messages["delivery"]
+
+    def test_input_partial_repr_and_tuple_behavior(self):
+        partial = InputPartial(["delivery.streetName"])
+        assert partial == ("delivery.streetName",)
+        assert isinstance(partial, tuple)
+        assert repr(partial) == "InputPartial(['delivery.streetName'])"
 
 
 @pytest.mark.parametrize("FieldClass", ALL_FIELDS)

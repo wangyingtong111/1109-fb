@@ -168,6 +168,37 @@ You can specify a subset of the fields to allow partial loading using dot delimi
     pprint(result)
     # {'author': {'name': 'Monty'}, 'title': 'Something Completely Different'}
 
+The paths above use the fields' internal (Python attribute) names. When you
+only know the names used in the input data — for example when working with a
+generated SDK — wrap the dotted paths in `InputPartial <marshmallow.InputPartial>`.
+They are then matched against each field's input name (its ``data_key``, or the
+attribute name when no ``data_key`` is set):
+
+.. code-block:: python
+
+    from marshmallow import InputPartial, Schema, fields
+
+
+    class AddressSchema(Schema):
+        street = fields.String(required=True, data_key="streetName")
+
+
+    class OrderSchema(Schema):
+        dispatch = fields.Nested(
+            AddressSchema, required=True, data_key="delivery"
+        )
+
+
+    # "delivery.streetName" is the input name; the internal name is
+    # "dispatch.street".
+    OrderSchema().load(
+        {"delivery": {}}, partial=InputPartial(["delivery.streetName"])
+    )
+
+Only fields that are entirely absent from the input are relaxed. Passing a
+field explicitly as ``None`` still raises an error unless the field allows
+``None``.
+
 .. _two-way-nesting:
 
 Two-way nesting

@@ -222,6 +222,46 @@ class SchemaOpts:
         self.many = getattr(meta, "many", False)
 
 
+class InputPartial(tuple):
+    """Paths to leave optional on load, expressed with input (``data_key``) names.
+
+    A plain collection passed as ``partial`` matches fields by their internal
+    (Python attribute) names. Wrapping the same dotted paths in ``InputPartial``
+    instead matches them by the names actually present in the input data, i.e.
+    each field's ``data_key`` (falling back to its attribute name when no
+    ``data_key`` is set). This is useful for callers that only know the
+    serialized field names, such as generated SDKs.
+
+    Only fields that are entirely absent from the input are relaxed. A field
+    explicitly provided as ``None`` is still validated against its
+    ``allow_none`` setting.
+
+    Example: ::
+
+        from marshmallow import InputPartial, Schema, fields
+
+        class AddressSchema(Schema):
+            street = fields.String(required=True, data_key="streetName")
+
+        class OrderSchema(Schema):
+            dispatch = fields.Nested(
+                AddressSchema, required=True, data_key="delivery"
+            )
+
+        # "delivery.streetName" is the input name; the internal name is
+        # "dispatch.street".
+        OrderSchema().load(
+            {"delivery": {}}, partial=InputPartial(["delivery.streetName"])
+        )
+    """
+
+    def __new__(cls, paths: typing.Iterable[str] = ()) -> "InputPartial":
+        return super().__new__(cls, tuple(paths))
+
+    def __repr__(self) -> str:
+        return f"InputPartial({list(self)!r})"
+
+
 class Schema(metaclass=SchemaMeta):
     """Base schema class with which to define schemas.
 
@@ -265,7 +305,9 @@ class Schema(metaclass=SchemaMeta):
     :param partial: Whether to ignore missing fields and not require
         any fields declared. Propagates down to ``Nested`` fields as well. If
         its value is an iterable, only missing fields listed in that iterable
-        will be ignored. Use dot delimiters to specify nested fields.
+        will be ignored. Use dot delimiters to specify nested fields. Iterable
+        paths match internal field (attribute) names; wrap them in
+        `InputPartial` to match input (``data_key``) names instead.
     :param unknown: Whether to exclude, include, or raise an error for unknown
         fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
 
@@ -612,7 +654,9 @@ class Schema(metaclass=SchemaMeta):
         :param partial: Whether to ignore missing fields and not require
             any fields declared. Propagates down to ``Nested`` fields as well. If
             its value is an iterable, only missing fields listed in that iterable
-            will be ignored. Use dot delimiters to specify nested fields.
+            will be ignored. Use dot delimiters to specify nested fields. An
+            `InputPartial` iterable matches input (``data_key``) names rather
+            than internal attribute names.
         :param unknown: Whether to exclude, include, or raise an error for unknown
             fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
         :param index: Index of the item being deserialized (for storing errors) if
@@ -644,6 +688,7 @@ class Schema(metaclass=SchemaMeta):
             error_store.store_error([self.error_messages["type"]], index=index)
         else:
             partial_is_collection = is_collection(partial)
+            partial_by_input_name = isinstance(partial, InputPartial)
             for attr_name, field_obj in self.load_fields.items():
                 field_name = (
                     field_obj.data_key if field_obj.data_key is not None else attr_name
@@ -652,18 +697,28 @@ class Schema(metaclass=SchemaMeta):
                 if raw_value is missing:
                     # Ignore missing field if we're allowed to.
                     if partial is True or (
-                        partial_is_collection and attr_name in partial
+                        partial_is_collection
+                        and (
+                            field_name in partial
+                            if partial_by_input_name
+                            else attr_name in partial
+                        )
                     ):
                         continue
                 d_kwargs = {}
                 # Allow partial loading of nested schemas.
                 if partial_is_collection:
-                    prefix = attr_name + "."
+                    prefix = (
+                        field_name if partial_by_input_name else attr_name
+                    ) + "."
                     len_prefix = len(prefix)
                     sub_partial = [
                         f[len_prefix:] for f in partial if f.startswith(prefix)
                     ]
-                    d_kwargs["partial"] = sub_partial
+                    if partial_by_input_name:
+                        d_kwargs["partial"] = InputPartial(sub_partial)
+                    else:
+                        d_kwargs["partial"] = sub_partial
                 elif partial is not None:
                     d_kwargs["partial"] = partial
 
@@ -721,6 +776,8 @@ class Schema(metaclass=SchemaMeta):
             any fields declared. Propagates down to ``Nested`` fields as well. If
             its value is an iterable, only missing fields listed in that iterable
             will be ignored. Use dot delimiters to specify nested fields.
+            Iterable paths match internal attribute names; wrap them in
+            `InputPartial` to match input (``data_key``) names instead.
         :param unknown: Whether to exclude, include, or raise an error for unknown
             fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
             If `None`, the value for `self.unknown` is used.
@@ -755,6 +812,8 @@ class Schema(metaclass=SchemaMeta):
             any fields declared. Propagates down to ``Nested`` fields as well. If
             its value is an iterable, only missing fields listed in that iterable
             will be ignored. Use dot delimiters to specify nested fields.
+            Iterable paths match internal attribute names; wrap them in
+            `InputPartial` to match input (``data_key``) names instead.
         :param unknown: Whether to exclude, include, or raise an error for unknown
             fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
             If `None`, the value for `self.unknown` is used.
@@ -829,6 +888,8 @@ class Schema(metaclass=SchemaMeta):
             any fields declared. Propagates down to ``Nested`` fields as well. If
             its value is an iterable, only missing fields listed in that iterable
             will be ignored. Use dot delimiters to specify nested fields.
+            Iterable paths match internal attribute names; wrap them in
+            `InputPartial` to match input (``data_key``) names instead.
         :return: A dictionary of validation errors.
         """
         try:
@@ -857,7 +918,9 @@ class Schema(metaclass=SchemaMeta):
         :param partial: Whether to validate required fields. If its
             value is an iterable, only fields listed in that iterable
             will be allowed missing. If `True`, all fields will be allowed missing.
-            If `None`, the value for `self.partial` is used.
+            If `None`, the value for `self.partial` is used. An `InputPartial`
+            iterable matches input (``data_key``) names instead of internal
+            attribute names.
         :param unknown: Whether to exclude, include, or raise an error for unknown
             fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
             If `None`, the value for `self.unknown` is used.

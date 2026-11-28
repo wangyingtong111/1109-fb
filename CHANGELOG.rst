@@ -1,6 +1,18 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+Features:
+
+- Add `InputPartial <marshmallow.InputPartial>` to opt into matching
+  ``partial`` paths against input (``data_key``) names instead of internal
+  field (attribute) names. This lets callers that only know the serialized
+  field names, such as generated SDKs, relax individual required fields while
+  leaving the attribute-name behavior of plain ``partial`` collections
+  unchanged.
+
 4.4.0 (2026-11-03)
 ------------------
 
