@@ -88,19 +88,42 @@ class MoneyFieldProxy:
 
     def _money_from_obj(self, obj):
         amount = obj.__dict__[self.field.name]
-        currency = obj.__dict__[self.currency_field_name]
         if amount is None:
             return None
-        elif currency is None:
+        currency = obj.__dict__[self.currency_field_name]
+        if currency is None:
             raise TypeError("Currency code can't be None")
         return Money(amount=amount, currency=currency, decimal_places=self.field.decimal_places)
+
+    def _load_deferred_fields(self, obj, field_names):
+        """
+        Fetch deferred amount and currency fields together, keeping any other
+        (possibly unsaved) instance attributes intact.
+        """
+        queryset = obj.__class__._base_manager.db_manager(obj._state.db, hints={"instance": obj})
+        values = queryset.filter(pk=obj.pk).values(*field_names).get()
+        obj.__dict__.update(values)
 
     def __get__(self, obj, type=None):
         if obj is None:
             return self
         data = obj.__dict__
-        if isinstance(data[self.field.name], BaseExpression):
+        amount = data.get(self.field.name)
+        if isinstance(amount, BaseExpression):
             return data[self.field.name]
+        if isinstance(amount, Money):
+            return amount
+        if self.field.name in data and amount is None:
+            return None
+
+        deferred_fields = []
+        if self.field.name not in data:
+            deferred_fields.append(self.field.name)
+        if self.currency_field_name not in data:
+            deferred_fields.append(self.currency_field_name)
+        if deferred_fields:
+            self._load_deferred_fields(obj, deferred_fields)
+
         if not isinstance(data[self.field.name], Money):
             data[self.field.name] = self._money_from_obj(obj)
         return data[self.field.name]
