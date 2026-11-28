@@ -353,6 +353,149 @@ module Interactor
           ])
         end
       end
+
+      context "with strict around hooks" do
+        def build_strict_hooked(&block)
+          build_hooked do
+            strict_around_hooks
+            class_eval(&block) if block
+          end
+        end
+
+        context "with an around hook that calls its continuation once" do
+          let(:hooked) {
+            build_strict_hooked do
+              around do |hooked|
+                steps << :around_before
+                hooked.call
+                steps << :around_after
+              end
+            end
+          }
+
+          it "runs the around hook block in the same order" do
+            expect(hooked.process).to eq([
+              :around_before,
+              :process,
+              :around_after
+            ])
+          end
+        end
+
+        context "with an around hook that calls its continuation twice" do
+          let(:hooked) {
+            build_strict_hooked do
+              around do |hooked|
+                hooked.call
+                hooked.call
+              end
+            end
+          }
+
+          it "raises before the continuation is entered a second time" do
+            expect { hooked.process }.to raise_error(
+              Interactor::Hooks::ContinuationError,
+              "around hook continuation was already called"
+            )
+          end
+
+          it "only processes once" do
+            instance = hooked.new
+            begin
+              instance.process
+            rescue Interactor::Hooks::ContinuationError
+              nil
+            end
+            expect(instance.steps).to eq([:process])
+          end
+        end
+
+        context "with an around hook that neither calls nor skips" do
+          let(:hooked) {
+            build_strict_hooked do
+              around do |hooked|
+                steps << :around
+              end
+            end
+          }
+
+          it "raises" do
+            expect { hooked.process }.to raise_error(
+              Interactor::Hooks::ContinuationError,
+              "around hook must call its continuation once or skip!"
+            )
+          end
+        end
+
+        context "with an around hook that skips" do
+          let(:hooked) {
+            build_strict_hooked do
+              around do |hooked|
+                steps << :around_before
+                skip!
+                steps << :around_after
+              end
+            end
+          }
+
+          it "skips processing without error" do
+            expect(hooked.process).to eq([
+              :around_before,
+              :around_after
+            ])
+          end
+        end
+
+        context "with an around hook that calls and then skips" do
+          let(:hooked) {
+            build_strict_hooked do
+              around do |hooked|
+                hooked.call
+                skip!
+              end
+            end
+          }
+
+          it "raises" do
+            expect { hooked.process }.to raise_error(
+              Interactor::Hooks::ContinuationError,
+              "around hook already called its continuation"
+            )
+          end
+        end
+
+        context "with skip! called outside a strict around hook" do
+          let(:hooked) {
+            build_hooked do
+              def process
+                skip!
+              end
+            end
+          }
+
+          it "raises" do
+            expect { hooked.process }.to raise_error(
+              Interactor::Hooks::ContinuationError,
+              "skip! may only be called from a strict around hook"
+            )
+          end
+        end
+
+        context "with strict around hooks disabled" do
+          let(:hooked) {
+            build_hooked do
+              around do |hooked|
+                hooked.call
+                hooked.call
+              end
+            end
+          }
+
+          it "retains the old behavior" do
+            expect(hooked.process).to eq([:process, :process])
+          end
+        end
+      end
     end
   end
 end

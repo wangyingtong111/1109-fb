@@ -1,6 +1,11 @@
 module Interactor
   # Internal: Methods relating to supporting hooks around Interactor invocation.
   module Hooks
+    # Public: Error raised when an around hook misuses its continuation while
+    # strict around hooks are enabled. A strict around hook must invoke its
+    # continuation exactly once or explicitly skip invocation with "skip!".
+    class ContinuationError < StandardError; end
+
     # Internal: Install Interactor's behavior in the given class.
     def self.included(base)
       base.class_eval do
@@ -51,6 +56,46 @@ module Interactor
       def around(*hooks, &block)
         hooks << block if block
         hooks.each { |hook| around_hooks.push(hook) }
+      end
+
+      # Public: Require around hooks to invoke their continuation exactly
+      # once or to explicitly skip invocation by calling "skip!". With strict
+      # around hooks enabled, an around hook that invokes its continuation
+      # more than once raises Interactor::Hooks::ContinuationError before the
+      # continuation is entered again, and an around hook that returns without
+      # invoking its continuation or calling "skip!" raises
+      # Interactor::Hooks::ContinuationError after the hook returns.
+      #
+      # value - A Boolean enabling or disabling strict around hooks.
+      #         (default: true)
+      #
+      # Examples
+      #
+      #   class MyInteractor
+      #     include Interactor
+      #
+      #     strict_around_hooks
+      #
+      #     around do |interactor|
+      #       if context.already_processed?
+      #         skip!
+      #       else
+      #         interactor.call
+      #       end
+      #     end
+      #   end
+      #
+      # Returns nothing.
+      def strict_around_hooks(value = true)
+        @strict_around_hooks = value
+      end
+
+      # Internal: Whether strict around hooks are enabled. See
+      # "strict_around_hooks".
+      #
+      # Returns true or false.
+      def strict_around_hooks?
+        @strict_around_hooks || false
       end
 
       # Public: Declare hooks to run before Interactor invocation. The before
@@ -220,8 +265,79 @@ module Interactor
     # Returns nothing.
     def run_around_hooks(&block)
       self.class.around_hooks.reverse.inject(block) { |chain, hook|
-        proc { run_hook(hook, chain) }
+        if self.class.strict_around_hooks?
+          strict_around_link(hook, chain)
+        else
+          proc { run_hook(hook, chain) }
+        end
       }.call
+    end
+
+    # Internal: Build a strict around hook chain link. The returned proc runs
+    # the given hook with a continuation that may be invoked at most once. If
+    # the continuation is invoked a second time, an
+    # Interactor::Hooks::ContinuationError is raised before the rest of the
+    # chain is entered again. If the hook returns without invoking its
+    # continuation or explicitly skipping with "skip!", an
+    # Interactor::Hooks::ContinuationError is raised.
+    #
+    # hook - A Symbol or Proc around hook.
+    # chain - A Proc representing the rest of the around hook chain.
+    #
+    # Returns a Proc wrapping the hook.
+    def strict_around_link(hook, chain)
+      state = {called: false, skipped: false}
+      continuation = proc do
+        if state[:called]
+          raise ContinuationError, "around hook continuation was already called"
+        end
+        if state[:skipped]
+          raise ContinuationError, "around hook continuation was called after the hook skipped"
+        end
+        state[:called] = true
+        chain.call
+      end
+      proc do
+        strict_around_states.push(state)
+        begin
+          run_hook(hook, continuation)
+          unless state[:called] || state[:skipped]
+            raise ContinuationError, "around hook must call its continuation once or skip!"
+          end
+        ensure
+          strict_around_states.pop
+        end
+      end
+    end
+
+    # Public: Explicitly skip invocation of the current strict around hook's
+    # continuation. A skipped interactor is neither called nor tracked in the
+    # context, so it is not rolled back upon a downstream failure.
+    #
+    # Returns nothing.
+    # Raises Interactor::Hooks::ContinuationError if called outside of a
+    #   strict around hook or if the continuation was already called or
+    #   skipped.
+    def skip!
+      state = strict_around_states.last
+      unless state
+        raise ContinuationError, "skip! may only be called from a strict around hook"
+      end
+      if state[:called]
+        raise ContinuationError, "around hook already called its continuation"
+      end
+      if state[:skipped]
+        raise ContinuationError, "around hook already skipped"
+      end
+      state[:skipped] = true
+    end
+
+    # Internal: A stack of the strict around hook states currently being run,
+    # innermost last.
+    #
+    # Returns an Array of Hashes.
+    def strict_around_states
+      @strict_around_states ||= []
     end
 
     # Internal: Run before hooks.

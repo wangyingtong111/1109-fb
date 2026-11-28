@@ -149,6 +149,47 @@ end
 
 NB: If the `fail!` method is called, all of the interactor's around hooks cease execution, and no code after `interactor.call` will be run.
 
+#### Strict Around Hooks
+
+By default, an around hook may invoke its continuation any number of times —
+including not at all — which can make a skipped or doubly-invoked interactor
+look like a completed one. Enabling strict around hooks requires each around
+hook to invoke its continuation exactly once or to explicitly skip invocation
+with `skip!`:
+
+```ruby
+class ReserveInventory
+  include Interactor
+
+  strict_around_hooks
+
+  around do |interactor|
+    if context.already_reserved?
+      skip!
+    else
+      interactor.call
+    end
+  end
+end
+```
+
+With strict around hooks enabled:
+
+* Invoking the continuation a second time raises
+  `Interactor::Hooks::ContinuationError` before the rest of the chain is
+  entered again. Because the error is raised after the first invocation
+  completed, the interactor is rolled back through the normal compensation
+  flow.
+* Returning from the hook without invoking the continuation or calling
+  `skip!` raises `Interactor::Hooks::ContinuationError`.
+* Calling `skip!` explicitly marks the interactor as skipped. A skipped
+  interactor is not called and is not tracked in the context, so it is not
+  rolled back upon a downstream failure.
+
+Around hooks that invoke their continuation exactly once behave exactly as
+before, and the lenient behavior remains the default unless
+`strict_around_hooks` is enabled.
+
 #### Hook Sequence
 
 Before hooks are invoked in the order in which they were defined while after

@@ -1774,4 +1774,162 @@ describe "Integration" do
       }.to raise_error("foo")
     end
   end
+
+  context "when a strict around hook calls its continuation twice" do
+    let(:interactor3) {
+      build_interactor do
+        strict_around_hooks
+
+        around do |interactor|
+          context.steps << :around_before3
+          interactor.call
+          interactor.call
+          context.steps << :around_after3
+        end
+
+        before do
+          context.steps << :before3
+        end
+
+        after do
+          context.steps << :after3
+        end
+
+        def call
+          context.steps << :call3
+        end
+
+        def rollback
+          context.steps << :rollback3
+        end
+      end
+    }
+
+    it "raises before the continuation is entered a second time" do
+      expect {
+        organizer.call(context)
+      }.to raise_error(Interactor::Hooks::ContinuationError)
+    end
+
+    it "calls once and releases the first call via rollback" do
+      expect {
+        begin
+          organizer.call(context)
+        rescue Interactor::Hooks::ContinuationError
+          nil
+        end
+      }.to change {
+        context.steps
+      }.from([]).to([
+        :around_before, :before,
+        :around_before2, :before2,
+        :around_before2a, :before2a, :call2a, :after2a, :around_after2a,
+        :around_before2b, :before2b, :call2b, :after2b, :around_after2b,
+        :around_before2c, :before2c, :call2c, :after2c, :around_after2c,
+        :after2, :around_after2,
+        :around_before3, :before3, :call3, :after3,
+        :rollback3,
+        :rollback2c,
+        :rollback2b,
+        :rollback2a
+      ])
+    end
+  end
+
+  context "when a strict around hook skips" do
+    let(:interactor3) {
+      build_interactor do
+        strict_around_hooks
+
+        around do |interactor|
+          context.steps << :around_before3
+          skip!
+          context.steps << :around_after3
+        end
+
+        before do
+          context.steps << :before3
+        end
+
+        after do
+          context.steps << :after3
+        end
+
+        def call
+          context.steps << :call3
+        end
+
+        def rollback
+          context.steps << :rollback3
+        end
+      end
+    }
+
+    it "skips the interactor without tracking it" do
+      expect {
+        organizer.call(context)
+      }.to change {
+        context.steps
+      }.from([]).to([
+        :around_before, :before,
+        :around_before2, :before2,
+        :around_before2a, :before2a, :call2a, :after2a, :around_after2a,
+        :around_before2b, :before2b, :call2b, :after2b, :around_after2b,
+        :around_before2c, :before2c, :call2c, :after2c, :around_after2c,
+        :after2, :around_after2,
+        :around_before3, :around_after3,
+        :around_before4, :before4,
+        :around_before4a, :before4a, :call4a, :after4a, :around_after4a,
+        :around_before4b, :before4b, :call4b, :after4b, :around_after4b,
+        :around_before4c, :before4c, :call4c, :after4c, :around_after4c,
+        :after4, :around_after4,
+        :around_before5, :before5, :call5, :after5, :around_after5,
+        :after, :around_after
+      ])
+      expect(context._called.size).to eq(10)
+    end
+
+    context "and a downstream interactor fails" do
+      let(:interactor5) {
+        build_interactor do
+          def call
+            context.steps << :call5
+            context.fail!
+          end
+
+          def rollback
+            context.steps << :rollback5
+          end
+        end
+      }
+
+      it "does not roll back the skipped interactor" do
+        expect {
+          organizer.call(context)
+        }.to change {
+          context.steps
+        }.from([]).to([
+          :around_before, :before,
+          :around_before2, :before2,
+          :around_before2a, :before2a, :call2a, :after2a, :around_after2a,
+          :around_before2b, :before2b, :call2b, :after2b, :around_after2b,
+          :around_before2c, :before2c, :call2c, :after2c, :around_after2c,
+          :after2, :around_after2,
+          :around_before3, :around_after3,
+          :around_before4, :before4,
+          :around_before4a, :before4a, :call4a, :after4a, :around_after4a,
+          :around_before4b, :before4b, :call4b, :after4b, :around_after4b,
+          :around_before4c, :before4c, :call4c, :after4c, :around_after4c,
+          :after4, :around_after4,
+          :around_before5, :before5, :call5,
+          :rollback4c,
+          :rollback4b,
+          :rollback4a,
+          :rollback2c,
+          :rollback2b,
+          :rollback2a
+        ])
+      end
+    end
+  end
 end

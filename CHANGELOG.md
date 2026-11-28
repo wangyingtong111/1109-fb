@@ -1,3 +1,7 @@
+## Unreleased
+
+* [FEATURE] Add strict around hooks via `strict_around_hooks`, requiring around hooks to call their continuation exactly once or explicitly `skip!`
+
 ## 3.2.0 / 2025-07-10
 * [BUGFIX] Raise failures from nested contexts [#170]
 * [FEATURE] Add `ostruct` dependency to gemspec.
