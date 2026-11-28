@@ -197,4 +197,102 @@ class PartialCacheUnitTest < Minitest::Test
       context.registers[:cached_partials].keys,
     )
   end
+
+  def test_caches_same_template_name_per_version
+    file_system = StubFileSystem.new(
+      ['header', 'set-a-v1'] => 'Draft',
+      ['header', 'set-b-v1'] => 'Final',
+    )
+    context       = Liquid::Context.build(registers: { file_system: file_system })
+    parse_context = Liquid::ParseContext.new
+
+    draft = Liquid::PartialCache.load(
+      'header',
+      context: context,
+      parse_context: parse_context,
+      version: 'set-a-v1',
+    )
+    final = Liquid::PartialCache.load(
+      'header',
+      context: context,
+      parse_context: parse_context,
+      version: 'set-b-v1',
+    )
+
+    assert_equal('Draft', draft.render)
+    assert_equal('Final', final.render)
+    assert_equal(2, file_system.file_read_count)
+  end
+
+  def test_same_version_does_not_reparse
+    file_system = StubFileSystem.new(
+      ['header', 'set-a-v1'] => 'Draft',
+    )
+    context       = Liquid::Context.build(registers: { file_system: file_system })
+    parse_context = Liquid::ParseContext.new
+
+    partial = Liquid::PartialCache.load(
+      'header',
+      context: context,
+      parse_context: parse_context,
+      version: 'set-a-v1',
+    )
+
+    2.times do
+      cached = Liquid::PartialCache.load(
+        'header',
+        context: context,
+        parse_context: parse_context,
+        version: 'set-a-v1',
+      )
+
+      assert_same(partial, cached)
+    end
+
+    assert_equal(1, file_system.file_read_count)
+  end
+
+  def test_new_version_reads_new_source
+    file_system = StubFileSystem.new(
+      ['header', 'set-a-v1'] => 'Draft',
+      ['header', 'set-a-v2'] => 'Final',
+    )
+    context       = Liquid::Context.build(registers: { file_system: file_system })
+    parse_context = Liquid::ParseContext.new
+
+    old_partial = Liquid::PartialCache.load(
+      'header',
+      context: context,
+      parse_context: parse_context,
+      version: 'set-a-v1',
+    )
+    new_partial = Liquid::PartialCache.load(
+      'header',
+      context: context,
+      parse_context: parse_context,
+      version: 'set-a-v2',
+    )
+
+    assert_equal('Draft', old_partial.render)
+    assert_equal('Final', new_partial.render)
+    assert_equal(2, file_system.file_read_count)
+  end
+
+  def test_versionless_load_shares_cache_with_default_file_system_call
+    file_system = StubFileSystem.new('header' => 'Draft')
+    context     = Liquid::Context.build(registers: { file_system: file_system })
+
+    2.times do
+      partial = Liquid::PartialCache.load(
+        'header',
+        context: context,
+        parse_context: Liquid::ParseContext.new,
+      )
+
+      assert_equal('Draft', partial.render)
+    end
+
+    assert_equal(1, file_system.file_read_count)
+    assert_equal(["header:#{Liquid::ParseContext.new.error_mode}"], context.registers[:cached_partials].keys)
+  end
 end

@@ -16,7 +16,12 @@ module Liquid
   # This will parse the template with a LocalFileSystem implementation rooted at 'template_path'.
   class BlankFileSystem
     # Called by Liquid to retrieve a template file
-    def read_template_file(_template_path)
+    #
+    # The optional +version+ argument distinguishes variants of the same
+    # template name (e.g. drafts of a persisted template). The default
+    # implementations ignore it; custom file systems may use it to locate
+    # the requested variant.
+    def read_template_file(_template_path, _version = nil)
       raise FileSystemError, "This liquid context does not allow includes."
     end
   end
@@ -51,7 +56,7 @@ module Liquid
       @pattern = pattern
     end
 
-    def read_template_file(template_path)
+    def read_template_file(template_path, _version = nil)
       full_path = full_path(template_path)
       raise FileSystemError, "No such template '#{template_path}'" unless File.exist?(full_path)
 

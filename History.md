@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Allow `Liquid::PartialCache.load` to accept an optional `version:` so the same template name can be cached per variant (e.g. drafts of a persisted template); versioned reads are forwarded to `FileSystem#read_template_file(template_name, version)`
 * Raise `Liquid::SyntaxError` instead of `ArgumentError` when a template with invalid bytes starts with a tag, a variable, or is a `{% liquid %}` body [Josh Faigan]
 
 ## 5.14.0

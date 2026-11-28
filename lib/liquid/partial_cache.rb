@@ -2,14 +2,19 @@
 
 module Liquid
   class PartialCache
-    def self.load(template_name, context:, parse_context:)
+    def self.load(template_name, context:, parse_context:, version: nil)
       cached_partials = context.registers[:cached_partials]
       cache_key = "#{template_name}:#{parse_context.error_mode}"
+      cache_key = "#{cache_key}:#{version}" unless version.nil?
       cached = cached_partials[cache_key]
       return cached if cached
 
       file_system = context.registers[:file_system]
-      source      = file_system.read_template_file(template_name)
+      source      = if version.nil?
+        file_system.read_template_file(template_name)
+      else
+        file_system.read_template_file(template_name, version)
+      end
 
       parse_context.partial = true
 
