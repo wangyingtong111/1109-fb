@@ -55,9 +55,10 @@ module FastJsonapi
         relationships = relationships_to_serialize if relationships.nil?
         relationships = relationships.slice(*fieldset) if fieldset.present?
         relationships = {} if fieldset == []
+        includes_list = parse_includes_list(includes_list)
 
         relationships.each_with_object({}) do |(key, relationship), hash|
-          included = includes_list.present? && includes_list.include?(key)
+          included = includes_list.key?(key)
           relationship.serialize(record, included, params, hash)
         end
       end
@@ -68,24 +69,68 @@ module FastJsonapi
 
       def record_hash(record, fieldset, includes_list, params = {})
         if cache_store_instance
-          cache_opts = record_cache_options(cache_store_options, fieldset, includes_list, params)
+          cache_opts = record_cache_options(cache_store_options, fieldset, nil, params)
           record_hash = cache_store_instance.fetch(record, **cache_opts) do
-            temp_hash = id_hash(id_from_record(record, params), record_type, true)
-            temp_hash[:attributes] = attributes_hash(record, fieldset, params) if attributes_to_serialize.present?
-            temp_hash[:relationships] = relationships_hash(record, cachable_relationships_to_serialize, fieldset, includes_list, params) if cachable_relationships_to_serialize.present?
-            temp_hash[:links] = links_hash(record, params) if data_links.present?
-            temp_hash
+            build_record_hash(record, fieldset, params)
           end
-          record_hash[:relationships] = (record_hash[:relationships] || {}).merge(relationships_hash(record, uncachable_relationships_to_serialize, fieldset, includes_list, params)) if uncachable_relationships_to_serialize.present?
+
+          lazy_relationships = included_lazy_relationships(includes_list, fieldset)
+          if lazy_relationships.present?
+            cache_opts = included_record_cache_options(cache_store_options, fieldset, lazy_relationships.keys, params)
+            record_hash = cache_store_instance.fetch(record, **cache_opts) do
+              temp_hash = duplicate_record_hash(record_hash)
+              relationships = relationships_hash(record, lazy_relationships, fieldset, includes_list, params)
+              temp_hash[:relationships] = (temp_hash[:relationships] || {}).merge(relationships)
+              temp_hash
+            end
+          end
+
+          record_hash = duplicate_record_hash(record_hash)
+          if uncachable_relationships_to_serialize.present?
+            relationships = relationships_hash(record, uncachable_relationships_to_serialize, fieldset, includes_list, params)
+            record_hash[:relationships] = (record_hash[:relationships] || {}).merge(relationships)
+          end
         else
-          record_hash = id_hash(id_from_record(record, params), record_type, true)
-          record_hash[:attributes] = attributes_hash(record, fieldset, params) if attributes_to_serialize.present?
-          record_hash[:relationships] = relationships_hash(record, nil, fieldset, includes_list, params) if relationships_to_serialize.present?
-          record_hash[:links] = links_hash(record, params) if data_links.present?
+          record_hash = build_record_hash(record, fieldset, params, includes_list, relationships_to_serialize)
         end
 
         record_hash[:meta] = meta_hash(record, params) if meta_to_serialize.present?
         record_hash
+      end
+
+      def build_record_hash(record, fieldset, params, includes_list = nil, relationships = nil)
+        relationships ||= cachable_relationships_to_serialize
+        record_hash = id_hash(id_from_record(record, params), record_type, true)
+        record_hash[:attributes] = attributes_hash(record, fieldset, params) if attributes_to_serialize.present?
+        record_hash[:relationships] = relationships_hash(record, relationships, fieldset, includes_list, params) if relationships.present?
+        record_hash[:links] = links_hash(record, params) if data_links.present?
+        record_hash
+      end
+
+      def duplicate_record_hash(record_hash)
+        duplicated_hash = record_hash.dup
+        duplicated_hash[:relationships] = record_hash[:relationships].dup if record_hash[:relationships]
+        duplicated_hash
+      end
+
+      def included_lazy_relationships(includes_list, fieldset)
+        return {} unless cachable_relationships_to_serialize.present?
+
+        includes_list = parse_includes_list(includes_list)
+        relationships = cachable_relationships_to_serialize.select { |_key, relationship| relationship.lazy_load_data }
+        relationships = relationships.slice(*fieldset) if fieldset.present?
+        relationships = {} if fieldset == []
+        relationships.select { |key, _relationship| includes_list.key?(key) }
+      end
+
+      def included_record_cache_options(options, fieldset, relationship_keys, params)
+        options = record_cache_options(options, fieldset, relationship_keys, params)
+        options = options ? options.dup : {}
+        namespace = options[:namespace] || 'jsonapi-serializer'
+        include_key = relationship_keys.map(&:to_s).sort.join('.')
+        include_key = Digest::SHA1.hexdigest(include_key) if include_key.length > 40
+        options[:namespace] = "#{namespace}-include:#{include_key}"
+        options
       end
 
       # Cache options helper. Use it to adapt cache keys/rules.
@@ -154,6 +199,14 @@ module FastJsonapi
       # @param includes_list [List] to be parsed
       # @return [Hash]
       def parse_includes_list(includes_list)
+        return {} if includes_list.blank?
+
+        if includes_list.is_a?(Hash)
+          return includes_list.each_with_object({}) do |(include_base, include_remainders), include_sets|
+            include_sets[include_base.to_sym] = Set.new(Array(include_remainders).map(&:to_s))
+          end
+        end
+
         includes_list.each_with_object({}) do |include_item, include_sets|
           include_base, include_remainder = include_item.to_s.split('.', 2)
           include_sets[include_base.to_sym] ||= Set.new
@@ -193,7 +246,7 @@ module FastJsonapi
 
             known_included_objects << code
 
-            included_records << serializer.record_hash(inc_obj, fieldsets[record_type], includes_list, params)
+            included_records << serializer.record_hash(inc_obj, fieldsets[record_type], include_item.last, params)
           end
         end
       end

@@ -225,9 +225,12 @@ module FastJsonapi
         self.cachable_relationships_to_serialize = {} if cachable_relationships_to_serialize.nil?
         self.uncachable_relationships_to_serialize = {} if uncachable_relationships_to_serialize.nil?
 
+        cachable_relationships_to_serialize.delete(relationship.name)
+        uncachable_relationships_to_serialize.delete(relationship.name)
+
         # TODO: Remove this undocumented option.
         #   Delegate the caching to the serializer exclusively.
-        if relationship.cached
+        if relationship.cached || (relationship.lazy_load_data && relationship.cached != false)
           cachable_relationships_to_serialize[relationship.name] = relationship
         else
           uncachable_relationships_to_serialize[relationship.name] = relationship

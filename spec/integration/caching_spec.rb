@@ -77,4 +77,76 @@ RSpec.describe JSONAPI::Serializer do
       end
     end
   end
+
+  describe 'with cached lazy-loaded relationships' do
+    let(:department) { LazyPlanCache::Department.new('department-1', 'Engineering') }
+    let(:owner) { LazyPlanCache::User.new('owner-1', 'Owner', department) }
+    let(:reviewer) { LazyPlanCache::User.new('reviewer-1', 'Reviewer', department) }
+    let(:plan) { LazyPlanCache::Plan.new('plan-1', 'Plan', owner, reviewer) }
+
+    before { LazyPlanCache::STORE.clear }
+
+    it 'does not reuse include-dependent relationship data' do
+      owner_document = LazyPlanCache::PlanSerializer.new(plan, include: ['owner.department']).serializable_hash.as_json
+
+      expect(owner_document['data']['relationships']['owner']).to have_key('data')
+      expect(owner_document['data']['relationships']['reviewer']).not_to have_key('data')
+      expect(owner_document['included']).to include(
+        have_type('user').and(have_id('owner-1'))
+      )
+      expect(owner_document['included']).not_to include(
+        have_type('user').and(have_id('reviewer-1'))
+      )
+
+      reviewer_document = LazyPlanCache::PlanSerializer.new(plan, include: ['reviewer']).serializable_hash.as_json
+
+      expect(reviewer_document['data']['relationships']['owner']).not_to have_key('data')
+      expect(reviewer_document['data']['relationships']['reviewer']).to have_key('data')
+      expect(reviewer_document['included']).to include(
+        have_type('user').and(have_id('reviewer-1'))
+      )
+      expect(reviewer_document['included']).not_to include(
+        have_type('user').and(have_id('owner-1'))
+      )
+      expect(plan.title_reads).to eq(1)
+    end
+
+    it 'reuses cached reads for equivalent include orders' do
+      LazyPlanCache::PlanSerializer.new(
+        plan, include: ['owner.department', 'reviewer']
+      ).serializable_hash
+
+      expect do
+        LazyPlanCache::PlanSerializer.new(
+          plan, include: ['reviewer', 'owner.department']
+        ).serializable_hash
+      end.not_to change {
+        [plan.title_reads, owner.name_reads, reviewer.name_reads, department.name_reads]
+      }
+    end
+
+    it 'keeps the reviewer cache usable after an owner read failure' do
+      allow(plan).to receive(:owner).and_raise('owner unavailable')
+
+      expect do
+        LazyPlanCache::PlanSerializer.new(plan, include: ['owner']).serializable_hash
+      end.to raise_error('owner unavailable')
+
+      document = LazyPlanCache::PlanSerializer.new(plan, include: ['reviewer']).serializable_hash.as_json
+
+      expect(document['data']['relationships']['owner']).not_to have_key('data')
+      expect(document['data']['relationships']['reviewer']).to have_key('data')
+      expect(document['included']).to include(
+        have_type('user').and(have_id('reviewer-1'))
+      )
+      expect(plan.title_reads).to eq(1)
+    end
+
+    it 'leaves eager relationships eager' do
+      document = LazyPlanCache::EagerPlanSerializer.new(plan).serializable_hash.as_json
+
+      expect(document['data']['relationships']['owner']).to have_key('data')
+      expect(document['data']['relationships']['reviewer']).not_to have_key('data')
+    end
+  end
 end
