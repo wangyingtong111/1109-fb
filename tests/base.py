@@ -13,6 +13,7 @@ from marshmallow import Schema, fields, missing, post_load, validate
 from marshmallow.exceptions import ValidationError
 
 central = ZoneInfo("America/Chicago")
+new_york = ZoneInfo("America/New_York")
 
 
 class GenderEnum(IntEnum):

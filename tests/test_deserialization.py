@@ -28,6 +28,7 @@ from tests.base import (
     assert_date_equal,
     assert_time_equal,
     central,
+    new_york,
     predicate,
 )
 
@@ -668,6 +669,65 @@ class TestFieldDeserialization:
         assert field.deserialize(value) == dt.datetime(
             2013, 11, 10, 1, 23, 45, tzinfo=timezone
         )
+
+    def test_aware_datetime_timezone_localizes_unambiguous_naive_value(self):
+        field = fields.AwareDateTime(timezone=new_york)
+        result = field.deserialize("2024-06-01T12:00:00")
+        assert result == dt.datetime(2024, 6, 1, 12, tzinfo=new_york)
+        assert result.utcoffset() == dt.timedelta(hours=-4)
+
+    @pytest.mark.parametrize("fold", (0, 1))
+    def test_aware_datetime_timezone_resolves_ambiguous_wall_time(self, fold):
+        field = fields.AwareDateTime(timezone=new_york, fold=fold)
+        result = field.deserialize("2024-11-03T01:30:00")
+        expected_offset = dt.timedelta(hours=-5 if fold else -4)
+        assert result.fold == fold
+        assert result.utcoffset() == expected_offset
+        assert result.astimezone(dt.UTC) == dt.datetime(
+            2024, 11, 3, 5 + fold, 30, tzinfo=dt.UTC
+        )
+
+    def test_aware_datetime_timezone_rejects_ambiguous_wall_time_without_fold(self):
+        field = fields.AwareDateTime(timezone=new_york, fold=None)
+        with pytest.raises(ValidationError, match="is ambiguous in timezone"):
+            field.deserialize("2024-11-03T01:30:00")
+
+    def test_aware_datetime_timezone_rejects_nonexistent_wall_time(self):
+        field = fields.AwareDateTime(timezone=new_york)
+        with pytest.raises(ValidationError, match="does not exist in timezone"):
+            field.deserialize("2024-03-10T02:30:00")
+
+    def test_aware_datetime_timezone_keeps_explicit_offset(self):
+        field = fields.AwareDateTime(timezone=new_york)
+        result = field.deserialize("2024-03-10T02:30:00-04:00")
+        assert result == dt.datetime(
+            2024, 3, 10, 2, 30, tzinfo=dt.timezone(dt.timedelta(hours=-4))
+        )
+        assert result.astimezone(dt.UTC) == dt.datetime(
+            2024, 3, 10, 6, 30, tzinfo=dt.UTC
+        )
+
+    def test_aware_datetime_timezone_leaves_aware_values_untouched(self):
+        field = fields.AwareDateTime(timezone=new_york)
+        result = field.deserialize("2024-11-03T01:30:00-05:00")
+        assert result == dt.datetime(
+            2024, 11, 3, 1, 30, tzinfo=dt.timezone(dt.timedelta(hours=-5))
+        )
+
+    def test_aware_datetime_timezone_accepts_naive_datetime_object(self):
+        field = fields.AwareDateTime(timezone=new_york, fold=1)
+        result = field.deserialize(dt.datetime(2024, 11, 3, 1, 30))
+        assert result == dt.datetime(
+            2024, 11, 3, 1, 30, tzinfo=new_york, fold=1
+        )
+        assert result.astimezone(dt.UTC) == dt.datetime(
+            2024, 11, 3, 6, 30, tzinfo=dt.UTC
+        )
+
+    @pytest.mark.parametrize("fold", (-1, 2))
+    def test_aware_datetime_rejects_invalid_fold(self, fold):
+        with pytest.raises(ValueError, match="'fold' must be one of"):
+            fields.AwareDateTime(timezone=new_york, fold=fold)
 
     def test_time_field_deserialization(self):
         field = fields.Time()

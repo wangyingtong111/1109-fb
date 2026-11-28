@@ -1387,6 +1387,16 @@ class AwareDateTime(DateTime):
     :param default_timezone: Used on deserialization. If `None`, naive
         datetimes are rejected. If not `None`, naive datetimes are set to this
         timezone.
+    :param timezone: A timezone used to strictly interpret naive datetimes.
+        Unlike :attr:`default_timezone`, which merely attaches the timezone,
+        this localizes naive datetimes and rejects wall-clock times that do
+        not exist (a gap) or are ambiguous (a fold) in the timezone instead of
+        silently guessing. Use :attr:`fold` to select one of the two
+        occurrences of an ambiguous wall-clock time.
+    :param fold: Selects which occurrence to use when a naive wall-clock time
+        is ambiguous in :attr:`timezone`. ``0`` (the default) selects the
+        first occurrence and ``1`` the second one. If `None`, ambiguous
+        wall-clock times raise a validation error.
     :param kwargs: The same keyword arguments that :class:`Field` receives.
 
     .. versionadded:: 3.0.0rc9
@@ -1394,19 +1404,64 @@ class AwareDateTime(DateTime):
 
     AWARENESS = "aware"
 
+    default_error_messages = {
+        "ambiguous_time": (
+            "{input} is ambiguous in timezone {timezone}; "
+            "pass fold=0 or fold=1 to select an occurrence."
+        ),
+        "nonexistent_time": (
+            "{input} does not exist in timezone {timezone}."
+        ),
+    }
+
     def __init__(
         self,
         format: str | None = None,  # noqa: A002
         *,
         default_timezone: dt.tzinfo | None = None,
+        timezone: dt.tzinfo | None = None,
+        fold: int | None = 0,
         **kwargs: Unpack[_BaseFieldKwargs],
     ) -> None:
         super().__init__(format=format, **kwargs)
         self.default_timezone = default_timezone
+        self.timezone = timezone
+        if fold not in (0, 1, None):
+            raise ValueError("'fold' must be one of 0, 1, or None")
+        self.fold = fold
+
+    def _localize(self, value: dt.datetime) -> dt.datetime:
+        """Localize a naive datetime in :attr:`timezone` without guessing.
+
+        Wall-clock times skipped by a transition (gaps) are reported as
+        non-existent and times reached twice (folds) as ambiguous, following
+        the fold semantics defined by :pep:`495`.
+        """
+        first = value.replace(tzinfo=self.timezone, fold=0)
+        second = value.replace(tzinfo=self.timezone, fold=1)
+        offset_first = first.utcoffset()
+        offset_second = second.utcoffset()
+        if offset_first == offset_second:
+            return first
+        if offset_second > offset_first:
+            raise self.make_error(
+                "nonexistent_time",
+                input=value.isoformat(),
+                timezone=getattr(self.timezone, "key", str(self.timezone)),
+            )
+        if self.fold is None:
+            raise self.make_error(
+                "ambiguous_time",
+                input=value.isoformat(),
+                timezone=getattr(self.timezone, "key", str(self.timezone)),
+            )
+        return value.replace(tzinfo=self.timezone, fold=self.fold)
 
     def _deserialize(self, value, attr, data, **kwargs) -> dt.datetime:
         ret = super()._deserialize(value, attr, data, **kwargs)
-        if not utils.is_aware(ret):
+        if not utils.is_aware(ret) and self.timezone is not None:
+            ret = self._localize(ret)
+        elif not utils.is_aware(ret):
             if self.default_timezone is None:
                 raise self.make_error(
                     "invalid_awareness",
