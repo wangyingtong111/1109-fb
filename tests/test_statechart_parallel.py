@@ -239,3 +239,135 @@ class TestNestedIsActive:
         assert not other.door.shut.is_active
         assert sm.door.shut.is_active
         assert not sm.door.opened.is_active
+
+
+@pytest.mark.timeout(5)
+class TestParallelTransitionSelection:
+    class SharedParentSubmit(StateChart):
+        start = State(initial=True)
+        done = State(final=True)
+
+        class work(State.Parallel):
+            class materials(State.Compound):
+                material_pending = State(initial=True)
+
+            class expenses(State.Compound):
+                expense_pending = State(initial=True)
+
+        begin = start.to(work)
+        submit = work.to(done, cond="business_ready", on="finish_all")
+
+        def __init__(self, *args, **kwargs):
+            self.guard_calls = 0
+            self.finish_calls = 0
+            self.business_ready_value = False
+            super().__init__(*args, **kwargs)
+
+        def business_ready(self, **kwargs):
+            self.guard_calls += 1
+            return self.business_ready_value
+
+        def finish_all(self):
+            self.finish_calls += 1
+
+    class BranchAndParentSubmit(StateChart):
+        start = State(initial=True)
+        done = State(final=True)
+
+        class work(State.Parallel):
+            class materials(State.Compound):
+                material_pending = State(initial=True)
+                material_done = State()
+
+                submit = material_pending.to(
+                    material_done, cond="material_ready", on="finish_material"
+                )
+
+            class expenses(State.Compound):
+                expense_pending = State(initial=True)
+                expense_done = State()
+
+                submit = expense_pending.to(
+                    expense_done, cond="expense_ready", on="finish_expense"
+                )
+
+        begin = start.to(work)
+        submit = work.to(done, cond="parent_ready", on="finish_all")
+
+        def __init__(self, *args, **kwargs):
+            self.calls = []
+            self.material_ready_value = False
+            self.expense_ready_value = False
+            self.parent_ready_value = True
+            super().__init__(*args, **kwargs)
+
+        def material_ready(self, **kwargs):
+            self.calls.append("material_guard")
+            return self.material_ready_value
+
+        def expense_ready(self, **kwargs):
+            self.calls.append("expense_guard")
+            return self.expense_ready_value
+
+        def parent_ready(self, **kwargs):
+            self.calls.append("parent_guard")
+            return self.parent_ready_value
+
+        def finish_material(self):
+            self.calls.append("material_action")
+
+        def finish_expense(self):
+            self.calls.append("expense_action")
+
+        def finish_all(self):
+            self.calls.append("parent_action")
+
+    async def test_shared_parent_guard_is_checked_once_per_submit(self, sm_runner):
+        """Two active regions selecting the same parent transition check its guard once."""
+        sm = await sm_runner.start(self.SharedParentSubmit)
+        await sm_runner.send(sm, "begin")
+
+        await sm_runner.send(sm, "submit")
+        assert sm.guard_calls == 1
+        assert sm.finish_calls == 0
+        assert "work" in sm.configuration_values
+
+        sm.business_ready_value = True
+        await sm_runner.send(sm, "submit")
+        assert sm.guard_calls == 2
+        assert sm.finish_calls == 1
+        assert set(sm.configuration_values) == {"done"}
+
+    async def test_region_guards_are_independent_and_fall_back_to_parent(self, sm_runner):
+        """Each region's guard is evaluated, and a shared parent guard runs once."""
+        sm = await sm_runner.start(self.BranchAndParentSubmit)
+        await sm_runner.send(sm, "begin")
+
+        await sm_runner.send(sm, "submit")
+
+        assert sm.calls.count("material_guard") == 1
+        assert sm.calls.count("expense_guard") == 1
+        assert sm.calls.count("parent_guard") == 1
+        assert sm.calls.count("material_action") == 0
+        assert sm.calls.count("expense_action") == 0
+        assert sm.calls.count("parent_action") == 1
+        assert set(sm.configuration_values) == {"done"}
+
+    async def test_descendant_transition_preempts_parent_transition(self, sm_runner):
+        """A region's own transition keeps priority over the selected parent transition."""
+        sm = await sm_runner.start(self.BranchAndParentSubmit)
+        await sm_runner.send(sm, "begin")
+        sm.material_ready_value = False
+        sm.expense_ready_value = True
+
+        await sm_runner.send(sm, "submit")
+
+        assert sm.calls.count("material_guard") == 1
+        assert sm.calls.count("expense_guard") == 1
+        assert sm.calls.count("parent_guard") == 1
+        assert sm.calls.count("material_action") == 0
+        assert sm.calls.count("expense_action") == 1
+        assert sm.calls.count("parent_action") == 0
+        assert "work" in sm.configuration_values
+        assert "expense_done" in sm.configuration_values
+        assert "material_pending" in sm.configuration_values

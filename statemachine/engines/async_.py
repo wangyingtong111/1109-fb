@@ -143,15 +143,26 @@ class AsyncEngine(BaseEngine):
         state: State,
         trigger_data: TriggerData,
         predicate: Callable,
+        checked_conditions: "dict[int, bool]",
     ) -> "Transition | None":
+        """Return the nearest enabled transition for ``state``.
+
+        ``checked_conditions`` carries the results across the active leaves of one event, so a
+        transition shared by several regions is checked only once.
+        """
         for s in chain([state], state.ancestors()):
             transition: "Transition"
             for transition in s.transitions:
-                if (
-                    not transition.initial
-                    and predicate(transition, trigger_data.event)
-                    and await self._conditions_match(transition, trigger_data)
-                ):
+                if transition.initial or not predicate(transition, trigger_data.event):
+                    continue
+
+                transition_id = id(transition)
+                if transition_id not in checked_conditions:
+                    checked_conditions[transition_id] = await self._conditions_match(
+                        transition, trigger_data
+                    )
+
+                if checked_conditions[transition_id]:
                     return transition
         return None
 
@@ -161,9 +172,12 @@ class AsyncEngine(BaseEngine):
         enabled_transitions: "OrderedSet[Transition]" = OrderedSet()
 
         atomic_states = (state for state in self.sm.configuration if state.is_atomic)
+        checked_conditions: "dict[int, bool]" = {}
 
         for state in atomic_states:
-            transition = await self._first_transition_that_matches(state, trigger_data, predicate)
+            transition = await self._first_transition_that_matches(
+                state, trigger_data, predicate, checked_conditions
+            )
             if transition is not None:
                 enabled_transitions.add(transition)
 
