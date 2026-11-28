@@ -1,4 +1,5 @@
 import logging
+from collections import OrderedDict
 from collections.abc import Callable
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -6,6 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from dataclasses import field
 from heapq import heappop
+from heapq import heappush
 from queue import PriorityQueue
 from queue import Queue
 from threading import Lock
@@ -15,6 +17,7 @@ from typing import cast
 
 from ..event import BoundEvent
 from ..event_data import EventData
+from ..event_data import ReplaceStatus
 from ..event_data import TriggerData
 from ..exceptions import InvalidDefinition
 from ..exceptions import TransitionNotAllowed
@@ -62,8 +65,18 @@ _EntryPlan = tuple[
 
 
 class EventQueue:
+    _FINISHED_LIMIT = 1024
+    """How many recently dispatched trigger identities are remembered.
+
+    The history is only used to answer "did this request already run?" when a caller
+    replaces by identity instead of holding the trigger returned by ``put()``. It is
+    bounded so a long-lived machine that uses a fresh ``send_id`` for every event does
+    not grow without limit.
+    """
+
     def __init__(self):
         self.queue: Queue = PriorityQueue()
+        self._finished: OrderedDict[tuple[str | None, str | None], None] = OrderedDict()
 
     def __repr__(self):
         return f"EventQueue({self.queue.queue!r}, size={self.queue.qsize()})"
@@ -86,7 +99,10 @@ class EventQueue:
 
     def pop(self):
         """Pop a trigger from the queue without blocking the caller."""
-        return self.queue.get(block=False)
+        trigger_data: TriggerData = self.queue.get(block=False)
+        trigger_data.dispatched = True
+        self._remember_finished(trigger_data)
+        return trigger_data
 
     def pop_due(self, now: float) -> "TriggerData | None":
         """Pop the trigger at the head if it is due by ``now``.
@@ -99,7 +115,10 @@ class EventQueue:
             heap: list[TriggerData] = self.queue.queue
             if not heap or heap[0].execution_time > now:
                 return None
-            return heappop(heap)
+            trigger_data = heappop(heap)
+            trigger_data.dispatched = True
+            self._remember_finished(trigger_data)
+            return trigger_data
 
     def clear(self):
         with self.queue.mutex:
@@ -110,6 +129,9 @@ class EventQueue:
         with self.queue.mutex:
             triggers = [trigger for trigger in self.queue.queue if not trigger.cancelled]
             self.queue.queue.clear()
+            for trigger_data in triggers:
+                trigger_data.dispatched = True
+                self._remember_finished(trigger_data)
         return triggers
 
     def reject_futures(self, exc: Exception):
@@ -132,9 +154,92 @@ class EventQueue:
             for trigger_data in self.queue.queue:
                 if trigger_data.send_id == send_id:
                     trigger_data.cancelled = True
-                    future = trigger_data.future
-                    if future is not None and not future.done():
-                        future.set_result(None)
+                    self._settle_cancelled(trigger_data)
+
+    @staticmethod
+    def _settle_cancelled(trigger_data: TriggerData):
+        future = trigger_data.future
+        if future is not None and not future.done():
+            future.set_result(None)
+
+    @staticmethod
+    def _event_id(trigger_data: TriggerData) -> str | None:
+        if trigger_data.event is None:
+            return None
+        return getattr(trigger_data.event, "id", str(trigger_data.event))
+
+    def _remember_finished(self, trigger_data: TriggerData):
+        key = (trigger_data.send_id, self._event_id(trigger_data))
+        self._finished[key] = None
+        self._finished.move_to_end(key)
+        while len(self._finished) > self._FINISHED_LIMIT:
+            self._finished.popitem(last=False)
+
+    def _was_finished(self, send_id: str | None, event_id: str | None) -> bool:
+        return any(
+            (send_id is None or finished_send_id == send_id)
+            and (event_id is None or finished_event_id == event_id)
+            for finished_send_id, finished_event_id in self._finished
+        )
+
+    def replace(  # noqa: C901
+        self,
+        new_trigger_factory: Callable[[TriggerData], TriggerData],
+        *,
+        target: TriggerData | None = None,
+        send_id: str | None = None,
+        event_id: str | None = None,
+    ) -> tuple[ReplaceStatus, TriggerData | None, TriggerData | None]:
+        """Atomically cancel one pending trigger and queue its replacement.
+
+        ``target`` replaces exactly that trigger. Without it, the oldest live trigger
+        matching ``send_id`` (and ``event_id`` when given) is replaced. Choosing once,
+        under the queue mutex, is what keeps a concurrent pop from executing the old
+        trigger while its replacement is queued.
+
+        Returns the status, the cancelled trigger, and the new trigger. ``FINISHED``
+        means the requested identity had already left the queue for execution; ``NOT_FOUND``
+        means no live trigger (and no such finished request) matches.
+        """
+        with self.queue.mutex:
+            heap: list[TriggerData] = self.queue.queue
+            candidate: TriggerData | None = None
+
+            if target is not None:
+                for trigger_data in heap:
+                    if trigger_data is target and not trigger_data.cancelled:
+                        candidate = trigger_data
+                        break
+                if candidate is None:
+                    status = (
+                        ReplaceStatus.FINISHED if target.dispatched else ReplaceStatus.NOT_FOUND
+                    )
+                    return status, None, None
+            else:
+                for trigger_data in heap:
+                    if trigger_data.cancelled:
+                        continue
+                    if send_id is not None and trigger_data.send_id != send_id:
+                        continue
+                    if event_id is not None and self._event_id(trigger_data) != event_id:
+                        continue
+                    if candidate is None or trigger_data.sequence < candidate.sequence:
+                        candidate = trigger_data
+
+                if candidate is None:
+                    status = (
+                        ReplaceStatus.FINISHED
+                        if self._was_finished(send_id, event_id)
+                        else ReplaceStatus.NOT_FOUND
+                    )
+                    return status, None, None
+
+            assert candidate is not None
+            new_trigger = new_trigger_factory(candidate)
+            candidate.cancelled = True
+            self._settle_cancelled(candidate)
+            heappush(heap, new_trigger)
+            return ReplaceStatus.REPLACED, candidate, new_trigger
 
 
 _ERROR_EXECUTION = "error.execution"
@@ -205,6 +310,29 @@ class BaseEngine:
     def cancel_event(self, send_id: str):
         """Cancel the event with the given send_id."""
         self.external_queue.cancel(send_id)
+
+    def prepare_trigger(self, trigger_data: TriggerData):
+        """Attach any engine-specific state to a trigger before it is queued.
+
+        The async engine overrides this to create the future its external ``send()``
+        callers await. The sync engine has nothing to attach.
+        """
+
+    def replace_event(
+        self,
+        new_trigger_factory: Callable[[TriggerData], TriggerData],
+        *,
+        target: TriggerData | None = None,
+        send_id: str | None = None,
+        event_id: str | None = None,
+    ) -> tuple[ReplaceStatus, TriggerData | None, TriggerData | None]:
+        """Replace one pending external trigger, keeping the rest of its group."""
+        return self.external_queue.replace(
+            new_trigger_factory,
+            target=target,
+            send_id=send_id,
+            event_id=event_id,
+        )
 
     def _on_error_handler(self) -> "Callable[[Exception], None] | None":
         """Return a per-block error handler, or ``None``.

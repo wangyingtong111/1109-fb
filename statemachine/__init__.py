@@ -1,4 +1,7 @@
 from .event import Event
+from .event_data import ReplaceResult
+from .event_data import ReplaceStatus
+from .event_data import TriggerData
 from .state import HistoryState
 from .state import HistoryType
 from .state import State
@@ -17,5 +20,8 @@ __all__ = [
     "HistoryState",
     "HistoryType",
     "Event",
+    "ReplaceResult",
+    "ReplaceStatus",
+    "TriggerData",
     "TModel",
 ]

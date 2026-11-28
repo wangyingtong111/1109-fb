@@ -4,6 +4,7 @@ from typing import cast
 from uuid import uuid4
 
 from .callbacks import CallbackGroup
+from .event_data import ReplaceResult
 from .event_data import TriggerData
 from .exceptions import InvalidDefinition
 from .i18n import _
@@ -167,12 +168,40 @@ class Event(AddCallbacksMixin, str):
             id=self.id, name=self.name, delay=self.delay, internal=self.internal, _sm=instance
         )
 
-    def put(self, *args, send_id: "str | None" = None, **kwargs):
+    def put(
+        self,
+        *args,
+        send_id: "str | None" = None,
+        replace: "TriggerData | bool | None" = None,
+        **kwargs,
+    ):
         # The `__call__` is declared here to help IDEs knowing that an `Event`
         # can be called as a method. But it is not meant to be called without
         # an SM instance. Such SM instance is provided by `__get__` method when
         # used as a property descriptor.
         assert self._sm is not None
+        if replace is True or isinstance(replace, TriggerData):
+            replace_delay = kwargs.pop("delay", None)
+            if replace_delay is None:
+                replace_delay = self.delay or None
+            target = replace if isinstance(replace, TriggerData) else None
+            if target is None:
+                return self._sm.replace_event(
+                    str(self),
+                    *args,
+                    send_id=send_id,
+                    delay=replace_delay,
+                    **kwargs,
+                )
+            return self._sm.replace_event(
+                target,
+                *args,
+                send_id=send_id,
+                delay=replace_delay,
+                **kwargs,
+            )
+        if replace is not None:
+            kwargs["replace"] = replace
         trigger_data = self.build_trigger(*args, machine=self._sm, send_id=send_id, **kwargs)
         self._sm._put_nonblocking(trigger_data, internal=self.internal)
         return trigger_data
@@ -203,6 +232,8 @@ class Event(AddCallbacksMixin, str):
         # an SM instance. Such SM instance is provided by `__get__` method when
         # used as a property descriptor.
         trigger_data = self.put(*args, **kwargs)
+        if isinstance(trigger_data, ReplaceResult):
+            return trigger_data
         return self._sm._processing_loop(trigger_data.future)  # type: ignore[union-attr]
 
     def split(  # type: ignore[override]

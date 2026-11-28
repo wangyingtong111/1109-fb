@@ -133,6 +133,39 @@ sm.cancel_event("my_timeout")
 
 On the async engine, a coroutine awaiting the `send()` of a cancelled event gets `None`.
 
+`cancel_event()` is a group operation: it cancels every delayed event sent with that
+`send_id`. When several reminders share a request id and only one is rescheduled, use
+`replace_event()` with the trigger returned by `put()` (or with its send id and event):
+
+```py
+>>> from statemachine import Event, ReplaceStatus, State, StateChart
+
+>>> class Reminder(StateChart):
+...     idle = State(initial=True)
+...     remind = Event(idle.to.itself(on="record"), delay=100)
+...
+...     def record(self, label):
+...         pass
+
+>>> sm = Reminder()
+>>> old_a = sm.remind.put("A", send_id="app")
+>>> b = sm.remind.put("B", send_id="app")
+
+>>> sm.replace_event(old_a, delay=200).status is ReplaceStatus.REPLACED
+True
+>>> (old_a.cancelled, b.cancelled)
+(True, False)
+
+>>> sm.cancel_event("app")  # still cancels the whole request group
+
+```
+
+The replacement is a new trigger; the old one is cancelled and never runs. If the old
+trigger was already taken for execution, `replace_event()` reports
+`ReplaceStatus.FINISHED` and queues nothing, so a handled reminder is never run twice.
+When no live trigger matches, it reports `ReplaceStatus.NOT_FOUND`. The result is truthy
+only for `ReplaceStatus.REPLACED`.
+
 A delay declared on the event itself, `Event(..., delay=5000)`, applies every time the event
 is triggered, whether by `send()` or by calling it as a method (see {ref}`events`). An explicit
 `delay=0` overrides it.

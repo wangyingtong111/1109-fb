@@ -75,13 +75,17 @@ class AsyncEngine(BaseEngine):
         - The call is NOT from within the processing loop (reentrant calls
           from callbacks must not get futures, as that would deadlock)
         """
+        self.prepare_trigger(trigger_data)
+        super().put(trigger_data, internal=internal)
+
+    def prepare_trigger(self, trigger_data: TriggerData):
+        """Attach a future when this trigger is queued from outside a processing step."""
         if trigger_data.future is None and _running_engine.get() is None:
             try:
                 loop = asyncio.get_running_loop()
                 trigger_data.future = loop.create_future()
             except RuntimeError:
                 pass  # No running loop — sync caller
-        super().put(trigger_data, internal=internal)
 
     @staticmethod
     def _resolve_future(future: "asyncio.Future[object] | None", result):

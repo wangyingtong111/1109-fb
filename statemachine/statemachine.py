@@ -21,6 +21,7 @@ from .dispatcher import Listeners
 from .engines.async_ import AsyncEngine
 from .engines.sync import SyncEngine
 from .event import BoundEvent
+from .event_data import ReplaceResult
 from .event_data import TriggerData
 from .exceptions import InvalidDefinition
 from .exceptions import InvalidStateValue
@@ -488,6 +489,14 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
 
             See: :ref:`triggering events`.
         """
+        replace = kwargs.pop("replace", None)
+        if replace is True:
+            return self.replace_event(event, *args, delay=delay, send_id=send_id, **kwargs)
+        if isinstance(replace, TriggerData):
+            return self.replace_event(replace, *args, delay=delay, send_id=send_id, **kwargs)
+        if replace is not None:
+            kwargs["replace"] = replace
+
         know_event = getattr(self, event, None)
         event_name = know_event.name if know_event else event
         if delay is None:
@@ -532,6 +541,155 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         A caller awaiting one of them gets ``None``.
         """
         self._engine.cancel_event(send_id)
+
+    def replace_event(  # noqa: C901
+        self,
+        trigger: Any = None,
+        *args,
+        delay: "float | None" = None,
+        send_id: "str | None" = None,
+        event: "str | None" = None,
+        old: Any = None,
+        **kwargs,
+    ) -> ReplaceResult:
+        """Replace one pending delayed event, leaving the rest of its ``send_id`` group.
+
+        ``cancel_event()`` cancels every trigger sent with an id, which is the right
+        operation when the whole request is abandoned. This method is the precise one:
+        it cancels a single trigger and queues a new one in its place, so a re-scheduled
+        reminder does not take another reminder of the same application with it.
+
+        The target may be:
+
+        * the :class:`~statemachine.event_data.TriggerData` returned by ``put()`` — the
+          exact receipt to replace;
+        * an event id, optionally narrowed by ``send_id`` — replaces the oldest pending
+          trigger of that event in the group;
+        * a ``send_id`` alone (or together with ``event``) — replaces the oldest pending
+          trigger of that request group, optionally of one event.
+
+        Omitted positional and keyword arguments are inherited from the old trigger, so
+        changing only ``delay`` keeps the original payload. Explicit arguments replace the
+        old ones. The replacement gets a new trigger identity; the old trigger is marked
+        cancelled and its awaiting caller, if any, receives ``None``.
+
+        Returns a :class:`~statemachine.event_data.ReplaceResult`. Its status is
+        ``REPLACED`` when the swap happened, ``FINISHED`` when the old trigger had already
+        been taken for execution (nothing is queued, so a handled receipt is never run a
+        second time), and ``NOT_FOUND`` when no live trigger matches. The result is truthy
+        only for ``REPLACED``.
+
+        .. code-block:: python
+
+            first = sm.send_notice.put("A", delay=10, send_id="app")
+            sm.send_notice.put("B", delay=20, send_id="app")
+            sm.replace_event(first, delay=30)
+
+            # ``B`` is untouched; ``A`` fires once, at its new planned time.
+
+        .. seealso::
+
+            :meth:`cancel_event` keeps its meaning: it cancels the whole group.
+        """
+        if isinstance(trigger, ReplaceResult):
+            trigger = trigger.trigger
+        if isinstance(old, ReplaceResult):
+            old = old.trigger
+
+        exact: TriggerData | None = old if old is not None else None
+        if isinstance(trigger, TriggerData):
+            exact = trigger
+
+        target_send_id = send_id
+        target_event_id: str | None = None
+
+        if exact is not None:
+            if not isinstance(exact, TriggerData):
+                raise TypeError("'old' must be a TriggerData instance")
+            if exact.machine is not self:
+                raise ValueError("Cannot replace a trigger that belongs to another machine")
+            if target_send_id is not None and target_send_id != exact.send_id:
+                raise ValueError("A replaced trigger keeps the send_id of its group")
+            target_send_id = exact.send_id
+            if exact.event is not None:
+                target_event_id = getattr(exact.event, "id", str(exact.event))
+        elif isinstance(trigger, str):
+            if event is not None:
+                target_send_id = trigger
+                target_event_id = event
+            else:
+                declared_events = {str(item) for item in getattr(self, "events", ())}
+                if trigger in declared_events:
+                    target_event_id = trigger
+                elif target_send_id is None:
+                    target_send_id = trigger
+        elif trigger is not None:
+            trigger_id = getattr(trigger, "id", None)
+            if trigger_id is not None:
+                target_event_id = trigger_id
+            else:
+                raise TypeError("replace_event() expects a TriggerData, an event id or a send_id")
+
+        if event is not None:
+            target_event_id = getattr(event, "id", event)
+
+        if exact is None and target_send_id is None and target_event_id is None:
+            raise ValueError(
+                "replace_event() needs a TriggerData, an event id, or a send_id with an event"
+            )
+
+        if target_event_id is not None:
+            known_event = getattr(self, target_event_id, None)
+            if known_event is not None:
+                target_event_id = getattr(known_event, "id", target_event_id)
+
+        def new_trigger_factory(cancelled: TriggerData) -> TriggerData:
+            resolved_event_id = target_event_id
+            if resolved_event_id is None and cancelled.event is not None:
+                resolved_event_id = getattr(cancelled.event, "id", str(cancelled.event))
+            if resolved_event_id is None:
+                raise ValueError("Cannot replace a trigger with no event")
+
+            if delay is not None:
+                resolved_delay = delay
+            elif cancelled.event is not None:
+                resolved_delay = cancelled.event.delay
+            else:
+                resolved_delay = 0
+
+            name = getattr(cancelled.event, "name", None) or resolved_event_id
+            replacement_event = BoundEvent(
+                id=resolved_event_id,
+                name=name,
+                delay=resolved_delay,
+                internal=False,
+                _sm=self,
+            )
+            replacement_args = args if args else cancelled.args
+            replacement_kwargs = {**cancelled.kwargs, **kwargs}
+            replacement_send_id = (
+                target_send_id if target_send_id is not None else cancelled.send_id
+            )
+            replacement = replacement_event.build_trigger(
+                *replacement_args,
+                machine=self,
+                send_id=replacement_send_id,
+                **replacement_kwargs,
+            )
+            self._engine.prepare_trigger(replacement)
+            return replacement
+
+        status, cancelled_trigger, new_trigger = self._engine.replace_event(
+            new_trigger_factory,
+            target=exact,
+            send_id=target_send_id,
+            event_id=target_event_id,
+        )
+        return ReplaceResult(status, cancelled_trigger, new_trigger)
+
+    replace = replace_event
+    reschedule_event = replace_event
+    update_event = replace_event
 
     @property
     def is_terminated(self):
