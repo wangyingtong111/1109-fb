@@ -208,6 +208,11 @@ class ModelWithSharedCurrency(models.Model):
     second = MoneyField(max_digits=10, decimal_places=2, currency_field_name="currency")
 
 
+class ModelWithQuotedMoneyFields(models.Model):
+    offer = MoneyField(max_digits=10, decimal_places=2)
+    cost = MoneyField(max_digits=10, decimal_places=2, currency_field_name="currency_code")
+
+
 class ValidatedMoneyModel(models.Model):
     money = MoneyField(
         max_digits=10,

@@ -49,6 +49,7 @@ from .testapp.models import (
     ModelWithNonMoneyField,
     ModelWithNullableCurrency,
     ModelWithNullDefaultOnNonNullableField,
+    ModelWithQuotedMoneyFields,
     ModelWithSharedCurrency,
     ModelWithTwoMoneyFields,
     ModelWithUniqueIdAndCurrency,
@@ -504,6 +505,39 @@ class TestNullableCurrency:
         instance = ModelWithNullableCurrency.objects.get()
         assert instance.money is None
         assert instance.money_currency is None
+
+
+def test_money_cache_is_invalidated_when_currency_changes(django_assert_num_queries):
+    instance = ModelWithQuotedMoneyFields.objects.create(
+        offer=Money("8.25", "USD"),
+        cost=Money("8.25", "EUR"),
+    )
+    offer_snapshot = instance.offer
+    cost_snapshot = instance.cost
+
+    instance.offer_currency = "CAD"
+    instance.currency_code = "USD"
+    instance.refresh_from_db(fields=["currency_code"])
+
+    with django_assert_num_queries(0):
+        assert instance.offer == Money("8.25", "CAD")
+        assert instance.offer == Money("8.25", "CAD")
+        assert instance.cost == Money("8.25", "EUR")
+        assert instance.cost == Money("8.25", "EUR")
+
+    assert offer_snapshot == Money("8.25", "USD")
+    assert cost_snapshot == Money("8.25", "EUR")
+
+    instance.offer = Money("8.25", "JPY")
+    instance.save()
+
+    retrieved = ModelWithQuotedMoneyFields.objects.get(pk=instance.pk)
+    assert retrieved.offer == Money("8.25", "JPY")
+    assert retrieved.offer_currency == "JPY"
+    assert retrieved.cost == Money("8.25", "EUR")
+    assert retrieved.currency_code == "EUR"
+    assert str(offer_snapshot.currency) == "USD"
+    assert str(cost_snapshot.currency) == "EUR"
 
 
 class TestFExpressions:

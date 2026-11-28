@@ -93,16 +93,22 @@ class MoneyFieldProxy:
             return None
         elif currency is None:
             raise TypeError("Currency code can't be None")
+        elif isinstance(amount, MONEY_CLASSES):
+            amount = amount.amount
         return Money(amount=amount, currency=currency, decimal_places=self.field.decimal_places)
 
     def __get__(self, obj, type=None):
         if obj is None:
             return self
         data = obj.__dict__
-        if isinstance(data[self.field.name], BaseExpression):
-            return data[self.field.name]
-        if not isinstance(data[self.field.name], Money):
-            data[self.field.name] = self._money_from_obj(obj)
+        amount = data[self.field.name]
+        if isinstance(amount, BaseExpression):
+            return amount
+        if isinstance(amount, Money):
+            currency = data.get(self.currency_field_name)
+            if currency is not None and smart_str(amount.currency) == smart_str(currency):
+                return amount
+        data[self.field.name] = self._money_from_obj(obj)
         return data[self.field.name]
 
     def __set__(self, obj, value):  # noqa
