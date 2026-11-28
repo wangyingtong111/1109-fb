@@ -1,6 +1,8 @@
 from icalendar.alarms import (
+    AlarmOccurrence,
     Alarms,
     AlarmTime,
+    RecurringAlarms,
 )
 from icalendar.cal import (
     Alarm,
@@ -120,6 +122,7 @@ __all__ = [
     "VPROPERTY",
     "AdrFields",
     "Alarm",
+    "AlarmOccurrence",
     "AlarmTime",
     "Alarms",
     "Availability",
@@ -147,6 +150,7 @@ __all__ = [
     "LocalTimezoneMissing",
     "NFields",
     "Parameters",
+    "RecurringAlarms",
     "Timezone",
     "TimezoneDaylight",
     "TimezoneStandard",
