@@ -1,3 +1,4 @@
+from .deferred import DeferredEvent
 from .event import Event
 from .state import HistoryState
 from .state import HistoryType
@@ -17,5 +18,6 @@ __all__ = [
     "HistoryState",
     "HistoryType",
     "Event",
+    "DeferredEvent",
     "TModel",
 ]

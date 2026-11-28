@@ -11,6 +11,7 @@ from .callbacks import CallbackPriority
 from .callbacks import CallbackSpecList
 from .event import Event
 from .event import _expand_event_id
+from .events import Events
 from .exceptions import InvalidDefinition
 from .i18n import _
 from .invoke import normalize_invoke_callbacks
@@ -159,6 +160,9 @@ class State:
         final: Set ``True`` if represents a final state. A machine can have
             optionally many final states. Final states have no :ref:`transition` starting from It.
             Defaults to ``False``.
+        defer: One or more event ids this state retains while active if no transition
+            handles them. They are recalled when no active state defers the event any
+            more. See :ref:`deferred-events`.
         enter: One or more callbacks assigned to be executed when the state is entered.
             See :ref:`actions`.
         exit: One or more callbacks assigned to be executed when the state is exited.
@@ -244,10 +248,12 @@ class State:
         invoke: Any = None,
         donedata: Any = None,
         _callbacks: Any = None,
+        defer: Any = None,
     ):
         self.name = name
         self.value = value
         self._parallel = parallel
+        self.defer = list(Events().add(defer))
         self.states = states or []
         self.history = history or []
         self.is_atomic = bool(not self.states)
@@ -376,6 +382,12 @@ class State:
 
     def is_descendant(self, state: "State") -> bool:
         return state in self.ancestors()
+
+    def defers(self, event: "str | Event | None") -> bool:
+        """Whether this state declares ``event`` as deferrable."""
+        if event is None:
+            return False
+        return any(deferred.match(str(event)) for deferred in self.defer)
 
 
 class InstanceState(State):

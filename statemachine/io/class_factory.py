@@ -53,6 +53,7 @@ class BaseStateKwargs(TypedDict, total=False):
     initial: bool
     final: bool
     parallel: bool
+    defer: "str | Sequence[str]"
     enter: "str | ActionProtocol | Sequence[str] | Sequence[ActionProtocol]"
     exit: "str | ActionProtocol | Sequence[str] | Sequence[ActionProtocol]"
     donedata: "ActionProtocol | None"

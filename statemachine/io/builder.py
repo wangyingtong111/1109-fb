@@ -107,6 +107,8 @@ class DefinitionBuilder:
             state_dict["final"] = True
         if state.parallel:
             state_dict["parallel"] = True
+        if state.defer:
+            state_dict["defer"] = state.defer
 
         # Process enter actions (executable content first, then callback refs)
         enter_callables: list = [

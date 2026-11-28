@@ -94,6 +94,67 @@ Each of these forms also declares an event inside a `State.Compound` or `State.P
 body (see {ref}`compound-states`).
 
 
+(deferred-events)=
+
+## Deferred events
+
+A state can declare events it wants to retain when no transition handles them yet. This is
+useful when a message such as a material review may arrive before the work it belongs to has
+been registered:
+
+```py
+>>> class MaterialReview(StateChart):
+...     awaiting_registration = State(initial=True, defer=["confirm"])
+...     pending_confirmation = State()
+...     confirmed = State(final=True)
+...
+...     register = awaiting_registration.to(pending_confirmation)
+...     confirm = pending_confirmation.to(confirmed)
+
+>>> sm = MaterialReview()
+>>> sm.send("confirm", send_id="R7")
+>>> sm.deferred_event_ids
+['confirm']
+
+>>> sm.deferred_events[0].send_id
+'R7'
+
+>>> sm.send("register")
+>>> sm.confirmed.is_active
+True
+
+>>> sm.deferred_events
+[]
+
+```
+
+The original trigger and its `send_id` are kept, so the action that eventually runs can still
+identify the message it answers. A declarable event that also has an enabled transition runs
+immediately instead of being retained. An event that is not declared as deferrable keeps the
+usual behavior: it is ignored when `allow_event_without_transition` is `True`, or raises
+`TransitionNotAllowed` when it is `False`.
+
+The held events are available through {attr}`~statemachine.statemachine.StateChart.deferred_events`
+(and the raw triggers through
+{attr}`~statemachine.statemachine.StateChart.deferred_triggers`). A trigger sent twice with the
+same non-empty `send_id` while a copy is already held is ignored, and a copy whose `send_id` was
+recalled is not retained again. Call {meth}`~statemachine.statemachine.StateChart.cancel_event`
+to expire a held event before it is recalled:
+
+```py
+>>> sm = MaterialReview()
+>>> sm.send("confirm", send_id="R8")
+>>> sm.cancel_event("R8")
+>>> sm.deferred_events
+[]
+
+>>> sm.send("register")
+>>> sm.pending_confirmation.is_active
+True
+
+```
+
+
 (event-identity)=
 
 ## Event identity: `id` vs `name`

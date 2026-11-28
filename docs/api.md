@@ -101,6 +101,16 @@
     :members:
 ```
 
+## DeferredEvent
+
+```{versionadded} 3.3.0
+```
+
+```{eval-rst}
+.. autoclass:: statemachine.deferred.DeferredEvent
+    :members:
+```
+
 ## Callback conventions
 
 These are convention-based callbacks that you can define on your state machine

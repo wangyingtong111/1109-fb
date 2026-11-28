@@ -248,6 +248,12 @@
         "initial": { "$ref": "#/$defs/flag" },
         "final": { "$ref": "#/$defs/flag" },
         "parallel": { "$ref": "#/$defs/flag" },
+        "defer": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "items": { "type": "string" } }
+          ]
+        },
         "enter": { "$ref": "#/$defs/actions" },
         "exit": { "$ref": "#/$defs/actions" },
         "transitions": { "type": "array", "items": { "$ref": "#/$defs/transition" } },

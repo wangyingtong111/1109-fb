@@ -215,6 +215,8 @@ class State:
     initial: bool = False
     final: bool = False
     parallel: bool = False
+    defer: list[str] = field(default_factory=list)
+    """Event ids this state retains while active if no transition handles them."""
     transitions: list[Transition] = field(default_factory=list)
     onentry: list[ExecutableContent] = field(default_factory=list)
     onexit: list[ExecutableContent] = field(default_factory=list)

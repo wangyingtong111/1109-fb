@@ -425,6 +425,7 @@ class AsyncEngine(BaseEngine):
                     if not self.running:
                         break
 
+                    took_events = self._recall_deferred_events() or took_events
                     took_external_events, first_result = await self._take_due_external_event(
                         first_result, macrostep
                     )
@@ -537,6 +538,8 @@ class AsyncEngine(BaseEngine):
         self._debug("%s Enabled transitions: %s", self._log_id, enabled_transitions)
         if enabled_transitions:
             return await self.microstep(list(enabled_transitions), external_event)
+        if self._defer_external_event(external_event):
+            return self._sentinel
         if not self.sm.allow_event_without_transition:
             raise TransitionNotAllowed(external_event.event, self.sm.configuration)
         return self._sentinel

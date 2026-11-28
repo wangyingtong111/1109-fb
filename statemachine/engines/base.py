@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 from typing import cast
 
+from ..deferred import DeferredEventQueue
 from ..event import BoundEvent
 from ..event_data import EventData
 from ..event_data import TriggerData
@@ -145,6 +146,7 @@ class BaseEngine:
         self.sm: "StateChart" = sm
         self.external_queue = EventQueue()
         self.internal_queue = EventQueue()
+        self.deferred_queue = DeferredEventQueue()
         self._sentinel = object()
         self.running = True
         self._processing = Lock()
@@ -187,6 +189,7 @@ class BaseEngine:
     def clear(self):
         self.internal_queue.clear()
         self.external_queue.clear()
+        self.deferred_queue.clear()
 
     def _drop_external_events(self):
         """Drop the external events left once the machine has stopped, answering a caller
@@ -201,10 +204,58 @@ class BaseEngine:
                 future.set_exception(
                     TransitionNotAllowed(trigger_data.event, self.sm.configuration)
                 )
+        self.deferred_queue.clear()
 
     def cancel_event(self, send_id: str):
         """Cancel the event with the given send_id."""
         self.external_queue.cancel(send_id)
+        self.deferred_queue.cancel(send_id)
+
+    def _event_is_deferred(self, event) -> bool:
+        """Whether any active state declares ``event`` as deferrable."""
+        return any(state.defers(event) for state in self.sm.configuration)
+
+    def _defer_external_event(self, trigger_data: TriggerData) -> bool:
+        """Retain an unhandled external event if the active configuration defers it.
+
+        A deferred trigger answers its caller with ``None`` right away: the work is retained,
+        not completed, and may run later without a caller waiting for it. A copy already held,
+        or one whose ``send_id`` was already recalled, is discarded the same way.
+        """
+        if not self._event_is_deferred(trigger_data.event):
+            return False
+
+        added = self.deferred_queue.add(trigger_data)
+        if added:
+            self._debug(
+                "%s Deferred event '%s' (send_id=%r)",
+                self._log_id,
+                trigger_data.event,
+                trigger_data.send_id,
+            )
+
+        future = trigger_data.future
+        if future is not None and not future.done():
+            future.set_result(None)
+        return True
+
+    def _recall_deferred_events(self) -> bool:
+        """Return held events that no active state defers to the external queue."""
+        ready = self.deferred_queue.pop_ready(
+            lambda trigger_data: self._event_is_deferred(trigger_data.event)
+        )
+        for trigger_data in ready:
+            self._debug(
+                "%s Recalling deferred event '%s' (send_id=%r)",
+                self._log_id,
+                trigger_data.event,
+                trigger_data.send_id,
+            )
+            self.external_queue.put(trigger_data)
+        return bool(ready)
+
+    def deferred_triggers(self) -> "list[TriggerData]":
+        return self.deferred_queue.triggers()
 
     def _on_error_handler(self) -> "Callable[[Exception], None] | None":
         """Return a per-block error handler, or ``None``.

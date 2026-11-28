@@ -16,6 +16,7 @@ from .callbacks import CallbacksRegistry
 from .callbacks import SpecListGrouper
 from .callbacks import SpecReference
 from .configuration import Configuration
+from .deferred import DeferredEvent
 from .dispatcher import Listener
 from .dispatcher import Listeners
 from .engines.async_ import AsyncEngine
@@ -438,6 +439,48 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
             for state in self.configuration
             for event in state.transitions.unique_events
         ]
+
+    @property
+    def deferred_events(self) -> "list[DeferredEvent]":
+        """Events retained by the active configuration, in the order they were sent.
+
+        Each item also exposes the original trigger's ``send_id``, ``args`` and ``kwargs``.
+        """
+        return [DeferredEvent(trigger) for trigger in self._engine.deferred_triggers()]
+
+    @property
+    def deferred(self) -> "list[DeferredEvent]":
+        """Alias for :attr:`deferred_events`."""
+        return self.deferred_events
+
+    @property
+    def deferred_triggers(self) -> "list[TriggerData]":
+        """The raw deferred triggers, including their event data and ``send_id``."""
+        return self._engine.deferred_triggers()
+
+    @property
+    def deferred_event_ids(self) -> "list[str]":
+        return [event.id for event in self.deferred_events]
+
+    @property
+    def has_deferred_events(self) -> bool:
+        return bool(self._engine.deferred_triggers())
+
+    def is_deferred(self, event: str) -> bool:
+        """Whether an event with this id is currently retained."""
+        for trigger in self._engine.deferred_triggers():
+            stored = trigger.event
+            if stored is not None and stored.match(event):
+                return True
+        return False
+
+    def is_event_deferred(self, event: str) -> bool:
+        """Alias for :meth:`is_deferred`."""
+        return self.is_deferred(event)
+
+    def state_defers(self, event: str) -> bool:
+        """Whether any active state declares ``event`` as deferrable."""
+        return self._engine._event_is_deferred(event)
 
     def enabled_events(self, *args, **kwargs) -> Any:
         """List of the current enabled events, considering guard conditions.

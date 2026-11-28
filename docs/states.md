@@ -38,6 +38,7 @@ True
 | `value` | `None` | Custom value for this state, accessible via `configuration_values`. |
 | `initial` | `False` | Marks this as the initial state. Exactly one per machine (or per compound). |
 | `final` | `False` | Marks this as a final (accepting) state. No outgoing transitions allowed. |
+| `defer` | `None` | Event id or list of event ids this state retains while no transition handles them. See {ref}`deferred-events`. |
 | `enter` | `None` | Callback(s) to run when entering this state. See {ref}`state-actions`. |
 | `exit` | `None` | Callback(s) to run when leaving this state. See {ref}`state-actions`. |
 | `invoke` | `None` | Background work spawned on entry, cancelled on exit. See {ref}`invoke-actions`. |

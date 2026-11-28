@@ -53,6 +53,7 @@ _STATE_KEYS = frozenset(
         "initial",
         "final",
         "parallel",
+        "defer",
         "enter",
         "exit",
         "transitions",
@@ -159,6 +160,7 @@ def _parse_state(state_id: str, sdef: Mapping) -> State:
         initial=_flag(sdef.get("initial")),
         final=_flag(sdef.get("final")),
         parallel=_flag(sdef.get("parallel")),
+        defer=_parse_defer(sdef.get("defer")),
     )
 
     enter_content, state.enter_refs = _parse_actions(sdef.get("enter"))
@@ -187,6 +189,16 @@ def _parse_state(state_id: str, sdef: Mapping) -> State:
         state.donedata = _parse_donedata(sdef["donedata"])
 
     return state
+
+
+def _parse_defer(value) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return value.split()
+    if isinstance(value, Sequence):
+        return [str(event) for event in value]
+    raise InvalidDefinition(f"'defer' must be an event id or a list of them, got {value!r}.")
 
 
 def _parse_invoke(item: Mapping) -> InvokeDefinition:

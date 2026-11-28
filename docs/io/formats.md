@@ -48,8 +48,10 @@ extra.
 
 A state is a key under `states`. Mark one as `initial`; mark accepting states as `final`.
 Nest a `states` mapping for a compound state, set `parallel: true` for orthogonal regions,
-and add a `history` mapping for history pseudo-states. The concepts and their semantics are
-covered in [](../states.md); here is the declarative shape:
+add a `history` mapping for history pseudo-states, and set `defer` to an event id or list of
+ids to retain them while no transition handles them. The concepts and their semantics are
+covered in [](../states.md) and [](../events.md#deferred-events); here is the declarative
+shape:
 
 ```py
 >>> sc = load(

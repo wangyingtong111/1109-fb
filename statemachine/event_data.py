@@ -93,6 +93,10 @@ class EventData:
         return self.trigger_data.event
 
     @property
+    def send_id(self):
+        return self.trigger_data.send_id
+
+    @property
     def args(self):
         return self.trigger_data.args
 
@@ -102,6 +106,7 @@ class EventData:
         kwargs["event_data"] = self
         kwargs["machine"] = self.trigger_data.machine
         kwargs["event"] = self.trigger_data.event
+        kwargs["send_id"] = self.trigger_data.send_id
         kwargs["model"] = self.trigger_data.model
         kwargs["transition"] = self.transition
         kwargs["state"] = self.state
