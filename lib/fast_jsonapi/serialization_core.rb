@@ -162,29 +162,57 @@ module FastJsonapi
       end
 
       # includes handler
-      def get_included_records(record, includes_list, known_included_objects, fieldsets, params = {})
+      def get_included_records(record, includes_list, known_included_objects, fieldsets, params = {}, include_path_prefix: nil, validate_path: true)
         return unless includes_list.present?
-        return [] unless relationships_to_serialize
 
         includes_list = parse_includes_list(includes_list)
 
         includes_list.each_with_object([]) do |include_item, included_records|
-          relationship_item = relationships_to_serialize[include_item.first]
+          include_base = include_item.first
+          include_remainder = include_item.last
+          current_path = include_path_prefix ? "#{include_path_prefix}.#{include_base}" : include_base
+          relationship_item = (relationships_to_serialize || {})[include_base]
 
-          next unless relationship_item&.include_relationship?(record, params)
+          unless relationship_item
+            raise JSONAPI::Serializer::UnsupportedIncludeError.new(current_path, name) if validate_path
+
+            next
+          end
+
+          next unless relationship_item.include_relationship?(record, params)
+
+          if validate_path && include_remainder.any? && relationship_item.conditional_proc.present? && !relationship_item.polymorphic
+            serializers = relationship_item.static_serializers
+            unless serializers.empty?
+              include_remainder.each do |remaining_include|
+                serializers.each do |serializer|
+                  serializer.validate_include_item!(remaining_include, current_path)
+                end
+              end
+            end
+          end
 
           included_objects = Array(relationship_item.fetch_associated_object(record, params))
           next if included_objects.empty?
 
           static_serializer = relationship_item.static_serializer
           static_record_type = relationship_item.static_record_type
+          nested_validate_path = validate_path && !relationship_item.polymorphic && !static_serializer.nil?
 
           included_objects.each do |inc_obj|
             serializer = static_serializer || relationship_item.serializer_for(inc_obj, params)
             record_type = static_record_type || serializer.record_type
 
-            if include_item.last.any?
-              serializer_records = serializer.get_included_records(inc_obj, include_item.last, known_included_objects, fieldsets, params)
+            if include_remainder.any?
+              serializer_records = serializer.get_included_records(
+                inc_obj,
+                include_remainder,
+                known_included_objects,
+                fieldsets,
+                params,
+                include_path_prefix: current_path,
+                validate_path: nested_validate_path
+              )
               included_records.concat(serializer_records) unless serializer_records.empty?
             end
 

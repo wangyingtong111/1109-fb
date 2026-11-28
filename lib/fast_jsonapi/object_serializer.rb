@@ -339,12 +339,41 @@ module FastJsonapi
       def validate_includes!(includes)
         return if includes.blank?
 
-        parse_includes_list(includes).each_key do |include_item|
-          relationship_to_include = relationships_to_serialize[include_item]
-          raise(JSONAPI::Serializer::UnsupportedIncludeError.new(include_item, name)) unless relationship_to_include
-
-          relationship_to_include.static_serializer # called for a side-effect to check for a known serializer class.
+        includes.each do |include_item|
+          validate_include_item!(include_item, nil)
         end
+      end
+
+      def validate_include_item!(include_item, path_prefix)
+        include_path = include_item.to_s
+        include_base, include_remainder = include_path.split('.', 2)
+        base_path = path_prefix ? "#{path_prefix}.#{include_base}" : include_base
+        relationship_to_include = (relationships_to_serialize || {})[include_base.to_sym]
+
+        unless relationship_to_include
+          error_path = (path_prefix || include_remainder) ? base_path : include_item
+          raise(JSONAPI::Serializer::UnsupportedIncludeError.new(error_path, name))
+        end
+
+        relationship_to_include.static_serializer # called for a side-effect to check for a known serializer class.
+
+        return if include_remainder.blank?
+        return if relationship_to_include.conditional_proc.present?
+
+        serializers = relationship_to_include.static_serializers
+        return if serializers.empty?
+
+        last_error = nil
+        serializers.each do |serializer|
+          begin
+            serializer.validate_include_item!(include_remainder, base_path)
+            return
+          rescue JSONAPI::Serializer::UnsupportedIncludeError => error
+            last_error = error if last_error.nil? || error.include_item.to_s.length > last_error.include_item.to_s.length
+          end
+        end
+
+        raise last_error
       end
     end
   end

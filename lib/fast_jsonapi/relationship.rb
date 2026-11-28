@@ -93,6 +93,19 @@ module FastJsonapi
       @static_serializer
     end
 
+    def static_serializers
+      if polymorphic
+        return [] unless polymorphic.is_a?(Hash)
+
+        polymorphic.values.compact.uniq.map do |name|
+          name.is_a?(Class) ? name : serializer_for_name(name)
+        end
+      else
+        serializer = static_serializer
+        serializer ? [serializer] : []
+      end
+    end
+
     def static_record_type
       initialize_static_serializer unless @initialized_static_serializer
       @static_record_type
