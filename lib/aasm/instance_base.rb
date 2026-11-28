@@ -32,10 +32,13 @@ module AASM
 
     def states(options={}, *args)
       if options.has_key?(:permitted)
-        selected_events = events({:permitted => options[:permitted]}, *args)
+        state = options[:state] || current_state
+        event_options = {:permitted => options[:permitted]}
+        event_options[:state] = state if options[:state]
+        selected_events = events(event_options, *args)
         # An array of arrays. Each inner array represents the transitions that
-        # transition from the current state for an event
-        event_transitions = selected_events.map {|e| e.transitions_from_state(current_state) }
+        # transition from the requested state for an event
+        event_transitions = selected_events.map {|e| e.transitions_from_state(state) }
 
         # An array of :to transition states
         to_state_names = event_transitions.map do |transitions|
@@ -65,9 +68,16 @@ module AASM
       events.reject! { |e| options[:reject].include?(e.name) }
 
       if options.has_key?(:permitted)
-        # filters the results of events_for_current_state so that only those that
-        # are really currently possible (given transition guards) are shown.
-        if options[:permitted]
+        if options[:state]
+          # Evaluate guards against the requested state without changing the
+          # object's persisted state or firing any transition callbacks.
+          events.select! do |e|
+            may_fire = !!e.may_fire_from?(state, @instance, *args)
+            options[:permitted] ? may_fire : !may_fire
+          end
+        elsif options[:permitted]
+          # filters the results of events_for_current_state so that only those that
+          # are really currently possible (given transition guards) are shown.
           events.select! { |e| @instance.send("may_#{event_method_name(e.name)}?", *args) }
         else
           events.select! { |e| !@instance.send("may_#{event_method_name(e.name)}?", *args) }

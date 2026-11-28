@@ -47,6 +47,13 @@ module AASM::Core
       _fire(obj, {:test_only => true}, to_state, *args) # true indicates test firing
     end
 
+    # Like may_fire?, but evaluates the transition from the given state instead
+    # of the object's current state, without changing that state or firing
+    # transition callbacks.
+    def may_fire_from?(from_state, obj, to_state=::AASM::NO_VALUE, *args)
+      _fire(obj, {:test_only => true, :from_state => from_state}, to_state, *args)
+    end
+
     def fire(obj, options={}, to_state=::AASM::NO_VALUE, *args)
       _fire(obj, options, to_state, *args) # false indicates this is not a test (fire!)
     end
@@ -132,7 +139,8 @@ module AASM::Core
     def _fire(obj, options={}, to_state=::AASM::NO_VALUE, *args)
       result = options[:test_only] ? false : nil
       clear_failed_callbacks
-      transitions = @transitions.select { |t| t.from == obj.aasm(state_machine.name).current_state || t.from == nil}
+      from_state = options.key?(:from_state) ? options[:from_state] : obj.aasm(state_machine.name).current_state
+      transitions = @transitions.select { |t| t.from == from_state || t.from == nil}
       return result if transitions.size == 0
 
       if to_state == ::AASM::NO_VALUE
