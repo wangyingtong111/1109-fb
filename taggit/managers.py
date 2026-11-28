@@ -169,10 +169,12 @@ class _TaggableManager(models.Manager):
         self._remove_prefetched_objects()
         if tag_kwargs is None:
             tag_kwargs = {}
-        db = router.db_for_write(self.through, instance=self.instance)
+        tag_items = self._to_tag_model_instances_with_defaults(tags, tag_kwargs)
+        self._add_tag_items(tag_items, through_defaults=through_defaults)
 
-        tag_objs = self._to_tag_model_instances(tags, tag_kwargs)
-        new_ids = {t.pk for t in tag_objs}
+    def _add_tag_items(self, tag_items, through_defaults=None):
+        db = router.db_for_write(self.through, instance=self.instance)
+        new_ids = {tag.pk for tag, _ in tag_items}
 
         # NOTE: can we hardcode 'tag_id' here or should the column name be got
         # dynamically from somewhere?
@@ -194,9 +196,12 @@ class _TaggableManager(models.Manager):
             using=db,
         )
 
-        for tag in tag_objs:
+        for tag, item_defaults in tag_items:
+            defaults = dict(through_defaults or {})
+            if item_defaults:
+                defaults.update(item_defaults)
             self.through._default_manager.using(db).get_or_create(
-                tag=tag, **self._lookup_kwargs(), defaults=through_defaults
+                tag=tag, **self._lookup_kwargs(), defaults=defaults
             )
 
         signals.m2m_changed.send(
@@ -211,17 +216,67 @@ class _TaggableManager(models.Manager):
 
     def _to_tag_model_instances(self, tags, tag_kwargs):
         """
-        Takes an iterable containing either strings, tag objects, or a mixture
-        of both and returns a list of tag objects while preserving order.
+        Takes an iterable containing strings, tag objects, through model
+        instances, or a mixture of them and returns a list of tag objects while
+        preserving order.
+        """
+        tag_items = self._to_tag_model_instances_with_defaults(tags, tag_kwargs)
+        return [tag for tag, _ in tag_items]
+
+    def _to_tag_model_instances_with_defaults(self, tags, tag_kwargs):
+        """
+        Takes an iterable containing strings, tag objects, through model
+        instances, or a mixture of them and returns a list of ``(tag, defaults)``
+        tuples while preserving order. ``defaults`` contains the through model
+        values carried by a through model instance or ``(tag, defaults)`` pair.
         """
         db = router.db_for_write(self.through, instance=self.instance)
 
         case_insensitive = getattr(settings, "TAGGIT_CASE_INSENSITIVE", False)
         manager = self.through.tag_model()._default_manager.using(db)
+        tag_model = self.through._meta.get_field("tag").remote_field.model
 
-        # tags can be instances of our through models, or strings
+        # tags can be instances of our through models, tag objects, strings, or
+        # (tag, defaults) pairs. A mapping of tag name to through values is also
+        # accepted.
+        if isinstance(tags, dict):
+            if "tag" in tags:
+                source = [tags]
+            else:
+                source = list(tags.items())
+        else:
+            source = list(tags)
 
-        tag_strs = [tag for tag in tags if isinstance(tag, str)]
+        items = []
+        for item in source:
+            defaults = None
+            if isinstance(item, dict) and "tag" in item:
+                defaults = {
+                    key: value for key, value in item.items() if key != "tag"
+                }
+                item = item["tag"]
+            elif isinstance(item, tuple) and len(item) == 2:
+                value = item[1]
+                if isinstance(value, dict):
+                    item, defaults = item
+                else:
+                    value_fields = self._through_value_fields()
+                    if len(value_fields) == 1:
+                        item, defaults = item[0], {value_fields[0].name: value}
+            if isinstance(item, self.through):
+                item_defaults = self._through_field_values(item)
+                if defaults:
+                    item_defaults.update(defaults)
+                item, defaults = item.tag, item_defaults
+
+            items.append((item, defaults))
+
+        tag_strs = []
+        for item, _ in items:
+            if isinstance(item, str):
+                tag_strs.append(item)
+            elif isinstance(item, tag_model) and item.pk is None:
+                tag_strs.append(item.name)
         # This map from tag names to tags lets us handle deduplication
         # without doing extra queries along the way, all while relying on
         # data we were going to pull out of the database anyways
@@ -255,14 +310,16 @@ class _TaggableManager(models.Manager):
                 existing_tags_for_str[t.name] = t
 
         result = []
-        # this set is used for deduplicating tags
+        # This dict is used for deduplicating tags while merging any through
+        # model defaults provided for repeated tags.
+        result_by_tag = {}
         seen_tags = set()
-        for t in tags:
-            if isinstance(t, self.through.tag_model()):
-                if t not in seen_tags:
-                    seen_tags.add(t)
-                    result.append(t)
-            elif isinstance(t, str):
+        for t, defaults in items:
+            if isinstance(t, tag_model) and t.pk is not None:
+                tag = t
+            elif isinstance(t, tag_model) or isinstance(t, str):
+                if isinstance(t, tag_model):
+                    t = t.name
                 # we are using a string, so either the tag exists (and we have the lookup)
                 # or we need to create the value
 
@@ -278,12 +335,7 @@ class _TaggableManager(models.Manager):
                         **lookup, defaults={"name": t}
                     )
                 # we now have an existing tag for this string
-
-                # confirm if we've seen it or not (this is where case insensitivity comes
-                # into play)
-                if existing_tag not in seen_tags:
-                    seen_tags.add(existing_tag)
-                    result.append(existing_tag)
+                tag = existing_tag
             else:
                 raise ValueError(
                     "Cannot add {} ({}). Expected {} or str.".format(
@@ -291,7 +343,35 @@ class _TaggableManager(models.Manager):
                     )
                 )
 
-        return result
+            if tag in seen_tags:
+                if defaults:
+                    result_by_tag[tag].update(defaults)
+            else:
+                seen_tags.add(tag)
+                result_by_tag[tag] = dict(defaults) if defaults else {}
+                result.append(tag)
+
+        return [(tag, result_by_tag[tag] or None) for tag in result]
+
+    def _through_value_fields(self):
+        through = self.through
+        tag_field_name = through._meta.get_field("tag").name
+        excluded = set(self._lookup_kwargs())
+        excluded.update({through._meta.pk.name, tag_field_name, "content_object"})
+        return [
+            field
+            for field in through._meta.concrete_fields
+            if not field.primary_key
+            and field.name not in excluded
+            and not getattr(field, "auto_now", False)
+            and not getattr(field, "auto_now_add", False)
+        ]
+
+    def _through_field_values(self, instance):
+        return {
+            field.name: field.value_from_object(instance)
+            for field in self._through_value_fields()
+        }
 
     @require_instance_manager
     def names(self):
@@ -311,19 +391,24 @@ class _TaggableManager(models.Manager):
 
         Any kwarg apart from 'clear' will be passed when adding tags.
 
+        Tags may be specified as tag objects, strings, through model instances,
+        or ``(tag, defaults)`` pairs. When through model values are supplied for
+        a tag that is already related to the object, the existing through model
+        instance is updated in place rather than being deleted and recreated.
+        Tags specified without through model values keep their existing values.
         """
+        self._remove_prefetched_objects()
         db = router.db_for_write(self.through, instance=self.instance)
 
         clear = kwargs.pop("clear", False)
         tag_kwargs = kwargs.pop("tag_kwargs", {})
+        tag_items = self._to_tag_model_instances_with_defaults(tags, tag_kwargs)
+        has_through_values = any(defaults for _, defaults in tag_items)
 
         if clear:
             self.clear()
-            self.add(*tags, **kwargs)
+            self._add_tag_items(tag_items, through_defaults=through_defaults)
         else:
-            # make sure we're working with a collection of a uniform type
-            objs = self._to_tag_model_instances(tags, tag_kwargs)
-
             # get the existing tag strings
             old_tag_strs = set(
                 self.through._default_manager.using(db)
@@ -331,15 +416,42 @@ class _TaggableManager(models.Manager):
                 .values_list("tag__name", flat=True)
             )
 
-            new_objs = []
-            for obj in objs:
-                if obj.name in old_tag_strs:
-                    old_tag_strs.remove(obj.name)
+            new_items = []
+            for tag, defaults in tag_items:
+                if tag.name in old_tag_strs:
+                    old_tag_strs.remove(tag.name)
                 else:
-                    new_objs.append(obj)
+                    new_items.append((tag, defaults))
 
             self.remove(*old_tag_strs)
-            self.add(*new_objs, through_defaults=through_defaults, **kwargs)
+
+            if has_through_values:
+                existing = list(
+                    self.through._default_manager.using(db)
+                    .filter(**self._lookup_kwargs())
+                    .select_related("tag")
+                )
+                existing_by_tag_id = {item.tag_id: item for item in existing}
+
+                for tag, defaults in tag_items:
+                    if not defaults:
+                        continue
+                    through_instance = existing_by_tag_id.get(tag.pk)
+                    if through_instance is None:
+                        continue
+                    update_fields = []
+                    for field_name, value in defaults.items():
+                        setattr(through_instance, field_name, value)
+                        update_fields.append(field_name)
+                    through_instance.save(using=db, update_fields=update_fields)
+
+                new_items = [
+                    (tag, defaults)
+                    for tag, defaults in tag_items
+                    if tag.pk not in existing_by_tag_id
+                ]
+
+            self._add_tag_items(new_items, through_defaults=through_defaults)
 
     @require_instance_manager
     def remove(self, *tags):

@@ -4,6 +4,10 @@ Changelog
 (Unreleased)
 ~~~~~~~~~~~~
 
+* Allow ``TaggableManager.set`` to accept through model instances and
+  ``(tag, defaults)`` pairs. Existing through model instances are updated in
+  place when new values are supplied for a tag that is already related.
+
 7.0.0 (2026-11-02)
 ~~~~~~~~~~~~
 

@@ -14,15 +14,16 @@ playing around with the API.
 
     .. method:: add(*tags, through_defaults=None, tag_kwargs=None)
 
-        This adds tags to an object. The tags can be either ``Tag`` instances, or
-        strings::
+        This adds tags to an object. The tags can be ``Tag`` instances, strings,
+        or instances of the through model::
 
             >>> apple.tags.all()
             []
             >>> apple.tags.add("red", "green", "fruit")
 
         Use the ``through_defaults`` argument to specify values for your custom
-        ``through`` model, if needed.
+        ``through`` model, if needed. When a through model instance is passed,
+        its extra field values are used for that relationship.
 
         The ``tag_kwargs`` argument allows one to specify parameters for the tags
         themselves.
@@ -44,6 +45,12 @@ playing around with the API.
 
         Use the ``through_defaults`` argument to specify values for your custom
         ``through`` model, if needed.
+
+        Tags can also be passed as through model instances or
+        ``(tag, defaults)`` pairs. When through model values are supplied for a
+        tag that is already related to the object, the existing through model
+        instance is updated in place (keeping its primary key). Tags passed
+        without through model values keep their existing through model values.
 
     .. method: most_common()
 
