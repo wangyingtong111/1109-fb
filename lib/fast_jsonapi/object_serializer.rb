@@ -44,36 +44,70 @@ module FastJsonapi
     alias to_hash serializable_hash
 
     def hash_for_one_record
+      # Each rendered document owns a fresh de-duplication set. Re-using the
+      # serializer instance (or re-entering it while evaluating an attribute)
+      # must never let the `included` tracking of one document leak into
+      # another, so the lifecycle is scoped to this single document.
+      known_included_objects, previous_known_included_objects = begin_document
+
       serializable_hash = { data: nil }
       serializable_hash[:meta] = @meta if @meta.present?
       serializable_hash[:links] = @links if @links.present?
 
-      return serializable_hash unless @resource
+      begin
+        return serializable_hash unless @resource
 
-      serializable_hash[:data] = self.class.record_hash(@resource, @fieldsets[self.class.record_type.to_sym], @includes, @params)
-      serializable_hash[:included] = self.class.get_included_records(@resource, @includes, @known_included_objects, @fieldsets, @params) if @includes.present?
-      serializable_hash
+        serializable_hash[:data] = self.class.record_hash(@resource, @fieldsets[self.class.record_type.to_sym], @includes, @params)
+        serializable_hash[:included] = self.class.get_included_records(@resource, @includes, known_included_objects, @fieldsets, @params) if @includes.present?
+        serializable_hash
+      ensure
+        end_document(previous_known_included_objects)
+      end
     end
 
     def hash_for_collection
+      known_included_objects, previous_known_included_objects = begin_document
+
       serializable_hash = {}
 
       data = []
       included = []
       fieldset = @fieldsets[self.class.record_type.to_sym]
-      @resource.each do |record|
-        data << self.class.record_hash(record, fieldset, @includes, @params)
-        included.concat self.class.get_included_records(record, @includes, @known_included_objects, @fieldsets, @params) if @includes.present?
-      end
+      begin
+        @resource.each do |record|
+          data << self.class.record_hash(record, fieldset, @includes, @params)
+          included.concat self.class.get_included_records(record, @includes, known_included_objects, @fieldsets, @params) if @includes.present?
+        end
 
-      serializable_hash[:data] = data
-      serializable_hash[:included] = included if @includes.present?
-      serializable_hash[:meta] = @meta if @meta.present?
-      serializable_hash[:links] = @links if @links.present?
-      serializable_hash
+        serializable_hash[:data] = data
+        serializable_hash[:included] = included if @includes.present?
+        serializable_hash[:meta] = @meta if @meta.present?
+        serializable_hash[:links] = @links if @links.present?
+        serializable_hash
+      ensure
+        end_document(previous_known_included_objects)
+      end
     end
 
     private
+
+    # Starts rendering a document and returns the de-duplication set for it.
+    #
+    # A new set is created for every document so that serializing twice with
+    # the same serializer instance yields two complete, independently
+    # de-duplicated documents. When the same instance is re-entered while a
+    # document is still being rendered, the in-flight set is temporarily put
+    # aside: the nested document gets its own set and the outer one resumes
+    # untouched once the nested document finishes.
+    def begin_document
+      previous_known_included_objects = @known_included_objects
+      @known_included_objects = Set.new
+      [@known_included_objects, previous_known_included_objects]
+    end
+
+    def end_document(previous_known_included_objects)
+      @known_included_objects = previous_known_included_objects
+    end
 
     def process_options(options)
       @fieldsets = deep_symbolize(options[:fields].presence || {})
@@ -81,7 +115,6 @@ module FastJsonapi
 
       return if options.blank?
 
-      @known_included_objects = Set.new
       @meta = options[:meta]
       @links = options[:links]
       @is_collection = options[:is_collection]
