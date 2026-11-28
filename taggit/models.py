@@ -70,9 +70,74 @@ class TagBase(NaturalKeyModel):
     class Meta:
         abstract = True
 
+    def _slug_max_length(self):
+        return self._meta.get_field("slug").max_length
+
+    def _fit_slug(self, slug):
+        max_length = self._slug_max_length()
+        if max_length is None:
+            return slug
+        return slug[:max_length]
+
+    def _slug_with_index(self, i):
+        max_length = self._slug_max_length()
+        slug = self.slugify(self.name, i)
+        if max_length is None or len(slug) <= max_length:
+            return slug
+
+        base_slug = self.slugify(self.name)
+        if slug.startswith(base_slug) and slug != base_slug:
+            suffix = slug[len(base_slug) :]
+        else:
+            suffix = "_%d" % i
+
+        return base_slug[: max(0, max_length - len(suffix))] + suffix[-max_length:]
+
+    def _unique_constraints(self):
+        constraints = []
+        for field in self._meta.concrete_fields:
+            if field.unique:
+                constraints.append((field.name,))
+        constraints.extend(tuple(fields) for fields in self._meta.unique_together)
+        for constraint in self._meta.constraints:
+            if (
+                isinstance(constraint, models.UniqueConstraint)
+                and not constraint.condition
+                and not constraint.contains_expressions
+            ):
+                constraints.append(tuple(constraint.fields))
+        return list(dict.fromkeys(constraints))
+
+    def _constraint_matches(self, fields, using, slug=None):
+        lookup = {}
+        for field_name in fields:
+            value = slug if field_name == "slug" and slug is not None else getattr(
+                self, field_name, None
+            )
+            if value is None:
+                return False
+            lookup[field_name] = value
+        return type(self)._default_manager.using(using).filter(**lookup).exists()
+
+    def _slug_is_taken(self, slug, using):
+        for fields in self._unique_constraints():
+            if "slug" in fields and self._constraint_matches(fields, using, slug=slug):
+                return True
+        return False
+
+    def _is_slug_conflict(self, using):
+        constraints = self._unique_constraints()
+        for fields in constraints:
+            if "slug" not in fields and self._constraint_matches(fields, using):
+                return False
+        for fields in constraints:
+            if "slug" in fields and self._constraint_matches(fields, using):
+                return True
+        return type(self)._default_manager.using(using).filter(slug=self.slug).exists()
+
     def save(self, *args, **kwargs):
         if self._state.adding and not self.slug:
-            self.slug = self.slugify(self.name)
+            self.slug = self._fit_slug(self.slugify(self.name))
             using = kwargs.get("using") or router.db_for_write(
                 type(self), instance=self
             )
@@ -82,27 +147,24 @@ class TagBase(NaturalKeyModel):
             kwargs["using"] = using
             # Be opportunistic and try to save the tag, this should work for
             # most cases ;)
-            try:
-                with transaction.atomic(using=using):
-                    res = super().save(*args, **kwargs)
-                return res
-            except IntegrityError:
-                pass
-            # Now try to find existing slugs with similar names
-            slugs = set(
-                type(self)
-                ._default_manager.filter(slug__startswith=self.slug)
-                .values_list("slug", flat=True)
-            )
-            i = 1
+            i = 0
             while True:
-                slug = self.slugify(self.name, i)
-                if slug not in slugs:
-                    self.slug = slug
-                    # We purposely ignore concurrency issues here for now.
-                    # (That is, till we found a nice solution...)
-                    return super().save(*args, **kwargs)
-                i += 1
+                try:
+                    with transaction.atomic(using=using):
+                        return super().save(*args, **kwargs)
+                except IntegrityError:
+                    if not self._is_slug_conflict(using):
+                        raise
+
+                    # A concurrent writer may have taken the candidate between
+                    # selecting it and inserting it.  The savepoint above keeps
+                    # the outer transaction usable so we can try the next one.
+                    i += 1
+                    while True:
+                        self.slug = self._slug_with_index(i)
+                        if not self._slug_is_taken(self.slug, using):
+                            break
+                        i += 1
         else:
             return super().save(*args, **kwargs)
 
@@ -111,9 +173,15 @@ class TagBase(NaturalKeyModel):
             slug = slugify(slugify_unicode_stripping_prep(tag))
         else:
             slug = slugify(tag, allow_unicode=True)
-        if i is not None:
-            slug += "_%d" % i
-        return slug
+        max_length = self._slug_max_length()
+        if max_length is None:
+            if i is not None:
+                slug += "_%d" % i
+            return slug
+        if i is None:
+            return slug[:max_length]
+        suffix = "_%d" % i
+        return slug[: max(0, max_length - len(suffix))] + suffix[-max_length:]
 
 
 class TagQuerySet(models.QuerySet):
