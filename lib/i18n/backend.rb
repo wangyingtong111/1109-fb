@@ -17,6 +17,7 @@ module I18n
     autoload :Metadata,              'i18n/backend/metadata'
     autoload :Pluralization,         'i18n/backend/pluralization'
     autoload :Simple,                'i18n/backend/simple'
+    autoload :Source,                'i18n/backend/source'
     autoload :Transliterator,        'i18n/backend/transliterator'
   end
 end

@@ -66,6 +66,33 @@ I18n.config.with(locale: :ja).set!
 `set!` stores a frozen config in the current execution context.
 This keeps inherited state safe and lets updates happen by replacing config objects.
 
+### Translation source tracking
+
+Sometimes you need to know *why* a translation rendered the way it did - for
+example when a prompt falls back to a generic string. Include
+`I18n::Backend::Source` (after `I18n::Backend::Fallbacks` when you use both)
+and pass `with_source: true` to receive a result object that pairs the
+fully interpolated translation with its source:
+
+```ruby
+class Backend < I18n::Backend::Simple
+  include I18n::Backend::Fallbacks
+  include I18n::Backend::Source
+end
+
+I18n.backend = Backend.new
+
+result = I18n.t(:confirm, locale: :"fr-CA", with_source: true)
+result.translation        # => "Are you sure?"
+result.source.entry_locale # => :"fr-CA" (where the lookup started)
+result.source.jumps        # => [:confirm_alias] (symbol links followed)
+result.source.locale       # => :en (locale that provided the text)
+result.source.default?     # => false (true when a literal :default was used)
+```
+
+Ordinary calls to `I18n.t` keep returning plain strings with their usual
+interpolation, pluralization and caching behavior.
+
 ## Features
 
 * Translation and localization
@@ -86,6 +113,7 @@ This keeps inherited state safe and lets updates happen by replacing config obje
 * Locale fallbacks, RFC4647 compliant (optionally: RFC4646 locale validation)
 * [Gettext support](https://github.com/ruby-i18n/i18n/wiki/Gettext)
 * Translation metadata
+* Translation source tracking
 
 ## Alternative Backend
 

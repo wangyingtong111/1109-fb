@@ -32,6 +32,8 @@ module I18n
     scope
     separator
     throw
+    with_source
+    translation_source_collector
   ]
   EMPTY_HASH = {}.freeze
 
