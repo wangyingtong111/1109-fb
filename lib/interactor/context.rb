@@ -130,6 +130,42 @@ module Interactor
       raise Failure, self
     end
 
+    # Public: Explicitly confirm the current organizer step and ask the
+    # organizer to pause at a checkpoint after the step completes.
+    #
+    # options - An optional Hash of checkpoint metadata. The :confirmed key
+    #           may be false to record a started-but-unconfirmed checkpoint.
+    #
+    # Returns true.
+    def checkpoint!(options = {})
+      @checkpoint_request = options.is_a?(Hash) ? options : {label: options}
+      true
+    end
+    alias confirm! checkpoint!
+    alias pause! checkpoint!
+    alias save_checkpoint! checkpoint!
+
+    # Public: Record that a step was started but not yet confirmed.
+    #
+    # Returns true.
+    def begin_checkpoint!(options = {})
+      options = options.is_a?(Hash) ? options.dup : {label: options}
+      options[:confirmed] = false
+      checkpoint!(options)
+    end
+
+    # Public: Whether a checkpoint has been requested but not consumed.
+    def checkpoint_requested?
+      !!@checkpoint_request
+    end
+
+    # Internal: Consume a pending checkpoint request.
+    def _take_checkpoint_request
+      request = @checkpoint_request
+      @checkpoint_request = nil
+      request
+    end
+
     # Internal: Track that an Interactor has been called. The "called!" method
     # is used by the interactor being invoked with this context. After an
     # interactor is successfully called, the interactor instance is tracked in

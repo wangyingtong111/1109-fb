@@ -470,6 +470,65 @@ end
 interactor should have a single purpose, there should be no need to clean up
 after any failed interactor.
 
+#### Checkpoints
+
+An organizer may be paused after a confirmed step and continued later. The
+normal `call` method still runs the whole organizer in one round. Use
+`checkpoint` or `checkpoint_after` to opt in:
+
+```ruby
+class ReviewApplication
+  include Interactor::Organizer
+
+  version 1
+  checkpoint_inputs :applicant_id
+
+  organize CreateApplicationNumber, ReviewApplication
+end
+
+checkpoint = ReviewApplication.checkpoint(applicant_id: 42, store: [])
+checkpoint.completed   # => 1
+checkpoint.status      # => :confirmed
+checkpoint.next_step   # => "ReviewApplication"
+
+result = ReviewApplication.resume(checkpoint, applicant_id: 42, store: [])
+```
+
+The remaining steps run against the saved business context, so a value produced
+by the first step (for example an application number) is still available to
+later steps. Confirmed steps are not run again.
+
+A step can explicitly request a checkpoint from inside its `call` method:
+
+```ruby
+def call
+  context.application_number = "A7"
+  context.confirm!
+end
+```
+
+`context.confirm!` asks the organizer to pause after the current step. A plain
+`ReviewApplication.call` still runs every step when no step requests a
+checkpoint, so existing organizers keep their one-round behavior.
+
+`checkpoint_inputs` declares which values form the upstream input. If an input
+changes before resuming, `resume` returns a failed context with
+`checkpoint_error == :input_mismatch`. Without an explicit declaration, stable
+input values are checked. A checkpoint is also rejected with:
+
+- `:version_mismatch` when the organizer version or its organized steps changed.
+- `:unconfirmed` when the saved step was started but not explicitly confirmed.
+- `:tampered` when the checkpoint signature no longer matches its contents.
+
+`resume!` raises the corresponding `Interactor::CheckpointError` subclass
+instead of returning a failed context. Checkpoints can be kept in memory or
+serialized:
+
+```ruby
+payload = checkpoint.dump
+saved = ReviewApplication.load_checkpoint(payload)
+```
+
 ## Testing Interactors
 
 When written correctly, an interactor is easy to test because it only *does* one
