@@ -11,6 +11,7 @@ How to guides
     usage
     parse-errors
     attendees
+    merge-incremental-updates
     custom-components
     jcal
     cli
