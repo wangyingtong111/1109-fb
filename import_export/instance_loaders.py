@@ -1,3 +1,6 @@
+from django.db.models import Q
+
+
 class BaseInstanceLoader:
     """
     Base abstract implementation of instance loader.
@@ -40,41 +43,83 @@ class CachedInstanceLoader(ModelInstanceLoader):
     Loads all possible model instances in dataset avoid hitting database for
     every ``get_instance`` call.
 
-    This instance loader work only when there is one ``import_id_fields``
-    field.
+    Supports composite ``import_id_fields``. Each field is cleaned using its
+    normal resource field conversion before it is used as part of the cache
+    key.
     """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        pk_field_name = self.resource.get_import_id_fields()[0]
-        self.pk_field = self.resource.fields[pk_field_name]
+        self.pk_fields = [
+            self.resource.fields[field_name]
+            for field_name in self.resource.get_import_id_fields()
+        ]
+        self.pk_field = self.pk_fields[0] if self.pk_fields else None
 
-        # If the pk field is missing, all instances in dataset are new
+        # If any pk field is missing, all instances in dataset are new
         # and cache is empty.
         self.all_instances = {}
         # Import ids that match more than one instance. These are tracked so
         # that get_instance() can raise MultipleObjectsReturned instead of
         # silently returning one of them, consistent with ModelInstanceLoader.
         self._duplicate_ids = set()
-        if self.dataset.dict and self.pk_field.column_name in self.dataset.dict[0]:
-            ids = [self.pk_field.clean(row) for row in self.dataset.dict]
-            qs = self.get_queryset().filter(**{"%s__in" % self.pk_field.attribute: ids})
+        rows = self.dataset.dict
+        if (
+            rows
+            and self.pk_fields
+            and all(field.column_name in rows[0] for field in self.pk_fields)
+        ):
+            row_keys = [self._get_key(row) for row in rows]
+            if len(self.pk_fields) == 1:
+                qs = self.get_queryset().filter(
+                    **{"%s__in" % self.pk_field.attribute: row_keys}
+                )
+            else:
+                query = Q()
+                for key in set(row_keys):
+                    query |= Q(**self._get_lookup_params(key))
+                qs = self.get_queryset().filter(query)
 
             for instance in qs:
-                key = self.pk_field.get_value(instance)
+                key = self._get_instance_key(instance)
                 if key in self.all_instances:
                     self._duplicate_ids.add(key)
-                self.all_instances[key] = instance
+                else:
+                    self.all_instances[key] = instance
+
+    def _get_key(self, row):
+        values = tuple(field.clean(row) for field in self.pk_fields)
+        if len(values) == 1:
+            return values[0]
+        return values
+
+    def _get_instance_key(self, instance):
+        values = tuple(field.get_value(instance) for field in self.pk_fields)
+        if len(values) == 1:
+            return values[0]
+        return values
+
+    def _get_lookup_params(self, key):
+        return {
+            field.attribute: value for field, value in zip(self.pk_fields, key)
+        }
 
     def get_instance(self, row):
         if self.all_instances:
-            key = self.pk_field.clean(row)
+            key = self._get_key(row)
             if key in self._duplicate_ids:
                 model = self.resource._meta.model
+                field_names = [field.attribute for field in self.pk_fields]
+                field_label = "field" if len(field_names) == 1 else "fields"
                 raise model.MultipleObjectsReturned(
                     "CachedInstanceLoader found multiple %s objects for import id "
-                    "field %r." % (model.__name__, self.pk_field.attribute)
+                    "%s %s."
+                    % (
+                        model.__name__,
+                        field_label,
+                        ", ".join(repr(name) for name in field_names),
+                    )
                 )
             return self.all_instances.get(key)
         return None
