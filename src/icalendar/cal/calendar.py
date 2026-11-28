@@ -20,6 +20,7 @@ from icalendar.attr import (
 )
 from icalendar.cal.component import Component
 from icalendar.cal.examples import get_example
+from icalendar.cal.free_busy_query import FreeBusyQueryResult, query_free_busy
 from icalendar.cal.timezone import Timezone
 from icalendar.error import IncompleteComponent
 from icalendar.parser.ical.calendar import CalendarIcalParser
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     )
     from icalendar.compatibility import Self
     from icalendar.parser.ical.component import ComponentIcalParser
+    from icalendar.prop import vCalAddress
 
 
 DEFAULT_PRODID = f"-//PyCalendar//icalendar//{__version__}//EN"
@@ -250,6 +252,42 @@ class Calendar(Component):
         Use :meth:`Component.add_component <icalendar.cal.component.Component.add_component>`.
         """
         return self.walk("VFREEBUSY")
+
+    def query_free_busy(
+        self,
+        resource: vCalAddress | str,
+        start: datetime,
+        end: datetime,
+    ) -> FreeBusyQueryResult:
+        """Query the free/busy time of a resource within a time window.
+
+        Only the time that ``resource`` itself published through
+        ``VFREEBUSY`` and ``VAVAILABILITY`` components is used.  The answer
+        distinguishes time that is known free, known busy, and time that was
+        never published.  Publications of other resources, even ones with the
+        same organizer, never affect the result.
+
+        All windows and busy periods are half-open: the start is included and
+        the end is excluded.  :attr:`freebusy` still returns every published
+        component without filtering.
+
+        Parameters:
+            resource: The resource to query, for example its calendar address
+                as a :class:`~icalendar.prop.cal_address.vCalAddress` or a
+                string like ``"mailto:room-a@example.com"``.
+            start: The inclusive start of the queried window.
+            end: The exclusive end of the queried window.
+
+        Returns:
+            A :class:`~icalendar.cal.free_busy_query.FreeBusyQueryResult`
+            partitioning the window into known free, known busy, and unknown
+            periods.
+
+        Raises:
+            ValueError: If ``start`` or ``end`` is not a timezone-aware
+                datetime, or if the window is empty.
+        """
+        return query_free_busy(self, resource, start, end)
 
     def get_used_tzids(self) -> set[str]:
         """The set of TZIDs in use.

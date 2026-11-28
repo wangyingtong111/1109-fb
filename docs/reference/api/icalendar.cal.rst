@@ -16,6 +16,7 @@ Submodules
    icalendar.cal.event
    icalendar.cal.examples
    icalendar.cal.free_busy
+   icalendar.cal.free_busy_query
    icalendar.cal.journal
    icalendar.cal.lazy
    icalendar.cal.timezone

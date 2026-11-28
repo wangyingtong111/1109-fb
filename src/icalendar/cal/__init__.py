@@ -12,6 +12,12 @@ from .component import Component
 from .component_factory import ComponentFactory
 from .event import Event
 from .free_busy import FreeBusy
+from .free_busy_query import (
+    FreeBusyQueryResult,
+    FreeBusySlot,
+    FreeBusyStatus,
+    query_free_busy,
+)
 from .journal import Journal
 from .lazy import LazyCalendar
 from .timezone import Timezone, TimezoneDaylight, TimezoneStandard
@@ -26,10 +32,14 @@ __all__ = [
     "ComponentFactory",
     "Event",
     "FreeBusy",
+    "FreeBusyQueryResult",
+    "FreeBusySlot",
+    "FreeBusyStatus",
     "Journal",
     "LazyCalendar",
     "Timezone",
     "TimezoneDaylight",
     "TimezoneStandard",
     "Todo",
+    "query_free_busy",
 ]

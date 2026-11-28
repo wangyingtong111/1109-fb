@@ -7,10 +7,12 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from icalendar.attr import (
+    ATTENDEE_TYPE_SETTER,
     CONCEPTS_TYPE_SETTER,
     LINKS_TYPE_SETTER,
     RELATED_TO_TYPE_SETTER,
     REQUEST_STATUS_property,
+    attendees_property,
     contacts_property,
     create_single_property,
     organizer_property,
@@ -88,6 +90,7 @@ class FreeBusy(Component):
     uid = uid_property
     url = url_property
     organizer = organizer_property
+    attendees = attendees_property
     contacts = contacts_property
     REQUEST_STATUS = REQUEST_STATUS_property
     start = DTSTART = create_single_property(
@@ -116,6 +119,7 @@ class FreeBusy(Component):
     def new(
         cls,
         /,
+        attendees: ATTENDEE_TYPE_SETTER = None,
         comments: list[str] | str | None = None,
         concepts: CONCEPTS_TYPE_SETTER = None,
         contacts: list[str] | str | None = None,
@@ -137,6 +141,8 @@ class FreeBusy(Component):
         which may be set with the parameters of ``uid`` and ``stamp``.
 
         Parameters:
+            attendees: The :attr:`attendees` of the component, the calendar
+                users whose free or busy time is published.
             comments: The :attr:`~icalendar.cal.component.Component.comments` of the component.
             concepts: The :attr:`~icalendar.cal.component.Component.concepts` of the component.
             contacts: The :attr:`contacts` of the component.
@@ -170,6 +176,7 @@ class FreeBusy(Component):
             refids=refids,
             concepts=concepts,
         )
+        free_busy.attendees = attendees
         free_busy.uid = uid if uid is not None else uuid.uuid4()
         free_busy.url = url
         free_busy.organizer = organizer
