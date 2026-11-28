@@ -37,6 +37,7 @@ argument beam_size.  If non-zero, this controls the size of the beam
 # [XX] This might not be implemented quite right -- it would be better
 # to associate probabilities with child pointer lists.
 
+import heapq
 import random
 from functools import reduce
 
@@ -218,11 +219,13 @@ class BottomUpProbabilisticChartParser(ParserI):
         """
         self._trace = trace
 
-    # TODO: change this to conform more with the standard ChartParser
-    def parse(self, tokens):
+    def _build_chart(self, tokens, beam_size=None):
         self._grammar.check_coverage(tokens)
         chart = Chart(list(tokens))
         grammar = self._grammar
+
+        if beam_size is None:
+            beam_size = self.beam_size
 
         # Chart parser rules.
         bu_init = ProbabilisticBottomUpInitRule()
@@ -246,7 +249,7 @@ class BottomUpProbabilisticChartParser(ParserI):
             self.sort_queue(queue, chart)
 
             # Prune the queue to the correct size if a beam was defined
-            if self.beam_size:
+            if beam_size:
                 self._prune(queue, chart)
 
             # Get the best edge.
@@ -260,6 +263,13 @@ class BottomUpProbabilisticChartParser(ParserI):
             # Apply BU & FR to it.
             queue.extend(bu.apply(chart, grammar, edge))
             queue.extend(fr.apply(chart, grammar, edge))
+
+        return chart
+
+    # TODO: change this to conform more with the standard ChartParser
+    def parse(self, tokens):
+        grammar = self._grammar
+        chart = self._build_chart(tokens)
 
         # Get a list of complete parses.
         parses = list(chart.parses(grammar.start(), ProbabilisticTree))
@@ -328,6 +338,232 @@ class BottomUpProbabilisticChartParser(ParserI):
             del queue[:split]
 
 
+class _KBestCandidate:
+    """A lazily materialized candidate parse (or subtree)."""
+
+    __slots__ = ("prob", "tie_key", "fingerprint", "label", "children", "leaf")
+
+    def __init__(
+        self, prob, tie_key, fingerprint, label=None, children=None, leaf=None
+    ):
+        self.prob = prob
+        self.tie_key = tie_key
+        self.fingerprint = fingerprint
+        self.label = label
+        self.children = children
+        self.leaf = leaf
+
+    def materialize(self, memo=None):
+        if self.children is None:
+            return self.leaf
+        if memo is None:
+            memo = {}
+        key = id(self)
+        if key in memo:
+            return memo[key]
+        children = [child.materialize(memo) for child in self.children]
+        tree = ProbabilisticTree(self.label, children)
+        tree.set_prob(self.prob)
+        memo[key] = tree
+        return tree
+
+
+class _KBestForest:
+    """Extract the best unique parses from a completed chart.
+
+    The chart is a packed forest, so a k-best list can be computed for each
+    edge without expanding the exponentially many trees in the forest.  Only
+    the final selected candidates are converted into ``ProbabilisticTree``
+    objects.
+    """
+
+    def __init__(self, chart, grammar, k):
+        self.chart = chart
+        self.k = k
+        self.prod_order = {}
+        self.prod_probs = {}
+        for index, production in enumerate(grammar.productions()):
+            key = (production.lhs(), tuple(production.rhs()))
+            self.prod_order.setdefault(key, index)
+            self.prod_probs[key] = production.prob()
+        self._memo = {}
+        self._active = set()
+
+    def candidates(self, edge):
+        if edge in self._memo:
+            return self._memo[edge]
+        if edge in self._active:
+            # Match Chart._trees: a cyclic derivation bypassing this edge
+            # does not contribute any finite tree.
+            return []
+        if isinstance(edge, LeafEdge):
+            token = self.chart.leaf(edge.start())
+            result = [
+                _KBestCandidate(
+                    1.0, (), ("leaf", self._hashable(token)), leaf=token
+                )
+            ]
+            self._memo[edge] = result
+            return result
+        if edge.is_incomplete():
+            self._memo[edge] = []
+            return []
+
+        self._active.add(edge)
+        try:
+            streams = []
+            for cpl in self.chart.child_pointer_lists(edge):
+                child_lists = [self.candidates(child) for child in cpl]
+                if any(not candidates for candidates in child_lists):
+                    continue
+                streams.append(self._combinations(edge, child_lists))
+            result = self._take_top_k(streams)
+        finally:
+            self._active.discard(edge)
+
+        self._memo[edge] = result
+        return result
+
+    @staticmethod
+    def _hashable(value):
+        try:
+            hash(value)
+        except TypeError:
+            return repr(value)
+        return value
+
+    def _combinations(self, edge, child_lists):
+        production_key = (edge.lhs(), tuple(edge.rhs()))
+        production_index = self.prod_order.get(production_key, len(self.prod_order))
+        production_prob = self.prod_probs.get(production_key, edge.prob())
+
+        if not child_lists:
+            yield (
+                self._combination_key(
+                    production_index, production_prob, child_lists, ()
+                ),
+                edge,
+                production_index,
+                production_prob,
+                (),
+                (),
+            )
+            return
+
+        start = (0,) * len(child_lists)
+        heap = [
+            (
+                self._combination_key(
+                    production_index, production_prob, child_lists, start
+                ),
+                start,
+            )
+        ]
+        visited = {start}
+        while heap:
+            key, indices = heapq.heappop(heap)
+            yield (
+                key,
+                edge,
+                production_index,
+                production_prob,
+                indices,
+                child_lists,
+            )
+
+            for position in range(len(child_lists)):
+                if indices[position] + 1 >= len(child_lists[position]):
+                    continue
+                next_indices = list(indices)
+                next_indices[position] += 1
+                next_indices = tuple(next_indices)
+                if next_indices in visited:
+                    continue
+                visited.add(next_indices)
+                heapq.heappush(
+                    heap,
+                    (
+                        self._combination_key(
+                            production_index,
+                            production_prob,
+                            child_lists,
+                            next_indices,
+                        ),
+                        next_indices,
+                    ),
+                )
+
+    @staticmethod
+    def _combination_key(production_index, production_prob, child_lists, indices):
+        prob = production_prob
+        tie_key = [production_index]
+        for position, child_list in enumerate(child_lists):
+            child = child_list[indices[position]]
+            prob *= child.prob
+            tie_key.append(child.tie_key)
+        return (-prob, tuple(tie_key))
+
+    def _make_candidate(
+        self, edge, production_index, production_prob, indices=(), child_lists=()
+    ):
+        children = tuple(
+            child_list[indices[position]]
+            for position, child_list in enumerate(child_lists)
+        )
+        prob = production_prob
+        tie_key = [production_index]
+        for child in children:
+            prob *= child.prob
+            tie_key.append(child.tie_key)
+        label = edge.lhs().symbol()
+        fingerprint = (
+            "tree",
+            label,
+            tuple(child.fingerprint for child in children),
+        )
+        return _KBestCandidate(
+            prob,
+            tuple(tie_key),
+            fingerprint,
+            label=label,
+            children=children,
+        )
+
+    def _take_top_k(self, streams):
+        heap = []
+        iterators = []
+        for stream_index, stream in enumerate(streams):
+            iterator = iter(stream)
+            iterators.append(iterator)
+            try:
+                payload = next(iterator)
+            except StopIteration:
+                continue
+            heapq.heappush(heap, (payload[0], stream_index, payload))
+
+        result = []
+        seen = set()
+        while heap and len(result) < self.k:
+            _, stream_index, payload = heapq.heappop(heap)
+            candidate = self._make_candidate(*payload[1:])
+            if candidate.fingerprint in seen:
+                self._advance(heap, iterators, stream_index)
+                continue
+            seen.add(candidate.fingerprint)
+            result.append(candidate)
+            if len(result) < self.k:
+                self._advance(heap, iterators, stream_index)
+        return result
+
+    @staticmethod
+    def _advance(heap, iterators, stream_index):
+        try:
+            payload = next(iterators[stream_index])
+        except StopIteration:
+            return
+        heapq.heappush(heap, (payload[0], stream_index, payload))
+
+
 class InsideChartParser(BottomUpProbabilisticChartParser):
     """
     A bottom-up parser for ``PCFG`` grammars that tries edges in descending
@@ -345,6 +581,88 @@ class InsideChartParser(BottomUpProbabilisticChartParser):
     """
 
     # Inherit constructor.
+    def parse(self, tokens, k=None):
+        """Parse ``tokens``.
+
+        With no ``k``, this retains the original behaviour and returns an
+        iterator over every complete parse.  With ``k``, it returns the exact
+        ``k`` best parses as a list (see :meth:`parse_top_k`).
+        """
+        if k is not None:
+            return self.parse_top_k(tokens, k)
+        return super().parse(tokens)
+
+    def parse_top_k(self, tokens, k=None, *, top_k=None):
+        """Return the exact ``k`` best complete parses of ``tokens``.
+
+        Candidate trees are ranked by descending probability.  Equally
+        probable distinct trees are ordered by the declaration order of the
+        productions in the grammar.  Identical trees are returned only once.
+
+        The complete chart (the packed parse forest) is always built without
+        a beam, and only the selected trees are materialized, so this is an
+        exact k-best result rather than a beam-search approximation.
+
+        :type tokens: list(str)
+        :param tokens: The tokens to parse.
+        :type k: int
+        :param k: The number of parses to return.
+        :rtype: list(ProbabilisticTree)
+        """
+        if top_k is not None:
+            if k is not None:
+                raise TypeError("specify only one of k and top_k")
+            k = top_k
+        if k is None:
+            raise TypeError("k must be a non-negative integer")
+        if isinstance(k, bool) or not isinstance(k, int):
+            raise TypeError("k must be a non-negative integer")
+        if k < 0:
+            raise ValueError("k must be a non-negative integer")
+        if k == 0:
+            return []
+
+        # This entry point is exact, so it deliberately ignores beam_size.
+        chart = self._build_chart(tokens, beam_size=0)
+        forest = _KBestForest(chart, self._grammar, k)
+        streams = []
+        for edge in chart.select(
+            start=0,
+            end=chart.num_leaves(),
+            lhs=self._grammar.start(),
+            is_complete=True,
+        ):
+            for cpl in chart.child_pointer_lists(edge):
+                child_lists = [forest.candidates(child) for child in cpl]
+                if any(not candidates for candidates in child_lists):
+                    continue
+                streams.append(forest._combinations(edge, child_lists))
+        selected = forest._take_top_k(streams)
+        memo = {}
+        return [candidate.materialize(memo) for candidate in selected]
+
+    # Common names for the same exact k-best entry point.
+    def parse_topk(self, tokens, k):
+        return self.parse_top_k(tokens, k)
+
+    def parse_kbest(self, tokens, k):
+        return self.parse_top_k(tokens, k)
+
+    def top_k(self, tokens, k):
+        return self.parse_top_k(tokens, k)
+
+    def kbest(self, tokens, k):
+        return self.parse_top_k(tokens, k)
+
+    def parse_nbest(self, tokens, n):
+        return self.parse_top_k(tokens, n)
+
+    def nbest(self, tokens, n):
+        return self.parse_top_k(tokens, n)
+
+    def n_best(self, tokens, n):
+        return self.parse_top_k(tokens, n)
+
     def sort_queue(self, queue, chart):
         """
         Sort the given queue of edges, in descending order of the
