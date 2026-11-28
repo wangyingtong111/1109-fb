@@ -870,10 +870,11 @@ class Schema(metaclass=SchemaMeta):
         unknown = self.unknown if unknown is None else unknown
         if partial is None:
             partial = self.partial
+        original_items = None
         # Run preprocessors
         if self._hooks[PRE_LOAD]:
             try:
-                processed_data = self._invoke_load_processors(
+                processed_data, original_items = self._invoke_load_processors(
                     PRE_LOAD,
                     data,
                     many=many,
@@ -887,6 +888,8 @@ class Schema(metaclass=SchemaMeta):
         else:
             processed_data = data
         if not errors:
+            if many and original_items is None and self._needs_original_items():
+                original_items = self._align_original_items(processed_data, data)
             # Deserialize data
             result = self._deserialize(
                 processed_data,
@@ -907,6 +910,7 @@ class Schema(metaclass=SchemaMeta):
                     pass_collection=True,
                     data=result,
                     original_data=data,
+                    original_items=original_items,
                     many=many,
                     partial=partial,
                     unknown=unknown,
@@ -917,6 +921,7 @@ class Schema(metaclass=SchemaMeta):
                     pass_collection=False,
                     data=result,
                     original_data=data,
+                    original_items=original_items,
                     many=many,
                     partial=partial,
                     unknown=unknown,
@@ -926,11 +931,12 @@ class Schema(metaclass=SchemaMeta):
             # Run post processors
             if not errors and postprocess and self._hooks[POST_LOAD]:
                 try:
-                    result = self._invoke_load_processors(
+                    result, original_items = self._invoke_load_processors(
                         POST_LOAD,
                         result,
                         many=many,
                         original_data=data,
+                        original_items=original_items,
                         partial=partial,
                         unknown=unknown,
                     )
@@ -1073,6 +1079,84 @@ class Schema(metaclass=SchemaMeta):
         field_obj._bind_to_schema(field_name, self)
         self.on_bind_field(field_name, field_obj)
 
+    @staticmethod
+    def _align_original_items(items, source_items, source_originals=None):
+        """Return the original items corresponding to each item in ``items``.
+
+        Items are matched to their source by identity first and equality second.
+        This keeps the association when preprocessing hooks reorder or filter a
+        collection. Items without a matching source (for example, items added by
+        a processor) map to `None`.
+        """
+        if not is_sequence_but_not_string(items):
+            return []
+        items = list(items)
+        if isinstance(source_items, Mapping):
+            source_items = next(
+                (
+                    value
+                    for value in source_items.values()
+                    if is_sequence_but_not_string(value)
+                ),
+                None,
+            )
+            source_originals = None
+        if not is_sequence_but_not_string(source_items):
+            return [None] * len(items)
+        source_items = list(source_items)
+        source_originals = (
+            list(source_originals)
+            if source_originals is not None
+            else list(source_items)
+        )
+        if len(source_originals) < len(source_items):
+            source_originals.extend(
+                [None] * (len(source_items) - len(source_originals))
+            )
+
+        originals: list[typing.Any] = [None] * len(items)
+        matched = [False] * len(items)
+        used = [False] * len(source_items)
+
+        # Match by identity first so duplicate values keep their own source.
+        source_indices_by_id: dict[int, list[int]] = defaultdict(list)
+        for source_idx, source_item in enumerate(source_items):
+            source_indices_by_id[id(source_item)].append(source_idx)
+        for item_idx, item in enumerate(items):
+            for source_idx in source_indices_by_id.get(id(item), ()):
+                if not used[source_idx]:
+                    used[source_idx] = True
+                    matched[item_idx] = True
+                    originals[item_idx] = source_originals[source_idx]
+                    break
+
+        # Fall back to equality for sources that were copied or recreated.
+        for item_idx, item in enumerate(items):
+            if matched[item_idx]:
+                continue
+            for source_idx, source_item in enumerate(source_items):
+                if used[source_idx]:
+                    continue
+                try:
+                    is_equal = bool(source_item == item)
+                except (TypeError, ValueError):
+                    is_equal = False
+                if is_equal:
+                    used[source_idx] = True
+                    matched[item_idx] = True
+                    originals[item_idx] = source_originals[source_idx]
+                    break
+
+        return originals
+
+    def _needs_original_items(self) -> bool:
+        """Return whether a per-item ``pass_original`` hook is registered."""
+        return any(
+            not hook_many and kwargs.get("pass_original", False)
+            for tag in (PRE_LOAD, VALIDATES_SCHEMA, POST_LOAD)
+            for _, hook_many, kwargs in self._hooks[tag]
+        )
+
     def _invoke_dump_processors(
         self, tag: str, data, *, many: bool, original_data=None
     ):
@@ -1097,11 +1181,15 @@ class Schema(metaclass=SchemaMeta):
         *,
         many: bool,
         original_data,
+        original_items=None,
         partial: bool | types.StrSequenceOrSet | None,
         unknown: types.UnknownOption | None,
     ):
+        if many and original_items is None and self._needs_original_items():
+            original_items = self._align_original_items(data, original_data)
         # This has to invert the order of the dump processors, so run the pass_collection
         # processors first.
+        previous_data = list(data) if is_sequence_but_not_string(data) else data
         data = self._invoke_processors(
             tag,
             pass_collection=True,
@@ -1111,15 +1199,22 @@ class Schema(metaclass=SchemaMeta):
             partial=partial,
             unknown=unknown,
         )
-        return self._invoke_processors(
+        if many and original_items is not None:
+            original_items = self._align_original_items(
+                data, previous_data, original_items
+            )
+        data = self._invoke_processors(
             tag,
             pass_collection=False,
             data=data,
             many=many,
-            original_data=original_data,
+            original_data=(
+                original_items if many and original_items is not None else original_data
+            ),
             partial=partial,
             unknown=unknown,
         )
+        return data, original_items
 
     def _invoke_field_validators(self, *, error_store: ErrorStore, data, many: bool):
         for attr_name, _, validator_kwargs in self._hooks[VALIDATES]:
@@ -1178,6 +1273,7 @@ class Schema(metaclass=SchemaMeta):
         pass_collection: bool,
         data,
         original_data,
+        original_items=None,
         many: bool,
         partial: bool | types.StrSequenceOrSet | None,
         field_errors: bool = False,
@@ -1192,9 +1288,12 @@ class Schema(metaclass=SchemaMeta):
             pass_original = validator_kwargs.get("pass_original", False)
 
             if many and not pass_collection:
-                for idx, (item, orig) in enumerate(
-                    zip(data, original_data, strict=True)
-                ):
+                for idx, item in enumerate(data):
+                    orig = (
+                        original_items[idx]
+                        if original_items is not None and idx < len(original_items)
+                        else None
+                    )
                     self._run_validator(
                         validator,
                         item,

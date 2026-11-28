@@ -210,6 +210,74 @@ class TestPassOriginal:
         item_dumped = schema.dump(datum, many=False)
         assert item_dumped == {"foo": 42, "_post_dump": 24}
 
+    def test_pass_original_many_after_pre_load_reorders_and_filters(self):
+        class MySchema(Schema):
+            number = fields.Int()
+            unit = fields.Str()
+
+            class Meta:
+                unknown = EXCLUDE
+
+            @pre_load(pass_collection=True)
+            def preprocess(self, data, **kwargs):
+                kept = [item for item in data if not item["discard"]]
+                return sorted(kept, key=lambda item: item["number"])
+
+            @validates_schema(pass_original=True)
+            def validate_original(self, data, original_data, **kwargs):
+                assert original_data["number"] == data["number"]
+                assert original_data["unit"] == data["unit"]
+                assert original_data["discard"] is False
+
+            @validates_schema(pass_collection=True, pass_original=True)
+            def validate_collection_original(self, data, original_data, **kwargs):
+                assert original_data == input_data
+
+        input_data = [
+            {"number": 2, "unit": "box", "discard": False},
+            {"number": 1, "unit": "piece", "discard": False},
+            {"number": 1, "unit": "discarded", "discard": True},
+            {"number": 2, "unit": "crate", "discard": False},
+        ]
+        result = MySchema().load(input_data, many=True)
+        assert result == [
+            {"number": 1, "unit": "piece"},
+            {"number": 2, "unit": "box"},
+            {"number": 2, "unit": "crate"},
+        ]
+        assert input_data == [
+            {"number": 2, "unit": "box", "discard": False},
+            {"number": 1, "unit": "piece", "discard": False},
+            {"number": 1, "unit": "discarded", "discard": True},
+            {"number": 2, "unit": "crate", "discard": False},
+        ]
+
+    def test_pass_original_many_after_post_load_filters(self):
+        class MySchema(Schema):
+            number = fields.Int()
+            unit = fields.Str()
+
+            @pre_load(pass_collection=True)
+            def preprocess(self, data, **kwargs):
+                return sorted(data, key=lambda item: item["number"])
+
+            @post_load(pass_collection=True)
+            def keep_pieces(self, data, **kwargs):
+                return [item for item in data if item["unit"] != "box"]
+
+            @post_load(pass_original=True)
+            def add_original_unit(self, data, original_data, **kwargs):
+                data["original_unit"] = original_data["unit"]
+                return data
+
+        result = MySchema().load(
+            [{"number": 2, "unit": "box"}, {"number": 1, "unit": "piece"}],
+            many=True,
+        )
+        assert result == [
+            {"number": 1, "unit": "piece", "original_unit": "piece"},
+        ]
+
 
 def test_decorated_processor_inheritance():
     class ParentSchema(Schema):
