@@ -1,4 +1,5 @@
 import os.path
+import warnings
 from collections.abc import Iterable
 from copy import deepcopy
 from itertools import chain
@@ -376,12 +377,22 @@ class SelectableFieldsExportForm(ExportForm):
     def get_selected_resource_export_fields(self):
         selected_resource = self.get_selected_resource()
         # Initialize resource to use `get_export_order` method
-        resource_fields = selected_resource().get_export_order()
-        return [
+        resource = selected_resource()
+        resource_fields = resource.get_export_order()
+        selected_fields = [
             field
-            for field, value in self.cleaned_data.items()
-            if value is True and field in resource_fields
+            for field in resource_fields
+            if self.cleaned_data.get(field) is True
         ]
+        valid_fields = []
+        for field in selected_fields:
+            if resource._find_field(field) is None:
+                # Preserve the historical admin behaviour for stale field
+                # declarations instead of aborting the export.
+                warnings.warn(f"cannot identify field for export with name '{field}'")
+                continue
+            valid_fields.append(field)
+        return valid_fields
 
     def _validate_any_field_selected(self, resource) -> None:
         """

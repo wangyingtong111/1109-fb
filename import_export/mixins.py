@@ -173,11 +173,7 @@ class BaseExportMixin(BaseImportExportMixin):
 
     def get_export_resource_fields_from_form(self, form):
         if isinstance(form, SelectableFieldsExportForm):
-            export_fields = form.get_selected_resource_export_fields()
-            if export_fields:
-                return export_fields
-
-        return
+            return form.get_selected_resource_export_fields()
 
     def get_data_for_export(self, request, queryset, **kwargs):
         export_form = kwargs.get("export_form")

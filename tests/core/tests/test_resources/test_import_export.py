@@ -339,6 +339,100 @@ class ImportExportFieldOrderTest(TestCase):
         self.assertEqual(target, data.csv)
 
 
+class OrderedExportSelectionTest(TestCase):
+    class LabelCollisionResource(resources.Resource):
+        amount = fields.Field(attribute="amount", column_name="金额")
+        source = fields.Field(attribute="source", column_name="金额")
+        unit = fields.Field(attribute="unit", column_name="单位")
+
+        class Meta:
+            export_order = ("source", "amount", "unit")
+
+        def __init__(self):
+            super().__init__()
+            self.read_fields = []
+
+        def dehydrate_source(self, obj):
+            self.read_fields.append("source")
+            return obj["source"]
+
+        def dehydrate_amount(self, obj):
+            self.read_fields.append("amount")
+            return obj["amount"]
+
+        def dehydrate_unit(self, obj):
+            self.read_fields.append("unit")
+            return obj["unit"]
+
+    def test_confirmed_selection_is_ordered_and_reusable(self):
+        resource = self.LabelCollisionResource()
+        obj = {"source": "source value", "amount": "amount value", "unit": "unit value"}
+        selection = ["source", "amount"]
+
+        preview_headers = resource.get_export_headers(selection)
+        preview_row = resource.export_resource(obj, selected_fields=selection)
+        confirmed = resource.get_export_fields(selection)
+
+        selection[:] = ["unit"]
+
+        other_resource = self.LabelCollisionResource()
+        dataset = other_resource.export([obj], export_fields=confirmed)
+
+        self.assertEqual(["金额", "金额"], preview_headers)
+        self.assertEqual(["source value", "amount value"], preview_row)
+        self.assertEqual(preview_headers, dataset.headers)
+        self.assertEqual(("source value", "amount value"), dataset[0])
+        self.assertEqual(["source", "amount"], resource.read_fields)
+        self.assertEqual(["source", "amount"], other_resource.read_fields)
+        self.assertNotIn("unit", other_resource.read_fields)
+
+    def test_missing_selected_field_fails_before_reading_any_row(self):
+        class MissingSourceResource(resources.Resource):
+            amount = fields.Field(attribute="amount", column_name="金额")
+
+            class Meta:
+                export_order = ("amount",)
+
+            def __init__(self):
+                super().__init__()
+                self.read_fields = []
+
+            def dehydrate_amount(self, obj):
+                self.read_fields.append("amount")
+                return obj["amount"]
+
+        resource = MissingSourceResource()
+        confirmed = self.LabelCollisionResource().get_export_fields(
+            ["source", "amount"]
+        )
+        obj = {"source": "source value", "amount": "amount value"}
+
+        with self.assertRaises(exceptions.FieldError) as ctx:
+            resource.export([obj], export_fields=confirmed)
+
+        self.assertIn("source", str(ctx.exception))
+        self.assertEqual([], resource.read_fields)
+
+    def test_empty_and_unknown_selections_are_distinct(self):
+        resource = self.LabelCollisionResource()
+
+        self.assertEqual([], resource.get_export_fields([]))
+        self.assertEqual([], resource.get_export_headers([]))
+        with self.assertRaises(exceptions.FieldError) as ctx:
+            resource.get_export_fields(["unknown"])
+
+        self.assertIn("unknown", str(ctx.exception))
+
+    def test_default_export_keeps_export_order_and_field_filtering(self):
+        resource = self.LabelCollisionResource()
+        obj = {"source": "source value", "amount": "amount value", "unit": "unit value"}
+
+        dataset = resource.export([obj])
+
+        self.assertEqual(["金额", "金额", "单位"], dataset.headers)
+        self.assertEqual(("source value", "amount value", "unit value"), dataset[0])
+
+
 class ImportIdFieldsTestCase(TestCase):
     class BookResource(resources.ModelResource):
         name = fields.Field(attribute="name", column_name="book_name")

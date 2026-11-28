@@ -140,6 +140,20 @@ class Diff:
         return [f.get_value(instance) for f in self.fields]
 
 
+class ExportFieldSelection(list):
+    """
+    A resolved, reusable export field selection.
+
+    ``field_names`` stores resource field identifiers so that the selection can
+    be resolved again against another :class:`Resource` instance.  The resolved
+    fields are kept in selection order, including duplicate identifiers.
+    """
+
+    def __init__(self, export_fields=(), field_names=()):
+        super().__init__(export_fields)
+        self.field_names = tuple(field_names)
+
+
 class Resource(metaclass=DeclarativeMetaclass):
     """
     Resource defines how objects are mapped to their import and export
@@ -1213,15 +1227,48 @@ class Resource(metaclass=DeclarativeMetaclass):
         return field.export(instance, **kwargs)
 
     def get_export_fields(self, selected_fields=None):
-        fields_ = selected_fields if selected_fields else self.fields
+        """
+        Return resolved export fields in selection order.
+
+        ``selected_fields`` contains resource field identifiers.  ``None``
+        keeps the default export order and field filtering behaviour, while an
+        explicit empty selection returns no fields.  Unknown identifiers in an
+        explicit selection raise :class:`~import_export.exceptions.FieldError`.
+        """
+        if isinstance(selected_fields, ExportFieldSelection):
+            field_names = selected_fields.field_names
+            explicit_selection = True
+        elif selected_fields is None:
+            field_names = self.get_export_order()
+            explicit_selection = False
+        elif isinstance(selected_fields, str):
+            field_names = (selected_fields,)
+            explicit_selection = True
+        else:
+            field_names = tuple(selected_fields)
+            explicit_selection = True
+
         export_fields = []
-        export_order = self.get_export_order()
-        for field_name in export_order:
-            if field_name in fields_:
-                field = self._select_field(field_name)
-                if field is not None:
-                    export_fields.append(field)
-        return export_fields
+        resolved_field_names = []
+        missing_fields = []
+        for field_name in field_names:
+            field = self._find_field(field_name)
+            if field is None:
+                if explicit_selection:
+                    missing_fields.append(str(field_name))
+                else:
+                    warn(f"cannot identify field for export with name '{field_name}'")
+                continue
+            export_fields.append(field)
+            resolved_field_names.append(self.get_field_name(field))
+
+        if missing_fields:
+            raise exceptions.FieldError(
+                _("Cannot export unknown field(s): %(fields)s")
+                % {"fields": ", ".join(missing_fields)}
+            )
+
+        return ExportFieldSelection(export_fields, resolved_field_names)
 
     def export_resource(self, instance, selected_fields=None, **kwargs):
         export_fields = self.get_export_fields(selected_fields)
@@ -1290,6 +1337,15 @@ class Resource(metaclass=DeclarativeMetaclass):
             queryset = self.get_queryset()
         queryset = self.filter_export(queryset, **kwargs)
         export_fields = kwargs.get("export_fields", None)
+        if export_fields is not None and not isinstance(
+            export_fields, ExportFieldSelection
+        ):
+            # Snapshot one-shot iterables and mutable selections so headers and
+            # every exported row use the same ordered field selection.
+            if isinstance(export_fields, str):
+                export_fields = (export_fields,)
+            else:
+                export_fields = tuple(export_fields)
         headers = self.get_export_headers(selected_fields=export_fields)
         dataset = tablib.Dataset(headers=headers)
 
@@ -1301,8 +1357,23 @@ class Resource(metaclass=DeclarativeMetaclass):
 
         return dataset
 
-    def _select_field(self, target_field_name):
+    def _find_field(self, target_field_name):
         # select field from fields based on either declared name or column name
+        if isinstance(target_field_name, Field):
+            for field in self.fields.values():
+                if field is target_field_name:
+                    return field
+
+            target_key = self._get_field_match_key(target_field_name)
+            matching_fields = [
+                field
+                for field in self.fields.values()
+                if self._get_field_match_key(field) == target_key
+            ]
+            if len(matching_fields) == 1:
+                return matching_fields[0]
+            return None
+
         missing = object()
         field = self.fields.get(target_field_name, missing)
         if field is not missing:
@@ -1311,6 +1382,20 @@ class Resource(metaclass=DeclarativeMetaclass):
         for field_name, field in self.fields.items():
             if target_field_name == field.column_name:
                 return field
+        return None
+
+    @staticmethod
+    def _get_field_match_key(field):
+        return (
+            field.attribute,
+            field.column_name,
+            field.dehydrate_method,
+        )
+
+    def _select_field(self, target_field_name):
+        field = self._find_field(target_field_name)
+        if field is not None:
+            return field
         # it should have been possible to identify the declared field
         # but warn if not
         warn(f"cannot identify field for export with name '{target_field_name}'")
