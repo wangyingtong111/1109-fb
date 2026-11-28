@@ -183,6 +183,35 @@ class vPeriod(TimeBase):
             return other.overlaps(self)
         return self.start <= other.start < self.end
 
+    def clip(
+        self,
+        start: date | datetime | None = None,
+        end: date | datetime | None = None,
+    ) -> Self | None:
+        """Return this period clipped to the half-open interval ``[start, end)``.
+
+        The original period and its parameters are left unchanged. A period
+        that does not overlap the interval returns ``None``.
+
+        Parameters:
+            start: The inclusive lower bound, or ``None`` to leave it open.
+            end: The exclusive upper bound, or ``None`` to leave it open.
+
+        Returns:
+            The clipped period, or ``None`` when no time remains.
+        """
+        start = to_datetime(start) if start is not None else self.start
+        end = to_datetime(end) if end is not None else self.end
+        clipped_start = max(self.start, start)
+        clipped_end = min(self.end, end)
+        if clipped_start >= clipped_end:
+            return None
+        clipped = type(self)((clipped_start, clipped_end), dict(self.params))
+        if self.by_duration:
+            clipped.by_duration = True
+            clipped.duration = clipped.end - clipped.start
+        return clipped
+
     def to_ical(self) -> bytes:
         if self.by_duration:
             return (

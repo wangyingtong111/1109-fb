@@ -1,0 +1,1 @@
+Added optional :meth:`FreeBusy.consolidate <icalendar.cal.free_busy.FreeBusy.consolidate>` and ``consolidate=True`` export support so overlapping ``FREEBUSY`` periods can be clipped to a half-open query window, resolved by busy/free priority, and merged only when both the level and the active source set match. The original export is unchanged when consolidation is not requested.

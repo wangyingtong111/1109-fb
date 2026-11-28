@@ -312,6 +312,38 @@ Show free/busy times.
     >>> icalendar.FreeBusy()
     VFREEBUSY({})
 
+Overlapping periods can be consolidated on export. The query window is
+half-open: its start is included and its end is excluded. Lower priority
+periods are hidden by higher priority ones, while all sources on the winning
+level are kept. Adjacent slots are merged only when both their level and their
+source set match.
+
+.. code-block:: pycon
+
+    >>> from datetime import datetime, timezone
+    >>> from icalendar import FBTYPE, FreeBusy
+    >>> fb = FreeBusy()
+    >>> fb.add(
+    ...     "FREEBUSY",
+    ...     (datetime(2025, 4, 7, 9, tzinfo=timezone.utc),
+    ...      datetime(2025, 4, 7, 11, tzinfo=timezone.utc)),
+    ...     parameters={"FBTYPE": FBTYPE.BUSY_TENTATIVE, "X-SOURCE": "tentative"},
+    ... )
+    >>> fb.add(
+    ...     "FREEBUSY",
+    ...     (datetime(2025, 4, 7, 10, tzinfo=timezone.utc),
+    ...      datetime(2025, 4, 7, 12, tzinfo=timezone.utc)),
+    ...     parameters={"FBTYPE": FBTYPE.BUSY, "X-SOURCE": "confirmed"},
+    ... )
+    >>> [(slot.start.hour, slot.end.hour, slot.fbtype, slot.source_ids)
+    ...  for slot in fb.consolidated_periods(
+    ...      datetime(2025, 4, 7, 9, tzinfo=timezone.utc),
+    ...      datetime(2025, 4, 7, 12, tzinfo=timezone.utc))]
+    [(9, 10, <FBTYPE.BUSY_TENTATIVE: 'BUSY-TENTATIVE'>, ('tentative',)), (10, 12, <FBTYPE.BUSY: 'BUSY'>, ('confirmed',))]
+
+Calling :meth:`~icalendar.cal.free_busy.FreeBusy.to_ical` without
+``consolidate=True`` keeps the original, unmerged periods.
+
 
 To-do items
 ```````````
