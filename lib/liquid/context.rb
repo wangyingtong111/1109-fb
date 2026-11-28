@@ -16,6 +16,10 @@ module Liquid
   class Context
     attr_reader :scopes, :errors, :registers, :environments, :resource_limits, :static_registers, :static_environments
     attr_accessor :exception_renderer, :template_name, :partial, :global_filter, :strict_variables, :strict_filters, :environment
+    # Carries the read-only `forloop` position of the enclosing render loop
+    # across isolated subcontext boundaries. Written only by Render when a
+    # partial explicitly opts into forloop inheritance.
+    attr_accessor :parent_forloop
 
     # rubocop:disable Metrics/ParameterLists
     def self.build(environment: Environment.default, environments: {}, outer_scope: {}, registers: {}, rethrow_errors: false, resource_limits: nil, static_environments: {}, &block)
@@ -143,7 +147,11 @@ module Liquid
 
     # Creates a new context inheriting resource limits, filters, environment etc.,
     # but with an isolated scope.
-    def new_isolated_subcontext
+    #
+    # +parent_forloop+ optionally carries the read-only `forloop` position object
+    # of the enclosing render loop across the isolated scope boundary. It never
+    # shares mutable scope state and is not exposed unless a partial opts in.
+    def new_isolated_subcontext(parent_forloop: nil)
       check_overflow
 
       self.class.build(
@@ -159,6 +167,7 @@ module Liquid
         subcontext.errors   = errors
         subcontext.warnings = warnings
         subcontext.disabled_tags = @disabled_tags
+        subcontext.parent_forloop = parent_forloop
       end
     end
 

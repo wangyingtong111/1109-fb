@@ -25,8 +25,8 @@ module Liquid
   module ContextProfilingHook
     attr_accessor :profiler
 
-    def new_isolated_subcontext
-      new_context = super
+    def new_isolated_subcontext(parent_forloop: nil)
+      new_context = super(parent_forloop: parent_forloop)
       new_context.profiler = profiler
       new_context
     end

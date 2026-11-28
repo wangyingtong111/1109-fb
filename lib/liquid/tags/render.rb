@@ -27,11 +27,15 @@ module Liquid
   # @liquid_syntax_keyword filename The name of the snippet to render, without the `.liquid` extension.
   class Render < Tag
     FOR = 'for'
+    # Keywords that opt the rendered partial into inheriting the enclosing
+    # (read-only) `forloop` position chain. Both the bare keyword form and the
+    # keyword argument form (e.g. `inherit_forloop: true`) are accepted.
+    INHERIT_KEYWORDS = ['inherit_forloop', 'inherit'].freeze
     SYNTAX = /(#{QuotedString}+)(\s+(with|#{FOR})\s+(#{QuotedFragment}+))?(\s+(?:as)\s+(#{VariableSegment}+))?/o
 
     disable_tags "include"
 
-    attr_reader :template_name_expr, :variable_name_expr, :attributes, :alias_name
+    attr_reader :template_name_expr, :variable_name_expr, :attributes, :alias_name, :inherit_forloop_expr
 
     def initialize(tag_name, markup, options)
       super
@@ -40,6 +44,10 @@ module Liquid
 
     def for_loop?
       @is_for_loop
+    end
+
+    def inherit_forloop?
+      !@inherit_forloop_expr.nil?
     end
 
     def render_to_output_buffer(context, output)
@@ -59,29 +67,64 @@ module Liquid
 
       context_variable_name = @alias_name || template_name.split('/').last
 
+      parent_forloop = inherit_parent_forloop?(context) ? enclosing_forloop(context) : nil
+      last_inner_context = nil
+
       render_partial_func = ->(var, forloop) {
-        inner_context               = context.new_isolated_subcontext
+        # `parent_forloop` is nil unless inheritance is enabled AND an enclosing
+        # loop exists, so its presence alone signals an inherited position chain.
+        inherited_forloop           = forloop || parent_forloop
+        inner_context               = context.new_isolated_subcontext(parent_forloop: inherited_forloop)
         inner_context.template_name = partial.name
         inner_context.partial       = true
-        inner_context['forloop']    = forloop if forloop
+        inner_context['forloop']    = inherited_forloop unless inherited_forloop.nil?
 
         @attributes.each do |key, value|
           inner_context[key] = context.evaluate(value)
         end
         inner_context[context_variable_name] = var unless var.nil?
         partial.render_to_output_buffer(inner_context, output)
+        last_inner_context = inner_context
         forloop&.send(:increment!)
       }
 
       variable = @variable_name_expr ? context.evaluate(@variable_name_expr) : nil
       if @is_for_loop && variable.respond_to?(:each) && variable.respond_to?(:count)
-        forloop = Liquid::ForloopDrop.new(template_name, variable.count, nil)
-        variable.each { |var| render_partial_func.call(var, forloop) }
+        forloop = Liquid::ForloopDrop.new(template_name, variable.count, parent_forloop)
+        variable.each do |var|
+          render_partial_func.call(var, forloop)
+
+          # A `break` raised inside the rendered partial targets this isolated
+          # render loop. It is consumed here so it can never advance or interrupt
+          # any enclosing parent/grandparent loop.
+          if last_inner_context&.interrupt? &&
+             last_inner_context.pop_interrupt.is_a?(BreakInterrupt)
+            break
+          end
+        end
       else
         render_partial_func.call(variable, nil)
       end
 
       output
+    end
+
+    private
+
+    # Resolves the read-only position object of the enclosing loop. A native
+    # `for` exposes it through its scope, while a nested `render` loop carries it
+    # across the isolated subcontext boundary. The explicitly carried value takes
+    # precedence because scope lookups cannot cross the isolated subcontext
+    # boundary and would otherwise resolve to an unrelated outer loop.
+    def enclosing_forloop(context)
+      context.parent_forloop || context['forloop']
+    end
+
+    def inherit_parent_forloop?(context)
+      return false if @inherit_forloop_expr.nil?
+
+      value = context.evaluate(@inherit_forloop_expr)
+      !!value
     end
 
     # render (string) (with|for expression)? (as id)? (key: value)*
@@ -97,10 +140,20 @@ module Liquid
       p.consume?(:comma)
 
       @attributes = {}
+      @inherit_forloop_expr = nil
       while p.look(:id)
         key = p.consume
-        p.consume(:colon)
-        @attributes[key] = safe_parse_expression(p)
+        if INHERIT_KEYWORDS.include?(key)
+          p.consume?(:comma)
+          if p.consume?(:colon)
+            @inherit_forloop_expr = safe_parse_expression(p)
+          else
+            @inherit_forloop_expr = true
+          end
+        else
+          p.consume(:colon)
+          @attributes[key] = safe_parse_expression(p)
+        end
         p.consume?(:comma)
       end
 
@@ -116,7 +169,13 @@ module Liquid
     end
 
     def lax_parse(markup)
-      raise SyntaxError, options[:locale].t("errors.syntax.render") unless markup =~ SYNTAX
+      inherit_keyword_pattern = /\b(?:#{INHERIT_KEYWORDS.join('|')})\b/o
+
+      # Validate the core render syntax while tolerating the optional bare
+      # inheritance keyword by treating it like an ordinary attribute token.
+      syntax_markup = markup.gsub(inherit_keyword_pattern, 'inherit_forloop: true')
+
+      raise SyntaxError, options[:locale].t("errors.syntax.render") unless syntax_markup =~ SYNTAX
 
       template_name = Regexp.last_match(1)
       with_or_for = Regexp.last_match(3)
@@ -128,8 +187,21 @@ module Liquid
       @is_for_loop = (with_or_for == FOR)
 
       @attributes = {}
-      markup.scan(TagAttributes) do |key, value|
-        @attributes[key] = parse_expression(value)
+      @inherit_forloop_expr = nil
+
+      # A bare inheritance keyword (no colon) opts into inheritance with a
+      # truthy value. Strip these before attribute scanning so they are not also
+      # treated as key/value pairs.
+      bare_inherit = markup.match?(/\b(?:#{INHERIT_KEYWORDS.join('|')})\b(?!\s*:)/o)
+      attribute_markup = markup.gsub(/\b(?:#{INHERIT_KEYWORDS.join('|')})\b(?!\s*:)/o, '')
+      @inherit_forloop_expr = true if bare_inherit
+
+      attribute_markup.scan(TagAttributes) do |key, value|
+        if INHERIT_KEYWORDS.include?(key)
+          @inherit_forloop_expr = parse_expression(value)
+        else
+          @attributes[key] = parse_expression(value)
+        end
       end
     end
 

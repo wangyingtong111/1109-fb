@@ -340,4 +340,238 @@ class RenderTagTest < Minitest::Test
       assert_match(/Unexpected character =/, error.message)
     end
   end
+
+  def test_render_for_without_inheritance_keeps_parentloop_nil
+    assert_template_result(
+      '1. 2. ',
+      '{% render "group" for groups %}',
+      { 'groups' => [{ 'items' => [1, 2] }] },
+      partials: {
+        'group' => '{% render "item" for group.items %}',
+        'item'  => '{{ forloop.index }}.{{ forloop.parentloop }} ',
+      },
+    )
+  end
+
+  def test_render_for_inherits_enclosing_forloop_chain
+    partials = {
+      'group' => '{% render "item" for group.items inherit_forloop %}',
+      'item'  => '{{ forloop.parentloop.index }}.{{ forloop.index }} ',
+    }
+
+    assert_template_result(
+      '1.1 1.2 2.1 ',
+      '{% render "group" for groups %}',
+      { 'groups' => [{ 'items' => [1, 2] }, { 'items' => [1] }] },
+      partials: partials,
+    )
+  end
+
+  def test_render_for_inherits_three_level_position_chain
+    partials = {
+      'group' => '{% render "item" for group.items inherit_forloop %}',
+      'item'  => 'A{{ forloop.parentloop.index }}-{{ forloop.index }}' \
+                 '{% render "note" for item.notes inherit_forloop %}',
+      'note'  => '(g{{ forloop.parentloop.parentloop.index }}-i{{ forloop.parentloop.index }}-n{{ forloop.index }})',
+    }
+
+    assert_template_result(
+      'A1-1(g1-i1-n1)(g1-i1-n2)A1-2(g1-i2-n1)A2-1(g2-i1-n1)(g2-i1-n2)A2-2(g2-i2-n1)A2-3(g2-i3-n1)',
+      '{% render "group" for groups %}',
+      {
+        'groups' => [
+          {
+            'items' => [
+              { 'notes' => %w[a b] },
+              { 'notes' => %w[c] },
+            ],
+          },
+          {
+            'items' => [
+              { 'notes' => %w[a b] },
+              { 'notes' => %w[c] },
+              { 'notes' => %w[e] },
+            ],
+          },
+        ],
+      },
+      partials: partials,
+    )
+  end
+
+  def test_render_for_inherits_native_for_loop_position
+    partials = {
+      'group' => 'G{{ forloop.index }}:{% render "item" for group.items inherit_forloop %}',
+      'item'  => '{{ forloop.parentloop.index }}.{{ forloop.index }} ',
+    }
+
+    assert_template_result(
+      'G1:1.1 1.2 G2:2.1 ',
+      '{% for group in groups %}{% render "group" with group inherit_forloop %}{% endfor %}',
+      { 'groups' => [{ 'items' => [1, 2] }, { 'items' => [1] }] },
+      partials: partials,
+    )
+  end
+
+  def test_render_for_inheritance_accepts_attribute_and_alias_forms
+    item_partial = '{{ forloop.parentloop.index }}.{{ forloop.index }} '
+    assigns = { 'groups' => [{ 'items' => [1] }] }
+
+    assert_template_result(
+      '1.1 ',
+      '{% render "group" for groups %}',
+      assigns,
+      partials: {
+        'group' => '{% render "item" for group.items, inherit_forloop: true %}',
+        'item'  => item_partial,
+      },
+    )
+
+    assert_template_result(
+      '1.1 ',
+      '{% render "group" for groups %}',
+      assigns,
+      partials: {
+        'group' => '{% render "item" for group.items inherit_forloop: true %}',
+        'item'  => item_partial,
+      },
+    )
+
+    assert_template_result(
+      '1.1 ',
+      '{% render "group" for groups %}',
+      assigns,
+      partials: {
+        'group' => '{% render "item" for group.items inherit %}',
+        'item'  => item_partial,
+      },
+    )
+
+    assert_template_result(
+      '.1 ',
+      '{% render "group" for groups %}',
+      assigns,
+      partials: {
+        'group' => '{% render "item" for group.items, inherit_forloop: false %}',
+        'item'  => item_partial,
+      },
+    )
+  end
+
+  def test_render_for_inheritance_flag_can_be_dynamic
+    item_partial = '{{ forloop.parentloop.index }}.{{ forloop.index }} '
+
+    assert_template_result(
+      '1.1 ',
+      '{% render "group" for groups, inherited: true %}',
+      { 'groups' => [{ 'items' => [1] }] },
+      partials: {
+        'group' => '{% render "item" for group.items inherit_forloop: inherited %}',
+        'item'  => item_partial,
+      },
+    )
+
+    assert_template_result(
+      '.1 ',
+      '{% render "group" for groups, inherited: false %}',
+      { 'groups' => [{ 'items' => [1] }] },
+      partials: {
+        'group' => '{% render "item" for group.items inherit_forloop: inherited %}',
+        'item'  => item_partial,
+      },
+    )
+  end
+
+  def test_break_in_inner_render_for_does_not_advance_parent_loops
+    partials = {
+      'note'  => 'n{{ forloop.index }}{% if forloop.first %}{% break %}{% endif %}X',
+      'item'  => '{i={{ forloop.index }}}{% render "note" for item.notes inherit_forloop %}' \
+                 '{i={{ forloop.index }},last={{ forloop.last }}}',
+      'group' => 'G{{ forloop.index }}{% render "item" for group.items inherit_forloop %}',
+    }
+
+    assert_template_result(
+      'G1{i=1}n1{i=1,last=false}{i=2}n1{i=2,last=true}G2{i=1}n1{i=1,last=true}',
+      '{% render "group" for groups %}',
+      {
+        'groups' => [
+          { 'items' => [{ 'notes' => %w[a b] }, { 'notes' => %w[c d] }] },
+          { 'items' => [{ 'notes' => %w[e] }] },
+        ],
+      },
+      partials: partials,
+    )
+  end
+
+  def test_assigning_forloop_in_render_partial_does_not_mutate_parent_loop
+    partials = {
+      'reassigner' => '{% assign forloop = 999 %}local={{ forloop }};',
+      'item'       => '{% render "reassigner" for item.notes %}' \
+                      'i={{ forloop.index }}(parent={{ forloop.parentloop.index }})',
+      'group'      => '{% render "item" for group.items inherit_forloop %}',
+    }
+
+    assert_template_result(
+      'local=999;i=1(parent=1)local=999;local=999;i=2(parent=1)',
+      '{% render "group" for groups %}',
+      { 'groups' => [{ 'items' => [{ 'notes' => [1] }, { 'notes' => [1, 2] }] }] },
+      partials: partials,
+    )
+  end
+
+  def test_non_inheriting_sibling_using_same_template_only_sees_own_loop
+    partials = {
+      'item'  => '{{ forloop.index }}/{{ forloop.parentloop }} ',
+      'group' => '[{% render "item" for group.items inherit_forloop %}|' \
+                 '{% render "item" for group.items %}]',
+    }
+
+    assert_template_result(
+      '[1/Liquid::ForloopDrop 2/Liquid::ForloopDrop |1/ 2/ ]',
+      '{% render "group" for groups %}',
+      { 'groups' => [{ 'items' => [1, 2] }] },
+      partials: partials,
+    )
+  end
+
+  def test_outer_native_for_resumes_after_inheriting_render
+    partials = {
+      'item'  => '{% render "note" for item.notes inherit_forloop %}',
+      'note'  => 'n{{ forloop.parentloop.parentloop.index }}.{{ forloop.parentloop.index }}.{{ forloop.index }} ',
+      'group' => '{% render "item" for group.items inherit_forloop %}',
+    }
+
+    assert_template_result(
+      'g1(first=true,last=false)|n1.1.1 n1.2.1 g2(first=false,last=true)|n2.1.1 ',
+      '{% for group in groups %}' \
+        'g{{ forloop.index }}(first={{ forloop.first }},last={{ forloop.last }})|' \
+        '{% render "group" with group inherit_forloop %}' \
+        '{% endfor %}',
+      {
+        'groups' => [
+          { 'items' => [{ 'notes' => [1] }, { 'notes' => [1] }] },
+          { 'items' => [{ 'notes' => [1] }] },
+        ],
+      },
+      partials: partials,
+    )
+  end
+
+  def test_inheritance_with_no_enclosing_loop_leaves_parentloop_nil
+    assert_template_result(
+      '1. 2. ',
+      '{% render "item" for items inherit_forloop %}',
+      { 'items' => [1, 2] },
+      partials: { 'item' => '{{ forloop.index }}.{{ forloop.parentloop }} ' },
+    )
+  end
+
+  def test_inheritance_flag_on_non_loop_render_is_ignored
+    assert_template_result(
+      'fl=;',
+      '{% render "item" with value inherit_forloop %}',
+      { 'value' => 1 },
+      partials: { 'item' => 'fl={{ forloop }};' },
+    )
+  end
 end
