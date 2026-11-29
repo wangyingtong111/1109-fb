@@ -37,6 +37,21 @@ module IceCube
       @uses = 0
     end
 
+    # Duplicate the validations alongside the rule. Count and BYSETPOS
+    # validations hold a back-reference to their owning rule, which would
+    # otherwise still point at the source rule after a shallow copy and let
+    # two enumerations share mutable count state.
+    def initialize_copy(original)
+      super
+      @validations = original.validations.transform_values do |validations|
+        validations.map do |validation|
+          copy = validation.dup
+          copy.rule = self if copy.respond_to?(:rule=)
+          copy
+        end
+      end
+    end
+
     def base_interval_validation
       @validations[:interval].first
     end

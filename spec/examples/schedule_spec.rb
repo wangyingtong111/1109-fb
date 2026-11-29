@@ -308,6 +308,39 @@ describe IceCube::Schedule do
       schedule.add_recurrence_rule IceCube::Rule.daily.until(Time.now + 3 * IceCube::ONE_DAY)
       expect(schedule.all_occurrences).to match_array(schedule.all_occurrences_enumerator.to_a)
     end
+
+    it "keeps independent state when two enumerators are paged interleaved" do
+      start_time = Time.utc(2020, 4, 1, 10, 0, 0)
+      schedule = IceCube::Schedule.new(start_time)
+      schedule.add_recurrence_rule IceCube::Rule.daily.count(3)
+      expected = [start_time, start_time + ONE_DAY, start_time + 2 * ONE_DAY]
+
+      enum_a = schedule.all_occurrences_enumerator
+      enum_b = schedule.all_occurrences_enumerator
+
+      collected_a = [enum_a.next]
+      collected_b = [enum_b.next]
+      expect(collected_a).to eq([start_time])
+      expect(collected_b).to eq([start_time])
+
+      loop { collected_a << enum_a.next }
+      loop { collected_b << enum_b.next }
+
+      expect(collected_a).to eq(expected)
+      expect(collected_b).to eq(expected)
+    end
+
+    it "does not mutate the schedule rules, so a later enumerator starts fresh" do
+      start_time = Time.utc(2020, 4, 1, 10, 0, 0)
+      schedule = IceCube::Schedule.new(start_time)
+      schedule.add_recurrence_rule IceCube::Rule.daily.count(3)
+      expected = [start_time, start_time + ONE_DAY, start_time + 2 * ONE_DAY]
+
+      schedule.all_occurrences_enumerator.to_a
+
+      expect(schedule.all_occurrences_enumerator.to_a).to eq(expected)
+      expect(schedule.all_occurrences).to eq(expected)
+    end
   end
 
   describe :remaining_occurrences_enumerator do

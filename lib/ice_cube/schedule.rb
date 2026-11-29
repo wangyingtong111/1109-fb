@@ -419,12 +419,6 @@ module IceCube
 
     private
 
-    # Reset all rules for another run
-    def reset
-      @all_recurrence_rules.each(&:reset)
-      @all_exception_rules.each(&:reset)
-    end
-
     # Find all of the occurrences for the schedule between opening_time
     # and closing_time
     # Iteration is unrolled in pairs to skip duplicate times in end of DST
@@ -435,12 +429,16 @@ module IceCube
       opening_time = start_time if opening_time < start_time
       spans = options[:spans] == true && duration != 0
       Enumerator.new do |yielder|
-        reset
+        # Each enumeration gets its own rule copies so that the per-run state
+        # (uses/time/start_time) of two enumerators opened on the same schedule
+        # can never clobber one another, including when their pages interleave.
+        recurrence_rules = reset_rules(@all_recurrence_rules)
+        exception_rules = reset_rules(@all_exception_rules)
         t1 = full_required? ? start_time : opening_time
         t1 -= duration if spans
         t1 = start_time if t1 < start_time
         loop do
-          break unless (t0 = next_time(t1, closing_time))
+          break unless (t0 = next_time(t1, closing_time, recurrence_rules, exception_rules))
           break if closing_time && t0 > closing_time
           if spans ? (t0.end_time > opening_time) : (t0 >= opening_time)
             yielder << (block_given? ? yield(t0) : t0)
@@ -451,13 +449,13 @@ module IceCube
     end
 
     # Get the next time after (or including) a specific time
-    def next_time(time, closing_time)
+    def next_time(time, closing_time, recurrence_rules, exception_rules)
       loop do
         # Probe all rules without consuming counts so we can pick the earliest
         # candidate, then charge counts only to rules that emitted that time.
         min_time = nil
         candidates = []
-        recurrence_rules_with_implicit_start_occurrence.each do |rule|
+        recurrence_rules_with_implicit_start_occurrence(recurrence_rules).each do |rule|
           candidate = rule.next_time(time, start_time, min_time || closing_time, increment: false)
           next unless candidate
           candidates << [rule, candidate]
@@ -469,7 +467,7 @@ module IceCube
         candidates.each do |rule, candidate|
           rule.increment_uses if candidate == min_time && rule.respond_to?(:increment_uses)
         end
-        next (time = min_time + 1) if exception_time?(min_time)
+        next (time = min_time + 1) if exception_time?(min_time, exception_rules)
         break Occurrence.new(min_time, min_time + duration)
       end
     end
@@ -483,9 +481,17 @@ module IceCube
 
     # Return a boolean indicating whether or not a specific time
     # is excluded from the schedule
-    def exception_time?(time)
+    def exception_time?(time, exception_rules = @all_exception_rules)
       exception_index[:seconds].key?(time.to_i) ||
-        exception_index[:rules].any? { |rule| rule.on?(time, start_time) }
+        exception_rules.reject { |rule| rule.is_a?(SingleOccurrenceRule) }
+          .any? { |rule| rule.on?(time, start_time) }
+    end
+
+    # Duplicate the rules for a single enumeration and reset their per-run
+    # state, leaving the rules held by the schedule untouched so concurrent
+    # enumerators stay independent.
+    def reset_rules(rules)
+      rules.map { |rule| rule.dup.tap(&:reset) }
     end
 
     # Exception times as exact values (for de-duplication) and whole seconds
@@ -535,11 +541,11 @@ module IceCube
       end
     end
 
-    def recurrence_rules_with_implicit_start_occurrence
-      if recurrence_rules.empty?
-        [implicit_start_occurrence_rule].concat @all_recurrence_rules
+    def recurrence_rules_with_implicit_start_occurrence(recurrence_rules)
+      if recurrence_rules.reject { |rule| rule.is_a?(SingleOccurrenceRule) }.empty?
+        [implicit_start_occurrence_rule].concat recurrence_rules
       else
-        @all_recurrence_rules
+        recurrence_rules
       end
     end
   end
