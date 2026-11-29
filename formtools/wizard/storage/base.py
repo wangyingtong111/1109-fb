@@ -112,6 +112,9 @@ class BaseStorage:
             self.data[self.step_files_key][step] = {}
 
         for field, field_file in (files or {}).items():
+            existing = self.data[self.step_files_key][step].get(field)
+            # Persist the new upload before touching any existing mapping so a
+            # failed save leaves the previously readable attachment untouched.
             tmp_filename = self.file_storage.save(field_file.name, field_file)
             file_dict = {
                 'tmp_name': tmp_filename,
@@ -120,6 +123,15 @@ class BaseStorage:
                 'size': field_file.size,
                 'charset': field_file.charset
             }
+            if existing is not None:
+                # Drop any cached UploadedFile pointing at the old upload; the
+                # next read must open the replacement.
+                old_file = self._files.pop((step, field), None)
+                if old_file is not None and not old_file.closed:
+                    old_file.close()
+                # The old temp file is no longer referenced; recycle it once
+                # rendering has finished.
+                self._tmp_files.append(existing['tmp_name'])
             self.data[self.step_files_key][step][field] = file_dict
 
     @property

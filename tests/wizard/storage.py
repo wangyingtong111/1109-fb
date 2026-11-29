@@ -108,3 +108,76 @@ class TestStorage:
         storage.reset()
         storage.update_response(HttpResponse())
         self.assertFalse(storage.file_storage.exists(tmp_name))
+
+    def test_replace_step_file_returns_new_content_and_deletes_old(self):
+        request = get_request()
+        storage = self.get_storage()('wizard1', request, temp_storage)
+
+        step = 'start'
+        old_file = SimpleUploadedFile('old.txt', b'old content')
+        storage.set_step_files(step, {'file': old_file})
+
+        # Read the old attachment once, as the preview does before resubmitting.
+        reloaded_old = storage.get_step_files(step)['file']
+        old_tmp_name = reloaded_old.name
+        self.assertEqual(reloaded_old.read(), b'old content')
+
+        # Replace the same attachment with a new upload.
+        new_file = SimpleUploadedFile('new.txt', b'new content')
+        storage.set_step_files(step, {'file': new_file})
+
+        # Re-reading must return the replacement rather than the cached old one.
+        reloaded_new = storage.get_step_files(step)['file']
+        self.assertEqual(reloaded_new.read(), b'new content')
+        self.assertNotEqual(reloaded_new.name, old_tmp_name)
+
+        # Once rendering is done the old temp file is recycled while the new one
+        # is still present.
+        storage.update_response(HttpResponse())
+        self.assertFalse(storage.file_storage.exists(old_tmp_name))
+        self.assertTrue(storage.file_storage.exists(reloaded_new.name))
+
+    def test_replace_step_file_keeps_other_attachments(self):
+        request = get_request()
+        storage = self.get_storage()('wizard1', request, temp_storage)
+
+        step = 'start'
+        storage.set_step_files(step, {
+            'file1': SimpleUploadedFile('old.txt', b'old content'),
+            'file2': SimpleUploadedFile('other.txt', b'other content'),
+        })
+        other_tmp_name = storage.get_step_files(step)['file2'].name
+
+        storage.set_step_files(step, {
+            'file1': SimpleUploadedFile('new.txt', b'new content'),
+        })
+
+        files = storage.get_step_files(step)
+        self.assertEqual(files['file1'].read(), b'new content')
+        self.assertEqual(files['file2'].read(), b'other content')
+
+        storage.update_response(HttpResponse())
+        self.assertTrue(storage.file_storage.exists(other_tmp_name))
+
+    def test_set_step_files_failure_keeps_existing_attachment(self):
+        class FailingStorage(self.get_storage()):
+            def save(self, name, content, *args, **kwargs):
+                if name == 'broken.txt':
+                    raise OSError('unable to write temp file')
+                return super().save(name, content, *args, **kwargs)
+
+        request = get_request()
+        storage = FailingStorage('wizard1', request, temp_storage)
+
+        step = 'start'
+        storage.set_step_files(step, {'file': SimpleUploadedFile('old.txt', b'old content')})
+        old_tmp_name = storage.get_step_files(step)['file'].name
+
+        with self.assertRaises(OSError):
+            storage.set_step_files(step, {'file': SimpleUploadedFile('broken.txt', b'new content')})
+
+        # The original attachment stays readable and its temp file survives.
+        reloaded = storage.get_step_files(step)['file']
+        self.assertEqual(reloaded.name, old_tmp_name)
+        self.assertEqual(reloaded.read(), b'old content')
+        self.assertTrue(storage.file_storage.exists(old_tmp_name))
