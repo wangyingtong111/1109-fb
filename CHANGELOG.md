@@ -7,6 +7,14 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in `transform_values` mode for contracts. When enabled via
+  `config.transform_values = true`, rules can derive values with `set_value`.
+  Derived values are visible to subsequent rules, exposed in the result and
+  tracked with their provenance via `Result#provenance` (and error `meta`),
+  while the submitted input is left unchanged
+
 
 ## [1.11.1] - 2025-01-21
 

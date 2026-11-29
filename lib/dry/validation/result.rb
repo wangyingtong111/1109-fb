@@ -17,7 +17,7 @@ module Dry
       # @param [Dry::Schema::Result] schema_result
       #
       # @api private
-      def self.new(schema_result, context = ::Concurrent::Map.new, options = EMPTY_HASH)
+      def self.new(schema_result, context = ::Concurrent::Map.new, options = EMPTY_HASH, values: nil)
         result = super
         yield(result) if block_given?
         result.freeze
@@ -47,10 +47,11 @@ module Dry
       # Initialize a new result
       #
       # @api private
-      def initialize(schema_result, context, options)
+      def initialize(schema_result, context, options, values: nil)
         @schema_result = schema_result
         @context = context
         @options = options
+        @values = values
         @errors = initialize_errors
       end
 
@@ -61,6 +62,20 @@ module Dry
       # @api public
       def values
         @values ||= Values.new(schema_result.to_h)
+      end
+
+      # Return provenance of values derived by rules
+      #
+      # Maps keys to hashes with the derived `:value`, the `:rule` keys that
+      # produced it and the `:previous` value (`Undefined` when the key was
+      # not present before). Empty unless the contract enables the
+      # transform_values mode
+      #
+      # @return [Hash]
+      #
+      # @api public
+      def provenance
+        values.provenance
       end
 
       # Get error set

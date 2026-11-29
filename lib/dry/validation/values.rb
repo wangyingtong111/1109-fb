@@ -22,9 +22,60 @@ module Dry
       # @api private
       attr_reader :data
 
+      # Provenance of values derived by rules
+      #
+      # Maps keys to hashes with the derived `:value`, the `:rule` keys that
+      # produced it and the `:previous` value (`Undefined` when the key was
+      # not present before)
+      #
+      # @return [Hash]
+      #
       # @api private
-      def initialize(data)
+      attr_reader :provenance
+
+      # @api private
+      def initialize(data, mutable: false)
         @data = data
+        @mutable = mutable
+        @provenance = EMPTY_HASH.dup
+      end
+
+      # Return whether values can be derived by rules
+      #
+      # @return [Bool]
+      #
+      # @api private
+      def mutable?
+        @mutable
+      end
+
+      # Set a derived value under the provided key and track its provenance
+      #
+      # This is only available when the contract enables the transform_values
+      # mode, otherwise an ImmutableValuesError is raised
+      #
+      # @param [Symbol] key
+      # @param [Object] value
+      # @param [Array, nil] rule Keys of the rule that derives the value
+      #
+      # @return [Object] the derived value
+      #
+      # @api private
+      def set(key, value, rule: nil)
+        raise ImmutableValuesError unless mutable?
+        raise ::FrozenError, "can't derive values on frozen #{self.class}" if frozen?
+
+        unless key.is_a?(::Symbol)
+          raise ::ArgumentError, "+key+ must be a Symbol (#{key.inspect} given)"
+        end
+
+        provenance[key] = {
+          value: value,
+          rule: rule,
+          previous: data.key?(key) ? data[key] : Undefined
+        }
+
+        data[key] = value
       end
 
       # Read from the provided key

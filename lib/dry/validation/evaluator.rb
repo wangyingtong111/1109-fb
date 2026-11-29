@@ -171,6 +171,28 @@ module Dry
         values.key?(name)
       end
 
+      # Derive a value for the provided key
+      #
+      # This requires the transform_values mode to be enabled via
+      # `config.transform_values = true`. Derived values are visible to
+      # subsequent rules, exposed in the result and tracked with their
+      # provenance (see Result#provenance)
+      #
+      # @example
+      #   rule(:starts_on, :ends_on) do
+      #     set_value(:ends_on, values[:starts_on] + 1) unless key?(:ends_on)
+      #   end
+      #
+      # @param [Symbol] key
+      # @param [Object] value
+      #
+      # @return [Object] the derived value
+      #
+      # @api public
+      def set_value(key, value)
+        values.set(key, value, rule: keys)
+      end
+
       # Check if there are any errors on the schema under the provided path
       #
       # @param path [Symbol, String, Array] A Path-compatible spec

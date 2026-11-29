@@ -97,14 +97,16 @@ module Dry
           context.each { |key, value| map[key] = value }
         end
 
-        Result.new(schema.(input), context_map) do |result|
+        schema_result = schema.(input)
+
+        Result.new(schema_result, context_map, values: result_values(schema_result)) do |result|
           rules.each do |rule|
             next if rule.keys.any? { |key| error?(result, key) }
 
             rule_result = rule.(self, result)
 
             rule_result.failures.each do |failure|
-              result.add_error(message_resolver.(**failure))
+              result.add_error(message_resolver.(**failure_kwargs(result, failure)))
             end
           end
         end
@@ -144,6 +146,32 @@ module Dry
               (other = Schema::Path[err.path]).same_root?(curr_path) && other == curr_path
             }
           }
+      end
+
+      # Build mutable working values when the transform_values mode is enabled
+      #
+      # The working copy is detached from the schema output, so neither the
+      # original input nor the schema result are mutated by rules
+      #
+      # @return [Values, nil]
+      #
+      # @api private
+      def result_values(schema_result)
+        Values.new(schema_result.to_h.dup, mutable: true) if config.transform_values
+      end
+
+      # Attach provenance of derived values to failures for derived keys
+      #
+      # @return [Hash]
+      #
+      # @api private
+      def failure_kwargs(result, failure)
+        return failure unless config.transform_values
+
+        path = Schema::Path[failure[:path]]
+        derived = result.provenance.find { |key, _| Schema::Path[key] == path }
+
+        derived ? failure.merge(meta: {derived_value: derived[1]}) : failure
       end
 
       # Get a registered macro

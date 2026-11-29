@@ -32,6 +32,14 @@ module Dry
     # Error raised when trying to define a schema in a contract class that already has a schema
     DuplicateSchemaError = ::Class.new(::StandardError)
 
+    # Error raised when a rule tries to derive a value without the transform_values mode enabled
+    ImmutableValuesError = ::Class.new(::StandardError) do
+      # @api private
+      def initialize(msg = "Values are read-only. Enable `config.transform_values = true` to derive values in rules")
+        super
+      end
+    end
+
     # Error raised during initialization of a contract that has no schema defined
     SchemaMissingError = ::Class.new(::StandardError) do
       # @api private
