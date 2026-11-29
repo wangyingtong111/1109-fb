@@ -107,6 +107,21 @@ class CountryStub4(HolidayBase):
     supported_categories = ("CUSTOM_1", "CUSTOM_2")
 
 
+class FlakyHolidays(HolidayBase):
+    """Adds two holidays per year and can be configured to fail while
+    populating a specific year, after the first holiday was added."""
+
+    country = "FLK"
+    fail_after_first_year = None
+
+    def _populate(self, year: int) -> None:
+        super()._populate(year)
+        self._add_holiday_jan_1("First item")
+        if year == self.fail_after_first_year:
+            raise RuntimeError("Second notification failed")
+        self._add_holiday_dec_25("Second item")
+
+
 class MarketStub1(EntityStub):
     market = "MS1"
 
@@ -1092,3 +1107,64 @@ class TestSubstitutedHolidays(unittest.TestCase):
             substituted_date_format = "%d/%m/%Y"
 
         self.assertRaises(ValueError, lambda: self.CountryStub(SubstitutedHolidays))
+
+
+class TestPopulateAtomicity(unittest.TestCase):
+    def setUp(self):
+        FlakyHolidays.fail_after_first_year = None
+
+    def tearDown(self):
+        FlakyHolidays.fail_after_first_year = None
+
+    def test_failed_expand_rolls_back_and_is_not_marked_complete(self):
+        hb = FlakyHolidays(years=2024)
+        FlakyHolidays.fail_after_first_year = 2025
+
+        self.assertRaises(RuntimeError, lambda: date(2025, 1, 1) in hb)
+
+        # The failed year keeps no partial data and is not marked complete.
+        self.assertSetEqual(hb.years, {2024})
+        self.assertNotIn(date(2025, 1, 1), dict.keys(hb))
+        self.assertNotIn(date(2025, 12, 25), dict.keys(hb))
+        self.assertListEqual([dt for dt in hb if dt.year == 2025], [])
+
+        # Other years already generated remain untouched.
+        self.assertIn("2024-01-01", hb)
+        self.assertIn("2024-12-25", hb)
+
+    def test_retry_after_failure_populates_full_year(self):
+        hb = FlakyHolidays(years=2024)
+        FlakyHolidays.fail_after_first_year = 2025
+        self.assertRaises(RuntimeError, lambda: date(2025, 1, 1) in hb)
+
+        # Provider recovers: a retry runs the population again from scratch.
+        FlakyHolidays.fail_after_first_year = None
+        self.assertIn("2025-01-01", hb)
+        self.assertSetEqual(hb.years, {2024, 2025})
+        self.assertIn("2025-01-01", hb)
+        self.assertIn("2025-12-25", hb)
+        self.assertEqual(2, sum(1 for dt in hb if dt.year == 2025))
+        self.assertEqual(2, sum(1 for dt in hb if dt.year == 2024))
+
+    def test_failed_constructor_population_rolls_back(self):
+        FlakyHolidays.fail_after_first_year = 2025
+        self.assertRaises(RuntimeError, lambda: FlakyHolidays(years=(2024, 2025)))
+
+    def test_populate_year_rolls_back_partial_data(self):
+        hb = FlakyHolidays(years=2024)
+        FlakyHolidays.fail_after_first_year = 2025
+
+        self.assertRaises(RuntimeError, lambda: hb._populate_year(2025))
+        self.assertNotIn(date(2025, 1, 1), dict.keys(hb))
+        self.assertNotIn(date(2025, 12, 25), dict.keys(hb))
+        self.assertIn("2024-01-01", hb)
+        self.assertIn("2024-12-25", hb)
+
+    def test_failed_expand_does_not_reset_other_years(self):
+        hb = FlakyHolidays(years=(2023, 2024))
+        FlakyHolidays.fail_after_first_year = 2025
+        self.assertRaises(RuntimeError, lambda: date(2025, 1, 1) in hb)
+
+        self.assertSetEqual(hb.years, {2023, 2024})
+        self.assertEqual(2, sum(1 for dt in hb if dt.year == 2023))
+        self.assertEqual(2, sum(1 for dt in hb if dt.year == 2024))

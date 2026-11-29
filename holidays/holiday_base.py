@@ -215,6 +215,9 @@ class HolidayBase(Dict[date, str]):
     the value the ISO 3166-2 subdivision code."""
     years: Set[int]
     """The years calculated."""
+    _populating_years: Set[int]
+    """The years currently being populated; guards against re-entrant
+    expansion when a holiday date is written during a population."""
     expand: bool
     """Whether the entire year is calculated when one date from that year
     is requested."""
@@ -368,8 +371,9 @@ class HolidayBase(Dict[date, str]):
         self.years = _normalize_arguments(int, years)
 
         # Populate holidays.
+        self._populating_years = set()
         for year in self.years:
-            self._populate(year)
+            self._populate_year(year)
 
     def __add__(self, other: Union[int, "HolidayBase", "HolidaySum"]) -> "HolidayBase":
         """Add another dictionary of public holidays creating a
@@ -577,8 +581,11 @@ class HolidayBase(Dict[date, str]):
 
         # Automatically expand for `expand=True` cases.
         if self.expand and dt.year not in self.years:
+            # Mark the year as in progress so nested lookups during the
+            # population do not trigger another expansion. The year is kept
+            # (and thus considered complete) only when the population succeeds.
             self.years.add(dt.year)
-            self._populate(dt.year)
+            self._populate_year(dt.year)
 
         return dt
 
@@ -622,7 +629,7 @@ class HolidayBase(Dict[date, str]):
         if self and key in {"categories", "observed"}:
             self.clear()
             for year in self.years:  # Re-populate holidays for each year.
-                self._populate(year)
+                self._populate_year(year)
 
     def __setitem__(self, key: DateLike, value: str) -> None:
         if key in self:
@@ -792,6 +799,34 @@ class HolidayBase(Dict[date, str]):
         self._year = year
         self._populate_common_holidays()
         self._populate_subdiv_holidays()
+
+    def _populate_year(self, year: int) -> None:
+        """Populate holidays for a year atomically.
+
+        The population is treated as a single all-or-nothing operation: only
+        the holidays added while populating ``year`` are kept on success. If
+        :meth:`_populate` raises halfway through, every holiday added for
+        ``year`` during that attempt is rolled back, while holidays belonging
+        to other years are left untouched. This guarantees readers never
+        observe a half-populated year and that a later retry starts clean.
+        """
+        if year in self._populating_years:
+            return None
+
+        self._populating_years.add(year)
+        existing_keys = frozenset(self.keys())
+        try:
+            self._populate(year)
+        except Exception:
+            for dt in tuple(self.keys()):
+                if dt not in existing_keys:
+                    dict.pop(self, dt)
+            self.years.discard(year)
+            raise
+        finally:
+            self._populating_years.discard(year)
+
+        return None
 
     def _populate_common_holidays(self):
         """Populate entity common holidays."""
@@ -1123,5 +1158,5 @@ country_holidays('CA') + country_holidays('MX')
 
     def _populate(self, year):
         for operand in self.holidays:
-            operand._populate(year)
+            operand._populate_year(year)
             self.update(cast("Dict[DateLike, str]", operand))
