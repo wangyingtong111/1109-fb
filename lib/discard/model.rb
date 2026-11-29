@@ -141,13 +141,21 @@ module Discard
     #
     # @return [Boolean] true if successful, otherwise false
     def undiscard
+      @_last_undiscard_error = nil
       return false unless discarded?
 
+      attributes_before_update = attributes
       with_transaction_returning_status do
         run_callbacks(:undiscard) do
           update_attribute(self.class.discard_column, nil)
         end
       end
+    rescue ActiveRecord::RecordNotUnique => error
+      attributes_before_update.each do |name, value|
+        write_attribute(name, value)
+      end
+      @_last_undiscard_error = error
+      false
     end
 
     # Undiscard the record in the database
@@ -169,7 +177,10 @@ module Discard
     end
 
     def _raise_record_not_undiscarded
-      raise ::Discard::RecordNotUndiscarded.new(undiscarded_fail_message, self)
+      error = ::Discard::RecordNotUndiscarded.new(undiscarded_fail_message, self)
+      raise error, cause: @_last_undiscard_error if @_last_undiscard_error
+
+      raise error
     end
 
     def discarded_fail_message
