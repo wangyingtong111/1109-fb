@@ -900,27 +900,35 @@ class HolidayBase(Dict[date, str]):
 
         if lookup == "icontains":
             holiday_name_lower = holiday_name.lower()
-            return [dt for dt, name in holiday_name_dates if holiday_name_lower in name.lower()]
+            matching_dates = (
+                dt for dt, name in holiday_name_dates if holiday_name_lower in name.lower()
+            )
         elif lookup == "exact":
-            return [dt for dt, name in holiday_name_dates if holiday_name == name]
+            matching_dates = (dt for dt, name in holiday_name_dates if holiday_name == name)
         elif lookup == "contains":
-            return [dt for dt, name in holiday_name_dates if holiday_name in name]
+            matching_dates = (dt for dt, name in holiday_name_dates if holiday_name in name)
         elif lookup == "startswith":
-            return [
-                dt for dt, name in holiday_name_dates if holiday_name == name[: len(holiday_name)]
-            ]
+            matching_dates = (
+                dt
+                for dt, name in holiday_name_dates
+                if holiday_name == name[: len(holiday_name)]
+            )
         elif lookup == "iexact":
             holiday_name_lower = holiday_name.lower()
-            return [dt for dt, name in holiday_name_dates if holiday_name_lower == name.lower()]
+            matching_dates = (
+                dt for dt, name in holiday_name_dates if holiday_name_lower == name.lower()
+            )
         elif lookup == "istartswith":
             holiday_name_lower = holiday_name.lower()
-            return [
+            matching_dates = (
                 dt
                 for dt, name in holiday_name_dates
                 if holiday_name_lower == name[: len(holiday_name)].lower()
-            ]
+            )
+        else:
+            raise AttributeError(f"Unknown lookup type: {lookup}")
 
-        raise AttributeError(f"Unknown lookup type: {lookup}")
+        return list(dict.fromkeys(matching_dates))
 
     def pop(self, key: DateLike, default: Union[str, Any] = None) -> Union[str, Any]:
         """If date is a holiday, remove it and return its date, else return

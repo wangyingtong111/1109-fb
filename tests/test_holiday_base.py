@@ -386,6 +386,17 @@ class TestGetList(unittest.TestCase):
 
 
 class TestGetNamed(unittest.TestCase):
+    def test_same_date_multiple_matches(self):
+        hb = HolidayBase()
+        dt = date(2022, 2, 22)
+        hb[dt] = "Morning training"
+        hb[dt] = "New training"
+        hb[dt] = "Repair"
+
+        self.assertListEqual(hb.get_named("training"), [dt])
+        self.assertListEqual(hb.get_named("Training", lookup="icontains"), [dt])
+        self.assertListEqual(hb.get_named("Morning training", lookup="exact"), [dt])
+
     def test_contains(self):
         hb = CountryStub1(years=2022)
         for name in ("New", "Year"):
@@ -754,6 +765,18 @@ class TestPop(unittest.TestCase):
 class TestPopNamed(unittest.TestCase):
     def setUp(self):
         self.hb = CountryStub1()
+
+    def test_same_date_multiple_matches(self):
+        dt = date(2022, 2, 22)
+        for name in ("Morning training", "New training", "Repair"):
+            self.hb[dt] = name
+
+        self.assertListEqual(self.hb.pop_named("Morning training"), [dt])
+        self.assertListEqual(self.hb.get_list(dt), ["New training", "Repair"])
+
+        self.hb[dt] = "Morning training"
+        self.assertListEqual(self.hb.pop_named("training"), [dt])
+        self.assertListEqual(self.hb.get_list(dt), ["Repair"])
 
     def test_exception(self):
         self.assertRaises(KeyError, lambda: self.hb.pop_named("New Year's Dayz"))
