@@ -196,6 +196,39 @@ class VersionQuerySet(models.QuerySet):
             last_key = key
 
 
+class _VersionObject(GenericForeignKey):
+
+    def __get__(self, instance, cls=None):
+        if instance is None:
+            return self
+        rel_obj = self.get_cached_value(instance, default=None)
+        if rel_obj is None and self.is_cached(instance):
+            return rel_obj
+        f = self.model._meta.get_field(self.ct_field)
+        ct_id = getattr(instance, f.attname, None)
+        pk_val = getattr(instance, self.fk_field)
+        if rel_obj is not None:
+            ct_match = (
+                ct_id == self.get_content_type(obj=rel_obj, using=instance.db).id
+            )
+            pk_match = (
+                ct_match and
+                rel_obj._meta.pk.to_python(pk_val) == rel_obj.pk and
+                rel_obj._state.db == instance.db
+            )
+            if pk_match:
+                return rel_obj
+            rel_obj = None
+        if ct_id is not None:
+            ct = self.get_content_type(id=ct_id, using=instance._state.db)
+            try:
+                rel_obj = ct.get_object_for_this_type(using=instance.db, pk=pk_val)
+            except ObjectDoesNotExist:
+                pass
+        self.set_cached_value(instance, rel_obj)
+        return rel_obj
+
+
 class Version(models.Model):
 
     """A saved version of a database model."""
@@ -228,7 +261,7 @@ class Version(models.Model):
         return self._content_type.model_class()
 
     # A link to the current instance, not the version stored in this Version!
-    object = GenericForeignKey(
+    object = _VersionObject(
         ct_field="content_type",
         fk_field="object_id",
     )

@@ -6,6 +6,7 @@ from django.db import models
 from django.db.transaction import get_connection
 from django.utils import timezone
 import reversion
+from reversion.models import Version
 from test_app.models import TestModel, TestModelRelated, TestModelThrough, TestModelParent, TestMeta
 from test_app.tests.base import TestBase, TestBaseTransaction, TestModelMixin, UserMixin
 
@@ -181,6 +182,46 @@ class CreateRevisionDbTest(TestModelMixin, TestBase):
         self.assertNoRevision()
         self.assertSingleRevision((obj,), using="mysql")
         self.assertSingleRevision((obj,), using="postgres")
+
+
+class CreateRevisionSharedArchiveTest(TestBase):
+    databases = {"default", "postgres"}
+
+    def testCreateRevisionSamePkInSharedArchive(self):
+        reversion.register(TestModel)
+        with reversion.create_revision():
+            obj_default = TestModel.objects.create(name="v1")
+            obj_postgres = TestModel.objects.using("postgres").create(name="v2")
+        self.assertEqual(obj_default.pk, obj_postgres.pk)
+        revision = Version.objects.get_for_object(obj_default).get().revision
+        self.assertEqual(revision.version_set.count(), 2)
+        self.assertEqual(Version.objects.get_for_object(obj_default).get().field_dict["name"], "v1")
+        self.assertEqual(
+            Version.objects.get_for_object(obj_postgres, model_db="postgres").get().field_dict["name"],
+            "v2",
+        )
+        self.assertEqual(Version.objects.get_for_object(obj_default).get().object, obj_default)
+        self.assertEqual(
+            Version.objects.get_for_object(obj_postgres, model_db="postgres").get().object,
+            obj_postgres,
+        )
+
+    def testCreateRevisionFollowSamePkInSharedArchive(self):
+        reversion.register(TestModel, follow=("related",))
+        reversion.register(TestModelRelated)
+        obj_related_default = TestModelRelated.objects.create(name="related v1")
+        obj_related_postgres = TestModelRelated.objects.using("postgres").create(name="related v2")
+        obj_default = TestModel.objects.create(name="v1")
+        obj_postgres = TestModel.objects.using("postgres").create(name="v2")
+        obj_default.related.add(obj_related_default)
+        obj_postgres.related.add(obj_related_postgres)
+        with reversion.create_revision():
+            reversion.add_to_revision(obj_default)
+            reversion.add_to_revision(obj_postgres, model_db="postgres")
+        revision = Version.objects.get_for_object(obj_default).get().revision
+        related_versions = revision.version_set.filter(content_type__model="testmodelrelated")
+        self.assertEqual(related_versions.count(), 2)
+        self.assertSetEqual(set(related_versions.values_list("db", flat=True)), {"default", "postgres"})
 
 
 class CreateRevisionFollowTest(TestBase):
