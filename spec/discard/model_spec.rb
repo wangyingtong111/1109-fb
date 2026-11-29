@@ -391,6 +391,94 @@ RSpec.describe Discard::Model do
     end
   end
 
+  context "with associations using custom discard columns" do
+    with_model :ArchiveBoard, scope: :all do
+      table do |t|
+        t.string :name
+        t.datetime :deleted_at
+        t.timestamps null: false
+      end
+
+      model do
+        include Discard::Model
+        self.discard_column = :deleted_at
+        default_scope -> { kept }
+      end
+    end
+
+    with_model :ArchivePost, scope: :all do
+      table do |t|
+        t.string :title
+        t.datetime :deleted_at
+        t.belongs_to :board
+        t.belongs_to :source_board
+        t.belongs_to :target_board
+        t.timestamps null: false
+      end
+
+      model do
+        include Discard::Model
+        self.discard_column = :deleted_at
+
+        belongs_to :board, class_name: "ArchiveBoard", optional: true
+        belongs_to :source_board, class_name: "ArchiveBoard", optional: true
+        belongs_to :target_board, class_name: "ArchiveBoard", optional: true
+      end
+    end
+
+    let!(:closed_board) { ArchiveBoard.create!(name: "closed", deleted_at: Time.current) }
+    let!(:open_board) { ArchiveBoard.create!(name: "open") }
+    let!(:post_a) { ArchivePost.create!(title: "A", board: closed_board) }
+    let!(:post_c) { ArchivePost.create!(title: "C", board: closed_board, deleted_at: Time.current) }
+
+    it "allows discarded records only on the specified association" do
+      posts = ArchivePost.kept
+        .with_discarded(:board)
+        .where(board: closed_board)
+        .order(:title)
+
+      expect(posts).to eq([post_a])
+    end
+
+    it "includes discarded records on the model when both sides are explicit" do
+      posts = ArchivePost.with_discarded
+        .with_discarded(:board)
+        .where(board: closed_board)
+        .order(:title)
+
+      expect(posts).to eq([post_a, post_c])
+    end
+
+    it "can be composed with the kept scope argument" do
+      posts = ArchivePost.kept(:board)
+        .where(board: closed_board)
+        .order(:title)
+
+      expect(posts).to eq([post_a])
+    end
+
+    it "targets the specified association when the model is joined more than once" do
+      source_closed = ArchivePost.create!(
+        title: "source closed",
+        source_board: closed_board,
+        target_board: open_board
+      )
+      ArchivePost.create!(
+        title: "target closed",
+        source_board: open_board,
+        target_board: closed_board
+      )
+
+      posts = ArchivePost.kept
+        .joins(:source_board, :target_board)
+        .with_discarded(:source_board)
+        .where(title: ["source closed", "target closed"])
+        .order(title: :desc)
+
+      expect(posts).to eq([source_closed])
+    end
+  end
+
   describe '.discard_all' do
     with_model :Post, scope: :all do
       table do |t|

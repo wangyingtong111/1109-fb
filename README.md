@@ -146,6 +146,56 @@ SQL databases are very good at this, and performance should not be an issue.
 
 In both of these cases restoring either of these records will do right thing!
 
+#### Including discarded associated records
+
+`.with_discarded` can target a specific association while keeping the model's
+own discard condition:
+
+``` ruby
+class Post < ActiveRecord::Base
+  include Discard::Model
+  belongs_to :board
+end
+
+class Board < ActiveRecord::Base
+  include Discard::Model
+  default_scope -> { kept }
+end
+
+# Keep discarded posts excluded, but allow a post's discarded board.
+Post.kept.with_discarded(:board).where(board: closed_board)
+```
+
+To include discarded records on both sides, compose it with the regular
+`with_discarded` scope:
+
+``` ruby
+Post.with_discarded.with_discarded(:board).where(board: closed_board)
+```
+
+Passing an association name targets that association even when it is joined
+under an alias. This also works when the associated model uses a custom discard
+column:
+
+``` ruby
+class Post < ActiveRecord::Base
+  belongs_to :source_board, class_name: "Board"
+  belongs_to :target_board, class_name: "Board"
+end
+
+Post.kept
+  .joins(:source_board, :target_board)
+  .with_discarded(:source_board)
+```
+
+Only the `source_board` join may contain discarded records. Other conditions
+and ordering on the relation are preserved. A table name or join alias can be
+passed instead when the association is already joined:
+
+``` ruby
+Post.kept.with_discarded(table: :boards)
+```
+
 
 #### Default scope
 

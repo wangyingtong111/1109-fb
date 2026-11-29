@@ -1,3 +1,8 @@
+### Unreleased
+
+* Allow `with_discarded` to target a specific association, join alias, or table
+  so discarded records can be included on only one side of a join.
+
 ### Version 2.0.0
 Release date: 2026-05-27
 
