@@ -2,6 +2,8 @@ from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError, models, router, transaction
+from django.db.models import Q
+from django.db.models.fields.related import ManyToOneRel
 from django.utils.text import slugify
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
@@ -119,7 +121,24 @@ class TagBase(NaturalKeyModel):
 class TagQuerySet(models.QuerySet):
 
     def orphaned(self):
-        return self.filter(taggit_taggeditem_items=None)
+        # A tag is only orphaned when it has no rows pointing at it in any of
+        # the concrete through models. The default ``TaggedItem`` is just one
+        # of those relations: projects using custom through models (or custom
+        # tag models) keep their tags alive through a different relation.
+        #
+        # ``TaggableManager`` also registers a virtual many-to-many accessor
+        # for every manager, but those are backed by the same through tables
+        # covered by the reverse foreign keys below, so checking the concrete
+        # ``ManyToOneRel`` relations avoids redundant lookups while still
+        # covering every real usage.
+        in_use = Q()
+        for relation in self.model._meta.related_objects:
+            if isinstance(relation, ManyToOneRel):
+                in_use |= Q(**{f"{relation.name}__isnull": False})
+        # ``exclude`` renders this as a single query of correlated
+        # ``NOT EXISTS`` subqueries. Unlike joins this never fans out, so a tag
+        # referenced by several relations is still reported at most once.
+        return self.exclude(in_use)
 
 
 class Tag(TagBase):

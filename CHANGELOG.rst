@@ -4,6 +4,8 @@ Changelog
 (Unreleased)
 ~~~~~~~~~~~~
 
+* Fix ``Tag.objects.orphaned()`` (used by the ``remove_orphaned_tags`` management command and admin action) so that tags referenced through a custom through model are no longer treated as orphaned. Orphaned tags are now detected across every concrete reverse relation to the tag model in a single query, while projects that only use the default ``TaggedItem`` keep the same behavior.
+
 7.0.0 (2026-11-02)
 ~~~~~~~~~~~~
 
