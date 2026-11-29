@@ -7,6 +7,13 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ## [Unreleased]
 
+### Added
+
+- Added optional per-rule result details via `Result#rule_results`. Results report
+  rules that were evaluated as `passed` or `failed`, and rules blocked by schema
+  errors as `not_checked` with their blocking keys. The existing `Result#errors`
+  tree is unchanged.
+
 
 ## [1.11.1] - 2025-01-21
 

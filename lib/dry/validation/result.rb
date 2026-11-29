@@ -3,6 +3,7 @@
 require "concurrent/map"
 
 require "dry/validation/constants"
+require "dry/validation/rule_results"
 
 module Dry
   module Validation
@@ -44,6 +45,18 @@ module Dry
       # @api private
       attr_reader :options
 
+      # Detailed results for rules declared by the contract
+      #
+      # Rule results include rules that were evaluated as well as rules that
+      # could not be evaluated because one of their keys did not pass schema
+      # checks. They are reported separately from {#errors}, so the error tree
+      # keeps its original meaning.
+      #
+      # @return [RuleResults]
+      #
+      # @api public
+      attr_reader :rule_results
+
       # Initialize a new result
       #
       # @api private
@@ -51,6 +64,7 @@ module Dry
         @schema_result = schema_result
         @context = context
         @options = options
+        @rule_results = RuleResults.new
         @errors = initialize_errors
       end
 
@@ -148,6 +162,65 @@ module Dry
         self
       end
 
+      # Add a detailed rule result
+      #
+      # @api private
+      def add_rule_result(rule_result)
+        @rule_results << rule_result
+        self
+      end
+
+      # Return detailed rule results
+      #
+      # @return [RuleResults]
+      #
+      # @api public
+      def details
+        rule_results
+      end
+      alias rule_details details
+      alias rules details
+      alias rule_outcomes details
+
+      # Return results for rules that were evaluated
+      #
+      # @return [Array<RuleResult>]
+      #
+      # @api public
+      def checked_rules
+        rule_results.checked
+      end
+
+      # Return results for rules that could not be evaluated
+      #
+      # @return [Array<RuleResult>]
+      #
+      # @api public
+      def not_checked_rules
+        rule_results.not_checked
+      end
+      alias skipped_rules not_checked_rules
+      alias blocked_rules not_checked_rules
+
+      # Return rule statuses keyed by the first declared key
+      #
+      # @return [Hash]
+      #
+      # @api public
+      def rule_statuses
+        rule_results.statuses
+      end
+      alias rule_result_statuses rule_statuses
+
+      # Find a rule result by key path
+      #
+      # @return [RuleResult, nil]
+      #
+      # @api public
+      def rule_result(key)
+        rule_results.find_by_key(key)
+      end
+
       # Read a value under provided key
       #
       # @param [Symbol] key
@@ -194,6 +267,7 @@ module Dry
       def freeze
         values.freeze
         errors.freeze
+        rule_results.freeze
         super
       end
 

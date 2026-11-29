@@ -4,6 +4,7 @@ require "concurrent/map"
 
 require "dry/initializer"
 require "dry/validation/constants"
+require "dry/validation/rule_result"
 require "dry/validation/schema_ext"
 
 module Dry
@@ -46,6 +47,27 @@ module Dry
       extend ::Dry::Initializer
       extend ClassInterface
 
+      # Keyword options that request detailed rule results
+      #
+      # @api private
+      RULE_RESULT_OPTIONS = %i[
+        rule_results
+        rule_details
+        rule_result_details
+        details
+        with_rule_results
+        with_rule_details
+        include_rule_results
+        include_rule_details
+        report_rule_results
+        report_rules
+      ].freeze
+
+      # Sentinel used to distinguish omitted input from an empty hash
+      #
+      # @api private
+      UNDEFINED_INPUT = Object.new.freeze
+
       config.messages.top_namespace = DEFAULT_ERRORS_NAMESPACE
       config.messages.load_paths << DEFAULT_ERRORS_PATH
 
@@ -80,6 +102,16 @@ module Dry
       #   @api private
       option :message_resolver, default: -> { Messages::Resolver.new(messages) }
 
+      # @!attribute [r] rule_results
+      #   @return [Boolean] Whether detailed rule results were requested
+      #   @api public
+      option :rule_results, default: -> { false }
+
+      # @!attribute [r] rule_details
+      #   @return [Boolean] Whether detailed rule results were requested
+      #   @api public
+      option :rule_details, default: -> { false }
+
       # Apply the contract to an input
       #
       # @param [Hash] input The input to validate
@@ -89,8 +121,20 @@ module Dry
       #
       # @api public
       # rubocop: disable Metrics/AbcSize
-      def call(input, context = EMPTY_HASH)
+      def call(input = UNDEFINED_INPUT, context = EMPTY_HASH, **options)
+        if input.equal?(UNDEFINED_INPUT)
+          if options.empty?
+            raise ArgumentError, "wrong number of arguments (given 0, expected 1..2)"
+          end
+
+          detail_options, input_options = partition_options(options)
+          input = input_options.to_h
+          options = detail_options.to_h
+        end
+
         validate_input_type(input)
+
+        context = prepare_context(context, options)
 
         context_map = ::Concurrent::Map.new.tap do |map|
           default_context.each { |key, value| map[key] = value }
@@ -98,18 +142,53 @@ module Dry
         end
 
         Result.new(schema.(input), context_map) do |result|
-          rules.each do |rule|
-            next if rule.keys.any? { |key| error?(result, key) }
+          rules.each_with_index do |rule, index|
+            blocked = rule_blockers(result, rule)
 
-            rule_result = rule.(self, result)
-
-            rule_result.failures.each do |failure|
-              result.add_error(message_resolver.(**failure))
+            unless blocked.empty?
+              result.add_rule_result(
+                RuleResult.new(
+                  rule: rule,
+                  index: index,
+                  status: :not_checked,
+                  blocked_by: blocked.map { |(key, _)| key },
+                  blocking_paths: blocked.flat_map { |(_, paths)| paths }
+                )
+              )
+              next
             end
+
+            evaluator = rule.(self, result)
+            failures = evaluator.failures
+            messages = failures.map do |failure|
+              message = message_resolver.(**failure)
+              result.add_error(message)
+              message
+            end
+
+            result.add_rule_result(
+              RuleResult.new(
+                rule: rule,
+                index: index,
+                status: messages.empty? ? :passed : :failed,
+                failures: failures,
+                errors: messages
+              )
+            )
           end
         end
       end
       # rubocop: enable Metrics/AbcSize
+
+      # Apply the contract and return detailed rule results
+      #
+      # @see #call
+      #
+      # @api public
+      def call_with_rule_results(input, context = EMPTY_HASH)
+        call(input, context, rule_results: true)
+      end
+      alias call_with_details call_with_rule_results
 
       # Return a nice string representation
       #
@@ -144,6 +223,42 @@ module Dry
               (other = Schema::Path[err.path]).same_root?(curr_path) && other == curr_path
             }
           }
+      end
+
+      # Return the declared keys blocking a rule and their expanded paths
+      #
+      # @api private
+      def rule_blockers(result, rule)
+        rule.keys.filter_map do |key|
+          next unless error?(result, key)
+
+          path = Schema::Path[key]
+          paths =
+            if path.multi_value?
+              expanded = path.expand.select { |candidate| error?(result, candidate) }
+              expanded.empty? ? [path.to_a] : expanded.map(&:to_a)
+            else
+              [path.to_a]
+            end
+
+          [key, paths]
+        end
+      end
+
+      # @api private
+      def prepare_context(context, options)
+        _detail, context_options = partition_options(options)
+        context_options = context_options.to_h
+        return context if context_options.empty?
+
+        context.equal?(EMPTY_HASH) ? context_options : context.merge(context_options)
+      end
+
+      # @api private
+      def partition_options(options)
+        options.partition do |key, value|
+          RULE_RESULT_OPTIONS.include?(key) && [true, false].include?(value)
+        end
       end
 
       # Get a registered macro

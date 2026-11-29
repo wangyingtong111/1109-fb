@@ -9,6 +9,8 @@ module Dry
     # @api public
     class Config < Schema::Config
       setting :macros, default: Macros::Container.new, constructor: :dup.to_proc
+      setting :rule_results, default: false
+      setting :rule_details, default: false
 
       # @api private
       def dup
