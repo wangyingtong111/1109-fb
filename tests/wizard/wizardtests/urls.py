@@ -1,7 +1,8 @@
 from django.urls import path
 
 from .forms import (
-    CookieContactWizard, Page1, Page2, Page3, Page4, SessionContactWizard,
+    CookieContactWizard, Page1, Page2, Page3, Page4, SaveAndGotoWizard,
+    SaveFeesForm, SaveInfoForm, SaveReviewForm, SessionContactWizard,
 )
 
 urlpatterns = [
@@ -21,4 +22,8 @@ urlpatterns = [
          ('form3', Page3),
          ('form4', Page4)],
         template_name='other_wizard_form.html')),
+    path('wiz_save_and_goto/', SaveAndGotoWizard.as_view(
+        [('info', SaveInfoForm),
+         ('fees', SaveFeesForm),
+         ('review', SaveReviewForm)])),
 ]

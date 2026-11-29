@@ -71,3 +71,24 @@ class SessionContactWizard(ContactWizard):
 
 class CookieContactWizard(ContactWizard):
     storage_name = 'formtools.wizard.storage.cookie.CookieStorage'
+
+
+class SaveInfoForm(forms.Form):
+    note = forms.CharField(required=False)
+
+
+class SaveFeesForm(forms.Form):
+    amount = forms.IntegerField()
+
+
+class SaveReviewForm(forms.Form):
+    review = forms.CharField(required=False)
+
+
+def show_info_form(wizard):
+    fees = wizard.get_cleaned_data_for_step('fees') or {}
+    return fees.get('amount') != 9
+
+
+class SaveAndGotoWizard(SessionContactWizard):
+    condition_dict = {'info': show_info_form}

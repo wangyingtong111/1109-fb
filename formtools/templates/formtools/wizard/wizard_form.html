@@ -15,6 +15,7 @@
 {% if wizard.steps.prev %}
 <button name="wizard_goto_step" type="submit" formnovalidate value="{{ wizard.steps.first }}">{% translate "first step" %}</button>
 <button name="wizard_goto_step" type="submit" formnovalidate value="{{ wizard.steps.prev }}">{% translate "prev step" %}</button>
+<button name="wizard_save_and_goto_step" type="submit" value="{{ wizard.steps.prev }}">{% translate "save and go back" %}</button>
 {% endif %}
 <input type="submit" name="submit" value="{% translate "submit" %}" />
 </form>

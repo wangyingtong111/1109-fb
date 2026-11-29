@@ -228,6 +228,7 @@ Here's a full example template:
     {% if wizard.steps.prev %}
     <button name="wizard_goto_step" type="submit" formnovalidate value="{{ wizard.steps.first }}">{% translate "first step" %}</button>
     <button name="wizard_goto_step" type="submit" formnovalidate value="{{ wizard.steps.prev }}">{% translate "prev step" %}</button>
+    <button name="wizard_save_and_goto_step" type="submit" value="{{ wizard.steps.prev }}">{% translate "save and go back" %}</button>
     {% endif %}
     <input type="submit" value="{% translate "submit" %}"/>
     </form>
@@ -511,6 +512,18 @@ Advanced ``WizardView`` methods
 
     If you want to store the entered data of the current step before rendering
     the next step, you can overwrite this method.
+
+.. method:: WizardView.render_save_and_goto_step(goto_step, **kwargs)
+
+    This method is called when the current step's form has been validated and
+    saved, and the requested step should be rendered. It is triggered by a
+    ``wizard_save_and_goto_step`` value in the posted data. In contrast to
+    ``wizard_goto_step``, this action validates the current form and keeps its
+    changes; if validation fails, the wizard stays on the current step without
+    changing the previously stored data.
+
+    If saving the current step changes the conditions so that ``goto_step`` is
+    no longer available, the new path is followed in the requested direction.
 
 .. method:: WizardView.render_revalidation_failure(step, form, **kwargs)
 

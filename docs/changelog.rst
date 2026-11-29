@@ -6,6 +6,9 @@ This page details the changes in the various ``django-formtools`` releases.
 Unreleased
 ----------
 
+- Added a ``wizard_save_and_goto_step`` action for validating and saving the
+  current step before navigating to another step.
+
 - Added support for Django 6.1
 
 - Removed support for Python < 3.11

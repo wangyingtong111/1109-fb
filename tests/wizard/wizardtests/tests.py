@@ -301,6 +301,99 @@ class CookieWizardTests(WizardTests, TestCase):
 
 
 @override_settings(ROOT_URLCONF='tests.wizard.wizardtests.urls')
+class SaveAndGotoWizardTests(TestCase):
+    wizard_url = '/wiz_save_and_goto/'
+    prefix = 'save_and_goto_wizard'
+
+    def go_to_fees(self, amount='4'):
+        response = self.client.get(self.wizard_url)
+        self.assertEqual(response.context['wizard']['steps'].current, 'info')
+
+        response = self.client.post(self.wizard_url, {
+            f'{self.prefix}-current_step': 'info',
+        })
+        self.assertEqual(response.context['wizard']['steps'].current, 'fees')
+
+        response = self.client.post(self.wizard_url, {
+            'fees-amount': amount,
+            f'{self.prefix}-current_step': 'fees',
+        })
+        self.assertEqual(response.context['wizard']['steps'].current, 'review')
+
+        response = self.client.post(self.wizard_url, {
+            'wizard_goto_step': 'fees',
+        })
+        self.assertEqual(response.context['wizard']['steps'].current, 'fees')
+        return response
+
+    def test_save_and_goto_step_stores_data_before_navigating(self):
+        self.go_to_fees()
+
+        response = self.client.post(self.wizard_url, {
+            'fees-amount': '8',
+            f'{self.prefix}-current_step': 'fees',
+            'wizard_save_and_goto_step': 'info',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['wizard']['steps'].current, 'info')
+
+        response = self.client.post(self.wizard_url, {
+            'wizard_goto_step': 'fees',
+        })
+        self.assertEqual(response.context['wizard']['form']['amount'].value(), '8')
+
+    def test_invalid_save_and_goto_step_keeps_previous_data(self):
+        self.go_to_fees()
+
+        response = self.client.post(self.wizard_url, {
+            'fees-amount': 'abc',
+            f'{self.prefix}-current_step': 'fees',
+            'wizard_save_and_goto_step': 'info',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['wizard']['steps'].current, 'fees')
+        self.assertEqual(
+            response.context['wizard']['form']['amount'].value(),
+            'abc',
+        )
+
+        response = self.client.post(self.wizard_url, {
+            'wizard_goto_step': 'fees',
+        })
+        self.assertEqual(response.context['wizard']['form']['amount'].value(), '4')
+
+    def test_goto_step_without_saving_discards_current_edits(self):
+        self.go_to_fees()
+
+        response = self.client.post(self.wizard_url, {
+            'fees-amount': '8',
+            f'{self.prefix}-current_step': 'fees',
+            'wizard_goto_step': 'info',
+        })
+        self.assertEqual(response.context['wizard']['steps'].current, 'info')
+
+        response = self.client.post(self.wizard_url, {
+            'wizard_goto_step': 'fees',
+        })
+        self.assertEqual(response.context['wizard']['form']['amount'].value(), '4')
+
+    def test_hidden_goto_step_follows_the_new_path(self):
+        self.go_to_fees()
+
+        response = self.client.post(self.wizard_url, {
+            'fees-amount': '9',
+            f'{self.prefix}-current_step': 'fees',
+            'wizard_save_and_goto_step': 'info',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['wizard']['steps'].current, 'fees')
+        self.assertEqual(response.context['wizard']['form']['amount'].value(), '9')
+
+
+@override_settings(ROOT_URLCONF='tests.wizard.wizardtests.urls')
 class WizardTestKwargs(TestCase):
     wizard_url = '/wiz_other_template/'
     wizard_step_1_data = {

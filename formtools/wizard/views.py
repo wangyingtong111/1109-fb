@@ -294,6 +294,9 @@ class WizardView(TemplateView):
         if wizard_goto_step and wizard_goto_step in self.get_form_list():
             return self.render_goto_step(wizard_goto_step)
 
+        wizard_save_and_goto_step = self.request.POST.get(
+            'wizard_save_and_goto_step', None)
+
         # Check if form was refreshed
         management_form = ManagementForm(self.request.POST, prefix=self.prefix)
         if not management_form.is_valid():
@@ -319,6 +322,10 @@ class WizardView(TemplateView):
             for attr_name in list(self.__dict__.keys()):
                 if attr_name.startswith('_cleaned_data_cache_'):
                     delattr(self, attr_name)
+
+            if wizard_save_and_goto_step:
+                return self.render_save_and_goto_step(
+                    wizard_save_and_goto_step, **kwargs)
 
             # check if the current step is the last step
             if self.steps.current == self.steps.last:
@@ -364,6 +371,35 @@ class WizardView(TemplateView):
             data=self.storage.get_step_data(self.steps.current),
             files=self.storage.get_step_files(self.steps.current))
         return self.render(form, **kwargs)
+
+    def render_save_and_goto_step(self, goto_step, **kwargs):
+        """
+        This method is called when the current step has been saved and a
+        different step should be rendered.
+
+        If saving the current step changes the conditions so that
+        ``goto_step`` is no longer available, follow the new path in the
+        requested direction instead.
+        """
+        if goto_step not in self.get_form_list():
+            current_step = self.steps.current
+            form_list = list(self.form_list)
+            try:
+                moving_back = (
+                    form_list.index(goto_step) < form_list.index(current_step)
+                )
+            except ValueError:
+                moving_back = True
+
+            if moving_back:
+                goto_step = self.get_prev_step()
+            else:
+                goto_step = self.get_next_step()
+
+            if goto_step is None:
+                goto_step = self.steps.first
+
+        return self.render_goto_step(goto_step, **kwargs)
 
     def render_done(self, form, **kwargs):
         """
