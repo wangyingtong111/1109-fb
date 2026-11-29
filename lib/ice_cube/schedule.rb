@@ -43,6 +43,24 @@ module IceCube
       @end_time = start_time + seconds
     end
 
+    # Return an independent copy of the schedule, suitable for trying out
+    # changes to rules and exception times without touching the original.
+    #
+    # The copy round-trips through the same hash representation used for
+    # persistence, so its rules, exception times and exception index are
+    # distinct objects: enumerating or editing the copy never consumes the
+    # count or mutates the state of the schedule it was copied from.
+    def copy
+      IceCube::Schedule.from_hash(to_hash)
+    end
+
+    # Make dup and clone independent as well, so a trial copy can never share
+    # mutable rule or exception state with its source.
+    def initialize_copy(source)
+      super
+      copy_from(source)
+    end
+
     # Add a recurrence time to the schedule
     def add_recurrence_time(time)
       return if time.nil?
@@ -490,8 +508,7 @@ module IceCube
 
     # Exception times as exact values (for de-duplication) and whole seconds
     # (for lookup), plus the remaining exception rules. Like the rule arrays,
-    # the index is shared with copies made by dup/clone, so it is only ever
-    # updated in place.
+    # the index is rebuilt lazily and is only ever updated in place.
     def exception_index
       @exception_index ||= {}
       rebuild_exception_index if @exception_index.empty?
@@ -541,6 +558,17 @@ module IceCube
       else
         @all_recurrence_rules
       end
+    end
+
+    # Rebuild every mutable structure from the source's serialized form so the
+    # copied schedule owns its own rules, times and exception index.
+    def copy_from(source)
+      restored = IceCube::Schedule.from_hash(source.to_hash)
+      @start_time = restored.start_time
+      @end_time = restored.end_time
+      @all_recurrence_rules = restored.instance_variable_get(:@all_recurrence_rules)
+      @all_exception_rules = restored.instance_variable_get(:@all_exception_rules)
+      @exception_index = restored.instance_variable_get(:@exception_index)
     end
   end
 end

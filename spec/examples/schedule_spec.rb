@@ -619,6 +619,83 @@ describe IceCube::Schedule do
     end
   end
 
+  describe :copy do
+    let(:start_time) { Time.utc(2010, 1, 1) }
+
+    def daily_schedule(count)
+      schedule = IceCube::Schedule.new(start_time)
+      schedule.add_recurrence_rule IceCube::Rule.daily.count(count)
+      schedule
+    end
+
+    it "builds an equal schedule with its own rule objects" do
+      schedule = daily_schedule(3)
+      copy = schedule.copy
+
+      expect(copy).to eq(schedule)
+      expect(copy).not_to equal(schedule)
+      expect(copy.rrules.first).not_to equal(schedule.rrules.first)
+      expect(copy.instance_variable_get(:@all_recurrence_rules)).not_to equal(
+        schedule.instance_variable_get(:@all_recurrence_rules)
+      )
+    end
+
+    it "lets a trial copy change rules and exceptions without touching the original" do
+      official = daily_schedule(3)
+      trial = official.copy
+
+      trial.add_exception_time(Time.utc(2010, 1, 2))
+      trial.rrules.first.count(4)
+
+      expect(official.rrules.first.occurrence_count).to eq(3)
+      expect(trial.rrules.first.occurrence_count).to eq(4)
+      expect(official.all_occurrences.map(&:day)).to eq([1, 2, 3])
+      expect(trial.all_occurrences.map(&:day)).to eq([1, 3, 4])
+      expect(official.exception_times).to be_empty
+    end
+
+    it "does not consume the original count when the trial copy is enumerated repeatedly" do
+      official = daily_schedule(3)
+      trial = official.copy
+      trial.add_exception_time(Time.utc(2010, 1, 2))
+      trial.rrules.first.count(4)
+
+      3.times { expect(trial.all_occurrences.map(&:day)).to eq([1, 3, 4]) }
+
+      expect(official.all_occurrences.map(&:day)).to eq([1, 2, 3])
+    end
+
+    [:dup, :clone].each do |method|
+      it "gives #{method} independent rules and exception times" do
+        schedule = daily_schedule(4)
+        schedule.add_exception_time(Time.utc(2010, 1, 2))
+        copy = schedule.send(method)
+
+        expect(copy).to eq(schedule)
+        expect(copy.rrules.first).not_to equal(schedule.rrules.first)
+
+        copy.remove_exception_time(Time.utc(2010, 1, 2))
+        copy.add_exception_time(Time.utc(2010, 1, 3))
+
+        expect(schedule.exception_times.map(&:day)).to eq([2])
+        expect(copy.exception_times.map(&:day)).to eq([3])
+      end
+    end
+
+    it "keeps each schedule reviewable after saving and reloading" do
+      official = daily_schedule(3)
+      trial = official.copy
+      trial.add_exception_time(Time.utc(2010, 1, 2))
+      trial.rrules.first.count(4)
+
+      reloaded_official = IceCube::Schedule.from_yaml(official.to_yaml)
+      reloaded_trial = IceCube::Schedule.from_hash(trial.to_hash)
+
+      expect(reloaded_official.all_occurrences.map(&:day)).to eq([1, 2, 3])
+      expect(reloaded_trial.all_occurrences.map(&:day)).to eq([1, 3, 4])
+    end
+  end
+
   describe :recurrence_rules do
     it "should not include rules for single occurrences" do
       schedule = IceCube::Schedule.new Time.now

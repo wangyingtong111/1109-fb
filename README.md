@@ -154,6 +154,25 @@ ical = schedule.to_ical
 IceCube::Schedule.from_ical(ical)
 ```
 
+## Copying schedules
+
+Use `Schedule#copy` to get an independent schedule you can experiment with
+before committing to changes. The copy goes through the same hash
+representation as persistence, so its rules and exception times are distinct
+objects. Editing or enumerating the copy never mutates the source schedule or
+consumes its rule counts. `dup` and `clone` return independent copies as well.
+
+``` ruby
+official = IceCube::Schedule.new(start_time)
+official.add_recurrence_rule IceCube::Rule.daily.count(3)
+
+trial = official.copy
+trial.add_exception_time(start_time + IceCube::ONE_DAY)
+trial.recurrence_rules.first.count(4)
+
+official.all_occurrences # unchanged
+```
+
 ---
 
 ## Using your words
