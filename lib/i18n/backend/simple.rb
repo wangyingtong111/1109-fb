@@ -78,6 +78,16 @@ module I18n
           end
         end
 
+        # Returns the normalized key path of a non-hash translation value that
+        # seals (shadows) the requested key, or nil when the requested key is
+        # not hidden behind a scalar value.
+        #
+        # A nil value does not shadow deeper keys: nil keeps the legacy
+        # "missing" semantics and allows a lower backend to provide a value.
+        def shadowed_by(locale, key, scope = [], options = EMPTY_HASH)
+          _lookup_with_path(locale, key, scope, options).last
+        end
+
       protected
 
         def init_translations
@@ -91,19 +101,26 @@ module I18n
         # into multiple keys, i.e. <tt>currency.format</tt> is regarded the same as
         # <tt>%w(currency format)</tt>.
         def lookup(locale, key, scope = [], options = EMPTY_HASH)
+          _lookup_with_path(locale, key, scope, options).first
+        end
+
+        def _lookup_with_path(locale, key, scope = [], options = EMPTY_HASH)
           init_translations unless initialized?
           keys = I18n.normalize_keys(locale, key, scope, options[:separator])
+          result = translations
 
-          keys.inject(translations) do |result, _key|
-            return nil unless result.is_a?(Hash)
+          keys.each_with_index do |_key, index|
+            return [nil, nil] if result.nil?
+            return [nil, keys[0...index]] unless result.is_a?(Hash)
             unless result.has_key?(_key)
               _key = _key.to_s.to_sym
-              return nil unless result.has_key?(_key)
+              return [nil, nil] unless result.has_key?(_key)
             end
             result = result[_key]
             result = resolve_entry(locale, _key, result, Utils.except(options.merge(:scope => nil), :count)) if result.is_a?(Symbol)
-            result
           end
+
+          [result, nil]
         end
       end
 

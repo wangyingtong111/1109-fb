@@ -59,6 +59,109 @@ class I18nBackendChainTest < I18n::TestCase
     assert_equal({ :a => "A", :b => "B" }, I18n.t(:dates))
   end
 
+  test "namespace lookup lets the leftmost hash win over a later scalar" do
+    first = backend(:en => { :queue => { :detail => { :title => 'override' } } })
+    second = backend(:en => { :queue => { :detail => 'base' } })
+    I18n.backend = I18n::Backend::Chain.new(first, second)
+
+    assert_equal({ :title => 'override' }, I18n.t(:'queue.detail'))
+  end
+
+  test "namespace lookup treats nil as missing and keeps the later value" do
+    first = backend(:en => { :queue => { :detail => nil } })
+    second = backend(:en => { :queue => { :detail => 'base detail' } })
+    I18n.backend = I18n::Backend::Chain.new(first, second)
+
+    assert_equal 'base detail', I18n.t(:'queue.detail')
+    assert_equal({ :detail => 'base detail' }, I18n.t(:queue))
+    assert_equal 'base detail', I18n.backend.send(:translations)[:en][:queue][:detail]
+  end
+
+  test "shadowing can be enabled for a chain" do
+    first = backend(:en => { :queue => { :detail => 'waiting' } })
+    second = backend(:en => { :queue => { :detail => { :title => 'base detail' }, :title => 'base' } })
+    I18n.backend = I18n::Backend::Chain.new(first, second, :shadowing => true)
+
+    assert_equal 'waiting', I18n.t(:'queue.detail')
+    assert_equal({ :detail => 'waiting', :title => 'base' }, I18n.t(:queue))
+    assert_equal 'base', I18n.t(:'queue.title')
+    assert_equal 'Translation missing: en.queue.detail.title', I18n.t(:'queue.detail.title')
+    refute I18n.exists?(:'queue.detail.title')
+    assert I18n.backend.shadowed?(:en, :'queue.detail.title')
+    refute I18n.backend.shadowed?(:en, :'queue.title')
+  end
+
+  test "shadowing reports the sealing key when raising" do
+    first = backend(:en => { :queue => { :detail => 'waiting' } })
+    second = backend(:en => { :queue => { :detail => { :title => 'base detail' } } })
+    I18n.backend = I18n::Backend::Chain.new(first, second, :shadowing => true)
+
+    error = assert_raises(I18n::MissingTranslationData) { I18n.t!(:'queue.detail.title') }
+    assert_predicate error, :shadowed?
+    assert_equal [:en, :queue, :detail], error.shadowed_by
+  end
+
+  test "shadowing can be enabled or disabled for a single lookup" do
+    first = backend(:en => { :queue => { :detail => 'waiting' } })
+    second = backend(:en => { :queue => { :detail => { :title => 'base detail' } } })
+    I18n.backend = I18n::Backend::Chain.new(first, second)
+
+    assert_equal 'base detail', I18n.t(:'queue.detail.title')
+    assert_equal 'Translation missing: en.queue.detail.title', I18n.t(:'queue.detail.title', :shadowing => true)
+    assert_equal 'base detail', I18n.t(:'queue.detail.title', :shadowing => false)
+    assert_equal 'base detail', I18n.t(:'queue.detail.title', :inherit => true)
+    assert_equal 'Translation missing: en.queue.detail.title', I18n.t(:'queue.detail.title', :inherit => false)
+    assert_equal 'Translation missing: en.queue.detail.title', I18n.t(:'queue.detail.title', :shadow => true)
+    assert_equal 'Translation missing: en.queue.detail.title', I18n.t(:'queue.detail.title', :seal => true)
+  end
+
+  test "non-policy option values still interpolate when shadowing is not enabled" do
+    first = backend(:en => { :greeting => 'Hello %{shadowing}', :notice => 'Hi %{override}' })
+    I18n.backend = I18n::Backend::Chain.new(first)
+
+    assert_equal 'Hello name', I18n.t(:greeting, :shadowing => 'name')
+    assert_equal 'Hi value', I18n.t(:notice, :override => 'value')
+  end
+
+  test "shadowing keeps a valid false value and does not fall back" do
+    first = backend(:en => { :queue => { :detail => false } })
+    second = backend(:en => { :queue => { :detail => { :title => 'base detail' }, :title => 'base' } })
+    I18n.backend = I18n::Backend::Chain.new(first, second, :shadowing => true)
+
+    assert_equal false, I18n.t(:'queue.detail')
+    assert_equal false, I18n.t(:'queue.detail', :default => 'default')
+    assert I18n.exists?(:'queue.detail')
+    assert_equal({ :detail => false, :title => 'base' }, I18n.t(:queue))
+    assert_equal false, I18n.backend.send(:translations)[:en][:queue][:detail]
+  end
+
+  test "shadowing still allows an explicit default below a sealed key" do
+    first = backend(:en => { :queue => { :detail => 'waiting' } })
+    second = backend(:en => { :queue => { :detail => { :title => 'base detail' } } })
+    I18n.backend = I18n::Backend::Chain.new(first, second, :shadowing => true)
+
+    assert_equal 'fallback', I18n.t(:'queue.detail.title', :default => 'fallback')
+  end
+
+  test "batch lookups follow the same shadowing rules as single lookups" do
+    first = backend(:en => { :queue => { :detail => 'waiting' } })
+    second = backend(:en => { :queue => { :detail => { :title => 'base detail' }, :title => 'base' } })
+    I18n.backend = I18n::Backend::Chain.new(first, second, :shadowing => true)
+
+    assert_equal [
+      'waiting',
+      { :detail => 'waiting', :title => 'base' },
+      'Translation missing: en.queue.detail.title'
+    ], I18n.t([:'queue.detail', :queue, :'queue.detail.title'])
+  end
+
+  test "simple backend reports the path of a sealing scalar" do
+    backend = backend(:en => { :queue => { :detail => 'waiting', :title => 'base' } })
+
+    assert_equal [:en, :queue, :detail], backend.shadowed_by(:en, :'queue.detail.title')
+    assert_nil backend.shadowed_by(:en, :'queue.title')
+  end
+
   test "namespace lookup with only the first backend returning a result" do
     assert_equal({ :one => '%{count}' }, I18n.t(:plural_1))
   end

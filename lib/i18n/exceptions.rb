@@ -45,7 +45,7 @@ module I18n
 
   class MissingTranslation < ArgumentError
     module Base
-      PERMITTED_KEYS = [:scope, :default].freeze
+      PERMITTED_KEYS = [:scope, :default, :reason, :shadowed_by].freeze
 
       attr_reader :locale, :key, :options
 
@@ -71,6 +71,21 @@ module I18n
 
       def normalized_option(key)
         I18n.normalize_keys(locale, key, options[:scope]).join('.')
+      end
+
+      # Returns the reason why the translation could not be resolved, e.g.
+      # +:shadowed+ when an earlier translation value seals a deeper key.
+      def reason
+        options[:reason]
+      end
+
+      def shadowed?
+        reason == :shadowed
+      end
+
+      # The normalized key path of the value that seals (shadows) this key.
+      def shadowed_by
+        options[:shadowed_by]
       end
 
       alias :to_s :message
