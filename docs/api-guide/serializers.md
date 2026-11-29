@@ -810,6 +810,41 @@ For example:
         class Meta:
             list_serializer_class = BookListSerializer
 
+### Partial acceptance of bulk submissions
+
+By default, bulk creation is all-or-nothing: if any item in the list fails validation, `.is_valid()` returns `False` and nothing is saved. For bulk intake endpoints you may instead want to accept every valid item and report per-item failures. The `.save_partial()` method provides this as an opt-in alternative to `.save()`:
+
+    serializer = EnrollmentSerializer(data=request.data, many=True)
+    results = serializer.save_partial()
+    return Response(results, status=status.HTTP_207_MULTI_STATUS)
+
+Each submitted item is validated and saved independently, and one result per item is returned, in the same order as the submitted data:
+
+* Valid items are saved and reported with a `201` status and a `'data'` key.
+* Items that fail validation are reported with a `400` status and an `'errors'` key containing the errors returned by the child serializer.
+* Items that reuse the business identifier of another item in the same submission, or that conflict with an existing record, are reported with a `409` status and are not saved.
+
+Each result also includes the value of `partial_key_field` from the submitted item, so that clients can look up the outcome of each submitted line by its own identifier, rather than by its position within the saved instances. Two class attributes control the behavior:
+
+* `partial_key_field` - The name of the field in each submitted item used to identify it in the results. Defaults to `'id'`. Items missing the field are identified by their position.
+* `partial_unique_fields` - A tuple of field names that together form the business identifier. Items within the same submission that share the same identifier all conflict with each other, so none of them are saved. Defaults to `()`.
+
+For example:
+
+    class EnrollmentListSerializer(serializers.ListSerializer):
+        partial_key_field = 'line'
+        partial_unique_fields = ('student',)
+
+    class EnrollmentSerializer(serializers.ModelSerializer):
+        class Meta:
+            model = Enrollment
+            fields = ['line', 'student', 'quantity']
+            list_serializer_class = EnrollmentListSerializer
+
+Given a submission where one item is valid, one item has an invalid `quantity`, and two items reuse the same `student`, only the valid item is saved. The invalid item returns its original field errors with a `400` status, and both duplicated items return a `409` status without producing any writes.
+
+Like `.save()`, `.save_partial()` accepts additional keyword arguments that are merged into each item before saving, for example `serializer.save_partial(owner=request.user)`.
+
 ### Customizing multiple update
 
 By default the `ListSerializer` class does not support multiple updates. This is because the behavior that should be expected for insertions and deletions is ambiguous.

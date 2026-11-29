@@ -21,12 +21,14 @@ from collections.abc import Mapping
 
 from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.db.models.fields import Field as DjangoModelField
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.hashable import make_hashable
 from django.utils.translation import gettext_lazy as _
 
+from rest_framework import status
 from rest_framework.compat import postgres_fields
 from rest_framework.deprecation import RemovedInDRF320Warning
 from rest_framework.exceptions import ErrorDetail, ValidationError
@@ -603,6 +605,13 @@ class ListSerializer(BaseSerializer):
     child = None
     many = True
 
+    # Name of the field in each submitted item that `.save_partial()` uses
+    # to identify the item in the per-item results.
+    partial_key_field = 'id'
+    # Names of the fields in each submitted item that together form the
+    # business identifier used by `.save_partial()` to detect duplicates.
+    partial_unique_fields = ()
+
     default_error_messages = {
         'not_a_list': _('Expected a list of items but got type "{input_type}".'),
         'empty': _('This list may not be empty.'),
@@ -673,31 +682,7 @@ class ListSerializer(BaseSerializer):
         if html.is_html_input(data):
             data = html.parse_html_list(data, default=[])
 
-        if not isinstance(data, list):
-            message = self.error_messages['not_a_list'].format(
-                input_type=type(data).__name__
-            )
-            raise ValidationError({
-                api_settings.NON_FIELD_ERRORS_KEY: [message]
-            }, code='not_a_list')
-
-        if not self.allow_empty and len(data) == 0:
-            message = self.error_messages['empty']
-            raise ValidationError({
-                api_settings.NON_FIELD_ERRORS_KEY: [message]
-            }, code='empty')
-
-        if self.max_length is not None and len(data) > self.max_length:
-            message = self.error_messages['max_length'].format(max_length=self.max_length)
-            raise ValidationError({
-                api_settings.NON_FIELD_ERRORS_KEY: [message]
-            }, code='max_length')
-
-        if self.min_length is not None and len(data) < self.min_length:
-            message = self.error_messages['min_length'].format(min_length=self.min_length)
-            raise ValidationError({
-                api_settings.NON_FIELD_ERRORS_KEY: [message]
-            }, code='min_length')
+        self.validate_list_structure(data)
 
         ret = []
         errors = {}
@@ -724,6 +709,37 @@ class ListSerializer(BaseSerializer):
             raise ValidationError(errors)
 
         return ret
+
+    def validate_list_structure(self, data):
+        """
+        Run the list-level structural checks shared by `.to_internal_value()`
+        and `.save_partial()`.
+        """
+        if not isinstance(data, list):
+            message = self.error_messages['not_a_list'].format(
+                input_type=type(data).__name__
+            )
+            raise ValidationError({
+                api_settings.NON_FIELD_ERRORS_KEY: [message]
+            }, code='not_a_list')
+
+        if not self.allow_empty and len(data) == 0:
+            message = self.error_messages['empty']
+            raise ValidationError({
+                api_settings.NON_FIELD_ERRORS_KEY: [message]
+            }, code='empty')
+
+        if self.max_length is not None and len(data) > self.max_length:
+            message = self.error_messages['max_length'].format(max_length=self.max_length)
+            raise ValidationError({
+                api_settings.NON_FIELD_ERRORS_KEY: [message]
+            }, code='max_length')
+
+        if self.min_length is not None and len(data) < self.min_length:
+            message = self.error_messages['min_length'].format(min_length=self.min_length)
+            raise ValidationError({
+                api_settings.NON_FIELD_ERRORS_KEY: [message]
+            }, code='min_length')
 
     def to_representation(self, data):
         """
@@ -784,6 +800,133 @@ class ListSerializer(BaseSerializer):
             )
 
         return self.instance
+
+    def save_partial(self, **kwargs):
+        """
+        Validate and save each submitted item independently, returning one
+        result per item, in the same order as the submitted data.
+
+        Unlike `.save()`, which persists the whole batch or nothing at all,
+        partial acceptance persists every valid item and reports per-item
+        failures without affecting the other items:
+
+        * Valid items are saved and reported with a `201` status.
+        * Items that fail validation are reported with a `400` status and
+          the errors returned by the child serializer.
+        * Items that reuse the business identifier of another item in the
+          same submission, or that conflict with an existing record, are
+          reported with a `409` status and are not saved.
+
+        Each result is a dict containing the value of `partial_key_field`
+        from the submitted item, a `'status'` code, and either `'data'`
+        (on success) or `'errors'` (on failure), so that clients can look
+        up the outcome of each submitted line by its own identifier rather
+        than by its position within the saved instances.
+        """
+        assert hasattr(self, 'initial_data'), (
+            'Cannot call `.save_partial()` as no `data=` keyword argument '
+            'was passed when instantiating the serializer instance.'
+        )
+        assert getattr(self, 'instance', None) is None, (
+            '`.save_partial()` only supports creating instances.'
+        )
+        # Guard against incorrect use of `save_partial(commit=False)`
+        assert 'commit' not in kwargs, (
+            "'commit' is not a valid keyword argument to the "
+            "'save_partial()' method. You can pass additional keyword "
+            "arguments to 'save_partial()' if you need to set extra "
+            "attributes on each saved instance. For example: "
+            "'serializer.save_partial(owner=request.user)'."
+        )
+
+        data = self.initial_data
+        if html.is_html_input(data):
+            data = html.parse_html_list(data, default=[])
+        self.validate_list_structure(data)
+
+        key_field = self.partial_key_field
+        unique_fields = tuple(self.partial_unique_fields)
+
+        # Validate each item independently, keeping the per-item outcomes
+        # aligned with the submission order.
+        outcomes = []
+        for item in data:
+            try:
+                attrs = self.run_child_validation(item)
+            except ValidationError as exc:
+                outcomes.append((None, exc.detail))
+            else:
+                outcomes.append(({**attrs, **kwargs}, None))
+
+        # Items reusing the same business identifier within the submission
+        # all conflict with each other, so none of them may be saved.
+        conflicts = set()
+        if unique_fields:
+            seen = {}
+            for index, (attrs, errors) in enumerate(outcomes):
+                if errors is not None:
+                    continue
+                business_key = make_hashable(
+                    [attrs.get(field) for field in unique_fields]
+                )
+                seen.setdefault(business_key, []).append(index)
+            for indexes in seen.values():
+                if len(indexes) > 1:
+                    conflicts.update(indexes)
+
+        self.instance = []
+        results = []
+        for index, item in enumerate(data):
+            if isinstance(item, Mapping):
+                key = item.get(key_field, index)
+            else:
+                key = index
+            attrs, errors = outcomes[index]
+            if errors is not None:
+                results.append({
+                    key_field: key,
+                    'status': status.HTTP_400_BAD_REQUEST,
+                    'errors': errors,
+                })
+            elif index in conflicts:
+                results.append({
+                    key_field: key,
+                    'status': status.HTTP_409_CONFLICT,
+                    'errors': {
+                        api_settings.NON_FIELD_ERRORS_KEY: [
+                            ErrorDetail(
+                                _('Duplicates the identifier of another '
+                                  'item in this submission.'),
+                                code='conflict',
+                            )
+                        ]
+                    },
+                })
+            else:
+                try:
+                    with transaction.atomic():
+                        instance = self.create([attrs])[0]
+                except IntegrityError:
+                    results.append({
+                        key_field: key,
+                        'status': status.HTTP_409_CONFLICT,
+                        'errors': {
+                            api_settings.NON_FIELD_ERRORS_KEY: [
+                                ErrorDetail(
+                                    _('Conflicts with an existing record.'),
+                                    code='conflict',
+                                )
+                            ]
+                        },
+                    })
+                else:
+                    self.instance.append(instance)
+                    results.append({
+                        key_field: key,
+                        'status': status.HTTP_201_CREATED,
+                        'data': self.child.to_representation(instance),
+                    })
+        return results
 
     def is_valid(self, *, raise_exception=False):
         # This implementation is the same as the default,
