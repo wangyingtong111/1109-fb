@@ -416,6 +416,31 @@ class MultipleChoiceFilterTests(TestCase):
         f = MultipleChoiceFilter(conjoined=True)
         self.assertTrue(f.conjoined)
 
+    def test_allow_empty_default_value(self):
+        f = MultipleChoiceFilter()
+        self.assertFalse(f.allow_empty)
+
+    def test_filtering_with_allow_empty(self):
+        qs = mock.Mock(spec=["none"])
+        f = MultipleChoiceFilter(field_name="somefield", allow_empty=True)
+
+        result = f.filter(qs, [])
+        qs.none.assert_called_once_with()
+        self.assertIs(result, qs.none.return_value)
+
+        result = f.filter(qs, None)
+        self.assertIs(result, qs)
+
+    def test_filtering_with_allow_empty_and_conjoined(self):
+        qs = mock.Mock(spec=["none"])
+        f = MultipleChoiceFilter(
+            field_name="somefield", allow_empty=True, conjoined=True
+        )
+
+        result = f.filter(qs, [])
+        qs.none.assert_called_once_with()
+        self.assertIs(result, qs.none.return_value)
+
     def test_is_noop_false(self):
         f = MultipleChoiceFilter(required=False)
         f.always_filter = False

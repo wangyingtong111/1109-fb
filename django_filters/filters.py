@@ -221,6 +221,10 @@ class MultipleChoiceFilter(Filter):
     `is_noop` test. You can override `is_noop` if you need a different test
     for your application.
 
+    Set `allow_empty` to `True` to treat an explicitly provided empty
+    selection as a filter that matches no objects. An omitted filter still
+    performs no filtering.
+
     `distinct` defaults to `True` as to-many relationships will generally
     require this.
     """
@@ -228,12 +232,36 @@ class MultipleChoiceFilter(Filter):
     field_class = MultipleChoiceField
 
     always_filter = True
+    allow_empty = False
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("distinct", True)
         self.conjoined = kwargs.pop("conjoined", False)
+        self.allow_empty = kwargs.pop("allow_empty", self.allow_empty)
         self.null_value = kwargs.get("null_value", settings.NULL_CHOICE_VALUE)
         super().__init__(*args, **kwargs)
+
+    def is_empty_selection(self):
+        parent = getattr(self, "parent", None)
+        if parent is None:
+            return True
+
+        name = getattr(self, "filter_name", self.field_name)
+        if parent.form_prefix:
+            name = "%s-%s" % (parent.form_prefix, name)
+
+        data = parent.data
+        names = (name, "%s[]" % name)
+        if not any(key in data for key in names):
+            return False
+
+        if hasattr(data, "getlist"):
+            values = data.getlist(name) or data.getlist(names[1])
+        else:
+            values = data.get(name) or data.get(names[1]) or []
+            if not isinstance(values, (list, tuple)):
+                values = [values]
+        return not any(values)
 
     def is_noop(self, qs, value):
         """
@@ -251,7 +279,8 @@ class MultipleChoiceFilter(Filter):
 
     def filter(self, qs, value):
         if not value:
-            # Even though not a noop, no point filtering if empty.
+            if self.allow_empty and value is not None and self.is_empty_selection():
+                return qs.none()
             return qs
 
         if self.is_noop(qs, value):

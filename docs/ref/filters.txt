@@ -266,6 +266,9 @@ test.
 
 Override `is_noop` if you require a different test for your application.
 
+Set ``allow_empty=True`` to treat an explicitly provided empty selection as a
+filter that matches no objects. An omitted filter still performs no filtering.
+
 
 .. class:: TypedMultipleChoiceFilter
 

@@ -248,6 +248,96 @@ class MultipleChoiceFilterTests(TestCase):
             f.qs, ["aaron", "alex", "carl", "jacob"], lambda o: o.username
         )
 
+    def test_filtering_on_explicit_empty_selection(self):
+        User.objects.create(username="north", status=0)
+        User.objects.create(username="north", status=1)
+        User.objects.create(username="south", status=0)
+
+        class F(FilterSet):
+            status = MultipleChoiceFilter(
+                choices=STATUS_CHOICES,
+                widget=QueryArrayWidget,
+                allow_empty=True,
+            )
+            region = CharFilter(field_name="username")
+
+            class Meta:
+                model = User
+                fields = ["status", "region"]
+
+        qs = User.objects.order_by("pk")
+
+        f = F(QueryDict("region=north"), queryset=qs)
+        self.assertQuerySetEqual(f.qs, [0, 1], lambda o: o.status, False)
+
+        f = F(QueryDict("region=north&status="), queryset=qs)
+        self.assertQuerySetEqual(f.qs, [], lambda o: o.status, False)
+
+        f = F(QueryDict("region=north&status=0&status=1"), queryset=qs)
+        self.assertQuerySetEqual(f.qs, [0, 1], lambda o: o.status, False)
+
+        f = F(QueryDict("region=north&status=&status=0"), queryset=qs)
+        self.assertQuerySetEqual(f.qs, [0], lambda o: o.status, False)
+
+        f = F(QueryDict("region=north&status=invalid"), queryset=qs)
+        self.assertFalse(f.is_valid())
+        self.assertIn("status", f.errors)
+
+        f = F(QueryDict("region=south&status="), queryset=qs)
+        self.assertQuerySetEqual(f.qs, [], lambda o: o.status, False)
+
+        f = F(QueryDict("region=north"), queryset=qs)
+        self.assertQuerySetEqual(f.qs, [0, 1], lambda o: o.status, False)
+
+        class DefaultF(FilterSet):
+            status = MultipleChoiceFilter(
+                choices=STATUS_CHOICES,
+                widget=QueryArrayWidget,
+            )
+            region = CharFilter(field_name="username")
+
+            class Meta:
+                model = User
+                fields = ["status", "region"]
+
+        f = DefaultF(QueryDict("region=north&status="), queryset=qs)
+        self.assertQuerySetEqual(f.qs, [0, 1], lambda o: o.status, False)
+
+        class AllChoicesF(FilterSet):
+            status = MultipleChoiceFilter(
+                choices=STATUS_CHOICES,
+                widget=QueryArrayWidget,
+                allow_empty=True,
+                required=True,
+            )
+            region = CharFilter(field_name="username")
+
+            class Meta:
+                model = User
+                fields = ["status", "region"]
+
+        AllChoicesF.base_filters["status"].always_filter = False
+        f = AllChoicesF(
+            QueryDict("region=north&status=0&status=1&status=2"), queryset=qs
+        )
+        self.assertQuerySetEqual(f.qs, [0, 1], lambda o: o.status, False)
+
+        class ConjoinedF(FilterSet):
+            status = MultipleChoiceFilter(
+                choices=STATUS_CHOICES,
+                widget=QueryArrayWidget,
+                allow_empty=True,
+                conjoined=True,
+            )
+            region = CharFilter(field_name="username")
+
+            class Meta:
+                model = User
+                fields = ["status", "region"]
+
+        f = ConjoinedF(QueryDict("region=north&status="), queryset=qs)
+        self.assertQuerySetEqual(f.qs, [], lambda o: o.status, False)
+
     def test_filtering_on_null_choice(self):
         User.objects.create(username="alex", status=1)
         User.objects.create(username="jacob", status=2)

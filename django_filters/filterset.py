@@ -204,9 +204,10 @@ class BaseFilterSet:
         self.filters = copy.deepcopy(self.base_filters)
 
         # propagate the model and filterset to the filters
-        for filter_ in self.filters.values():
+        for name, filter_ in self.filters.items():
             filter_.model = model
             filter_.parent = self
+            filter_.filter_name = name
 
     def is_valid(self):
         """
