@@ -74,6 +74,7 @@ This keeps inherited state safe and lets updates happen by replacing config obje
 * Customizable transliteration to ASCII
 * Flexible defaults
 * Bulk lookup
+* Per-key batch translation checks (`I18n.translate_checked`)
 * Lambdas as translation data
 * Custom key/scope separator
 * Custom exception handlers

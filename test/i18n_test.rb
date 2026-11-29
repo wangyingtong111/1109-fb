@@ -353,6 +353,73 @@ class I18nTest < I18n::TestCase
     assert_raises(I18n::ArgumentError) { I18n.interpolation_keys(["bad-argument"]) }
   end
 
+  test "translate_checked returns one result per key in order with distinguishable statuses" do
+    store_translations(:en,
+      :hello    => 'Hello, %{name}!',
+      :blank    => '',
+      :greeting => 'Hi %{name}, welcome to %{place}'
+    )
+
+    results = I18n.translate_checked([:hello, :unknown, :blank, :greeting], :name => 'World')
+
+    assert_equal 4, results.size
+    assert_equal [:hello, :unknown, :blank, :greeting], results.map(&:key)
+    assert_equal(
+      [:ok, :missing_translation, :empty_translation, :missing_interpolation_argument],
+      results.map(&:status)
+    )
+
+    assert results[0].ok?
+    assert_equal 'Hello, World!', results[0].translation
+    assert_nil results[0].error
+
+    assert_instance_of I18n::MissingTranslation, results[1].error
+    assert_nil results[2].error
+
+    assert_instance_of I18n::MissingInterpolationArgument, results[3].error
+    assert_equal :place, results[3].error.key
+  end
+
+  test "translate_checked keeps one result per occurrence for duplicate keys" do
+    store_translations(:en, :hello => 'Hello')
+
+    results = I18n.translate_checked([:hello, :hello])
+
+    assert_equal 2, results.size
+    assert_equal [:ok, :ok], results.map(&:status)
+    assert_equal ['Hello', 'Hello'], results.map(&:translation)
+  end
+
+  test "translate_checked flags missing interpolation variables when no values are given" do
+    store_translations(:en, :greeting => 'Hi %{name}')
+
+    results = I18n.translate_checked([:greeting])
+
+    assert_equal [:missing_interpolation_argument], results.map(&:status)
+    assert_equal :name, results[0].error.key
+  end
+
+  test "translate_checked interpolates translations without variables" do
+    store_translations(:en, :hello => 'Hello')
+
+    results = I18n.translate_checked([:hello], :name => 'World')
+
+    assert_equal [:ok], results.map(&:status)
+    assert_equal 'Hello', results[0].translation
+  end
+
+  test "translate_checked lets unexpected backend errors propagate" do
+    I18n.backend.stubs(:translate).raises(RuntimeError, 'boom')
+
+    assert_raises(RuntimeError) { I18n.translate_checked([:hello]) }
+  end
+
+  test "translate_checked raises Disabled if locale is false" do
+    I18n.with_locale(false) do
+      assert_raises(I18n::Disabled) { I18n.translate_checked([:hello]) }
+    end
+  end
+
   test "exists? given nil raises I18n::ArgumentError" do
     assert_raises(I18n::ArgumentError) { I18n.exists?(nil) }
   end

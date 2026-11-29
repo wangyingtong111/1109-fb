@@ -6,6 +6,7 @@ require 'concurrent/hash'
 require 'i18n/version'
 require 'i18n/utils'
 require 'i18n/exceptions'
+require 'i18n/checked_translation'
 require 'i18n/interpolate/ruby'
 
 module I18n
@@ -262,6 +263,41 @@ module I18n
     end
     alias :t! :translate!
 
+    # Checks a list of translation keys one by one and returns an
+    # I18n::CheckedTranslation result for each key, in the same order as
+    # the given keys. Keys that appear multiple times produce one result
+    # per occurrence.
+    #
+    # This is useful when previewing a batch of translations (e.g. on a
+    # server-side copy preview): instead of failing the whole batch when a
+    # single key is missing a translation or an interpolation variable,
+    # each key is checked individually and its result reports one of the
+    # statuses documented on I18n::CheckedTranslation (+:ok+,
+    # +:missing_translation+, +:empty_translation+ or
+    # +:missing_interpolation_argument+).
+    #
+    #   I18n.translate_checked([:hello, :missing, :blank, :greeting], :name => 'World')
+    #   # => [#<I18n::CheckedTranslation @key=:hello, @status=:ok, ...>, ...]
+    #
+    # Options such as +:scope+, +:default+ or +:count+ are applied to every
+    # key, and any other options are treated as interpolation values that
+    # are checked against (and interpolated into) each translation.
+    #
+    # Unexpected backend errors are not swallowed: anything other than a
+    # missing translation is raised as usual.
+    def translate_checked(keys, locale: nil, **options)
+      locale ||= config.locale
+      raise Disabled.new('translate_checked') if locale == false
+      enforce_available_locales!(locale)
+
+      backend = config.backend
+      values = Utils.except(options, *RESERVED_KEYS)
+
+      keys.map do |key|
+        check_translation(key, locale, backend, options, values)
+      end
+    end
+
     # Returns an array of interpolation keys for the given translation key
     #
     # *Examples*
@@ -429,6 +465,30 @@ module I18n
       else
         result
       end
+    end
+
+    def check_translation(key, locale, backend, options, values)
+      entry = catch(:exception) do
+        backend.translate(locale, key, options.merge(:skip_interpolation => true))
+      end
+
+      if entry.is_a?(MissingTranslation)
+        return CheckedTranslation.new(key, :missing_translation, :error => entry)
+      end
+
+      if entry.is_a?(String)
+        return CheckedTranslation.new(key, :empty_translation, :translation => entry) if entry.empty?
+
+        missing_key = interpolation_keys_from_translation(entry).flatten.compact.map(&:to_sym).find { |name| !values.key?(name) }
+        if missing_key
+          error = MissingInterpolationArgument.new(missing_key, values, entry)
+          return CheckedTranslation.new(key, :missing_interpolation_argument, :error => error)
+        end
+
+        entry = I18n.interpolate(entry, values) unless values.empty?
+      end
+
+      CheckedTranslation.new(key, :ok, :translation => entry)
     end
 
     # Any exceptions thrown in translate will be sent to the @@exception_handler
