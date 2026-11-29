@@ -77,6 +77,22 @@ module AASM::Core
       invoke_callbacks(@options[callback_name], record, args)
     end
 
+    # Runs every :ensure callback in declaration order. Unlike regular
+    # callbacks, a failing cleanup must not prevent later cleanups from
+    # running. Returns the errors in the order the callbacks were declared.
+    def fire_ensure_callbacks(callback_name, record, *args)
+      callbacks =
+        if callback_name == :ensure_on_all_events
+          state_machine.global_callbacks[callback_name]
+        else
+          @options[callback_name]
+        end
+
+      errors = []
+      collect_ensure_callback_errors(callbacks, record, args, callback_name, errors)
+      errors
+    end
+
     def fire_transition_callbacks(obj, *args)
       from_state = obj.aasm(state_machine.name).current_state
       transition = @valid_transitions[obj.object_id][from_state]
@@ -167,6 +183,24 @@ module AASM::Core
     def clear_failed_callbacks
       # https://github.com/aasm/aasm/issues/383, https://github.com/aasm/aasm/issues/599
       transitions.each { |transition| transition.failures.clear }
+    end
+
+    def collect_ensure_callback_errors(callbacks, record, args, phase, errors)
+      Array(callbacks).each do |callback|
+        if callback.is_a?(Array)
+          collect_ensure_callback_errors(callback, record, args, phase, errors)
+          next
+        end
+
+        begin
+          Invoker.new(callback, record, args)
+                 .with_default_return_value(false)
+                 .invoke
+        rescue StandardError => e
+          AASM.annotate_callback_error(e, phase)
+          errors << e
+        end
+      end
     end
 
     def invoke_callbacks(code, record, args)

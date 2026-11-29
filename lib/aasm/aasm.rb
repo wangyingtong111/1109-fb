@@ -96,6 +96,8 @@ private
 
   def aasm_fire_event(state_machine_name, event_name, options, *args, &block)
     event = self.class.aasm(state_machine_name).state_machine.events[event_name]
+    primary_error = nil
+    primary_handled = false
     begin
       old_state = aasm(state_machine_name).state_object_for_name(aasm(state_machine_name).current_state)
 
@@ -112,13 +114,36 @@ private
         aasm_failed(state_machine_name, event_name, old_state, event.failed_callbacks)
       end
     rescue StandardError => e
-      event.fire_callbacks(:error, self, e, *process_args(event, aasm(state_machine_name).current_state, *args)) ||
-      event.fire_global_callbacks(:error_on_all_events, self, e, *process_args(event, aasm(state_machine_name).current_state, *args)) ||
-      raise(e)
+      primary_error = e
+      begin
+        primary_handled =
+          event.fire_callbacks(:error, self, e, *process_args(event, aasm(state_machine_name).current_state, *args)) ||
+          event.fire_global_callbacks(:error_on_all_events, self, e, *process_args(event, aasm(state_machine_name).current_state, *args))
+      rescue StandardError => handler_error
+        primary_error = handler_error
+        raise
+      end
+
+      raise(e) unless primary_handled
       false
     ensure
-      event.fire_callbacks(:ensure, self, *process_args(event, aasm(state_machine_name).current_state, *args))
-      event.fire_global_callbacks(:ensure_on_all_events, self, *process_args(event, aasm(state_machine_name).current_state, *args))
+      cleanup_errors = event.fire_ensure_callbacks(
+        :ensure,
+        self,
+        *process_args(event, aasm(state_machine_name).current_state, *args)
+      )
+      cleanup_errors.concat(
+        event.fire_ensure_callbacks(
+          :ensure_on_all_events,
+          self,
+          *process_args(event, aasm(state_machine_name).current_state, *args)
+        )
+      )
+
+      if cleanup_errors.any?
+        propagated_primary = primary_error unless primary_handled
+        AASM.raise_callback_failure(propagated_primary, cleanup_errors)
+      end
     end
   end
 
