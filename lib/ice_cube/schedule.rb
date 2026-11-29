@@ -279,19 +279,17 @@ module IceCube
       #
       last_time = nil
       terminating_schedule.each_occurrence do |time|
-        if closing_time && time > closing_time
-          last_time = closing_time
-          break
-        end
+        break if closing_time && time > closing_time
         last_time = time
         return true if other_schedule.occurring_at?(time)
       end
-      # Due to durations, we need to walk up to the end time, and verify in the
-      # other direction
+      # Due to durations, we need to walk up to the end time (bounded by the
+      # closing time), and verify in the other direction
       if last_time
         last_time += terminating_schedule.duration
         other_schedule.each_occurrence do |time|
           break if time > last_time
+          break if closing_time && time > closing_time
           return true if terminating_schedule.occurring_at?(time)
         end
       end

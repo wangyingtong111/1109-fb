@@ -182,6 +182,30 @@ describe IceCube::Schedule do
         .to be_falsey
     end
 
+    it "should ignore conflicts that start after closing_time in either order" do
+      start_time = Time.utc(2026, 1, 1, 10)
+      schedule1 = IceCube::Schedule.new(start_time, duration: IceCube::ONE_HOUR)
+      schedule2 = IceCube::Schedule.new(start_time + 30 * IceCube::ONE_MINUTE, duration: IceCube::ONE_HOUR)
+
+      closing_time = start_time + 20 * IceCube::ONE_MINUTE
+      expect(schedule1.conflicts_with?(schedule2, closing_time)).to be_falsey
+      expect(schedule2.conflicts_with?(schedule1, closing_time)).to be_falsey
+
+      closing_time = start_time + 40 * IceCube::ONE_MINUTE
+      expect(schedule1.conflicts_with?(schedule2, closing_time)).to be_truthy
+      expect(schedule2.conflicts_with?(schedule1, closing_time)).to be_truthy
+    end
+
+    it "should detect a conflict before closing_time when a long occurrence spans it" do
+      start_time = Time.utc(2026, 1, 1, 9)
+      schedule1 = IceCube::Schedule.new(start_time, duration: 2 * IceCube::ONE_HOUR)
+      schedule2 = IceCube::Schedule.new(start_time + IceCube::ONE_HOUR, duration: 10 * IceCube::ONE_MINUTE)
+      closing_time = start_time + 80 * IceCube::ONE_MINUTE
+
+      expect(schedule1.conflicts_with?(schedule2, closing_time)).to be_truthy
+      expect(schedule2.conflicts_with?(schedule1, closing_time)).to be_truthy
+    end
+
     it "should return false if conflict is not present based on duration" do
       start_time = Time.now
       schedule1 = IceCube::Schedule.new(start_time, duration: IceCube::ONE_HOUR)
