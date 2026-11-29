@@ -1,6 +1,7 @@
 import copy
 import warnings
 from collections import OrderedDict
+from collections.abc import Mapping
 from enum import Enum
 
 from django import forms
@@ -51,6 +52,55 @@ class UnknownFieldBehavior(Enum):
     IGNORE = "ignore"
 
 
+FILTER_GROUP_OPTIONS = (
+    "filter_groups",
+    "condition_groups",
+    "conditional_groups",
+    "conditions",
+    "field_groups",
+    "groups",
+    "grouped_filters",
+    "grouped_fields",
+    "together",
+)
+
+
+def normalize_filter_groups(value):
+    if value is None:
+        return ()
+
+    if isinstance(value, Mapping):
+        value = value.values()
+
+    if isinstance(value, str):
+        value = (value,)
+    else:
+        try:
+            value = tuple(value)
+        except TypeError:
+            value = (value,)
+
+    if value and all(isinstance(item, str) for item in value):
+        return (value,)
+
+    groups = []
+    for item in value:
+        if isinstance(item, str):
+            fields = (item,)
+        elif isinstance(item, Mapping):
+            fields = item.get("fields") or item.get("filters") or item.get("names")
+            if fields is None:
+                fields = item.keys()
+        else:
+            fields = item
+
+        fields = tuple(fields)
+        if fields:
+            groups.append(fields)
+
+    return tuple(groups)
+
+
 class FilterSetOptions:
     def __init__(self, options=None):
         self.model = getattr(options, "model", None)
@@ -71,6 +121,16 @@ class FilterSetOptions:
             raise ValueError(f"Invalid unknown_field_behavior: {behavior}")
 
         self.unknown_field_behavior = behavior
+
+        groups = None
+        for option in FILTER_GROUP_OPTIONS:
+            groups = getattr(options, option, None)
+            if groups is not None:
+                break
+
+        self.filter_groups = normalize_filter_groups(groups)
+        for option in FILTER_GROUP_OPTIONS:
+            setattr(self, option, self.filter_groups)
 
 
 class FilterSetMetaclass(type):
@@ -229,7 +289,17 @@ class BaseFilterSet:
         This method should be overridden if additional filtering needs to be
         applied to the queryset before it is cached.
         """
+        groups = self.get_filter_groups()
+        skipped_filters = set()
+        if groups:
+            errors = self.errors
+            for group in groups:
+                if any(name in errors for name in group):
+                    skipped_filters.update(group)
+
         for name, value in self.form.cleaned_data.items():
+            if name in skipped_filters:
+                continue
             queryset = self.filters[name].filter(queryset, value)
             assert isinstance(
                 queryset, models.QuerySet
@@ -239,6 +309,28 @@ class BaseFilterSet:
                 type(queryset).__name__,
             )
         return queryset
+
+    def get_filter_groups(self):
+        groups = None
+        for option in FILTER_GROUP_OPTIONS:
+            value = getattr(self, option, None)
+            if value is not None:
+                groups = normalize_filter_groups(value)
+                break
+        else:
+            groups = self._meta.filter_groups
+
+        filter_groups = OrderedDict()
+        for name, filter_ in self.filters.items():
+            if filter_.group is not None:
+                filter_groups.setdefault(filter_.group, []).append(name)
+
+        if not filter_groups:
+            return groups
+
+        return tuple(groups) + tuple(
+            tuple(fields) for fields in filter_groups.values()
+        )
 
     @property
     def qs(self):

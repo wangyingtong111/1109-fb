@@ -85,6 +85,7 @@ class Filter:
         method=None,
         distinct=False,
         exclude=False,
+        group=None,
         **kwargs
     ):
         if lookup_expr is None:
@@ -95,6 +96,7 @@ class Filter:
         self.method = method
         self.distinct = distinct
         self.exclude = exclude
+        self.group = group
 
         self.extra = kwargs
         self.extra.setdefault("required", False)

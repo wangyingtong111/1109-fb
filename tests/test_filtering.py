@@ -26,6 +26,7 @@ from django_filters.filters import (
     ModelChoiceFilter,
     ModelMultipleChoiceFilter,
     MultipleChoiceFilter,
+    NumberFilter,
     OrderingFilter,
     RangeFilter,
     TimeRangeFilter,
@@ -712,6 +713,97 @@ class NumberFilterTests(TestCase):
 
         f = F({"price": 10}, queryset=Book.objects.all())
         self.assertQuerySetEqual(f.qs, ["Ender's Game"], lambda o: o.title)
+
+
+class FilterGroupTests(TestCase):
+    def setUp(self):
+        Book.objects.create(title="waiting", price="5.00", average_rating=1.0)
+        Book.objects.create(title="waiting", price="15.00", average_rating=2.0)
+        Book.objects.create(title="done", price="20.00", average_rating=3.0)
+
+    def test_invalid_member_skips_whole_group(self):
+        class F(FilterSet):
+            min = NumberFilter(field_name="price", lookup_expr="gte")
+            max = NumberFilter(field_name="price", lookup_expr="lte")
+            status = CharFilter(field_name="title")
+
+            class Meta:
+                model = Book
+                fields = []
+                filter_groups = [("min", "max")]
+
+        f = F({"min": "10", "max": "abc", "status": "waiting"})
+
+        self.assertEqual(f.errors, {"max": ["Enter a number."]})
+        self.assertQuerySetEqual(
+            f.qs,
+            [("waiting", "5.00"), ("waiting", "15.00")],
+            lambda o: (o.title, str(o.price)),
+            ordered=False,
+        )
+
+    def test_valid_group_is_applied(self):
+        class F(FilterSet):
+            min = NumberFilter(field_name="price", lookup_expr="gte")
+            max = NumberFilter(field_name="price", lookup_expr="lte")
+            status = CharFilter(field_name="title")
+
+            class Meta:
+                model = Book
+                fields = []
+                filter_groups = [("min", "max")]
+
+        f = F({"min": "10", "max": "15", "status": "waiting"})
+
+        self.assertEqual(f.errors, {})
+        self.assertQuerySetEqual(
+            f.qs,
+            [("waiting", "15.00")],
+            lambda o: (o.title, str(o.price)),
+        )
+
+    def test_ungrouped_filters_keep_existing_behavior(self):
+        class F(FilterSet):
+            min = NumberFilter(field_name="price", lookup_expr="gte")
+            max = NumberFilter(field_name="price", lookup_expr="lte")
+            status = CharFilter(field_name="title")
+
+            class Meta:
+                model = Book
+                fields = []
+
+        f = F({"min": "10", "max": "abc", "status": "waiting"})
+
+        self.assertEqual(f.errors, {"max": ["Enter a number."]})
+        self.assertQuerySetEqual(
+            f.qs,
+            [("waiting", "15.00")],
+            lambda o: (o.title, str(o.price)),
+        )
+
+    def test_group_declared_on_filters(self):
+        class F(FilterSet):
+            min = NumberFilter(
+                field_name="price", lookup_expr="gte", group="price"
+            )
+            max = NumberFilter(
+                field_name="price", lookup_expr="lte", group="price"
+            )
+            status = CharFilter(field_name="title")
+
+            class Meta:
+                model = Book
+                fields = []
+
+        f = F({"min": "10", "max": "abc", "status": "waiting"})
+
+        self.assertEqual(f.errors, {"max": ["Enter a number."]})
+        self.assertQuerySetEqual(
+            f.qs,
+            [("waiting", "5.00"), ("waiting", "15.00")],
+            lambda o: (o.title, str(o.price)),
+            ordered=False,
+        )
 
 
 class RangeFilterTests(TestCase):

@@ -21,6 +21,7 @@ Meta options
 - :ref:`form <form>`
 - :ref:`filter_overrides <filter_overrides>`
 - :ref:`unknown_field_behavior <unknown_field_behavior>`
+- :ref:`filter_groups <filter_groups>`
 
 
 .. _model:
@@ -200,6 +201,53 @@ field(s) in the list of filters.
             model = User
             fields = ['username', 'last_login']
             unknown_field_behavior = UnknownFieldBehavior.WARN
+
+
+.. _filter_groups:
+
+Declaring filter groups with ``filter_groups``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``filter_groups`` option groups related filters so that they are applied
+to the queryset as a unit. If any filter in a group has a validation error,
+none of the filters in that group are applied. Other, ungrouped filters are
+still applied.
+
+This is useful for ranges that are submitted as a pair. For example:
+
+.. code-block:: python
+
+    class BookFilter(django_filters.FilterSet):
+        min_price = django_filters.NumberFilter(
+            field_name="price", lookup_expr="gte"
+        )
+        max_price = django_filters.NumberFilter(
+            field_name="price", lookup_expr="lte"
+        )
+
+        class Meta:
+            model = Book
+            fields = ["min_price", "max_price", "title"]
+            filter_groups = [
+                ("min_price", "max_price"),
+            ]
+
+With ``min_price=10`` and ``max_price=abc``, the ``max_price`` error is
+returned and neither boundary is applied. A valid ``title`` filter is still
+applied. When both boundaries are valid, both are applied.
+
+The option accepts a sequence of groups. A flat sequence of filter names is
+treated as a single group. Pages that do not set ``filter_groups`` retain the
+default behavior of applying each filter independently.
+
+Groups may also be declared on the filters themselves by passing ``group``::
+
+    min_price = django_filters.NumberFilter(
+        field_name="price", lookup_expr="gte", group="price"
+    )
+    max_price = django_filters.NumberFilter(
+        field_name="price", lookup_expr="lte", group="price"
+    )
 
 
 Overriding ``FilterSet`` methods
