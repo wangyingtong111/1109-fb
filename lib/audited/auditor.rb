@@ -204,8 +204,8 @@ module Audited
       # Combine multiple audits into one.
       def combine_audits(audits_to_combine)
         combine_target = audits_to_combine.last
-        combine_target.audited_changes = audits_to_combine.pluck(:audited_changes).reduce(&:merge)
-        combine_target.comment = "#{combine_target.comment}\nThis audit is the result of multiple audits being combined."
+        combine_target.audited_changes = combined_audited_changes(audits_to_combine)
+        combine_target.comment = "#{combine_target.comment}\nThis audit is the result of multiple audits being combined (versions #{audits_to_combine.first.version}-#{combine_target.version})."
 
         transaction do
           begin
@@ -219,6 +219,37 @@ module Audited
       end
 
       protected
+
+      # Merge the audited_changes of several audits into a single hash that
+      # preserves the full from/to range of the combined versions. For
+      # "update" audits the changes are stored as [from, to] pairs, so the
+      # combined pair keeps the earliest "from" and the latest "to". Values
+      # from other actions (e.g. "create") are stored raw and are kept
+      # whole, even when the raw value itself is an Array.
+      def combined_audited_changes(audits_to_combine)
+        combined = {}
+        paired = {}
+
+        audits_to_combine.each do |audit|
+          (audit.audited_changes || {}).each do |attr, value|
+            if audit.action == "update" && value.is_a?(Array)
+              combined[attr] = if paired[attr]
+                [combined[attr].first, value.last]
+              elsif combined.key?(attr)
+                [combined[attr], value.last]
+              else
+                value
+              end
+              paired[attr] = true
+            else
+              combined[attr] = value
+              paired.delete(attr)
+            end
+          end
+        end
+
+        combined
+      end
 
       def revision_with(attributes)
         dup.tap do |revision|

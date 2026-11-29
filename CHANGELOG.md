@@ -1,5 +1,12 @@
 # Audited ChangeLog
 
+### Unreleased
+
+- Preserve the full from/to range when combining audits: consecutive changes
+  A -> B -> C now combine into a single record spanning A -> C, the combined
+  audit's comment records the covered version range, and array-valued columns
+  are no longer confused with change pairs.
+
 ### 5.8.0 (2024-11-08)
 - Allow calling audited multiple times - @mohammednasser-32
   [734](https://github.com/collectiveidea/audited/pull/734)  

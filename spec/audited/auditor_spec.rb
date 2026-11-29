@@ -707,9 +707,46 @@ describe Audited::Auditor do
         audits = user.audits
 
         expect(audits.count).to eq(3)
-        expect(audits[0].audited_changes).to include({"name" => ["Foobar", "Awesome"], "username" => ["brandon", "keepers"]})
+        expect(audits[0].audited_changes).to include({"name" => ["Brandon", "Awesome"], "username" => ["brandon", "keepers"]})
         expect(audits[1].audited_changes).to eq({"activated" => [nil, true]})
         expect(audits[2].audited_changes).to eq({"favourite_device" => [nil, "Android Phone"]})
+      end
+    end
+
+    it "should keep the first and last values of a combined change chain" do
+      stub_global_max_audits(2) do
+        user = Models::ActiveRecord::User.create!(name: "Value A")
+        user.update!(name: "Value B")
+        user.update!(name: "Value C")
+        user.update!(name: "Value D")
+
+        combined = user.audits.first
+        expect(combined.version).to eq(3)
+        expect(combined.audited_changes["name"]).to eq(["Value A", "Value C"])
+        expect(combined.comment).to include("versions 2-3")
+
+        # audits not included in the combine are left untouched, and the
+        # next normal update still starts from the last combined value
+        subsequent = user.audits.last
+        expect(subsequent.version).to eq(4)
+        expect(subsequent.audited_changes["name"]).to eq(["Value C", "Value D"])
+        expect(subsequent.comment).to be_nil
+      end
+    end
+
+    it "should not confuse array column values with change pairs when combining" do
+      stub_global_max_audits(2) do
+        user = Models::ActiveRecord::User.create!(name: "Arrays", phone_numbers: ["123", "456"])
+        user.update!(phone_numbers: ["123"])
+        user.update!(phone_numbers: ["789"])
+        user.update!(phone_numbers: ["000"])
+
+        combined = user.audits.first
+        expect(combined.version).to eq(3)
+        expect(combined.audited_changes["phone_numbers"]).to eq([["123", "456"], ["789"]])
+
+        # the following audit is a normal, untouched change pair
+        expect(user.audits.last.audited_changes["phone_numbers"]).to eq([["789"], ["000"]])
       end
     end
 

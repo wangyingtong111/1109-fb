@@ -194,7 +194,7 @@ class User < ActiveRecord::Base
 end
 ```
 
-Whenever an object is updated or destroyed, extra audits are combined with newer ones and the old ones are destroyed.
+Whenever an object is updated or destroyed, extra audits are combined with newer ones and the old ones are destroyed. A combined audit keeps the full range of the changes it covers: consecutive changes from `A` to `B` to `C` combine into a single change from `A` to `C`, and the audit's comment records the combined version range (e.g. `versions 2-3`).
 
 ```ruby
 user = User.create!(name: "Steve")
