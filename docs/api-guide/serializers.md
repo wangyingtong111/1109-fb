@@ -1151,6 +1151,24 @@ This would then allow you to do the following:
     >>> print(UserSerializer(user, fields=('id', 'email')))
     {'id': 2, 'email': 'jon@example.com'}
 
+### Selecting fields for representation
+
+You can restrict the fields that a serializer reads by passing a `fields` argument when instantiating it. This is a read-only projection: it does not change the serializer's declared fields, input validation, form rendering, or write behaviour.
+
+    >>> ItemSerializer(item, fields=['title', 'owner.display']).data
+    {'title': 'status', 'owner': {'display': 'Alice'}}
+
+Fields are emitted in their original declaration order, regardless of the order in which they appear in `fields`. Dotted names select fields on nested serializers, and unselected fields are never read, so deferred attributes and expensive computed fields are not evaluated.
+
+Use a mapping when a fully selected nested object should be distinguished from an explicitly empty sub-projection:
+
+    fields=['owner']                    # include all owner fields
+    fields=['owner.display']            # include only owner.display
+    fields={'owner': []}                # include owner as an empty object
+    fields=[]                           # read no fields
+
+`None` (or `'*'`) selects everything at that level. Omitting a nested field from the projection removes its key entirely, while an empty sub-projection keeps the key and returns `{}`. Passing no `fields` argument preserves the existing full representation.
+
 ### Customizing the default fields
 
 REST framework 2 provided an API to allow developers to override how a `ModelSerializer` class would automatically generate the default set of fields.

@@ -83,6 +83,170 @@ LIST_SERIALIZER_KWARGS_REMOVE = ('allow_empty', 'min_length', 'max_length')
 ALL_FIELDS = '__all__'
 
 
+def _merge_projection_union(left, right):
+    """
+    Merge two selections, keeping the union of the requested fields.
+
+    A value of `None` represents a fully selected object, while an empty
+    dictionary represents an explicitly empty sub-projection.
+    """
+    if left is None or right is None:
+        return None
+
+    merged = dict(left)
+    for name, value in right.items():
+        if name in merged:
+            merged[name] = _merge_projection_union(merged[name], value)
+        else:
+            merged[name] = value
+    return merged
+
+
+def _merge_projection_intersection(restriction, selection):
+    """
+    Restrict a selection to fields that are also selected by `restriction`.
+
+    This is used when a serializer already has a default projection and a
+    nested serializer passes a more specific projection to it.
+    """
+    if restriction is None:
+        return selection
+    if selection is None:
+        return restriction
+    if not restriction or not selection:
+        return {}
+
+    merged = {}
+    for name, value in selection.items():
+        if name in restriction:
+            merged[name] = _merge_projection_intersection(
+                restriction[name], value
+            )
+    return merged
+
+
+def _projection_for_path(path):
+    """
+    Convert a dotted field path into a nested projection.
+
+    Examples:
+        'owner'             -> {'owner': None}
+        'owner.display'     -> {'owner': {'display': None}}
+        'owner.'            -> {'owner': {}}
+        'owner.*'           -> {'owner': None}
+        '*'                 -> None
+    """
+    path = path.strip()
+    if path == '*':
+        return None
+    if path == '':
+        return {}
+
+    parts = path.split('.')
+    if parts[-1] == '':
+        parts = parts[:-1]
+        node = {}
+    else:
+        node = None
+
+    for part in reversed(parts):
+        if part == '*':
+            node = None
+        elif part:
+            node = {part: node}
+    return node
+
+
+def _projection_for_value(value):
+    if value is None or value is True:
+        return None
+    if value is False:
+        return {}
+    if isinstance(value, str):
+        return _projection_for_path(value)
+    if isinstance(value, Mapping):
+        return _normalize_field_projection(value)
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return _normalize_field_projection(value)
+    if isinstance(value, int):
+        return None if value else {}
+    return _normalize_field_projection([str(value)])
+
+
+def _normalize_field_projection(selection):
+    """
+    Normalize a field selection into a nested mapping.
+
+    `None` means that all fields are included. A dictionary maps output
+    field names to either `None` (include the complete child object), another
+    dictionary (a nested selection), or an empty dictionary (include the
+    child object but none of its fields).
+    """
+    if selection is None:
+        return None
+    if isinstance(selection, bool):
+        return None if selection else {}
+    if isinstance(selection, str):
+        if ',' in selection:
+            return _normalize_field_projection([
+                part for part in selection.split(',') if part.strip()
+            ])
+        return _projection_for_path(selection)
+
+    if isinstance(selection, Mapping):
+        normalized = {}
+        for name, value in selection.items():
+            child = _projection_for_value(value)
+            normalized = _merge_projection_union(
+                normalized, {str(name): child}
+            )
+        return normalized
+
+    if isinstance(selection, (list, tuple, set, frozenset)):
+        normalized = {}
+        for item in selection:
+            if isinstance(item, str):
+                child = _projection_for_path(item)
+            elif isinstance(item, Mapping):
+                child = _normalize_field_projection(item)
+            elif isinstance(item, (list, tuple, set, frozenset)):
+                child = _normalize_field_projection(item)
+            else:
+                child = _projection_for_value(item)
+
+            if child is None:
+                return None
+            normalized = _merge_projection_union(normalized, child)
+        return normalized
+
+    return _normalize_field_projection([str(selection)])
+
+
+def _represent_field_with_projection(field, value, projection):
+    """
+    Represent a field, propagating a nested projection to any child
+    serializer. Unselected child fields are never read.
+    """
+    if isinstance(field, BaseSerializer):
+        return field._to_representation_with_projection(value, projection)
+
+    child = getattr(field, 'child', None)
+    if isinstance(child, BaseSerializer):
+        previous = getattr(child, '_active_field_projection', empty)
+        child._active_field_projection = _merge_projection_intersection(
+            getattr(child, '_field_projection', None), projection
+        )
+        try:
+            return field.to_representation(value)
+        finally:
+            if previous is empty:
+                child.__dict__.pop('_active_field_projection', None)
+            else:
+                child._active_field_projection = previous
+
+    return field.to_representation(value)
+
+
 # BaseSerializer
 # --------------
 
@@ -118,6 +282,19 @@ class BaseSerializer(Field):
         self.partial = kwargs.pop('partial', False)
         self._context = kwargs.pop('context', {})
         kwargs.pop('many', None)
+
+        selection = empty
+        for key in ('fields', 'projection', 'only', 'include'):
+            value = kwargs.pop(key, empty)
+            if value is empty:
+                continue
+            normalized = _normalize_field_projection(value)
+            if selection is empty:
+                selection = normalized
+            else:
+                selection = _merge_projection_union(selection, normalized)
+        self._field_projection = None if selection is empty else selection
+
         super().__init__(**kwargs)
 
     def __new__(cls, *args, **kwargs):
@@ -167,6 +344,31 @@ class BaseSerializer(Field):
 
     def to_representation(self, instance):
         raise NotImplementedError('`to_representation()` must be implemented.')
+
+    def _resolve_field_projection(self, fields=empty):
+        if fields is empty:
+            return getattr(
+                self, '_active_field_projection',
+                getattr(self, '_field_projection', None)
+            )
+
+        selection = _normalize_field_projection(fields)
+        return _merge_projection_intersection(
+            getattr(self, '_field_projection', None), selection
+        )
+
+    def _to_representation_with_projection(self, instance, projection=None):
+        previous = getattr(self, '_active_field_projection', empty)
+        self._active_field_projection = _merge_projection_intersection(
+            getattr(self, '_field_projection', None), projection
+        )
+        try:
+            return self.to_representation(instance)
+        finally:
+            if previous is empty:
+                self.__dict__.pop('_active_field_projection', None)
+            else:
+                self._active_field_projection = previous
 
     def update(self, instance, validated_data):
         raise NotImplementedError('`update()` must be implemented.')
@@ -395,9 +597,16 @@ class Serializer(BaseSerializer, metaclass=SerializerMetaclass):
 
     @property
     def _readable_fields(self):
+        projection = getattr(
+            self, '_active_field_projection',
+            getattr(self, '_field_projection', None)
+        )
         for field in self.fields.values():
-            if not field.write_only:
-                yield field
+            if field.write_only:
+                continue
+            if projection is not None and field.field_name not in projection:
+                continue
+            yield field
 
     def get_fields(self):
         """
@@ -527,14 +736,22 @@ class Serializer(BaseSerializer, metaclass=SerializerMetaclass):
 
         return ret
 
-    def to_representation(self, instance):
+    def to_representation(self, instance, fields=empty):
         """
         Object instance -> Dict of primitive datatypes.
         """
         ret = {}
-        fields = self._readable_fields
+        projection = self._resolve_field_projection(fields)
 
-        for field in fields:
+        if projection is None:
+            readable_fields = self._readable_fields
+        else:
+            readable_fields = (
+                field for field in self.fields.values()
+                if not field.write_only and field.field_name in projection
+            )
+
+        for field in readable_fields:
             try:
                 attribute = field.get_attribute(instance)
             except SkipField:
@@ -549,7 +766,13 @@ class Serializer(BaseSerializer, metaclass=SerializerMetaclass):
             if check_for_none is None:
                 ret[field.field_name] = None
             else:
-                ret[field.field_name] = field.to_representation(attribute)
+                child_projection = (
+                    None if projection is None
+                    else projection[field.field_name]
+                )
+                ret[field.field_name] = _represent_field_with_projection(
+                    field, attribute, child_projection
+                )
 
         return ret
 
@@ -725,16 +948,18 @@ class ListSerializer(BaseSerializer):
 
         return ret
 
-    def to_representation(self, data):
+    def to_representation(self, data, fields=empty):
         """
         List of object instances -> List of dicts of primitive datatypes.
         """
         # Dealing with nested relationships, data can be a Manager,
         # so, first get a queryset from the Manager if needed
         iterable = data.all() if isinstance(data, models.manager.BaseManager) else data
+        projection = self._resolve_field_projection(fields)
 
         return [
-            self.child.to_representation(item) for item in iterable
+            _represent_field_with_projection(self.child, item, projection)
+            for item in iterable
         ]
 
     def validate(self, attrs):
