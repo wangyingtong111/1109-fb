@@ -1571,8 +1571,35 @@ class OrderingFilterTests(TestCase):
     def test_filtering_with_fields(self):
         qs = mock.Mock(spec=["order_by"])
         f = OrderingFilter(fields={"a": "b"})
-        f.filter(qs, ["b", "-b"])
-        qs.order_by.assert_called_once_with("a", "-a")
+        f.filter(qs, ["b", "b"])
+        qs.order_by.assert_called_once_with("a")
+
+    def test_filtering_with_aliases_for_same_field(self):
+        qs = mock.Mock(spec=["order_by"])
+        f = OrderingFilter(
+            fields=(
+                ("status", "priority"),
+                ("status", "weight"),
+            )
+        )
+        f.filter(qs, ["priority", "weight"])
+        qs.order_by.assert_called_once_with("status")
+
+    def test_filtering_with_conflicting_aliases(self):
+        qs = mock.Mock(spec=["order_by"])
+        f = OrderingFilter(
+            fields=(
+                ("status", "priority"),
+                ("status", "weight"),
+            )
+        )
+        with self.assertRaisesMessage(
+            forms.ValidationError,
+            "Conflicting ordering directions for field 'status': "
+            "'priority' (ascending) and '-weight' (descending).",
+        ):
+            f.filter(qs, ["priority", "-weight"])
+        qs.order_by.assert_not_called()
 
     def test_filtering_skipped_with_none_value(self):
         qs = mock.Mock(spec=["order_by"])

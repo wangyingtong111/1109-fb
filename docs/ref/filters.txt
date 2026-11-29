@@ -745,10 +745,19 @@ it accepts two additional arguments that are used to build the ordering choices.
   may also just be an iterable of strings. In this case, the field names
   simply double as the exposed parameter names.
 
+  A field may occur more than once with different parameter names, allowing
+  multiple aliases for the same underlying field. Requesting the same field in
+  both directions is rejected as a validation error.
+
 * ``field_labels`` is an optional argument that allows you to customize
   the display label for the corresponding parameter. It accepts a mapping
   of {field name: human readable label}. Keep in mind that the key is the
   field name, and not the exposed parameter name.
+
+* ``tie_breaker`` is an optional field name or iterable of field names that
+  is appended to the requested ordering to make ties deterministic. If it is
+  not provided, the queryset's existing ordering, the remaining configured
+  fields, or the primary key are used, in that order.
 
 .. code-block:: python
 

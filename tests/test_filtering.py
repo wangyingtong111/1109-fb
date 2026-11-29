@@ -2053,6 +2053,52 @@ class OrderingFilterTests(TestCase):
                 names = f.qs.values_list("username", flat=True)
                 self.assertEqual(list(names), ["aaron", "alex", "carl", "jacob"])
 
+    def test_ordering_ties_use_configured_tie_breaker(self):
+        class F(FilterSet):
+            o = OrderingFilter(
+                fields=(
+                    ("status", "priority"),
+                    ("username", "case_id"),
+                )
+            )
+
+            class Meta:
+                model = User
+                fields = ["username"]
+
+        f = F({"o": "priority"}, queryset=User.objects.all())
+        names = f.qs.values_list("username", flat=True)
+        self.assertEqual(list(names), ["carl", "alex", "aaron", "jacob"])
+
+    def test_ordering_ties_use_primary_key_by_default(self):
+        class F(FilterSet):
+            o = OrderingFilter(fields=(("status", "priority"),))
+
+            class Meta:
+                model = User
+                fields = ["username"]
+
+        f = F({"o": "priority"}, queryset=User.objects.all())
+        names = f.qs.values_list("username", flat=True)
+        self.assertEqual(list(names), ["carl", "alex", "jacob", "aaron"])
+
+    def test_ordering_conflicting_aliases_are_a_form_error(self):
+        class F(FilterSet):
+            o = OrderingFilter(
+                fields=(
+                    ("status", "priority"),
+                    ("status", "weight"),
+                )
+            )
+
+            class Meta:
+                model = User
+                fields = ["username"]
+
+        f = F({"o": "priority,-weight"}, queryset=User.objects.all())
+        self.assertFalse(f.is_valid())
+        self.assertIn("field 'status'", str(f.errors["o"][0]))
+
     def test_ordering_with_select_widget(self):
         class F(FilterSet):
             o = OrderingFilter(widget=forms.Select, fields=("username",))

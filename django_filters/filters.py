@@ -726,10 +726,18 @@ class OrderingFilter(BaseCSVFilter, ChoiceFilter):
       ``fields`` may also just be an iterable of strings. In this case, the
       field names simply double as the exposed parameter names.
 
+      Repeated field names are allowed, so two parameter names may alias the
+      same underlying field. Conflicting directions for one field are rejected.
+
     * ``field_labels`` is an optional argument that allows you to customize
       the display label for the corresponding parameter. It accepts a mapping
       of {field name: human readable label}. Keep in mind that the key is the
       field name, and not the exposed parameter name.
+
+    * ``tie_breaker`` is an optional field name or iterable of field names
+      appended to the requested ordering to make ties deterministic. When not
+      provided, the queryset's existing ordering, the remaining configured
+      fields, or the primary key are used in that order.
 
     Additionally, you can just provide your own ``choices`` if you require
     explicit control over the exposed options. For example, when you might
@@ -749,18 +757,31 @@ class OrderingFilter(BaseCSVFilter, ChoiceFilter):
         ``field_labels`` must be a map of field names to display labels
         """
         fields = kwargs.pop("fields", {})
-        fields = self.normalize_fields(fields)
+        field_pairs = self.normalize_field_pairs(fields)
+        self.field_pairs = field_pairs
         field_labels = kwargs.pop("field_labels", {})
+        self.tie_breaker = kwargs.pop("tie_breaker", None)
 
-        self.param_map = {v: k for k, v in fields.items()}
+        self.param_map = {param: field for field, param in field_pairs}
 
         if "choices" not in kwargs:
-            kwargs["choices"] = self.build_choices(fields, field_labels)
+            kwargs["choices"] = self.build_choices(field_pairs, field_labels)
 
         kwargs.setdefault("label", _("Ordering"))
         kwargs.setdefault("help_text", "")
         kwargs.setdefault("null_label", None)
         super().__init__(*args, **kwargs)
+
+        base_field_class = self.field_class
+        ordering_filter = self
+
+        class OrderingField(base_field_class):
+            def clean(field_self, value):
+                value = super().clean(value)
+                ordering_filter._resolve_ordering(value)
+                return value
+
+        self.field_class = OrderingField
 
     def get_ordering_value(self, param):
         descending = param.startswith("-")
@@ -769,30 +790,145 @@ class OrderingFilter(BaseCSVFilter, ChoiceFilter):
 
         return "-%s" % field_name if descending else field_name
 
+    def _resolve_ordering(self, value):
+        seen = {}
+        ordering = []
+
+        for param in value:
+            if param in EMPTY_VALUES:
+                continue
+
+            ordering_value = self.get_ordering_value(param)
+            descending = ordering_value.startswith("-")
+            field_name = ordering_value[1:] if descending else ordering_value
+
+            if field_name in seen:
+                previous_param, previous_descending = seen[field_name]
+                if previous_descending != descending:
+                    ascending = previous_param if not previous_descending else param
+                    descending_param = (
+                        previous_param if previous_descending else param
+                    )
+                    raise forms.ValidationError(
+                        _(
+                            "Conflicting ordering directions for field "
+                            "'%(field)s': '%(ascending)s' (ascending) and "
+                            "'%(descending)s' (descending)."
+                        )
+                        % {
+                            "field": field_name,
+                            "ascending": ascending,
+                            "descending": descending_param,
+                        },
+                        code="ordering_conflict",
+                    )
+                continue
+
+            seen[field_name] = (param, descending)
+            ordering.append(ordering_value)
+
+        return ordering
+
+    def _get_queryset_ordering(self, qs):
+        try:
+            ordering = list(qs.query.order_by)
+        except AttributeError:
+            ordering = []
+
+        ordering = [
+            field
+            for field in ordering
+            if isinstance(field, str) and not field.startswith("?")
+        ]
+        if ordering:
+            return ordering
+
+        model = getattr(qs, "model", None)
+        meta = getattr(model, "_meta", None)
+        if meta is None:
+            return []
+
+        ordering = [
+            field
+            for field in meta.ordering or []
+            if isinstance(field, str) and not field.startswith("?")
+        ]
+        return ordering
+
+    def _get_tie_breakers(self, qs, ordering):
+        if self.tie_breaker is False:
+            return []
+
+        existing = {
+            value[1:] if value.startswith("-") else value for value in ordering
+        }
+
+        def get_candidates(candidates):
+            tie_breakers = []
+            for candidate in candidates:
+                value = self.get_ordering_value(candidate)
+                field_name = value[1:] if value.startswith("-") else value
+                if field_name in existing:
+                    continue
+                existing.add(field_name)
+                tie_breakers.append(value)
+            return tie_breakers
+
+        if self.tie_breaker is not None:
+            candidates = (
+                [self.tie_breaker]
+                if isinstance(self.tie_breaker, str)
+                else list(self.tie_breaker)
+            )
+            return get_candidates(candidates)
+
+        tie_breakers = get_candidates(self._get_queryset_ordering(qs))
+        if tie_breakers:
+            return tie_breakers
+
+        tie_breakers = get_candidates(
+            [field for field, _param in self.field_pairs]
+        )
+        if tie_breakers:
+            return tie_breakers
+
+        meta = getattr(getattr(qs, "model", None), "_meta", None)
+        pk = getattr(meta, "pk", None)
+        if pk is None:
+            return []
+        return get_candidates([pk.name])
+
     def filter(self, qs, value):
         if value in EMPTY_VALUES:
             return qs
 
-        ordering = [
-            self.get_ordering_value(param)
-            for param in value
-            if param not in EMPTY_VALUES
-        ]
+        ordering = self._resolve_ordering(value)
+        if not ordering:
+            return qs
+
+        ordering.extend(self._get_tie_breakers(qs, ordering))
         return qs.order_by(*ordering)
 
     @classmethod
-    def normalize_fields(cls, fields):
-        """
-        Normalize the fields into an ordered map of {field name: param name}
-        """
+    def normalize_field_pairs(cls, fields):
         # fields is a mapping, copy into new OrderedDict
         if isinstance(fields, dict):
-            return OrderedDict(fields)
+            field_pairs = []
+            for field, params in OrderedDict(fields).items():
+                if isinstance(params, (str, bytes)) or not isinstance(
+                    params, Iterable
+                ):
+                    field_pairs.append((field, params))
+                else:
+                    field_pairs.extend((field, param) for param in params)
+            return field_pairs
 
         # convert iterable of values => iterable of pairs (field name, param name)
         assert isinstance(
             fields, Iterable
         ), "'fields' must be an iterable (e.g., a list, tuple, or mapping)."
+
+        fields = list(fields)
 
         # fields is an iterable of field names
         assert all(
@@ -802,12 +938,22 @@ class OrderingFilter(BaseCSVFilter, ChoiceFilter):
             for field in fields
         ), "'fields' must contain strings or (field name, param name) pairs."
 
-        return OrderedDict([(f, f) if isinstance(f, str) else f for f in fields])
+        return [(f, f) if isinstance(f, str) else tuple(f) for f in fields]
+
+    @classmethod
+    def normalize_fields(cls, fields):
+        """
+        Normalize the fields into an ordered map of {field name: param name}
+        """
+        return OrderedDict(cls.normalize_field_pairs(fields))
 
     def build_choices(self, fields, labels):
+        if isinstance(fields, dict):
+            fields = fields.items()
+
         ascending = [
             (param, labels.get(field, _(pretty_name(param))))
-            for field, param in fields.items()
+            for field, param in fields
         ]
         descending = [
             ("-%s" % param, labels.get("-%s" % param, self.descending_fmt % label))
