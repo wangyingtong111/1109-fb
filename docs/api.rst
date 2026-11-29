@@ -308,6 +308,19 @@ Revision API
     ``**values``
         Values to be stored on ``model`` when it is saved.
 
+    By default, each call creates a separate metadata record. Two special
+    keyword arguments can be used to merge records instead:
+
+    ``merge``
+        If ``True``, records for the same ``model`` and ``origin`` are merged.
+        Identical values are stored once. Conflicting values raise
+        :ref:`RevisionMetaConflictError` and no uncommitted
+        revision data is written.
+
+    ``allow_duplicates``
+        If ``True``, this record is always stored separately, even when
+        ``merge`` is enabled.
+
 
 ``reversion.add_to_revision(obj, model_db=None)``
 

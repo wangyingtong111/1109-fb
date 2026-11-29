@@ -10,7 +10,7 @@ from django.db.models.query import QuerySet
 from django.db.models.signals import post_save, m2m_changed
 from django.utils.encoding import force_str
 from django.utils import timezone
-from reversion.errors import RevisionManagementError, RegistrationError
+from reversion.errors import RevisionManagementError, RevisionMetaConflictError, RegistrationError
 from reversion.signals import pre_revision_commit, post_revision_commit
 
 
@@ -32,6 +32,14 @@ _StackFrame = namedtuple("StackFrame", (
     "date_created",
     "db_versions",
     "meta",
+))
+
+
+_Meta = namedtuple("_Meta", (
+    "model",
+    "values",
+    "merge",
+    "merge_key",
 ))
 
 
@@ -129,8 +137,74 @@ def get_date_created():
     return _current_frame().date_created
 
 
+def _get_meta_option(model, values, names):
+    field_names = {field.name for field in model._meta.get_fields()}
+    for name in names:
+        if name in values:
+            value = values[name]
+            if name not in field_names:
+                del values[name]
+            return value
+    return None
+
+
+def _get_meta_identity(model, values, merge_key=None):
+    if merge_key is None and "origin" in values:
+        merge_key = "origin"
+    if merge_key is not None:
+        return (model, merge_key, values.get(merge_key))
+    return (model,)
+
+
+def _raise_meta_conflict(model, existing_values, new_values, merge_key=None):
+    model_label = getattr(model._meta, "label", model.__name__)
+    if merge_key is None and "origin" in new_values:
+        merge_key = "origin"
+    if merge_key is not None:
+        key_description = f"{merge_key}={new_values.get(merge_key)}"
+    else:
+        key_description = "the same merge key"
+    raise RevisionMetaConflictError(
+        "Revision metadata conflict for {model} ({key}). "
+        "Conflicting values: existing {existing!r} do not match new {new!r}.".format(
+            model=model_label,
+            key=key_description,
+            existing=existing_values,
+            new=new_values,
+        )
+    )
+
+
 def add_meta(model, **values):
-    _update_frame(meta=_current_frame().meta + ((model, values),))
+    merge = _get_meta_option(
+        model,
+        values,
+        ("merge", "merge_meta", "merge_duplicates", "deduplicate", "dedupe"),
+    )
+    allow_duplicates = _get_meta_option(
+        model,
+        values,
+        ("allow_duplicates", "allow_duplicate", "ignore_duplicates", "duplicates"),
+    )
+    merge_key = _get_meta_option(model, values, ("merge_key", "merge_on"))
+    merge = bool(merge)
+    if allow_duplicates:
+        merge = False
+    meta = _current_frame().meta
+    if merge:
+        identity = _get_meta_identity(model, values, merge_key)
+        for meta_entry in meta:
+            if not isinstance(meta_entry, _Meta):
+                meta_model, meta_values = meta_entry
+                meta_entry = _Meta(meta_model, meta_values, False, None)
+            if not meta_entry.merge or meta_entry.model is not model:
+                continue
+            if _get_meta_identity(meta_entry.model, meta_entry.values, meta_entry.merge_key) != identity:
+                continue
+            if meta_entry.values == values:
+                return
+            _raise_meta_conflict(model, meta_entry.values, values, merge_key)
+    _update_frame(meta=meta + (_Meta(model, values, merge, merge_key),))
 
 
 def _follow_relations(obj):
@@ -215,6 +289,31 @@ def add_to_revision(obj, model_db=None):
 def _save_revision(versions, user=None, comment="", meta=(), date_created=None, using=None):
     from reversion.models import Revision
     from reversion.models import Version
+    # Normalize and validate meta before writing anything to the database.
+    normalized_meta = []
+    merged_meta = []
+    for meta_entry in meta:
+        if not isinstance(meta_entry, _Meta):
+            meta_model, meta_values = meta_entry
+            meta_entry = _Meta(meta_model, meta_values, False, None)
+        if meta_entry.merge:
+            identity = _get_meta_identity(meta_entry.model, meta_entry.values, meta_entry.merge_key)
+            for existing_identity, existing_meta_entry in merged_meta:
+                if existing_identity != identity:
+                    continue
+                if existing_meta_entry.values != meta_entry.values:
+                    _raise_meta_conflict(
+                        meta_entry.model,
+                        existing_meta_entry.values,
+                        meta_entry.values,
+                        meta_entry.merge_key,
+                    )
+                break
+            else:
+                merged_meta.append((identity, meta_entry))
+                normalized_meta.append(meta_entry)
+        else:
+            normalized_meta.append(meta_entry)
     # Only save versions that exist in the database.
     # Use _base_manager so we don't have problems when _default_manager is overriden
     model_db_pks = defaultdict(lambda: defaultdict(set))
@@ -266,10 +365,10 @@ def _save_revision(versions, user=None, comment="", meta=(), date_created=None, 
         Version.objects.using(using).bulk_create(versions)
 
     # Save the meta information.
-    for meta_model, meta_fields in meta:
-        meta_model._base_manager.db_manager(using=using).create(
+    for meta_entry in normalized_meta:
+        meta_entry.model._base_manager.db_manager(using=using).create(
             revision=revision,
-            **meta_fields
+            **meta_entry.values
         )
     # Send the post_revision_commit signal.
     post_revision_commit.send(

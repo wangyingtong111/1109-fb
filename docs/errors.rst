@@ -22,6 +22,14 @@ reversion.RevisionManagementError
 Something went wrong using the :ref:`revision-api`.
 
 
+.. _RevisionMetaConflictError:
+
+reversion.RevisionMetaConflictError
+-----------------------------------
+
+Two merged metadata records have the same merge key but different values.
+
+
 .. _RevertError:
 
 reversion.RevertError

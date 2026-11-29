@@ -9,6 +9,9 @@ Developed by Dave Hall.
 from reversion.errors import (  # noqa
     RevertError,
     RevisionManagementError,
+    RevisionMetaConflictError,
+    MetaConflictError,
+    RevisionMetadataConflictError,
     RegistrationError,
 )
 from reversion.revisions import (  # noqa

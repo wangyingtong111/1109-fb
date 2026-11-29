@@ -343,3 +343,43 @@ class AddMetaTest(TestModelMixin, TestBase):
         self.assertNoRevision()
         self.assertSingleRevision((obj,), meta_names=("meta v1",), using="mysql")
         self.assertSingleRevision((obj,), meta_names=("meta v1",), using="postgres")
+
+
+class AddMetaMergeTest(TestModelMixin, TestBase):
+
+    def testMergeIdenticalMetaAcrossNestedRevisions(self):
+        with reversion.create_revision():
+            reversion.add_meta(TestMeta, name="meta v1", merge=True)
+            with reversion.create_revision():
+                reversion.add_meta(TestMeta, name="meta v1", merge=True)
+                obj = TestModel.objects.create()
+        self.assertSingleRevision((obj,), meta_names=("meta v1",))
+
+    def testMergeConflictKeepsUncommittedDataOut(self):
+        with reversion.create_revision():
+            reversion.add_meta(TestMeta, name="meta v1", merge=True)
+            obj = TestModel.objects.create()
+        with self.assertRaisesRegex(
+            reversion.RevisionMetaConflictError,
+            r"meta v1.*meta v2",
+        ):
+            with reversion.create_revision():
+                reversion.add_meta(TestMeta, name="meta v1", merge=True)
+                TestModel.objects.create(name="uncommitted")
+                reversion.add_meta(TestMeta, name="meta v2", merge=True)
+        self.assertSingleRevision((obj,), meta_names=("meta v1",))
+        self.assertEqual(TestModel.objects.count(), 1)
+
+    def testAllowDuplicatesSkipsMerge(self):
+        with reversion.create_revision():
+            reversion.add_meta(TestMeta, name="meta v1", merge=True, allow_duplicates=True)
+            reversion.add_meta(TestMeta, name="meta v1", merge=True, allow_duplicates=True)
+            obj = TestModel.objects.create()
+        self.assertSingleRevision((obj,), meta_names=("meta v1", "meta v1"))
+
+    def testNormalMetaStillAllowsDuplicates(self):
+        with reversion.create_revision():
+            reversion.add_meta(TestMeta, name="meta v1")
+            reversion.add_meta(TestMeta, name="meta v1")
+            obj = TestModel.objects.create()
+        self.assertSingleRevision((obj,), meta_names=("meta v1", "meta v1"))
