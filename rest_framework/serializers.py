@@ -1733,7 +1733,11 @@ class ModelSerializer(Serializer):
         """
         info = model_meta.get_field_info(self.Meta.model)
         default_manager = self.Meta.model._default_manager
-        field_names = [field.source for field in self.fields.values()]
+        field_names = {
+            field.source: field.field_name
+            for field in self.fields.values()
+            if field.source != '*' and '.' not in field.source
+        }
 
         validators = []
 
@@ -1741,24 +1745,24 @@ class ModelSerializer(Serializer):
             if field.unique_for_date and field_name in field_names:
                 validator = UniqueForDateValidator(
                     queryset=default_manager,
-                    field=field_name,
-                    date_field=field.unique_for_date
+                    field=field_names[field_name],
+                    date_field=field_names.get(field.unique_for_date, field.unique_for_date)
                 )
                 validators.append(validator)
 
             if field.unique_for_month and field_name in field_names:
                 validator = UniqueForMonthValidator(
                     queryset=default_manager,
-                    field=field_name,
-                    date_field=field.unique_for_month
+                    field=field_names[field_name],
+                    date_field=field_names.get(field.unique_for_month, field.unique_for_month)
                 )
                 validators.append(validator)
 
             if field.unique_for_year and field_name in field_names:
                 validator = UniqueForYearValidator(
                     queryset=default_manager,
-                    field=field_name,
-                    date_field=field.unique_for_year
+                    field=field_names[field_name],
+                    date_field=field_names.get(field.unique_for_year, field.unique_for_year)
                 )
                 validators.append(validator)
 

@@ -306,15 +306,25 @@ class BaseUniqueForValidator:
         self.date_field = date_field
         self.message = message or self.message
 
-    def enforce_required_fields(self, attrs):
+    def enforce_required_fields(self, attrs, serializer=None):
         """
         The `UniqueFor<Range>Validator` classes always force an implied
         'required' state on the fields they are applied to.
         """
+        if serializer is not None and serializer.instance is not None:
+            return
+
+        if serializer is None:
+            fields = ((self.field, self.field), (self.date_field, self.date_field))
+        else:
+            fields = (
+                (self.field, serializer.fields[self.field].source),
+                (self.date_field, serializer.fields[self.date_field].source),
+            )
         missing_items = {
             field_name: self.missing_message
-            for field_name in [self.field, self.date_field]
-            if field_name not in attrs
+            for field_name, source in fields
+            if source not in attrs
         }
         if missing_items:
             raise ValidationError(missing_items, code='required')
@@ -338,7 +348,24 @@ class BaseUniqueForValidator:
         date_field_name = serializer.fields[self.date_field].source_attrs[-1]
 
         _check_single_instance(serializer, serializer.instance, self)
-        self.enforce_required_fields(attrs)
+        self.enforce_required_fields(attrs, serializer)
+
+        # If this is an update, then any unprovided field should
+        # have its value set based on the existing instance attribute.
+        if serializer.instance is not None:
+            for serializer_field_name, source in (
+                (self.field, field_name),
+                (self.date_field, date_field_name),
+            ):
+                if source not in attrs:
+                    value = getattr(serializer.instance, source)
+                    if (
+                        serializer_field_name == self.date_field and
+                        isinstance(value, str)
+                    ):
+                        value = serializer.fields[serializer_field_name].to_internal_value(value)
+                    attrs[source] = value
+
         queryset = self.queryset
         queryset = self.filter_queryset(attrs, queryset, field_name, date_field_name)
         queryset = self.exclude_current_instance(attrs, queryset, serializer.instance)
@@ -372,8 +399,8 @@ class UniqueForDateValidator(BaseUniqueForValidator):
     message = _('This field must be unique for the "{date_field}" date.')
 
     def filter_queryset(self, attrs, queryset, field_name, date_field_name):
-        value = attrs[self.field]
-        date = attrs[self.date_field]
+        value = attrs[field_name]
+        date = attrs[date_field_name]
 
         filter_kwargs = {}
         filter_kwargs[field_name] = value
@@ -387,8 +414,8 @@ class UniqueForMonthValidator(BaseUniqueForValidator):
     message = _('This field must be unique for the "{date_field}" month.')
 
     def filter_queryset(self, attrs, queryset, field_name, date_field_name):
-        value = attrs[self.field]
-        date = attrs[self.date_field]
+        value = attrs[field_name]
+        date = attrs[date_field_name]
 
         filter_kwargs = {}
         filter_kwargs[field_name] = value
@@ -400,8 +427,8 @@ class UniqueForYearValidator(BaseUniqueForValidator):
     message = _('This field must be unique for the "{date_field}" year.')
 
     def filter_queryset(self, attrs, queryset, field_name, date_field_name):
-        value = attrs[self.field]
-        date = attrs[self.date_field]
+        value = attrs[field_name]
+        date = attrs[date_field_name]
 
         filter_kwargs = {}
         filter_kwargs[field_name] = value

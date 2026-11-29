@@ -1346,6 +1346,78 @@ class TestUniquenessForDateValidation(TestCase):
             'published': datetime.date(2000, 1, 1)
         }
 
+    def test_partial_update_uses_instance_date(self):
+        """
+        An omitted date field should be read from the instance, so that an
+        update is validated against the date the record will have after saving.
+        """
+        UniqueForDateModel.objects.create(
+            slug='other',
+            published='2000-01-01',
+        )
+
+        serializer = UniqueForDateSerializer(
+            instance=self.instance,
+            data={'slug': 'other'},
+            partial=True,
+        )
+        assert not serializer.is_valid()
+        assert serializer.errors == {
+            'slug': ['This field must be unique for the "published" date.']
+        }
+
+        serializer = UniqueForDateSerializer(
+            instance=self.instance,
+            data={'slug': 'other', 'published': '2000-01-02'},
+            partial=True,
+        )
+        assert serializer.is_valid(), serializer.errors
+
+    def test_partial_update_excludes_current_instance_without_date(self):
+        serializer = UniqueForDateSerializer(
+            instance=self.instance,
+            data={'slug': 'existing'},
+            partial=True,
+        )
+        assert serializer.is_valid(), serializer.errors
+
+    def test_unique_for_date_with_source(self):
+        class AliasedSerializer(serializers.ModelSerializer):
+            name = serializers.CharField(source='slug')
+            day = serializers.DateField(source='published')
+
+            class Meta:
+                model = UniqueForDateModel
+                fields = ('name', 'day')
+
+        UniqueForDateModel.objects.create(
+            slug='other',
+            published='2000-01-01',
+        )
+
+        serializer = AliasedSerializer(data={'name': 'new'})
+        assert not serializer.is_valid()
+        assert serializer.errors == {
+            'day': ['This field is required.']
+        }
+
+        serializer = AliasedSerializer(
+            instance=self.instance,
+            data={'name': 'other'},
+            partial=True,
+        )
+        assert not serializer.is_valid()
+        assert serializer.errors == {
+            'name': ['This field must be unique for the "day" date.']
+        }
+
+        serializer = AliasedSerializer(
+            instance=self.instance,
+            data={'name': 'other', 'day': '2000-01-02'},
+            partial=True,
+        )
+        assert serializer.is_valid(), serializer.errors
+
     def test_many_update_requires_child_instance(self):
         serializer = UniqueForDateSerializer(
             instance=UniqueForDateModel.objects.all(),
