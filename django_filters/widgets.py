@@ -1,5 +1,7 @@
+import csv
 from collections.abc import Iterable
 from copy import deepcopy
+from io import StringIO
 from itertools import chain
 from re import search, sub
 
@@ -246,10 +248,66 @@ class QueryArrayWidget(BaseCSVWidget, forms.TextInput):
     2. Values can be provided as query array: ?foo[]=bar&foo[]=baz
     3. Values can be provided as query array: ?foo=bar&foo=baz
 
+    Set ``merge=True`` to read both the ``foo`` and ``foo[]`` keys, which is
+    useful when requests may come from clients using either notation.
+
     Note: Duplicate and empty values are skipped from results
     """
 
+    merge = False
+
+    def __init__(self, *args, merge=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if merge is not None:
+            self.merge = merge
+
+    def _split_csv(self, value):
+        row = next(csv.reader([value]))
+        return [item.strip() for item in row if item.strip()]
+
+    def _get_merged_values(self, data, name):
+        array_name = "%s[]" % name
+        values_list = []
+
+        if isinstance(data, MultiValueDict):
+            items = list(data.lists())
+        else:
+            items = []
+            for key, value in data.items():
+                if isinstance(value, str):
+                    value = [value]
+                elif not self._isiterable(value):
+                    value = [value]
+                items.append((key, value))
+
+        bare_values = [
+            value
+            for key, values in items
+            if key == name
+            for value in values
+            if value is not None and value != ""
+        ]
+        split_bare_value = len(bare_values) == 1
+
+        for key, values in items:
+            if key not in (name, array_name):
+                continue
+
+            for value in values:
+                if value is None or value == "":
+                    continue
+                if key == name and split_bare_value and isinstance(value, str):
+                    values_list.extend(self._split_csv(value))
+                else:
+                    values_list.append(value)
+
+        return values_list
+
     def value_from_datadict(self, data, files, name):
+        if self.merge:
+            ret = self._get_merged_values(data, name)
+            return list(dict.fromkeys(ret))
+
         if not isinstance(data, MultiValueDict):
             data = data.copy()
             for key, value in data.items():
@@ -268,4 +326,25 @@ class QueryArrayWidget(BaseCSVWidget, forms.TextInput):
         else:
             ret = []
 
-        return list(set(ret))
+        return list(dict.fromkeys(ret))
+
+    def render(self, name, value, attrs=None, renderer=None):
+        if not self.merge:
+            return super().render(name, value, attrs, renderer=renderer)
+
+        if not self._isiterable(value):
+            value = [value]
+
+        value = [
+            force_str(self.surrogate.format_value(v))
+            for v in value
+            if v is not None and v != ""
+        ]
+        if not value:
+            return self.surrogate.render(name, "", attrs, renderer=renderer)
+
+        output = StringIO()
+        csv.writer(output, lineterminator="").writerow(value)
+        value = output.getvalue()
+
+        return self.surrogate.render(name, value, attrs, renderer=renderer)

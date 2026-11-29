@@ -1,3 +1,7 @@
+import re
+from html import unescape
+from urllib.parse import urlencode
+
 from django.forms import NumberInput, Select, TextInput
 from django.http import QueryDict
 from django.test import TestCase
@@ -631,3 +635,68 @@ class QueryArrayWidgetTests(TestCase):
 
         result = w.value_from_datadict({}, {}, "price")
         self.assertEqual(result, [])
+
+    def test_widget_merge_mixed_query_keys(self):
+        w = QueryArrayWidget(merge=True)
+        data = QueryDict(
+            "topic=map&topic[]=road&topic=map&topic[]=culture%2Carts"
+        )
+
+        result = w.value_from_datadict(data, {}, "topic")
+
+        self.assertEqual(result, ["map", "road", "culture,arts"])
+
+    def test_widget_merge_preserves_first_seen_order(self):
+        w = QueryArrayWidget(merge=True)
+        data = QueryDict("topic[]=road&topic=map&topic[]=lake")
+
+        result = w.value_from_datadict(data, {}, "topic")
+
+        self.assertEqual(result, ["road", "lake", "map"])
+
+    def test_widget_merge_preserves_literal_comma_in_repeated_values(self):
+        w = QueryArrayWidget(merge=True)
+        data = QueryDict("topic=map&topic=culture%2Carts&topic=road")
+
+        result = w.value_from_datadict(data, {}, "topic")
+
+        self.assertEqual(result, ["map", "culture,arts", "road"])
+
+    def test_widget_merge_round_trip_with_literal_comma(self):
+        w = QueryArrayWidget(merge=True)
+        value = ["map", "road", "culture,arts"]
+
+        rendered = w.render("topic", value)
+        match = re.search(r'value="([^"]*)"', rendered)
+        self.assertIsNotNone(match)
+        rendered_value = unescape(match.group(1))
+        data = QueryDict(urlencode({"topic": rendered_value}))
+
+        result = w.value_from_datadict(data, {}, "topic")
+
+        self.assertEqual(result, value)
+
+    def test_widget_merge_renders_empty_value(self):
+        w = QueryArrayWidget(merge=True)
+
+        self.assertHTMLEqual(
+            w.render("topic", None),
+            """<input type="text" name="topic" />""",
+        )
+        self.assertHTMLEqual(
+            w.render("topic", []),
+            """<input type="text" name="topic" />""",
+        )
+        self.assertHTMLEqual(
+            w.render("topic", ""),
+            """<input type="text" name="topic" />""",
+        )
+
+    def test_widget_default_does_not_merge_query_keys(self):
+        w = QueryArrayWidget()
+
+        result = w.value_from_datadict(
+            QueryDict("topic=map&topic[]=road"), {}, "topic"
+        )
+
+        self.assertEqual(result, ["map"])

@@ -48,6 +48,32 @@ string values. It is expected that the field class handle a list of values as
 well as type conversion.
 
 
+.. _query-array-widget:
+.. class:: QueryArrayWidget
+
+This widget accepts multiple values using either repeated query keys
+(``?topic=map&topic=road``), array notation (``?topic[]=map&topic[]=road``),
+or a comma-separated value (``?topic=map,road``). Duplicate and empty values
+are removed while preserving the order in which values first appear.
+
+By default, only one key format is read at a time. Set ``merge=True`` to read
+repeated and array keys together, which is useful when requests may come from
+clients using either format:
+
+.. code-block:: python
+
+  topic = MultipleChoiceFilter(
+      choices=TOPIC_CHOICES,
+      widget=QueryArrayWidget(merge=True),
+  )
+
+Values provided with array notation, or as multiple repeated keys, are treated
+as literal values, so a value such as ``?topic[]=culture,arts`` remains a
+single choice. When using ``merge=True``, comma-separated values are quoted on
+render when needed so that they can be read back without losing their
+boundaries.
+
+
 .. _range-widget:
 .. class:: RangeWidget
 

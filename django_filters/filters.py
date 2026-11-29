@@ -29,6 +29,7 @@ from .fields import (
     TimeRangeField,
 )
 from .utils import get_model_field, label_for_filter
+from .widgets import QueryArrayWidget
 
 try:
     from django.utils.choices import normalize_choices
@@ -229,11 +230,24 @@ class MultipleChoiceFilter(Filter):
 
     always_filter = True
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, merge=False, **kwargs):
         kwargs.setdefault("distinct", True)
         self.conjoined = kwargs.pop("conjoined", False)
         self.null_value = kwargs.get("null_value", settings.NULL_CHOICE_VALUE)
+        self.merge = merge
+        if merge:
+            kwargs["widget"] = self._merge_widget(kwargs.get("widget"))
         super().__init__(*args, **kwargs)
+
+    def _merge_widget(self, widget):
+        if widget is None:
+            return QueryArrayWidget(merge=True)
+        if isinstance(widget, QueryArrayWidget):
+            widget.merge = True
+            return widget
+        if isinstance(widget, type) and issubclass(widget, QueryArrayWidget):
+            return type(widget.__name__, (widget,), {"merge": True})
+        return widget
 
     def is_noop(self, qs, value):
         """
@@ -259,7 +273,7 @@ class MultipleChoiceFilter(Filter):
 
         if not self.conjoined:
             q = Q()
-        for v in set(value):
+        for v in dict.fromkeys(value):
             if v == self.null_value:
                 v = None
             predicate = self.get_filter_predicate(v)
@@ -562,8 +576,16 @@ class BaseCSVFilter(Filter):
 
     base_field_class = BaseCSVField
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, merge=False, **kwargs):
         kwargs.setdefault("help_text", _("Multiple values may be separated by commas."))
+        if merge:
+            widget = kwargs.get("widget")
+            if widget is None:
+                kwargs["widget"] = QueryArrayWidget(merge=True)
+            elif isinstance(widget, QueryArrayWidget):
+                widget.merge = True
+            elif isinstance(widget, type) and issubclass(widget, QueryArrayWidget):
+                kwargs["widget"] = type(widget.__name__, (widget,), {"merge": True})
         super().__init__(*args, **kwargs)
 
         class ConcreteCSVField(self.base_field_class, self.field_class):

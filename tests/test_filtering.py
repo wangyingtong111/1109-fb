@@ -285,6 +285,31 @@ class MultipleChoiceFilterTests(TestCase):
             f.qs, ["alex", None], lambda o: o.author and str(o.author), False
         )
 
+    def test_filtering_with_merged_query_keys(self):
+        User.objects.create(username="alex", status=1)
+        User.objects.create(username="jacob", status=2)
+        User.objects.create(username="aaron", status=2)
+        User.objects.create(username="carl", status=0)
+
+        class F(FilterSet):
+            status = MultipleChoiceFilter(choices=STATUS_CHOICES, merge=True)
+
+            class Meta:
+                model = User
+                fields = ["status"]
+
+        data = QueryDict("status=0&status[]=1&status=0&status[]=2")
+        f = F(data, queryset=User.objects.order_by("username"))
+
+        self.assertTrue(f.is_valid())
+        self.assertEqual(f.form.cleaned_data["status"], ["0", "1", "2"])
+        self.assertQuerySetEqual(
+            f.qs,
+            ["aaron", "alex", "carl", "jacob"],
+            lambda o: o.username,
+            False,
+        )
+
 
 class TypedMultipleChoiceFilterTests(TestCase):
     def test_filtering(self):
@@ -1833,6 +1858,28 @@ class CSVFilterTests(TestCase):
 
         self.after_5pm = after_5pm.strftime("%Y-%m-%d %H:%M:%S.%f")
         self.before_5pm = before_5pm.strftime("%Y-%m-%d %H:%M:%S.%f")
+
+    def test_filtering_with_merged_query_keys_and_literal_comma(self):
+        class CharInFilter(BaseInFilter, CharFilter):
+            pass
+
+        class F(FilterSet):
+            username = CharInFilter(merge=True)
+
+            class Meta:
+                model = User
+                fields = ["username"]
+
+        data = QueryDict(
+            "username=alex&username[]=jacob&username=alex"
+            "&username[]=carl%2Cfoo"
+        )
+        f = F(data, queryset=User.objects.all())
+
+        self.assertTrue(f.is_valid())
+        self.assertEqual(
+            f.form.cleaned_data["username"], ["alex", "jacob", "carl,foo"]
+        )
 
     def test_numeric_filtering(self):
         F = self.user_filter
