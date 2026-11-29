@@ -241,5 +241,102 @@ describe Grape::Validations::Validators::AllOrNoneOfValidator do
         end
       end
     end
+
+    describe 'when reading request input' do
+      let(:app) do
+        Class.new(Grape::API) do
+          format :json
+
+          rescue_from Grape::Exceptions::ValidationErrors do |e|
+            error!(e.errors.transform_keys! { |key| key.join(',') }, 400)
+          end
+
+          params do
+            optional :notes
+            optional :start, type: Date, default: -> { Date.new(2026, 1, 1) }
+            optional :finish, type: Date
+            all_or_none_of :start, :finish, source: true
+          end
+          post '/request-input' do
+            { start: params[:start], finish: params[:finish], notes: params[:notes] }
+          end
+        end
+      end
+
+      let(:path) { '/request-input' }
+
+      context 'when the request sends neither range endpoint' do
+        let(:params) { { notes: 'updated' } }
+
+        it 'skips the group and keeps the default readable' do
+          validate
+
+          expect(last_response.status).to eq 201
+          expect(JSON.parse(last_response.body)).to eq(
+            'start' => '2026-01-01',
+            'finish' => nil,
+            'notes' => 'updated'
+          )
+        end
+      end
+
+      context 'when the request sends only start' do
+        let(:params) { { start: '2026-02-01', notes: 'updated' } }
+
+        it 'reports the incomplete group' do
+          validate
+
+          expect(last_response.status).to eq 400
+          expect(JSON.parse(last_response.body)).to eq(
+            'start,finish' => ['provide all or none of parameters']
+          )
+        end
+      end
+
+      context 'when the request sends both range endpoints' do
+        let(:params) { { start: '2026-02-01', finish: '2026-03-01', notes: 'updated' } }
+
+        it 'passes the group and keeps the submitted values' do
+          validate
+
+          expect(last_response.status).to eq 201
+          expect(JSON.parse(last_response.body)).to eq(
+            'start' => '2026-02-01',
+            'finish' => '2026-03-01',
+            'notes' => 'updated'
+          )
+        end
+      end
+    end
+
+    describe 'when not reading request input' do
+      let(:app) do
+        Class.new(Grape::API) do
+          rescue_from Grape::Exceptions::ValidationErrors do |e|
+            error!(e.errors.transform_keys! { |key| key.join(',') }, 400)
+          end
+
+          params do
+            optional :start, type: Integer, default: 4
+            optional :finish, type: Integer
+            all_or_none_of :start, :finish
+          end
+          post '/default-input' do
+          end
+        end
+      end
+
+      let(:path) { '/default-input' }
+      let(:params) { {} }
+
+      it 'keeps judging a service-side default as present' do
+        validate
+
+        expect(last_response.status).to eq 400
+        expect(JSON.parse(last_response.body)).to eq(
+          'start,finish' => ['provide all or none of parameters']
+        )
+      end
+    end
   end
 end

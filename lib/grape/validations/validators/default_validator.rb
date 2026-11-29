@@ -55,7 +55,11 @@ module Grape
         # check have nothing to add.
         def apply_defaults(params)
           @attrs.each do |attr_name|
-            params[attr_name] = @default_call.call(params) if params[attr_name].nil?
+            next unless params[attr_name].nil?
+
+            sourced = params.key?(attr_name)
+            params[attr_name] = @default_call.call(params)
+            ParamScopeTracker.current&.store_defaulted_key(params, attr_name) unless sourced
           end
         end
       end

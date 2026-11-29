@@ -7,6 +7,8 @@ module Grape
         def initialize(attrs, options, required, scope, opts)
           super
           @group = @attrs.uniq.freeze
+          @source_input = options_key?(:source) && options[:source]
+          ParamScopeTracker.track_defaults! if @source_input
         end
 
         # Group rules check their attributes together, so they cannot take
@@ -31,7 +33,10 @@ module Grape
         def present_attrs(params)
           return [] unless hash_like?(params)
 
-          group.select { |name| params.key?(name) }
+          tracker = ParamScopeTracker.current if @source_input
+          group.select do |name|
+            params.key?(name) && !tracker&.defaulted_key?(params, name)
+          end
         end
 
         def full_names(names) = names.map { |name| scope.full_name(name) }

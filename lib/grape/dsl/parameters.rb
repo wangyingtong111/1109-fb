@@ -147,8 +147,10 @@ module Grape
       end
 
       %i[mutually_exclusive exactly_one_of at_least_one_of all_or_none_of].each do |validator|
-        define_method validator do |*attrs, message: nil|
-          validates(param_names(attrs), { validator => { value: true, message: } })
+        define_method validator do |*attrs, message: nil, source: nil|
+          options = { value: true, message: }
+          options[:source] = source unless source.nil?
+          validates(param_names(attrs), { validator => options })
         end
       end
 

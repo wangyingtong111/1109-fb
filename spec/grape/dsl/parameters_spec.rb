@@ -242,6 +242,14 @@ describe Grape::DSL::Parameters do
 
       expect(subject.validates_reader).to eq([%i[media audio], { all_or_none_of: { value: true, message: nil } }])
     end
+
+    it 'forwards the source option' do
+      subject.all_or_none_of :media, :audio, source: true
+
+      expect(subject.validates_reader).to eq(
+        [%i[media audio], { all_or_none_of: { value: true, message: nil, source: true } }]
+      )
+    end
   end
 
   describe '#group' do

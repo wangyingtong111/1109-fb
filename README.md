@@ -1754,7 +1754,7 @@ params do
 end
 ```
 
-Note that using `:default` with `mutually_exclusive` will cause multiple parameters to always have a default value and raise a `Grape::Exceptions::Validation` mutually exclusive exception.
+Note that using `:default` with `mutually_exclusive` makes every defaulted parameter count as present, so the group raises `Grape::Exceptions::Validation`. Use `source: true` to judge the group by what the request sent instead.
 
 #### `at_least_one_of`
 
@@ -1781,6 +1781,22 @@ params do
   all_or_none_of :beer, :wine, :juice
 end
 ```
+
+Each of the group validators also accepts `source: true` to decide which
+parameters the request sent. A value filled in by `default` still reaches the
+endpoint and other validators, but does not count as sent by the group:
+
+```ruby
+params do
+  optional :start, type: Date, default: -> { Date.today }
+  optional :finish, type: Date
+  all_or_none_of :start, :finish, source: true
+end
+```
+
+Here a request that sends neither endpoint passes the group and keeps the
+default `start`. One that sends only `start` fails the group, while one that
+sends both is validated as usual.
 
 #### Nested `mutually_exclusive`, `exactly_one_of`, `at_least_one_of`, `all_or_none_of`
 

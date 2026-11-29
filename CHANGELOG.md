@@ -19,6 +19,7 @@
 * [#3097](https://github.com/ruby-grape/grape/pull/3097): Build param defaults and custom type coercions from frozen objects rather than procs - [@ericproulx](https://github.com/ericproulx).
 * [#3098](https://github.com/ruby-grape/grape/pull/3098): Look up the header versioner's vendor pattern once, when it is built - [@ericproulx](https://github.com/ericproulx).
 * [#3101](https://github.com/ruby-grape/grape/pull/3101): Run the test workflow on pushes to master only, not twice for a pull request's branch - [@dblock](https://github.com/dblock).
+* [#XXXX](https://github.com/ruby-grape/grape/pull/XXXX): Let group validators read request input with `source: true`, leaving configured defaults readable - [@wangyingtong111](https://github.com/wangyingtong111).
 * Your contribution here.
 
 #### Fixes
