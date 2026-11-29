@@ -1644,6 +1644,19 @@ params do
 end
 ```
 
+The `:values` rule can depend on another param in the same record. Give it a `:depends_on` key and one rule per dependency value. Inside an Array, each element is judged by the rule for its own dependency value:
+
+```ruby
+params do
+  requires :items, type: Array do
+    requires :unit, type: String
+    requires :qty, type: Integer, values: { depends_on: :unit, day: 1..3, visit: 1..5 }
+  end
+end
+```
+
+Here `qty: 4` is invalid for an item whose `unit` is `day`, but valid for one whose `unit` is `visit`. A missing dependency is reported as a missing dependency rather than judging the value against another item's rule. A `Proc` predicate can take the dependency as its second argument when `depends_on:` is declared alongside `values:`. Existing static collections and one-argument predicates keep their meaning.
+
 While Procs are convenient for single cases, consider using [Custom Validators](#custom-validators) in cases where a validation is used more than once.
 
 When using `optional` together with `:values`, a missing key, a `nil` value, and any value that coerces to `nil` (such as `""` for `type: Symbol`) all pass validation — `optional` collapses "key may be absent" with "value may be nil". To reject blank values while still allowing the key to be absent, add `allow_blank: false`:

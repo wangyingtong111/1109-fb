@@ -8,6 +8,9 @@ module Grape
 
         def initialize(attrs, options, required, scope, opts)
           super
+          @dependent = DependentValues.build(options)
+          return if @dependent
+
           values = option_value
 
           # Zero-arity procs return a collection per-request (e.g. DB-backed lists).
@@ -28,7 +31,7 @@ module Grape
 
           return if val.nil? && !required?
           return if blank_and_allowed?(val)
-          return if check_values?(val, attr_name)
+          return if @dependent ? dependent_values_match?(val, attr_name, params) : check_values?(val, attr_name, params)
 
           validation_error!(attr_name)
         end
@@ -40,16 +43,53 @@ module Grape
           val != false && val.blank? && allow_blank?
         end
 
-        def check_values?(val, attr_name)
-          param_array = val.nil? ? [nil] : Array.wrap(val)
-          return predicate_holds?(param_array, attr_name) if @values_is_predicate
+        def check_values?(val, attr_name, params)
+          param_array = param_array(val)
+          return predicate_holds?(param_array, attr_name, @values_call, params) if @values_is_predicate
 
           values = @values_call ? @values_call.call : @values
-          values.nil? || param_array.all? { |param| values.include?(param) }
+          collection_holds?(param_array, values)
         end
 
-        def predicate_holds?(param_array, attr_name)
-          param_array.all? { |param| @values_call.call(param) }
+        def dependent_values_match?(val, attr_name, params)
+          state, rule, dependency_value = @dependent.selection(params)
+
+          case state
+          when :missing
+            validation_error!(@dependent.dependency, translate(:presence))
+          when :not_found
+            false
+          else
+            dependent_rule_holds?(param_array(val), attr_name, rule, dependency_value, params)
+          end
+        end
+
+        def dependent_rule_holds?(param_array, attr_name, rule, dependency_value, params)
+          return collection_holds?(param_array, rule.call) if rule.is_a?(Proc) && rule.arity.zero?
+          return predicate_holds?(param_array, attr_name, rule, dependency_value, params) if rule.is_a?(Proc)
+
+          collection_holds?(param_array, rule)
+        end
+
+        def param_array(val)
+          val.nil? ? [nil] : Array.wrap(val)
+        end
+
+        def collection_holds?(param_array, values)
+          return true if values.nil?
+          return false unless values.respond_to?(:include?)
+
+          param_array.all? { |param| values.include?(param) }
+        end
+
+        def predicate_holds?(param_array, attr_name, predicate, *context)
+          param_array.all? do |param|
+            if predicate.arity > 1
+              predicate.call(param, *context.first(predicate.arity - 1))
+            else
+              predicate.call(param)
+            end
+          end
         rescue StandardError => e
           warn "Error '#{e}' raised while validating attribute '#{attr_name}'"
           false

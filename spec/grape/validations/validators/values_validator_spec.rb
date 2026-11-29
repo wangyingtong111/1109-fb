@@ -275,6 +275,48 @@ describe Grape::Validations::Validators::ValuesValidator do
     end
   end
 
+  describe 'rules selected by another param in the same item' do
+    let(:app) do
+      Class.new(Grape::API) do
+        format :json
+
+        params do
+          requires :items, type: Array do
+            requires :unit, type: String
+            requires :qty, type: Integer, values: { depends_on: :unit, day: 1..3, visit: 1..5 }
+          end
+        end
+        post('/dependent_values') { { items: params[:items] } }
+
+        params do
+          requires :items, type: Array do
+            optional :unit, type: String
+            requires :qty, type: Integer, values: { depends_on: :unit, day: 1..3, visit: 1..5 }
+          end
+        end
+        post('/dependent_values_optional_unit') { { items: params[:items] } }
+      end
+    end
+
+    def post_items(path, items)
+      post path, { items: items }.to_json, 'CONTENT_TYPE' => 'application/json'
+    end
+
+    it 'selects the range from each converted item' do
+      post_items '/dependent_values', [{ unit: 'day', qty: 4 }, { unit: 'visit', qty: 4 }]
+
+      expect(last_response.status).to eq(400)
+      expect(last_response.body).to eq({ error: 'items[0][qty] does not have a valid value' }.to_json)
+    end
+
+    it 'reports a missing dependency instead of judging the value against another item' do
+      post_items '/dependent_values_optional_unit', [{ qty: 4 }, { unit: 'visit', qty: 4 }]
+
+      expect(last_response.status).to eq(400)
+      expect(last_response.body).to eq({ error: 'items[0][unit] is missing' }.to_json)
+    end
+  end
+
   describe '/optional_with_array_of_string_values' do
     let(:app) do
       Class.new(Grape::API) do

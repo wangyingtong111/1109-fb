@@ -28,6 +28,7 @@ module Grape
       SPEC_CONSUMED_KEYS = %i[
         type types coerce coerce_with coerce_message
         presence message
+        depends_on depending_on
         fail_fast
         desc description documentation
       ].freeze
@@ -35,7 +36,8 @@ module Grape
       BOOLEAN_VALUES = [true, false].freeze
       private_constant :BOOLEAN_VALUES
 
-      attr_reader :raw, :coerce_type, :coerce_method, :coerce_message, :presence_options, :values, :except_values, :default, :allow_blank, :fail_fast, :shared_opts, :validator_entries
+      attr_reader :raw, :coerce_type, :coerce_method, :coerce_message, :presence_options, :values, :values_dependency,
+                  :except_values, :default, :allow_blank, :fail_fast, :shared_opts, :validator_entries
 
       def self.from(validations)
         new(validations)
@@ -50,7 +52,8 @@ module Grape
         @presence_options = raw[:presence]
         read_shared_opts(raw)
 
-        @guessed_coerce_type = guess_coerce_type(declared_coerce_type, @values, @except_values)
+        values_for_type = @values_dependency ? [@except_values] : [@values, @except_values]
+        @guessed_coerce_type = guess_coerce_type(declared_coerce_type, *values_for_type)
         @validator_entries = build_validator_entries(raw)
 
         validate!
@@ -70,9 +73,16 @@ module Grape
 
       # The values the declaration accepts, rejects and defaults to.
       def read_values(raw)
-        @values = resolve_value(raw[:values])
+        @values_dependency = DependentValues.dependency_for(raw[:values]) || raw[:depends_on] || raw[:depending_on]
+        @values = dependent_rule_values(raw[:values]) || resolve_value(raw[:values])
         @except_values = resolve_value(raw[:except_values])
         @default = raw[:default]
+      end
+
+      def dependent_rule_values(option)
+        return unless @values_dependency && option.is_a?(Hash) && !option.key?(:value)
+
+        DependentValues.rules_for(option, @values_dependency)
       end
 
       # What every validator of the declaration reads (see #shared_opts).
@@ -93,14 +103,15 @@ module Grape
       # are scalar), so the real +@coerce_type+ is never overwritten by it.
       def validate!
         check_incompatible_option_values(@default, @values, @except_values)
-        validate_value_coercion(@guessed_coerce_type, @values, @except_values)
+        validate_value_coercion(@guessed_coerce_type, @values) unless @values_dependency
+        validate_value_coercion(@guessed_coerce_type, @except_values)
       end
 
       def check_incompatible_option_values(default, values, except_values)
         return if default.nil? || default.is_a?(Proc)
 
         defaults = Array(default)
-        raise Grape::Exceptions::IncompatibleOptionValues.new(:default, default, :values, values) if any_outside?(defaults, values)
+        raise Grape::Exceptions::IncompatibleOptionValues.new(:default, default, :values, values) if !@values_dependency && any_outside?(defaults, values)
         raise Grape::Exceptions::IncompatibleOptionValues.new(:default, default, :except, except_values) if any_among?(defaults, except_values)
       end
 
@@ -139,9 +150,15 @@ module Grape
       end
 
       def build_validator_entries(raw)
-        raw.reject do |k, _|
+        entries = raw.reject do |k, _|
           SPEC_CONSUMED_KEYS.include?(k) || ParamsScope::RESERVED_DOCUMENTATION_KEYWORDS.include?(k)
-        end.freeze
+        end
+        entries = entries.merge(values: DependentValues.with_dependency(entries[:values], top_level_dependency?(raw))) if top_level_dependency?(raw)
+        entries.freeze
+      end
+
+      def top_level_dependency?(raw)
+        raw[:depends_on] || raw[:depending_on]
       end
 
       def parse_coerce(raw)
