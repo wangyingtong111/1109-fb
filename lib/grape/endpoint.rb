@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'English'
+
 module Grape
   # An Endpoint is the proxy scope in which all routing
   # blocks are executed. In other words, any methods
@@ -12,6 +14,13 @@ module Grape
     include Grape::DSL::InsideRoute
 
     attr_reader :env, :request, :endpoints
+
+    # The last lifecycle stage the request reached: +:before+,
+    # +:before_validation+, +:validation+, +:after_validation+, +:endpoint+,
+    # +:allowed_methods+, +:after+, +:response+ or +:complete+. A +finally+
+    # filter reads this to tell, for example, whether validation rejected the
+    # request after a lease was taken in +before+.
+    attr_reader :request_stage
 
     # Written out rather than delegated: the request path reads them, and a
     # +def_delegator+ method checks +defined?+ on every call.
@@ -194,15 +203,14 @@ module Grape
         @request = Grape::Request.new(env, build_params_with: @state.build_params_with)
         callbacks = @state.callbacks
         begin
+          @request_stage = :before
           run_filters callbacks, :before if callbacks
           @before_filter_passed = true
 
-          response_object = env.key?(Grape::Env::GRAPE_ALLOWED_METHODS) ? answer_allowed_methods : validate_and_execute(callbacks)
-          run_filters callbacks, :after if callbacks
-          build_response_cookies
-          rack_triplet(response_object)
+          response_object = execute_or_answer_allowed_methods(callbacks)
+          finish_request(callbacks, response_object)
         ensure
-          run_filters callbacks, :finally if callbacks
+          run_finally(callbacks, $ERROR_INFO)
         end
       end
     end
@@ -236,8 +244,16 @@ module Grape
       return if filters.empty?
 
       instrument_run_filters(filters, type) do
-        filters.each { |filter| instance_eval(&filter) }
+        filters.each { |filter| run_filter(filter, type) }
       end
+    end
+
+    # A +finally+ filter that asks for an argument receives the stage the
+    # request reached. Zero-arity blocks keep their existing +self+ only form.
+    def run_filter(filter, type)
+      return instance_exec(@request_stage, &filter) if type == :finally && filter.arity != 0
+
+      instance_eval(&filter)
     end
 
     def config
@@ -257,6 +273,7 @@ module Grape
       @stream = nil
       @body = nil
       @before_filter_passed = false
+      @request_stage = :not_started
       self
     end
 
@@ -298,13 +315,48 @@ module Grape
       validation_exceptions
     end
 
+    # The value the route answers with, or the answer to a request for a
+    # method its path has no route for.
+    def execute_or_answer_allowed_methods(callbacks)
+      return validate_and_execute(callbacks) unless env.key?(Grape::Env::GRAPE_ALLOWED_METHODS)
+
+      @request_stage = :allowed_methods
+      answer_allowed_methods
+    end
+
     # The route block's value, run once the params are validated between the
     # +before_validation+ and +after_validation+ filters.
     def validate_and_execute(callbacks)
+      @request_stage = :before_validation
       run_filters callbacks, :before_validation if callbacks
+      @request_stage = :validation
       run_validators(request:)
+      @request_stage = :after_validation
       run_filters callbacks, :after_validation if callbacks
+      @request_stage = :endpoint
       execute
+    end
+
+    def finish_request(callbacks, response_object)
+      @request_stage = :after
+      run_filters callbacks, :after if callbacks
+      @request_stage = :response
+      build_response_cookies
+      response = rack_triplet(response_object)
+      @request_stage = :complete
+      response
+    end
+
+    # A finalizer runs while an earlier failure may still be unwinding. If it
+    # raises then too, report that failure and keep the earlier one as the
+    # request's outcome; only a finalizer that fails a successful request
+    # replaces the response.
+    def run_finally(callbacks, original_error)
+      run_filters callbacks, :finally if callbacks
+    rescue StandardError => e
+      raise unless original_error
+
+      warn "caught error of type #{e.class} in finally callback inside #{self.class.name} : #{e.message}"
     end
 
     # The response #run answers with, its body +route_value+ unless the

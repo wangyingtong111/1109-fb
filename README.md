@@ -4073,6 +4073,24 @@ finally do
 end
 ```
 
+The block can take an argument to see how far the request got: `:before`,
+`:before_validation`, `:validation`, `:after_validation`, `:endpoint`,
+`:allowed_methods`, `:after`, `:response` or `:complete`. It can also read
+`request_stage` directly.
+
+```ruby
+before { @lease = Lease.take }
+
+finally do |stage|
+  @lease.release if @lease && stage == :validation
+end
+```
+
+If a `finally` block raises while an earlier error is already unwinding,
+Grape reports the finalizer's error but leaves the earlier error as the
+request's outcome. A failed finalizer on an otherwise successful request
+still raises.
+
 **Namespaces**
 
 Callbacks apply to each API call within and below the current namespace:

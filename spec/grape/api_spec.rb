@@ -2915,6 +2915,187 @@ describe Grape::API do
         end
       end
     end
+
+    context 'when validation rejects a request that took a lease' do
+      let(:trace) { [] }
+
+      before do
+        events = trace
+        subject.format :json
+        subject.before do
+          @lease = 'case-7'
+          events << [:before, request_stage]
+        end
+        subject.finally do |stage|
+          events << [:finally, stage]
+          events << [:release, @lease] if @lease
+        end
+        subject.params { requires :case_id, type: Integer }
+        subject.get('/leases') { { done: true } }
+      end
+
+      it 'releases the lease once and keeps the original field error' do
+        get '/leases'
+
+        expect(last_response.status).to eq 400
+        expect(JSON.parse(last_response.body)).to eq('error' => 'case_id is missing')
+        expect(trace).to eq([
+                              %i[before before],
+                              %i[finally validation],
+                              [:release, 'case-7']
+                            ])
+      end
+    end
+
+    context 'when validation rejects a request that never took a lease' do
+      let(:trace) { [] }
+
+      before do
+        events = trace
+        subject.format :json
+        subject.before { events << [:before, request_stage] }
+        subject.finally do |stage|
+          events << [:finally, stage]
+          events << [:release, @lease] if @lease
+        end
+        subject.params { requires :case_id, type: Integer }
+        subject.get('/leases') { { done: true } }
+      end
+
+      it 'runs the finalizer without releasing anything' do
+        get '/leases'
+
+        expect(last_response.status).to eq 400
+        expect(trace).to eq([
+                              %i[before before],
+                              %i[finally validation]
+                            ])
+      end
+    end
+
+    context 'when the request returns early from before with a lease' do
+      let(:trace) { [] }
+
+      before do
+        events = trace
+        subject.format :json
+        subject.before do
+          @lease = 'case-7'
+          events << [:before, request_stage]
+          error! 'early exit', 422
+        end
+        subject.finally do |stage|
+          events << [:finally, stage]
+          events << [:release, @lease] if @lease
+        end
+        subject.params { requires :case_id, type: Integer }
+        subject.get('/leases') { { done: true } }
+      end
+
+      it 'releases the lease and keeps the early response' do
+        get '/leases'
+
+        expect(last_response.status).to eq 422
+        expect(JSON.parse(last_response.body)).to eq('error' => 'early exit')
+        expect(trace).to eq([
+                              %i[before before],
+                              %i[finally before],
+                              [:release, 'case-7']
+                            ])
+      end
+    end
+
+    context 'when the finalizer fails during validation' do
+      let(:trace) { [] }
+
+      before do
+        events = trace
+        subject.format :json
+        subject.before { events << [:before, request_stage] }
+        subject.finally do |stage|
+          events << [:finally, stage]
+          raise 'cleanup failed'
+        end
+        subject.params { requires :case_id, type: Integer }
+        subject.get('/leases') { { done: true } }
+      end
+
+      it 'keeps the original validation error' do
+        expect { get '/leases' }.to output(/caught error of type RuntimeError in finally callback/).to_stderr
+
+        expect(last_response.status).to eq 400
+        expect(JSON.parse(last_response.body)).to eq('error' => 'case_id is missing')
+        expect(trace).to eq([
+                              %i[before before],
+                              %i[finally validation]
+                            ])
+      end
+    end
+
+    context 'when the finalizer fails during an unhandled endpoint error' do
+      let(:trace) { [] }
+
+      before do
+        events = trace
+        subject.finally do |stage|
+          events << [:finally, stage]
+          raise 'cleanup failed'
+        end
+        subject.get('/leases') do
+          events << [:endpoint, request_stage]
+          raise ArgumentError, 'business failed'
+        end
+      end
+
+      it 'keeps the original endpoint error' do
+        expect { get '/leases' }
+          .to output(/caught error of type RuntimeError in finally callback/).to_stderr
+          .and raise_error(ArgumentError, 'business failed')
+
+        expect(trace).to eq([
+                              %i[endpoint endpoint],
+                              %i[finally endpoint]
+                            ])
+      end
+    end
+
+    context 'when the finalizer fails on a successful request' do
+      before do
+        subject.finally { raise 'cleanup failed' }
+        subject.get('/leases') { 'success' }
+      end
+
+      it 'raises the finalizer error' do
+        expect { get '/leases' }.to raise_error(RuntimeError, 'cleanup failed')
+      end
+    end
+
+    context 'when the request succeeds' do
+      let(:trace) { [] }
+
+      before do
+        events = trace
+        subject.before { events << [:before, request_stage] }
+        subject.after { events << [:after, request_stage] }
+        subject.finally { |stage| events << [:finally, stage] }
+        subject.get('/leases') do
+          events << [:endpoint, request_stage]
+          'success'
+        end
+      end
+
+      it 'keeps after ahead of finally and reports the completed stage' do
+        get '/leases'
+
+        expect(last_response.body).to eq 'success'
+        expect(trace).to eq([
+                              %i[before before],
+                              %i[endpoint endpoint],
+                              %i[after after],
+                              %i[finally complete]
+                            ])
+      end
+    end
   end
 
   describe '.rescue_from' do
