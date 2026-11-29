@@ -41,17 +41,32 @@ module I18n
 
         pluralizer = pluralizer(locale)
         if pluralizer.respond_to?(:call)
+          explicit_numeric_priority = explicit_numeric_key_priority?
+
           # Deprecation: The use of the `zero` key in this way is incorrect.
           # Users that want a different string for the case of `count == 0` should use the explicit "0" key instead.
-          # We keep this incorrect behaviour for now for backwards compatibility until we can remove it.
+          # We keep this incorrect behaviour for backwards compatibility until we can remove it.
           # Ref: https://github.com/ruby-i18n/i18n/issues/629
-          return entry[:zero] if count == 0 && entry.has_key?(:zero)
+          #
+          # By default the legacy :zero key takes priority for count == 0.
+          # When `I18n.config.numeric_key_priority` is enabled the explicit
+          # "0" key (a CLDR explicit rule) wins instead, but :zero remains
+          # reachable as a fallback when no explicit "0" key is defined.
+          if count == 0 && entry.has_key?(:zero) && !explicit_numeric_priority
+            return entry[:zero]
+          end
 
           # "0" and "1" are special cases
           # https://unicode-org.github.io/cldr/ldml/tr35-numbers.html#Explicit_0_1_rules
           if count == 0 || count == 1
             value = entry[symbolic_count(count)]
             return value if value
+          end
+
+          # Numeric key priority enabled without an explicit "0" value: keep
+          # the legacy :zero category reachable as a fallback.
+          if count == 0 && explicit_numeric_priority && entry.has_key?(:zero)
+            return entry[:zero]
           end
 
           # Lateral Inheritance of "count" attribute (http://www.unicode.org/reports/tr35/#Lateral_Inheritance):
@@ -83,6 +98,10 @@ module I18n
       end
 
       private
+
+      def explicit_numeric_key_priority?
+        I18n.config.numeric_key_priority
+      end
 
       # Normalizes categories of 0.0 and 1.0
       # and returns the symbolic version

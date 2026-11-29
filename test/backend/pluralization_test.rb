@@ -41,6 +41,38 @@ class I18nBackendPluralizationTest < I18n::TestCase
     assert_equal 'zero', I18n.t(:count => 0, :default => @entry_with_zero, :locale => :xx)
   end
 
+  test "pluralization keeps :zero priority over explicit 0 by default (numeric_key_priority is off)" do
+    I18n.config.numeric_key_priority = false
+    assert_equal 'zero', I18n.t(:count => 0, :default => @entry_with_zero, :locale => :xx)
+    assert_equal 'zero', I18n.t(:count => 0.0, :default => @entry_with_zero, :locale => :xx)
+  end
+
+  test "pluralization picks explicit 0 rule first when numeric_key_priority is on, even when :zero exists" do
+    I18n.config.numeric_key_priority = true
+    assert_equal 'none', I18n.t(:count => 0, :default => @entry_with_zero, :locale => :xx)
+    assert_equal 'none', I18n.t(:count => 0.0, :default => @entry_with_zero, :locale => :xx)
+    assert_equal 'none', I18n.t(:count => -0, :default => @entry_with_zero, :locale => :xx)
+  end
+
+  test "pluralization still reaches :zero when numeric_key_priority is on but no explicit 0 rule is defined" do
+    I18n.config.numeric_key_priority = true
+    entry = { :zero => 'zero', :few => 'few', :other => 'other' }
+    assert_equal 'zero', I18n.t(:count => 0, :default => entry, :locale => :xx)
+  end
+
+  test "pluralization falls back to the locale rule category when numeric_key_priority is on and neither 0 nor :zero is defined" do
+    I18n.config.numeric_key_priority = true
+    entry = { :few => 'few', :other => 'other' }
+    assert_equal 'few', I18n.t(:count => 0, :default => entry, :locale => :xx)
+  end
+
+  test "pluralization with numeric_key_priority on keeps interpolation of the explicit 0 entry" do
+    I18n.config.numeric_key_priority = true
+    entry = { :"0" => 'no materials (%{count})', :zero => 'zero items', :other => '%{count} items' }
+    assert_equal 'no materials (0)', I18n.t(:count => 0, :default => entry, :locale => :xx)
+    assert_equal '2 items', I18n.t(:count => 2, :default => entry, :locale => :xx)
+  end
+
   test "pluralization picks explicit 0 rule for count == 0, since the explicit rule takes priority over the matching :few rule" do
     assert_equal 'none', I18n.t(:count => 0, :default => @entry, :locale => :xx)
     assert_equal 'none', I18n.t(:count => 0.0, :default => @entry, :locale => :xx)

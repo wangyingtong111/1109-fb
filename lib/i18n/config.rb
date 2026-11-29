@@ -180,6 +180,25 @@ module I18n
       @@enforce_available_locales = enforce_available_locales
     end
 
+    # Controls whether explicit numeric pluralization keys (the CLDR
+    # "Explicit 0/1 rules", e.g. the "0" key) take priority over the legacy
+    # +:zero+ plural category when +count == 0+.
+    #
+    # Defaults to +false+ for backwards compatibility: when an entry defines
+    # both a "0" key and a +:zero+ key, the +:zero+ key wins for +count == 0+.
+    #
+    # Set this to +true+ to let the explicit numeric "0" key win instead. The
+    # +:zero+ key stays reachable as a fallback when no explicit "0" key is
+    # defined, and regular plural categories (including the +:other+ fallback)
+    # keep working as before.
+    def numeric_key_priority
+      defined?(@@numeric_key_priority) ? @@numeric_key_priority : false
+    end
+
+    def numeric_key_priority=(numeric_key_priority)
+      @@numeric_key_priority = numeric_key_priority
+    end
+
     # Returns the current interpolation patterns. Defaults to
     # I18n::DEFAULT_INTERPOLATION_PATTERNS.
     def interpolation_patterns

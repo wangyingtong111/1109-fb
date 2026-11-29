@@ -66,6 +66,40 @@ I18n.config.with(locale: :ja).set!
 `set!` stores a frozen config in the current execution context.
 This keeps inherited state safe and lets updates happen by replacing config objects.
 
+### Pluralization: explicit numeric keys and the `:zero` category
+
+Pluralized entries may define both an explicit numeric `"0"` key (a CLDR
+[explicit 0/1 rule](https://unicode-org.github.io/cldr/ldml/tr35-numbers.html#Explicit_0_1_rules))
+and a generic `:zero` plural category:
+
+```yaml
+en:
+  materials:
+    "0": "No materials yet"
+    zero: "Zero items"
+    one: "%{count} item"
+    other: "%{count} items"
+```
+
+For backwards compatibility the legacy `:zero` category wins for `count == 0`
+by default. Set `I18n.config.numeric_key_priority = true` to let the explicit
+numeric `"0"` key take priority instead. With the flag enabled, passing `0` or
+`0.0` returns the `"0"` entry, while `:zero` remains reachable as a fallback
+when no explicit `"0"` key is defined:
+
+```ruby
+I18n.t("materials", count: 0)            # => "Zero items" (default behaviour)
+
+I18n.config.numeric_key_priority = true
+I18n.t("materials", count: 0)            # => "No materials yet"
+I18n.t("materials", count: 0.0)          # => "No materials yet"
+I18n.t("materials", count: 3)            # => "3 items"
+```
+
+When neither an explicit `"0"` nor a `:zero` key applies, lookup follows the
+locale's plural rule and then falls back to `:other`, with interpolation
+(e.g. `%{count}`) applied as usual.
+
 ## Features
 
 * Translation and localization
