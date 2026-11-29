@@ -227,6 +227,79 @@ describe Audited::Audit do
     end
   end
 
+  describe ".net_changes_for_request" do
+    let(:request_uuid) { SecureRandom.uuid }
+    let!(:user) { Models::ActiveRecord::User.create!(name: "Alice", status: "active") }
+    let!(:other_user) { Models::ActiveRecord::User.create!(name: "Bob", status: "active") }
+
+    def perform_in_request(uuid)
+      Audited.store[:current_request_uuid] = uuid
+      yield
+    ensure
+      Audited.store.delete(:current_request_uuid)
+    end
+
+    it "returns the net change of each auditable object in the request" do
+      perform_in_request(request_uuid) do
+        user.update!(status: "banned")
+        other_user.update!(name: "Bobby")
+      end
+
+      summary = Audited::Audit.net_changes_for_request(request_uuid)
+
+      expect(summary.keys).to contain_exactly([user.class.name, user.id], [other_user.class.name, other_user.id])
+      expect(summary[[user.class.name, user.id]]).to eq("status" => [0, 2])
+      expect(summary[[other_user.class.name, other_user.id]]).to eq("name" => ["Bob", "Bobby"])
+    end
+
+    it "nets out changes that return to their original value within the request" do
+      perform_in_request(request_uuid) do
+        user.update!(status: "banned")
+        user.update!(status: "active")
+        other_user.update!(name: "Bobby")
+      end
+
+      summary = Audited::Audit.net_changes_for_request(request_uuid)
+
+      expect(summary[[user.class.name, user.id]]).to eq({})
+      expect(summary[[other_user.class.name, other_user.id]]).to eq("name" => ["Bob", "Bobby"])
+    end
+
+    it "keeps the individual audits of each action queryable" do
+      perform_in_request(request_uuid) do
+        user.update!(status: "banned")
+        user.update!(status: "active")
+      end
+
+      audits = Audited::Audit.for_request(request_uuid).auditable_finder(user.id, user.class.name).ascending
+      expect(audits.size).to eq(2)
+      expect(audits.map { |audit| audit.audited_changes["status"] }).to eq([[0, 2], [2, 0]])
+      expect(user.audits.reload.count).to eq(3)
+    end
+
+    it "takes first and last values from each object's own version sequence" do
+      perform_in_request(request_uuid) do
+        user.update!(name: "Alice 2")
+        other_user.update!(name: "Bob 2")
+        user.update!(name: "Alice 3")
+      end
+
+      summary = Audited::Audit.net_changes_for_request(request_uuid)
+
+      expect(summary[[user.class.name, user.id]]).to eq("name" => ["Alice", "Alice 3"])
+      expect(summary[[other_user.class.name, other_user.id]]).to eq("name" => ["Bob", "Bob 2"])
+    end
+
+    it "ignores audits from other requests" do
+      perform_in_request(request_uuid) { user.update!(name: "Alice 2") }
+      perform_in_request(SecureRandom.uuid) { user.update!(name: "Alice 3") }
+
+      summary = Audited::Audit.net_changes_for_request(request_uuid)
+
+      expect(summary[[user.class.name, user.id]]).to eq("name" => ["Alice", "Alice 2"])
+    end
+  end
+
   describe "audited_classes" do
     it "should include audited classes" do
       expect(Audited::Audit.audited_classes).to include(Models::ActiveRecord::User)

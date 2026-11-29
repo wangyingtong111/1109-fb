@@ -1,5 +1,11 @@
 # Audited ChangeLog
 
+### Unreleased
+
+- Add `Audited::Audit.net_changes_for_request` and the `for_request` scope to
+  summarize the net change of each auditable object within a single request
+  while keeping the individual audits queryable.
+
 ### 5.8.0 (2024-11-08)
 - Allow calling audited multiple times - @mohammednasser-32
   [734](https://github.com/collectiveidea/audited/pull/734)  

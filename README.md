@@ -205,6 +205,34 @@ user.destroy
 user.audits.count # => 2
 ```
 
+### Summarizing audits per request
+
+Every audit records the `request_uuid` of the request it was created in. When a
+single request saves the same record multiple times, you can summarize the net
+change of the whole request without losing the underlying audits:
+
+```ruby
+user.update!(status: "banned")
+user.update!(status: "active")
+other_user.update!(name: "Bobby")
+
+Audited.audit_class.net_changes_for_request(request.uuid)
+# => {
+#   ["User", 1] => {},                        # status went active -> banned -> active
+#   ["User", 2] => {"name" => ["Bob", "Bobby"]}
+# }
+```
+
+Audits are grouped per auditable object (never merged across objects) and walked
+in each object's own version order, so each attribute maps to its
+`[first, last]` values of the request. Attributes that end the request with the
+same value they started with are omitted. The individual audits are kept, so you
+can always verify what was actually saved:
+
+```ruby
+Audited.audit_class.for_request(request.uuid)
+```
+
 ### Current User Tracking
 
 If you're using Audited in a Rails application, all audited changes made within a request will automatically be attributed to the current user. By default, Audited uses the `current_user` method in your controller.

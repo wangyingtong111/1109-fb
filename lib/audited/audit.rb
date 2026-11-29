@@ -65,6 +65,8 @@ module Audited
     scope :from_version, ->(version) { where("version >= ?", version) }
     scope :to_version, ->(version) { where("version <= ?", version) }
     scope :auditable_finder, ->(auditable_id, auditable_type) { where(auditable_id: auditable_id, auditable_type: auditable_type) }
+    scope :for_request, ->(request_uuid) { where(request_uuid: request_uuid) }
+
     # Return all audits older than the current one.
     def ancestors
       self.class.ascending.auditable_finder(auditable_id, auditable_type).to_version(version)
@@ -150,6 +152,41 @@ module Audited
       audits.each_with_object({}) do |audit, all|
         all.merge!(audit.new_attributes)
         all[:audit_version] = audit.version
+      end
+    end
+
+    # Returns the net change of each auditable object for all audits recorded
+    # within a single request, as a hash keyed by
+    # <tt>[auditable_type, auditable_id]</tt>. Each value maps changed
+    # attributes to their <tt>[first, last]</tt> values for the request.
+    #
+    # Audits are grouped per object and walked in version order, so the first
+    # and last values come from each object's own audit sequence and objects
+    # are never merged with one another. Attributes that end the request with
+    # the same value they started with (e.g. a status changed A -> B -> A)
+    # are omitted from the summary. The underlying audits are left untouched,
+    # so the individual actions remain queryable via +for_request+.
+    def self.net_changes_for_request(request_uuid)
+      grouped = for_request(request_uuid).group_by { |audit| [audit.auditable_type, audit.auditable_id] }
+      grouped.each_with_object({}) do |(auditable, audits), summary|
+        net_changes = {}
+
+        audits.sort_by(&:version).each do |audit|
+          audit.audited_changes.each do |attribute, values|
+            old_value, new_value =
+              case audit.action
+              when "update" then values
+              when "create" then [nil, values]
+              else [values, nil] # destroy
+              end
+
+            net_changes[attribute] = [old_value, nil] unless net_changes.key?(attribute)
+            net_changes[attribute][1] = new_value
+          end
+        end
+
+        net_changes.reject! { |_, (first, last)| first == last }
+        summary[auditable] = net_changes
       end
     end
 
