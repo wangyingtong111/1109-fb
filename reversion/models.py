@@ -150,7 +150,7 @@ class VersionQuerySet(models.QuerySet):
             object_id_cast_target = model._meta.get_field(object_id_field_name)
             casted_object_id = Cast(models.OuterRef("object_id"), object_id_cast_target)
             model_qs = (
-                model._default_manager
+                model._base_manager
                 .using(model_db)
                 .filter(**{object_id_field_name: casted_object_id})
             )
@@ -176,7 +176,7 @@ class VersionQuerySet(models.QuerySet):
             # We have to use a slow subquery.
             subquery = self.get_for_model(model, model_db=model_db).exclude(
                 object_id__in=list(
-                    model._default_manager.using(model_db).values_list(
+                    model._base_manager.using(model_db).values_list(
                         object_id_field_name, flat=True
                     ).order_by().iterator()
                 ),

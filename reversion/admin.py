@@ -18,7 +18,9 @@ from django.utils.translation import gettext as _
 
 from reversion.errors import RevertError
 from reversion.models import Version
-from reversion.revisions import is_active, register, is_registered, set_comment, create_revision, set_user, _get_options
+from reversion.revisions import (
+    is_active, register, is_registered, set_comment, create_revision, set_user, _get_content_type, _get_options,
+)
 from reversion.utils import mute_signals
 
 
@@ -296,9 +298,21 @@ class VersionAdmin(admin.ModelAdmin):
             raise PermissionDenied
         model = self.model
         opts = model._meta
+        model_dbs = (
+            Version.objects
+            .filter(content_type=_get_content_type(model, Version.objects.db))
+            .order_by()
+            .values_list("db", flat=True)
+            .distinct()
+        )
+        deleted_pks = []
+        for model_db in model_dbs.iterator():
+            deleted_pks.extend(
+                Version.objects.get_deleted(model, model_db=model_db).values_list("pk", flat=True)
+            )
         deleted = self._reversion_order_version_queryset(
             request,
-            Version.objects.get_deleted(self.model).select_related("revision")
+            Version.objects.filter(pk__in=deleted_pks).select_related("revision")
         )
         # Set the app name.
         request.current_app = self.admin_site.name
