@@ -7,6 +7,7 @@ from django.forms import formsets
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.decorators import classonlymethod
+from django.utils.hashable import make_hashable
 from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
 
@@ -201,6 +202,28 @@ class WizardView(TemplateView):
         # TODO: Add some kind of unique id to prefix
         return normalize_name(self.__class__.__name__)
 
+    def _get_data_signature(self):
+        """
+        Return a hashable snapshot of the data conditions may depend on.
+        """
+        data = self.storage.data
+        return make_hashable((
+            data.get(self.storage.step_data_key, {}),
+            data.get(self.storage.step_files_key, {}),
+            data.get(self.storage.extra_data_key, {}),
+        ))
+
+    def _clear_cleaned_data_cache(self):
+        for attr_name in list(self.__dict__):
+            if attr_name.startswith('_cleaned_data_cache_'):
+                delattr(self, attr_name)
+        self._cleaned_data_signature = None
+
+    def _sync_cleaned_data_cache(self, data_signature):
+        if getattr(self, '_cleaned_data_signature', None) != data_signature:
+            self._clear_cleaned_data_cache()
+            self._cleaned_data_signature = data_signature
+
     def get_form_list(self):
         """
         This method returns a form_list based on the initial form list but
@@ -214,30 +237,36 @@ class WizardView(TemplateView):
         """
         # Sort condition_dict since its key order doesn't affect the result.
         # Leave form_list unsorted so that reordering steps invalidates the cache.
+        data_signature = self._get_data_signature()
         cache_signature = (
             tuple(sorted(self.condition_dict.items())),
             tuple(self.form_list.items()),
+            data_signature,
         )
         if (hasattr(self, '_resolved_form_list') and
             self._cache_signature == cache_signature):
             return self._resolved_form_list.copy()
 
-        form_list = OrderedDict()
         if getattr(self, '_check_cond_started', False):
             # Guard against infinite recursion, in the case a get_form_list is
             # called in the context of a condition() call.
             return self.form_list
+
+        self._sync_cleaned_data_cache(data_signature)
+        form_list = OrderedDict()
         self._check_cond_started = True
-        for form_key, form_class in self.form_list.items():
-            # try to fetch the value from condition list, by default, the form
-            # gets passed to the new list.
-            condition = self.condition_dict.get(form_key, True)
-            if callable(condition):
-                # call the value if needed, passes the current instance.
-                condition = condition(self)
-            if condition:
-                form_list[form_key] = form_class
-        del self._check_cond_started
+        try:
+            for form_key, form_class in self.form_list.items():
+                # try to fetch the value from condition list, by default, the form
+                # gets passed to the new list.
+                condition = self.condition_dict.get(form_key, True)
+                if callable(condition):
+                    # call the value if needed, passes the current instance.
+                    condition = condition(self)
+                if condition:
+                    form_list[form_key] = form_class
+        finally:
+            del self._check_cond_started
         self._resolved_form_list = form_list
         self._cache_signature = cache_signature
         return form_list
@@ -311,14 +340,13 @@ class WizardView(TemplateView):
         # and try to validate
         if form.is_valid():
             # if the form is valid, store the cleaned data and files.
-            self.storage.set_step_data(self.steps.current, self.process_step(form))
-            self.storage.set_step_files(self.steps.current, self.process_step_files(form))
+            current_step = self.steps.current
+            self.storage.set_step_data(current_step, self.process_step(form))
+            self.storage.set_step_files(current_step, self.process_step_files(form))
             # Clear caches as changed step data could affect conditions
-            del self._resolved_form_list
-            del self._cache_signature
-            for attr_name in list(self.__dict__.keys()):
-                if attr_name.startswith('_cleaned_data_cache_'):
-                    delattr(self, attr_name)
+            self.__dict__.pop('_resolved_form_list', None)
+            self.__dict__.pop('_cache_signature', None)
+            self._clear_cleaned_data_cache()
 
             # check if the current step is the last step
             if self.steps.current == self.steps.last:
@@ -523,9 +551,10 @@ class WizardView(TemplateView):
         If the data doesn't validate, None will be returned.
         """
         if step in self.form_list:
+            self._sync_cleaned_data_cache(self._get_data_signature())
             cache_key = f'_cleaned_data_cache_{step}'
-            if cached_data := getattr(self, cache_key, None):
-                return cached_data
+            if cache_key in self.__dict__:
+                return getattr(self, cache_key)
             form_obj = self.get_form(
                 step=step,
                 data=self.storage.get_step_data(step),

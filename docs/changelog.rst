@@ -6,6 +6,9 @@ This page details the changes in the various ``django-formtools`` releases.
 Unreleased
 ----------
 
+- Recalculate conditional wizard steps when step data changes during the same
+  request.
+
 - Added support for Django 6.1
 
 - Removed support for Python < 3.11

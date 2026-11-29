@@ -160,6 +160,75 @@ class FormTests(TestCase):
         response, instance = testform(request)
         self.assertEqual(instance.get_next_step(), 'step2')
 
+    def test_form_condition_updates_with_step_data(self):
+        class ApplicationTypeStep(forms.Form):
+            application_type = forms.ChoiceField(choices=(
+                ('individual', 'Individual'),
+                ('organization', 'Organization'),
+            ))
+
+        class OrganizationStep(forms.Form):
+            organization_name = forms.CharField()
+
+        class ConfirmationStep(forms.Form):
+            confirmed = forms.BooleanField()
+
+        condition_calls = []
+
+        def show_organization(wizard):
+            data = wizard.get_cleaned_data_for_step('type') or {}
+            condition_calls.append(data)
+            return data.get('application_type') == 'organization'
+
+        testform = TestWizard.as_view(
+            [
+                ('type', ApplicationTypeStep),
+                ('organization', OrganizationStep),
+                ('confirm', ConfirmationStep),
+            ],
+            condition_dict={'organization': show_organization},
+        )
+        request = get_request()
+        response, instance = testform(request)
+
+        self.assertEqual(list(instance.get_form_list()), ['type', 'confirm'])
+        calls_before_write = len(condition_calls)
+
+        instance.storage.set_step_data(
+            'type',
+            {'type-application_type': ['organization']},
+        )
+
+        self.assertEqual(
+            list(instance.get_form_list()),
+            ['type', 'organization', 'confirm'],
+        )
+        self.assertEqual(len(condition_calls), calls_before_write + 1)
+        self.assertEqual(
+            condition_calls[-1],
+            {'application_type': 'organization'},
+        )
+
+        instance.get_form_list()
+        self.assertEqual(len(condition_calls), calls_before_write + 1)
+
+    def test_cleaned_data_updates_with_step_data(self):
+        testform = TestWizard.as_view([('start', Step1), ('step2', Step2)])
+        request = get_request()
+        response, instance = testform(request)
+
+        instance.storage.set_step_data('start', {'start-name': ['first']})
+        self.assertEqual(
+            instance.get_cleaned_data_for_step('start'),
+            {'name': 'first'},
+        )
+
+        instance.storage.set_step_data('start', {'start-name': ['second']})
+        self.assertEqual(
+            instance.get_cleaned_data_for_step('start'),
+            {'name': 'second'},
+        )
+
     def test_form_condition_avoid_recursion(self):
         def subsequent_step_check(wizard):
             data = wizard.get_cleaned_data_for_step('step3') or {}
