@@ -178,11 +178,13 @@ Would serialize to a representation like this:
 By default this field is read-write, although you can change this behavior using the `read_only` flag.
 
 !!! note
-    This field is designed for objects that map to a URL that accepts a single URL keyword argument, as set using the `lookup_field` and `lookup_url_kwarg` arguments.
+    By default this field is designed for objects that map to a URL that accepts a single URL keyword argument, as set using the `lookup_field` and `lookup_url_kwarg` arguments.
 
     This is suitable for URLs that contain a single primary key or slug argument as part of the URL.
 
-    If you require more complex hyperlinked representation you'll need to customize the field, as described in the [custom hyperlinked fields](#custom-hyperlinked-fields) section, below.
+    For URLs that contain more than one lookup component, use `lookup_fields` to declare all of the object fields and URL keyword arguments together.
+
+    If you require any other more complex hyperlinked representation you'll need to customize the field, as described in the [custom hyperlinked fields](#custom-hyperlinked-fields) section, below.
 
 **Arguments**:
 
@@ -192,7 +194,23 @@ By default this field is read-write, although you can change this behavior using
 * `allow_null` - If set to `True`, the field will accept values of `None` or the empty string for nullable relationships. Defaults to `False`.
 * `lookup_field` - The field on the target that should be used for the lookup.  Should correspond to a URL keyword argument on the referenced view.  Default is `'pk'`.
 * `lookup_url_kwarg` - The name of the keyword argument defined in the URL conf that corresponds to the lookup field. Defaults to using the same value as `lookup_field`.
+* `lookup_fields` - An ordered sequence of field names, `(field, url_kwarg)` pairs, or a mapping of field names to URL keyword arguments. Use this instead of `lookup_field` when the target URL contains more than one lookup component. The same declaration is used when generating and when resolving the hyperlink.
+* `lookup_url_kwargs` - The URL keyword argument names to use with `lookup_fields`, either as a sequence in the same order as `lookup_fields` or as a mapping keyed by field name.
 * `format` - If using format suffixes, hyperlinked fields will use the same format suffix for the target unless overridden by using the `format` argument.
+
+For example, an object addressed by both a book number and an item number:
+
+    class EditionSerializer(serializers.ModelSerializer):
+        url = serializers.HyperlinkedIdentityField(
+            view_name='edition-detail',
+            lookup_fields=['book', 'item'],
+        )
+
+With URL configuration such as:
+
+    path('editions/<str:book>/<str:item>/', EditionDetail.as_view(), name='edition-detail')
+
+The generated URL contains the original `book` and `item` values as separate path segments. A URL containing a missing component does not resolve to an object, and no partial hyperlink is generated when either value is missing on the object.
 
 ### SlugRelatedField
 
@@ -261,6 +279,8 @@ This field is always read-only.
 * `view_name` - The view name that should be used as the target of the relationship.  If you're using [the standard router classes][routers] this will be a string with the format `<model_name>-detail`.  **required**.
 * `lookup_field` - The field on the target that should be used for the lookup.  Should correspond to a URL keyword argument on the referenced view.  Default is `'pk'`.
 * `lookup_url_kwarg` - The name of the keyword argument defined in the URL conf that corresponds to the lookup field. Defaults to using the same value as `lookup_field`.
+* `lookup_fields` - An ordered sequence of field names, `(field, url_kwarg)` pairs, or a mapping of field names to URL keyword arguments. Use this when the target URL contains more than one lookup component.
+* `lookup_url_kwargs` - The URL keyword argument names to use with `lookup_fields`, either as a sequence in the same order as `lookup_fields` or as a mapping keyed by field name.
 * `format` - If using format suffixes, hyperlinked fields will use the same format suffix for the target unless overridden by using the `format` argument.
 
 ---

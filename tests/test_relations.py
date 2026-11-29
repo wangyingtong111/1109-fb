@@ -152,6 +152,12 @@ class TestProxiedPrimaryKeyRelatedField(APISimpleTestCase):
 
 
 urlpatterns = [
+    path('example/<str:book>/<str:item>/', lambda: None, name='example-pair'),
+    path(
+        'editions/<str:volume>/<str:entry>/',
+        lambda: None,
+        name='edition-pair',
+    ),
     path('example/<path:name>/', lambda: None, name='example'),
 ]
 
@@ -240,6 +246,136 @@ class TestHyperlinkedRelatedField(APISimpleTestCase):
 
     def test_hyperlinked_related_queryset_value_error(self):
         self.hyperlinked_related_queryset_error(ValueError)
+
+
+@override_settings(ROOT_URLCONF='tests.test_relations')
+class TestHyperlinkedRelatedFieldCompositeLookup(APISimpleTestCase):
+    def setUp(self):
+        self.queryset = MockQueryset([
+            MockObject(pk=1, book='north-7', item='item-2'),
+            MockObject(pk=2, book='north-7', item='item-3'),
+        ])
+        self.field = serializers.HyperlinkedRelatedField(
+            view_name='example-pair',
+            lookup_fields=['book', 'item'],
+            queryset=self.queryset,
+        )
+        self.reverse_calls = []
+
+        def pair_reverse(view_name, kwargs=None, request=None, format=None):
+            self.reverse_calls.append(kwargs)
+            return '/%s/%s/%s/' % (
+                view_name, kwargs['book'], kwargs['item']
+            )
+
+        self.field.reverse = pair_reverse
+        self.field._context = {'request': True}
+
+    def test_composite_representation_uses_both_original_values(self):
+        representation = self.field.to_representation(self.queryset.items[0])
+        assert representation == '/example-pair/north-7/item-2/'
+        assert self.reverse_calls == [{
+            'book': 'north-7',
+            'item': 'item-2',
+        }]
+
+    def test_composite_get_url_with_real_reverse(self):
+        field = serializers.HyperlinkedRelatedField(
+            view_name='example-pair',
+            lookup_fields=['book', 'item'],
+            queryset=self.queryset,
+        )
+        assert field.get_url(
+            self.queryset.items[0], 'example-pair', None, None
+        ) == '/example/north-7/item-2/'
+
+    def test_composite_lookup_round_trip(self):
+        instance = self.field.to_internal_value(
+            'http://example.org/example/north-7/item-2/'
+        )
+        assert instance is self.queryset.items[0]
+
+    def test_composite_lookup_does_not_exist(self):
+        with pytest.raises(serializers.ValidationError) as excinfo:
+            self.field.to_internal_value(
+                'http://example.org/example/north-7/item-4/'
+            )
+        msg = excinfo.value.detail[0]
+        assert msg == 'Invalid hyperlink - Object does not exist.'
+
+    def test_composite_representation_missing_component(self):
+        instance = MockObject(pk=3, book='north-7')
+        assert self.field.to_representation(instance) is None
+        assert self.reverse_calls == []
+
+    def test_composite_representation_empty_component(self):
+        instance = MockObject(pk=3, book='north-7', item='')
+        assert self.field.to_representation(instance) is None
+        assert self.reverse_calls == []
+
+    def test_composite_lookup_missing_component(self):
+        with pytest.raises(ObjectDoesNotExist):
+            self.field.get_object(
+                'example-pair', (), {'book': 'north-7'}
+            )
+
+    def test_composite_nested_source(self):
+        queryset = MockQueryset([
+            MockObject(
+                pk=1,
+                catalog=MockObject(book='north-7', item='item-2'),
+            ),
+        ])
+        field = serializers.HyperlinkedRelatedField(
+            view_name='example-pair',
+            lookup_fields=[
+                ('catalog__book', 'book'),
+                ('catalog__item', 'item'),
+            ],
+            queryset=queryset,
+        )
+        field.reverse = lambda view_name, kwargs=None, **extra: (
+            '/%s/%s/%s/' % (
+                view_name, kwargs['book'], kwargs['item']
+            )
+        )
+        field._context = {'request': True}
+
+        instance = queryset.items[0]
+        representation = field.to_representation(instance)
+        assert representation == '/example-pair/north-7/item-2/'
+        assert field.to_internal_value(
+            'http://example.org/example/north-7/item-2/'
+        ) is instance
+
+    def test_composite_mapping_and_separate_url_kwargs(self):
+        field = serializers.HyperlinkedRelatedField(
+            view_name='example-pair',
+            lookup_fields=['book', 'item'],
+            lookup_url_kwargs=['book', 'item'],
+            queryset=self.queryset,
+        )
+        assert field.get_lookup_pairs() == [
+            ('book', 'book'),
+            ('item', 'item'),
+        ]
+
+    def test_composite_mapping_to_different_url_kwargs(self):
+        field = serializers.HyperlinkedRelatedField(
+            view_name='edition-pair',
+            lookup_fields={
+                'book': 'volume',
+                'item': 'entry',
+            },
+            queryset=self.queryset,
+        )
+        instance = self.queryset.items[0]
+        assert field.get_url(
+            instance, 'edition-pair', None, None
+        ) == '/editions/north-7/item-2/'
+        assert field.to_internal_value(
+            'http://example.org/editions/north-7/item-2/'
+        ) is instance
 
 
 class TestHyperlinkedIdentityField(APISimpleTestCase):

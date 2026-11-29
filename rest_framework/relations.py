@@ -276,6 +276,9 @@ class PrimaryKeyRelatedField(RelatedField):
 
 class HyperlinkedRelatedField(RelatedField):
     lookup_field = 'pk'
+    lookup_fields = None
+    lookup_url_kwarg = None
+    lookup_url_kwargs = None
     view_name = None
 
     default_error_messages = {
@@ -290,8 +293,49 @@ class HyperlinkedRelatedField(RelatedField):
         if view_name is not None:
             self.view_name = view_name
         assert self.view_name is not None, 'The `view_name` argument is required.'
-        self.lookup_field = kwargs.pop('lookup_field', self.lookup_field)
-        self.lookup_url_kwarg = kwargs.pop('lookup_url_kwarg', self.lookup_field)
+
+        lookup_field = kwargs.pop('lookup_field', self.lookup_field)
+        lookup_url_kwarg = kwargs.pop(
+            'lookup_url_kwarg', self.lookup_url_kwarg
+        )
+        lookup_fields = kwargs.pop('lookup_fields', self.lookup_fields)
+        lookup_url_kwargs = kwargs.pop(
+            'lookup_url_kwargs', self.lookup_url_kwargs
+        )
+
+        self.lookup_fields = lookup_fields
+        self.lookup_url_kwargs = lookup_url_kwargs
+
+        if lookup_fields is not None:
+            fields = lookup_fields
+        elif isinstance(lookup_field, (dict, list, tuple)):
+            fields = lookup_field
+        else:
+            fields = None
+
+        if fields is None:
+            self.lookup_field = lookup_field
+            self.lookup_url_kwarg = (
+                lookup_field if lookup_url_kwarg is None else lookup_url_kwarg
+            )
+            self._lookup_field_pairs = None
+        else:
+            url_kwargs = lookup_url_kwargs
+            if url_kwargs is None:
+                url_kwargs = lookup_url_kwarg
+            self._lookup_field_pairs = self._normalize_lookup_pairs(
+                fields, url_kwargs
+            )
+            self.lookup_field = lookup_field
+            if lookup_url_kwarg is not None:
+                self.lookup_url_kwarg = lookup_url_kwarg
+            elif len(self._lookup_field_pairs) == 1:
+                self.lookup_url_kwarg = self._lookup_field_pairs[0][1]
+            else:
+                self.lookup_url_kwarg = [
+                    url_kwarg for _, url_kwarg in self._lookup_field_pairs
+                ]
+
         self.format = kwargs.pop('format', None)
 
         # We include this simply for dependency injection in tests.
@@ -301,8 +345,131 @@ class HyperlinkedRelatedField(RelatedField):
 
         super().__init__(**kwargs)
 
+    @staticmethod
+    def _normalize_lookup_pairs(fields, url_kwargs=None):
+        """
+        Return an ordered list of ``(object field, URL kwarg)`` pairs.
+
+        ``fields`` may be a sequence of field names, a sequence of
+        ``(field, url_kwarg)`` pairs, or a mapping of field names to URL
+        kwargs. ``url_kwargs`` may supply the URL kwargs separately, either
+        positionally or as a mapping keyed by field name.
+        """
+        if isinstance(fields, str):
+            fields = [fields]
+
+        if isinstance(fields, dict):
+            pairs = []
+            for field_name, url_kwarg in fields.items():
+                if not isinstance(url_kwarg, str):
+                    raise ImproperlyConfigured(
+                        '`lookup_fields` mappings must map field names to '
+                        'URL keyword argument names.'
+                    )
+                pairs.append((field_name, url_kwarg))
+        else:
+            pairs = []
+            for item in fields:
+                if isinstance(item, str):
+                    pairs.append((item, None))
+                elif isinstance(item, (list, tuple)) and len(item) == 2:
+                    pairs.append((item[0], item[1]))
+                else:
+                    raise ImproperlyConfigured(
+                        '`lookup_fields` must contain field names or '
+                        '(field, url_kwarg) pairs.'
+                    )
+
+        if not pairs:
+            raise ImproperlyConfigured(
+                '`lookup_fields` must contain at least one field.'
+            )
+
+        url_kwargs_by_field = {}
+        if isinstance(url_kwargs, str):
+            if len(pairs) != 1:
+                raise ImproperlyConfigured(
+                    'A single `lookup_url_kwarg` requires exactly one lookup '
+                    'field.'
+                )
+            url_kwargs_by_field[pairs[0][0]] = url_kwargs
+        elif isinstance(url_kwargs, dict):
+            url_kwargs_by_field = url_kwargs
+        elif url_kwargs is not None:
+            url_kwargs = list(url_kwargs)
+            if len(url_kwargs) != len(pairs):
+                raise ImproperlyConfigured(
+                    '`lookup_url_kwargs` must have the same length as '
+                    '`lookup_fields`.'
+                )
+            url_kwargs_by_field = {
+                field_name: url_kwarg
+                for (field_name, _), url_kwarg in zip(pairs, url_kwargs)
+            }
+
+        normalized = []
+        for field_name, url_kwarg in pairs:
+            url_kwarg = url_kwargs_by_field.get(field_name, url_kwarg)
+            if url_kwarg is None:
+                url_kwarg = field_name
+            normalized.append((field_name, url_kwarg))
+        return normalized
+
+    def get_lookup_pairs(self):
+        """
+        Return the ordered ``(object field, URL kwarg)`` declarations used
+        for both URL generation and URL lookup.
+        """
+        if self._lookup_field_pairs is not None:
+            return list(self._lookup_field_pairs)
+        return [(self.lookup_field, self.lookup_url_kwarg)]
+
     def use_pk_only_optimization(self):
-        return self.lookup_field == 'pk'
+        return (
+            self._lookup_field_pairs is None and
+            self.lookup_field == 'pk'
+        )
+
+    @staticmethod
+    def _get_lookup_value(obj, field_name):
+        """
+        Read a (possibly nested) lookup value from an object.
+        """
+        try:
+            value = getattr(obj, field_name)
+        except AttributeError:
+            attrs = field_name.replace('__', '.').split('.')
+            value = get_attribute(obj, attrs)
+        if is_simple_callable(value):
+            value = value()
+        return value
+
+    @staticmethod
+    def _get_queryset_lookup_name(field_name):
+        return field_name.replace('.', '__')
+
+    @staticmethod
+    def _is_missing_lookup_value(value):
+        return value is None or value == ''
+
+    def _get_composite_object(self, view_kwargs):
+        lookup_kwargs = {}
+        for field_name, url_kwarg in self._lookup_field_pairs:
+            if url_kwarg not in view_kwargs:
+                raise ObjectDoesNotExist(
+                    'Missing URL keyword argument "%s" for lookup field "%s".'
+                    % (url_kwarg, field_name)
+                )
+            lookup_value = view_kwargs[url_kwarg]
+            if self._is_missing_lookup_value(lookup_value):
+                raise ObjectDoesNotExist(
+                    'Empty URL keyword argument "%s" for lookup field "%s".'
+                    % (url_kwarg, field_name)
+                )
+            lookup_kwargs[
+                self._get_queryset_lookup_name(field_name)
+            ] = lookup_value
+        return lookup_kwargs
 
     def get_object(self, view_name, view_args, view_kwargs):
         """
@@ -311,6 +478,18 @@ class HyperlinkedRelatedField(RelatedField):
         Takes the matched URL conf arguments, and should return an
         object instance, or raise an `ObjectDoesNotExist` exception.
         """
+        if self._lookup_field_pairs is not None:
+            lookup_kwargs = self._get_composite_object(view_kwargs)
+            queryset = self.get_queryset()
+            try:
+                return queryset.get(**lookup_kwargs)
+            except ValueError:
+                exc = ObjectValueError(str(sys.exc_info()[1]))
+                raise exc.with_traceback(sys.exc_info()[2])
+            except TypeError:
+                exc = ObjectTypeError(str(sys.exc_info()[1]))
+                raise exc.with_traceback(sys.exc_info()[2])
+
         lookup_value = view_kwargs[self.lookup_url_kwarg]
         lookup_kwargs = {self.lookup_field: lookup_value}
         queryset = self.get_queryset()
@@ -334,6 +513,20 @@ class HyperlinkedRelatedField(RelatedField):
         # Unsaved objects will not yet have a valid URL.
         if hasattr(obj, 'pk') and obj.pk in (None, ''):
             return None
+
+        if self._lookup_field_pairs is not None:
+            lookup_kwargs = {}
+            for field_name, url_kwarg in self._lookup_field_pairs:
+                try:
+                    lookup_value = self._get_lookup_value(obj, field_name)
+                except (AttributeError, KeyError, ObjectDoesNotExist):
+                    return None
+                if self._is_missing_lookup_value(lookup_value):
+                    return None
+                lookup_kwargs[url_kwarg] = lookup_value
+            return self.reverse(
+                view_name, kwargs=lookup_kwargs, request=request, format=format
+            )
 
         lookup_value = getattr(obj, self.lookup_field)
         kwargs = {self.lookup_url_kwarg: lookup_value}
