@@ -101,8 +101,10 @@ module Grape
       # @param group [Hash] group options for this scope
       # @param dependent_on [Array<Symbol, Hash>] if present, this scope should
       #   only validate if these params are present in the parent scope
+      # @param dependent_on_parent [Boolean] whether the dependency is read
+      #   from the params one nesting level up rather than from this scope's
       # @yield the instance context, open for parameter definitions
-      def initialize(api:, element: nil, element_renamed: nil, parent: nil, optional: false, type: nil, group: nil, dependent_on: nil, &block)
+      def initialize(api:, element: nil, element_renamed: nil, parent: nil, optional: false, type: nil, group: nil, dependent_on: nil, dependent_on_parent: false, &block)
         @element          = element
         @element_renamed  = element_renamed
         @parent           = parent
@@ -111,6 +113,7 @@ module Grape
         @type             = type
         @group            = group
         @dependent_on     = dependent_on
+        @dependent_on_parent = dependent_on_parent
         # See #independent?. Settled here because a scope's block may declare
         # children, and each of them asks its parent.
         @independent      = !dependent_on && (parent.nil? || parent.independent?)
@@ -162,6 +165,7 @@ module Grape
       def meets_dependency?(params, request_params)
         return true unless @dependent_on
         return false if @parent && !@parent.meets_dependency?(@parent.params(request_params), request_params)
+        return meets_parent_dependency?(params, request_params) if @dependent_on_parent
 
         if params.is_a?(Array)
           qualifying = qualifying_elements(params, request_params)
@@ -172,9 +176,10 @@ module Grape
         meets_hash_dependency?(params)
       end
 
-      def attr_meets_dependency?(params)
+      def attr_meets_dependency?(params, parent_params = nil)
         return true unless @dependent_on
-        return false if @parent && !@parent.attr_meets_dependency?(params)
+        return false if @parent && !@parent.attr_meets_dependency?(params, parent_params)
+        return meets_hash_dependency?(parent_params) if @dependent_on_parent
 
         meets_hash_dependency?(params)
       end
@@ -263,6 +268,26 @@ module Grape
 
       protected
 
+      # The params one nesting level up: the Hash this scope's own params
+      # were mapped out of, where a +given scope: :parent+ reads its
+      # dependency. Nil at the root, which has no level above it.
+      def parent_level_params(request_params)
+        return unless @parent
+        return @parent.params(request_params) if nested?
+
+        @parent.parent_level_params(request_params)
+      end
+
+      # The scope whose declared params sit one nesting level up, which a
+      # +given scope: :parent+ checks its dependency was declared in. Nil
+      # when there is no level above, so the DSL can refuse the declaration.
+      def parent_level_scope
+        return unless @parent
+        return @parent if nested?
+
+        @parent.parent_level_scope
+      end
+
       # This scope's params, once it and every scope above it has been found
       # worth validating; NOT_VALIDATED as soon as one of them is not.
       #
@@ -335,6 +360,25 @@ module Grape
 
           meets_dependency?(param, request_params) ? param : EmptyOptionalValue
         end
+      end
+
+      # A +given scope: :parent+ answers from the params one level up, so
+      # every element of an Array scope qualifies by the same check, then
+      # each is validated on its own params.
+      def meets_parent_dependency?(params, request_params)
+        met = meets_hash_dependency?(@parent.parent_level_params(request_params))
+        return met unless params.is_a?(Array)
+
+        qualifying = met ? params : disqualified_elements(params)
+        ParamScopeTracker.current&.store_qualifying_params(self, qualifying)
+        met && qualifying.flatten.any? { |param| !EmptyOptionalValue.equal?(param) }
+      end
+
+      # Every element replaced by the placeholder, as #qualifying_elements
+      # marks the ones that do not meet the dependency: the scopes below
+      # pass over them, and the indices the request sent stay put.
+      def disqualified_elements(params)
+        params.map { |param| param.is_a?(Array) ? disqualified_elements(param) : EmptyOptionalValue }
       end
 
       def build_full_path
@@ -429,14 +473,17 @@ module Grape
       # but instead at the same level as the current scope.
       # @param dependent_on [Array<Symbol, Hash>] if given, this scope only
       #   validates if these parameters from the above scope are present
+      # @param dependent_on_parent [Boolean] whether the dependency is read
+      #   from the params one nesting level up rather than from this scope's
       # @yield parameter scope
-      def new_lateral_scope(dependent_on:, &)
+      def new_lateral_scope(dependent_on:, dependent_on_parent: false, &)
         self.class.new(
           api: @api,
           parent: self,
           optional: @optional,
           type: type == Array ? Array : Hash,
           dependent_on:,
+          dependent_on_parent:,
           &
         )
       end

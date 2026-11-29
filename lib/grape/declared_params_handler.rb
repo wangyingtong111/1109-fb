@@ -20,13 +20,15 @@ module Grape
     # all optional checks nothing on an element that is not a Hash. Filtering
     # it anyway meant building an empty copy of it, which raised for +nil+,
     # +false+ and numbers and indexed a String with a Symbol.
-    def call(passed_params, declared_params)
+    # +parent_params+ is the Hash +passed_params+ was taken out of, which a
+    # +given scope: :parent+ reads its dependency from; nil at the root.
+    def call(passed_params, declared_params, parent_params = nil)
       return passed_params unless passed_params.is_a?(Array) || passed_params.respond_to?(:key?)
 
       res = if passed_params.is_a?(Array)
-              passed_params.map { |passed_param| call(passed_param, declared_params) }
+              passed_params.map { |passed_param| call(passed_param, declared_params, parent_params) }
             else
-              declared_hash(passed_params, declared_params)
+              declared_hash(passed_params, declared_params, parent_params)
             end
 
       @contract_key_map.each { |key_map| key_map.write(passed_params, res) }
@@ -36,9 +38,9 @@ module Grape
 
     private
 
-    def declared_hash(passed_params, declared_params)
+    def declared_hash(passed_params, declared_params, parent_params)
       declared_params.each_with_object(passed_params.class.new) do |declared_param, memo|
-        next if @evaluate_given && !declared_param.scope.attr_meets_dependency?(passed_params)
+        next if @evaluate_given && !declared_param.scope.attr_meets_dependency?(passed_params, parent_params)
 
         name = declared_param.name
         next unless @include_missing || passed_params.key?(name)
@@ -52,7 +54,7 @@ module Grape
     # fill it.
     def declared_value(passed_param, declared_param, passed_params)
       children = declared_param.children
-      return declared_children(passed_param || passed_params.class.new, declared_param, children) if children
+      return declared_children(passed_param || passed_params.class.new, declared_param, children, passed_params) if children
 
       passed_param || declared_param.empty_value&.dup || passed_param
     end
@@ -63,9 +65,9 @@ module Grape
     # A value that is neither a Hash nor an Array where children are declared
     # -- left unvalidated by a +given+ whose dependency is not met, say -- is
     # returned as it came in, as #call returns an element like it.
-    def declared_children(passed_children, declared_param, children)
+    def declared_children(passed_children, declared_param, children, parent_params)
       has_passed_children = !passed_children.respond_to?(:any?) || passed_children.any?
-      (declared_param.empty_value&.dup unless has_passed_children) || call(passed_children, children)
+      (declared_param.empty_value&.dup unless has_passed_children) || call(passed_children, children, parent_params)
     end
   end
 end

@@ -1489,6 +1489,22 @@ end
 
 Note: `given` takes the name a param is declared with, not the one `as` renames it to. In the example, it is `category`, not `type`: the renaming applies only to [`declared(params)`](#declared), and naming `type` raises `Grape::Exceptions::UnknownParameter`.
 
+A `given` inside a nested params block reads the params of that block. Pass `scope: :parent` to read the params of the enclosing block instead — useful when the condition is chosen one level up and the nested params happen to reuse its name:
+
+```ruby
+params do
+  requires :mode, type: String, values: %w[shipping pickup]
+  requires :package, type: Hash do
+    optional :mode, type: String
+    given mode: ->(val) { val == 'shipping' }, scope: :parent do
+      requires :tracking, type: String
+    end
+  end
+end
+```
+
+Here `tracking` is required whenever the outer `mode` is `shipping`, no matter what `package`'s own `mode` holds. In an `Array` param every element is checked against the same parent value, then validated on its own.
+
 ### Group Options
 
 Parameters options can be grouped. It can be useful if you want to extract common validation or types for several parameters.

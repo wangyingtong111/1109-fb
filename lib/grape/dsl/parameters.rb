@@ -156,16 +156,20 @@ module Grape
       # the given parameter is present. The parameters are not nested.
       # @param attrs [Array<Symbol, Hash>] the parameters which, if present (or
       #   passing the Proc they map to), trigger the validations
+      # @param scope [Symbol] +:parent+ reads the parameters from the scope
+      #   enclosing this one instead of from this one
       # @raise Grape::Exceptions::UnknownParameter if one has not been
       #   defined in this scope yet
       # @yield a parameter definition DSL
-      def given(*attrs, &)
+      def given(*attrs, scope: nil, **dependencies, &)
+        attrs << dependencies unless dependencies.empty?
         dependent_on = param_names(attrs)
+        dependency_scope = scope ? parent_given_scope(scope) : self
         dependent_on.each do |attr|
           proxy_attr = first_hash_key_or_param(attr)
-          raise Grape::Exceptions::UnknownParameter.new(proxy_attr) unless declared_param?(proxy_attr)
+          raise Grape::Exceptions::UnknownParameter.new(proxy_attr) unless dependency_scope.declared_param?(proxy_attr)
         end
-        new_lateral_scope(dependent_on:, &)
+        new_lateral_scope(dependent_on:, dependent_on_parent: !scope.nil?, &)
       end
 
       # Test for whether a certain parameter has been defined in this params
@@ -234,6 +238,15 @@ module Grape
 
       def first_hash_key_or_param(parameter)
         parameter.is_a?(Hash) ? parameter.keys.first : parameter
+      end
+
+      # The scope a +given scope: :parent+ checks its dependency against.
+      # Only +:parent+ is a scope a +given+ can be asked to read, and there
+      # is no parent level at the root to read it from.
+      def parent_given_scope(scope)
+        raise ArgumentError, "unknown `given` scope `#{scope.inspect}`, only `:parent` is supported" unless scope == :parent
+
+        parent_level_scope || raise(ArgumentError, '`given` with `scope: :parent` must be declared inside a nested params block')
       end
 
       # Every params builder finds a param by a Symbol, and +build_with :hash+

@@ -989,6 +989,117 @@ describe Grape::Validations::ParamsScope do
       expect(last_response.body).to eq 'inner3[0][baz][0][baz_category] is missing'
     end
 
+    context 'when validations depend on a parameter of the parent scope' do
+      before do
+        subject.params do
+          requires :mode, type: String, values: %w[shipping pickup]
+          requires :package, type: Hash do
+            optional :mode, type: String
+            given mode: ->(val) { val == 'shipping' }, scope: :parent do
+              requires :tracking, type: String
+            end
+          end
+        end
+        subject.post('/import') { declared(params).to_json }
+      end
+
+      it 'requires the param when the parent meets the dependency, whatever the nested field holds' do
+        post '/import', mode: 'shipping', package: { mode: 'draft' }
+        expect(last_response.status).to eq(400)
+        expect(last_response.body).to eq('package[tracking] is missing')
+      end
+
+      it 'validates the param and keeps it in declared when the parent meets the dependency' do
+        post '/import', mode: 'shipping', package: { mode: 'draft', tracking: '1Z999' }
+        expect(last_response.status).to eq(201)
+        expect(JSON.parse(last_response.body)).to eq('mode' => 'shipping', 'package' => { 'mode' => 'draft', 'tracking' => '1Z999' })
+      end
+
+      it 'does not ask for the param when the parent does not meet the dependency' do
+        post '/import', mode: 'pickup', package: { mode: 'draft' }
+        expect(last_response.status).to eq(201)
+        expect(JSON.parse(last_response.body)).to eq('mode' => 'pickup', 'package' => { 'mode' => 'draft', 'tracking' => nil })
+      end
+
+      it 'evaluates the dependency against the parent params for declared with evaluate_given' do
+        subject.params do
+          requires :mode, type: String, values: %w[shipping pickup]
+          requires :package, type: Hash do
+            given mode: ->(val) { val == 'shipping' }, scope: :parent do
+              optional :tracking, type: String
+            end
+          end
+        end
+        subject.post('/evaluate') { declared(params, include_missing: false, evaluate_given: true).to_json }
+
+        post '/evaluate', mode: 'shipping', package: { tracking: '1Z999' }
+        expect(JSON.parse(last_response.body)).to eq('mode' => 'shipping', 'package' => { 'tracking' => '1Z999' })
+
+        post '/evaluate', mode: 'pickup', package: { tracking: '1Z999' }
+        expect(JSON.parse(last_response.body)).to eq('mode' => 'pickup', 'package' => {})
+      end
+
+      it 'checks every element of an Array against the same parent params, then validates each on its own' do
+        subject.params do
+          requires :mode, type: String, values: %w[shipping pickup]
+          requires :packages, type: Array do
+            optional :mode, type: String
+            given mode: ->(val) { val == 'shipping' }, scope: :parent do
+              requires :tracking, type: String
+            end
+          end
+        end
+        subject.post('/import-batch') { declared(params).to_json }
+
+        post '/import-batch', mode: 'pickup', packages: [{ mode: 'draft' }, {}]
+        expect(last_response.status).to eq(201)
+
+        post '/import-batch', mode: 'shipping', packages: [{ tracking: '1Z999' }, { mode: 'draft' }]
+        expect(last_response.status).to eq(400)
+        expect(last_response.body).to eq('packages[1][tracking] is missing')
+
+        post '/import-batch', mode: 'shipping', packages: [{ tracking: '1Z999' }, { mode: 'draft', tracking: '1Z998' }]
+        expect(last_response.status).to eq(201)
+      end
+
+      it 'raises an error if the parent scope never declared the parameter' do
+        expect do
+          subject.params do
+            optional :mode
+            requires :package, type: Hash do
+              given :carrier, scope: :parent do
+                requires :tracking
+              end
+            end
+          end
+        end.to raise_error(Grape::Exceptions::UnknownParameter)
+      end
+
+      it 'raises an error when there is no parent scope to read' do
+        expect do
+          subject.params do
+            optional :mode
+            given :mode, scope: :parent do
+              requires :tracking
+            end
+          end
+        end.to raise_error(ArgumentError, '`given` with `scope: :parent` must be declared inside a nested params block')
+      end
+
+      it 'raises an error for a scope it does not know' do
+        expect do
+          subject.params do
+            optional :mode
+            requires :package, type: Hash do
+              given :mode, scope: :grandparent do
+                requires :tracking
+              end
+            end
+          end
+        end.to raise_error(ArgumentError, 'unknown `given` scope `:grandparent`, only `:parent` is supported')
+      end
+    end
+
     context 'detect when json array' do
       before do
         subject.params do
