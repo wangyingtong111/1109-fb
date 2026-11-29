@@ -106,6 +106,7 @@ class WizardView(TemplateView):
     initial_dict = None
     instance_dict = None
     condition_dict = None
+    draft_id = None
     template_name = 'formtools/wizard/wizard_form.html'
 
     def __repr__(self):
@@ -123,7 +124,7 @@ class WizardView(TemplateView):
 
     @classmethod
     def get_initkwargs(cls, form_list=None, initial_dict=None, instance_dict=None,
-                       condition_dict=None, *args, **kwargs):
+                       condition_dict=None, draft_id=None, *args, **kwargs):
         """
         Creates a dict with all needed parameters for the form wizard instances
 
@@ -145,6 +146,8 @@ class WizardView(TemplateView):
           callables. If the value of for a specific `step_name` is callable it
           will be called with the wizardview instance as the only argument.
           If the return value is true, the step's form will be used.
+        * `draft_id` - is an optional identifier used to keep the state of
+          multiple instances of the same wizard separate.
         """
         kwargs.update({
             'initial_dict': (
@@ -158,7 +161,12 @@ class WizardView(TemplateView):
             'condition_dict': (
                 condition_dict or
                 kwargs.pop('condition_dict', getattr(cls, 'condition_dict', None)) or {}
-            )
+            ),
+            'draft_id': (
+                draft_id
+                if draft_id is not None
+                else kwargs.pop('draft_id', getattr(cls, 'draft_id', None))
+            ),
         })
 
         form_list = form_list or kwargs.pop('form_list', getattr(cls, 'form_list', None)) or []
@@ -197,9 +205,26 @@ class WizardView(TemplateView):
         kwargs['form_list'] = computed_form_list
         return kwargs
 
+    def get_draft_id(self, request, *args, **kwargs):
+        """
+        Returns the optional business identifier for this wizard instance.
+
+        The identifier can be passed to ``as_view()``, provided as a URL
+        keyword argument, or declared on the view class.
+        """
+        draft_id = kwargs.get('draft_id')
+        if draft_id is None:
+            draft_id = getattr(self, 'draft_id', None)
+        if draft_id is None:
+            draft_id = kwargs.get('wizard_id', getattr(self, 'wizard_id', None))
+        return draft_id
+
     def get_prefix(self, request, *args, **kwargs):
-        # TODO: Add some kind of unique id to prefix
-        return normalize_name(self.__class__.__name__)
+        prefix = normalize_name(self.__class__.__name__)
+        draft_id = self.get_draft_id(request, *args, **kwargs)
+        if draft_id not in (None, ''):
+            prefix = f'{prefix}_{draft_id}'
+        return prefix
 
     def get_form_list(self):
         """
@@ -680,7 +705,12 @@ class NamedUrlWizardView(WizardView):
         return initkwargs
 
     def get_step_url(self, step):
-        return reverse(self.url_name, kwargs={'step': step})
+        url_kwargs = {
+            key: value for key, value in getattr(self, 'kwargs', {}).items()
+            if key != 'step'
+        }
+        url_kwargs['step'] = step
+        return reverse(self.url_name, kwargs=url_kwargs)
 
     def get(self, *args, **kwargs):
         """

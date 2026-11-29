@@ -21,9 +21,27 @@ def get_named_cookie_wizard():
     )
 
 
+def get_named_session_draft_wizard():
+    return SessionContactWizard.as_view(
+        [('form1', Page1), ('form2', Page2), ('form3', Page3), ('form4', Page4)],
+        url_name='nwiz_session_draft',
+        done_step_name='nwiz_session_draft_done'
+    )
+
+
 urlpatterns = [
     re_path(r'^nwiz_session/(?P<step>.+)/$', get_named_session_wizard(), name='nwiz_session'),
     path('nwiz_session/', get_named_session_wizard(), name='nwiz_session_start'),
     re_path(r'nwiz_cookie/(?P<step>.+)/$', get_named_cookie_wizard(), name='nwiz_cookie'),
     path('nwiz_cookie/', get_named_cookie_wizard(), name='nwiz_cookie_start'),
+    path(
+        'nwiz_session_draft/<str:draft_id>/<str:step>/',
+        get_named_session_draft_wizard(),
+        name='nwiz_session_draft',
+    ),
+    path(
+        'nwiz_session_draft/<str:draft_id>/',
+        get_named_session_draft_wizard(),
+        name='nwiz_session_draft_start',
+    ),
 ]

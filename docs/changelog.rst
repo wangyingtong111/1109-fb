@@ -6,6 +6,9 @@ This page details the changes in the various ``django-formtools`` releases.
 Unreleased
 ----------
 
+- Added a declarable ``draft_id`` to ``WizardView`` so multiple instances of
+  the same wizard can keep independent state in one session.
+
 - Added support for Django 6.1
 
 - Removed support for Python < 3.11

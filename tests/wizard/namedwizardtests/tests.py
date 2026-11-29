@@ -333,6 +333,67 @@ class NamedSessionWizardTests(NamedWizardTests, TestCase):
 
 
 @override_settings(ROOT_URLCONF='tests.wizard.namedwizardtests.urls')
+class NamedDraftWizardTests(TestCase):
+    def get_url(self, draft_id, step=None):
+        if step is None:
+            name = 'nwiz_session_draft_start'
+            kwargs = {'draft_id': draft_id}
+        else:
+            name = 'nwiz_session_draft'
+            kwargs = {'draft_id': draft_id, 'step': step}
+        return reverse(name, kwargs=kwargs)
+
+    def test_draft_state_is_isolated(self):
+        user = User.objects.create_user(username='draft-user')
+
+        response = self.client.get(self.get_url('A'))
+        self.assertRedirects(
+            response,
+            self.get_url('A', 'form1'),
+            fetch_redirect_response=False,
+        )
+
+        response = self.client.post(
+            self.get_url('A', 'form1'),
+            {
+                'form1-name': 'Application A',
+                'form1-user': user.pk,
+                'session_contact_wizard_A-current_step': 'form1',
+            },
+        )
+        self.assertRedirects(
+            response,
+            self.get_url('A', 'form2'),
+            fetch_redirect_response=False,
+        )
+
+        response = self.client.get(self.get_url('B'))
+        self.assertRedirects(
+            response,
+            self.get_url('B', 'form1'),
+            fetch_redirect_response=False,
+        )
+
+        response = self.client.get(self.get_url('B', 'form1'))
+        self.assertEqual(response.context['wizard']['steps'].current, 'form1')
+        self.assertEqual(response.context['wizard']['form']['name'].value(), None)
+
+        response = self.client.get(self.get_url('A'))
+        self.assertRedirects(
+            response,
+            self.get_url('A', 'form2'),
+            fetch_redirect_response=False,
+        )
+
+        response = self.client.get(self.get_url('A', 'form1'))
+        self.assertEqual(response.context['wizard']['steps'].current, 'form1')
+        self.assertEqual(
+            response.context['wizard']['form']['name'].value(),
+            'Application A',
+        )
+
+
+@override_settings(ROOT_URLCONF='tests.wizard.namedwizardtests.urls')
 class NamedCookieWizardTests(NamedWizardTests, TestCase):
     wizard_urlname = 'nwiz_cookie'
     wizard_step_1_data = {

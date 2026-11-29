@@ -416,6 +416,50 @@ class WizardTestPrefix(TestCase):
         prefix = response.context_data['wizard']['management_form'].prefix
         self.assertEqual(prefix, 'text_prefix')
 
+    def test_draft_id_from_initkwargs(self):
+        class TestWizard(CookieWizardView):
+            pass
+
+        factory = RequestFactory()
+        view = TestWizard.as_view([forms.Form], draft_id='draft-a')
+
+        response = view(factory.get('/'))
+        prefix = response.context_data['wizard']['management_form'].prefix
+        self.assertEqual(prefix, 'test_wizard_draft-a')
+
+    def test_draft_id_from_url_kwargs(self):
+        class TestWizard(CookieWizardView):
+            pass
+
+        factory = RequestFactory()
+        view = TestWizard.as_view([forms.Form])
+
+        response = view(factory.get('/'), draft_id='draft-b')
+        prefix = response.context_data['wizard']['management_form'].prefix
+        self.assertEqual(prefix, 'test_wizard_draft-b')
+
+    def test_draft_id_from_class_attribute(self):
+        class TestWizard(CookieWizardView):
+            draft_id = 'draft-c'
+
+        factory = RequestFactory()
+        view = TestWizard.as_view([forms.Form])
+
+        response = view(factory.get('/'))
+        prefix = response.context_data['wizard']['management_form'].prefix
+        self.assertEqual(prefix, 'test_wizard_draft-c')
+
+    def test_prefix_without_draft_id_is_unchanged(self):
+        class TestWizard(CookieWizardView):
+            pass
+
+        factory = RequestFactory()
+        view = TestWizard.as_view([forms.Form])
+
+        response = view(factory.get('/'))
+        prefix = response.context_data['wizard']['management_form'].prefix
+        self.assertEqual(prefix, 'test_wizard')
+
 
 class WizardFormKwargsOverrideTests(TestCase):
     def setUp(self):

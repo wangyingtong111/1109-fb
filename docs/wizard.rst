@@ -438,11 +438,36 @@ Advanced ``WizardView`` methods
 
         def get_prefix(self, request, *args, **kwargs):
             # use the lowercase underscore version of the class name
-            return normalize_name(self.__class__.__name__)
+            prefix = normalize_name(self.__class__.__name__)
+            draft_id = self.get_draft_id(request, *args, **kwargs)
+            if draft_id not in (None, ''):
+                prefix = f'{prefix}_{draft_id}'
+            return prefix
 
     .. versionchanged:: 1.0
 
         The ``request`` parameter was added.
+
+.. method:: WizardView.get_draft_id(request, *args, **kwargs)
+
+    Returns an optional business identifier used to keep the stored data of
+    multiple instances of the same wizard separate. The default implementation
+    reads the ``draft_id`` URL or view keyword argument, then the
+    ``draft_id`` class attribute.
+
+    For example, two applications for the same user can use different URLs::
+
+        path('application/<str:draft_id>/', ApplicationWizard.as_view(...))
+
+    The same identifier is used in the storage prefix for every request. If
+    no identifier is configured, the prefix is unchanged from previous
+    versions.
+
+.. attribute:: WizardView.draft_id
+
+    An optional identifier for this wizard's stored state. Set it as a class
+    attribute or pass it to :meth:`~WizardView.as_view` when all requests for
+    an instance should use the same prefix.
 
 .. method:: WizardView.get_form(step=None, data=None, files=None)
 
@@ -770,4 +795,9 @@ This method returns the URL for a specific step.
 Default implementation::
 
     def get_step_url(self, step):
-        return reverse(self.url_name, kwargs={'step': step})
+        url_kwargs = {
+            key: value for key, value in self.kwargs.items()
+            if key != 'step'
+        }
+        url_kwargs['step'] = step
+        return reverse(self.url_name, kwargs=url_kwargs)
