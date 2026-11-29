@@ -114,8 +114,16 @@ module AASM
       aasm_name = @name.to_sym
       event = name.to_sym
 
-      # Compute method name with namespace (mirrors how states work on line 98)
-      method_name = namespace? ? "#{name}_#{namespace}" : name
+      method_name = klass.aasm_event_method_name(aasm_name, event)
+
+      # A public event method can only be generated when it unambiguously
+      # belongs to one state machine. Otherwise callers must select the state
+      # machine through the aasm instance.
+      if klass.aasm_ambiguous_event_method?(method_name)
+        remove_event_methods(klass, method_name)
+        warn_about_ambiguous_event_method(method_name)
+        return
+      end
 
       # an addition over standard aasm so that, before firing an event, you can ask
       # may_event? and get back a boolean that tells you whether the guard method
@@ -224,6 +232,35 @@ module AASM
       end
     end
 
+    def remove_event_methods(klass, method_name)
+      event_method_variants(method_name).each do |variant|
+        symbol = variant.to_sym
+        next unless klass.instance_methods(false).include?(symbol) ||
+                    klass.private_instance_methods(false).include?(symbol)
+
+        klass.send(:remove_method, symbol)
+      end
+    end
+
+    def event_method_variants(method_name)
+      [
+        method_name.to_s,
+        "#{method_name}!",
+        "may_#{method_name}?",
+        "#{method_name}_without_validation!"
+      ]
+    end
+
+    def warn_about_ambiguous_event_method(method_name)
+      return if AASM::Configuration.hide_warnings
+
+      @state_machine.config.logger.warn(
+        "#{klass.name}: event method '#{method_name}' is defined in multiple " \
+        "state machines; generic event methods are not defined. " \
+        "Use aasm(:machine_name).fire(:event_name) or a namespaced event method."
+      )
+    end
+
     def apply_ruby2_keyword(klass, sym)
       if RUBY_VERSION >= '2.7.1'
         if klass.instance_method(sym).parameters.find { |type, _| type.to_s.start_with?('rest') }
@@ -260,7 +297,7 @@ module AASM
     def skip_instance_level_validation(event, name, aasm_name, klass)
       # Overrides the skip_validation config for an instance (If skip validation is set to false in original config) and
       # restores it back to the original value after the event is fired.
-      method_name = namespace? ? "#{name}_#{namespace}" : name
+      method_name = klass.aasm_event_method_name(aasm_name, name)
       safely_define_method klass, "#{method_name}_without_validation!", ->(*args, &block) do
         original_config = AASM::StateMachineStore.fetch(self.class, true).machine(aasm_name).config.skip_validation_on_save
         begin

@@ -535,10 +535,46 @@ simple.aasm(:work).current_state
 
 #### Handling naming conflicts between multiple state machines
 
-_AASM_ doesn't prohibit to define the same event in more than one state
-machine. If no namespace is provided, the latest definition "wins" and
-overrides previous definitions. Nonetheless, a warning is issued:
-`SimpleMultipleExample: overriding method 'run'!`.
+_AASM_ doesn't prohibit defining the same event in more than one state machine.
+When event names can no longer be mapped to a single state machine, select the
+state machine explicitly:
+
+```ruby
+class Application
+  include AASM
+
+  aasm(:material) do
+    state :pending, initial: true
+    state :finished
+
+    event :finish do
+      transitions from: :pending, to: :finished
+    end
+  end
+
+  aasm(:disbursement) do
+    state :pending, initial: true
+    state :finished
+
+    event :finish do
+      transitions from: :pending, to: :finished
+    end
+  end
+end
+
+application = Application.new
+application.aasm(:material).fire(:finish)
+# or: application.aasm(:material).finish
+application.aasm(:material).current_state # => :finished
+application.aasm(:disbursement).current_state # => :pending
+```
+
+The generic `finish`, `finish!` and `may_finish?` methods are only generated
+when the event maps to a single public method name. If two state machines
+generate the same method name, those generic methods are not defined and
+calling them raises `AASM::AmbiguousEvent`. A state machine without a namespace
+keeps its plain event methods when there is no conflict, so existing
+single-state-machine code needs no changes.
 
 Alternatively, you can provide a namespace for each state machine. When a namespace
 is used, event methods are defined with the namespace as a suffix, preventing

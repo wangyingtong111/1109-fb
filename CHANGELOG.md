@@ -2,6 +2,8 @@
 
 ## unreleased
 * typo fixes, thanks @kumar-mithlesh [#870](https://github.com/aasm/aasm/pull/870)
+* Route `aasm(:name).fire`/`fire!` to the selected state machine when event
+  names collide, and stop defining ambiguous generic event methods.
 
 ## 6.0.0 (5 July 2026)
 * Let `whiny_persistence: true` be the default now [#378](https://github.com/aasm/aasm/pull/378)

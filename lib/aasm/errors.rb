@@ -18,5 +18,18 @@ module AASM
 
   class UndefinedState < RuntimeError; end
   class UndefinedEvent < UndefinedState; end
+  class AmbiguousEvent < NoMethodError
+    attr_reader :state_machine_names
+
+    def initialize(method_name, state_machine_names)
+      @state_machine_names = state_machine_names
+      super(
+        "undefined method `#{method_name}' for an AASM event defined in multiple " \
+        "state machines (#{state_machine_names.join(', ')}). " \
+        "Use aasm(:machine_name).fire(:event_name) or a namespaced event method.",
+        method_name.to_sym
+      )
+    end
+  end
   class NoDirectAssignmentError < RuntimeError; end
 end

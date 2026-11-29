@@ -62,6 +62,61 @@ module AASM
       @aasm[state_machine_name].instance_eval(&block) if block # new DSL
       @aasm[state_machine_name]
     end
+
+    # Public event method for a given state machine and event. Namespaced
+    # machines use the namespace as a suffix, all other machines use the event
+    # name as-is.
+    def aasm_event_method_name(state_machine_name, event_name)
+      machine = AASM::StateMachineStore.fetch(self, true).machine(state_machine_name)
+      return event_name.to_s unless machine
+
+      if machine.config.namespace
+        namespace = machine.config.namespace == true ? state_machine_name : machine.config.namespace
+        "#{event_name}_#{namespace}"
+      else
+        event_name.to_s
+      end
+    end
+
+    # All public event methods, grouped by the method name they generate.
+    def aasm_event_methods_by_name
+      methods = Hash.new { |hash, key| hash[key] = [] }
+      store = AASM::StateMachineStore.fetch(self, true)
+
+      store.machine_names.each do |state_machine_name|
+        machine = store.machine(state_machine_name)
+        next unless machine
+
+        machine.events.each_key do |event_name|
+          methods[aasm_event_method_name(state_machine_name, event_name)] << state_machine_name.to_sym
+        end
+      end
+
+      methods
+    end
+
+    # State machines that would define the same public event method.
+    def aasm_ambiguous_event_method_owners(method_name)
+      base_name = aasm_event_method_base_name(method_name)
+      owners = aasm_event_methods_by_name.fetch(base_name, []).uniq
+      owners.size > 1 ? owners : []
+    end
+
+    def aasm_ambiguous_event_method?(method_name)
+      !aasm_ambiguous_event_method_owners(method_name).empty?
+    end
+
+    def aasm_event_method_base_name(method_name)
+      name = method_name.to_s
+
+      if name.start_with?('may_') && name.end_with?('?')
+        name[4...-1]
+      elsif name.end_with?('!')
+        name[0...-1].sub(/_without_validation\z/, '')
+      else
+        name
+      end
+    end
   end # ClassMethods
 
   # this is the entry point for all instance-level access to AASM
@@ -79,6 +134,15 @@ module AASM
   end
 
 private
+
+  def method_missing(method_name, *args, &block)
+    if self.class.respond_to?(:aasm_ambiguous_event_method_owners)
+      owners = self.class.aasm_ambiguous_event_method_owners(method_name)
+      raise AASM::AmbiguousEvent.new(method_name, owners) unless owners.empty?
+    end
+
+    super
+  end
 
   # Takes args and a from state and removes the first
   # element from args if it is a valid to_state for

@@ -68,9 +68,9 @@ module AASM
         # filters the results of events_for_current_state so that only those that
         # are really currently possible (given transition guards) are shown.
         if options[:permitted]
-          events.select! { |e| @instance.send("may_#{event_method_name(e.name)}?", *args) }
+          events.select! { |e| may_fire_event?(e.name, *args) }
         else
-          events.select! { |e| !@instance.send("may_#{event_method_name(e.name)}?", *args) }
+          events.select! { |e| !may_fire_event?(e.name, *args) }
         end
       end
 
@@ -115,13 +115,16 @@ module AASM
 
     def fire(event_name, *args, &block)
       event_exists?(event_name)
-      @instance.send(event_method_name(event_name), *args, &block)
+      event = event_name.to_sym
+      @instance.aasm(@name).current_event = event
+      @instance.send(:aasm_fire_event, @name, event, {:persist => false}, *args, &block)
     end
 
     def fire!(event_name, *args, &block)
       event_exists?(event_name, true)
-      bang_event_name = "#{event_method_name(event_name)}!".to_sym
-      @instance.send(bang_event_name, *args, &block)
+      event = event_name.to_sym
+      @instance.aasm(@name).current_event = :"#{event}!"
+      @instance.send(:aasm_fire_event, @name, event, {:persist => true}, *args, &block)
     end
 
     def set_current_state_with_persistence(state)
@@ -131,6 +134,59 @@ module AASM
     end
 
     private
+
+    def method_missing(method_name, *args, &block)
+      event, action = event_method_call(method_name)
+      return super unless event
+
+      case action
+      when :may_fire?
+        may_fire_event?(event, *args)
+      when :fire
+        fire(event, *args, &block)
+      when :fire!
+        fire!(event, *args, &block)
+      when :fire_without_validation!
+        fire_without_validation!(event, *args, &block)
+      end
+    end
+
+    def respond_to_missing?(method_name, include_private = false)
+      !event_method_call(method_name).nil? || super
+    end
+
+    def event_method_call(method_name)
+      name = method_name.to_s
+      event, action =
+        if name.start_with?('may_') && name.end_with?('?')
+          [name[4...-1], :may_fire?]
+        elsif name.end_with?('_without_validation!')
+          [name[0...-'_without_validation!'.length], :fire_without_validation!]
+        elsif name.end_with?('!')
+          [name[0...-1], :fire!]
+        else
+          [name, :fire]
+        end
+
+      return nil unless @instance.class.aasm(@name).state_machine.events.key?(event.to_sym)
+
+      [event.to_sym, action]
+    end
+
+    def fire_without_validation!(event_name, *args, &block)
+      event_exists?(event_name, true)
+      event = event_name.to_sym
+      config = @instance.class.aasm(@name).state_machine.config
+      original_config = config.skip_validation_on_save
+
+      begin
+        config.skip_validation_on_save = true unless original_config
+        @instance.aasm(@name).current_event = :"#{event}!"
+        @instance.send(:aasm_fire_event, @name, event, {:persist => true}, *args, &block)
+      ensure
+        config.skip_validation_on_save = original_config
+      end
+    end
 
     def event_method_name(event_name)
       config = @instance.class.aasm(@name).state_machine.config
