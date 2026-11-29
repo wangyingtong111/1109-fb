@@ -6,7 +6,7 @@ from django.conf import settings
 from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import MultipleObjectsReturned
-from django.db import models, router
+from django.db import models, router, transaction
 from django.db.models import signals
 from django.db.models.fields.related import (
     ManyToManyRel,
@@ -309,6 +309,10 @@ class _TaggableManager(models.Manager):
         added. Otherwise, only those tags that are not present in the args are
         removed and any new tags added.
 
+        The whole replacement runs in a single transaction: if any part of it
+        fails (e.g. a signal receiver rejects one of the new tags), the
+        previous set of tags is left untouched and no new tags are created.
+
         Any kwarg apart from 'clear' will be passed when adding tags.
 
         """
@@ -317,29 +321,30 @@ class _TaggableManager(models.Manager):
         clear = kwargs.pop("clear", False)
         tag_kwargs = kwargs.pop("tag_kwargs", {})
 
-        if clear:
-            self.clear()
-            self.add(*tags, **kwargs)
-        else:
-            # make sure we're working with a collection of a uniform type
-            objs = self._to_tag_model_instances(tags, tag_kwargs)
+        with transaction.atomic(using=db):
+            if clear:
+                self.clear()
+                self.add(*tags, **kwargs)
+            else:
+                # make sure we're working with a collection of a uniform type
+                objs = self._to_tag_model_instances(tags, tag_kwargs)
 
-            # get the existing tag strings
-            old_tag_strs = set(
-                self.through._default_manager.using(db)
-                .filter(**self._lookup_kwargs())
-                .values_list("tag__name", flat=True)
-            )
+                # get the existing tag strings
+                old_tag_strs = set(
+                    self.through._default_manager.using(db)
+                    .filter(**self._lookup_kwargs())
+                    .values_list("tag__name", flat=True)
+                )
 
-            new_objs = []
-            for obj in objs:
-                if obj.name in old_tag_strs:
-                    old_tag_strs.remove(obj.name)
-                else:
-                    new_objs.append(obj)
+                new_objs = []
+                for obj in objs:
+                    if obj.name in old_tag_strs:
+                        old_tag_strs.remove(obj.name)
+                    else:
+                        new_objs.append(obj)
 
-            self.remove(*old_tag_strs)
-            self.add(*new_objs, through_defaults=through_defaults, **kwargs)
+                self.remove(*old_tag_strs)
+                self.add(*new_objs, through_defaults=through_defaults, **kwargs)
 
     @require_instance_manager
     def remove(self, *tags):

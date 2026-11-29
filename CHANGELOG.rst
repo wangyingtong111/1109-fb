@@ -4,6 +4,11 @@ Changelog
 (Unreleased)
 ~~~~~~~~~~~~
 
+* Make ``TaggableManager.set()`` atomic. If replacing the set of tags fails
+  partway through (e.g. a ``m2m_changed`` signal receiver rejects one of the
+  new tags), the previous tags are left untouched and any temporarily created
+  tags are rolled back.
+
 7.0.0 (2026-11-02)
 ~~~~~~~~~~~~
 

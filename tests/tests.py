@@ -8,6 +8,7 @@ from django.core import serializers
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.db import IntegrityError, connection, models
+from django.db.models import signals
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.test.utils import override_settings
 
@@ -485,6 +486,55 @@ class TaggableManagerTestCase(BaseTaggingTestCase):
                 ),
             ]
         )
+
+    def test_set_tags_rolls_back_when_signal_rejects_new_tag(self):
+        apple = self.food_model.objects.create(name="apple")
+        apple.tags.add("keep", "old")
+
+        def reject_review_tag(
+            sender, instance, action, model, pk_set, using, **kwargs
+        ):
+            if action == "pre_add" and pk_set:
+                if model.objects.using(using).filter(
+                    pk__in=pk_set, name="review"
+                ).exists():
+                    raise ValidationError("'review' may not be added to this object")
+
+        signals.m2m_changed.connect(reject_review_tag, sender=self.taggeditem_model)
+        try:
+            with self.assertRaises(ValidationError):
+                apple.tags.set(["keep", "review"])
+        finally:
+            signals.m2m_changed.disconnect(
+                reject_review_tag, sender=self.taggeditem_model
+            )
+
+        # the previous set of tags is left untouched
+        self.assert_tags_equal(apple.tags.all(), ["keep", "old"])
+        # and the temporarily created tag is rolled back as well
+        self.assertFalse(self.tag_model.objects.filter(name="review").exists())
+
+    def test_set_tags_with_through_defaults(self):
+        if self.taggeditem_model != OfficialThroughModel:
+            self.skipTest(
+                "Through default tests are only run when the tagged item model has extra_field"
+            )
+        apple = self.food_model.objects.create(name="kiwi")
+        apple.tags.add("keep", "old")
+        apple.tags.set(["keep", "review"], through_defaults={"extra_field": "green"})
+
+        self.assert_tags_equal(apple.tags.all(), ["keep", "review"])
+        tagged_item = self.taggeditem_model.objects.get(tag__name="review")
+        self.assertEqual(tagged_item.extra_field, "green")
+
+    def test_set_tags_updates_prefetched_objects(self):
+        apple = self.food_model.objects.create(name="apple")
+        apple.tags.add("keep", "old")
+        apple = self.food_model.objects.prefetch_related("tags").get(pk=apple.pk)
+
+        apple.tags.set(["keep", "review"])
+
+        self.assert_tags_equal(apple.tags.all(), ["keep", "review"])
 
     def test_add_queries(self):
         # Prefill content type cache:
