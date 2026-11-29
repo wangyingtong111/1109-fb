@@ -1,3 +1,6 @@
+import json
+from unittest.mock import patch
+
 import reversion
 from reversion.models import Version
 from test_app.models import (
@@ -8,7 +11,6 @@ from test_app.models import (
     TestModelCustomObjectId
 )
 from test_app.tests.base import TestBase, TestModelMixin, TestModelParentMixin
-import json
 
 
 class GetForModelTest(TestModelMixin, TestBase):
@@ -269,6 +271,19 @@ class FieldDictFieldsTest(TestBase):
         })
 
 
+class FieldDictXmlTest(TestBase):
+
+    def testFieldDict(self):
+        reversion.register(TestModel, format="xml")
+        with reversion.create_revision():
+            obj = TestModel.objects.create()
+        self.assertEqual(Version.objects.get_for_object(obj).get().field_dict, {
+            "id": obj.pk,
+            "name": "v1",
+            "related": [],
+        })
+
+
 class FieldDictExcludeTest(TestBase):
 
     def testFieldDictFieldExclude(self):
@@ -307,6 +322,98 @@ class FieldDictInheritanceTest(TestModelParentMixin, TestBase):
             "related": [],
             "testmodel_ptr_id": obj.pk,
         })
+
+
+class FieldDictPresenceTest(TestModelMixin, TestBase):
+
+    def _replace_serialized_fields(self, version, fields):
+        data = json.loads(version.serialized_data)
+        data[0]["fields"] = fields
+        Version.objects.filter(pk=version.pk).update(
+            serialized_data=json.dumps(data),
+        )
+        return Version.objects.get(pk=version.pk)
+
+    def testMissingAndNullFieldsAreDistinct(self):
+        with reversion.create_revision():
+            obj = TestModel.objects.create(name="v1")
+        with reversion.create_revision():
+            obj.name = "v2"
+            obj.save()
+        obj.name = "new"
+        obj.save()
+
+        old_version, new_version = Version.objects.get_for_object(obj)
+        old_fields = json.loads(old_version.serialized_data)[0]["fields"]
+        del old_fields["name"]
+        old_version = self._replace_serialized_fields(old_version, old_fields)
+
+        new_fields = json.loads(new_version.serialized_data)[0]["fields"]
+        new_fields["name"] = None
+        new_version = self._replace_serialized_fields(new_version, new_fields)
+
+        self.assertNotIn("name", old_version.field_dict)
+        self.assertNotIn("name", dict(old_version.field_dict))
+        self.assertIn("name", new_version.field_dict)
+        self.assertIsNone(new_version.field_dict["name"])
+        self.assertNotEqual(old_version.field_dict.get("name"), "new")
+        self.assertNotEqual(new_version.field_dict.get("name"), "new")
+
+    def testHistoricalFieldNameIsPreserved(self):
+        with reversion.create_revision():
+            obj = TestModel.objects.create(name="v1")
+        version = Version.objects.get_for_object(obj).get()
+        fields = json.loads(version.serialized_data)[0]["fields"]
+        fields["legacy_label"] = "stored value"
+        version = self._replace_serialized_fields(version, fields)
+
+        self.assertEqual(version.field_dict["legacy_label"], "stored value")
+
+    def testRenamedFieldResolvesUnderOldAndCurrentNames(self):
+        with reversion.create_revision():
+            obj = TestModel.objects.create(name="v1")
+        version = Version.objects.get_for_object(obj).get()
+        fields = json.loads(version.serialized_data)[0]["fields"]
+        del fields["name"]
+        fields["legacy_label"] = "stored value"
+        version = self._replace_serialized_fields(version, fields)
+
+        with patch(
+            "reversion.models._get_migration_field_aliases",
+            return_value={"legacy_label": ("name",)},
+        ):
+            field_dict = version.field_dict
+
+        self.assertEqual(field_dict["legacy_label"], "stored value")
+        self.assertEqual(field_dict["name"], "stored value")
+        self.assertIs(field_dict.source_for("legacy_label"), TestModel)
+
+    def testRevertStillUsesNormalDeserialization(self):
+        with reversion.create_revision():
+            obj = TestModel.objects.create(name="v1")
+        with reversion.create_revision():
+            obj.name = "v2"
+            obj.save()
+
+        old_version = Version.objects.get_for_object(obj)[1]
+        self.assertEqual(old_version.field_dict["name"], "v1")
+        old_version.revert()
+        obj.refresh_from_db()
+        self.assertEqual(obj.name, "v1")
+
+
+class FieldDictInheritanceSourceTest(TestModelParentMixin, TestBase):
+
+    def testAliasesAndSources(self):
+        with reversion.create_revision():
+            obj = TestModelParent.objects.create()
+        field_dict = Version.objects.get_for_object(obj).get().field_dict
+
+        self.assertEqual(field_dict["testmodel_ptr"], obj.pk)
+        self.assertEqual(field_dict["testmodel_ptr_id"], obj.pk)
+        self.assertIs(field_dict.source_for("testmodel_ptr"), TestModelParent)
+        self.assertIs(field_dict.source_for("name"), TestModel)
+        self.assertIs(field_dict.source_for("parent_name"), TestModelParent)
 
 
 class M2MTest(TestModelMixin, TestBase):

@@ -1,4 +1,5 @@
 from collections import defaultdict
+from functools import lru_cache
 from itertools import chain, groupby
 import logging
 
@@ -23,6 +24,141 @@ from reversion.revisions import (_follow_relations_recursive, _get_content_type,
 
 
 logger = logging.getLogger(__name__)
+
+
+_MISSING = object()
+
+
+@lru_cache(maxsize=None)
+def _get_migration_field_aliases(model):
+    """
+    Returns the historical names that have been renamed to the current fields
+    of ``model``.
+
+    Migrations are the only place that records the link between an old field
+    name and its current name. This lookup is deliberately best-effort: a
+    project may not have migrations on disk, and that should not prevent a
+    historical version from being read.
+    """
+    app_label = model._meta.app_label
+    model_name = model._meta.model_name
+    aliases = defaultdict(set)
+    try:
+        from django.db.migrations.loader import MigrationLoader
+        from django.db.migrations.operations.fields import RenameField
+
+        loader = MigrationLoader(None, ignore_no_migrations=True)
+        for node_key, migration in loader.graph.nodes.items():
+            if node_key[0] != app_label:
+                continue
+            for operation in migration.operations:
+                if (
+                    isinstance(operation, RenameField) and
+                    operation.model_name_lower == model_name
+                ):
+                    aliases[operation.old_name].add(operation.new_name)
+    except Exception:
+        return {}
+    return {
+        old_name: tuple(new_names)
+        for old_name, new_names in aliases.items()
+    }
+
+
+class VersionFieldDict(dict):
+    """
+    A field mapping that retains the names and provenance of stored fields.
+
+    Dictionary keys are the current field aliases used by ``field_dict``, so
+    existing callers continue to see the same shape. Historical serialized
+    names are available as aliases, and ``source_for()`` identifies the model
+    that contributed a field (which is relevant for multi-table inheritance).
+    """
+
+    def __init__(self, *args, **kwargs):
+        self._aliases = {}
+        self._sources = {}
+        super().__init__()
+        if args or kwargs:
+            self.update(*args, **kwargs)
+
+    def _canonical_key(self, key):
+        if dict.__contains__(self, key):
+            return key
+        return self._aliases.get(key, _MISSING)
+
+    def _set(self, key, value, aliases=(), source=None):
+        dict.__setitem__(self, key, value)
+        for alias in set(aliases) | {key}:
+            if alias is not None and alias != key:
+                self._aliases[alias] = key
+        if source is not None:
+            self._sources[key] = source
+
+    def __getitem__(self, key):
+        canonical_key = self._canonical_key(key)
+        if canonical_key is _MISSING:
+            raise KeyError(key)
+        return dict.__getitem__(self, canonical_key)
+
+    def __contains__(self, key):
+        return self._canonical_key(key) is not _MISSING
+
+    def get(self, key, default=None):
+        canonical_key = self._canonical_key(key)
+        if canonical_key is _MISSING:
+            return default
+        return dict.__getitem__(self, canonical_key)
+
+    def update(self, other=(), **kwargs):
+        if isinstance(other, VersionFieldDict):
+            for key, value in other.items():
+                self._set(
+                    key,
+                    value,
+                    aliases=other.aliases_for(key),
+                    source=other.source_for(key),
+                )
+        else:
+            for key, value in dict(other, **kwargs).items():
+                self._set(key, value)
+
+    def copy(self):
+        field_dict = type(self)()
+        field_dict.update(self)
+        return field_dict
+
+    @property
+    def aliases(self):
+        return dict(self._aliases)
+
+    @property
+    def sources(self):
+        sources = dict(self._sources)
+        for alias, canonical_key in self._aliases.items():
+            if canonical_key in self._sources:
+                sources.setdefault(alias, self._sources[canonical_key])
+        return sources
+
+    @property
+    def field_sources(self):
+        return self.sources
+
+    def aliases_for(self, key):
+        canonical_key = self._canonical_key(key)
+        if canonical_key is _MISSING:
+            return frozenset()
+        return frozenset(
+            alias
+            for alias, alias_key in self._aliases.items()
+            if alias_key == canonical_key
+        ) | {canonical_key}
+
+    def source_for(self, key, default=None):
+        canonical_key = self._canonical_key(key)
+        if canonical_key is _MISSING:
+            return default
+        return self._sources.get(canonical_key, default)
 
 
 def _safe_revert(versions):
@@ -252,13 +388,21 @@ class Version(models.Model):
     )
 
     @cached_property
-    def _object_version(self):
-        version_options = _get_options(self._model)
+    def _deserializer(self):
         data = self.serialized_data
         data = force_str(data.encode("utf8"))
+        version_options = _get_options(self._model)
+        return serializers.deserialize(
+            self.format,
+            data,
+            ignorenonexistent=True,
+            use_natural_foreign_keys=version_options.use_natural_foreign_keys,
+        )
+
+    @cached_property
+    def _object_version(self):
         try:
-            return list(serializers.deserialize(self.format, data, ignorenonexistent=True,
-                        use_natural_foreign_keys=version_options.use_natural_foreign_keys))[0]
+            return list(self._deserializer)[0]
         except DeserializationError:
             raise RevertError(gettext("Could not load %(object_repr)s version - incompatible version data.") % {
                 "object_repr": self.object_repr,
@@ -270,26 +414,174 @@ class Version(models.Model):
             })
 
     @cached_property
+    def _serialized_fields(self):
+        """
+        The field names and values exactly as they appear in the snapshot.
+
+        Python-based serializers expose their parsed stream, which lets us
+        distinguish an omitted field from a field explicitly stored as null.
+        """
+        stream = getattr(self._deserializer, "stream", None)
+        if isinstance(stream, (list, tuple)) and stream:
+            serialized_object = stream[0]
+            if isinstance(serialized_object, dict):
+                fields = serialized_object.get("fields")
+                if isinstance(fields, dict):
+                    return fields
+        if self.format == "xml":
+            from xml.etree import ElementTree
+
+            fields = {}
+            try:
+                root = ElementTree.fromstring(self.serialized_data)
+            except ElementTree.ParseError:
+                return fields
+            object_node = root.find("object")
+            if object_node is None:
+                return fields
+            for field_node in object_node.findall("field"):
+                field_name = field_node.get("name")
+                if field_name is None:
+                    continue
+                if field_node.get("null") == "true":
+                    fields[field_name] = None
+                else:
+                    fields[field_name] = field_node.text
+            return fields
+        return {}
+
+    @cached_property
+    def _model_field_aliases(self):
+        aliases = {}
+        opts = self._model._meta
+        for field in chain(opts.local_fields, opts.local_many_to_many):
+            for alias in (field.name, field.attname, getattr(field, "column", None)):
+                if alias:
+                    aliases[alias] = field
+        return aliases
+
+    def _resolve_serialized_field(self, field_name, migration_aliases=None):
+        field = self._model_field_aliases.get(field_name)
+        if field is not None:
+            return field
+        migration_aliases = migration_aliases or _get_migration_field_aliases(self._model)
+        pending_names = list(migration_aliases.get(field_name, ()))
+        seen_names = {field_name}
+        while pending_names:
+            candidate_name = pending_names.pop()
+            if candidate_name in seen_names:
+                continue
+            seen_names.add(candidate_name)
+            field = self._model_field_aliases.get(candidate_name)
+            if field is not None:
+                return field
+            pending_names.extend(migration_aliases.get(candidate_name, ()))
+        return None
+
+    def _get_serialized_value(self, field, serialized_name, serialized_value):
+        if isinstance(field, models.ManyToManyField):
+            if serialized_name == field.name:
+                return (self._object_version.m2m_data or {}).get(field.name, serialized_value)
+            return serialized_value
+        if (
+            serialized_name == field.name and
+            field.attname in self._object_version.object.__dict__
+        ):
+            return self._object_version.object.__dict__[field.attname]
+        return serialized_value
+
+    def _add_serialized_field(
+        self,
+        field_dict,
+        field,
+        serialized_name,
+        serialized_value,
+        source_model,
+    ):
+        aliases = {
+            serialized_name,
+            field.name,
+            field.attname,
+            getattr(field, "column", None),
+        }
+        field_dict._set(
+            field.attname,
+            self._get_serialized_value(field, serialized_name, serialized_value),
+            aliases=aliases,
+            source=getattr(field, "model", source_model),
+        )
+
+    @cached_property
     def _local_field_dict(self):
         """
         A dictionary mapping field names to field values in this version
         of the model.
 
         Parent links of inherited multi-table models will not be followed.
+
+        The projection only contains fields that were present in the
+        serialized snapshot. In particular, reading it must not touch a
+        missing field on the deserialized instance, because that would fetch
+        the current database value or a newly-added model default.
         """
         version_options = _get_options(self._model)
-        object_version = self._object_version
-        obj = object_version.object
         model = self._model
-        field_dict = {}
+        serialized_fields = self._serialized_fields
+        migration_aliases = _get_migration_field_aliases(model)
+        resolved_fields = {
+            name: self._resolve_serialized_field(name, migration_aliases)
+            for name in serialized_fields
+        }
+        field_dict = VersionFieldDict()
+        claimed_names = set()
+
         for field_name in version_options.fields:
             field = model._meta.get_field(field_name)
-            if isinstance(field, models.ManyToManyField):
-                # M2M fields with a custom through are not stored in m2m_data, but as a separate model.
-                if object_version.m2m_data and field.attname in object_version.m2m_data:
-                    field_dict[field.attname] = object_version.m2m_data[field.attname]
+            serialized_name = next(
+                (
+                    name
+                    for name, resolved_field in resolved_fields.items()
+                    if resolved_field is field
+                ),
+                None,
+            )
+            if serialized_name is not None:
+                self._add_serialized_field(
+                    field_dict,
+                    field,
+                    serialized_name,
+                    serialized_fields[serialized_name],
+                    model,
+                )
+                claimed_names.add(serialized_name)
+            elif field is model._meta.pk:
+                # The primary key is stored at the top level of the serialized
+                # object, rather than in its fields mapping.
+                self._add_serialized_field(
+                    field_dict,
+                    field,
+                    field.name,
+                    self._object_version.object.__dict__.get(field.attname),
+                    model,
+                )
+
+        # Keep historical fields that are no longer in the current
+        # registration. Their presence is still meaningful when comparing
+        # versions, and their stored value must not be replaced by a default.
+        for serialized_name, serialized_value in serialized_fields.items():
+            if serialized_name in claimed_names:
+                continue
+            field = resolved_fields[serialized_name]
+            if field is not None:
+                self._add_serialized_field(
+                    field_dict,
+                    field,
+                    serialized_name,
+                    serialized_value,
+                    model,
+                )
             else:
-                field_dict[field.attname] = getattr(obj, field.attname)
+                field_dict._set(serialized_name, serialized_value)
         return field_dict
 
     @cached_property
@@ -300,7 +592,7 @@ class Version(models.Model):
 
         This method will follow parent links, if present.
         """
-        field_dict = self._local_field_dict
+        field_dict = self._local_field_dict.copy()
         # Add parent data.
         for parent_model, field in self._model._meta.concrete_model._meta.parents.items():
             content_type = _get_content_type(parent_model, self._state.db)
@@ -312,6 +604,23 @@ class Version(models.Model):
             )
             field_dict.update(parent_version.field_dict)
         return field_dict
+
+    @property
+    def field_dict_projection(self):
+        """The stored-field projection used by comparison views."""
+        return self.field_dict
+
+    @property
+    def stored_field_dict(self):
+        """Alias for :attr:`field_dict_projection`."""
+        return self.field_dict_projection
+
+    @property
+    def field_sources(self):
+        return self.field_dict.field_sources
+
+    def get_field_source(self, field_name, default=None):
+        return self.field_dict.source_for(field_name, default)
 
     def revert(self):
         self._object_version.save(using=self.db)

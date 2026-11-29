@@ -440,6 +440,41 @@ Represents a single model instance serialized in a revision.
 
     A dictionary of stored model fields. This includes fields from any parent models in the same revision.
 
+    The dictionary is a projection of the serialized snapshot, not the current
+    model instance. Fields that were absent when the version was saved are
+    absent from the projection, even if the current model defines a default
+    for them. Fields explicitly stored as ``None`` remain present with a
+    ``None`` value.
+
+    Historical serialized field names and current aliases (such as the
+    ``field_id`` alias for a foreign key) resolve to the same stored value.
+    Use ``field_dict.source_for(field_name)`` to identify the model that
+    contributed a field when multi-table inheritance is involved.
+
+    .. include:: /_include/throws-revert-error.rst
+
+
+``Version.field_dict_projection``
+
+    An alias for :attr:`Version.field_dict`, provided for code that reads
+    historical values for comparison.
+
+    .. include:: /_include/throws-revert-error.rst
+
+
+``Version.field_sources``
+
+    A dictionary mapping stored field names to the model that contributed
+    each field.
+
+    .. include:: /_include/throws-revert-error.rst
+
+
+``Version.get_field_source(field_name, default=None)``
+
+    Returns the model that contributed a stored field, or ``default`` if the
+    field is not present in the snapshot.
+
     .. include:: /_include/throws-revert-error.rst
 
 
