@@ -391,6 +391,59 @@ module IceCube
         expect(schedule.recurrence_times.count).to eq(2)
       end
 
+      it "handles a single EXRULE line" do
+        ical = <<-ICAL.gsub(/^\s*/, "")
+          DTSTART:20261102T090000Z
+          RRULE:FREQ=DAILY
+          EXRULE:FREQ=WEEKLY;BYDAY=TU
+        ICAL
+
+        schedule = IceCube::Schedule.from_ical(ical)
+        expect(schedule.exception_rules.count).to eq(1)
+        expect(schedule.exception_rules.first).to eq(IceCube::Rule.weekly.day(:tuesday))
+        expect(sorted_ical(schedule.to_ical)).to eq(sorted_ical(ical))
+      end
+
+      it "round-trips an unbounded EXRULE alongside a one-off EXDATE" do
+        start_time = Time.utc(2026, 11, 2, 9, 0, 0) # a Monday
+
+        schedule = IceCube::Schedule.new(start_time)
+        schedule.add_recurrence_rule(IceCube::Rule.daily)
+        schedule.add_exception_rule(IceCube::Rule.weekly.day(:tuesday))
+        schedule.add_exception_time(Time.utc(2026, 11, 5, 9, 0, 0)) # one Thursday
+
+        reloaded = IceCube::Schedule.from_ical(schedule.to_ical)
+
+        expect(reloaded.exception_rules).to eq(schedule.exception_rules)
+        expect(reloaded.exception_times).to eq(schedule.exception_times)
+        expect(sorted_ical(reloaded.to_ical)).to eq(sorted_ical(schedule.to_ical))
+      end
+
+      it "keeps excluding every Tuesday while an EXDATE only drops its single Thursday" do
+        start_time = Time.utc(2026, 11, 2, 9, 0, 0) # a Monday
+
+        ical = <<-ICAL.gsub(/^\s*/, "")
+          DTSTART:20261102T090000Z
+          RRULE:FREQ=DAILY
+          EXRULE:FREQ=WEEKLY;BYDAY=TU
+          EXDATE:20261105T090000Z
+        ICAL
+
+        schedule = IceCube::Schedule.from_ical(ical)
+
+        week_one = schedule.occurrences_between(
+          Time.utc(2026, 11, 2), Time.utc(2026, 11, 8, 23, 59, 59)
+        )
+        week_two = schedule.occurrences_between(
+          Time.utc(2026, 11, 9), Time.utc(2026, 11, 15, 23, 59, 59)
+        )
+
+        expect(week_one.map { |t| t.strftime("%a") }).to eq(%w[Mon Wed Fri Sat Sun])
+        expect(week_two.map { |t| t.strftime("%a") }).to eq(%w[Mon Wed Thu Fri Sat Sun])
+        expect(schedule.occurs_on?(Date.new(2026, 11, 3))).to eq(false)
+        expect(schedule.occurs_on?(Date.new(2026, 11, 10))).to eq(false)
+      end
+
       it "should raise ArgumentError when parsing an invalid rule type" do
         str = "FREQ=FAKE"
         expect { Rule.from_ical(str) }.to raise_error(ArgumentError, "Invalid rule frequency type: Fake")
