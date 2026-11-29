@@ -26,6 +26,10 @@ module I18n
         super
       end
 
+      def load_translations_atomic(*args)
+        super.tap { reset_memoizations! }
+      end
+
       def eager_load!
         memoized_lookup
         available_locales

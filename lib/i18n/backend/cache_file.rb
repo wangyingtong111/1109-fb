@@ -14,7 +14,7 @@ module I18n
 
       # Track loaded translation files in the `i18n.load_file` scope,
       # and skip loading the file if its contents are still up-to-date.
-      def load_file(filename)
+      def load_file(filename, &block)
         initialized = !respond_to?(:initialized?) || initialized?
         key = I18n::Backend::Flatten.escape_default_separator(normalized_path(filename))
         old_mtime, old_digest = initialized && lookup(:i18n, key, :load_file)

@@ -34,15 +34,39 @@ module I18n
         # translations will be overwritten by new ones only at the deepest
         # level of the hash.
         def store_translations(locale, data, options = EMPTY_HASH)
-          if I18n.enforce_available_locales &&
-            I18n.available_locales_initialized? &&
-            !I18n.locale_available?(locale)
-            return data
+          store_translations_to(store_target, locale, data, options)
+        end
+
+        # Loads a whole set of translation files and atomically swaps the
+        # resulting translations in, replacing whatever was stored before.
+        #
+        # Files are loaded and deep merged in the order given, so data from
+        # later files (e.g. a service supplement package) overrides data
+        # from earlier files (e.g. a base package) at the deepest level of
+        # the hash, just like repeated calls to #store_translations.
+        #
+        # The current translations keep being served while the new set is
+        # being loaded. If any file fails to load (e.g. invalid syntax),
+        # the error is raised and the previous translations are left
+        # untouched, so no locale disappears because of a broken file.
+        def load_translations_atomic(*filenames)
+          filenames = I18n.load_path if filenames.empty?
+          staged = Concurrent::Hash.new
+          begin
+            @staged_translations = staged
+            filenames.flatten.each do |filename|
+              load_file(filename) do |locale, data, keys_symbolized|
+                store_translations(locale, data, skip_symbolize_keys: keys_symbolized)
+              end
+            end
+          ensure
+            @staged_translations = nil
           end
-          locale = locale.to_sym
-          translations[locale] ||= Concurrent::Hash.new
-          data = Utils.deep_symbolize_keys(data) unless options.fetch(:skip_symbolize_keys, false)
-          MUTEX.synchronize { Utils.deep_merge!(translations[locale], data) }
+          MUTEX.synchronize do
+            @translations = staged
+            @initialized = true
+          end
+          staged
         end
 
         # Get available locales from the translations hash
@@ -79,6 +103,28 @@ module I18n
         end
 
       protected
+
+        # The translations hash that #store_translations writes to. While
+        # #load_translations_atomic is staging a new set of files this is
+        # the staged hash, so that readers keep seeing the current
+        # translations until the new set is swapped in.
+        def store_target
+          @staged_translations || translations
+        end
+
+        # Stores translations for the given locale into the given
+        # translations hash. See #store_translations.
+        def store_translations_to(target, locale, data, options = EMPTY_HASH)
+          if I18n.enforce_available_locales &&
+            I18n.available_locales_initialized? &&
+            !I18n.locale_available?(locale)
+            return data
+          end
+          locale = locale.to_sym
+          target[locale] ||= Concurrent::Hash.new
+          data = Utils.deep_symbolize_keys(data) unless options.fetch(:skip_symbolize_keys, false)
+          MUTEX.synchronize { Utils.deep_merge!(target[locale], data) }
+        end
 
         def init_translations
           load_translations

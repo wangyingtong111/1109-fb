@@ -1,0 +1,7 @@
+en:
+  ticket:
+    title: Pending
+    greeting: "Hello %{name}"
+zh:
+  ticket:
+    title: 待处理

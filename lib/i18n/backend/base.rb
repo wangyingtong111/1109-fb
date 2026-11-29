@@ -237,6 +237,12 @@ module I18n
         # #load_yml depending on the file extension and directly merges the
         # data to the existing translations. Raises I18n::UnknownFileType
         # for all other file extensions.
+        #
+        # When a block is given, the block is called for each locale with
+        # the locale, its data and whether keys were already symbolized by
+        # the loader, instead of storing the data through
+        # #store_translations. This allows backends to stage the data
+        # somewhere else, e.g. for an atomic swap of a whole set of files.
         def load_file(filename)
           type = File.extname(filename).tr('.', '').downcase
           raise UnknownFileType.new(type, filename) unless respond_to?(:"load_#{type}", true)
@@ -244,7 +250,14 @@ module I18n
           unless data.is_a?(Hash)
             raise InvalidLocaleData.new(filename, 'expects it to return a hash, but does not')
           end
-          data.each { |locale, d| store_translations(locale, d || {}, skip_symbolize_keys: keys_symbolized) }
+          data.each do |locale, d|
+            d ||= {}
+            if block_given?
+              yield locale, d, keys_symbolized
+            else
+              store_translations(locale, d, skip_symbolize_keys: keys_symbolized)
+            end
+          end
 
           data
         end

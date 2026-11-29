@@ -1,0 +1,8 @@
+en:
+  ticket:
+    title: Closed
+    greeting: "Hello %{name}"
+    legacy: only in v1
+zh:
+  ticket:
+    title: 已关闭

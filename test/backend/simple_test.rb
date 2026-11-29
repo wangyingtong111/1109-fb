@@ -1,4 +1,5 @@
 require 'test_helper'
+require 'tempfile'
 
 class I18nBackendSimpleTest < I18n::TestCase
   def setup
@@ -207,6 +208,70 @@ class I18nBackendSimpleTest < I18n::TestCase
     I18n.backend.eager_load!
     I18n.backend.reload!
     assert_equal true, I18n.backend.initialized?
+  end
+
+  # atomically loading a whole set of translation files
+
+  test "simple load_translations_atomic: later files override earlier ones" do
+    I18n.backend.load_translations_atomic("#{locales_dir}/atomic/base_v2.yml", "#{locales_dir}/atomic/supplement_fixed.yml")
+    assert_equal 'Reopened', I18n.t('ticket.title', :locale => :en)
+    assert_equal '待处理', I18n.t('ticket.title', :locale => :zh)
+  end
+
+  test "simple load_translations_atomic: replaces the previous translations instead of merging into them" do
+    I18n.backend.load_translations_atomic("#{locales_dir}/atomic/base_v1.yml")
+    assert_equal 'only in v1', I18n.t('ticket.legacy', :locale => :en)
+
+    I18n.backend.load_translations_atomic("#{locales_dir}/atomic/base_v2.yml", "#{locales_dir}/atomic/supplement_fixed.yml")
+    assert_nil I18n.t('ticket.legacy', :locale => :en, :default => nil)
+    assert_equal true, I18n.backend.initialized?
+  end
+
+  test "simple load_translations_atomic: keeps serving the old translations when a file in the new set is broken" do
+    I18n.backend.load_translations_atomic("#{locales_dir}/atomic/base_v1.yml")
+    assert_equal 'Closed', I18n.t('ticket.title', :locale => :en)
+
+    error = assert_raises(I18n::InvalidLocaleData) do
+      I18n.backend.load_translations_atomic("#{locales_dir}/atomic/base_v2.yml", "#{locales_dir}/atomic/supplement_broken.yml")
+    end
+    assert_match 'supplement_broken.yml', error.message
+
+    # the failed swap must not take down any locale, not even unrelated ones
+    assert_equal 'Closed', I18n.t('ticket.title', :locale => :en)
+    assert_equal '已关闭', I18n.t('ticket.title', :locale => :zh)
+
+    # after fixing the broken file the new set swaps in completely
+    I18n.backend.load_translations_atomic("#{locales_dir}/atomic/base_v2.yml", "#{locales_dir}/atomic/supplement_fixed.yml")
+    assert_equal 'Reopened', I18n.t('ticket.title', :locale => :en)
+    assert_equal '待处理', I18n.t('ticket.title', :locale => :zh)
+  end
+
+  test "simple load_translations_atomic: serves the old translations while the new set is still loading" do
+    I18n.backend.load_translations_atomic("#{locales_dir}/atomic/base_v1.yml")
+
+    file = Tempfile.new(['during_load', '.rb'])
+    file.write(<<~RUBY)
+      raise "old translations not visible during load" unless I18n.t('ticket.title', :locale => :en) == 'Closed'
+      { :en => { :ticket => { :title => 'Pending' } } }
+    RUBY
+    file.close
+
+    I18n.backend.load_translations_atomic(file.path)
+    assert_equal 'Pending', I18n.t('ticket.title', :locale => :en)
+  ensure
+    file.unlink if file
+  end
+
+  test "simple load_translations_atomic: interpolation and defaults still work after the swap" do
+    I18n.backend.load_translations_atomic("#{locales_dir}/atomic/base_v1.yml", "#{locales_dir}/atomic/supplement_fixed.yml")
+    assert_equal 'Hello Alice', I18n.t('ticket.greeting', :locale => :en, :name => 'Alice')
+    assert_equal 'fallback', I18n.t('ticket.missing', :locale => :en, :default => 'fallback')
+  end
+
+  test "simple load_translations_atomic: given no argument, it uses I18n.load_path" do
+    I18n.load_path = ["#{locales_dir}/atomic/base_v2.yml", "#{locales_dir}/atomic/supplement_fixed.yml"]
+    I18n.backend.load_translations_atomic
+    assert_equal 'Reopened', I18n.t('ticket.title', :locale => :en)
   end
 
   test "Nested keys within pluralization context" do
