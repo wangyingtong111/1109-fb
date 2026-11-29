@@ -28,12 +28,14 @@ module Dry
         # @return [Message, Message::Localized]
         #
         # @api public
-        def call(message:, tokens:, path:, meta: EMPTY_HASH)
+        def call(message:, tokens:, path:, meta: EMPTY_HASH, advisory: false)
           case message
           when ::Symbol
-            Message[->(**opts) { message(message, path: path, tokens: tokens, **opts) }, path, meta]
+            Message[->(**opts) { message(message, path: path, tokens: tokens, **opts) }, path, meta,
+                    advisory: advisory]
           when ::String
-            Message[->(**opts) { [message_text(message, path: path, **opts), meta] }, path, meta]
+            Message[->(**opts) { [message_text(message, path: path, **opts), meta] }, path, meta,
+                    advisory: advisory]
           when ::Hash
             meta = message.dup
             text = meta.delete(:text) { |key|
@@ -42,7 +44,7 @@ module Dry
               STR
             }
 
-            call(message: text, tokens: tokens, path: path, meta: meta)
+            call(message: text, tokens: tokens, path: path, meta: meta, advisory: advisory)
           else
             raise ArgumentError, <<~STR
               +message+ must be either a Symbol, String or Hash (#{message.inspect} given)

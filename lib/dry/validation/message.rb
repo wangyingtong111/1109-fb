@@ -29,6 +29,13 @@ module Dry
       # @api public
       attr_reader :meta
 
+      # Whether this message is an advisory that doesn't affect the result
+      #
+      # @return [Boolean]
+      #
+      # @api private
+      attr_reader :advisory
+
       # A localized message type
       #
       # Localized messsages can be translated to other languages at run-time
@@ -48,7 +55,7 @@ module Dry
         # @api public
         def evaluate(**opts)
           evaluated_text, rest = text.(**opts)
-          Message.new(evaluated_text, path: path, meta: rest.merge(meta))
+          Message.new(evaluated_text, path: path, meta: rest.merge(meta), advisory: advisory?)
         end
       end
 
@@ -57,21 +64,31 @@ module Dry
       # @return [Message, Message::Localized]
       #
       # @api private
-      def self.[](text, path, meta)
+      def self.[](text, path, meta, advisory: false)
         klass = text.respond_to?(:call) ? Localized : Message
-        klass.new(text, path: path, meta: meta)
+        klass.new(text, path: path, meta: meta, advisory: advisory)
       end
 
       # Initialize a new error object
       #
       # @api private
       # rubocop: disable Lint/MissingSuper
-      def initialize(text, path:, meta: EMPTY_HASH)
+      def initialize(text, path:, meta: EMPTY_HASH, advisory: false)
         @text = text
         @path = Array(path)
         @meta = meta
+        @advisory = advisory
       end
       # rubocop: enable Lint/MissingSuper
+
+      # Check if this is an advisory message that doesn't affect the result
+      #
+      # @return [Boolean]
+      #
+      # @api public
+      def advisory?
+        @advisory
+      end
 
       # Check if this is a base error not associated with any key
       #

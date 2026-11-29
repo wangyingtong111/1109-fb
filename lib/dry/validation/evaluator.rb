@@ -191,7 +191,7 @@ module Dry
       # @api public
       def rule_error?(path = nil)
         if path.nil?
-          !key(self.path).empty?
+          key(self.path).failure?
         else
           result.rule_error?(path)
         end
@@ -203,7 +203,7 @@ module Dry
       #
       # @api public
       def base_rule_error?
-        !base.empty? || result.base_rule_error?
+        base.failure? || result.base_rule_error?
       end
 
       # @api private

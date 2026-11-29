@@ -52,6 +52,7 @@ module Dry
         @context = context
         @options = options
         @errors = initialize_errors
+        @advisories = initialize_advisories
       end
 
       # Return values wrapper with the input processed by schema
@@ -76,6 +77,20 @@ module Dry
       # @api public
       def errors(new_options = EMPTY_HASH)
         new_options.empty? ? @errors : @errors.with(schema_errors(new_options), new_options)
+      end
+
+      # Get advisory set
+      #
+      # Advisories are messages that don't affect the result, ie a result with
+      # only advisories is still a success
+      #
+      # @!macro errors-options
+      #
+      # @return [MessageSet]
+      #
+      # @api public
+      def advisories(new_options = EMPTY_HASH)
+        new_options.empty? ? @advisories : @advisories.with(EMPTY_ARRAY, new_options)
       end
 
       # Check if result is successful
@@ -144,7 +159,11 @@ module Dry
       #
       # @api private
       def add_error(error)
-        @errors.add(error)
+        if error.respond_to?(:advisory?) && error.advisory?
+          @advisories.add(error)
+        else
+          @errors.add(error)
+        end
         self
       end
 
@@ -194,6 +213,7 @@ module Dry
       def freeze
         values.freeze
         errors.freeze
+        advisories.freeze
         super
       end
 
@@ -216,6 +236,11 @@ module Dry
       # @api private
       def initialize_errors(options = self.options)
         MessageSet.new(schema_errors(options), options)
+      end
+
+      # @api private
+      def initialize_advisories(options = self.options)
+        MessageSet.new(EMPTY_ARRAY.dup, options)
       end
 
       # @api private

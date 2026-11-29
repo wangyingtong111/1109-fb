@@ -61,9 +61,52 @@ module Dry
         self
       end
 
+      # Set advisory
+      #
+      # Advisories accept the same arguments as failures but they don't make
+      # the result a failure, they are exposed separately via Result#advisories
+      #
+      # @overload advisory(message)
+      #   Set message text explicitly
+      #   @param message [String] The message text
+      #   @example
+      #     advisory('consider adding more details')
+      #
+      # @overload advisory(id)
+      #   Use message identifier (needs localized messages setup)
+      #   @param id [Symbol] The message id
+      #   @example
+      #     advisory(:details_recommended)
+      #
+      # @overload advisory(meta_hash)
+      #   Use meta_hash[:text] as a message (either explicitely or as an identifier),
+      #   setting the rest of the hash as error meta attribute
+      #   @param meta [Hash] The hash containing the message as value for the :text key
+      #   @example
+      #     advisory({text: :details_recommended, key: value})
+      #
+      # @see Failures#failure
+      #
+      # @api public
+      def advisory(message, tokens = EMPTY_HASH)
+        opts << {message: message, tokens: tokens, path: path, advisory: true}
+        self
+      end
+
       # @api private
       def empty?
         opts.empty?
+      end
+
+      # Check if there's at least one hard failure
+      #
+      # Advisories are not failures, so they don't count here
+      #
+      # @return [Boolean]
+      #
+      # @api private
+      def failure?
+        opts.any? { |opt| !opt[:advisory] }
       end
     end
   end
