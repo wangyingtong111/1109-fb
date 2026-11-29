@@ -24,6 +24,7 @@ module I18n
     exception_handler
     fallback
     fallback_in_progress
+    fallback_names
     fallback_original_locale
     format
     object

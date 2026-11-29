@@ -67,6 +67,39 @@ module I18n
           assert_equal 'Translation missing: fr.date.abbr_month_names', I18n.l(@date, :format => '%b', :locale => :fr)
         end
 
+        test "localize Date: given the fallback_names option it looks up missing month names in the fallback locale" do
+          setup_fallback_names_translations
+          assert_equal '02 / mars', I18n.l(::Date.new(2008, 3, 2), :format => :default, :locale => :"fr-CA", :fallback_names => :fr)
+        end
+
+        test "localize Date: given fallback_names => true it looks up missing month names using I18n.fallbacks" do
+          setup_fallback_names_translations
+          assert_equal '02 / mars', I18n.l(::Date.new(2008, 3, 2), :format => :default, :locale => :"fr-CA", :fallback_names => true)
+        end
+
+        test "localize Date: given the fallback_names option it still prefers names from the requested locale" do
+          setup_fallback_names_translations
+          I18n.backend.store_translations :"fr-CA", {
+            :date => {
+              :month_names => %w(janvierCA févrierCA marsCA avrilCA maiCA juinCA juilletCA aoûtCA septembreCA octobreCA novembreCA décembreCA).unshift(nil)
+            }
+          }
+          assert_equal '02 / marsCA', I18n.l(::Date.new(2008, 3, 2), :format => :default, :locale => :"fr-CA", :fallback_names => :fr)
+        end
+
+        test "localize Date: given the fallback_names option it points out the missing name when no locale provides it" do
+          I18n.backend.store_translations :"fr-CA", { :date => { :formats => { :default => "%d / %B" } } }
+          assert_equal 'Translation missing: fr-CA.date.month_names', I18n.l(::Date.new(2008, 3, 2), :format => :default, :locale => :"fr-CA", :fallback_names => :fr)
+        end
+
+        test "localize Date: given the fallback_names option it does not modify the options hash" do
+          setup_fallback_names_translations
+          options = { :format => :default, :locale => :"fr-CA", :fallback_names => :fr }
+          assert_equal '02 / mars', I18n.l(::Date.new(2008, 3, 2), **options)
+          assert_equal({ :format => :default, :locale => :"fr-CA", :fallback_names => :fr }, options)
+          assert_nothing_raised { I18n.l(::Date.new(2008, 3, 2), **options.freeze) }
+        end
+
         test "localize Date: given an unknown format it does not fail" do
           assert_nothing_raised { I18n.l(@date, :format => '%x') }
         end
@@ -113,6 +146,19 @@ module I18n
                 :abbr_day_names => %w(So Mo Di Mi Do Fr  Sa),
                 :month_names => %w(Januar Februar März April Mai Juni Juli August September Oktober November Dezember).unshift(nil),
                 :abbr_month_names => %w(Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez).unshift(nil)
+              }
+            }
+          end
+
+          def setup_fallback_names_translations
+            I18n.backend.store_translations :"fr-CA", {
+              :date => {
+                :formats => { :default => "%d / %B" }
+              }
+            }
+            I18n.backend.store_translations :fr, {
+              :date => {
+                :month_names => %w(janvier février mars avril mai juin juillet août septembre octobre novembre décembre).unshift(nil)
               }
             }
           end

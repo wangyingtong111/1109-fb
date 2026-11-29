@@ -75,6 +75,12 @@ module I18n
       # Acts the same as +strftime+, but uses a localized version of the
       # format string. Takes a key from the date/time formats translations as
       # a format argument (<em>e.g.</em>, <tt>:short</tt> in <tt>:'date.formats'</tt>).
+      #
+      # The <tt>:fallback_names</tt> option can be used to look up day, month
+      # and meridian names that are missing in the given locale from other
+      # locales, while the format string still comes from the given locale.
+      # Accepts a locale, an array of locales, or +true+ to use
+      # <tt>I18n.fallbacks</tt> for the given locale.
       def localize(locale, object, format = :default, options = EMPTY_HASH)
         if object.nil? && options.include?(:default)
           return options[:default]
@@ -287,22 +293,57 @@ module I18n
         end
 
         def translate_localization_format(locale, object, format, options)
+          fallback_locales = localization_name_fallbacks(locale, options[:fallback_names])
           format.to_s.gsub(/%(|\^)[aAbBpP]/) do |match|
             case match
-            when '%a' then I18n.t!(:"date.abbr_day_names",                  :locale => locale, :format => format)[object.wday]
-            when '%^a' then I18n.t!(:"date.abbr_day_names",                 :locale => locale, :format => format)[object.wday].upcase
-            when '%A' then I18n.t!(:"date.day_names",                       :locale => locale, :format => format)[object.wday]
-            when '%^A' then I18n.t!(:"date.day_names",                      :locale => locale, :format => format)[object.wday].upcase
-            when '%b' then I18n.t!(:"date.abbr_month_names",                :locale => locale, :format => format)[object.mon]
-            when '%^b' then I18n.t!(:"date.abbr_month_names",               :locale => locale, :format => format)[object.mon].upcase
-            when '%B' then I18n.t!(:"date.month_names",                     :locale => locale, :format => format)[object.mon]
-            when '%^B' then I18n.t!(:"date.month_names",                    :locale => locale, :format => format)[object.mon].upcase
-            when '%p' then I18n.t!(:"time.#{(object.respond_to?(:hour) ? object.hour : 0) < 12 ? :am : :pm}", :locale => locale, :format => format).upcase
-            when '%P' then I18n.t!(:"time.#{(object.respond_to?(:hour) ? object.hour : 0) < 12 ? :am : :pm}", :locale => locale, :format => format).downcase
+            when '%a' then lookup_localization_name(locale, fallback_locales, :"date.abbr_day_names", format)[object.wday]
+            when '%^a' then lookup_localization_name(locale, fallback_locales, :"date.abbr_day_names", format)[object.wday].upcase
+            when '%A' then lookup_localization_name(locale, fallback_locales, :"date.day_names", format)[object.wday]
+            when '%^A' then lookup_localization_name(locale, fallback_locales, :"date.day_names", format)[object.wday].upcase
+            when '%b' then lookup_localization_name(locale, fallback_locales, :"date.abbr_month_names", format)[object.mon]
+            when '%^b' then lookup_localization_name(locale, fallback_locales, :"date.abbr_month_names", format)[object.mon].upcase
+            when '%B' then lookup_localization_name(locale, fallback_locales, :"date.month_names", format)[object.mon]
+            when '%^B' then lookup_localization_name(locale, fallback_locales, :"date.month_names", format)[object.mon].upcase
+            when '%p' then lookup_localization_name(locale, fallback_locales, :"time.#{(object.respond_to?(:hour) ? object.hour : 0) < 12 ? :am : :pm}", format).upcase
+            when '%P' then lookup_localization_name(locale, fallback_locales, :"time.#{(object.respond_to?(:hour) ? object.hour : 0) < 12 ? :am : :pm}", format).downcase
             end
           end
         rescue MissingTranslationData => e
           e.message
+        end
+
+        # Looks up a day, month or meridian name translation for #localize.
+        # Names missing in the requested locale are looked up in the fallback
+        # locales given by the :fallback_names option. Raises the
+        # MissingTranslationData error for the requested locale when no
+        # locale provides the name, so the error points out the missing key.
+        def lookup_localization_name(locale, fallback_locales, key, format)
+          I18n.t!(key, :locale => locale, :format => format)
+        rescue MissingTranslationData => error
+          fallback_locales.each do |fallback_locale|
+            begin
+              return I18n.t!(key, :locale => fallback_locale, :format => format)
+            rescue MissingTranslationData
+              next
+            end
+          end
+          raise error
+        end
+
+        # Normalizes the :fallback_names option for #localize to a list of
+        # fallback locales. +true+ uses I18n.fallbacks for the given locale.
+        def localization_name_fallbacks(locale, option)
+          case option
+          when nil, false
+            []
+          when true
+            require 'i18n/backend/fallbacks' unless I18n.respond_to?(:fallbacks)
+            I18n.fallbacks[locale].reject { |fallback| fallback.to_s == locale.to_s }
+          when Array
+            option
+          else
+            [option]
+          end
         end
 
         def pluralization_key(entry, count)
