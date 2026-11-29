@@ -170,7 +170,12 @@ def _add_to_revision(obj, using, model_db, explicit):
     version_options = _get_options(obj.__class__)
     content_type = _get_content_type(obj.__class__, using)
     object_id = force_str(getattr(obj, version_options.object_id_field))
-    version_key = (content_type, object_id)
+    object_key = (
+        ""
+        if version_options.object_id_field == obj._meta.pk.attname
+        else force_str(obj.pk)
+    )
+    version_key = (content_type, object_key or object_id)
     # If the obj is already in the revision, stop now.
     db_versions = _current_frame().db_versions
     versions = db_versions[using]
@@ -180,6 +185,7 @@ def _add_to_revision(obj, using, model_db, explicit):
     version = Version(
         content_type=content_type,
         object_id=object_id,
+        object_key=object_key,
         db=model_db,
         format=version_options.format,
         serialized_data=serializers.serialize(

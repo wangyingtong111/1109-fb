@@ -1,15 +1,16 @@
 from collections import defaultdict
+from datetime import date, datetime
 from itertools import chain, groupby
 import logging
 
 from django.apps import apps
 from django.conf import settings
-from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.core import serializers
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.serializers.base import DeserializationError
 from django.db import IntegrityError, connections, models, router, transaction
+from django.db.models import Q
 from django.db.models.deletion import Collector
 from django.db.models.functions import Cast
 from django.utils.encoding import force_str
@@ -23,6 +24,23 @@ from reversion.revisions import (_follow_relations_recursive, _get_content_type,
 
 
 logger = logging.getLogger(__name__)
+
+
+def _uses_object_key(model):
+    return _get_options(model).object_id_field != model._meta.pk.attname
+
+
+def _extract_date_created(date_created, kwargs):
+    aliases = ("date", "as_of", "at", "revision_date")
+    for alias in aliases:
+        if alias not in kwargs:
+            continue
+        if date_created is not None:
+            raise TypeError("date_created and %s cannot be used together" % alias)
+        date_created = kwargs.pop(alias)
+    if kwargs:
+        raise TypeError("Unexpected keyword arguments: %s" % ", ".join(sorted(kwargs)))
+    return date_created
 
 
 def _safe_revert(versions):
@@ -90,10 +108,12 @@ class Revision(models.Model):
                         model = version._model
                         try:
                             # Load the model instance from the same DB as it was saved under.
-                            id_field = _get_options(model).object_id_field
-                            old_revision.add(
-                                model._default_manager.using(version.db).get(**{id_field: version.object_id})
-                            )
+                            model_manager = model._default_manager.using(version.db)
+                            if version.object_key:
+                                old_revision.add(model_manager.get(pk=version.object_key))
+                            else:
+                                id_field = _get_options(model).object_id_field
+                                old_revision.add(model_manager.get(**{id_field: version.object_id}))
                         except model.DoesNotExist:
                             pass
                     # Calculate the set of all objects that are in the revision now.
@@ -131,19 +151,148 @@ class VersionQuerySet(models.QuerySet):
             db=model_db,
         )
 
-    def get_for_object_reference(self, model, object_id, model_db=None):
-        return self.get_for_model(model, model_db=model_db).filter(
-            object_id=object_id,
+    def get_for_object_reference(self, model, object_id, model_db=None, date_created=None, **kwargs):
+        if isinstance(model_db, (date, datetime)):
+            if date_created is not None:
+                raise TypeError("date_created was provided more than once")
+            date_created = model_db
+            model_db = None
+        date_created = _extract_date_created(date_created, kwargs)
+        object_id = force_str(object_id)
+        model_db = model_db or router.db_for_write(model)
+        versions = self.get_for_model(model, model_db=model_db)
+        if not _uses_object_key(model):
+            versions = versions.filter(object_id=object_id)
+            if date_created is not None:
+                versions = versions.filter(revision__date_created__lte=date_created)
+            return versions
+        # Resolve the reference to the stable business object. A date makes the
+        # reference unambiguous when an external id has since been reused.
+        object_key = None
+        if date_created is not None:
+            historical_version = (
+                versions
+                .filter(object_id=object_id)
+                .exclude(object_key="")
+                .filter(revision__date_created__lte=date_created)
+                .order_by("-revision__date_created", "-pk")
+                .first()
+            )
+            if historical_version is not None:
+                object_key = historical_version.object_key
+        else:
+            opts = _get_options(model)
+            current_obj = (
+                model._base_manager
+                .using(model_db)
+                .filter(**{opts.object_id_field: object_id})
+                .only("pk")
+                .first()
+            )
+            if current_obj is not None:
+                object_key = force_str(current_obj.pk)
+            else:
+                historical_keys = list(
+                    versions
+                    .filter(object_id=object_id)
+                    .exclude(object_key="")
+                    .order_by()
+                    .values_list("object_key", flat=True)
+                    .distinct()[:2]
+                )
+                if len(historical_keys) == 1:
+                    object_key = historical_keys[0]
+        if object_key is not None:
+            versions = versions.filter(object_key=object_key)
+        else:
+            # Preserve the legacy single-value lookup when there is no current
+            # object and the historical id does not identify a unique object.
+            versions = versions.filter(object_id=object_id)
+        if date_created is not None:
+            versions = versions.filter(revision__date_created__lte=date_created)
+        return versions
+
+    def get_for_object_reference_at(self, model, object_id, date_created, model_db=None):
+        return self.get_for_object_reference(
+            model,
+            object_id,
+            model_db=model_db,
+            date_created=date_created,
         )
 
-    def get_for_object(self, obj, model_db=None):
+    def get_for_object_id_at(self, model, object_id, date_created, model_db=None):
+        return self.get_for_object_reference_at(
+            model,
+            object_id,
+            date_created,
+            model_db=model_db,
+        )
+
+    def get_for_object(self, obj, model_db=None, date_created=None, **kwargs):
+        if isinstance(model_db, (date, datetime)):
+            if date_created is not None:
+                raise TypeError("date_created was provided more than once")
+            date_created = model_db
+            model_db = None
+        date_created = _extract_date_created(date_created, kwargs)
         opts = _get_options(obj.__class__)
-        return self.get_for_object_reference(
-            obj.__class__, getattr(obj, opts.object_id_field), model_db=model_db
+        if not _uses_object_key(obj.__class__):
+            return self.get_for_object_reference(
+                obj.__class__,
+                getattr(obj, opts.object_id_field),
+                model_db=model_db,
+                date_created=date_created,
+            )
+        model_db = model_db or router.db_for_write(obj.__class__, instance=obj)
+        versions = self.get_for_model(obj.__class__, model_db=model_db).filter(
+            Q(object_key=force_str(obj.pk)) |
+            Q(object_key="", object_id=force_str(getattr(obj, opts.object_id_field)))
+        )
+        if date_created is not None:
+            versions = versions.filter(revision__date_created__lte=date_created)
+        return versions
+
+    def get_for_object_at(self, obj, date_created, model_db=None):
+        return self.get_for_object(
+            obj,
+            model_db=model_db,
+            date_created=date_created,
         )
 
     def get_deleted(self, model, model_db=None):
         model_db = model_db or router.db_for_write(model)
+        if _uses_object_key(model):
+            versions = self.get_for_model(model, model_db=model_db)
+            current_keys = [
+                force_str(pk)
+                for pk in model._default_manager.using(model_db).values_list("pk", flat=True).order_by().iterator()
+            ]
+            opts = _get_options(model)
+            current_object_ids = [
+                force_str(object_id)
+                for object_id in model._default_manager.using(model_db).values_list(
+                    opts.object_id_field, flat=True
+                ).order_by().iterator()
+            ]
+            deleted_keys = (
+                versions
+                .exclude(object_key="")
+                .exclude(object_key__in=current_keys)
+                .order_by()
+                .values("object_key")
+                .annotate(latest_pk=models.Max("pk"))
+                .values("latest_pk")
+            )
+            deleted_legacy_versions = (
+                versions
+                .filter(object_key="")
+                .exclude(object_id__in=current_object_ids)
+                .order_by()
+                .values("object_id")
+                .annotate(latest_pk=models.Max("pk"))
+                .values("latest_pk")
+            )
+            return versions.filter(Q(pk__in=deleted_keys) | Q(pk__in=deleted_legacy_versions))
         connection = connections[self.db]
         object_id_field_name = _get_options(model).object_id_field
         if self.db == model_db and connection.vendor in ("sqlite", "postgresql", "oracle"):
@@ -190,7 +339,8 @@ class VersionQuerySet(models.QuerySet):
     def get_unique(self):
         last_key = None
         for version in self.iterator():
-            key = (version.object_id, version.content_type_id, version.db, version._local_field_dict)
+            object_key = version.object_key or version.object_id
+            key = (object_key, version.content_type_id, version.db, version._local_field_dict)
             if last_key != key:
                 yield version
             last_key = key
@@ -213,6 +363,14 @@ class Version(models.Model):
         help_text="Primary key of the model under version control.",
     )
 
+    object_key = models.CharField(
+        max_length=191,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Stable key of the business object under version control.",
+    )
+
     content_type = models.ForeignKey(
         ContentType,
         on_delete=models.CASCADE,
@@ -226,12 +384,6 @@ class Version(models.Model):
     @property
     def _model(self):
         return self._content_type.model_class()
-
-    # A link to the current instance, not the version stored in this Version!
-    object = GenericForeignKey(
-        ct_field="content_type",
-        fk_field="object_id",
-    )
 
     db = models.CharField(
         max_length=191,
@@ -291,6 +443,37 @@ class Version(models.Model):
             else:
                 field_dict[field.attname] = getattr(obj, field.attname)
         return field_dict
+
+    def get_current_object(self):
+        """Return the current instance of this version's business object."""
+        using = self.db or router.db_for_write(self._model)
+        model_manager = self._model._default_manager.using(using)
+        if self.object_key:
+            return model_manager.filter(pk=self.object_key).first()
+        object_id_field = _get_options(self._model).object_id_field
+        return model_manager.filter(**{object_id_field: self.object_id}).first()
+
+    @property
+    def object(self):
+        """A link to the current instance, not the version stored in this Version."""
+        return self.get_current_object()
+
+    @object.setter
+    def object(self, obj):
+        if obj is None:
+            self.content_type = None
+            self.object_id = None
+            self.object_key = ""
+            return
+        opts = _get_options(obj.__class__)
+        using = self._state.db or router.db_for_write(self.__class__)
+        self.content_type = _get_content_type(obj.__class__, using)
+        self.object_id = force_str(getattr(obj, opts.object_id_field))
+        self.object_key = (
+            ""
+            if opts.object_id_field == obj._meta.pk.attname
+            else force_str(obj.pk)
+        )
 
     @cached_property
     def field_dict(self):

@@ -190,6 +190,8 @@ Registration API
     ``object_id_field=None``
         The name of the model field to use as the version's ``object_id``. Defaults to the model's primary key field. Use this when you want versions to be keyed on a different unique field, such as a slug.
 
+        Each version keeps the value that was current when it was saved in ``Version.object_id``. A stable object key based on the primary key is stored alongside it, so changing this field does not split an object's history. If the same external value is later reused by another object, their histories remain separate.
+
         The field must exist on the model (validated at registration time). ``"pk"`` is not a valid value — use the concrete field name instead (e.g. ``"id"``).
         
     .. Hint::
@@ -341,9 +343,11 @@ A ``QuerySet`` of :ref:`Version`. The results are ordered with the most recent :
     .. include:: /_include/model-db-arg.rst
 
 
-``Version.objects.get_for_object(obj, model_db=None)``
+``Version.objects.get_for_object(obj, model_db=None, date_created=None)``
 
     Returns a :ref:`VersionQuerySet` for the given model instance.
+
+    If the model is registered with ``object_id_field``, all versions of the same business object are returned, even when the stored external id changed between revisions. Pass ``date_created`` to limit the result to versions created at or before that time.
 
     .. include:: /_include/throws-registration-error.rst
 
@@ -353,19 +357,26 @@ A ``QuerySet`` of :ref:`Version`. The results are ordered with the most recent :
     .. include:: /_include/model-db-arg.rst
 
 
-``Version.objects.get_for_object_reference(model, pk, model_db=None)``
+``Version.objects.get_for_object_reference(model, object_id, model_db=None, date_created=None)``
 
     Returns a :ref:`VersionQuerySet` for the given model and primary key.
+
+    When ``object_id_field`` is configured, the reference is resolved to one business object. Pass ``date_created`` when the external id has been reused, so that the reference is resolved using only versions from that historical period. Without a date, a currently existing object with that external id takes precedence.
 
     .. include:: /_include/throws-registration-error.rst
 
     ``model``
         A registered model.
 
-    ``pk``
-        The database primary key of a model instance.
+    ``object_id``
+        The version's object id. This is the database primary key by default, or the configured ``object_id_field`` value.
 
     .. include:: /_include/model-db-arg.rst
+
+
+``Version.objects.get_for_object_reference_at(model, object_id, date_created, model_db=None)``
+
+    Convenience form of ``get_for_object_reference()`` that always resolves the reference using the given historical date.
 
 
 ``Version.objects.get_deleted(model, model_db=None)``
@@ -413,7 +424,24 @@ Represents a single model instance serialized in a revision.
 
 ``Version.object_id``
 
-    The string representation of the serialized model instance's primary key.
+    The string representation of the serialized model instance's object id. This is the primary key by default, or the value of ``object_id_field`` when configured.
+
+    The value is preserved as it existed when the version was saved, even if the live object now has a different value.
+
+
+``Version.object_key``
+
+    A stable string representation of the serialized model instance's business object, used to group versions when ``object_id_field`` changes over time. This is empty for models using the primary key as ``object_id_field``, and for versions created before this field was introduced.
+
+
+``Version.get_current_object()``
+
+    Returns the current database instance for this version's business object, or ``None`` if it no longer exists.
+
+
+``Version.object``
+
+    A link to the current database instance for this version's business object. Unlike ``object_id``, this resolves through the stable object key, so a historical version does not point at a different object that later reused the same external id.
 
 
 ``Version.db``

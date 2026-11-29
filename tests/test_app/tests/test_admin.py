@@ -787,6 +787,22 @@ class CustomObjectIdAdminHistoryViewTest(LoginMixin, CustomObjectIdAdminMixin, T
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["action_list"]), 2)
 
+    def testHistoryViewAfterObjectIdChangeAndReuse(self):
+        with reversion.create_revision():
+            first = TestModelCustomObjectId.objects.create(slug="R1", name="first v1")
+        with reversion.create_revision():
+            first.slug = "R2"
+            first.name = "first v2"
+            first.save()
+        with reversion.create_revision():
+            second = TestModelCustomObjectId.objects.create(slug="R1", name="second v1")
+        response = self.client.get(resolve_url("admin:test_app_testmodelcustomobjectid_history", first.pk))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["action_list"]), 2)
+        response = self.client.get(resolve_url("admin:test_app_testmodelcustomobjectid_history", second.pk))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["action_list"]), 1)
+
 
 class CustomObjectIdAdminRevisionViewTest(LoginMixin, CustomObjectIdAdminMixin, TestBase):
 

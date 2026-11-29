@@ -3,6 +3,12 @@
 django-reversion changelog
 ==========================
 
+Unreleased
+----------
+
+- Preserved object history when a registered ``object_id_field`` changes, while keeping external id reuse isolated and queryable by revision date.
+
+
 6.5.2 - 2026-11-12
 ------------------
 

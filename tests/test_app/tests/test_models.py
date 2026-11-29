@@ -1,4 +1,6 @@
 import reversion
+from datetime import datetime, timezone
+
 from reversion.models import Version
 from test_app.models import (
     TestModel, TestModelRelated, TestModelParent, TestModelInline,
@@ -530,3 +532,99 @@ class CustomObjectIdIgnoreDuplicatesTest(TestBase):
             obj.save()
         versions = Version.objects.get_for_object_reference(TestModelCustomObjectId, 'custom-id')
         self.assertEqual(versions.count(), 2)
+
+
+class CustomObjectIdHistoryTest(TestBase):
+
+    def setUp(self):
+        super().setUp()
+        reversion.register(TestModelCustomObjectId, object_id_field='slug')
+
+    def testHistoryFollowsObjectWhenObjectIdChanges(self):
+        with reversion.create_revision():
+            obj = TestModelCustomObjectId.objects.create(slug='R1', name='v1')
+        with reversion.create_revision():
+            obj.slug = 'R2'
+            obj.name = 'v2'
+            obj.save()
+        versions = Version.objects.get_for_object(obj).order_by('pk')
+        self.assertEqual(versions.count(), 2)
+        self.assertEqual([version.object_id for version in versions], ['R1', 'R2'])
+        self.assertEqual({version.object_key for version in versions}, {str(obj.pk)})
+        self.assertTrue(all(version.object == obj for version in versions))
+        self.assertEqual(
+            Version.objects.get_for_object_reference(TestModelCustomObjectId, 'R2').count(),
+            2,
+        )
+        self.assertEqual(
+            Version.objects.get_for_object_reference(TestModelCustomObjectId, 'R1').count(),
+            2,
+        )
+
+    def testReusedObjectIdHasIndependentHistory(self):
+        with reversion.create_revision():
+            first = TestModelCustomObjectId.objects.create(slug='R1', name='first v1')
+        with reversion.create_revision():
+            first.slug = 'R2'
+            first.name = 'first v2'
+            first.save()
+        with reversion.create_revision():
+            second = TestModelCustomObjectId.objects.create(slug='R1', name='second v1')
+        first_versions = Version.objects.get_for_object(first)
+        self.assertEqual(
+            list(first_versions.values_list('object_id', flat=True).order_by('pk')),
+            ['R1', 'R2'],
+        )
+        self.assertFalse(first_versions.filter(object_repr__startswith='second').exists())
+        second_versions = Version.objects.get_for_object(second)
+        self.assertEqual(second_versions.count(), 1)
+        self.assertEqual(second_versions.get().object_id, 'R1')
+        self.assertEqual(first_versions.order_by('pk').first().object, first)
+        self.assertEqual(second_versions.get().object, second)
+        self.assertEqual(
+            Version.objects.get_for_object_reference(TestModelCustomObjectId, 'R1').get(),
+            second_versions.get(),
+        )
+
+    def testHistoricalObjectIdLookupResolvesReferent(self):
+        first_date = datetime(2020, 1, 1, tzinfo=timezone.utc)
+        second_date = datetime(2020, 1, 2, tzinfo=timezone.utc)
+        reuse_date = datetime(2020, 1, 3, tzinfo=timezone.utc)
+        with reversion.create_revision():
+            reversion.set_date_created(first_date)
+            first = TestModelCustomObjectId.objects.create(slug='R1', name='first v1')
+        with reversion.create_revision():
+            reversion.set_date_created(second_date)
+            first.slug = 'R2'
+            first.name = 'first v2'
+            first.save()
+        with reversion.create_revision():
+            reversion.set_date_created(reuse_date)
+            second = TestModelCustomObjectId.objects.create(slug='R1', name='second v1')
+        first_versions = Version.objects.get_for_object_reference(
+            TestModelCustomObjectId,
+            'R1',
+            date_created=second_date,
+        )
+        self.assertEqual(first_versions.count(), 2)
+        self.assertTrue(all(version.object_key == str(first.pk) for version in first_versions))
+        second_versions = Version.objects.get_for_object_reference_at(
+            TestModelCustomObjectId,
+            'R1',
+            reuse_date,
+        )
+        self.assertEqual(second_versions.count(), 1)
+        self.assertEqual(second_versions.get().object_key, str(second.pk))
+
+    def testChangedObjectIdIsNotReportedAsDeleted(self):
+        with reversion.create_revision():
+            obj = TestModelCustomObjectId.objects.create(slug='R1', name='v1')
+        with reversion.create_revision():
+            obj.slug = 'R2'
+            obj.name = 'v2'
+            obj.save()
+        self.assertEqual(Version.objects.get_deleted(TestModelCustomObjectId).count(), 0)
+        obj.delete()
+        deleted = Version.objects.get_deleted(TestModelCustomObjectId)
+        self.assertEqual(deleted.count(), 1)
+        self.assertEqual(deleted.get().object_id, 'R2')

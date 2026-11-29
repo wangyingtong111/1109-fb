@@ -187,9 +187,7 @@ class VersionAdmin(admin.ModelAdmin):
         # Check permissions against the object as it currently exists, before reverting. Reverting fires
         # signals on POST, and changeform_view would otherwise only check permissions against the reverted state.
         opts = _get_options(version._model)
-        obj = version._model._default_manager.using(version.db).filter(
-            **{opts.object_id_field: version.object_id}
-        ).first()
+        obj = version.get_current_object()
         if obj is None:
             # Recovering a deleted object creates it, so needs add permission (and change permission to save).
             if not self.has_add_permission(request):
@@ -221,10 +219,12 @@ class VersionAdmin(admin.ModelAdmin):
                     if opts.object_id_field == version._model._meta.pk.attname:
                         obj_pk = version.object_id
                     else:
-                        obj = get_object_or_404(
-                            version._model._default_manager.using(version.db),
-                            **{opts.object_id_field: version.object_id},
-                        )
+                        obj = version.get_current_object()
+                        if obj is None:
+                            obj = get_object_or_404(
+                                version._model._default_manager.using(version.db),
+                                **{opts.object_id_field: version.object_id},
+                            )
                         obj_pk = str(obj.pk)
                     response = self.changeform_view(
                         request, quote(obj_pk), request.path, extra_context
@@ -324,12 +324,7 @@ class VersionAdmin(admin.ModelAdmin):
         if not self.has_view_or_change_permission(request):
             raise PermissionDenied
 
-        version_opts = _get_options(self.model)
-        if version_opts.object_id_field == self.model._meta.pk.attname:
-            reversion_object_id = unquote(object_id)
-        else:
-            obj = get_object_or_404(self.model, pk=unquote(object_id))
-            reversion_object_id = str(getattr(obj, version_opts.object_id_field))
+        obj = get_object_or_404(self.model, pk=unquote(object_id))
         opts = self.model._meta
         action_list = [
             {
@@ -340,10 +335,13 @@ class VersionAdmin(admin.ModelAdmin):
                 ),
             }
             for version
-            in self._reversion_order_version_queryset(request, Version.objects.get_for_object_reference(
-                self.model,
-                reversion_object_id,
-            ).select_related("revision", "revision__user"))
+            in self._reversion_order_version_queryset(
+                request,
+                Version.objects.get_for_object(obj).select_related(
+                    "revision",
+                    "revision__user",
+                ),
+            )
         ]
         # Compile the context.
         context = {"action_list": action_list}
