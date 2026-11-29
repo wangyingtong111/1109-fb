@@ -457,6 +457,53 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
             return result
         return run_async_from_sync(result)
 
+    def evaluate_event(self, event: str, *args, **kwargs) -> Any:
+        """Trial-evaluate one event without executing any transition.
+
+        Evaluates only the ``cond``/``unless`` guards of the transitions the real
+        processing loop would consider for ``event``. No validator, action or
+        state entry/exit callback runs, so the machine state is untouched.
+
+        Use the returned :class:`~statemachine.evaluation.EventEvaluation` to explain
+        to a caller why a button is available or not: each candidate transition is
+        reported as satisfied, unsatisfied, missing a required evaluation parameter,
+        or failed with a guard error.
+
+        Args:
+            event: The event id to trial-evaluate.
+            *args: Positional arguments forwarded to the guard callbacks.
+            **kwargs: Keyword arguments forwarded to the guard callbacks.
+
+        Returns:
+            EventEvaluation: A report over every candidate transition. On an
+            async engine this is a coroutine returning the report.
+        """
+        result = self._engine.evaluate_event(event, *args, **kwargs)
+        if not isawaitable(result):
+            return result
+        return run_async_from_sync(result)
+
+    def evaluate_events(self, *args, **kwargs) -> Any:
+        """Trial-evaluate every event reachable from the current configuration.
+
+        This is the batch form of :meth:`evaluate_event`: it returns one
+        :class:`~statemachine.evaluation.EventEvaluation` per event that has a
+        transition from the current state, regardless of whether its guards pass.
+        Only guard callbacks run; the machine state is never changed.
+
+        Args:
+            *args: Positional arguments forwarded to the guard callbacks.
+            **kwargs: Keyword arguments forwarded to the guard callbacks.
+
+        Returns:
+            list[EventEvaluation]: One report per reachable event. On an async
+            engine this is a coroutine returning the list.
+        """
+        result = self._engine.evaluate_events(*args, **kwargs)
+        if not isawaitable(result):
+            return result
+        return run_async_from_sync(result)
+
     def _put_nonblocking(self, trigger_data: TriggerData, internal: bool = False):
         """Put the trigger on the queue without blocking the caller."""
         self._engine.put(trigger_data, internal=internal)

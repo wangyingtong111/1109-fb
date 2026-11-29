@@ -4,6 +4,12 @@ from time import monotonic
 from time import sleep
 
 from statemachine.event import BoundEvent
+from statemachine.evaluation import EventEvaluation
+from statemachine.evaluation import GuardEvaluation
+from statemachine.evaluation import GuardStatus
+from statemachine.evaluation import build_guard_kwargs
+from statemachine.evaluation import candidate_transitions
+from statemachine.evaluation import classify_guard_error
 from statemachine.orderedset import OrderedSet
 
 from ..event_data import TriggerData
@@ -292,28 +298,66 @@ class SyncEngine(BaseEngine):
         return result
 
     def enabled_events(self, *args, **kwargs):
+        """Permissive list of events, preserving the historical contract.
+
+        An event is listed when a candidate is satisfied *or* a guard could not be
+        evaluated (missing parameter or a raised exception), so a broken guard never
+        hides a button. Use :meth:`evaluate_event` to get the precise reasons.
+        """
+        reports = self.evaluate_events(*args, **kwargs)
+        return [report.event for report in reports if report.enabled]
+
+    def evaluate_event(self, event: str, *args, **kwargs) -> EventEvaluation:
+        """Trial-evaluate a single event without executing any transition."""
         sm = self.sm
-        enabled = {}
+        bound_event = getattr(sm, event)
+        report = EventEvaluation(event=bound_event)
+        satisfied_sources: set[State] = set()
+        for state, transition in candidate_transitions(sm, event):
+            # Mirror the engine's first-match short circuit: once an atomic state
+            # has a satisfied candidate, its remaining candidates are never
+            # evaluated, so stateful guards (e.g. weighted) behave exactly as on
+            # a real send.
+            if state in satisfied_sources:
+                continue
+            extended_kwargs = build_guard_kwargs(
+                sm, transition, state, event, kwargs
+            )
+            evaluation = self._evaluate_guards(transition, state, args, extended_kwargs)
+            report.evaluations.append(evaluation)
+            if evaluation.allowed:
+                satisfied_sources.add(state)
+        return report
+
+    def evaluate_events(self, *args, **kwargs) -> list[EventEvaluation]:
+        """Trial-evaluate every event reachable from the current configuration."""
+        sm = self.sm
+        reports: dict[str, EventEvaluation] = {}
         for state in sm.configuration:
             for transition in state.transitions:
                 for event in transition.events:
-                    if event in enabled:
-                        continue
-                    extended_kwargs = kwargs.copy()
-                    extended_kwargs.update(
-                        {
-                            "machine": sm,
-                            "model": sm.model,
-                            "event": getattr(sm, event),
-                            "source": transition.source,
-                            "target": transition.target,
-                            "state": state,
-                            "transition": transition,
-                        }
-                    )
-                    try:
-                        if sm._callbacks.all(transition.cond.key, *args, **extended_kwargs):
-                            enabled[event] = getattr(sm, event)
-                    except Exception:
-                        enabled[event] = getattr(sm, event)
-        return list(enabled.values())
+                    if event not in reports:
+                        reports[event] = self.evaluate_event(event, *args, **kwargs)
+        return list(reports.values())
+
+    def _evaluate_guards(
+        self,
+        transition: Transition,
+        state: State,
+        args: tuple,
+        extended_kwargs: dict,
+    ) -> GuardEvaluation:
+        """Evaluate only the cond/unless guards, classifying every outcome."""
+        try:
+            matched = self.sm._callbacks.all(
+                transition.cond.key, *args, **extended_kwargs
+            )
+        except Exception as error:
+            return GuardEvaluation(
+                transition=transition,
+                source=state,
+                status=classify_guard_error(error),
+                error=error,
+            )
+        status = GuardStatus.SATISFIED if matched else GuardStatus.UNSATISFIED
+        return GuardEvaluation(transition=transition, source=state, status=status)

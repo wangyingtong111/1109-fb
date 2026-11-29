@@ -209,6 +209,74 @@ guards depend on runtime data:
 `allowed_events` is cheap — it only checks the state topology. `enabled_events`
 evaluates guards, so pass the same keyword arguments you would pass to `send()`.
 
+(trial-evaluation)=
+
+### Explaining why an event is not available
+
+`enabled_events()` answers *which* events are available, but not *why* a button
+is disabled. Use **`evaluate_event(event, *args, **kwargs)`** for a trial run
+that never executes a transition: it only evaluates the `cond`/`unless` guards
+of every candidate the real processing loop would consider, in the same order.
+
+Each candidate is reported with a `GuardStatus` so the three failure modes stay
+apart:
+
+- `satisfied` — every guard passed; the transition would run.
+- `unsatisfied` — a guard returned a falsy value (the condition simply does not hold).
+- `missing_parameter` — a guard could not be called because a required argument
+  was not supplied (a `TypeError` while binding the callback).
+- `error` — the guard itself raised another exception.
+
+```py
+>>> from statemachine import State, StateChart
+
+>>> class Approval(StateChart):
+...     pending = State(initial=True)
+...     review = State()
+...     done = State(final=True)
+...
+...     approve = (
+...         pending.to(done, cond="has_credentials")
+...         | pending.to(review, cond="can_review")
+...     )
+...     finish = review.to(done)
+...
+...     def has_credentials(self, credentials):
+...         return bool(credentials)
+...
+...     def can_review(self):
+...         return True
+
+>>> sm = Approval()
+>>> report = sm.evaluate_event("approve")
+
+```
+
+The first candidate cannot be evaluated without credentials, but the second one
+is satisfied, so the event is still allowed. Both facts are kept on the report:
+
+```py
+>>> report.allowed
+True
+>>> [(item.target.id, item.status.value) for item in report.evaluations]
+[('done', 'missing_parameter'), ('review', 'satisfied')]
+>>> report.selected.target.id
+'review'
+>>> isinstance(report.missing_parameters[0].error, TypeError)
+True
+
+```
+
+`report.reason` gives a short machine-readable code when the event is not
+allowed (`"unsatisfied"`, `"missing_parameter"` or `"error"`), and `None`
+otherwise. **`evaluate_events(*args, **kwargs)`** is the batch form: it returns
+one report per event reachable from the current configuration. On an async
+engine both methods return a coroutine you can `await`.
+
+The trial run calls guard callbacks only — never validators, `before`/`on`/
+`after` actions, or state entry/exit callbacks — so the machine state never
+changes. The first satisfied candidate wins, exactly as on a real `send()`.
+
 
 (querying-configuration)=
 

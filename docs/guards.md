@@ -314,6 +314,12 @@ the current state has all conditions satisfied. If a condition raises an
 exception, the event is treated as enabled (permissive behavior).
 ```
 
+To tell the permissive cases apart, use `evaluate_event()` (see
+{ref}`trial-evaluation`). It reports each candidate transition as `satisfied`,
+`unsatisfied`, `missing_parameter` (a required callback argument was not
+supplied) or `error` (the guard raised another exception), without executing
+any transition.
+
 
 (validators)=
 

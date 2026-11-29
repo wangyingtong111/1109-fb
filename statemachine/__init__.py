@@ -1,4 +1,7 @@
 from .event import Event
+from .evaluation import EventEvaluation
+from .evaluation import GuardEvaluation
+from .evaluation import GuardStatus
 from .state import HistoryState
 from .state import HistoryType
 from .state import State
@@ -17,5 +20,8 @@ __all__ = [
     "HistoryState",
     "HistoryType",
     "Event",
+    "EventEvaluation",
+    "GuardEvaluation",
+    "GuardStatus",
     "TModel",
 ]
