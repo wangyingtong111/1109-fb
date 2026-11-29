@@ -35,11 +35,12 @@ module IceCube
         # Compute the interval bounds and build a filtered schedule that preserves
         # implicit anchors while avoiding BYSETPOS/COUNT/UNTIL truncation.
         start_of_minute, end_of_minute = Validations::BySetPosHelper.interval_bounds(:min, step_time)
-        new_schedule = Validations::BySetPosHelper.build_filtered_schedule(rule, start_time, start_of_minute)
 
         # Build the full candidate set for this interval, then map the selected
         # occurrence to positive/negative positions.
-        occurrences = new_schedule.occurrences_between(start_of_minute, end_of_minute)
+        occurrences = Validations::BySetPosHelper.candidate_occurrences(
+          self, rule, start_time, start_of_minute, end_of_minute
+        )
         index = occurrences.index(step_time)
         if index.nil?
           1

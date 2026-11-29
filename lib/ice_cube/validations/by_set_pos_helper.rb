@@ -131,5 +131,26 @@ module IceCube
         s.add_recurrence_rule(IceCube::Rule.from_hash(filtered_hash))
       end
     end
+
+    def candidate_occurrences(validation, rule, start_time, interval_start, interval_end)
+      # Validation instances belong to a single rule. Rebuild the cache only
+      # when that rule changes, without sharing candidate dates across rules.
+      signature = rule.hash
+      if validation.instance_variable_get(:@by_set_pos_candidate_signature) != signature
+        validation.instance_variable_set(:@by_set_pos_candidate_signature, signature)
+        validation.instance_variable_set(:@by_set_pos_candidate_cache, {})
+      end
+
+      cache = validation.instance_variable_get(:@by_set_pos_candidate_cache)
+      key = [
+        TimeUtil.hash(start_time),
+        TimeUtil.hash(interval_start),
+        TimeUtil.hash(interval_end)
+      ]
+      cache.fetch(key) do
+        schedule = build_filtered_schedule(rule, start_time, interval_start)
+        cache[key] = schedule.occurrences_between(interval_start, interval_end)
+      end
+    end
   end
 end

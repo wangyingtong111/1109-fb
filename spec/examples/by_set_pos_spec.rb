@@ -280,6 +280,63 @@ module IceCube
       expect(occurrences.size).to eq(24)
     end
 
+    it "reuses each rule's monthly candidate set across positions and calls" do
+      start_time = Time.new(2024, 4, 1)
+      range_end = Time.new(2024, 4, 30, 23, 59, 59)
+      schedule = IceCube::Schedule.new(start_time)
+      schedule.add_recurrence_rule(Rule.monthly.day(:monday, :wednesday).by_set_pos(-2, -1))
+      schedule.add_recurrence_rule(Rule.monthly.day(:tuesday).by_set_pos(-2, -1))
+
+      allow(Validations::BySetPosHelper).to receive(:build_filtered_schedule).and_call_original
+
+      expected = [
+        Time.new(2024, 4, 23),
+        Time.new(2024, 4, 24),
+        Time.new(2024, 4, 29),
+        Time.new(2024, 4, 30)
+      ]
+      expect(schedule.occurrences_between(start_time, range_end)).to eq(expected)
+      expect(Validations::BySetPosHelper).to have_received(:build_filtered_schedule).twice
+
+      expect(schedule.occurrences_between(start_time, range_end)).to eq(expected)
+      expect(Validations::BySetPosHelper).to have_received(:build_filtered_schedule).twice
+    end
+
+    it "does not reuse candidate dates after the rule changes" do
+      start_time = Time.new(2024, 4, 1)
+      range_end = Time.new(2024, 4, 30, 23, 59, 59)
+      rule = Rule.monthly.day(:monday, :wednesday).by_set_pos(-2, -1)
+      schedule = IceCube::Schedule.new(start_time)
+      schedule.add_recurrence_rule(rule)
+
+      expect(schedule.occurrences_between(start_time, range_end)).to eq([
+        Time.new(2024, 4, 24),
+        Time.new(2024, 4, 29)
+      ])
+
+      rule.day(:tuesday)
+
+      expect(schedule.occurrences_between(start_time, range_end)).to eq([
+        Time.new(2024, 4, 29),
+        Time.new(2024, 4, 30)
+      ])
+    end
+
+    it "keeps COUNT and exception behavior with cached candidates" do
+      start_time = Time.new(2024, 4, 1)
+      schedule = IceCube::Schedule.new(start_time)
+      schedule.add_recurrence_rule(
+        Rule.monthly.day(:monday, :wednesday).by_set_pos(-2, -1).count(3)
+      )
+      schedule.add_exception_time(Time.new(2024, 5, 29))
+
+      expect(schedule.all_occurrences).to eq([
+        Time.new(2024, 4, 24),
+        Time.new(2024, 4, 29),
+        Time.new(2024, 5, 27)
+      ])
+    end
+
     it "should include start_time when it matches the BYSETPOS position" do
       # July 11, 2023 IS the 2nd Tuesday of July
       schedule = IceCube::Schedule.new(Time.new(2023, 7, 11, 12, 0, 0))
