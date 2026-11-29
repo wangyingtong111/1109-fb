@@ -446,6 +446,8 @@ A field that can accept a list of zero, one or many values, chosen from a limite
 
 As with `ChoiceField`, both the `allow_blank` and `allow_null` options are valid, although it is highly recommended that you only use one and not both. `allow_blank` should be preferred for textual choices, and `allow_null` should be preferred for numeric or other non-textual choices.
 
+When using HTML encoded form input, a multiple choice widget cannot represent an empty selection, as the browser simply omits the key. To explicitly clear the field, for example on a `PATCH` request, submit a single empty value for the field, such as by including an empty hidden input. Submitting both selected values and an empty value for the same field raises a validation error.
+
 ---
 
 ## File upload fields

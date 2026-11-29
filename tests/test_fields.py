@@ -2274,6 +2274,88 @@ class TestMultipleChoiceField(FieldValues):
         field.partial = True
         assert field.get_value(QueryDict('')) == rest_framework.fields.empty
 
+    def test_html_input_single_empty_value_clears_field(self):
+        """
+        A single empty value in HTML form input is an explicit marker to
+        clear the field, so partial updates can empty the selection.
+        """
+        field = serializers.MultipleChoiceField(choices=(('a', 'a'), ('b', 'b')))
+        field.field_name = 'a'
+        assert field.get_value(QueryDict('')) == []
+        assert field.get_value(QueryDict('a=')) == []
+        field.partial = True
+        assert field.get_value(QueryDict('a=')) == []
+
+    def test_html_input_repeated_keys_unaffected(self):
+        """
+        Regular repeated keys in HTML form input still take their values.
+        """
+        field = serializers.MultipleChoiceField(choices=(('a', 'a'), ('b', 'b')))
+        field.field_name = 'a'
+        assert field.get_value(QueryDict('a=a&a=b')) == ['a', 'b']
+
+    def test_html_input_empty_marker_with_values_is_invalid(self):
+        """
+        Submitting both selected values and the empty clear marker for the
+        same field raises an explicit validation error.
+        """
+        field = serializers.MultipleChoiceField(choices=(('a', 'a'), ('b', 'b')))
+        with pytest.raises(serializers.ValidationError) as exc_info:
+            field.run_validation(['a', ''])
+        assert exc_info.value.detail == [
+            'Cannot provide both a selection and an empty value to clear this field.'
+        ]
+
+    def test_partial_serializer_clear_marker(self):
+        """
+        On a partial update, submitting only the clear marker for a displayed
+        field sets it to an empty list, while fields that are not displayed
+        remain omitted from the validated data.
+        """
+        class TestSerializer(serializers.Serializer):
+            channels = serializers.MultipleChoiceField(
+                choices=(('email', 'Email'), ('sms', 'SMS'))
+            )
+            regions = serializers.MultipleChoiceField(
+                choices=(('eu', 'EU'), ('us', 'US'))
+            )
+
+        serializer = TestSerializer(data=QueryDict('channels='), partial=True)
+        assert serializer.is_valid()
+        assert serializer.validated_data == {'channels': []}
+        assert 'regions' not in serializer.validated_data
+
+    def test_partial_serializer_clear_marker_disallowed_empty(self):
+        """
+        When the field forbids empty selections, the clear marker raises a
+        validation error on that field.
+        """
+        class TestSerializer(serializers.Serializer):
+            channels = serializers.MultipleChoiceField(
+                choices=(('email', 'Email'), ('sms', 'SMS')),
+                allow_empty=False
+            )
+
+        serializer = TestSerializer(data=QueryDict('channels='), partial=True)
+        assert not serializer.is_valid()
+        assert serializer.errors == {'channels': ['This selection may not be empty.']}
+
+    def test_partial_serializer_clear_marker_with_values_is_invalid(self):
+        """
+        Submitting both selected values and the clear marker for the same
+        field raises a validation error on that field.
+        """
+        class TestSerializer(serializers.Serializer):
+            channels = serializers.MultipleChoiceField(
+                choices=(('email', 'Email'), ('sms', 'SMS'))
+            )
+
+        serializer = TestSerializer(data=QueryDict('channels=email&channels='), partial=True)
+        assert not serializer.is_valid()
+        assert serializer.errors == {
+            'channels': ['Cannot provide both a selection and an empty value to clear this field.']
+        }
+
     def test_valid_inputs_is_json_serializable(self):
         for input_value, _ in get_items(self.valid_inputs):
             validated = self.field.run_validation(input_value)

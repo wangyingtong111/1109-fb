@@ -1511,7 +1511,8 @@ class MultipleChoiceField(ChoiceField):
     default_error_messages = {
         'invalid_choice': _('"{input}" is not a valid choice.'),
         'not_a_list': _('Expected a list of items but got type "{input_type}".'),
-        'empty': _('This selection may not be empty.')
+        'empty': _('This selection may not be empty.'),
+        'conflicting_values': _('Cannot provide both a selection and an empty value to clear this field.')
     }
     default_empty_html = []
 
@@ -1526,7 +1527,13 @@ class MultipleChoiceField(ChoiceField):
         # We override the default field access in order to support
         # lists in HTML forms.
         if html.is_html_input(dictionary):
-            return dictionary.getlist(self.field_name)
+            values = dictionary.getlist(self.field_name)
+            if values == ['']:
+                # HTML forms cannot represent an empty selection, so a
+                # single empty value is treated as an explicit marker to
+                # clear the field, including on partial updates.
+                return []
+            return values
         return dictionary.get(self.field_name, empty)
 
     def to_internal_value(self, data):
@@ -1534,6 +1541,8 @@ class MultipleChoiceField(ChoiceField):
             self.fail('not_a_list', input_type=type(data).__name__)
         if not self.allow_empty and len(data) == 0:
             self.fail('empty')
+        if '' in data and len(data) > 1:
+            self.fail('conflicting_values')
 
         # Arguments for super() are needed because of scoping inside
         # comprehensions.
