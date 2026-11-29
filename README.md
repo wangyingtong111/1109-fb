@@ -207,6 +207,79 @@ Some important things to note:
 - The discard column is also flipped *between* the `before_` and `after_` callbacks, so `before_discard` sees `discarded?` as `false` while `after_discard` sees it as `true` (and symmetrically for undiscard). Callbacks gated on `if: :discarded?` will fire accordingly, which is useful when a callback should only run on one side of the transition.
 
 
+#### Tracking discard operations (cascading close and reopen)
+
+Sometimes a discard is part of a larger operation whose effects need to be
+reverted together, for example temporarily closing a board. The board's posts
+should leave display while it is closed, but reopening the board must restore
+**only** the posts that went down with it — not posts that were independently
+taken down before, during or after the closure.
+
+Add an operation column alongside the discard column:
+
+```ruby
+class AddDiscardOperationToPosts < ActiveRecord::Migration[7.0]
+  def change
+    add_column :posts, :discarded_operation, :string
+  end
+end
+```
+
+The column is optional: models whose table doesn't define it behave exactly as
+before and simply don't track operations. Its name can be customized with
+`self.discard_operation_column = :operation_id`.
+
+Each discard round carries an operation marker. Pass one explicitly so a parent
+and its children share the same traceable source, and read it from any callback
+with `#discard_operation`:
+
+```ruby
+class Board < ActiveRecord::Base
+  include Discard::Model
+  has_many :posts
+
+  after_discard do
+    posts.discard_all(operation: discard_operation)
+  end
+
+  after_undiscard do
+    posts.undiscard_all(operation: discard_operation)
+  end
+end
+```
+
+Given posts A, B and C:
+
+```ruby
+a.discard                        # A was already independently taken down
+board.discard                    # B and C are discarded with the board
+c.discard(operation: new_marker) # while closed, operations take C down again
+
+board.undiscard                  # only B comes back
+a.discarded?                     # => true (never belonged to this close)
+b.kept?                          # => true (went down with the board)
+c.discarded?                     # => true (re-marked while the board was closed)
+```
+
+`undiscard_all(operation:)` only touches records whose stored marker matches,
+via the `discarded_by_operation` scope:
+
+```ruby
+Post.discarded_by_operation(marker)
+Post.undiscard_all(operation: marker)
+```
+
+If restoring fails partway through, simply retry with the **same** marker.
+Records already restored no longer match, failed records still carry the
+marker, and records from other rounds are never picked up. A new marker is
+generated for every round (override `.new_discard_operation` to plug in a
+request id), so a retry can never reuse a marker left over from a previous
+round.
+
+Calling `discard(operation: marker)` on an already-discarded record re-marks it
+as belonging to that round without changing its discard timestamp. A plain
+`discard` without an operation stays a no-op on a discarded record, as before.
+
 #### Performance tuning
 
 `discard_all` and `undiscard_all` is intended to behave like `destroy_all` which has callbacks, validations, and does one query per record. If performance is a big concern, you may consider replacing it with:

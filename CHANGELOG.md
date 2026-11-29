@@ -1,3 +1,12 @@
+### Unreleased
+
+* Track which discard operation took a record down, so a parent can reopen
+  only the records it discarded. Add the optional `discarded_operation`
+  column, the `#discard_operation` reader, the `:operation` option on
+  `#discard`/`#discard!` and the `*_all` helpers, plus the
+  `.discarded_by_operation` scope. Models without the new column keep the
+  existing behaviour unchanged.
+
 ### Version 2.0.0
 Release date: 2026-05-27
 
