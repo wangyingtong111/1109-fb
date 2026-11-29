@@ -118,4 +118,38 @@ describe Grape::Validations::ParamScopeTracker do
       expect(tracker.qualifying_params(other_scope)).to equal(described_class::EMPTY_PARAMS)
     end
   end
+
+  describe '#values_snapshot' do
+    subject(:tracker) { described_class.new }
+
+    let(:validator) { instance_double(Grape::Validations::Validators::ValuesValidator) }
+
+    it 'hands back what the block answered' do
+      expect(tracker.values_snapshot(validator) { %w[basic] }).to eq(%w[basic])
+    end
+
+    it 'asks the block once, however many times the validator asks' do
+      calls = 0
+      3.times { tracker.values_snapshot(validator) { calls += 1 } }
+      expect(calls).to eq(1)
+    end
+
+    it 'keeps a nil answer as a real snapshot' do
+      calls = 0
+      2.times do
+        tracker.values_snapshot(validator) do
+          calls += 1
+          nil
+        end
+      end
+      expect(calls).to eq(1)
+      expect(tracker.values_snapshot(validator) { %w[other] }).to be_nil
+    end
+
+    it 'keys snapshots by object identity' do
+      other = instance_double(Grape::Validations::Validators::ValuesValidator)
+      tracker.values_snapshot(validator) { %w[basic] }
+      expect(tracker.values_snapshot(other) { %w[deluxe] }).to eq(%w[deluxe])
+    end
+  end
 end

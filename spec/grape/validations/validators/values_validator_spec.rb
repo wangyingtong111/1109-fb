@@ -378,6 +378,88 @@ describe Grape::Validations::Validators::ValuesValidator do
     end
   end
 
+  # A zero-arity values proc is the request's allow-list: every element of an
+  # Array scope validates against the one read taken at the start of the
+  # request, and the next request reads again.
+  describe '/quote/lines' do
+    let(:service_levels) do
+      Class.new do
+        @reads = 0
+        @predicate_calls = []
+
+        class << self
+          attr_reader :reads, :predicate_calls
+
+          # Answers basic on the first read of the example and deluxe on every
+          # read after, so a request that reads twice sees the dictionary
+          # change underneath it.
+          def allowed
+            @reads += 1
+            @reads == 1 ? %w[basic] : %w[deluxe]
+          end
+
+          def predicate(value)
+            @predicate_calls << value
+            true
+          end
+        end
+      end
+    end
+
+    let(:app) do
+      Class.new(Grape::API) do
+        default_format :json
+
+        params do
+          requires :lines, type: Array do
+            requires :service_level, type: String, values: -> { ServiceLevels.allowed }
+          end
+        end
+        post('/quote/lines') { { levels: params[:lines].map { |line| line[:service_level] } } }
+
+        params do
+          requires :lines, type: Array do
+            requires :service_level, type: String, values: ->(v) { ServiceLevels.predicate(v) }
+          end
+        end
+        post('/quote/predicate_lines') { { ok: true } }
+      end
+    end
+
+    before do
+      stub_const('ServiceLevels', service_levels)
+    end
+
+    def post_quote(path, levels)
+      post path, { lines: levels.map { |level| { service_level: level } } }.to_json, 'CONTENT_TYPE' => 'application/json'
+    end
+
+    it 'validates every line of a request against one read of the dictionary' do
+      post_quote('/quote/lines', %w[basic basic basic])
+      expect(last_response.status).to eq 201
+      expect(last_response.body).to eq({ levels: %w[basic basic basic] }.to_json)
+      expect(ServiceLevels.reads).to eq 1
+    end
+
+    it 'reads the dictionary again on the next request' do
+      post_quote('/quote/lines', %w[basic])
+      expect(last_response.status).to eq 201
+
+      post_quote('/quote/lines', %w[deluxe])
+      expect(last_response.status).to eq 201
+
+      post_quote('/quote/lines', %w[basic])
+      expect(last_response.status).to eq 400
+      expect(last_response.body).to eq({ error: 'lines[0][service_level] does not have a valid value' }.to_json)
+    end
+
+    it 'still asks a per-element predicate of each line' do
+      post_quote('/quote/predicate_lines', %w[a b c])
+      expect(last_response.status).to eq 201
+      expect(ServiceLevels.predicate_calls).to eq %w[a b c]
+    end
+  end
+
   describe '/endless' do
     let(:app) do
       Class.new(Grape::API) do

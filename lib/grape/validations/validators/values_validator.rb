@@ -44,8 +44,22 @@ module Grape
           param_array = val.nil? ? [nil] : Array.wrap(val)
           return predicate_holds?(param_array, attr_name) if @values_is_predicate
 
-          values = @values_call ? @values_call.call : @values
+          values = current_values
           values.nil? || param_array.all? { |param| values.include?(param) }
+        end
+
+        # A zero-arity proc answers the allow-list once per request: the first
+        # ask snapshots it on the request's tracker, so every element of an
+        # Array scope validates against the same read of the dictionary, and
+        # the next request reads again. Outside a request cycle (no tracker)
+        # the proc is asked directly, as before.
+        def current_values
+          return @values unless @values_call
+
+          tracker = ParamScopeTracker.current
+          return @values_call.call unless tracker
+
+          tracker.values_snapshot(self) { @values_call.call }
         end
 
         def predicate_holds?(param_array, attr_name)

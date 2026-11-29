@@ -3,8 +3,9 @@
 module Grape
   module Validations
     # Holds per-request mutable state that must not live on shared ParamsScope
-    # instances. Both trackers are identity-keyed hashes so that ParamsScope
-    # objects can serve as keys without relying on value equality.
+    # or validator instances. The trackers are identity-keyed hashes so that
+    # ParamsScope and validator objects can serve as keys without relying on
+    # value equality.
     #
     # Lifecycle is managed by Endpoint#run_validators via +.track+.
     # Use +.current+ to access the instance for the running request.
@@ -48,6 +49,18 @@ module Grape
         qualifying_params_tracker.store(scope, params)
       end
 
+      # The allow-list a validator's zero-arity values proc answered on its
+      # first ask of this request, computing and storing it on that ask. Every
+      # element of an Array scope then validates against one read of the
+      # dictionary. A stored nil is a real answer (no list, no constraint),
+      # hence the key? check rather than fetch-or-assign.
+      def values_snapshot(validator)
+        snapshots = values_snapshot_tracker
+        return snapshots[validator] if snapshots.key?(validator)
+
+        snapshots[validator] = yield
+      end
+
       private
 
       def index_tracker
@@ -56,6 +69,10 @@ module Grape
 
       def qualifying_params_tracker
         @qualifying_params_tracker ||= {}.compare_by_identity
+      end
+
+      def values_snapshot_tracker
+        @values_snapshot_tracker ||= {}.compare_by_identity
       end
     end
   end
