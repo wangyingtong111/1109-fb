@@ -876,17 +876,23 @@ describe Audited::Auditor do
       expect(user.revision(1).name_changed?).to eq(true)
     end
 
-    it "should record new audit when saving revision" do
-      expect {
-        user.revision(1).save!
-      }.to change(user.audits, :count).by(1)
+    it "should return a read-only preview" do
+      revision = user.revision(1)
+      expect(revision).to be_readonly
+      expect { revision.save! }.to raise_error(ActiveRecord::ReadOnlyRecord)
     end
 
-    it "should re-insert destroyed records" do
-      user.destroy
+    it "should restore only the selected attributes and record a new audit" do
+      user.update!(password: "new password")
+
       expect {
-        user.revision(1).save!
-      }.to change(Models::ActiveRecord::User, :count).by(1)
+        user.restore_revision(1, [:name])
+      }.to change(user.audits, :count).by(1)
+
+      user.reload
+      expect(user.name).to eq("Foobar 1")
+      expect(user.password).to eq("new password")
+      expect(user.audits.last.audited_changes.keys).to eq(["name"])
     end
 
     it "should return nil for values greater than the number of revisions" do

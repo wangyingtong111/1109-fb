@@ -113,6 +113,24 @@ user.revision(1)
 user.revision_at(Date.parse("2016-01-01"))
 ```
 
+Revisions are read-only previews. Saving one raises
+`ActiveRecord::ReadOnlyRecord` so historical values, including values of
+attributes that are not audited, cannot be written back accidentally. To
+restore selected attributes from a revision, apply them to the current
+record through the normal persistence and auditing path:
+
+```ruby
+user.restore_revision(1, [:name])
+
+audit = user.audits.first
+audit.restore(:name)
+```
+
+Only the selected audited attributes are written. Other attributes keep
+their current values, so changes made after the revision was captured are
+preserved. If the update fails, the current record is reloaded and no new
+audit is created.
+
 ### Specifying columns
 
 By default, a new audit is created for any attribute changes. You can, however, limit the columns to be considered.

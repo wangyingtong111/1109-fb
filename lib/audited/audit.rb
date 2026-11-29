@@ -70,13 +70,46 @@ module Audited
       self.class.ascending.auditable_finder(auditable_id, auditable_type).to_version(version)
     end
 
-    # Return an instance of what the object looked like at this revision. If
-    # the object has been destroyed, this will be a new record.
+    # Return a read-only instance of what the object looked like at this
+    # revision. If the object has been destroyed, this will be a new record.
+    #
+    # A revision is only a preview. Saving it would write every historical
+    # attribute back to the record, including attribute values that are stale
+    # because they are not audited. Use #restore to apply selected attributes
+    # to the current record instead.
     def revision
       clazz = auditable_type.constantize
-      (clazz.find_by_id(auditable_id) || clazz.new).tap do |m|
-        self.class.assign_revision_attributes(m, self.class.reconstruct_attributes(ancestors).merge(audit_version: version))
+      record = clazz.find_by_id(auditable_id) || clazz.new
+      record = self.class.assign_revision_attributes(record, self.class.reconstruct_attributes(ancestors).merge(audit_version: version))
+      record.readonly!
+      record
+    end
+
+    # Restore only the selected attributes from this revision to the current
+    # record. Attributes that are not selected, including attributes that are
+    # not audited, keep their current values. The update goes through the
+    # normal persistence and auditing path.
+    def restore(attributes = nil, only: nil)
+      attributes ||= only
+      attribute_names = normalize_restore_attributes(attributes)
+      clazz = auditable_type.constantize
+      record = clazz.find_by_id(auditable_id)
+
+      unless record
+        raise ActiveRecord::RecordNotFound, "cannot restore a destroyed #{auditable_type} without a current record"
       end
+
+      values = attribute_names.each_with_object({}) do |attribute, attrs|
+        attrs[attribute] = revision.public_send(attribute)
+      end
+      record.update!(values)
+    rescue StandardError
+      begin
+        record.reload if record&.persisted?
+      rescue ActiveRecord::RecordNotFound
+        # Keep the original exception; the record disappeared concurrently.
+      end
+      raise
     end
 
     # Returns a hash of the changed attributes with the new values
@@ -173,6 +206,20 @@ module Audited
     end
 
     private
+
+    def normalize_restore_attributes(attributes)
+      attributes = attributes.keys if attributes.is_a?(Hash)
+      attribute_names = Array(attributes).map(&:to_s)
+      raise ArgumentError, "select at least one attribute to restore" if attribute_names.empty?
+
+      audited_attributes = auditable_type.constantize.audited_columns.map(&:to_s)
+      invalid_attributes = attribute_names - audited_attributes
+      unless invalid_attributes.empty?
+        raise ArgumentError, "cannot restore non-audited attributes: #{invalid_attributes.join(", ")}"
+      end
+
+      attribute_names
+    end
 
     def set_version_number
       if action == "create"

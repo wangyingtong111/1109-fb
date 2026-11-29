@@ -144,6 +144,14 @@ describe Audited::Audit do
   end
 
   describe "revision" do
+    it "should return a read-only preview" do
+      user = Models::ActiveRecord::User.create name: "1"
+      revision = user.audits.first.revision
+
+      expect(revision).to be_readonly
+      expect { revision.save! }.to raise_error(ActiveRecord::ReadOnlyRecord)
+    end
+
     it "should recreate attributes" do
       user = Models::ActiveRecord::User.create name: "1"
       5.times { |i| user.update_attribute :name, (i + 2).to_s }
@@ -174,6 +182,29 @@ describe Audited::Audit do
       revision = user.audits.last.revision
       expect(revision.name).to eq(user.name)
       expect(revision).to be_a_new_record
+    end
+  end
+
+  describe "#restore" do
+    it "should restore only the selected audited attributes" do
+      user = Models::ActiveRecord::User.create(name: "A", password: "old")
+      user.update!(name: "B")
+      user.update!(password: "new")
+
+      user.audits.first.restore(:name)
+
+      user.reload
+      expect(user.name).to eq("A")
+      expect(user.password).to eq("new")
+      expect(user.audits.last.audited_changes.keys).to eq(["name"])
+    end
+
+    it "should reject attributes that are not audited" do
+      user = Models::ActiveRecord::User.create(name: "A", password: "old")
+
+      expect {
+        user.audits.first.restore(:password)
+      }.to raise_error(ArgumentError, /non-audited/)
     end
   end
 

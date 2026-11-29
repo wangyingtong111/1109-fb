@@ -1,5 +1,10 @@
 # Audited ChangeLog
 
+### Unreleased
+- Return read-only revision previews and add `Audit#restore` /
+  `#restore_revision` for applying selected historical attributes without
+  overwriting untracked current values.
+
 ### 5.8.0 (2024-11-08)
 - Allow calling audited multiple times - @mohammednasser-32
   [734](https://github.com/collectiveidea/audited/pull/734)  

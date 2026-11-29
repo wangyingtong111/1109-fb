@@ -186,6 +186,35 @@ module Audited
         revision_with Audited.audit_class.reconstruct_attributes(audits) unless audits.empty?
       end
 
+      # Apply only the selected attributes from a historical revision to the
+      # current record. The current record is reloaded first, so attributes
+      # that are not audited keep their latest values. The update uses the
+      # normal persistence and auditing path, and leaves the current record
+      # untouched when it fails.
+      def restore_revision(version, attributes = nil, only: nil)
+        attributes ||= only
+        attribute_names = normalize_restore_attributes(attributes)
+        preview = revision(version)
+        raise ActiveRecord::RecordNotFound, "revision #{version} does not exist" unless preview
+
+        values = attribute_names.each_with_object({}) do |attribute, attrs|
+          attrs[attribute] = preview.public_send(attribute)
+        end
+
+        transaction do
+          reload
+          update!(values)
+        end
+      rescue StandardError
+        begin
+          reload if persisted?
+        rescue ActiveRecord::RecordNotFound
+          # Keep the original exception; the record disappeared concurrently.
+        end
+        raise
+      end
+      alias_method :restore_revision!, :restore_revision
+
       # List of attributes that are audited.
       def audited_attributes
         audited_attributes = attributes.except(*self.class.non_audited_columns)
@@ -225,7 +254,7 @@ module Audited
           revision.id = id
           revision.send :instance_variable_set, "@new_record", destroyed?
           revision.send :instance_variable_set, "@persisted", !destroyed?
-          revision.send :instance_variable_set, "@readonly", false
+          revision.send :instance_variable_set, "@readonly", true
           revision.send :instance_variable_set, "@destroyed", false
           revision.send :instance_variable_set, "@_destroyed", false
           revision.send :instance_variable_set, "@marked_for_destruction", false
@@ -448,6 +477,19 @@ module Audited
         attributes = {}
         audits.each { |audit| attributes.merge!(audit.new_attributes) }
         attributes
+      end
+
+      def normalize_restore_attributes(attributes)
+        attributes = attributes.keys if attributes.is_a?(Hash)
+        attribute_names = Array(attributes).map(&:to_s)
+        raise ArgumentError, "select at least one attribute to restore" if attribute_names.empty?
+
+        invalid_attributes = attribute_names - self.class.audited_columns.map(&:to_s)
+        unless invalid_attributes.empty?
+          raise ArgumentError, "cannot restore non-audited attributes: #{invalid_attributes.join(", ")}"
+        end
+
+        attribute_names
       end
     end
 
