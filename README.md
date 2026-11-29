@@ -316,6 +316,25 @@ You can access records' own audits and associated audits in one go:
 company.own_and_associated_audits
 ```
 
+When an audited record changes its associated record, the change is stored
+once. The audit contains both the previous and the new association, so the
+movement can be read from either side:
+
+```ruby
+user.update!(company: new_company)
+
+old_company.own_and_associated_audits # includes the same movement audit
+new_company.own_and_associated_audits # includes the same movement audit
+
+old_company.departed_audits # records that left the company
+new_company.arrived_audits  # records that entered the company
+old_company.handoff_audits  # both departures and arrivals
+```
+
+The audit is written only once, so the audited record still has a single
+update. Changing other attributes without changing the association does not
+create a movement.
+
 ### Conditional auditing
 
 If you want to audit only under specific conditions, you can provide conditional options (similar to ActiveModel callbacks) that will ensure your model is only audited for these conditions.

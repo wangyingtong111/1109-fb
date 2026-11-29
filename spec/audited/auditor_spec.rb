@@ -930,6 +930,38 @@ describe Audited::Auditor do
       expect(owner.own_and_associated_audits).to match_array(owner.audits + company.audits)
     end
 
+    it "should show a move from both the old and new associated record" do
+      old_owner = Models::ActiveRecord::Owner.create!
+      new_owner = Models::ActiveRecord::Owner.create!
+      company = old_owner.companies.create!(name: "The auditors")
+
+      company.update!(owner: new_owner)
+      move = company.audits.where(action: "update").last
+
+      expect(move.audited_changes["owner_id"]).to eq([old_owner.id, new_owner.id])
+      expect(old_owner.own_and_associated_audits.where(auditable: company)).to include(move)
+      expect(new_owner.own_and_associated_audits.where(auditable: company)).to include(move)
+      expect(old_owner.departed_audits).to include(move)
+      expect(new_owner.arrived_audits).to include(move)
+      expect(old_owner.handoff_audits).to include(move)
+      expect(new_owner.handoff_audits).to include(move)
+      expect(Models::ActiveRecord::Owner.new.departed_audits).to be_empty
+      expect(company.audits.where(action: "update").count).to eq(1)
+    end
+
+    it "should not treat a rename in the same association as a move" do
+      owner = Models::ActiveRecord::Owner.create!
+      company = owner.companies.create!(name: "The auditors")
+
+      company.update!(name: "The Auditors")
+      rename = company.audits.where(action: "update").last
+
+      expect(owner.departed_audits).to be_empty
+      expect(owner.arrived_audits).to be_empty
+      expect(owner.own_and_associated_audits.where(auditable: company)).to include(rename)
+      expect(owner.own_and_associated_audits.where(auditable: company, action: "update").count).to eq(1)
+    end
+
     it "should return audits for STI classes" do
       # Where parent is STI
       sti_company = Models::ActiveRecord::Company::STICompany.create!
@@ -1141,6 +1173,12 @@ describe Audited::Auditor do
 
       it "should not validate when audit_comment is not supplied" do
         expect(user.update(name: "Test")).to eq(false)
+      end
+
+      it "should not save an audit when validation fails" do
+        user = Models::ActiveRecord::CommentRequiredUser.create!(audit_comment: "Create")
+        expect { user.update(name: "Test") }.not_to change(Audited::Audit, :count)
+        expect(user.audits.where(action: "update")).to be_empty
       end
 
       it "should validate when audit_comment is not supplied, and updating is not being audited" do

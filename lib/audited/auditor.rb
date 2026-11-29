@@ -194,12 +194,48 @@ module Audited
         normalize_enum_changes(audited_attributes)
       end
 
-      # Returns a list combined of record audits and associated audits.
+      # Returns a list combined of record audits, associated audits, and
+      # audits where a record moved away from this record.
+      #
+      # An update that changes the association is stored once, with the
+      # previous and the new association in +audited_changes+.  Both the old
+      # and the new associated record therefore resolve to the same audit.
       def own_and_associated_audits
-        Audited.audit_class.unscoped.where(auditable: self)
-          .or(Audited.audit_class.unscoped.where(associated: self))
+        audit_class = Audited.audit_class
+        audit_ids = audit_class.unscoped.where(auditable: self).pluck(:id)
+        audit_ids.concat(audit_class.unscoped.where(associated: self).pluck(:id))
+        audit_ids.concat(handoff_audit_ids[:departures])
+
+        audit_class.unscoped.where(id: audit_ids.uniq).order(created_at: :desc)
+      end
+
+      # Audits where an associated record moved into or out of this record.
+      # A move is represented by a single audit row; the direction depends on
+      # which side is reading it.
+      def handoff_audits
+        ids = handoff_audit_ids
+        Audited.audit_class.unscoped
+          .where(id: (ids[:departures] + ids[:arrivals]).uniq)
           .order(created_at: :desc)
       end
+      alias_method :movement_audits, :handoff_audits
+      alias_method :transfer_audits, :handoff_audits
+
+      # Audits where an associated record left this record.
+      def departed_audits
+        Audited.audit_class.unscoped
+          .where(id: handoff_audit_ids[:departures].uniq)
+          .order(created_at: :desc)
+      end
+      alias_method :departure_audits, :departed_audits
+
+      # Audits where an associated record entered this record.
+      def arrived_audits
+        Audited.audit_class.unscoped
+          .where(id: handoff_audit_ids[:arrivals].uniq)
+          .order(created_at: :desc)
+      end
+      alias_method :arrival_audits, :arrived_audits
 
       # Combine multiple audits into one.
       def combine_audits(audits_to_combine)
@@ -277,6 +313,55 @@ module Audited
         filtered_changes = redact_values(filtered_changes)
         filtered_changes = filter_encrypted_attrs(filtered_changes)
         filtered_changes.to_hash
+      end
+
+      # Finds update audits that changed one of the associations configured
+      # with +associated_with+.  The audit row carries the old and the new
+      # foreign key, so the same row can be read from either side.
+      def handoff_audit_ids
+        return {departures: [], arrivals: []} if id.nil?
+
+        audit_class = Audited.audit_class
+        departures = []
+        arrivals = []
+
+        audit_class.audited_classes.each do |auditable_class|
+          association = auditable_class.audit_associated_with
+          next if association.nil?
+
+          reflection = auditable_class.reflect_on_association(association.to_sym)
+          next if reflection.nil? || reflection.polymorphic?
+
+          owner_class = reflection.klass
+          next if owner_class.nil? || owner_class.base_class != self.class.base_class
+
+          foreign_key = reflection.foreign_key
+          auditable_types = [auditable_class.name]
+          if auditable_class.respond_to?(:descendants)
+            auditable_types.concat(auditable_class.descendants.map(&:name))
+          end
+
+          audit_class.unscoped
+            .where(auditable_type: auditable_types.compact.uniq, action: "update")
+            .find_each do |audit|
+              changes = audit.audited_changes
+              next unless changes.respond_to?(:[])
+
+              change = changes[foreign_key]
+              change = changes[foreign_key.to_sym] if change.nil?
+              next unless change.is_a?(Array) && change.size == 2
+              next if change.first == change.last
+
+              departures << audit.id if same_id?(change.first)
+              arrivals << audit.id if same_id?(change.last)
+            end
+        end
+
+        {departures: departures, arrivals: arrivals}
+      end
+
+      def same_id?(other_id)
+        !other_id.nil? && other_id.to_s == id.to_s
       end
 
       def normalize_enum_changes(changes)
