@@ -346,6 +346,40 @@ if defined?(ActiveRecord)
         expect(SimpleNewDsl.unknown_scope).to contain_exactly(dsl2)
       end
     end
+
+    context "with historical state aliases" do
+      let!(:canonical) { StateAlias.create!(status: :closed) }
+      let!(:legacy) { StateAlias.create!(status: :archived) }
+      let!(:other) { StateAlias.create!(status: :open) }
+
+      after do
+        StateAlias.destroy_all
+      end
+
+      it "matches both canonical and legacy values through the named lookup" do
+        expect(StateAlias.closed).to contain_exactly(canonical, legacy)
+      end
+
+      it "does not include unrelated states in the lookup" do
+        expect(StateAlias.closed).not_to include(other)
+      end
+
+      it "resolves the legacy value for current_state and the predicate" do
+        expect(legacy.reload.aasm.current_state).to eq(:closed)
+        expect(legacy.reload.closed?).to eq(true)
+      end
+
+      it "keeps the legacy column value untouched on read" do
+        legacy.reload.aasm.current_state
+        expect(legacy.reload.read_attribute(:status)).to eq('archived')
+      end
+
+      it "reports values that are neither canonical nor aliased" do
+        record = StateAlias.create!(status: 'mystery')
+        expect(record.reload.aasm.current_state).to eq(:mystery)
+        expect(record.reload.aasm_unknown_state?).to eq(true)
+      end
+    end
   end # scopes
 
   describe "direct assignment" do

@@ -2,13 +2,14 @@
 
 module AASM::Core
   class State
-    attr_reader :name, :state_machine, :options, :default_display_name
+    attr_reader :name, :state_machine, :options, :default_display_name, :aliases
 
     def initialize(name, klass, state_machine, options={})
       @name = name
       @klass = klass
       @state_machine = state_machine
       @default_display_name = name.to_s.gsub(/_/, ' ').capitalize
+      @aliases = Array(options[:aliases]).map(&:to_sym)
       update(options)
     end
 

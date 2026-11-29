@@ -170,6 +170,19 @@ module AASM
       @state_machine.states
     end
 
+    # Maps a persisted value to its canonical state name, resolving any
+    # historical aliases declared via the +:aliases+ option. Undefined values
+    # are returned unchanged so they stay visible and can be reported.
+    def canonical_state_name(value)
+      @state_machine.canonical_state_name(value)
+    end
+
+    # Returns the persisted values (canonical name plus historical aliases)
+    # that should match when looking records up for the given state.
+    def lookup_values_for(state_name)
+      @state_machine.lookup_values_for(state_name)
+    end
+
     def events
       @state_machine.events.values
     end

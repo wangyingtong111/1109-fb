@@ -43,7 +43,7 @@ module AASM
           scope_options = lambda {
             send(
               :where,
-              { aasm(state_machine_name).attribute_name.to_sym => scope_name.to_s }
+              { aasm(state_machine_name).attribute_name.to_sym => aasm(state_machine_name).lookup_values_for(scope_name) }
             )
           }
           send(:scope, scope_name, scope_options)

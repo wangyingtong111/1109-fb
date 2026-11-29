@@ -11,6 +11,13 @@ module AASM
         aasm(name).instance_variable_set("@current_state_#{name}", aasm(name).enter_initial_state)
       end
 
+      # Plain Ruby objects keep their state in memory, so the stored value is
+      # already canonical (transitions only ever write declared state names).
+      def aasm_raw_state(name=:default)
+        aasm(name).instance_variable_defined?("@current_state_#{name}") &&
+          aasm(name).instance_variable_get("@current_state_#{name}")
+      end
+
       # may be overwritten by persistence mixins
       def aasm_write_state(new_state, name=:default)
         true

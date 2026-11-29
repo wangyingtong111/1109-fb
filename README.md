@@ -481,6 +481,35 @@ job.aasm.human_state
 
 ```
 
+### Historical state aliases
+
+When a state is renamed (for example `archived` becomes `closed`), old records
+keep the previous value in the database. Declare those legacy values with the
+`:aliases` option so reading them resolves to the canonical state.
+
+```ruby
+class Job
+  include AASM
+
+  aasm column: :status do
+    state :open, initial: true
+    state :closed, aliases: [:archived]
+  end
+end
+```
+
+The read contract is:
+
+* A persisted `archived` value is reported as the canonical state `:closed`, so
+  `job.aasm.current_state` returns `:closed` and `job.closed?` is `true`.
+* Generated lookups (e.g. the ActiveRecord `Job.closed` scope) match both
+  `closed` and the legacy `archived` rows.
+* `job.aasm_raw_state` returns the value exactly as stored (`"archived"`), and
+  values that match no state or alias stay visible. Use
+  `job.aasm_unknown_state?` to detect them.
+* Reading never writes back. Aliases are read-only: events and persistence only
+  ever store canonical state names.
+
 ### Multiple state machines per class
 
 Multiple state machines per class are supported. Be aware though that _AASM_ has been

@@ -33,12 +33,30 @@ module AASM
       #
       # This allows for nil aasm states - be sure to add validation to your model
       def aasm_read_state(name=:default)
-        state = send(self.class.aasm(name).attribute_name)
+        state = aasm_raw_state(name)
         if !state || state.empty?
           aasm_new_record? ? aasm(name).determine_state_name(self.class.aasm(name).initial_state) : nil
         else
-          state.to_sym
+          self.class.aasm(name).state_machine.canonical_state_name(state).to_sym
         end
+      end
+
+      # Returns the value stored in the state column exactly as it is persisted,
+      # without mapping historical aliases to their canonical state name.
+      #
+      # Reading never mutates the record, so legacy or otherwise undefined
+      # values remain visible here and can be reported on.
+      def aasm_raw_state(name=:default)
+        send(self.class.aasm(name).attribute_name)
+      end
+
+      # Returns true when the persisted value does not correspond to any
+      # declared state, including its historical aliases.
+      def aasm_unknown_state?(name=:default)
+        raw = aasm_raw_state(name)
+        return false if raw.nil? || raw.to_s.empty?
+
+        !self.class.aasm(name).state_machine.states.include?(aasm(name).current_state)
       end
 
       def aasm_new_record?
