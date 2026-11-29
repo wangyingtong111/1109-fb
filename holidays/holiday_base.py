@@ -1031,6 +1031,12 @@ class HolidaySum(HolidayBase):
     :attr:`country` and :attr:`subdiv` attributes are added
     together and could become :class:`list` s. Holiday names, when different,
     are merged. All years are calculated (expanded) for all operands.
+
+    The merged object keeps each date's holiday names deduplicated for
+    display, but it also remembers which calendars contributed them. Use
+    :meth:`get_sources` to inspect the calendars behind a date, and pass a
+    calendar to :meth:`pop_named` to retract only that calendar's entry when
+    the same name is present in more than one source.
     """
 
     country: Union[str, List[str]]  # type: ignore[assignment]
@@ -1043,6 +1049,12 @@ class HolidaySum(HolidayBase):
     """The original HolidayBase objects included in the addition."""
     years: Set[int]
     """The years calculated."""
+    _manual_holidays: Dict[date, Set[str]]
+    """Holiday names added directly to the merged object."""
+    _removed_contributions: Set[Tuple[int, date, str]]
+    """Source contributions explicitly retracted from the merged object."""
+    _prepared_source_years: Set[Tuple[int, int]]
+    """Source/year pairs already prepared by the merged object."""
 
     def __init__(
         self, h1: Union[HolidayBase, "HolidaySum"], h2: Union[HolidayBase, "HolidaySum"]
@@ -1075,11 +1087,42 @@ country_holidays('CA') + country_holidays('MX')
         """
         # Store originals in the holidays attribute.
         self.holidays = []
+        self._manual_holidays = {}
+        self._removed_contributions = set()
+        self._prepared_source_years = set()
+        source_indexes: Dict[int, int] = {}
         for operand in (h1, h2):
             if isinstance(operand, HolidaySum):
-                self.holidays.extend(operand.holidays)
+                operands = operand.holidays
+                for dt, names in operand._manual_holidays.items():
+                    self._manual_holidays.setdefault(dt, set()).update(names)
             else:
-                self.holidays.append(operand)
+                operands = (operand,)
+
+            for source in operands:
+                source_id = id(source)
+                source_index = source_indexes.get(source_id)
+                if source_index is None:
+                    source_index = len(self.holidays)
+                    source_indexes[source_id] = source_index
+                    self.holidays.append(source)
+
+                if isinstance(operand, HolidaySum):
+                    operand_index = next(
+                        index
+                        for index, holiday in enumerate(operand.holidays)
+                        if holiday is source
+                    )
+                    self._removed_contributions.update(
+                        (source_index, dt, name)
+                        for index, dt, name in operand._removed_contributions
+                        if index == operand_index
+                    )
+                    self._prepared_source_years.update(
+                        (source_index, year)
+                        for index, year in operand._prepared_source_years
+                        if index == operand_index
+                    )
 
         kwargs: Dict[str, Any] = {}
         # Join years, expand and observed.
@@ -1121,7 +1164,332 @@ country_holidays('CA') + country_holidays('MX')
 
         HolidayBase.__init__(self, **kwargs)
 
+    def __contains__(self, key: object) -> bool:
+        dt = self.__keytransform__(cast(DateLike, key))
+        self._refresh_date(dt)
+        return dict.__contains__(cast("Dict[Any, Any]", self), dt)
+
+    def __delitem__(self, key: DateLike) -> None:
+        dt = self.__keytransform__(key)
+        if not dict.__contains__(cast("Dict[Any, Any]", self), dt):
+            raise KeyError(dt)
+
+        self._retract_all(dt)
+        dict.__delitem__(cast("Dict[Any, Any]", self), dt)
+
+    def __eq__(self, other: object) -> bool:
+        self._refresh_all()
+        return super().__eq__(other)
+
+    def __getitem__(self, key: DateLike) -> Any:
+        if isinstance(key, slice):
+            return super().__getitem__(key)
+
+        dt = self.__keytransform__(key)
+        self._refresh_date(dt)
+        return dict.__getitem__(cast("Dict[Any, Any]", self), dt)
+
+    def __iter__(self):
+        self._refresh_all()
+        return dict.__iter__(cast("Dict[Any, Any]", self))
+
+    def __len__(self) -> int:
+        self._refresh_all()
+        return dict.__len__(cast("Dict[Any, Any]", self))
+
+    def __ne__(self, other: object) -> bool:
+        self._refresh_all()
+        return super().__ne__(other)
+
+    def __setitem__(self, key: DateLike, value: str) -> None:
+        dt = self.__keytransform__(key)
+        names = {name for name in value.split(HOLIDAY_NAME_DELIMITER) if name}
+        if names:
+            self._manual_holidays.setdefault(dt, set()).update(names)
+        self._refresh_date(dt)
+
+    def get(self, key: DateLike, default: Union[str, Any] = None) -> Union[str, Any]:
+        dt = self.__keytransform__(key)
+        self._refresh_date(dt)
+        return dict.get(cast("Dict[Any, Any]", self), dt, default)
+
+    def get_sources(self, key: DateLike) -> List[HolidayBase]:
+        """Return the calendars that currently contribute to a date.
+
+        Retracted contributions are not included. A calendar is listed once
+        even when it provides more than one holiday name for the date.
+
+        :param key:
+            The date expressed in one of the :class:`HolidayBase` supported
+            formats.
+
+        :return:
+            The contributing calendars in first-occurrence order.
+        """
+        dt = self.__keytransform__(key)
+        self._refresh_date(dt)
+        holiday_names = set(
+            dict.get(cast("Dict[Any, Any]", self), dt, "").split(HOLIDAY_NAME_DELIMITER)
+        )
+
+        sources = []
+        for source_index, source in enumerate(self.holidays):
+            for name in self._get_source_names(source, dt):
+                if name in holiday_names and not self._is_removed(
+                    source_index, dt, name
+                ):
+                    sources.append(source)
+                    break
+        return sources
+
+    def items(self):
+        self._refresh_all()
+        return dict.items(cast("Dict[Any, Any]", self))
+
+    def keys(self):
+        self._refresh_all()
+        return dict.keys(cast("Dict[Any, Any]", self))
+
+    def pop(self, key: DateLike, default: Union[str, Any] = None) -> Union[str, Any]:
+        dt = self.__keytransform__(key)
+        self._refresh_date(dt)
+        if not dict.__contains__(cast("Dict[Any, Any]", self), dt):
+            if default is None:
+                raise KeyError(dt)
+            return default
+
+        value = dict.__getitem__(cast("Dict[Any, Any]", self), dt)
+        self._retract_all(dt)
+        dict.__delitem__(cast("Dict[Any, Any]", self), dt)
+        return value
+
+    def pop_named(
+        self,
+        name: str,
+        source: Optional[Union[int, str, HolidayBase]] = None,
+    ) -> List[date]:
+        """Remove holiday names, optionally from one contributing calendar.
+
+        The base behavior removes every matching name from every date. A
+        :class:`HolidaySum` can contain the same name more than once, so when
+        two sources share a name and no source is given, one source's
+        contribution is retracted first. The date therefore stays a holiday
+        while the other source still provides it. Pass ``source`` (an operand
+        or its index in :attr:`holidays`) to retract a specific calendar's
+        entry.
+
+        :param name:
+            The holiday name to match case insensitively.
+
+        :param source:
+            The contributing calendar, its index in :attr:`holidays`, or its
+            country/market/subdivision code to retract from. If omitted, the
+            first matching source for each date is retracted.
+
+        :return:
+            A list of dates affected.
+        """
+        self._refresh_all()
+        target_source = self._resolve_source(source) if source is not None else None
+        use_exact_name = HOLIDAY_NAME_DELIMITER in name
+        name_lower = name.lower()
+
+        dts = []
+        for dt, value in dict.items(cast("Dict[Any, Any]", self)):
+            if use_exact_name:
+                if value == name:
+                    dts.append(dt)
+            elif any(
+                name_lower in holiday_name.lower()
+                for holiday_name in value.split(HOLIDAY_NAME_DELIMITER)
+            ):
+                dts.append(dt)
+
+        if not dts:
+            raise KeyError(name)
+
+        popped = []
+        for dt in dts:
+            changed = False
+            if use_exact_name:
+                if target_source is None:
+                    self._retract_all(dt)
+                    changed = True
+                else:
+                    for holiday_name in self._get_source_names(
+                        self.holidays[target_source], dt
+                    ):
+                        self._remove_contribution(target_source, dt, holiday_name)
+                        changed = True
+            else:
+                matching_by_source = []
+                for source_index, operand in enumerate(self.holidays):
+                    matching_names = [
+                        holiday_name
+                        for holiday_name in self._get_source_names(operand, dt)
+                        if not self._is_removed(source_index, dt, holiday_name)
+                        and name_lower in holiday_name.lower()
+                    ]
+                    if matching_names:
+                        matching_by_source.append(
+                            (source_index, matching_names)
+                        )
+
+                if target_source is not None:
+                    selected = [
+                        item for item in matching_by_source if item[0] == target_source
+                    ]
+                elif matching_by_source:
+                    selected = matching_by_source[:1]
+                else:
+                    selected = []
+
+                for source_index, matching_names in selected:
+                    for holiday_name in matching_names:
+                        self._remove_contribution(source_index, dt, holiday_name)
+                        changed = True
+
+                manual_names = {
+                    holiday_name
+                    for holiday_name in self._manual_holidays.get(dt, ())
+                    if name_lower in holiday_name.lower()
+                }
+                if target_source is None and not selected and manual_names:
+                    self._manual_holidays[dt].difference_update(manual_names)
+                    if not self._manual_holidays[dt]:
+                        self._manual_holidays.pop(dt)
+                    changed = True
+
+            if changed:
+                self._refresh_date(dt)
+                popped.append(dt)
+
+        if not popped:
+            raise KeyError(name)
+        return popped
+
+    def values(self):
+        self._refresh_all()
+        return dict.values(cast("Dict[Any, Any]", self))
+
+    def copy(self):
+        """Return a copy with independent source retractions and additions."""
+        copied = super().copy()
+        copied.holidays = list(self.holidays)
+        copied._manual_holidays = {
+            dt: names.copy() for dt, names in self._manual_holidays.items()
+        }
+        copied._removed_contributions = self._removed_contributions.copy()
+        copied._prepared_source_years = self._prepared_source_years.copy()
+        return copied
+
+    @staticmethod
+    def _get_source_names(source: HolidayBase, dt: date) -> List[str]:
+        return [
+            name
+            for name in dict.get(source, dt, "").split(HOLIDAY_NAME_DELIMITER)
+            if name
+        ]
+
+    def _is_removed(self, source_index: int, dt: date, name: str) -> bool:
+        return (source_index, dt, name) in self._removed_contributions
+
+    def _populate_source_year(self, source_index: int, source: HolidayBase, year: int) -> None:
+        source_year = (source_index, year)
+        if source_year in self._prepared_source_years:
+            return None
+
+        if year not in source.years:
+            source._populate(year)
+        self._prepared_source_years.add(source_year)
+        return None
+
+    def _refresh_all(self) -> None:
+        years = getattr(self, "years", ())
+        if not years:
+            return None
+
+        dates = {
+            dt
+            for source in self.holidays
+            for dt in dict.keys(cast("Dict[Any, Any]", source))
+            if dt.year in years
+        }
+        dates.update(dt for dt in self._manual_holidays if dt.year in years)
+        dates.update(
+            dt for _, dt, _ in self._removed_contributions if dt.year in years
+        )
+        for dt in dates:
+            self._refresh_date(dt)
+        return None
+
+    def _refresh_date(self, dt: date) -> None:
+        holiday_names = set()
+        for source_index, source in enumerate(self.holidays):
+            for name in self._get_source_names(source, dt):
+                if not self._is_removed(source_index, dt, name):
+                    holiday_names.add(name)
+
+        holiday_names.update(self._manual_holidays.get(dt, ()))
+        if holiday_names:
+            dict.__setitem__(
+                cast("Dict[Any, Any]", self),
+                dt,
+                HOLIDAY_NAME_DELIMITER.join(sorted(holiday_names)),
+            )
+        else:
+            dict.pop(cast("Dict[Any, Any]", self), dt, None)
+
+    def _remove_contribution(self, source_index: int, dt: date, name: str) -> None:
+        self._removed_contributions.add((source_index, dt, name))
+
+    def _resolve_source(self, source: Union[int, str, HolidayBase]) -> int:
+        if isinstance(source, int):
+            source_index = source + len(self.holidays) if source < 0 else source
+            try:
+                self.holidays[source_index]
+                return source_index
+            except IndexError:
+                raise KeyError(source)
+
+        if isinstance(source, str):
+            for source_index, operand in enumerate(self.holidays):
+                if source in {
+                    getattr(operand, "country", None),
+                    getattr(operand, "market", None),
+                    operand.subdiv,
+                }:
+                    return source_index
+            raise KeyError(source)
+
+        if not isinstance(source, HolidayBase):
+            raise TypeError(
+                "Source must be a HolidayBase object, an operand index, or a location code."
+            )
+
+        for source_index, operand in enumerate(self.holidays):
+            if operand is source:
+                return source_index
+
+        raise KeyError(source)
+
+    def _retract_all(self, dt: date) -> None:
+        for source_index, source in enumerate(self.holidays):
+            for name in self._get_source_names(source, dt):
+                self._remove_contribution(source_index, dt, name)
+        self._manual_holidays.pop(dt, None)
+
     def _populate(self, year):
-        for operand in self.holidays:
-            operand._populate(year)
-            self.update(cast("Dict[DateLike, str]", operand))
+        for source_index, source in enumerate(self.holidays):
+            self._populate_source_year(source_index, source, year)
+
+        dates = {
+            dt
+            for source in self.holidays
+            for dt in dict.keys(cast("Dict[Any, Any]", source))
+            if dt.year == year
+        }
+        dates.update(dt for dt in self._manual_holidays if dt.year == year)
+        dates.update(dt for _, dt, _ in self._removed_contributions if dt.year == year)
+        for dt in dates:
+            self._refresh_date(dt)

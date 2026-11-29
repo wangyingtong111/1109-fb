@@ -640,6 +640,55 @@ class TestHolidaySum(unittest.TestCase):
         self.assertEqual(self.hb_combined.subdiv, list(CountryStub1.subdivisions))
 
 
+class TestHolidaySumSources(unittest.TestCase):
+    def setUp(self):
+        self.hb_1 = HolidayBase(years=2024)
+        self.hb_2 = HolidayBase(years=2024)
+        for hb in (self.hb_1, self.hb_2):
+            hb[date(2024, 7, 3)] = "Office closure"
+        self.hb_combined = self.hb_1 + self.hb_2
+
+    def test_same_named_holidays_keep_independent_sources(self):
+        self.assertListEqual(self.hb_combined.get_list("2024-07-03"), ["Office closure"])
+        self.assertListEqual(self.hb_combined.get_sources("2024-07-03"), [self.hb_1, self.hb_2])
+
+        # Without an explicit source the first matching contribution is
+        # retracted, leaving the other source active.
+        self.hb_combined.pop_named("Office closure")
+
+        self.assertIn("2024-07-03", self.hb_combined)
+        self.assertListEqual(self.hb_combined.get_list("2024-07-03"), ["Office closure"])
+        self.assertListEqual(self.hb_combined.get_sources("2024-07-03"), [self.hb_2])
+
+        # Retracting a contribution from the merged calendar does not edit
+        # either source calendar.
+        self.assertIn("2024-07-03", self.hb_1)
+        self.assertIn("2024-07-03", self.hb_2)
+
+    def test_pop_named_with_explicit_source(self):
+        self.hb_combined.pop_named("Office closure", source=self.hb_1)
+
+        self.assertListEqual(self.hb_combined.get_sources("2024-07-03"), [self.hb_2])
+        self.assertListEqual(self.hb_combined.get_list("2024-07-03"), ["Office closure"])
+
+    def test_source_and_combined_edits_are_independent(self):
+        self.hb_1.pop_named("Office closure")
+        self.assertListEqual(self.hb_combined.get_sources("2024-07-03"), [self.hb_2])
+        self.assertListEqual(self.hb_combined.get_list("2024-07-03"), ["Office closure"])
+
+        self.hb_combined.observed = False
+        self.assertTrue(self.hb_1.observed)
+        self.assertTrue(self.hb_2.observed)
+        self.assertListEqual(self.hb_combined.get_sources("2024-07-03"), [self.hb_2])
+
+    def test_recombining_keeps_retractions(self):
+        self.hb_combined.pop_named("Office closure", source=self.hb_1)
+        recombined = self.hb_combined + self.hb_1
+
+        self.assertListEqual(recombined.get_list("2024-07-03"), ["Office closure"])
+        self.assertListEqual(recombined.get_sources("2024-07-03"), [self.hb_2])
+
+
 class TestInheritance(unittest.TestCase):
     def setUp(self):
         self.hb = CountryStub1()
