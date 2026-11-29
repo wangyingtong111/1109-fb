@@ -289,6 +289,13 @@ class HolidayBase(Dict[date, str]):
         """
         super().__init__()
 
+        # User-maintained holidays are kept separately from the generated
+        # ones so that changing `observed`/`categories` doesn't lose them.
+        self._populating = False
+        self._custom_holidays: Dict[date, Set[str]] = {}
+        self._removed_dates: Set[date] = set()
+        self._removed_names: Dict[date, Set[str]] = {}
+
         # Categories validation.
         if self.default_category and self.default_category not in self.supported_categories:
             raise ValueError("The default category must be listed in supported categories.")
@@ -368,8 +375,8 @@ class HolidayBase(Dict[date, str]):
         self.years = _normalize_arguments(int, years)
 
         # Populate holidays.
-        for year in self.years:
-            self._populate(year)
+        for year in sorted(self.years):
+            self._populate_year(year)
 
     def __add__(self, other: Union[int, "HolidayBase", "HolidaySum"]) -> "HolidayBase":
         """Add another dictionary of public holidays creating a
@@ -578,7 +585,7 @@ class HolidayBase(Dict[date, str]):
         # Automatically expand for `expand=True` cases.
         if self.expand and dt.year not in self.years:
             self.years.add(dt.year)
-            self._populate(dt.year)
+            self._populate_year(dt.year)
 
         return dt
 
@@ -620,19 +627,28 @@ class HolidayBase(Dict[date, str]):
         dict.__setattr__(self, key, value)
 
         if self and key in {"categories", "observed"}:
-            self.clear()
-            for year in self.years:  # Re-populate holidays for each year.
-                self._populate(year)
+            dict.clear(self)
+            for year in sorted(self.years):  # Re-populate holidays for each year.
+                self._populate_year(year)
+            # Keep overrides for years that haven't been loaded yet; they will
+            # be re-applied once the year is populated on demand.
+            for year in self._get_custom_holiday_years() - self.years:
+                self._apply_custom_holidays(year)
 
     def __setitem__(self, key: DateLike, value: str) -> None:
-        if key in self:
-            # If there are multiple holidays on the same date
-            # order their names alphabetically.
-            holiday_names = set(self[key].split(HOLIDAY_NAME_DELIMITER))
-            holiday_names.add(value)
-            value = HOLIDAY_NAME_DELIMITER.join(sorted(holiday_names))
+        dt = self.__keytransform__(key)
 
-        dict.__setitem__(self, self.__keytransform__(key), value)
+        if not getattr(self, "_populating", False):
+            self._track_custom_holiday(dt, value)
+
+        self._set_holiday(dt, value)
+
+    def __delitem__(self, key: DateLike) -> None:
+        dt = self.__keytransform__(key)
+        dict.__delitem__(self, dt)
+
+        if not getattr(self, "_populating", False):
+            self._track_custom_removal(dt)
 
     def __str__(self) -> str:
         if self:
@@ -706,8 +722,99 @@ class HolidayBase(Dict[date, str]):
         if dt.year != self._year:
             return None
 
-        self[dt] = self.tr(name)
+        self._set_holiday(dt, self.tr(name))
         return dt
+
+    def _set_holiday(self, dt: date, name: str) -> None:
+        """Add a holiday name to a date without treating it as user input."""
+        holiday_names = set(dict.get(self, dt, "").split(HOLIDAY_NAME_DELIMITER))
+        holiday_names.discard("")
+        holiday_names.add(name)
+        dict.__setitem__(self, dt, HOLIDAY_NAME_DELIMITER.join(sorted(holiday_names)))
+
+    def _unset_holiday_name(self, dt: date, name: str) -> None:
+        value = dict.get(self, dt)
+        if value is None:
+            return None
+
+        holiday_names = [
+            holiday_name
+            for holiday_name in value.split(HOLIDAY_NAME_DELIMITER)
+            if holiday_name != name
+        ]
+        if holiday_names:
+            dict.__setitem__(self, dt, HOLIDAY_NAME_DELIMITER.join(holiday_names))
+        else:
+            dict.pop(self, dt, None)
+
+    def _track_custom_holiday(self, dt: date, value: str) -> None:
+        """Remember holiday names explicitly added by the user."""
+        existing_names = set(dict.get(self, dt, "").split(HOLIDAY_NAME_DELIMITER))
+        existing_names.discard("")
+        removed_names = self._removed_names.get(dt)
+
+        for name in value.split(HOLIDAY_NAME_DELIMITER):
+            if not name:
+                continue
+            if name not in existing_names:
+                self._custom_holidays.setdefault(dt, set()).add(name)
+            if removed_names is not None:
+                removed_names.discard(name)
+
+        if removed_names is not None and not removed_names:
+            self._removed_names.pop(dt, None)
+
+    def _track_custom_removal(self, dt: date) -> None:
+        """Remember a date explicitly removed by the user."""
+        self._custom_holidays.pop(dt, None)
+        self._removed_names.pop(dt, None)
+        self._removed_dates.add(dt)
+
+    def _track_custom_name_removal(self, dt: date, names: Iterable[str]) -> None:
+        """Remember holiday names explicitly removed from a date by the user."""
+        names = set(names)
+        if custom_holidays := self._custom_holidays.get(dt):
+            custom_holidays.difference_update(names)
+            if not custom_holidays:
+                self._custom_holidays.pop(dt, None)
+
+        if dt not in self._removed_dates:
+            self._removed_names.setdefault(dt, set()).update(names)
+
+    def _get_custom_holiday_years(self) -> Set[int]:
+        return (
+            {dt.year for dt in self._custom_holidays}
+            | {dt.year for dt in self._removed_dates}
+            | {dt.year for dt in self._removed_names}
+        )
+
+    def _apply_custom_holidays(self, year: int) -> None:
+        """Re-apply user-maintained holidays for a single year."""
+        for dt, names in self._removed_names.items():
+            if dt.year == year:
+                for name in sorted(names):
+                    self._unset_holiday_name(dt, name)
+
+        for dt in self._removed_dates:
+            if dt.year == year:
+                dict.pop(self, dt, None)
+
+        # Additions come last: an explicitly kept holiday may coexist with a
+        # date that the user otherwise asked to remain closed.
+        for dt, names in self._custom_holidays.items():
+            if dt.year == year:
+                for name in sorted(names):
+                    self._set_holiday(dt, name)
+
+    def _populate_year(self, year: int) -> None:
+        """Populate a year and restore its user-maintained overrides."""
+        is_populating = getattr(self, "_populating", False)
+        self._populating = True
+        try:
+            self._populate(year)
+        finally:
+            self._populating = is_populating
+        self._apply_custom_holidays(year)
 
     def _add_special_holidays(self, mapping_names, observed=False):
         """Add special holidays."""
@@ -829,7 +936,24 @@ class HolidayBase(Dict[date, str]):
 
     def copy(self):
         """Return a copy of the object."""
-        return copy.copy(self)
+        copied = copy.copy(self)
+        if hasattr(self, "_custom_holidays"):
+            copied._custom_holidays = {
+                dt: set(names) for dt, names in self._custom_holidays.items()
+            }
+            copied._removed_dates = set(self._removed_dates)
+            copied._removed_names = {
+                dt: set(names) for dt, names in self._removed_names.items()
+            }
+        return copied
+
+    def clear(self) -> None:
+        """Remove all holidays, including the user-maintained ones."""
+        dict.clear(self)
+        if hasattr(self, "_custom_holidays"):
+            self._custom_holidays.clear()
+            self._removed_dates.clear()
+            self._removed_names.clear()
 
     def get(self, key: DateLike, default: Union[str, Any] = None) -> Union[str, Any]:
         """Return the holiday name for a date if date is a holiday, else
@@ -945,10 +1069,16 @@ class HolidayBase(Dict[date, str]):
         :raise:
             KeyError if date is not a holiday and default is not given.
         """
+        dt = self.__keytransform__(key)
         if default is None:
-            return dict.pop(self, self.__keytransform__(key))
+            value = dict.pop(self, dt)
+        else:
+            value = dict.pop(self, dt, default)
 
-        return dict.pop(self, self.__keytransform__(key), default)
+        if not getattr(self, "_populating", False):
+            self._track_custom_removal(dt)
+
+        return value
 
     def pop_named(self, name: str) -> List[date]:
         """Remove (no longer treat at as holiday) all dates matching the
@@ -973,22 +1103,37 @@ class HolidayBase(Dict[date, str]):
             raise KeyError(name)
 
         popped = []
+        is_populating = getattr(self, "_populating", False)
         for dt in dts:
-            holiday_names = self[dt].split(HOLIDAY_NAME_DELIMITER)
-            self.pop(dt)
-            popped.append(dt)
-
-            # Keep the rest of holidays falling on the same date.
-            if not use_exact_name:
+            holiday_names = dict.get(self, dt, "").split(HOLIDAY_NAME_DELIMITER)
+            if use_exact_name:
+                matched_names = holiday_names
+                remaining_names = []
+            else:
                 name_lower = name.lower()
-                holiday_names = [
+                matched_names = [
+                    holiday_name
+                    for holiday_name in holiday_names
+                    if name_lower in holiday_name.lower()
+                ]
+                remaining_names = [
                     holiday_name
                     for holiday_name in holiday_names
                     if name_lower not in holiday_name.lower()
                 ]
 
-                if len(holiday_names) > 0:
-                    self[dt] = HOLIDAY_NAME_DELIMITER.join(holiday_names)
+            dict.pop(self, dt, None)
+            popped.append(dt)
+
+            if not is_populating:
+                if use_exact_name:
+                    self._track_custom_removal(dt)
+                else:
+                    self._track_custom_name_removal(dt, matched_names)
+
+            # Keep the rest of holidays falling on the same date.
+            if remaining_names:
+                dict.__setitem__(self, dt, HOLIDAY_NAME_DELIMITER.join(remaining_names))
 
         return popped
 
@@ -1123,5 +1268,5 @@ country_holidays('CA') + country_holidays('MX')
 
     def _populate(self, year):
         for operand in self.holidays:
-            operand._populate(year)
+            operand._populate_year(year)
             self.update(cast("Dict[DateLike, str]", operand))
