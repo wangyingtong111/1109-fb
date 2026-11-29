@@ -155,6 +155,7 @@ module AASM::Core
           else
             result = to_state || Array(transition.to).first
             Array(transition.to).each {|to| @valid_transitions[obj.object_id][to] = transition }
+            record_branch(obj, transition)
             transition.execute(obj, *args)
           end
 
@@ -167,6 +168,12 @@ module AASM::Core
     def clear_failed_callbacks
       # https://github.com/aasm/aasm/issues/383, https://github.com/aasm/aasm/issues/599
       transitions.each { |transition| transition.failures.clear }
+    end
+
+    # remember which branch (transition) was actually taken, so the receipt
+    # can be inspected later without re-running the transition guards
+    def record_branch(obj, transition)
+      obj.aasm(state_machine.name).last_branch = transition.branch
     end
 
     def invoke_callbacks(code, record, args)

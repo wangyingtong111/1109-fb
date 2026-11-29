@@ -1,6 +1,7 @@
 # CHANGELOG
 
 ## unreleased
+* Add optional `branch` label on transitions; the actually taken branch is recorded and readable via `aasm.last_branch`
 * typo fixes, thanks @kumar-mithlesh [#870](https://github.com/aasm/aasm/pull/870)
 
 ## 6.0.0 (5 July 2026)

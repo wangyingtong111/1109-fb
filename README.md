@@ -461,6 +461,40 @@ event :abort do
 end
 ```
 
+#### Branch recording
+
+When several transitions of one event lead to the same state (e.g. a review
+that can be closed by a manual signature or automatically by supplementary
+evidence), you can label each transition with an optional `branch`. AASM
+records the branch of the transition that was actually taken, so you can
+inspect it later without re-running the guards:
+
+```ruby
+class ReviewCase
+  include AASM
+
+  aasm do
+    state :pending, initial: true
+    state :filed
+
+    event :approve do
+      transitions from: :pending, to: :filed, guard: :signed,
+                  branch: :manual_signature
+      transitions from: :pending, to: :filed, guard: :supplementary_evidence,
+                  branch: :auto_evidence
+    end
+  end
+end
+
+review = ReviewCase.new
+review.approve
+review.aasm.last_branch # => :auto_evidence (the branch actually taken)
+```
+
+Only the taken transition's callbacks run, and `last_branch` is updated on
+every successful event firing (it is `nil` if the taken transition has no
+`branch` label). Test-firing with `may_...?` does not record a branch.
+
 ### Display name for state
 
 You can define display name for state using :display option

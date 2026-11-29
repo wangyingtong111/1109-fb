@@ -4,7 +4,7 @@ module AASM::Core
   class Transition
     include AASM::DslHelper
 
-    attr_reader :from, :to, :event, :opts, :failures
+    attr_reader :from, :to, :event, :opts, :failures, :branch
     alias_method :options, :opts
 
     def initialize(event, opts, &block)
@@ -13,6 +13,7 @@ module AASM::Core
       @event = event
       @from = opts[:from]
       @to = opts[:to]
+      @branch = opts[:branch]
       @guards = Array(opts[:guards]) + Array(opts[:guard]) + Array(opts[:if])
       @unless = Array(opts[:unless]) #TODO: This could use a better name
       @failures = []
