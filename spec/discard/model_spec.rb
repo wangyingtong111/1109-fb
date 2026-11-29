@@ -588,10 +588,10 @@ RSpec.describe Discard::Model do
 
     let!(:post) { Post.create! }
 
-    it "runs callbacks in correct order" do
+    it "runs discard callbacks without running save callbacks" do
       expect(post).to receive(:do_before_discard).ordered
-      expect(post).to receive(:do_before_save).ordered
-      expect(post).to receive(:do_after_save).ordered
+      expect(post).not_to receive(:do_before_save)
+      expect(post).not_to receive(:do_after_save)
       expect(post).to receive(:do_after_discard).ordered
 
       expect(post.discard).to be true
@@ -653,10 +653,10 @@ RSpec.describe Discard::Model do
 
     let!(:post) { Post.create! discarded_at: Time.now }
 
-    it "runs callbacks in correct order" do
+    it "runs undiscard callbacks without running save callbacks" do
       expect(post).to receive(:do_before_undiscard).ordered
-      expect(post).to receive(:do_before_save).ordered
-      expect(post).to receive(:do_after_save).ordered
+      expect(post).not_to receive(:do_before_save)
+      expect(post).not_to receive(:do_after_save)
       expect(post).to receive(:do_after_undiscard).ordered
 
       expect(post.undiscard).to be true
@@ -718,8 +718,8 @@ RSpec.describe Discard::Model do
         expect(post.discard).to be true
       end
 
-      it "does not run before_discard gated on if: :discarded?" do
-        expect(post).not_to receive(:guarded_before_discard)
+      it "runs before_discard gated on if: :discarded? because the new state is already set" do
+        expect(post).to receive(:guarded_before_discard)
         expect(post.discard).to be true
       end
 
@@ -741,6 +741,147 @@ RSpec.describe Discard::Model do
         expect(post).not_to receive(:guarded_after_undiscard)
         expect(post.undiscard).to be true
       end
+    end
+  end
+
+  describe 'in-memory preview edits while discarding' do
+    with_model :Post, scope: :all do
+      table do |t|
+        t.string :note
+        t.datetime :discarded_at
+        t.timestamps null: false
+      end
+
+      model do
+        include Discard::Model
+      end
+    end
+
+    let!(:post) { Post.create!(note: "old") }
+
+    it "does not persist unrelated dirty attributes when discarding" do
+      post.note = "draft"
+
+      expect { post.discard }.to change { post.reload.discarded? }.to(true)
+
+      expect(Post.find(post.id).note).to eq("old")
+      expect(post.note).to eq("draft")
+      expect(post).to be_note_changed
+    end
+
+    it "only writes the discard column and the update timestamp" do
+      post.note = "draft"
+      updated_at_before = post.reload.updated_at
+
+      post.discard
+
+      reloaded = Post.find(post.id)
+      expect(reloaded.note).to eq("old")
+      expect(reloaded.discarded_at).to be_present
+      expect(reloaded.updated_at).to be > updated_at_before
+    end
+
+    it "does not persist unrelated dirty attributes when undiscarding" do
+      post.update_column(:discarded_at, Time.current)
+      post.note = "draft"
+
+      expect { post.undiscard }.to change { post.reload.discarded? }.to(false)
+
+      expect(Post.find(post.id).note).to eq("old")
+      expect(post.note).to eq("draft")
+      expect(post).to be_note_changed
+    end
+  end
+
+  describe 'discard state visibility and abort rollback' do
+    with_model :Post, scope: :all do
+      table do |t|
+        t.string :note
+        t.datetime :discarded_at
+        t.timestamps null: false
+      end
+
+      model do
+        include Discard::Model
+
+        attr_reader :callback_states
+
+        before_discard { (@callback_states ||= []) << discarded? }
+        after_discard { (@callback_states ||= []) << discarded? }
+      end
+    end
+
+    let!(:post) { Post.create!(note: "old") }
+
+    it "exposes the discarded state to discard callbacks before and after the write" do
+      post.discard
+      expect(post.callback_states).to eq([true, true])
+    end
+  end
+
+  describe 'when before_discard aborts with a preview edit' do
+    with_model :Post, scope: :all do
+      table do |t|
+        t.string :note
+        t.datetime :discarded_at
+        t.timestamps null: false
+      end
+
+      model do
+        include Discard::Model
+
+        before_discard { throw(:abort) }
+      end
+    end
+
+    let!(:post) { Post.create!(note: "old") }
+
+    it "rolls back the in-memory status while keeping the preview" do
+      post.note = "draft"
+
+      expect(post.discard).to be false
+
+      expect(post).not_to be_discarded
+      expect(post.discarded_at).to be_nil
+      expect(post).not_to be_discarded_at_changed
+      expect(post.note).to eq("draft")
+      expect(post).to be_note_changed
+    end
+
+    it "leaves the database record untouched" do
+      post.note = "draft"
+
+      expect { post.discard }.not_to change { Post.find(post.id).attributes }
+    end
+  end
+
+  describe 'when before_undiscard aborts with a preview edit' do
+    with_model :Post, scope: :all do
+      table do |t|
+        t.string :note
+        t.datetime :discarded_at
+        t.timestamps null: false
+      end
+
+      model do
+        include Discard::Model
+        before_undiscard { throw(:abort) }
+      end
+    end
+
+    let!(:post) { Post.create!(note: "old", discarded_at: Time.current) }
+
+    it "rolls back the in-memory status while keeping the preview" do
+      discarded_at = post.discarded_at
+      post.note = "draft"
+
+      expect(post.undiscard).to be false
+
+      expect(post).to be_discarded
+      expect(post.discarded_at).to eq(discarded_at)
+      expect(post).not_to be_discarded_at_changed
+      expect(post.note).to eq("draft")
+      expect(post).to be_note_changed
     end
   end
 

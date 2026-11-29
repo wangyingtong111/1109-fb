@@ -118,11 +118,18 @@ module Discard
     def discard
       return false if discarded?
 
-      with_transaction_returning_status do
+      column = self.class.discard_column
+      previous_value = self[column]
+      self[column] = Time.current
+
+      success = with_transaction_returning_status do
         run_callbacks(:discard) do
-          update_attribute(self.class.discard_column, Time.current)
+          update_discard_column(column)
         end
       end
+
+      restore_discard_column(column, previous_value) unless success
+      success
     end
 
     # Discard the record in the database
@@ -143,11 +150,18 @@ module Discard
     def undiscard
       return false unless discarded?
 
-      with_transaction_returning_status do
+      column = self.class.discard_column
+      previous_value = self[column]
+
+      success = with_transaction_returning_status do
         run_callbacks(:undiscard) do
-          update_attribute(self.class.discard_column, nil)
+          self[column] = nil
+          update_discard_column(column)
         end
       end
+
+      restore_discard_column(column, previous_value) unless success
+      success
     end
 
     # Undiscard the record in the database
@@ -163,6 +177,19 @@ module Discard
     end
 
     private
+
+    # Persists only the discard column (and the record's update timestamp),
+    # leaving any other in-memory changes untouched and still dirty.
+    def update_discard_column(column)
+      update_columns(column => self[column], touch: true)
+    end
+
+    # Reverts the in-memory change to the discard column when a callback
+    # aborted the operation before the column was persisted.
+    def restore_discard_column(column, previous_value)
+      self[column] = previous_value
+      clear_attribute_change(column)
+    end
 
     def _raise_record_not_discarded
       raise ::Discard::RecordNotDiscarded.new(discarded_fail_message, self)

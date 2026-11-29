@@ -202,9 +202,10 @@ end
 
 Some important things to note:
 
-- Callbacks for save and update are run when discarding/undiscarding a record.
-- Validations are not run during `#discard` or `#undiscard`. The column is updated via `update_attribute`, which skips validations.
-- The discard column is also flipped *between* the `before_` and `after_` callbacks, so `before_discard` sees `discarded?` as `false` while `after_discard` sees it as `true` (and symmetrically for undiscard). Callbacks gated on `if: :discarded?` will fire accordingly, which is useful when a callback should only run on one side of the transition.
+- Only the discard column (and the record's update timestamp, e.g. `updated_at`) is written to the database. Any other, unrelated in-memory changes are left untouched and stay dirty on the instance, so preview edits on the same object are never persisted by `#discard` / `#undiscard`.
+- Validations and the regular save/update callbacks are not run, because the column is written with a targeted column update. The `discard` / `undiscard` callbacks below still run normally.
+- On `#discard` the discard column is flipped in memory *before* the callbacks run, so both `before_discard` and `after_discard` already see `discarded?` as `true`. On `#undiscard` the column is flipped *between* the callbacks, preserving the previous behaviour: `before_undiscard` still sees `discarded?` as `true` while `after_undiscard` sees `false`.
+- If a `before_` callback throws `:abort`, the operation is cancelled, the database is untouched, and the in-memory discard column is restored to its previous value (while any unrelated preview edits are retained).
 
 
 #### Performance tuning

@@ -1,3 +1,18 @@
+### Unreleased
+
+* `#discard` / `#undiscard` now persist only the discard column and the
+  record's update timestamp, instead of saving every dirty attribute, so
+  in-memory preview edits are no longer written to the database.
+* The discard column is now set in memory before the `discard` callbacks run,
+  so `discarded?` reflects the new state inside `before_discard`/`after_discard`.
+  `undiscard` keeps flipping the column between its `before_` and `after_`
+  callbacks.
+* When a `before_discard` / `before_undiscard` callback throws `:abort`, the
+  in-memory change to the discard column is now rolled back along with the
+  database write, while unrelated in-memory changes are preserved.
+* Regular save/update callbacks and validations are no longer triggered by
+  `#discard` / `#undiscard`; the discard/undiscard callbacks still run.
+
 ### Version 2.0.0
 Release date: 2026-05-27
 
