@@ -43,6 +43,10 @@ class Step3(forms.Form):
     data = forms.CharField()
 
 
+class ContactStep(forms.Form):
+    contact = forms.CharField()
+
+
 class CustomKwargsStep1(Step1):
 
     def __init__(self, test=None, *args, **kwargs):
@@ -91,6 +95,13 @@ class TestWizardWithTypeCheck(TestWizard):
     def done(self, form_list, **kwargs):
         assert isinstance(form_list, list), f"`form_list` was {type(form_list)}, should be a list"
         return http.HttpResponse("All good")
+
+
+class TestWizardWithDone(TestWizard):
+    def done(self, form_list, **kwargs):
+        self.done_data_by_step = self.get_all_cleaned_data_by_step()
+        self.done_data_flat = self.get_all_cleaned_data()
+        return http.HttpResponse("done")
 
 
 class TestWizardWithCustomGetFormList(TestWizard):
@@ -341,6 +352,68 @@ class FormTests(TestCase):
         testform = TestWizard.as_view([('start', Step1), ('step2', Step2)])
         response, instance = testform(request)
         self.assertRaises(NotImplementedError, instance.done, None)
+
+    def test_get_all_cleaned_data_by_step(self):
+        testform = TestWizardWithDone.as_view([('apply', ContactStep), ('review', ContactStep)])
+        request = get_request({'test_wizard_with_done-current_step': 'apply', 'apply-contact': 'Lin'})
+        response, instance = testform(request)
+        review_request = get_request({'test_wizard_with_done-current_step': 'review', 'review-contact': 'Han'})
+        review_request.session = request.session
+        response, instance = testform(review_request)
+
+        by_step = instance.done_data_by_step
+        self.assertEqual(by_step['apply'], {'contact': 'Lin'})
+        self.assertEqual(by_step['review'], {'contact': 'Han'})
+        # The flat aggregation keeps its historical last-one-wins behavior.
+        self.assertEqual(instance.done_data_flat, {'contact': 'Han'})
+
+    def test_get_all_cleaned_data_by_step_skips_conditioned_steps(self):
+        testform = TestWizardWithDone.as_view(
+            [('apply', ContactStep), ('skipped', ContactStep), ('review', ContactStep)],
+            condition_dict={'skipped': False},
+        )
+        request = get_request({'test_wizard_with_done-current_step': 'apply', 'apply-contact': 'Lin'})
+        response, instance = testform(request)
+        review_request = get_request({'test_wizard_with_done-current_step': 'review', 'review-contact': 'Han'})
+        review_request.session = request.session
+        response, instance = testform(review_request)
+
+        by_step = instance.done_data_by_step
+        self.assertEqual(list(by_step), ['apply', 'review'])
+
+    def test_get_all_cleaned_data_by_step_formset_row_order(self):
+        testform = TestWizardWithDone.as_view([('items', TestModelFormSet), ('review', ContactStep)])
+        request = get_request({
+            'test_wizard_with_done-current_step': 'items',
+            'items-TOTAL_FORMS': '2',
+            'items-INITIAL_FORMS': '0',
+            'items-MIN_NUM_FORMS': '0',
+            'items-MAX_NUM_FORMS': '1000',
+            'items-0-name': 'row-b',
+            'items-1-name': 'row-a',
+        })
+        response, instance = testform(request)
+        review_request = get_request({'test_wizard_with_done-current_step': 'review', 'review-contact': 'Han'})
+        review_request.session = request.session
+        response, instance = testform(review_request)
+
+        by_step = instance.done_data_by_step
+        self.assertEqual([row['name'] for row in by_step['items']], ['row-b', 'row-a'])
+
+    def test_get_all_cleaned_data_by_step_with_separator_in_step_name(self):
+        testform = TestWizardWithDone.as_view([('finance-review', ContactStep), ('review', ContactStep)])
+        request = get_request({
+            'test_wizard_with_done-current_step': 'finance-review',
+            'finance-review-contact': 'Lin',
+        })
+        response, instance = testform(request)
+        review_request = get_request({'test_wizard_with_done-current_step': 'review', 'review-contact': 'Han'})
+        review_request.session = request.session
+        response, instance = testform(review_request)
+
+        by_step = instance.done_data_by_step
+        self.assertEqual(by_step['finance-review'], {'contact': 'Lin'})
+        self.assertEqual(by_step['review'], {'contact': 'Han'})
 
     def test_goto_step_kwargs(self):
         """Any extra kwarg given to render_goto_step is added to response context."""

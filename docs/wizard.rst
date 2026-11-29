@@ -577,6 +577,23 @@ Advanced ``WizardView`` methods
     name, the value for that field from the latest step will overwrite the
     value from any earlier steps.
 
+.. method:: WizardView.get_all_cleaned_data_by_step()
+
+    This method returns a dictionary of all form steps' ``cleaned_data``
+    dictionaries, keyed by step name. Unlike
+    :meth:`~WizardView.get_all_cleaned_data`, values from different steps are
+    kept separate, so fields with the same name on multiple steps don't
+    overwrite each other::
+
+        {
+            'application': {'contact': 'Lin'},
+            'review': {'contact': 'Han'},
+        }
+
+    If a step contains a ``FormSet``, the value is the formset's list of
+    ``cleaned_data`` dictionaries, in the original row order. Steps that are
+    skipped by a condition, or whose data doesn't validate, are not included.
+
 Providing initial data for the forms
 ====================================
 

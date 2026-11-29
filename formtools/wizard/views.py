@@ -516,6 +516,27 @@ class WizardView(TemplateView):
                     cleaned_data.update(form_obj.cleaned_data)
         return cleaned_data
 
+    def get_all_cleaned_data_by_step(self):
+        """
+        Returns a dictionary of all step cleaned_data dictionaries, keyed by
+        step name. Unlike `get_all_cleaned_data`, values from different steps
+        are kept separate, so fields with the same name on multiple steps
+        don't overwrite each other. If a step contains a `FormSet`, the value
+        is the formset's list of cleaned_data dictionaries, in the original
+        row order. Steps that are skipped by a condition, or whose data
+        doesn't validate, are not included.
+        """
+        cleaned_data = {}
+        for form_key in self.get_form_list():
+            form_obj = self.get_form(
+                step=form_key,
+                data=self.storage.get_step_data(form_key),
+                files=self.storage.get_step_files(form_key)
+            )
+            if form_obj.is_valid():
+                cleaned_data[form_key] = form_obj.cleaned_data
+        return cleaned_data
+
     def get_cleaned_data_for_step(self, step):
         """
         Returns the cleaned data for a given `step`. Before returning the
