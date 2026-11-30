@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=62.4.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["treebeard"]
+
+[tool.setuptools.dynamic]
+version = {attr = "treebeard.__version__"}
+
+[project]
+name = "django-treebeard"
+description = "Efficient tree implementations for Django"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dynamic = ["version"]
+authors = [
+  {name = "Gustavo Picon", email = "tabo@tabo.pe"}
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Environment :: Web Environment",
+    "Framework :: Django",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.0",
+    "Framework :: Django :: 6.1",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: Utilities"
+]
+dependencies = [
+    "django>=5.2",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest-django>=4.0,<5.0",
+    "pytest-pythonpath>=0.7,<1.0",
+]
+
+[project.urls]
+source = "https://github.com/django-treebeard/django-treebeard"
+documentation = "http://django-treebeard.readthedocs.io/"
+changelog = "https://github.com/django-treebeard/django-treebeard/blob/master/CHANGES.md"
+
+[tool.ruff]
+line-length = 120
+lint.select = [
+    "PLE",   # pylint errors
+    "UP",   # pyupgrade
+    "I",    # isort
+    "F",    # pyflakes
+    "E",    # pycodestyle errors
+]
