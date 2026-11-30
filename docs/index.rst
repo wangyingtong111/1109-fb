@@ -12,6 +12,7 @@ Contents
    changes
    contributing
    settings
+   usage
 
 
 Indices and tables

@@ -5,19 +5,22 @@ Created on May 7, 2011
 """
 
 import datetime
+import unittest
 from copy import copy
 from decimal import Decimal, InvalidOperation
 
 from django import VERSION
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, models
+from django.db import IntegrityError, connection, models
 from django.db.migrations.writer import MigrationWriter
 from django.db.models import Case, F, Func, Q, Value, When
 from django.db.models.functions import Coalesce
+from django.test.utils import CaptureQueriesContext
 from django.utils.translation import override
 
 import pytest
 
+from djmoney.models.expressions import MoneyCase
 from djmoney.models.fields import MoneyField
 from djmoney.money import Money
 from moneyed import Money as OldMoney
@@ -665,6 +668,129 @@ class TestExpressions:
         instance = ModelWithVanillaMoneyField.objects.create(money=Money(1, "USD"), integer=0)
         assert ModelWithVanillaMoneyField.objects.get(money=F("integer") + 1) == instance
         assert ModelWithVanillaMoneyField.objects.get(Q(money=F("integer") + 1)) == instance
+
+
+class TestMoneyCase:
+    def test_segmented_update_single_query(self):
+        instance_a = ModelWithVanillaMoneyField.objects.create(
+            money=Money(3, "USD"), second_money=Money(5, "CAD"), integer=0
+        )
+        instance_b = ModelWithVanillaMoneyField.objects.create(
+            money=Money(5, "CAD"), second_money=Money(5, "CAD"), integer=1
+        )
+        instance_c = ModelWithVanillaMoneyField.objects.create(money=Money(9, "GBP"), integer=2)
+
+        with CaptureQueriesContext(connection) as queries, unittest.mock.patch.object(
+            ModelWithVanillaMoneyField, "save", autospec=True
+        ) as save_mock:
+            ModelWithVanillaMoneyField.objects.update(
+                money=MoneyCase(
+                    When(integer=0, then=Money(6, "EUR")),
+                    When(integer__in=(0, 1), then=F("second_money")),
+                    default=F("money"),
+                )
+            )
+
+        update_queries = [query["sql"] for query in queries.captured_queries if query["sql"].startswith("UPDATE")]
+        assert len(update_queries) == 1
+        assert update_queries[0].count("CASE") == 2
+        save_mock.assert_not_called()
+
+        instance_a.refresh_from_db()
+        instance_b.refresh_from_db()
+        instance_c.refresh_from_db()
+        # First matching rule wins for both amount and currency of A.
+        assert instance_a.money == Money(6, "EUR")
+        # B keeps 5 CAD because both amount and currency follow the same F() rule.
+        assert instance_b.money == Money(5, "CAD")
+        # Unmatched rows fall back to the values stored in the table.
+        assert instance_c.money == Money(9, "GBP")
+
+    def test_fixed_money_branch_and_implicit_default(self):
+        target = ModelWithTwoMoneyFields.objects.create(amount1=Money(1, "USD"), amount2=Money(2, "EUR"))
+        untouched = ModelWithTwoMoneyFields.objects.create(amount1=Money(8, "GBP"), amount2=Money(4, "JPY"))
+
+        ModelWithTwoMoneyFields.objects.update(
+            amount1=MoneyCase(When(pk=target.pk, then=Money(10, "CHF")))
+        )
+
+        target.refresh_from_db()
+        untouched.refresh_from_db()
+        assert target.amount1 == Money(10, "CHF")
+        # Without an explicit default the table values of the other group are preserved.
+        assert untouched.amount1 == Money(8, "GBP")
+
+    def test_f_expression_uses_related_currency(self):
+        instance = ModelWithTwoMoneyFields.objects.create(amount1=Money(1, "USD"), amount2=Money(7, "JPY"))
+
+        ModelWithTwoMoneyFields.objects.update(
+            amount1=MoneyCase(When(pk=instance.pk, then=F("amount2")), default=F("amount1"))
+        )
+
+        instance.refresh_from_db()
+        assert instance.amount1 == Money(7, "JPY")
+
+    def test_custom_currency_column(self):
+        instance = ModelWithSharedCurrency.objects.create(first=Money(1, "USD"), second=Money(2, "EUR"))
+
+        ModelWithSharedCurrency.objects.update(
+            first=MoneyCase(When(pk=instance.pk, then=Money(8, "GBP")), default=F("first"))
+        )
+
+        instance.refresh_from_db()
+        # The shared, explicitly named currency column is resolved through the ORM.
+        assert instance.first == Money(8, "GBP")
+        assert instance.second.currency.code == "GBP"
+        amount, currency = ModelWithSharedCurrency.objects.filter(pk=instance.pk).values_list("first", "currency").get()
+        assert (amount, currency) == (Decimal("8.00"), "GBP")
+
+    def test_natural_null_is_preserved(self):
+        empty = ModelWithNullableCurrency.objects.create()
+        valued = ModelWithNullableCurrency.objects.create(money=Money(4, "USD"))
+
+        ModelWithNullableCurrency.objects.update(
+            money=MoneyCase(When(pk=valued.pk, then=Money(5, "CAD")), default=F("money"))
+        )
+
+        empty.refresh_from_db()
+        valued.refresh_from_db()
+        assert empty.money is None
+        assert empty.money_currency is None
+        assert valued.money == Money(5, "CAD")
+
+    def test_missing_currency_source_does_not_write(self):
+        instance = ModelWithVanillaMoneyField.objects.create(money=Money(3, "USD"), integer=0)
+
+        with pytest.raises(ValueError):
+            ModelWithVanillaMoneyField.objects.update(money=MoneyCase(When(integer=0, then=Value(10))))
+
+        instance.refresh_from_db()
+        assert instance.money == Money(3, "USD")
+
+    def test_non_money_f_target_does_not_write(self):
+        instance = ModelWithVanillaMoneyField.objects.create(money=Money(3, "USD"), integer=0)
+
+        with pytest.raises(ValueError):
+            ModelWithVanillaMoneyField.objects.update(money=MoneyCase(When(integer=0, then=F("integer"))))
+
+        instance.refresh_from_db()
+        assert instance.money == Money(3, "USD")
+
+    def test_invalid_construction(self):
+        with pytest.raises(ValueError):
+            MoneyCase()
+        with pytest.raises(TypeError):
+            MoneyCase(Money(1, "USD"))
+
+    def test_numeric_expression_keeps_currency(self):
+        # Legacy, amount-only expressions must keep using the existing entry point
+        # and must not reset the currency column.
+        instance = ModelWithVanillaMoneyField.objects.create(money=Money(100, "USD"), integer=2)
+
+        ModelWithVanillaMoneyField.objects.update(money=F("money") * 2)
+
+        instance.refresh_from_db()
+        assert instance.money == Money(200, "USD")
 
 
 def test_find_models_related_to_money_models():

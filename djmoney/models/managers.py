@@ -8,6 +8,7 @@ from django.db.models.functions import Cast, Coalesce
 from django.utils.encoding import smart_str
 
 from ..utils import MONEY_CLASSES, get_currency_field_name, prepare_expression
+from .expressions import MoneyCase
 from .fields import CurrencyField, MoneyField
 
 
@@ -135,6 +136,9 @@ def _expand_money_kwargs(model, args=(), kwargs=None, exclusions=()):
         if name in exclusions:
             continue
         field = _get_field(model, name)
+        if isinstance(field, MoneyField) and isinstance(value, MoneyCase):
+            kwargs.update(value.build_cases(model, name))
+            continue
         if isinstance(value, MONEY_CLASSES):
             clean_name = _get_clean_name(model, name)
             kwargs[name] = value.amount
