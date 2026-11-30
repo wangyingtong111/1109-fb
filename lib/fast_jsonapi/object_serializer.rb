@@ -119,16 +119,25 @@ module FastJsonapi
       def inherited(subclass)
         super
         subclass.attributes_to_serialize = attributes_to_serialize.dup if attributes_to_serialize.present?
-        subclass.relationships_to_serialize = relationships_to_serialize.dup if relationships_to_serialize.present?
-        subclass.cachable_relationships_to_serialize = cachable_relationships_to_serialize.dup if cachable_relationships_to_serialize.present?
-        subclass.uncachable_relationships_to_serialize = uncachable_relationships_to_serialize.dup if uncachable_relationships_to_serialize.present?
         subclass.transform_method = transform_method
+        copy_relationships_to(subclass) if relationships_to_serialize.present?
         subclass.data_links = data_links.dup if data_links.present?
         subclass.cache_store_instance = cache_store_instance
         subclass.cache_store_options = cache_store_options
+        subclass.record_type = record_type
         subclass.set_type(subclass.reflected_record_type) if subclass.reflected_record_type
         subclass.meta_to_serialize = meta_to_serialize
         subclass.record_id = record_id
+      end
+
+      def copy_relationships_to(subclass)
+        relationships = relationships_to_serialize.transform_values do |relationship|
+          relationship.with(owner: subclass, transform_method: transform_method)
+        end
+
+        subclass.relationships_to_serialize = relationships
+        subclass.cachable_relationships_to_serialize = relationships.select { |_key, relationship| relationship.cached }
+        subclass.uncachable_relationships_to_serialize = relationships.reject { |_key, relationship| relationship.cached }
       end
 
       def reflected_record_type
@@ -138,7 +147,9 @@ module FastJsonapi
       end
 
       def set_key_transform(transform_name)
-        self.transform_method = TRANSFORMS_MAPPING[transform_name.to_sym]
+        new_transform = TRANSFORMS_MAPPING[transform_name.to_sym]
+        remap_definitions!(new_transform)
+        self.transform_method = new_transform
 
         # ensure that the record type is correctly transformed
         if record_type
@@ -150,11 +161,48 @@ module FastJsonapi
       end
 
       def run_key_transform(input)
-        if transform_method.present?
-          input.to_s.send(*@transform_method).to_sym
-        else
-          input.to_sym
+        apply_key_transform(input, transform_method)
+      end
+
+      def apply_key_transform(input, transformer)
+        return input.to_sym if transformer.blank?
+
+        input.to_s.send(*transformer).to_sym
+      end
+
+      def remap_definitions!(new_transform)
+        remapped_attributes = {}
+        (attributes_to_serialize || {}).each_value do |attribute|
+          key = attribute.key_explicit? ? attribute.key : apply_key_transform(attribute.name, new_transform)
+          assert_unique_attribute_key!(remapped_attributes, key, attribute)
+          remapped_attributes[key] = attribute.with_key(key)
         end
+
+        remapped_relationships = {}
+        (relationships_to_serialize || {}).each_value do |relationship|
+          key = relationship.key_explicit? ? relationship.key : apply_key_transform(relationship.name, new_transform)
+          assert_unique_relationship_key!(remapped_relationships, key, relationship)
+          remapped_relationships[key] = relationship.with(
+            owner: self,
+            transform_method: new_transform,
+            key: key
+          )
+        end
+
+        remapped_attributes.each_key do |key|
+          next unless remapped_relationships.key?(key)
+
+          raise_key_collision!(
+            key,
+            "attribute #{remapped_attributes[key].name.inspect}",
+            "relationship #{remapped_relationships[key].name.inspect}"
+          )
+        end
+
+        self.attributes_to_serialize = remapped_attributes
+        self.relationships_to_serialize = remapped_relationships
+        self.cachable_relationships_to_serialize = remapped_relationships.select { |_key, relationship| relationship.cached }
+        self.uncachable_relationships_to_serialize = remapped_relationships.reject { |_key, relationship| relationship.cached }
       end
 
       def use_hyphen
@@ -209,12 +257,21 @@ module FastJsonapi
 
         attributes_list.each do |attr_name|
           method_name = attr_name
-          key = run_key_transform(method_name)
-          attributes_to_serialize[key] = Attribute.new(
+          key = options.key?(:key) ? options[:key].to_sym : run_key_transform(method_name)
+          attribute = Attribute.new(
             key: key,
             method: block || method_name,
-            options: options
+            options: {
+              if: options[:if],
+              name: method_name,
+              key_explicit: options.key?(:key)
+            }
           )
+
+          attributes_to_serialize.delete_if { |_existing_key, existing| existing.name == method_name }
+          assert_unique_attribute_key!(attributes_to_serialize, key, attribute)
+          assert_no_relationship_key!(key, "attribute #{method_name.inspect}")
+          attributes_to_serialize[key] = attribute
         end
       end
 
@@ -225,14 +282,18 @@ module FastJsonapi
         self.cachable_relationships_to_serialize = {} if cachable_relationships_to_serialize.nil?
         self.uncachable_relationships_to_serialize = {} if uncachable_relationships_to_serialize.nil?
 
+        delete_relationship_by_name(relationship.name)
+        assert_unique_relationship_key!(relationships_to_serialize, relationship.key, relationship)
+        assert_no_attribute_key!(relationship.key, "relationship #{relationship.name.inspect}")
+
         # TODO: Remove this undocumented option.
         #   Delegate the caching to the serializer exclusively.
         if relationship.cached
-          cachable_relationships_to_serialize[relationship.name] = relationship
+          cachable_relationships_to_serialize[relationship.key] = relationship
         else
-          uncachable_relationships_to_serialize[relationship.name] = relationship
+          uncachable_relationships_to_serialize[relationship.key] = relationship
         end
-        relationships_to_serialize[relationship.name] = relationship
+        relationships_to_serialize[relationship.key] = relationship
       end
 
       def has_many(relationship_name, options = {}, &block)
@@ -256,6 +317,7 @@ module FastJsonapi
 
       def create_relationship(base_key, relationship_type, options, block)
         name = base_key.to_sym
+        key_explicit = options.key?(:key)
         if relationship_type == :has_many
           base_serialization_key = base_key.to_s.singularize
           id_postfix = '_ids'
@@ -267,7 +329,7 @@ module FastJsonapi
 
         Relationship.new(
           owner: self,
-          key: options[:key] || run_key_transform(base_key),
+          key: key_explicit ? options[:key].to_sym : run_key_transform(base_key),
           name: name,
           id_method_name: compute_id_method_name(
             options[:id_method_name],
@@ -287,7 +349,54 @@ module FastJsonapi
           transform_method: @transform_method,
           meta: options[:meta],
           links: options[:links],
-          lazy_load_data: options[:lazy_load_data]
+          lazy_load_data: options[:lazy_load_data],
+          key_explicit: key_explicit
+        )
+      end
+
+      def delete_relationship_by_name(name)
+        relationship = relationships_to_serialize.find { |_key, candidate| candidate.name == name }&.last
+        return unless relationship
+
+        relationships_to_serialize.delete(relationship.key)
+        cachable_relationships_to_serialize.delete(relationship.key)
+        uncachable_relationships_to_serialize.delete(relationship.key)
+      end
+
+      def assert_unique_attribute_key!(attributes, key, attribute)
+        existing = attributes[key]
+        return unless existing && existing.name != attribute.name
+
+        raise_key_collision!(key, "attribute #{attribute.name.inspect}", "attribute #{existing.name.inspect}")
+      end
+
+      def assert_unique_relationship_key!(relationships, key, relationship)
+        existing = relationships[key]
+        return unless existing && existing.name != relationship.name
+
+        raise_key_collision!(key, "relationship #{relationship.name.inspect}", "relationship #{existing.name.inspect}")
+      end
+
+      def assert_no_relationship_key!(key, conflicting)
+        relationship = relationships_to_serialize&.[](key)
+        return unless relationship
+
+        raise_key_collision!(key, conflicting, "relationship #{relationship.name.inspect}")
+      end
+
+      def assert_no_attribute_key!(key, conflicting)
+        attribute = attributes_to_serialize&.[](key)
+        return unless attribute
+
+        raise_key_collision!(key, conflicting, "attribute #{attribute.name.inspect}")
+      end
+
+      def raise_key_collision!(key, conflicting, existing)
+        raise JSONAPI::Serializer::KeyCollisionError.new(
+          serializer: name || '<anonymous serializer>',
+          key: key,
+          existing: existing,
+          conflicting: conflicting
         )
       end
 
@@ -340,7 +449,7 @@ module FastJsonapi
         return if includes.blank?
 
         parse_includes_list(includes).each_key do |include_item|
-          relationship_to_include = relationships_to_serialize[include_item]
+          relationship_to_include = relationship_for_include(include_item)
           raise(JSONAPI::Serializer::UnsupportedIncludeError.new(include_item, name)) unless relationship_to_include
 
           relationship_to_include.static_serializer # called for a side-effect to check for a known serializer class.

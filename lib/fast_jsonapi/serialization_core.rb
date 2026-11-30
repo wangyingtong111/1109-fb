@@ -10,6 +10,8 @@ module FastJsonapi
   module SerializationCore
     extend ActiveSupport::Concern
 
+    CACHE_METADATA_KEY = :__jsonapi_serializer_definition__
+
     included do
       class << self
         attr_accessor :attributes_to_serialize,
@@ -57,7 +59,8 @@ module FastJsonapi
         relationships = {} if fieldset == []
 
         relationships.each_with_object({}) do |(key, relationship), hash|
-          included = includes_list.present? && includes_list.include?(key)
+          included = includes_list.present? &&
+                     (includes_list.include?(key) || includes_list.include?(relationship.name))
           relationship.serialize(record, included, params, hash)
         end
       end
@@ -69,13 +72,23 @@ module FastJsonapi
       def record_hash(record, fieldset, includes_list, params = {})
         if cache_store_instance
           cache_opts = record_cache_options(cache_store_options, fieldset, includes_list, params)
+          cache_definition = cache_definition_key
           record_hash = cache_store_instance.fetch(record, **cache_opts) do
             temp_hash = id_hash(id_from_record(record, params), record_type, true)
             temp_hash[:attributes] = attributes_hash(record, fieldset, params) if attributes_to_serialize.present?
             temp_hash[:relationships] = relationships_hash(record, cachable_relationships_to_serialize, fieldset, includes_list, params) if cachable_relationships_to_serialize.present?
             temp_hash[:links] = links_hash(record, params) if data_links.present?
+            temp_hash[CACHE_METADATA_KEY] = cache_definition
             temp_hash
           end
+
+          if record_hash[CACHE_METADATA_KEY] != cache_definition
+            cache_store_instance.delete(record, **cache_opts)
+            return record_hash(record, fieldset, includes_list, params)
+          end
+
+          record_hash = record_hash.dup
+          record_hash.delete(CACHE_METADATA_KEY)
           record_hash[:relationships] = (record_hash[:relationships] || {}).merge(relationships_hash(record, uncachable_relationships_to_serialize, fieldset, includes_list, params)) if uncachable_relationships_to_serialize.present?
         else
           record_hash = id_hash(id_from_record(record, params), record_type, true)
@@ -101,11 +114,11 @@ module FastJsonapi
       # @return [Hash] processed options hash
       # rubocop:disable Lint/UnusedMethodArgument
       def record_cache_options(options, fieldset, includes_list, params)
+        options = options ? options.dup : {}
+
         return options unless fieldset
 
-        options = options ? options.dup : {}
         options[:namespace] ||= 'jsonapi-serializer'
-
         fieldset_key = fieldset.join('_')
 
         # Use a fixed-length fieldset key if the current length is more than
@@ -118,6 +131,16 @@ module FastJsonapi
         options
       end
       # rubocop:enable Lint/UnusedMethodArgument
+
+      def cache_definition_key
+        definition = [
+          record_type,
+          transform_method,
+          attributes_to_serialize&.keys,
+          relationships_to_serialize&.keys
+        ].inspect
+        Digest::SHA1.hexdigest(definition)[0, 12]
+      end
 
       def id_from_record(record, params)
         return FastJsonapi.call_proc(record_id, record, params) if record_id.is_a?(Proc)
@@ -169,7 +192,7 @@ module FastJsonapi
         includes_list = parse_includes_list(includes_list)
 
         includes_list.each_with_object([]) do |include_item, included_records|
-          relationship_item = relationships_to_serialize[include_item.first]
+          relationship_item = relationship_for_include(include_item.first)
 
           next unless relationship_item&.include_relationship?(record, params)
 
@@ -196,6 +219,12 @@ module FastJsonapi
             included_records << serializer.record_hash(inc_obj, fieldsets[record_type], includes_list, params)
           end
         end
+      end
+
+      def relationship_for_include(include_item)
+        relationships = relationships_to_serialize || {}
+        relationships[include_item] ||
+          relationships.values.find { |relationship| relationship.name == include_item }
       end
     end
   end

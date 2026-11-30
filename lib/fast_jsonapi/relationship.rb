@@ -18,7 +18,8 @@ module FastJsonapi
       links:,
       meta:,
       cached: false,
-      lazy_load_data: false
+      lazy_load_data: false,
+      key_explicit: false
     )
       @owner = owner
       @key = key
@@ -36,8 +37,35 @@ module FastJsonapi
       @links = links || {}
       @meta = meta || {}
       @lazy_load_data = lazy_load_data
+      @key_explicit = key_explicit
       @record_types_for = {}
       @serializers_for_name = {}
+    end
+
+    def key_explicit?
+      @key_explicit
+    end
+
+    def with(owner: @owner, transform_method: @transform_method, key: @key)
+      self.class.new(
+        owner: owner,
+        key: key,
+        name: name,
+        id_method_name: id_method_name,
+        record_type: record_type,
+        object_method_name: object_method_name,
+        object_block: object_block,
+        serializer: serializer,
+        relationship_type: relationship_type,
+        cached: cached,
+        polymorphic: polymorphic,
+        conditional_proc: conditional_proc,
+        transform_method: transform_method,
+        links: links,
+        meta: meta,
+        lazy_load_data: lazy_load_data,
+        key_explicit: key_explicit?
+      )
     end
 
     def serialize(record, included, serialization_params, output_hash)

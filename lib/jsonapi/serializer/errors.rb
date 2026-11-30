@@ -2,7 +2,7 @@
 
 module JSONAPI
   module Serializer
-    class Error < StandardError; end
+    class Error < ArgumentError; end
 
     class UnsupportedIncludeError < Error
       attr_reader :include_item, :klass
@@ -15,6 +15,21 @@ module JSONAPI
 
       def message
         "#{include_item} is not specified as a relationship on #{klass}"
+      end
+    end
+
+    class KeyCollisionError < Error
+      attr_reader :serializer, :key, :existing, :conflicting
+
+      def initialize(serializer:, key:, existing:, conflicting:)
+        @serializer = serializer
+        @key = key
+        @existing = existing
+        @conflicting = conflicting
+        super(
+          "#{serializer}: #{conflicting} generates public key #{key.inspect}, " \
+          "which conflicts with #{existing}"
+        )
       end
     end
   end
