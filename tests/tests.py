@@ -41,6 +41,8 @@ from .models import (
     DirectTrackedHousePet,
     DirectTrackedPet,
     Food,
+    GroupedItem,
+    GroupedTaggedItem,
     HousePet,
     Movie,
     MultiInheritanceFood,
@@ -1524,3 +1526,167 @@ class NaturalKeyTests(TestCase):
         # Test that get_by_natural_key raises an error when the wrong number of args is passed
         with self.assertRaises(ValueError):
             Tag.objects.get_by_natural_key()
+
+
+class TaggableManagerGroupTestCase(TestCase):
+    through_model = GroupedTaggedItem
+    topic = GroupedTaggedItem.Group.TOPIC
+    status = GroupedTaggedItem.Group.STATUS
+
+    def setUp(self):
+        self.item = GroupedItem.objects.create(name="document")
+        self.item.tags.add("topic:map", through_defaults={"group": "topic", "weight": 7})
+        self.item.tags.add(
+            "status:draft", through_defaults={"group": "status", "weight": 1}
+        )
+
+    def _rows(self, group):
+        return list(
+            self.through_model.objects.filter(
+                content_object=self.item, group=group
+            ).order_by("pk")
+        )
+
+    def _names(self, group):
+        return [row.tag.name for row in self._rows(group)]
+
+    def test_replace_single_group_keeps_other_through_row(self):
+        topic_row = self.through_model.objects.get(
+            content_object=self.item, group=self.topic, tag__name="topic:map"
+        )
+        topic_pk, topic_weight = topic_row.pk, topic_row.weight
+
+        self.item.tags.set_group("status", ["status:review"])
+
+        # The status group now holds only review.
+        self.assertEqual(self._names(self.status), ["status:review"])
+        # The unrelated topic through row keeps its pk and business data.
+        kept = self.through_model.objects.get(pk=topic_pk)
+        self.assertEqual(kept.tag.name, "topic:map")
+        self.assertEqual(kept.group, self.topic)
+        self.assertEqual(kept.weight, topic_weight)
+
+    def test_replacing_one_group_does_not_disturb_other_groups(self):
+        # A second topic row with its own ordering/weight must survive too.
+        self.item.tags.add(
+            "topic:globe", through_defaults={"group": "topic", "weight": 3}
+        )
+        before_topic = [(r.pk, r.tag.name, r.weight) for r in self._rows(self.topic)]
+
+        self.item.tags.set_group("status", ["status:review"])
+
+        after_topic = [(r.pk, r.tag.name, r.weight) for r in self._rows(self.topic)]
+        self.assertEqual(before_topic, after_topic)
+
+    def test_simultaneous_group_updates_stay_independent(self):
+        # Page data fetched up front, before either form is saved.
+        item = GroupedItem.objects.get(pk=self.item.pk)
+        page_topics = list(item.tags.all())
+        page_statuses = [t for t in page_topics if t.name.startswith("status:")]
+        self.assertEqual([t.name for t in page_statuses], ["status:draft"])
+
+        # The status screen commits using its earlier snapshot, while the
+        # topic screen independently swaps the topic in the meantime.
+        item.tags.set_group("topic", ["topic:atlas"])
+        item.tags.set_group("status", ["status:review"])
+
+        reloaded = GroupedItem.objects.get(pk=self.item.pk)
+        self.assertEqual(
+            [r.tag.name for r in self.through_model.objects.filter(
+                content_object=reloaded, group=self.topic
+            )],
+            ["topic:atlas"],
+        )
+        self.assertEqual(
+            [r.tag.name for r in self.through_model.objects.filter(
+                content_object=reloaded, group=self.status
+            )],
+            ["status:review"],
+        )
+
+    def test_invalid_tag_rejects_whole_group_request(self):
+        before_status = [(r.pk, r.tag.name) for r in self._rows(self.status)]
+        before_topic = [(r.pk, r.tag.name) for r in self._rows(self.topic)]
+
+        with self.assertRaises(ValueError):
+            # One out-of-contract value mixed with one valid value.
+            self.item.tags.set_group(
+                "status", ["topic:intruder", "status:review"]
+            )
+
+        # The target group keeps its previous membership ...
+        self.assertEqual(
+            [(r.pk, r.tag.name) for r in self._rows(self.status)], before_status
+        )
+        # ... and the other group is untouched as well.
+        self.assertEqual(
+            [(r.pk, r.tag.name) for r in self._rows(self.topic)], before_topic
+        )
+
+    def test_empty_list_clears_only_target_group(self):
+        self.item.tags.set_group("status", [])
+
+        self.assertEqual(self._rows(self.status), [])
+        self.assertEqual(self._names(self.topic), ["topic:map"])
+
+    def test_custom_through_weight_is_preserved_on_untouched_rows(self):
+        topic_row = self.through_model.objects.get(
+            content_object=self.item, group=self.topic, tag__name="topic:map"
+        )
+        self.assertEqual(topic_row.weight, 7)
+
+        self.item.tags.set_group(
+            "status",
+            ["status:review"],
+            through_defaults={"weight": 9},
+        )
+
+        topic_row.refresh_from_db()
+        self.assertEqual(topic_row.weight, 7)
+        review_row = self.through_model.objects.get(
+            content_object=self.item, group=self.status, tag__name="status:review"
+        )
+        self.assertEqual(review_row.weight, 9)
+
+    def test_database_failure_rolls_back_both_groups_consistently(self):
+        before = {
+            (r.group, r.tag.name, r.weight, r.pk)
+            for r in self.through_model.objects.filter(content_object=self.item)
+        }
+
+        with mock.patch.object(
+            self.through_model.objects.get_queryset().__class__,
+            "get_or_create",
+            side_effect=IntegrityError("simulated write failure"),
+        ):
+            with self.assertRaises(IntegrityError):
+                # Replacing draft with review first deletes draft, then fails
+                # while writing review; the transaction must undo the delete.
+                self.item.tags.set_group("status", ["status:review"])
+
+        reloaded = GroupedItem.objects.get(pk=self.item.pk)
+        after = {
+            (r.group, r.tag.name, r.weight, r.pk)
+            for r in self.through_model.objects.filter(content_object=reloaded)
+        }
+        self.assertEqual(before, after)
+        self.assertFalse(Tag.objects.filter(name="status:review").exists())
+
+    def test_unknown_group_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.item.tags.set_group("missing", ["status:review"])
+
+    def test_plain_set_still_replaces_whole_collection(self):
+        # The legacy entry point without a group declaration manages every
+        # row, regardless of group.
+        self.item.tags.set(
+            ["topic:map", "status:archived"],
+            through_defaults={"group": "status"},
+        )
+
+        names = set(
+            self.through_model.objects.filter(
+                content_object=self.item
+            ).values_list("tag__name", flat=True)
+        )
+        self.assertEqual(names, {"topic:map", "status:archived"})

@@ -6,7 +6,7 @@ from django.conf import settings
 from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import MultipleObjectsReturned
-from django.db import models, router
+from django.db import models, router, transaction
 from django.db.models import signals
 from django.db.models.fields.related import (
     ManyToManyRel,
@@ -61,12 +61,26 @@ class ExtraJoinRestriction:
 class _TaggableManager(models.Manager):
     # TODO investigate whether we can use a RelatedManager instead of all this stuff
     # to take advantage of all the Django goodness
-    def __init__(self, through, model, instance, prefetch_cache_name, ordering=None):
+    def __init__(
+        self,
+        through,
+        model,
+        instance,
+        prefetch_cache_name,
+        ordering=None,
+        group_field=None,
+        group_prefixes=None,
+    ):
         super().__init__()
         self.through = through
         self.model = model
         self.instance = instance
         self.prefetch_cache_name = prefetch_cache_name
+        # Name of the through column that partitions the rows into groups
+        # (e.g. "group") and the explicit tag-name prefix contract for each
+        # group value (e.g. {"status": "status:", "topic": "topic:"}).
+        self.group_field = group_field
+        self.group_prefixes = group_prefixes or {}
 
         if ordering is not None:
             self.ordering = ordering
@@ -341,6 +355,122 @@ class _TaggableManager(models.Manager):
             self.remove(*old_tag_strs)
             self.add(*new_objs, through_defaults=through_defaults, **kwargs)
 
+    def _group_filter(self, group):
+        """
+        Return the lookup kwargs that restrict a through queryset to the
+        rows of a single declared group.
+        """
+        if not self.group_field:
+            raise ValueError(
+                "Group scoped tag updates require a group field to be "
+                "declared on the TaggableManager."
+            )
+        if group not in self.group_prefixes:
+            raise ValueError(
+                "Unknown tag group %r. Declared groups are: %s."
+                % (group, ", ".join(sorted(self.group_prefixes)) or "none")
+            )
+        return {self.group_field: group}
+
+    def _check_group_tags(self, group, tag_objs):
+        """
+        Reject any tag whose name does not belong to the requested group.
+        Raising before any write keeps the group's previous membership
+        intact when the request mixes valid and out-of-contract values.
+        """
+        prefix = self.group_prefixes[group]
+        invalid = [obj.name for obj in tag_objs if not obj.name.startswith(prefix)]
+        if invalid:
+            raise ValueError(
+                "Tags %s are outside the %r group (expected names "
+                "prefixed with %r)." % (invalid, group, prefix)
+            )
+
+    @require_instance_manager
+    def set_group(self, group, tags, *, through_defaults=None, tag_kwargs=None):
+        """
+        Replace only the tags of one declared group.
+
+        The through rows belonging to other groups are never touched, so
+        their primary keys, business fields (e.g. a custom weight) and
+        ordering are preserved. Tags whose names fall outside the explicit
+        prefix contract of ``group`` are rejected before anything is
+        written, which leaves the existing group membership unchanged.
+        An explicit empty list clears only this group.
+        """
+        if tag_kwargs is None:
+            tag_kwargs = {}
+        group_filter = self._group_filter(group)
+        db = router.db_for_write(self.through, instance=self.instance)
+
+        with transaction.atomic(using=db):
+            # Resolve every input up front so a contract violation or a
+            # failure to create a tag aborts the whole operation.
+            new_objs = self._to_tag_model_instances(tags, tag_kwargs)
+            self._check_group_tags(group, new_objs)
+
+            old_qs = (
+                self.through._default_manager.using(db)
+                .filter(**self._lookup_kwargs())
+                .filter(**group_filter)
+            )
+            old_rows = list(old_qs)
+            old_by_tag_id = {row.tag_id: row for row in old_rows}
+
+            new_ids = {obj.pk for obj in new_objs}
+
+            stale_ids = set(old_by_tag_id) - new_ids
+            fresh_ids = new_ids.intersection(old_by_tag_id)
+
+            signals.m2m_changed.send(
+                sender=self.through,
+                action="pre_remove",
+                instance=self.instance,
+                reverse=False,
+                model=self.through.tag_model(),
+                pk_set=stale_ids,
+                using=db,
+            )
+            old_qs.filter(tag_id__in=stale_ids).delete()
+            signals.m2m_changed.send(
+                sender=self.through,
+                action="post_remove",
+                instance=self.instance,
+                reverse=False,
+                model=self.through.tag_model(),
+                pk_set=stale_ids,
+                using=db,
+            )
+
+            to_add = [obj for obj in new_objs if obj.pk not in fresh_ids]
+            add_ids = {obj.pk for obj in to_add}
+            defaults = {**(through_defaults or {}), **group_filter}
+
+            signals.m2m_changed.send(
+                sender=self.through,
+                action="pre_add",
+                instance=self.instance,
+                reverse=False,
+                model=self.through.tag_model(),
+                pk_set=add_ids,
+                using=db,
+            )
+            for tag in to_add:
+                self.through._default_manager.using(db).get_or_create(
+                    tag=tag, **self._lookup_kwargs(), defaults=defaults
+                )
+            signals.m2m_changed.send(
+                sender=self.through,
+                action="post_add",
+                instance=self.instance,
+                reverse=False,
+                model=self.through.tag_model(),
+                pk_set=add_ids,
+                using=db,
+            )
+
+        self._remove_prefetched_objects()
+
     @require_instance_manager
     def remove(self, *tags):
         if not tags:
@@ -480,6 +610,8 @@ class TaggableManager(RelatedField):
         to=None,
         ordering=None,
         manager=_TaggableManager,
+        group_field=None,
+        group_prefixes=None,
     ):
         self.through = through or TaggedItem
 
@@ -497,6 +629,11 @@ class TaggableManager(RelatedField):
         self.ordering = ordering
         self.swappable = False
         self.manager = manager
+        # Explicit category contract: the through model field that stores a
+        # tag's group and the allowed tag-name prefix for each group value.
+        # When unset, the manager keeps behaving as a single flat collection.
+        self.group_field = group_field
+        self.group_prefixes = group_prefixes or {}
 
     def __get__(self, instance, model):
         if instance is not None and instance.pk is None:
@@ -510,6 +647,8 @@ class TaggableManager(RelatedField):
             instance=instance,
             prefetch_cache_name=self.name,
             ordering=self.ordering,
+            group_field=self.group_field,
+            group_prefixes=self.group_prefixes,
         )
 
     def deconstruct(self):
@@ -537,6 +676,11 @@ class TaggableManager(RelatedField):
             kwargs["to"] = "{}.{}".format(
                 related_model._meta.app_label, related_model._meta.object_name
             )
+
+        if self.group_field is not None:
+            kwargs["group_field"] = self.group_field
+        if self.group_prefixes:
+            kwargs["group_prefixes"] = self.group_prefixes
 
         return name, path, args, kwargs
 

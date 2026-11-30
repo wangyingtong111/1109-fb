@@ -4,6 +4,8 @@ Changelog
 (Unreleased)
 ~~~~~~~~~~~~
 
+* Add ``group_field`` and ``group_prefixes`` options to ``TaggableManager`` together with a ``set_group`` entry point, allowing a single group of tags (partitioned on a custom through model) to be replaced without touching the through rows, business fields or ordering of the other groups. Tags outside the declared prefix contract are rejected before any write, and an empty list clears only the targeted group.
+
 7.0.0 (2026-11-02)
 ~~~~~~~~~~~~
 

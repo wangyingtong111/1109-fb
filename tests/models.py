@@ -434,3 +434,31 @@ class Name(models.Model):
 
 class OrderedModel(models.Model):
     tags = TaggableManager(ordering=["name"])
+
+
+# Test group-scoped tag updates on a custom through model that carries
+# business data (weight) alongside an explicit group partition.
+class GroupedTaggedItem(TaggedItemBase):
+    class Group(models.TextChoices):
+        TOPIC = "topic", "Topic"
+        STATUS = "status", "Status"
+
+    content_object = models.ForeignKey("GroupedItem", on_delete=models.CASCADE)
+    group = models.CharField(max_length=20, choices=Group.choices)
+    weight = models.IntegerField(default=0)
+
+    class Meta:
+        unique_together = [["content_object", "tag", "group"]]
+
+
+class GroupedItem(models.Model):
+    name = models.CharField(max_length=50)
+
+    tags = TaggableManager(
+        through=GroupedTaggedItem,
+        group_field="group",
+        group_prefixes={
+            GroupedTaggedItem.Group.TOPIC: "topic:",
+            GroupedTaggedItem.Group.STATUS: "status:",
+        },
+    )
