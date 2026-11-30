@@ -1,0 +1,168 @@
+class Money
+  class CashSplit
+    class Error < ArgumentError
+    end
+
+    class IncompatibleDenomination < Error
+    end
+
+    class UnrepresentableAmount < Error
+    end
+
+    IncompatibleCurrency: singleton(IncompatibleDenomination)
+    IncompatibleDenominationError: singleton(IncompatibleDenomination)
+
+    ROUNDING_MODES: Hash[Symbol, Integer?]
+
+    class Line
+      attr_reader id: untyped
+      attr_reader index: Integer
+      attr_reader book: Money
+      attr_reader paid: Money
+      attr_reader difference: Money
+
+      alias identity id
+      alias book_amount book
+      alias original book
+      alias original_amount book
+      alias booked book
+      alias booked_amount book
+      alias paid_amount paid
+      alias actual paid
+      alias actual_amount paid
+      alias payment paid
+      alias cash paid
+      alias cash_amount paid
+      alias adjustment difference
+      alias delta difference
+      alias rounding_difference difference
+
+      def initialize: (id: untyped, index: Integer, book: Money, paid: Money) -> void
+
+      def refund: () -> Line
+
+      def to_h: () -> Hash[Symbol, untyped]
+    end
+
+    class Receipt
+      include Enumerable[Line]
+
+      attr_reader source: Money
+      attr_reader lines: Array[Line]
+      attr_reader rounding: untyped
+      attr_reader kind: Symbol
+      attr_reader parent: Receipt?
+      attr_reader cash_target: Money
+      attr_reader book_total: Money
+      attr_reader cash_total: Money
+      attr_reader difference_total: Money
+
+      alias allocations lines
+      alias shares lines
+      alias entries lines
+      alias total_book book_total
+      alias booked_total book_total
+      alias total_cash cash_total
+      alias paid_total cash_total
+      alias payment_total cash_total
+      alias settlement_total cash_total
+      alias total_difference difference_total
+      alias adjustment_total difference_total
+      alias rounding_difference difference_total
+      alias balanced? reconciled?
+      alias valid? reconciled?
+      alias verify reconciled?
+      alias verify! reconciled!
+      alias refunded refund
+      alias full_refund refund
+      alias to_refund refund
+
+      def initialize: (Hash[Symbol, untyped] attributes) -> void
+
+      def each: () { (Line) -> void } -> void
+
+      def []: (Integer index) -> Line?
+
+      def size: () -> Integer
+
+      def empty?: () -> bool
+
+      def book_amounts: () -> Array[Money]
+
+      def paid_amounts: () -> Array[Money]
+
+      def differences: () -> Array[Money]
+
+      def line: (untyped id) -> Line?
+
+      def currency: () -> Money::Currency
+
+      def denomination_values: () -> Array[Integer]
+
+      alias cash_denominations denomination_values
+
+      def denominations: () -> Array[Money]
+
+      def settlement_unit: () -> Money
+
+      def totals: () -> Hash[Symbol, Money]
+
+      def reconciled?: () -> bool
+
+      def reconciled!: () -> Receipt
+
+      def refund: () -> Receipt
+
+      def refund?: () -> bool
+
+      def to_h: () -> Hash[Symbol, untyped]
+    end
+
+    attr_reader money: Money
+    attr_reader parts: (Array[Numeric] | Numeric)
+    attr_reader denominations: Array[Integer]
+    attr_reader rounding: untyped
+
+    def self.call: (
+      (Money | Numeric) money,
+      ?(Array[Numeric] | Numeric) parts,
+      ?denominations: (Array[Money | Numeric] | Money | Numeric | nil),
+      ?rounding: untyped,
+      ?currency: (Money::Currency | String | Symbol | nil)
+    ) -> Receipt
+
+    def self.split: (
+      (Money | Numeric) money,
+      ?(Array[Numeric] | Numeric) parts,
+      ?(Array[Money | Numeric] | Money | Numeric | nil) denominations,
+      ?untyped rounding,
+      **untyped options
+    ) -> Receipt
+
+    def initialize: (
+      (Money | Numeric) money,
+      ?(Array[Numeric] | Numeric) parts,
+      ?denominations: (Array[Money | Numeric] | Money | Numeric | nil),
+      ?rounding: untyped,
+      ?currency: (Money::Currency | String | Symbol | nil)
+    ) -> void
+
+    def call: () -> Receipt
+
+    alias to_receipt call
+  end
+
+  CashAllocation: singleton(CashSplit)
+
+  def self.cash_split: (
+    (Money | Numeric) amount,
+    ?(Array[Numeric] | Numeric) parts,
+    ?(Array[Money | Numeric] | Money | Numeric | nil) cash_denominations,
+    ?untyped rounding,
+    **untyped options
+  ) -> CashSplit::Receipt
+
+  alias self.cash_allocate self.cash_split
+  alias self.allocate_cash self.cash_split
+  alias self.split_cash self.cash_split
+end

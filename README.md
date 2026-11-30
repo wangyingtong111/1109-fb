@@ -503,6 +503,45 @@ To round to the nearest cash value in currencies without small denominations:
 Money.from_cents(11_11, "CHF").to_nearest_cash_value.format # => "CHF 11.10"
 ```
 
+### Cash settlement splits
+
+`Money#cash_split` keeps the booked allocation in the currency's smallest unit
+while settling the whole receipt in payable cash denominations. The receipt is
+rounded once, not line by line, so the cash payments add up to the receipt's
+cash total.
+
+```ruby
+receipt = Money.new(9, "CHF").cash_split(3, denominations: 5)
+
+receipt.book_total.cents               # => 9
+receipt.cash_total.cents               # => 10
+receipt.difference_total.cents         # => 1
+receipt.lines.map { |line| line.book.cents }       # => [3, 3, 3]
+receipt.lines.map { |line| line.paid.cents }       # => [5, 5, 0]
+receipt.lines.map { |line| line.difference.cents } # => [2, 2, -3]
+receipt.reconciled?                    # => true
+```
+
+Each line exposes `book`, `paid`, and `difference` amounts plus a stable `id`.
+The booked amounts are exactly what the ordinary `allocate`/`split` path would
+produce. Cash denominations are supplied in the currency's subunits and may be
+given as one value or an array. The whole-receipt rounding rule defaults to the
+configured `Money.rounding_mode`; pass `rounding: :up`, `:down`, `:half_even`,
+or a `BigDecimal` rounding mode to choose another rule.
+
+A refund mirrors the already-decided line adjustments without re-splitting:
+
+```ruby
+refund = receipt.refund
+refund.lines.map(&:id)                               # => [0, 1, 2]
+refund.lines.map { |line| line.paid.cents }          # => [-5, -5, 0]
+refund.lines.map { |line| line.difference.cents }    # => [-2, -2, 3]
+refund.reconciled?                                   # => true
+```
+
+Invalid, empty, or cross-currency denominations raise
+`Money::CashSplit::IncompatibleDenomination`.
+
 ## Ruby on Rails
 
 To integrate money in a Rails application use [money-rails](https://github.com/RubyMoney/money-rails).

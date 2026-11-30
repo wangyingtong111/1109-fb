@@ -475,6 +475,29 @@ class Money
 
   alias split allocate
 
+  # Splits this receipt into booked amounts and cash-settled payments.
+  #
+  # The booked amounts use the ordinary +allocate+ behaviour and remain in the
+  # currency's smallest unit. The whole receipt is rounded once to a payable
+  # cash total, then that total is divided into whole settlement units.
+  #
+  # @param [Array<Numeric>, Numeric] parts how the receipt should be divided
+  # @param [Array<Money, Numeric>, Money, Numeric] cash_denominations payable
+  #   cash denominations in the currency's subunits
+  # @param [Symbol, Integer] rounding receipt-level cash rounding rule
+  #
+  # @return [Money::CashSplit::Receipt]
+  def cash_split: (
+    ?(Array[Numeric] | Numeric) parts,
+    ?(Array[Money | Numeric] | Money | Numeric | nil) cash_denominations,
+    ?untyped rounding,
+    **untyped options
+  ) -> Money::CashSplit::Receipt
+
+  alias cash_allocate cash_split
+  alias allocate_cash cash_split
+  alias split_cash cash_split
+
   # Round the monetary amount to smallest unit of coinage.
   #
   # @note
