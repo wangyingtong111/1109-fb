@@ -98,6 +98,33 @@ class Money
 
       def exchange: (untyped fractional, untyped rate) ?{ (untyped) -> untyped } -> untyped
 
+      # Exchanges a batch of +Money+ objects to +to_currency+ and returns a
+      # +Money::Bank::BatchExchangeReceipt+ with an auditable per-line
+      # breakdown and a batch total.
+      #
+      # Unlike +#exchange_with+, the rounding rule is given explicitly for
+      # the batch through +rounding_mode+; the bank's own rounding method is
+      # not consulted. Within one batch, all lines of the same currency pair
+      # reuse the rate that was adopted when the pair was first looked up,
+      # even if the store starts returning a different rate afterwards.
+      #
+      # When at least one source line has no known rate, no error is raised:
+      # the receipt is incomplete, its +failures+ identify the offending
+      # source lines by their position in the input, and no batch totals are
+      # exposed.
+      #
+      # @param [Array<Money>] monies
+      #   The +Money+ objects to exchange.
+      # @param [Currency, String, Symbol] to_currency
+      #   The currency to exchange every line to.
+      # @param [Symbol, #call] rounding_mode
+      #   The rounding rule for the batch: a +BigDecimal+ rounding mode
+      #   (e.g. +BigDecimal::ROUND_HALF_UP+) or a callable receiving the
+      #   exact fractional value and returning an Integer.
+      #
+      # @return [Money::Bank::BatchExchangeReceipt]
+      def exchange_batch: (::Array[Money] monies, (Money::Currency | string | Symbol) to_currency, ?rounding_mode: untyped) -> Money::Bank::BatchExchangeReceipt
+
       # Registers a conversion rate and returns it (uses +#set_rate+).
       # Delegates to +Money::RatesStore::Memory+
       #
@@ -193,6 +220,18 @@ class Money
       #   bank.get_rate("USD", "CAD") #=> 1.24515
       #   bank.get_rate("CAD", "USD") #=> 0.803115
       def import_rates: (Symbol format, string string, ?::Hash[untyped, untyped] opts) -> Money::Bank::VariableExchange
+
+      private
+
+      def batch_rounder: (untyped rounding_mode) -> ^(BigDecimal) -> Integer
+
+      def collect_batch_entries: (::Array[Money] monies, Money::Currency to_currency) -> [ ::Array[::Hash[Symbol, untyped]], ::Array[Money::Bank::BatchExchangeReceipt::Failure] ]
+
+      def adopt_batch_rate: (::Hash[untyped, untyped] adopted_rates, Money::Currency from_currency, Money::Currency to_currency) -> Numeric?
+
+      def build_batch_lines: (::Array[::Hash[Symbol, untyped]] converted, ::Array[Integer] rounded, Money::Currency to_currency) -> ::Array[Money::Bank::BatchExchangeReceipt::Line]
+
+      def distribute_rounding_delta: (::Array[::Hash[Symbol, untyped]] converted, ::Array[Integer] rounded, Integer delta) -> nil
     end
   end
 end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "money/bank/base"
+require "money/bank/batch_exchange_receipt"
 require "money/rates_store/memory"
 require "json"
 require "yaml"
@@ -141,6 +142,70 @@ class Money
         end
       end
 
+      # Exchanges a batch of +Money+ objects to +to_currency+ and returns a
+      # +Money::Bank::BatchExchangeReceipt+ with an auditable per-line
+      # breakdown and a batch total.
+      #
+      # Unlike +#exchange_with+, the rounding rule is given explicitly for
+      # the batch through +rounding_mode+; the bank's own rounding method is
+      # not consulted. Within one batch, all lines of the same currency pair
+      # reuse the rate that was adopted when the pair was first looked up,
+      # even if the store starts returning a different rate afterwards.
+      #
+      # Each line is rounded with the batch rounding rule, then the rounding
+      # residue needed to make the line amounts add up to the rounded exact
+      # batch total is distributed one fractional unit at a time to the
+      # lines with the largest remainders, breaking ties by input order.
+      #
+      # When at least one source line has no known rate, no error is raised:
+      # the receipt is incomplete, its +failures+ identify the offending
+      # source lines by their position in the input, and no batch totals are
+      # exposed.
+      #
+      # @param [Array<Money>] monies
+      #   The +Money+ objects to exchange.
+      # @param [Currency, String, Symbol] to_currency
+      #   The currency to exchange every line to.
+      # @param [Symbol, #call] rounding_mode
+      #   The rounding rule for the batch: a +BigDecimal+ rounding mode
+      #   (e.g. +BigDecimal::ROUND_HALF_UP+) or a callable receiving the
+      #   exact fractional value and returning an Integer.
+      #
+      # @return [Money::Bank::BatchExchangeReceipt]
+      #
+      # @example
+      #   bank = Money::Bank::VariableExchange.new
+      #   bank.add_rate("USD", "EUR", 0.4)
+      #
+      #   receipt = bank.exchange_batch(
+      #     [Money.new(1, "USD"), Money.new(1, "USD"), Money.new(1, "USD")],
+      #     "EUR",
+      #     rounding_mode: BigDecimal::ROUND_HALF_UP,
+      #   )
+      #   receipt.complete?              #=> true
+      #   receipt.total                  #=> #<Money fractional:1 currency:EUR>
+      #   receipt.lines.map(&:amount)    #=> [EUR 0.01, EUR 0.00, EUR 0.00]
+      #   receipt.lines.first.adjustment #=> 0.6
+      def exchange_batch(monies, to_currency, rounding_mode: Money.rounding_mode)
+        to_currency = Currency.wrap(to_currency)
+        rounder = batch_rounder(rounding_mode)
+        converted, failures = collect_batch_entries(monies, to_currency)
+
+        exact_total = converted.sum(BigDecimal("0")) { |entry| entry[:exact] }
+        rounded = converted.map { |entry| rounder.call(entry[:exact]).to_i }
+        distribute_rounding_delta(converted, rounded, rounder.call(exact_total).to_i - rounded.sum)
+
+        complete = failures.empty?
+        BatchExchangeReceipt.new(
+          to_currency: to_currency,
+          rounding_mode: rounding_mode,
+          lines: build_batch_lines(converted, rounded, to_currency),
+          failures: failures,
+          total: complete ? Money.new(rounded.sum, to_currency, bank: self) : nil,
+          exact_total: complete ? exact_total : nil,
+        )
+      end
+
       # Registers a conversion rate and returns it (uses +#set_rate+).
       # Delegates to +Money::RatesStore::Memory+
       #
@@ -276,6 +341,90 @@ class Money
         end
 
         self
+      end
+
+      private
+
+      # Returns a callable rounding rule for a batch: +rounding_mode+ is
+      # either a +BigDecimal+ rounding mode or already a callable.
+      def batch_rounder(rounding_mode)
+        return rounding_mode if rounding_mode.respond_to?(:call)
+
+        ->(value) { value.round(0, rounding_mode) }
+      end
+
+      # Converts every source +Money+ to its exact fractional value in
+      # +to_currency+, adopting one rate per currency pair for the whole
+      # batch. Returns the converted entries and the lines without a known
+      # rate.
+      def collect_batch_entries(monies, to_currency)
+        adopted_rates = {}
+        converted = []
+        failures = []
+
+        monies.each_with_index do |money, index|
+          rate = adopt_batch_rate(adopted_rates, money.currency, to_currency)
+          if rate.nil?
+            failures << BatchExchangeReceipt::Failure.new(index: index, source: money)
+          else
+            converted << {
+              index: index,
+              source: money,
+              rate: rate,
+              exact: calculate_fractional(money, to_currency) * BigDecimal(rate.to_s),
+            }
+          end
+        end
+
+        [converted, failures]
+      end
+
+      # Returns the rate for a currency pair, reusing the rate adopted when
+      # the pair was first looked up within the batch.
+      def adopt_batch_rate(adopted_rates, from_currency, to_currency)
+        return 1 if from_currency == to_currency
+
+        pair = [from_currency.iso_code, to_currency.iso_code]
+        adopted_rates.fetch(pair) { adopted_rates[pair] = get_rate(from_currency, to_currency) }
+      end
+
+      # Builds the receipt lines from the converted entries and their final
+      # rounded fractional values.
+      def build_batch_lines(converted, rounded, to_currency)
+        converted.each_with_index.map do |entry, position|
+          fractional = rounded[position]
+          BatchExchangeReceipt::Line.new(
+            index: entry[:index],
+            source: entry[:source],
+            rate: entry[:rate],
+            exact: entry[:exact],
+            amount: entry[:source].dup_with(fractional: fractional, currency: to_currency, bank: self),
+            adjustment: BigDecimal(fractional.to_s) - entry[:exact],
+          )
+        end
+      end
+
+      # Distributes +delta+ fractional units across the rounded batch values
+      # so they add up to the rounded exact total. Units are applied one at
+      # a time to the lines with the largest remainders (the lines a
+      # positive delta shortchanged the most, or the lines a negative delta
+      # overpaid the most), breaking ties by input order.
+      def distribute_rounding_delta(converted, rounded, delta)
+        return if delta.zero?
+
+        step = delta.positive? ? 1 : -1
+        order = converted.each_index.sort_by do |position|
+          remainder = converted[position][:exact] - rounded[position]
+          delta.positive? ? [-remainder, position] : [remainder, position]
+        end
+
+        remaining = delta.abs
+        order.cycle do |position|
+          break if remaining.zero?
+
+          rounded[position] += step
+          remaining -= 1
+        end
       end
     end
   end

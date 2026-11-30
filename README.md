@@ -245,6 +245,36 @@ Money.add_rate("USD", "EUR", 0.5)
 Money.from_cents(1000, "EUR") + Money.from_cents(1000, "USD") == Money.from_cents(1500, "EUR")
 ```
 
+### Batch exchange
+
+To settle several amounts into one target currency, `Money::Bank::VariableExchange#exchange_batch`
+exchanges a whole batch at once and returns a `Money::Bank::BatchExchangeReceipt`. The rounding
+rule is specified explicitly per batch, every currency pair reuses the rate adopted when it was
+first looked up within the batch, and the rounded line amounts always add up to the rounded exact
+batch total:
+
+```ruby
+bank = Money::Bank::VariableExchange.new
+bank.add_rate("USD", "EUR", 0.4)
+
+receipt = bank.exchange_batch(
+  [Money.from_cents(1, "USD"), Money.from_cents(1, "USD"), Money.from_cents(1, "USD")],
+  "EUR",
+  rounding_mode: BigDecimal::ROUND_HALF_UP,
+)
+
+receipt.total               # => Money.from_cents(1, "EUR"); exact total 1.2 rounded
+receipt.lines.map(&:amount) # => [EUR 0.01, EUR 0.00, EUR 0.00]
+receipt.lines.first.rate    # => 0.4 (the rate adopted for USD -> EUR in this batch)
+receipt.lines.first.adjustment # => 0.6 (rounding residue plus the distributed unit)
+receipt.received_total      # => total of the lines with a positive amount only
+```
+
+Each line keeps its original `Money` object, the adopted rate, the exact unrounded value and the
+adjustment, so the allocation of every fractional unit can be audited. Lines without a known rate
+do not raise: the receipt is incomplete, `receipt.failures` identifies them by their position in
+the input, and no batch totals are exposed.
+
 ### Exchange rate stores
 
 The default bank is initialized with an in-memory store for exchange rates.
