@@ -37,6 +37,7 @@ article in the `docs` folder for any questions related to methodology.
   * [Compound Document](#compound-document)
   * [Key Transforms](#key-transforms)
   * [Collection Serialization](#collection-serialization)
+  * [Document-Local Identifiers](#document-local-identifiers)
   * [Caching](#caching)
   * [Params](#params)
   * [Conditional Attributes](#conditional-attributes)
@@ -392,6 +393,46 @@ was introduced to be able to have precise control this behavior
 - `nil` or not provided: will try to autodetect single vs collection (please, see notes above)
 - `true` will always treat input resource as *collection*
 - `false` will always treat input resource as *single object*
+
+### Document-Local Identifiers
+
+When serializing a batch that mixes persisted and not-yet-saved records, an
+unsaved record has no `id` that other resources in the same document could point
+to. Pass the `lid` option — a hash mapping each unsaved record to a
+document-local identifier — to give it a stable identity inside that document.
+
+```ruby
+unsaved_ticket = Ticket.new(subject: 'Preview')
+saved_ticket = Ticket.new(id: 't7', subject: 'Saved')
+
+TicketSerializer.new(
+  [unsaved_ticket, saved_ticket],
+  include: [:duplicate_of],
+  lid: { unsaved_ticket => 't7' }
+).serializable_hash
+```
+
+The unsaved record is emitted with a `lid` (and no `id`), while the persisted
+record keeps using its real `id`. Relationship linkage and `included` resources
+follow the same rule, so references stay consistent even when a local
+identifier and a persisted id share the same value:
+
+```json
+{
+  "data": [
+    { "type": "ticket", "lid": "t7", "attributes": { "subject": "Preview" } },
+    { "type": "ticket", "id": "t7", "attributes": { "subject": "Saved" } }
+  ]
+}
+```
+
+Local identifiers and the `included` de-duplication cache are scoped to the
+single document produced by a serializer instance; rendering the same object
+through two serializer instances keeps their identities independent. If two
+different records of the same type declare the same `lid`, a
+`JSONAPI::Serializer::LidConflictError` is raised instead of silently
+re-pointing a relationship. Serializers called without the `lid` option keep
+their previous, id-based behavior unchanged.
 
 ### Caching
 

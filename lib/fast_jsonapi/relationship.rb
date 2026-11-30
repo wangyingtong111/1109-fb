@@ -40,12 +40,12 @@ module FastJsonapi
       @serializers_for_name = {}
     end
 
-    def serialize(record, included, serialization_params, output_hash)
+    def serialize(record, included, serialization_params, output_hash, document = nil)
       if include_relationship?(record, serialization_params)
         empty_case = relationship_type == :has_many ? [] : nil
 
         output_hash[key] = {}
-        output_hash[key][:data] = ids_hash_from_record_and_relationship(record, serialization_params) || empty_case unless lazy_load_data && !included
+        output_hash[key][:data] = ids_hash_from_record_and_relationship(record, serialization_params, document) || empty_case unless lazy_load_data && !included
 
         add_meta_hash(record, serialization_params, output_hash) if meta.present?
         add_links_hash(record, serialization_params, output_hash) if links.present?
@@ -100,7 +100,7 @@ module FastJsonapi
 
     private
 
-    def ids_hash_from_record_and_relationship(record, params = {})
+    def ids_hash_from_record_and_relationship(record, params = {}, document = nil)
       initialize_static_serializer unless @initialized_static_serializer
 
       return ids_hash(fetch_id(record, params), @static_record_type) if @static_record_type
@@ -109,16 +109,33 @@ module FastJsonapi
 
       if associated_object.respond_to? :map
         return associated_object.map do |object|
-          id_hash_from_record object, params
+          identity_hash_from_record object, params, document
         end
       end
 
-      id_hash_from_record associated_object, params
+      identity_hash_from_record associated_object, params, document
     end
 
     def id_hash_from_record(record, params)
       associated_record_type = record_type_for(record, params)
       id_hash(record.public_send(id_method_name), associated_record_type)
+    end
+
+    # Builds relationship linkage for a referenced object. When the object
+    # declares a document-local identifier it is used for the linkage (with the
+    # persisted id kept when present), keeping the reference aligned with the
+    # object's primary/included resource. Otherwise the regular id is used.
+    def identity_hash_from_record(record, params, document)
+      associated_record_type = record_type_for(record, params)
+      lid = document && document.local_id_for(record)
+
+      return id_hash_from_record(record, params) unless lid
+
+      document.register_local_id!(record, associated_record_type, lid)
+      identity = { lid: lid, type: associated_record_type }
+      associated_id = record.public_send(id_method_name)
+      identity[:id] = associated_id.to_s if associated_id.present?
+      identity
     end
 
     def ids_hash(ids, record_type)

@@ -51,14 +51,14 @@ module FastJsonapi
         end
       end
 
-      def relationships_hash(record, relationships = nil, fieldset = nil, includes_list = nil, params = {})
+      def relationships_hash(record, relationships = nil, fieldset = nil, includes_list = nil, params = {}, document = nil)
         relationships = relationships_to_serialize if relationships.nil?
         relationships = relationships.slice(*fieldset) if fieldset.present?
         relationships = {} if fieldset == []
 
         relationships.each_with_object({}) do |(key, relationship), hash|
           included = includes_list.present? && includes_list.include?(key)
-          relationship.serialize(record, included, params, hash)
+          relationship.serialize(record, included, params, hash, document)
         end
       end
 
@@ -66,7 +66,7 @@ module FastJsonapi
         FastJsonapi.call_proc(meta_to_serialize, record, params)
       end
 
-      def record_hash(record, fieldset, includes_list, params = {})
+      def record_hash(record, fieldset, includes_list, params = {}, document = nil)
         if cache_store_instance
           cache_opts = record_cache_options(cache_store_options, fieldset, includes_list, params)
           record_hash = cache_store_instance.fetch(record, **cache_opts) do
@@ -76,15 +76,49 @@ module FastJsonapi
             temp_hash[:links] = links_hash(record, params) if data_links.present?
             temp_hash
           end
-          record_hash[:relationships] = (record_hash[:relationships] || {}).merge(relationships_hash(record, uncachable_relationships_to_serialize, fieldset, includes_list, params)) if uncachable_relationships_to_serialize.present?
+          apply_local_identity!(record_hash, record, record_type, document)
+          record_hash[:relationships] = (record_hash[:relationships] || {}).merge(relationships_hash(record, uncachable_relationships_to_serialize, fieldset, includes_list, params, document)) if uncachable_relationships_to_serialize.present?
         else
-          record_hash = id_hash(id_from_record(record, params), record_type, true)
+          record_hash = record_identity_hash(record, record_type, params, document, true)
           record_hash[:attributes] = attributes_hash(record, fieldset, params) if attributes_to_serialize.present?
-          record_hash[:relationships] = relationships_hash(record, nil, fieldset, includes_list, params) if relationships_to_serialize.present?
+          record_hash[:relationships] = relationships_hash(record, nil, fieldset, includes_list, params, document) if relationships_to_serialize.present?
           record_hash[:links] = links_hash(record, params) if data_links.present?
         end
 
         record_hash[:meta] = meta_hash(record, params) if meta_to_serialize.present?
+        record_hash
+      end
+
+      # Builds the JSON:API resource identifier (`id`/`type`, optionally `lid`)
+      # for a record. When the record declares a document-local identifier it
+      # is registered on the document so that every reference keeps the same
+      # identity, even when the record has no persisted id yet.
+      def record_identity_hash(record, type, params, document, default_return = false)
+        id = id_from_record(record, params)
+        lid = document && document.local_id_for(record)
+
+        if lid
+          document.register_local_id!(record, type, lid)
+          identity = { lid: lid, type: type }
+          identity[:id] = id.to_s if id.present?
+          identity
+        else
+          id_hash(id, type, default_return)
+        end
+      end
+
+      # Overlays document-local identity on a record hash that came from the
+      # cache. The `lid` is intentionally kept out of the shared cache store so
+      # that local identifiers never leak across independently rendered
+      # documents.
+      def apply_local_identity!(record_hash, record, type, document)
+        return record_hash unless document
+
+        lid = document.local_id_for(record)
+        return record_hash unless lid
+
+        document.register_local_id!(record, type, lid)
+        record_hash[:lid] = lid
         record_hash
       end
 
@@ -162,10 +196,11 @@ module FastJsonapi
       end
 
       # includes handler
-      def get_included_records(record, includes_list, known_included_objects, fieldsets, params = {})
+      def get_included_records(record, includes_list, document, fieldsets, params = {})
         return unless includes_list.present?
         return [] unless relationships_to_serialize
 
+        document ||= Document.new
         includes_list = parse_includes_list(includes_list)
 
         includes_list.each_with_object([]) do |include_item, included_records|
@@ -184,16 +219,21 @@ module FastJsonapi
             record_type = static_record_type || serializer.record_type
 
             if include_item.last.any?
-              serializer_records = serializer.get_included_records(inc_obj, include_item.last, known_included_objects, fieldsets, params)
+              serializer_records = serializer.get_included_records(inc_obj, include_item.last, document, fieldsets, params)
               included_records.concat(serializer_records) unless serializer_records.empty?
             end
 
-            code = "#{record_type}_#{serializer.id_from_record(inc_obj, params)}"
-            next if known_included_objects.include?(code)
+            inc_id = begin
+              serializer.id_from_record(inc_obj, params)
+            rescue MandatoryField
+              nil
+            end
+            inc_lid = document.local_id_for(inc_obj)
+            document.register_local_id!(inc_obj, record_type, inc_lid) if inc_lid
 
-            known_included_objects << code
+            next if document.included?(inc_obj, record_type, inc_id, inc_lid)
 
-            included_records << serializer.record_hash(inc_obj, fieldsets[record_type], includes_list, params)
+            included_records << serializer.record_hash(inc_obj, fieldsets[record_type], includes_list, params, document)
           end
         end
       end
