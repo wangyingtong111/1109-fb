@@ -1,0 +1,43 @@
+RSpec.shared_examples_for 'ActiveModel' do
+  it 'includes ActiveModel::Conversion' do
+    expect(subject).to be_a ActiveModel::Conversion
+  end
+
+  it 'includes ActiveModel::Validations' do
+    expect(subject).to be_a ActiveModel::Validations
+  end
+
+  it 'extends ActiveModel::Naming' do
+    expect(subject.class).to be_a ActiveModel::Naming
+  end
+end
+
+RSpec.describe ActiveInteraction::ActiveModelable do
+  include_context 'concerns', described_class
+
+  it_behaves_like 'ActiveModel'
+
+  describe '.i18n_scope' do
+    it 'returns the scope' do
+      expect(klass.i18n_scope).to be :active_interaction
+    end
+  end
+
+  describe '#i18n_scope' do
+    it 'returns the scope' do
+      expect(instance.i18n_scope).to be :active_interaction
+    end
+  end
+
+  describe '#new_record?' do
+    it 'returns true' do
+      expect(instance).to be_new_record
+    end
+  end
+
+  describe '#persisted?' do
+    it 'returns false' do
+      expect(instance).to_not be_persisted
+    end
+  end
+end

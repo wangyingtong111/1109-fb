@@ -1,0 +1,10 @@
+source 'https://rubygems.org'
+
+gemspec path: '..'
+
+gem 'activemodel', '~> 8.0.0'
+gem 'activerecord', '~> 8.0.0'
+gem 'sqlite3', '>= 2.1'
+
+# Fixes uninitialized constant ActiveSupport::LoggerThreadSafeLevel::Logger (NameError)
+gem 'concurrent-ruby', '< 1.3.5'
