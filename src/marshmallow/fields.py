@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import abc
 import collections
+import contextlib
+import contextvars
 import copy
 import datetime as dt
 import decimal
 import email.utils
+import inspect
 import ipaddress
 import math
 import numbers
+import warnings
 import typing
 import uuid
 from collections.abc import Mapping as _Mapping
@@ -19,6 +23,7 @@ from typing import Unpack
 from marshmallow import class_registry, types, utils, validate
 from marshmallow.constants import missing as missing_
 from marshmallow.exceptions import (
+    EnumAliasWarning,
     StringNotCollectionError,
     ValidationError,
     _FieldInstanceResolutionError,
@@ -43,6 +48,8 @@ __all__ = [
     "Dict",
     "Email",
     "Enum",
+    "EnumAliasUsage",
+    "EnumAliasWarning",
     "Field",
     "Float",
     "Function",
@@ -1908,6 +1915,29 @@ class IPv6Interface(IPInterface):
 
 
 _EnumT = typing.TypeVar("_EnumT", bound=EnumType)
+_EnumAliasMap: typing.TypeAlias = typing.Mapping[typing.Any, EnumType | typing.Any]
+_EnumAliasCallable: typing.TypeAlias = typing.Callable[..., typing.Any]
+_ENUM_ALIAS_USAGE: contextvars.ContextVar[
+    list["EnumAliasUsage"] | None
+] = contextvars.ContextVar("enum_alias_usage", default=None)
+
+
+class EnumAliasUsage(typing.NamedTuple):
+    alias: typing.Any
+    member: EnumType
+    field: "Enum"
+
+
+@contextlib.contextmanager
+def capture_enum_alias_usage() -> typing.Iterator[list[EnumAliasUsage]]:
+    usage: list[EnumAliasUsage] = []
+    token = _ENUM_ALIAS_USAGE.set(usage)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", EnumAliasWarning)
+            yield usage
+    finally:
+        _ENUM_ALIAS_USAGE.reset(token)
 
 
 class Enum(Field[_EnumT]):
@@ -1916,6 +1946,9 @@ class Enum(Field[_EnumT]):
     :param enum: Enum class
     :param by_value: Whether to (de)serialize by value or by name,
         or Field class or instance to use to (de)serialize by value. Defaults to False.
+    :param load_aliases: Additional values accepted while loading. Values may be a
+        mapping from enum members to aliases or from aliases to enum members.
+    :param on_load_alias: Optional callable invoked when a load alias is read.
 
     If `by_value` is `False` (default), enum members are (de)serialized by symbol (name).
     If it is `True`, they are (de)serialized by value using `marshmallow.fields.Raw`.
@@ -1934,11 +1967,16 @@ class Enum(Field[_EnumT]):
         enum: type[_EnumT],
         *,
         by_value: bool | Field | type[Field] = False,
+        load_aliases: (
+            typing.Iterable[tuple[typing.Any, typing.Any]] | _EnumAliasMap
+        ) = (),
+        on_load_alias: _EnumAliasCallable | None = None,
         **kwargs: Unpack[_BaseFieldKwargs],
     ):
         super().__init__(**kwargs)
         self.enum = enum
         self.by_value = by_value
+        self.on_load_alias = on_load_alias
 
         # Serialization by name
         if by_value is False:
@@ -1963,6 +2001,146 @@ class Enum(Field[_EnumT]):
             )
             if "allow_none" not in kwargs and any(m.value is None for m in enum):
                 self.allow_none = True
+        self._load_aliases = self._normalize_load_aliases(load_aliases)
+        self._validate_load_aliases()
+
+    @classmethod
+    @contextlib.contextmanager
+    def capture_load_alias_usage(cls) -> typing.Iterator[list[EnumAliasUsage]]:
+        with capture_enum_alias_usage() as usage:
+            yield usage
+
+    def _normalize_load_aliases(
+        self,
+        load_aliases: typing.Iterable[tuple[typing.Any, typing.Any]] | _EnumAliasMap,
+    ) -> list[tuple[typing.Any, typing.Any, _EnumT, bool]]:
+        normalized: list[tuple[typing.Any, typing.Any, _EnumT, bool]] = []
+        if isinstance(load_aliases, _Mapping):
+            alias_items = load_aliases.items()
+        else:
+            alias_items = load_aliases
+        for item in alias_items:
+            try:
+                first, second = item
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    "Enum load aliases must be mappings or pairs."
+                ) from error
+            if isinstance(first, self.enum):
+                member = first
+                raw_aliases = (
+                    second
+                    if isinstance(second, typing.Iterable)
+                    and not isinstance(second, str | bytes)
+                    else [second]
+                )
+            elif isinstance(second, self.enum):
+                member = second
+                raw_aliases = [first]
+            else:
+                raise ValueError(
+                    "Enum load aliases must map to or pair with an enum member."
+                )
+            for raw_alias in raw_aliases:
+                normalized_alias = self._normalize_alias(raw_alias)
+                normalized.append(
+                    (
+                        raw_alias,
+                        normalized_alias,
+                        member,
+                        normalized_alias
+                        == self._normalize_member_representation(member),
+                    )
+                )
+        return normalized
+
+    def _normalize_alias(self, raw_alias: typing.Any) -> typing.Any:
+        try:
+            return self.field._deserialize(raw_alias, None, None)
+        except ValidationError as error:
+            raise ValueError(f"Invalid Enum load alias: {raw_alias!r}.") from error
+
+    def _validate_load_aliases(self) -> None:
+        canonical_values = [
+            (
+                self._normalize_member_representation(member),
+                member,
+            )
+            for member in self.enum
+        ]
+        alias_values: list[tuple[typing.Any, typing.Any, _EnumT]] = [
+            (canonical_alias, canonical_alias, canonical_member)
+            for canonical_alias, canonical_member in canonical_values
+        ]
+        for raw_alias, alias, member, _is_canonical in self._load_aliases:
+            existing = next(
+                (
+                    (
+                        existing_alias,
+                        existing_raw_alias,
+                        existing_member,
+                    )
+                    for (
+                        existing_alias,
+                        existing_raw_alias,
+                        existing_member,
+                    ) in alias_values
+                    if existing_alias == alias
+                ),
+                None,
+            )
+            if existing is not None and existing[2] is not member:
+                raise ValueError(
+                    f"Enum load aliases {existing[1]!r} for {existing[2].name} and "
+                    f"{raw_alias!r} for {member.name} conflict."
+                )
+            if existing is None:
+                alias_values.append((alias, raw_alias, member))
+
+    def _normalize_member_representation(self, member: _EnumT) -> typing.Any:
+        if self.by_value:
+            return self.field._deserialize(
+                self.field._serialize(member.value, None, None), None, None
+            )
+        return self.field._deserialize(
+            self.field._serialize(member.name, None, None), None, None
+        )
+
+    def _record_load_alias(self, raw_alias: typing.Any, member: _EnumT) -> None:
+        recommended_value = (
+            member.name
+            if self.by_value is False
+            else self._normalize_member_representation(member)
+        )
+        message = (
+            f"Enum load alias {raw_alias!r} was read; "
+            f"use {recommended_value!r} instead."
+        )
+        warnings.warn(message, EnumAliasWarning, stacklevel=3)
+        if self.on_load_alias is not None:
+            parameters = inspect.signature(self.on_load_alias).parameters
+            has_var_positional = any(
+                parameter.kind
+                is inspect.Parameter.VAR_POSITIONAL
+                for parameter in parameters.values()
+            )
+            positional_parameter_count = sum(
+                parameter.kind
+                in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
+                for parameter in parameters.values()
+            )
+            if has_var_positional or positional_parameter_count >= 3:
+                self.on_load_alias(raw_alias, member, self)
+            elif positional_parameter_count >= 2:
+                self.on_load_alias(raw_alias, member)
+            else:
+                self.on_load_alias(raw_alias)
+        usage = _ENUM_ALIAS_USAGE.get()
+        if usage is not None:
+            usage.append(EnumAliasUsage(raw_alias, member, self))
 
     def _serialize(
         self, value: _EnumT | None, attr: str | None, obj: typing.Any, **kwargs
@@ -1982,8 +2160,20 @@ class Enum(Field[_EnumT]):
         if self.by_value:
             try:
                 return self.enum(val)
-            except ValueError as error:
-                raise self.make_error("unknown", choices=self.choices_text) from error
+            except ValueError as canonical_error:
+                canonical_lookup_error = canonical_error
+            else:
+                canonical_lookup_error = None
+        elif val in self.enum.__members__:
+            return self.enum[val]
+        for raw_alias, alias, member, is_canonical in self._load_aliases:
+            if alias == val and not is_canonical:
+                self._record_load_alias(value, member)
+                return member
+        if self.by_value:
+            raise self.make_error(
+                "unknown", choices=self.choices_text
+            ) from canonical_lookup_error
         try:
             ret = self.enum[val]
         except KeyError as error:

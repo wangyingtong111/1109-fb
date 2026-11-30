@@ -95,6 +95,53 @@ Both :class:`Function <marshmallow.fields.Function>` and :class:`Method <marshma
     result = schema.load({"balance": "100.00"})
     result["balance"]  # => 100.0
 
+Enum load aliases
+-----------------
+
+:class:`Enum <marshmallow.fields.Enum>` accepts additional load-only aliases.
+This is useful when clients still send an old external name after the enum's
+public representation has changed. Aliases are normalized with the field used
+for normal enum values, so conflicts are detected when the enum field is built.
+
+.. code-block:: python
+
+    class CaseStatus(Enum):
+        FILED = "filed"
+        HELD = "held"
+
+
+    class CaseSchema(Schema):
+        status = fields.Enum(
+            CaseStatus,
+            by_value=fields.String,
+            load_aliases={CaseStatus.FILED: "ready-to-file"},
+            on_load_alias=lambda alias, member, field: print(alias, member, field),
+        )
+
+
+    schema = CaseSchema()
+    result = schema.load({"status": "ready-to-file"})
+    result["status"]  # => CaseStatus.FILED
+    schema.dump(result)  # => {'status': 'filed'}
+
+Reading an alias emits :class:`EnumAliasWarning
+<marshmallow.exceptions.EnumAliasWarning>`. For callers that need to collect
+the old spellings used by one load, alias usage can be captured in a
+load-scoped context:
+
+.. code-block:: python
+
+    with fields.Enum.capture_load_alias_usage() as usage:
+        schema.load(
+            [
+                {"status": "ready-to-file"},
+                {"status": "filed"},
+            ],
+            many=True,
+        )
+
+    [event.alias for event in usage]  # => ['ready-to-file']
+
 .. _using_context:
 
 Using context

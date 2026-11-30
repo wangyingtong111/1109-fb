@@ -5,6 +5,8 @@ import ipaddress
 import math
 import typing
 import uuid
+import warnings
+from enum import Enum
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +20,7 @@ from marshmallow import (
     missing,
     validate,
 )
+from marshmallow.exceptions import EnumAliasWarning
 from marshmallow.exceptions import ValidationError
 from tests.base import (
     ALL_FIELDS,
@@ -37,6 +40,16 @@ class MockDateTimeOverflowError(dt.datetime):
 
     def fromtimestamp(self, *args, **kwargs):  # type: ignore[override]
         raise OverflowError
+
+
+class CaseStatus(Enum):
+    FILED = "filed"
+    HELD = "held"
+
+
+class NumericStatus(Enum):
+    FILED = 1
+    HELD = 2
 
 
 class MockDateTimeOSError(dt.datetime):
@@ -1287,6 +1300,180 @@ class TestFieldDeserialization:
     def test_enum_by_value_allow_none_default(self):
         field = fields.Enum(UltimatumEnum, by_value=True)
         assert field.deserialize(None) is None
+
+    def test_enum_load_alias_accepts_legacy_name(self):
+        field = fields.Enum(
+            CaseStatus,
+            by_value=fields.String,
+            load_aliases={CaseStatus.FILED: ["ready-to-file"]},
+        )
+
+        assert field.deserialize("filed") is CaseStatus.FILED
+        with pytest.warns(EnumAliasWarning, match="ready-to-file"):
+            result = field.deserialize("ready-to-file")
+        assert result is CaseStatus.FILED
+
+        class CaseSchema(Schema):
+            status = fields.Enum(
+                CaseStatus,
+                by_value=fields.String,
+                load_aliases={CaseStatus.FILED: ["ready-to-file"]},
+            )
+
+        schema = CaseSchema()
+        loaded = schema.load({"status": "ready-to-file"})
+        assert loaded == {"status": CaseStatus.FILED}
+        assert schema.dump(loaded) == {"status": "filed"}
+
+    def test_enum_load_alias_reverse_mapping_and_callback(self):
+        events = []
+        field = fields.Enum(
+            CaseStatus,
+            load_aliases={"ready-to-file": CaseStatus.FILED},
+            on_load_alias=lambda alias, member: events.append((alias, member)),
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", EnumAliasWarning)
+            result = field.deserialize("ready-to-file")
+
+        assert result is CaseStatus.FILED
+        assert events == [("ready-to-file", CaseStatus.FILED)]
+
+        single_argument_events = []
+        single_argument_field = fields.Enum(
+            CaseStatus,
+            load_aliases={"ready-to-file": CaseStatus.FILED},
+            on_load_alias=single_argument_events.append,
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", EnumAliasWarning)
+            single_argument_field.deserialize("ready-to-file")
+        assert single_argument_events == ["ready-to-file"]
+
+    def test_enum_load_alias_conflict_identifies_both_sides(self):
+        with pytest.raises(
+            ValueError,
+            match=(
+                r"Enum load aliases 'FILED' for FILED and 'FILED' "
+                r"for HELD conflict"
+            ),
+        ):
+            fields.Enum(
+                CaseStatus,
+                load_aliases=(
+                    (CaseStatus.FILED, "ready-to-file"),
+                    (CaseStatus.HELD, "FILED"),
+                ),
+            )
+
+    def test_enum_load_alias_conflicts_with_canonical_member(self):
+        with pytest.raises(
+            ValueError,
+            match=(
+                r"Enum load aliases 'HELD' for HELD and 'HELD' "
+                r"for FILED conflict"
+            ),
+        ):
+            fields.Enum(
+                CaseStatus,
+                load_aliases={CaseStatus.FILED: "HELD"},
+            )
+
+    def test_enum_by_value_load_aliases_are_normalized_with_canonical_values(self):
+        field = fields.Enum(
+            NumericStatus,
+            by_value=fields.Float,
+            load_aliases={
+                NumericStatus.FILED: ("1.10", "1.1"),
+            },
+        )
+
+        assert field._load_aliases[0][1] == 1.1
+        assert field._load_aliases[1][1] == 1.1
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", EnumAliasWarning)
+            assert field.deserialize("1.10") is NumericStatus.FILED
+            assert field.deserialize("1.1") is NumericStatus.FILED
+
+        assert len(caught) == 2
+
+        with pytest.raises(
+            ValueError,
+            match=(
+                r"Enum load aliases '1.10' for FILED and '1.1' "
+                r"for HELD conflict"
+            ),
+        ):
+            fields.Enum(
+                NumericStatus,
+                by_value=fields.Float,
+                load_aliases=(
+                    (NumericStatus.FILED, "1.10"),
+                    (NumericStatus.HELD, "1.1"),
+                ),
+            )
+
+        with pytest.raises(
+            ValueError,
+            match=(
+                r"Enum load aliases 1\.0 for FILED and '01' "
+                r"for HELD conflict"
+            ),
+        ):
+            fields.Enum(
+                NumericStatus,
+                by_value=fields.Float,
+                load_aliases=(
+                    (NumericStatus.FILED, "1.10"),
+                    (NumericStatus.HELD, "01"),
+                ),
+            )
+
+    def test_enum_load_alias_usage_is_scoped_to_load(self):
+        class CaseSchema(Schema):
+            status = fields.Enum(
+                CaseStatus,
+                by_value=fields.String,
+                load_aliases={CaseStatus.FILED: ["ready-to-file"]},
+            )
+
+        schema_a = CaseSchema()
+        schema_b = CaseSchema()
+
+        with (
+            fields.Enum.capture_load_alias_usage() as first_usage,
+            fields.Enum.capture_load_alias_usage() as second_usage,
+        ):
+            first = schema_a.load(
+                [
+                    {"status": "ready-to-file"},
+                    {"status": "filed"},
+                ],
+                many=True,
+            )
+            second = schema_b.load({"status": "filed"})
+            third = schema_a.load({"status": "ready-to-file"})
+
+        assert first == [
+            {"status": CaseStatus.FILED},
+            {"status": CaseStatus.FILED},
+        ]
+        assert second == {"status": CaseStatus.FILED}
+        assert third == {"status": CaseStatus.FILED}
+        assert [usage.alias for usage in first_usage] == []
+        assert [usage.alias for usage in second_usage] == [
+            "ready-to-file",
+            "ready-to-file",
+        ]
+
+    def test_enum_without_load_aliases_keeps_unknown_error(self):
+        field = fields.Enum(CaseStatus)
+
+        with pytest.raises(
+            ValidationError, match="Must be one of: FILED, HELD."
+        ):
+            field.deserialize("ready-to-file")
 
     def test_deserialization_function_must_be_callable(self):
         with pytest.raises(TypeError):
