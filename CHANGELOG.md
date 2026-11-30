@@ -1,3 +1,8 @@
+## Unreleased
+* [FEATURE] Add `Organizer.step` with independent declaration names, `if:` conditions and `requires:` dependencies
+* [FEATURE] Track per-run step status (`:success`, `:failed`, `:skipped_condition`, `:skipped_dependency`) and execution order on the context
+* [FEATURE] Validate flows up front with `Interactor::MissingDependency`, `Interactor::CircularDependency` and `Interactor::DuplicateDeclaration`
+
 ## 3.2.0 / 2025-07-10
 * [BUGFIX] Raise failures from nested contexts [#170]
 * [FEATURE] Add `ostruct` dependency to gemspec.

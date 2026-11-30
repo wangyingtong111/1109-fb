@@ -182,6 +182,90 @@ module Interactor
       @called ||= []
     end
 
+    # Internal: Record the outcome of an organized step for the current run.
+    # The recorded results are the only source consulted when deciding whether
+    # an explicit dependency was satisfied; values that merely happen to share
+    # a name with a context field are never used.
+    #
+    # name   - The declaration name Symbol of the step.
+    # result - A Hash describing the outcome of the step.
+    #
+    # Returns the recorded result Hash.
+    def record_step!(name, result)
+      _step_results[name.to_sym] = result
+    end
+
+    # Public: The outcome recorded for a step during the current run.
+    #
+    # name - The declaration name Symbol of the step.
+    #
+    # Examples
+    #
+    #   context.step_status(:charge_card)
+    #   # => :success
+    #
+    # Returns the status Symbol (:success, :failed, :skipped_condition or
+    #   :skipped_dependency) or nil if the step was never reached.
+    def step_status(name)
+      (_step_results[name.to_sym] || {})[:status]
+    end
+
+    # Public: Whether a step completed successfully during the current run.
+    def step_succeeded?(name)
+      step_status(name) == :success
+    end
+
+    # Public: Whether a step actually failed during the current run.
+    def step_failed?(name)
+      step_status(name) == :failed
+    end
+
+    # Public: Whether a step was skipped because its own condition was unmet.
+    def step_skipped_for_condition?(name)
+      step_status(name) == :skipped_condition
+    end
+
+    # Public: Whether a step was skipped because an explicit dependency was not
+    # satisfied during the current run.
+    def step_skipped_for_dependency?(name)
+      step_status(name) == :skipped_dependency
+    end
+
+    # Public: The full result Hash recorded for each reached step, keyed by
+    # declaration name.
+    #
+    # Returns a Hash.
+    def step_results
+      _step_results.dup
+    end
+
+    # Public: The declaration names of the steps that were actually invoked in
+    # the order they ran during the current run. Skipped steps are excluded.
+    #
+    # Returns an Array of Symbols.
+    def step_order
+      _step_order.dup
+    end
+
+    # Internal: Append a declaration name to the recorded execution order.
+    #
+    # name - The declaration name Symbol of an invoked step.
+    #
+    # Returns nothing.
+    def track_step_order!(name)
+      _step_order << name.to_sym
+    end
+
+    # Internal: The mutable Hash of per-step results for the current run.
+    def _step_results
+      @step_results ||= {}
+    end
+
+    # Internal: The mutable Array of invoked declaration names for the run.
+    def _step_order
+      @step_order ||= []
+    end
+
     # Internal: Support for ruby 3.0 pattern matching
     #
     # Examples

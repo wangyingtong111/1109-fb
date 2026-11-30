@@ -1,5 +1,7 @@
 require "interactor/context"
 require "interactor/error"
+require "interactor/step"
+require "interactor/flow"
 require "interactor/hooks"
 require "interactor/organizer"
 

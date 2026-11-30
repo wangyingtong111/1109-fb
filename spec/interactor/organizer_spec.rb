@@ -4,15 +4,21 @@ module Interactor
 
     let(:organizer) { Class.new.send(:include, Organizer) }
 
+    def build_interactor(name)
+      Class.new.send(:include, Interactor).tap do |interactor|
+        interactor.define_singleton_method(:name) { name }
+      end
+    end
+
     describe ".organize" do
-      let(:interactor2) { double(:interactor2) }
-      let(:interactor3) { double(:interactor3) }
+      let(:interactor2) { build_interactor("InteractorTwo") }
+      let(:interactor3) { build_interactor("InteractorThree") }
 
       it "sets interactors given class arguments" do
         expect {
           organizer.organize(interactor2, interactor3)
         }.to change {
-          organizer.organized
+          organizer.organized.map(&:interactor)
         }.from([]).to([interactor2, interactor3])
       end
 
@@ -20,8 +26,36 @@ module Interactor
         expect {
           organizer.organize([interactor2, interactor3])
         }.to change {
-          organizer.organized
+          organizer.organized.map(&:interactor)
         }.from([]).to([interactor2, interactor3])
+      end
+
+      it "wraps each interactor in a Step" do
+        organizer.organize(interactor2)
+
+        expect(organizer.organized).to all(be_a(Step))
+      end
+    end
+
+    describe ".step" do
+      let(:interactor2) { build_interactor("InteractorTwo") }
+
+      it "declares a named step with a condition and dependencies" do
+        organizer.step(interactor2, name: :custom, requires: :other,
+          if: ->(ctx) { ctx.ok? })
+
+        declared = organizer.organized.last
+        expect(declared).to be_a(Step)
+        expect(declared.name).to eq(:custom)
+        expect(declared.interactor).to eq(interactor2)
+        expect(declared.requires).to eq([:other])
+        expect(declared).to be_conditional
+      end
+
+      it "derives a name from the interactor class" do
+        organizer.step(interactor2)
+
+        expect(organizer.organized.last.name).to eq(:InteractorTwo)
       end
     end
 
@@ -32,25 +66,39 @@ module Interactor
     end
 
     describe "#call" do
-      let(:instance) { organizer.new }
-      let(:context) { double(:context) }
-      let(:interactor2) { double(:interactor2) }
-      let(:interactor3) { double(:interactor3) }
-      let(:interactor4) { double(:interactor4) }
+      let(:context) { Interactor::Context.new(log: []) }
 
-      before do
-        allow(instance).to receive(:context) { context }
-        allow(organizer).to receive(:organized) {
-          [interactor2, interactor3, interactor4]
-        }
+      it "invokes each step in order with the context" do
+        first = build_interactor("First")
+        first.class_eval do
+          define_method(:call) { context.log << :first }
+        end
+        second = build_interactor("Second")
+        second.class_eval do
+          define_method(:call) { context.log << :second }
+        end
+        organizer.step(first, name: :first)
+        organizer.step(second, name: :second)
+
+        organizer.call(context)
+
+        expect(context.log).to eq([:first, :second])
+        expect(context.step_order).to eq([:first, :second])
+        expect(context.step_status(:first)).to eq(:success)
+        expect(context.step_status(:second)).to eq(:success)
       end
 
-      it "calls each interactor in order with the context" do
-        expect(interactor2).to receive(:call!).once.with(context).ordered
-        expect(interactor3).to receive(:call!).once.with(context).ordered
-        expect(interactor4).to receive(:call!).once.with(context).ordered
+      it "validates the flow before invoking any interactor" do
+        safe = build_interactor("Safe")
+        safe.class_eval do
+          define_method(:call) { context.business_ran = true }
+        end
+        organizer.step(safe, name: :alpha, requires: :missing)
 
-        instance.call
+        expect {
+          organizer.call(context)
+        }.to raise_error(MissingDependency)
+        expect(context.business_ran).to be_nil
       end
     end
   end

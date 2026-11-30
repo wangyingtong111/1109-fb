@@ -470,6 +470,56 @@ end
 interactor should have a single purpose, there should be no need to clean up
 after any failed interactor.
 
+#### Declared Steps, Conditions and Dependencies
+
+Beyond the plain `organize` list, an organizer can declare each step with an
+independent declaration name, an optional condition and explicit
+dependencies. The same interactor class may appear more than once under
+different names.
+
+```ruby
+class PlaceOrder
+  include Interactor::Organizer
+
+  step RegisterGuarantee, name: :guarantee,
+       if: ->(context) { context.guarantee_enabled? }
+  step CalculateLimit, name: :limit, requires: :guarantee
+  step RateApplicant, name: :rating
+end
+```
+
+A step is skipped with `:skipped_condition` when its `if` callable returns a
+falsey value. A step whose explicit dependency did not succeed during the
+current run is skipped with `:skipped_dependency`. These decisions use only the
+results recorded for this run; a value that merely shares a name in the context
+is never treated as a satisfied dependency.
+
+The outcome of every reached step and the order in which steps actually ran are
+available on the context:
+
+```ruby
+result = PlaceOrder.call(guarantee_enabled?: false)
+
+result.step_status(:guarantee) # => :skipped_condition
+result.step_status(:limit)     # => :skipped_dependency
+result.step_status(:rating)    # => :success
+result.step_order              # => [:rating]
+result.step_results            # => { guarantee: {...}, limit: {...}, ... }
+```
+
+Each recorded status is one of `:success`, `:failed`, `:skipped_condition` or
+`:skipped_dependency`. Steps that were never reached because an earlier step
+failed have no recorded status (the organizer keeps its fail-fast and reverse
+rollback behavior).
+
+An invalid flow raises before any interactor is invoked. A dependency on a name
+that was never declared raises `Interactor::MissingDependency`, and a cycle
+raises `Interactor::CircularDependency`; both messages name the declaration
+names involved.
+
+Organizers that only use the plain `organize` list keep their original entry
+and rollback order unchanged.
+
 ## Testing Interactors
 
 When written correctly, an interactor is easy to test because it only *does* one

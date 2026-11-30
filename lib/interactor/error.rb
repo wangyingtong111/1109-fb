@@ -28,4 +28,22 @@ module Interactor
       super
     end
   end
+
+  # Public: Base class for errors raised while validating the declarations of
+  # an Interactor::Organizer before any organized interactor is invoked.
+  class FlowError < StandardError
+  end
+
+  # Public: Raised when a declared step depends on a declaration name that was
+  # never declared by the organizer.
+  class MissingDependency < FlowError
+  end
+
+  # Public: Raised when the declared dependencies form a cycle.
+  class CircularDependency < FlowError
+  end
+
+  # Public: Raised when two declared steps share the same declaration name.
+  class DuplicateDeclaration < FlowError
+  end
 end
