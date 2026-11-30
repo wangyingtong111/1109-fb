@@ -134,3 +134,60 @@ All parameters can also be accessed using dictionary syntax.
     >>> attendee = attendees[0]       # get the first attendee
     >>> print(attendee.params["CN"])  # print the common name
     RembrandXS
+
+Merge attendee replies
+----------------------
+
+Replies received after an invitation is sent usually repeat only the calendar
+address and reply parameters such as ``PARTSTAT``.  Use
+:meth:`Component.merge_attendee_replies
+<icalendar.cal.component.Component.merge_attendee_replies>` to update the
+existing ``ATTENDEE`` entries without replacing organizer-owned information.
+The original address spelling, ``ROLE``, ``RSVP``, ``CN`` and the attendee list
+order are retained.  Assigning :attr:`~icalendar.cal.event.Event.attendees`
+still replaces the whole list.
+
+.. code-block:: python
+
+    from icalendar import Calendar, Event, vCalAddress
+
+    invitation = Calendar.new()
+    chair = vCalAddress.new("Sam@example.test", role="CHAIR", rsvp=True)
+    event = Event.new(uid="meeting-1", attendees=[chair])
+    invitation.add_component(event)
+
+    reply = Event.new(
+        uid=event.uid,
+        attendees=[
+            vCalAddress.new("sam@example.test", partstat="ACCEPTED"),
+        ],
+    )
+
+    report = invitation.merge_attendee_replies(reply)
+    assert chair.ROLE == "CHAIR"
+    assert chair.PARTSTAT == "ACCEPTED"
+
+Replies are matched by the exact ``UID`` and by ``RECURRENCE-ID``.  A reply
+without a recurrence identifier therefore changes only the normal meeting
+instance, while a reply for an exception changes only that exception.
+
+Calendar addresses match when one optional leading ``mailto:`` is ignored
+case-insensitively and the remaining address differs only by case.  The
+comparison is available as
+:func:`~icalendar.attendee_reply.calendar_address_key`.  If normalized
+addresses are duplicated, or if two replies provide different values for the
+same attendee, no value is written.
+
+Every result contains ``uid``, ``recurrence_id``, ``address``,
+``source_index``, ``source_attendee_index`` and, when uniquely matched,
+``attendee_index``.  Use ``confirm=False`` or ``dry_run=True`` to inspect the
+same report without modifying any attendee.  ``atomic=True`` rejects the whole
+batch when any entry cannot be applied.
+
+.. code-block:: python
+
+    preview = invitation.merge_attendee_replies(reply, confirm=False)
+    for result in preview:
+        print(result.status, result.location)
+
+    invitation.merge_attendee_replies(reply, confirm=True)

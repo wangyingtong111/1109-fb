@@ -46,6 +46,7 @@ from icalendar.tools import is_date
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from icalendar.attendee_reply import AttendeeReplyMergeResult
     from icalendar.compatibility import Self
 
 _marker = []
@@ -543,6 +544,99 @@ class Component(CaselessDict):
             list[Component]: List of components with the given UID.
         """
         return self.walk(select=lambda c: c.uid == uid)
+
+    def merge_attendee_replies(
+        self,
+        replies: object,
+        /,
+        *,
+        confirm: bool | None = None,
+        dry_run: bool = False,
+        atomic: bool = False,
+        parameters: tuple[str, ...] = ("PARTSTAT",),
+        apply: bool | None = None,
+    ) -> AttendeeReplyMergeResult:
+        """Merge organizer-created attendees with later reply values.
+
+        Replies are matched to this component, or to the events in this
+        calendar, by exact ``UID`` and by the meeting instance's
+        ``RECURRENCE-ID``.  The original attendee objects and their order stay
+        in place.  By default only ``PARTSTAT`` is copied from a reply, so
+        organizer data such as ``ROLE``, ``RSVP`` and ``CN`` is retained.
+
+        Addresses are compared with
+        :func:`~icalendar.attendee_reply.calendar_address_key`: one optional
+        leading ``mailto:`` is ignored case-insensitively, the remaining
+        address is compared without case distinctions, and the original
+        spelling is preserved.
+
+        Parameters:
+            replies: A reply event, reply calendar, iterable of components, or
+                iCalendar bytes.
+            confirm: ``False`` previews the changes without applying them.
+                ``True`` applies them.  ``None`` applies immediately.
+            dry_run: Preview without modifying attendees.
+            atomic: Reject the entire batch if any reply entry is rejected.
+            parameters: Reply parameters to merge.  Defaults to ``PARTSTAT``.
+            apply: Compatibility alias for ``confirm``.
+
+        Returns:
+            A list-like report with locator fields for every reply attendee.
+
+        Examples:
+            Merge a reply without replacing the chair's organizer metadata:
+
+            .. code-block:: python
+
+                from icalendar import Event, vCalAddress
+
+                event = Event.new(uid="meeting-1")
+                chair = vCalAddress.new(
+                    "Sam@example.test", role="CHAIR", rsvp=True
+                )
+                event.attendees = [chair]
+
+                reply = Event.new(uid="meeting-1")
+                reply.attendees = [
+                    vCalAddress.new("sam@example.test", partstat="ACCEPTED")
+                ]
+
+                event.merge_attendee_replies(reply)
+                assert chair.ROLE == "CHAIR"
+                assert chair.PARTSTAT == "ACCEPTED"
+        """
+        from icalendar.attendee_reply import merge_attendee_replies
+
+        return merge_attendee_replies(
+            self,
+            replies,
+            confirm=confirm,
+            dry_run=dry_run,
+            atomic=atomic,
+            parameters=parameters,
+            apply=apply,
+        )
+
+    def merge_attendee_reply(
+        self,
+        reply: object,
+        /,
+        **kwargs: object,
+    ) -> AttendeeReplyMergeResult:
+        """Merge one attendee reply.
+
+        This is the singular spelling of :meth:`merge_attendee_replies`.
+        """
+        return self.merge_attendee_replies(reply, **kwargs)
+
+    def apply_attendee_replies(
+        self,
+        replies: object,
+        /,
+        **kwargs: object,
+    ) -> AttendeeReplyMergeResult:
+        """Alias for :meth:`merge_attendee_replies`."""
+        return self.merge_attendee_replies(replies, **kwargs)
 
     def _validate_name(self):
         """Make sure the component has a name.

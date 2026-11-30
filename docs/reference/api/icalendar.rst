@@ -20,6 +20,7 @@ Submodules
    :maxdepth: 4
 
    icalendar.alarms
+   icalendar.attendee_reply
    icalendar.caselessdict
    icalendar.cli
    icalendar.compatibility

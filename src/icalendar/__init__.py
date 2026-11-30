@@ -2,6 +2,15 @@ from icalendar.alarms import (
     Alarms,
     AlarmTime,
 )
+from icalendar.attendee_reply import (
+    AttendeeReplyMergeResult,
+    AttendeeReplyResult,
+    apply_attendee_replies,
+    calendar_address_key,
+    merge_attendee_replies,
+    merge_attendee_reply,
+    normalize_calendar_address,
+)
 from icalendar.cal import (
     Alarm,
     Availability,
@@ -122,6 +131,8 @@ __all__ = [
     "Alarm",
     "AlarmTime",
     "Alarms",
+    "AttendeeReplyMergeResult",
+    "AttendeeReplyResult",
     "Availability",
     "Available",
     "BrokenCalendarProperty",
@@ -155,7 +166,12 @@ __all__ = [
     "XCalParsingError",
     "__version__",
     "__version_tuple__",
+    "apply_attendee_replies",
+    "calendar_address_key",
     "is_utc",
+    "merge_attendee_replies",
+    "merge_attendee_reply",
+    "normalize_calendar_address",
     "q_join",
     "q_split",
     "use_pytz",

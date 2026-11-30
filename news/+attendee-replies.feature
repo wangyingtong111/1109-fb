@@ -1,0 +1,1 @@
+Added attendee reply merging that updates reply parameters such as ``PARTSTAT`` in place, matching by calendar address, exact ``UID`` and ``RECURRENCE-ID`` while retaining organizer metadata and attendee order.
