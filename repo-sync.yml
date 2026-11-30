@@ -1,0 +1,18 @@
+name:
+  gem: dry-monitor
+  constant: Dry::Monitor
+github_org: dry-rb
+gemspec:
+  authors: ["Hanakai team"]
+  email: ["info@hanakai.org"]
+  summary: "Monitoring and instrumentation APIs"
+  homepage: "https://dry-rb.org/gems/dry-monitor"
+  development_dependencies:
+    - bundler
+    - rake
+    - rspec
+    - [rouge, "~> 2.0", ">= 2.2.1"]
+  runtime_dependencies:
+    - [dry-core, "~> 1.0", "< 2"]
+    - [dry-configurable, "~> 1.0", "< 2"]
+    - [dry-events, "~> 1.0", "< 2"]
