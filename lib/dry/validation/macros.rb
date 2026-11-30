@@ -97,5 +97,17 @@ module Dry
     Macros.register(:acceptance) do
       key.failure(:acceptance, key: key_name) unless values[key_name].equal?(true)
     end
+
+    # Validate a nested value using another contract
+    #
+    # @example
+    #   rule(:address).validate(contract: AddressContract)
+    #
+    # @see Evaluator#validate_with
+    #
+    # @api public
+    Macros.register(:contract) do |macro:|
+      validate_with(macro.args[0])
+    end
   end
 end

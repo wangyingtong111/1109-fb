@@ -7,6 +7,10 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ## [Unreleased]
 
+### Added
+
+- Contracts can now be reused within other contracts via `rule(:key).validate(contract: OtherContract)` or `Evaluator#validate_with`. Errors from the nested contract are imported into the parent result under the full path of the rule's key, keeping their original messages, message identifiers and meta data. The current context is passed to the nested contract as a copy, so state written during a nested validation doesn't leak back into the parent result or into sibling validations
+
 
 ## [1.11.1] - 2025-01-21
 

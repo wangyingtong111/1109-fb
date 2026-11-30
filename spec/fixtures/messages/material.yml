@@ -1,0 +1,16 @@
+en:
+  dry_validation:
+    errors:
+      rules:
+        code:
+          invalid_code: "has invalid code"
+        items:
+          not_allowed: "must be one of %{list}"
+ja:
+  dry_validation:
+    errors:
+      rules:
+        code:
+          invalid_code: "コードが不正です"
+        items:
+          not_allowed: "次のいずれかにしてください %{list}"
