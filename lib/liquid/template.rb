@@ -144,11 +144,6 @@ module Liquid
       context = case args.first
       when Liquid::Context
         c = args.shift
-
-        if @rethrow_errors
-          c.exception_renderer = Liquid::RAISE_EXCEPTION_LAMBDA
-        end
-
         c
       when Liquid::Drop
         drop = args.shift
@@ -179,6 +174,8 @@ module Liquid
       when Module, Array
         context.add_filters(args.pop)
       end
+      options ||= {}
+      options = options.merge(exception_renderer: Liquid::RAISE_EXCEPTION_LAMBDA) if @rethrow_errors
 
       # Retrying a render resets resource usage
       context.resource_limits.reset
@@ -192,24 +189,46 @@ module Liquid
       previous_error_mode = context.registers.static[:template_error_mode]
       context.registers.static[:template_error_mode] = @error_mode
 
+      @errors = []
+      render_errors = []
+      render_output = output || +''
+
       begin
-        # render the nodelist.
-        @root.render_to_output_buffer(context, output || +'')
+        render_errors = context.with_isolated_error_collection do
+          # Strictness options only apply to this render call, including any
+          # partials it renders, and are always restored afterwards.
+          context.with_render_options(options) do
+            # render the nodelist.
+            @root.render_to_output_buffer(context, render_output)
+          end
+        end
       rescue Liquid::MemoryError => e
-        context.handle_error(e)
+        # Memory errors are handled like ordinary render errors for a
+        # non-rethrowing render: rendering aborts immediately, the partial
+        # output is discarded and the rendered error replaces it.
+        render_output.replace(context.handle_error(e))
+        render_errors = context.current_render_errors
       ensure
         if previous_error_mode
           context.registers.static[:template_error_mode] = previous_error_mode
         else
           context.registers.static.delete(:template_error_mode)
         end
-        @errors = context.errors
+        # Errors belong to the call that produced them. A call that raises
+        # leaves no errors behind, so a later call reusing the same objects
+        # starts with a clean error collection.
+        @errors = render_errors
       end
+
+      render_output
     end
 
     def render!(*args)
+      previous_rethrow_errors = @rethrow_errors
       @rethrow_errors = true
       render(*args)
+    ensure
+      @rethrow_errors = previous_rethrow_errors
     end
 
     def render_to_output_buffer(context, output)
@@ -241,9 +260,6 @@ module Liquid
     def apply_options_to_context(context, options)
       context.add_filters(options[:filters]) if options[:filters]
       context.global_filter      = options[:global_filter] if options[:global_filter]
-      context.exception_renderer = options[:exception_renderer] if options[:exception_renderer]
-      context.strict_variables   = options[:strict_variables] if options[:strict_variables]
-      context.strict_filters     = options[:strict_filters] if options[:strict_filters]
     end
   end
 end

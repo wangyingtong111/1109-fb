@@ -31,6 +31,7 @@ module Liquid
       @scopes              = [outer_scope || {}]
       @registers           = registers.is_a?(Registers) ? registers : Registers.new(registers)
       @errors              = []
+      @error_isolation_depth = 0
       @partial             = false
       @strict_variables    = false
       @resource_limits     = resource_limits || ResourceLimits.new(environment.default_resource_limits)
@@ -101,7 +102,7 @@ module Liquid
       e = internal_error unless e.is_a?(Liquid::Error)
       e.template_name ||= template_name
       e.line_number   ||= line_number
-      errors.push(e)
+      @errors.push(e)
       exception_renderer.call(e).to_s
     end
 
@@ -154,12 +155,65 @@ module Liquid
       ).tap do |subcontext|
         subcontext.base_scope_depth   = base_scope_depth + 1
         subcontext.exception_renderer = exception_renderer
+        subcontext.strict_variables   = strict_variables
+        subcontext.strict_filters     = strict_filters
         subcontext.filters  = @filters
         subcontext.strainer = nil
         subcontext.errors   = errors
+        subcontext.instance_variable_set(:@error_isolation_depth, @error_isolation_depth)
         subcontext.warnings = warnings
         subcontext.disabled_tags = @disabled_tags
       end
+    end
+
+    # Temporarily applies render-call scoped options. Strictness options and the
+    # exception renderer only affect the block (and any partials it renders
+    # through) and are restored afterwards, even if the block raises. Options
+    # left out of +render_options+ keep the value already configured on the
+    # context, which preserves options set explicitly via the attribute writers.
+    def with_render_options(render_options, &block)
+      previous_strict_variables = @strict_variables
+      previous_strict_filters   = @strict_filters
+      previous_exception_renderer = @exception_renderer
+
+      @strict_variables = render_options[:strict_variables] if render_options.key?(:strict_variables)
+      @strict_filters   = render_options[:strict_filters] if render_options.key?(:strict_filters)
+      @exception_renderer = render_options[:exception_renderer] if render_options.key?(:exception_renderer)
+
+      block.call
+    ensure
+      @strict_variables = previous_strict_variables
+      @strict_filters   = previous_strict_filters
+      @exception_renderer = previous_exception_renderer
+    end
+
+    # Runs the block against a fresh error collection. Errors raised or
+    # collected during the block are isolated from the context's regular error
+    # array, so a render call never leaves its errors behind for a later call
+    # that reuses the same context. Partials rendered inside the block share the
+    # same fresh array through Context#new_isolated_subcontext. Nested render
+    # calls (e.g. a snippet rendering its own template) reuse the outer call's
+    # array instead of nesting another one, so every error still belongs to the
+    # outermost call.
+    #
+    # Returns the array that collected the block's errors.
+    def with_isolated_error_collection(&block)
+      @error_isolation_depth += 1
+      if @error_isolation_depth == 1
+        @previous_errors = @errors
+        @errors = []
+      end
+      block.call
+      @errors
+    ensure
+      @error_isolation_depth -= 1
+      @errors = @previous_errors if @error_isolation_depth.zero?
+    end
+
+    # The error array currently collecting render errors. Inside an active
+    # #with_isolated_error_collection block this is the call-scoped array.
+    def current_render_errors
+      @errors
     end
 
     def clear_instance_assigns
