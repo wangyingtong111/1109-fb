@@ -188,10 +188,14 @@ module FastJsonapi
               included_records.concat(serializer_records) unless serializer_records.empty?
             end
 
-            code = "#{record_type}_#{serializer.id_from_record(inc_obj, params)}"
-            next if known_included_objects.include?(code)
+            # Use the same public representation that is emitted in the
+            # resource identifier so that identities containing the "_"
+            # separator (e.g. "type_x"/"y" vs "type"/"x_y") stay distinct and
+            # numeric/string ids collapse only when they serialize identically.
+            record_identity = [record_type, serializer.id_from_record(inc_obj, params).to_s]
+            next if known_included_objects.include?(record_identity)
 
-            known_included_objects << code
+            known_included_objects << record_identity
 
             included_records << serializer.record_hash(inc_obj, fieldsets[record_type], includes_list, params)
           end
