@@ -70,6 +70,77 @@ module ActiveModel
         define_attribute_method(name)
       end
 
+      ##
+      # :call-seq: register_type(type_name, klass = nil, &block)
+      #
+      # Registers a type mapping that is local to this class. Symbol type
+      # names passed to +attribute+ resolve against the class's own mapping
+      # before any mapping inherited from an ancestor class or the global
+      # ActiveModel::Type registry. This lets two models reuse the same type
+      # symbol while interpreting it differently, without touching the global
+      # registry.
+      #
+      # A type can be registered either with a class:
+      #
+      # ```
+      # class ContractA
+      #   include ActiveModel::Attributes
+      #
+      #   register_type :work_unit, ContractA::WorkUnit
+      #   attribute :work_unit, :work_unit
+      # end
+      # ```
+      #
+      # or with a block, which receives the symbol and any options passed to
+      # +attribute+:
+      #
+      # ```
+      # class ContractB
+      #   include ActiveModel::Attributes
+      #
+      #   register_type(:work_unit) { |symbol, **options| WorkUnitType.new(**options) }
+      #   attribute :work_unit, :work_unit
+      # end
+      # ```
+      #
+      # Each class keeps its own mapping layer, and subclasses inherit it
+      # through a fallback chain. Registering a name on a subclass only
+      # affects that subclass, so a parent class and sibling classes are left
+      # unchanged; re-registering a name that was inherited is a local
+      # override. Registering the same name twice on one class raises an
+      # ActiveModel::Type::Registry::Conflict when the registration happens,
+      # before any attribute is read.
+      #
+      # Passing a type instance directly to +attribute+ keeps working and is
+      # never routed through a registry, so existing callers that build a type
+      # explicitly are unaffected.
+      def register_type(...)
+        super
+      end
+
+      ##
+      # :call-seq: type_registry()
+      #
+      # Returns the ActiveModel::Type::Registry used to resolve symbol type
+      # names for this class. The registry falls back through the registries
+      # of the class's ancestors and finally to the global
+      # ActiveModel::Type registry.
+      def type_registry
+        super
+      end
+
+      ##
+      # :call-seq: freeze_type_registry()
+      #
+      # Freezes the type mapping local to this class. Attribute types are
+      # resolved to concrete type instances when an attribute is declared, so
+      # already declared attributes (including inherited ones) stay bound to
+      # the mapping in force at declaration time; after freezing, further
+      # local registrations raise FrozenError.
+      def freeze_type_registry
+        super
+      end
+
       # Returns an array of attribute names as strings.
       #
       # ```

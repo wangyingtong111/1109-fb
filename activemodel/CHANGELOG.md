@@ -1,3 +1,25 @@
+*   Add per-class type registrations for `ActiveModel::Attributes`.
+
+    Models can now declare type mappings local to a class with
+    `register_type`, independently of the global `ActiveModel::Type`
+    registry. The same symbol can therefore be interpreted differently by
+    different models, while classes without a local mapping and type
+    instances passed directly to `attribute` keep their previous behavior.
+
+    Local registrations form a fallback chain through the model's ancestors
+    and finally the global registry, so subclasses inherit mappings and may
+    override a name locally without affecting the parent or siblings.
+    Registering the same name twice on one class raises an
+    `ActiveModel::Type::Registry::Conflict` at registration time, and
+    `freeze_type_registry` locks a mapping in place. Symbol-based attribute
+    types are resolved against the class that builds the attribute set, which
+    keeps lazily constructed and nested types bound to the mapping of their
+    originating class even when new mappings are registered later.
+
+    The global `ActiveModel::Type.register` keeps its historical, permissive
+    behavior, and type instances passed directly to `attribute` continue to
+    bypass every registry.
+
 *   Fix numericality `:odd` and `:even` options raising for non-finite values.
 
     Infinity, NaN, and numeric strings that overflow to infinity, such as
