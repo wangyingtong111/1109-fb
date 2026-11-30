@@ -189,6 +189,69 @@ class ResourceOptions:
     This is so that appropriate ``LogEntry`` instances can be created.
     """
 
+    check_duplicate_columns = False
+    """
+    If ``True``, the dataset headers are checked before any row is imported,
+    and any set of columns which maps to the same import field is reported.
+    This can happen when a file contains the same column title twice, or when
+    a deprecated column title declared in
+    :attr:`~import_export.options.ResourceOptions.import_column_aliases`
+    appears alongside the current title.
+
+    Without this check, such duplicated columns are silently collapsed when
+    each row is converted to a dict, and only the last value is imported.
+    With the check enabled, a
+    :class:`~import_export.exceptions.DuplicateColumnError` identifying the
+    position, original title and target field of each duplicated column is
+    raised as a base (whole-file) error, and no rows are imported, unless
+    :attr:`~import_export.options.ResourceOptions.merge_equal_duplicate_columns`
+    is also enabled.
+
+    The check only considers columns which map to a declared, writable import
+    field.  Columns which do not map to any declared field are ignored, as
+    they are during import.
+
+    The default value is ``False``.
+    """
+
+    merge_equal_duplicate_columns = False
+    """
+    Controls how duplicated columns detected by
+    :attr:`~import_export.options.ResourceOptions.check_duplicate_columns`
+    are handled.  This option has no effect unless
+    ``check_duplicate_columns`` is ``True``.
+
+    If ``True``, the values of duplicated columns are merged row by row
+    instead of raising a whole-file error.  Each value is converted using
+    the field's normal parsing, and the columns are merged only if the
+    converted values are equal (a column with an empty value never conflicts
+    and is treated as not supplied).  The merged value is then imported using
+    the field's normal conversion, exactly as if the file had contained a
+    single column.
+
+    If the converted values of a row differ, or a value cannot be converted,
+    that row fails with a
+    :class:`~import_export.exceptions.DuplicateColumnError` identifying the
+    offending original column(s), while the remaining rows continue to be
+    imported.
+
+    The default value is ``False``.
+    """
+
+    import_column_aliases = None
+    """
+    An optional dict mapping a deprecated column title to the name of the
+    resource field it should be associated with, for example
+    ``{"Old Amount": "amount"}``.
+
+    Aliases are only evaluated when
+    :attr:`~import_export.options.ResourceOptions.check_duplicate_columns`
+    is ``True``.  A column whose title matches an alias is imported into the
+    aliased field, so files which still use the old title continue to import
+    as before.  If an aliased title appears alongside the field's current
+    title, the two columns are handled as duplicated columns.
+    """
+
     use_natural_foreign_keys = False
     """
     If ``True``, this value will be passed to all foreign

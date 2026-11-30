@@ -788,6 +788,46 @@ import to add the dynamic field as a header::
             import_id_fields = ("hash_id",)
 
 
+.. _duplicate_columns:
+
+Handling duplicate columns
+==========================
+
+A file supplied by a third party may contain more than one column which maps to the same import field.  This happens
+when the same column title appears twice, or when a file carries both a deprecated column title and the current one.
+By default, each row is converted to a dict before import, so such duplicated columns are silently collapsed and only
+the last value is imported.
+
+Set the :attr:`~import_export.options.ResourceOptions.check_duplicate_columns` meta attribute to detect this before
+any row is imported.  The import fails with a
+:class:`~import_export.exceptions.DuplicateColumnError` (reported as a base error) which identifies the position,
+original title and target field of each duplicated column, and no rows are saved.  The check only considers columns
+which map to a declared, writable import field; other columns are ignored, as they are during import.
+
+If files may legitimately carry an old column title alongside the current one, declare the old title as an alias of
+the field with :attr:`~import_export.options.ResourceOptions.import_column_aliases`, and opt in to merging with
+:attr:`~import_export.options.ResourceOptions.merge_equal_duplicate_columns`::
+
+    class BookResource(resources.ModelResource):
+        amount = fields.Field(column_name="Amount", attribute="price")
+
+        class Meta:
+            model = Book
+            fields = ("id", "name", "amount")
+            check_duplicate_columns = True
+            merge_equal_duplicate_columns = True
+            import_column_aliases = {"Legacy Amount": "amount"}
+
+With this configuration, a file containing only the ``Legacy Amount`` column imports into ``amount`` using the
+field's normal conversion.  If both titles appear, the values of the two columns are converted with the field's
+normal parsing and merged when they are equal (for example ``"05"`` and ``5``).  A row whose columns cannot be
+reconciled - because the converted values differ, or a value cannot be converted - fails with a row-level
+:class:`~import_export.exceptions.DuplicateColumnError` identifying the offending original column(s), while the
+remaining rows continue to be imported.  A column with an empty value never conflicts.
+
+The duplicated columns detected for a set of headers can be inspected programmatically with
+:meth:`~import_export.resources.Resource.get_duplicate_columns`.
+
 Access instances after import
 =============================
 

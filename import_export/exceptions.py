@@ -16,6 +16,25 @@ class WidgetError(ImportExportError):
     pass
 
 
+class DuplicateColumnError(ImportExportError):
+    """
+    Raised when two or more columns in an import dataset are found to map
+    to the same import field.
+    """
+
+    def __init__(self, message, field_name=None, columns=None):
+        """
+        :param message: A human readable description of the error.
+        :param field_name: The name of the resource field the duplicated
+          columns map to (if obtainable).
+        :param columns: A list of ``(position, column_title)`` tuples
+          identifying the duplicated columns.  Positions are 1-based.
+        """
+        self.field_name = field_name
+        self.columns = columns or []
+        super().__init__(message)
+
+
 class ImportError(ImportExportError):
     def __init__(self, error, number=None, row=None):
         """A wrapper for errors thrown from the import process.

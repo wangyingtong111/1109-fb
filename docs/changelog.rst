@@ -16,6 +16,7 @@ Deprecations
 Enhancements
 ############
 
+- Added opt-in detection of duplicated import columns via the :attr:`~import_export.options.ResourceOptions.check_duplicate_columns` meta attribute, with optional equal-value merging of legacy column aliases (:attr:`~import_export.options.ResourceOptions.merge_equal_duplicate_columns` and :attr:`~import_export.options.ResourceOptions.import_column_aliases`)
 - Added :meth:`~import_export.widgets.Widget.is_equal` hook so that widgets control how :meth:`~import_export.resources.Resource.skip_row` compares imported values against persisted values. The date / time widgets and ``ManyToManyWidget`` override it (`2174 <https://github.com/django-import-export/django-import-export/pull/2174>`_)
 - Added :meth:`~import_export.widgets.ManyToManyWidget.get_queryset` to customize the related objects available during import (`2172 <https://github.com/django-import-export/django-import-export/pull/2172>`_)
 - Replace ``DEFAULT_FORMATS`` and ``BINARY_FORMATS`` constants with ``get_default_formats()`` and ``get_binary_formats()`` functions to avoid expensive library imports at Django startup (`2149 <https://github.com/django-import-export/django-import-export/issues/2149>`_)

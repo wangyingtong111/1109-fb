@@ -1052,6 +1052,22 @@ class Resource(metaclass=DeclarativeMetaclass):
         except Exception as e:
             self.handle_import_error(result, e, raise_errors)
 
+        duplicate_column_groups = []
+        column_mapping = {}
+        if self._meta.check_duplicate_columns:
+            try:
+                column_mapping = self._get_import_column_mapping()
+                duplicate_column_groups = self.get_duplicate_columns(dataset.headers)
+                if (
+                    duplicate_column_groups
+                    and not self._meta.merge_equal_duplicate_columns
+                ):
+                    raise self._duplicate_columns_error(duplicate_column_groups)
+            except Exception as e:
+                # a whole-file structural error: no rows can be imported
+                self.handle_import_error(result, e, raise_errors)
+                return result
+
         instance_loader = self._meta.instance_loader_class(self, dataset)
 
         # Update the total in case the dataset was altered by before_import()
@@ -1061,7 +1077,14 @@ class Resource(metaclass=DeclarativeMetaclass):
             result.add_dataset_headers(dataset.headers)
 
         for i, data_row in enumerate(dataset, 1):
-            row = OrderedDict(zip(dataset.headers, data_row))
+            row_error = None
+            try:
+                row = self._build_import_row(
+                    dataset, data_row, duplicate_column_groups, column_mapping
+                )
+            except Exception as e:
+                row = OrderedDict(zip(dataset.headers, data_row))
+                row_error = e
             with atomic_if_using_transaction(
                 using_transactions and not self._meta.use_bulk, using=db_connection
             ):
@@ -1072,11 +1095,18 @@ class Resource(metaclass=DeclarativeMetaclass):
                         "row_number": i,
                     }
                 )
-                row_result = self.import_row(
-                    row,
-                    instance_loader,
-                    **kwargs,
-                )
+                if row_error is not None:
+                    row_result = self.get_row_result_class()()
+                    row_result.import_type = RowResult.IMPORT_TYPE_ERROR
+                    row_result.errors.append(
+                        self.get_error_result_class()(row_error, row=row, number=i)
+                    )
+                else:
+                    row_result = self.import_row(
+                        row,
+                        instance_loader,
+                        **kwargs,
+                    )
             if self._meta.use_bulk:
                 # persist a batch of rows
                 # because this is a batch, any exceptions are logged and not associated
@@ -1383,6 +1413,178 @@ class Resource(metaclass=DeclarativeMetaclass):
                 )
                 % ", ".join(missing_headers)
             )
+
+    def _get_import_column_mapping(self):
+        """
+        Returns a dict mapping a dataset column title to the import field
+        which will consume it.  Includes the declared column names of all
+        writable import fields and any aliases declared in
+        :attr:`~import_export.options.ResourceOptions.import_column_aliases`.
+        """
+        mapping = {}
+        for field in self.get_import_fields():
+            if field.readonly or not field.attribute:
+                continue
+            mapping.setdefault(field.column_name, field)
+        for alias, field_name in (self._meta.import_column_aliases or {}).items():
+            if field_name not in self.fields:
+                raise exceptions.FieldError(
+                    _(
+                        "The column alias '%(alias)s' refers to field "
+                        "'%(field_name)s' which is not present in the resource "
+                        "fields"
+                    )
+                    % {"alias": alias, "field_name": field_name}
+                )
+            field = self.fields[field_name]
+            existing = mapping.get(alias)
+            if existing is not None and existing is not field:
+                raise exceptions.FieldError(
+                    _(
+                        "The column alias '%(alias)s' for field '%(field_name)s' "
+                        "clashes with the column name of another field"
+                    )
+                    % {"alias": alias, "field_name": field_name}
+                )
+            mapping[alias] = field
+        return mapping
+
+    def get_duplicate_columns(self, headers):
+        """
+        Returns a list of the groups of columns in the given dataset headers
+        which map to the same import field.  Each group is a dict containing
+        the target ``field``, its ``field_name`` and ``column_name``, and the
+        list of duplicated ``columns`` as ``(position, column_title)`` tuples
+        (positions are 1-based).  An empty list means there are no conflicts.
+        """
+        mapping = self._get_import_column_mapping()
+        columns_by_field = OrderedDict()
+        for position, title in enumerate(headers or [], 1):
+            field = mapping.get(title)
+            if field is not None:
+                columns_by_field.setdefault(field, []).append((position, title))
+        groups = []
+        for field, columns in columns_by_field.items():
+            if len(columns) > 1:
+                groups.append(
+                    {
+                        "field": field,
+                        "field_name": self.get_field_name(field),
+                        "column_name": field.column_name,
+                        "columns": columns,
+                    }
+                )
+        return groups
+
+    def _duplicate_columns_error(self, groups):
+        details = []
+        for group in groups:
+            columns = ", ".join(
+                _("column %(position)s ('%(title)s')")
+                % {"position": position, "title": title}
+                for position, title in group["columns"]
+            )
+            details.append(
+                _("%(columns)s map to import field '%(field_name)s'")
+                % {"columns": columns, "field_name": group["field_name"]}
+            )
+        return exceptions.DuplicateColumnError(
+            _("Duplicate columns detected: %s") % "; ".join(details),
+            field_name=groups[0]["field_name"],
+            columns=groups[0]["columns"],
+        )
+
+    def _merge_duplicate_column_values(self, group, data_row):
+        """
+        Reconciles the values of a group of duplicated columns for a single
+        dataset row.  Each value is converted using the field's normal
+        parsing, and the columns are merged only if the converted values are
+        equal.  Columns with an empty converted value are treated as not
+        supplied.  Returns the raw value to be imported, which is then
+        converted again by the field's normal conversion.
+        """
+        field = group["field"]
+        field_name = group["field_name"]
+        supplied = []
+        first_value = data_row[group["columns"][0][0] - 1]
+        for position, title in group["columns"]:
+            value = data_row[position - 1]
+            if title == field.column_name:
+                first_value = value
+            try:
+                cleaned = field.clean({field.column_name: value})
+            except Exception as e:
+                raise exceptions.DuplicateColumnError(
+                    _(
+                        "The value of column %(position)s ('%(title)s') could "
+                        "not be converted for import field '%(field_name)s': "
+                        "%(error)s"
+                    )
+                    % {
+                        "position": position,
+                        "title": title,
+                        "field_name": field_name,
+                        "error": e,
+                    },
+                    field_name=field_name,
+                    columns=[(position, title)],
+                ) from e
+            if cleaned not in field.empty_values:
+                supplied.append((position, title, value, cleaned))
+        if not supplied:
+            return first_value
+        cleaned_value = supplied[0][3]
+        for position, title, value, cleaned in supplied[1:]:
+            if cleaned != cleaned_value:
+                raise exceptions.DuplicateColumnError(
+                    _(
+                        "Columns %(columns)s contain different values for "
+                        "import field '%(field_name)s'"
+                    )
+                    % {
+                        "columns": ", ".join(
+                            _("column %(position)s ('%(title)s')")
+                            % {"position": pos, "title": col}
+                            for pos, col, _value, _cleaned in supplied
+                        ),
+                        "field_name": field_name,
+                    },
+                    field_name=field_name,
+                    columns=[(pos, col) for pos, col, _value, _cleaned in supplied],
+                )
+        for position, title, value, cleaned in supplied:
+            if title == field.column_name:
+                return value
+        return supplied[0][2]
+
+    def _build_import_row(
+        self, dataset, data_row, duplicate_column_groups, column_mapping
+    ):
+        """
+        Builds the row dict for a single dataset row.  When duplicated
+        columns have been detected and merging is enabled, the duplicated
+        columns are reconciled into a single value stored under the field's
+        column name.  Columns whose title is a declared alias are stored
+        under the aliased field's column name.
+        """
+        if not duplicate_column_groups and not column_mapping:
+            return OrderedDict(zip(dataset.headers, data_row))
+        groups_by_position = {}
+        for group in duplicate_column_groups:
+            for position, title in group["columns"]:
+                groups_by_position[position] = group
+        merged_groups = set()
+        row = OrderedDict()
+        for position, (title, value) in enumerate(zip(dataset.headers, data_row), 1):
+            field = column_mapping.get(title)
+            key = field.column_name if field is not None else title
+            group = groups_by_position.get(position)
+            if group is None:
+                row[key] = value
+            elif id(group) not in merged_groups:
+                merged_groups.add(id(group))
+                row[key] = self._merge_duplicate_column_values(group, data_row)
+        return row
 
 
 class ModelResource(Resource, metaclass=ModelDeclarativeMetaclass):
