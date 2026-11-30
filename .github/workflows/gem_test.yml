@@ -1,0 +1,108 @@
+name: Gem Test
+
+# Reusable, gem-agnostic test workflow. tests.yml invokes it once per gem via a
+# central matrix, passing the gem dir plus whatever optional service/packages
+# that gem needs. The per-cell matrix still comes from each gem's
+# test-matrix.json (the single source of truth), expanded here and run via
+# bin/test — so adding/removing a cell never touches this file.
+
+on:
+  workflow_call:
+    inputs:
+      gem:
+        description: Gem directory to test (e.g. sentry-ruby).
+        required: true
+        type: string
+      sqlite:
+        description: Install SQLite development headers.
+        type: boolean
+        default: false
+      imagemagick:
+        description: Install ImageMagick.
+        type: boolean
+        default: false
+      postgres:
+        description: Start a PostgreSQL service and expose its URL as POSTGRES_URL.
+        type: boolean
+        default: false
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.set.outputs.include }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: set
+        run: echo "include=$(jq -c . ${{ inputs.gem }}/test-matrix.json)" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: matrix
+    env:
+      CC: gcc-13
+      CXX: g++-13
+    defaults:
+      run:
+        working-directory: ${{ inputs.gem }}
+    name: ${{ toJson(matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      redis:
+        image: ghcr.io/getsentry/image-mirror-library-redis:7.0.8-bullseye
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      postgres:
+        image: ${{ inputs.postgres && 'ghcr.io/getsentry/image-mirror-library-postgres:18-alpine' || '' }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sentry_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sentry_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.matrix.outputs.include) }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Install apt packages
+        if: inputs.sqlite || inputs.imagemagick
+        run: |
+          sudo apt-get update
+          packages=()
+          if [[ "${{ inputs.sqlite }}" == "true" ]]; then
+            packages+=(libsqlite3-dev)
+          fi
+          if [[ "${{ inputs.imagemagick }}" == "true" ]]; then
+            packages+=(imagemagick)
+          fi
+          sudo apt-get install --no-install-recommends "${packages[@]}"
+
+      - name: Set up Ruby
+        uses: ./.github/actions/setup-mise
+
+      - name: Run specs
+        env:
+          MATRIX_ENTRY: ${{ toJson(matrix) }}
+          POSTGRES_URL: ${{ inputs.postgres && 'postgres://postgres:postgres@localhost:5432/sentry_test' || '' }}
+        run: ruby ../bin/test --entry "$MATRIX_ENTRY" --rake
+
+      - name: Upload Coverage
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}

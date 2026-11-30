@@ -1,0 +1,24 @@
+# frozen_string_literal: true
+
+source 'https://rubygems.org'
+
+gem "rake"
+gem "puma"
+
+gem 'railties'
+gem 'actionpack'
+gem 'activerecord'
+gem 'activejob'
+gem 'sqlite3'
+# Active Support still relies on the JSON 2.x API.
+gem 'json', '< 3'
+
+gem 'sentry-ruby', path: '../../..'
+gem 'sentry-rails', path: '../../..'
+gem 'sentry-sidekiq', path: '../../..', require: false
+gem 'sentry-resque', path: '../../..', require: false
+gem 'sentry-delayed_job', path: '../../..', require: false
+gem 'sidekiq'
+gem 'resque'
+gem 'delayed_job_active_record'
+gem 'solid_queue'
