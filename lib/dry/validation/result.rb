@@ -44,6 +44,36 @@ module Dry
       # @api private
       attr_reader :options
 
+      # Values from the baseline that the input was validated against
+      #
+      # @return [Values]
+      #
+      # @api public
+      attr_reader :baseline
+
+      # Values that were actually submitted as part of the input
+      #
+      # @return [Values]
+      #
+      # @api public
+      attr_reader :changes
+
+      # Values wrapper that can also be compared with a plain Hash
+      #
+      # @api private
+      class ComparableValues < Values
+        # @api private
+        def ==(other)
+          other.is_a?(::Hash) ? data == other : super
+        end
+        alias_method :eql?, :==
+
+        # @api private
+        def hash
+          data.hash
+        end
+      end
+
       # Initialize a new result
       #
       # @api private
@@ -51,7 +81,47 @@ module Dry
         @schema_result = schema_result
         @context = context
         @options = options
+        @baseline = ComparableValues.new(options[:baseline] || EMPTY_HASH)
+        @changes = ComparableValues.new(options[:changes] || EMPTY_HASH)
         @errors = initialize_errors
+      end
+
+      # Check if this result was produced by a partial update
+      #
+      # @return [Boolean]
+      #
+      # @api public
+      def partial?
+        options.key?(:baseline)
+      end
+      alias_method :patched?, :partial?
+
+      # Check if any values were submitted
+      #
+      # @return [Boolean]
+      #
+      # @api public
+      def changed?
+        !changes.empty?
+      end
+
+      # Return the submitted values
+      #
+      # @return [Hash]
+      #
+      # @api public
+      def changed
+        changes
+      end
+      alias_method :submitted, :changes
+
+      # Return the baseline values
+      #
+      # @return [Values]
+      #
+      # @api public
+      def original
+        baseline
       end
 
       # Return values wrapper with the input processed by schema
@@ -194,6 +264,10 @@ module Dry
       def freeze
         values.freeze
         errors.freeze
+        deep_freeze(baseline.to_h)
+        baseline.freeze
+        deep_freeze(changes.to_h)
+        changes.freeze
         super
       end
 
@@ -212,6 +286,21 @@ module Dry
       end
 
       private
+
+      # @api private
+      def deep_freeze(value)
+        case value
+        when ::Hash
+          value.each do |key, item|
+            deep_freeze(key)
+            deep_freeze(item)
+          end
+        when ::Array
+          value.each { |item| deep_freeze(item) }
+        end
+
+        value.freeze
+      end
 
       # @api private
       def initialize_errors(options = self.options)

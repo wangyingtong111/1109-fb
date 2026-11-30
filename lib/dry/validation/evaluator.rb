@@ -171,6 +171,37 @@ module Dry
         values.key?(name)
       end
 
+      # Return the values from the baseline used by a partial update
+      #
+      # @return [Values]
+      #
+      # @api public
+      def baseline
+        result.baseline
+      end
+      alias_method :original, :baseline
+
+      # Return the values that were actually submitted
+      #
+      # @return [Hash]
+      #
+      # @api public
+      def changes
+        result.changes
+      end
+      alias_method :changed, :changes
+
+      # Check if the value under the provided path was submitted
+      #
+      # @param path [Symbol, String, Array] A Path-compatible spec
+      #
+      # @return [Boolean]
+      #
+      # @api public
+      def changed?(path = key_name)
+        changes.key?(path)
+      end
+
       # Check if there are any errors on the schema under the provided path
       #
       # @param path [Symbol, String, Array] A Path-compatible spec
