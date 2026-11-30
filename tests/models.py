@@ -8,6 +8,7 @@ from taggit.models import (
     GenericTaggedItemBase,
     GenericUUIDTaggedItemBase,
     ItemBase,
+    OrderedItemBase,
     Tag,
     TagBase,
     TaggedItem,
@@ -434,3 +435,60 @@ class Name(models.Model):
 
 class OrderedModel(models.Model):
     tags = TaggableManager(ordering=["name"])
+
+
+# Ordered tagging with an explicit position column and extra editable
+# through data (weight). The uniqueness constraints are scoped to a single
+# object, as required by the reordering logic.
+class OrderedTaggedItem(GenericTaggedItemBase, TaggedItemBase, OrderedItemBase):
+    weight = models.IntegerField(default=0)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["content_type", "object_id"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("content_type", "object_id", "tag"),
+                name="tests_ordered_taggeditem_tag_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=("content_type", "object_id", "_order"),
+                name="tests_ordered_taggeditem_order_uniq",
+            ),
+        ]
+
+
+class OrderedFood(models.Model):
+    name = models.CharField(max_length=50)
+
+    tags = TaggableManager(through=OrderedTaggedItem)
+
+    def __str__(self):
+        return self.name
+
+
+class DirectOrderedTaggedItem(OrderedItemBase, TaggedItemBase):
+    content_object = models.ForeignKey("DirectOrderedFood", on_delete=models.CASCADE)
+    weight = models.IntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("content_object", "tag"),
+                name="tests_direct_ordered_tag_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=("content_object", "_order"),
+                name="tests_direct_ordered_order_uniq",
+            ),
+        ]
+
+
+class DirectOrderedFood(models.Model):
+    name = models.CharField(max_length=50)
+
+    tags = TaggableManager(through=DirectOrderedTaggedItem)
+
+    def __str__(self):
+        return self.name

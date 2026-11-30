@@ -4,6 +4,15 @@ Changelog
 (Unreleased)
 ~~~~~~~~~~~~
 
+* Add support for explicit tag ordering. Through models that include an
+  ``_order`` position column (for example by combining
+  ``taggit.models.OrderedItemBase`` with a tagged item base) are detected by
+  ``TaggableManager``: tags are read back ordered by that column, appended at
+  the next position by ``add``, and ``set`` atomically rewrites the positions
+  while keeping the existing through rows (and their extra data such as
+  weights) intact. Through models without the column keep their previous
+  behavior.
+
 7.0.0 (2026-11-02)
 ~~~~~~~~~~~~
 

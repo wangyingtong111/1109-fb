@@ -229,6 +229,26 @@ class GenericUUIDTaggedItemBase(CommonGenericTaggedItemBase):
         abstract = True
 
 
+class OrderedItemBase(models.Model):
+    """
+    Mixin for through models that need to keep an explicit, user editable
+    ordering of the tags attached to a single object.
+
+    The ``_order`` column stores the position of the tag within the object's
+    tag list. ``TaggableManager`` detects its presence and transparently
+    assigns, reads and updates it. Concrete through models combining this
+    mixin with one of the generic/direct tagged item bases are responsible
+    for declaring a uniqueness constraint scoped to a single object (for
+    example ``(content_type, object_id, _order)``), so that two relations of
+    the same object can never share a position.
+    """
+
+    _order = models.PositiveIntegerField(editable=False)
+
+    class Meta:
+        abstract = True
+
+
 class TaggedItem(GenericTaggedItemBase, TaggedItemBase):
     class Meta:
         app_label = "taggit"

@@ -6,7 +6,7 @@ from django.conf import settings
 from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import MultipleObjectsReturned
-from django.db import models, router
+from django.db import models, router, transaction
 from django.db.models import signals
 from django.db.models.fields.related import (
     ManyToManyRel,
@@ -70,6 +70,14 @@ class _TaggableManager(models.Manager):
 
         if ordering is not None:
             self.ordering = ordering
+        elif self._is_ordered:
+            # Through models with an explicit position column are read back
+            # ordered by that column (the through PK breaks ties).
+            related_name = self.through.tag.field.related_query_name()
+            self.ordering = [
+                f"{related_name}___order",
+                f"{related_name}__pk",
+            ]
         elif instance:
             # When working off an instance (i.e. instance.tags.all())
             # we default to ordering by the PK of the through table
@@ -80,6 +88,17 @@ class _TaggableManager(models.Manager):
             self.ordering = [f"{related_name}__pk"]
         else:
             self.ordering = []
+
+    @cached_property
+    def _is_ordered(self):
+        """
+        Whether the through model stores an explicit position for each tag
+        relation of an object in an ``_order`` column.
+        """
+        return any(
+            field.name == "_order"
+            for field in self.through._meta.local_concrete_fields
+        )
 
     def is_cached(self, instance):
         return self.prefetch_cache_name in instance._prefetched_objects_cache
@@ -174,6 +193,19 @@ class _TaggableManager(models.Manager):
         tag_objs = self._to_tag_model_instances(tags, tag_kwargs)
         new_ids = {t.pk for t in tag_objs}
 
+        through_defaults = dict(through_defaults or {})
+        if self._is_ordered and "_order" not in through_defaults:
+            # New relations are appended after the existing ones. Existing
+            # relations keep their stored position untouched.
+            current_max = (
+                self.through._default_manager.using(db)
+                .filter(**self._lookup_kwargs())
+                .aggregate(models.Max("_order"))["_order__max"]
+            )
+            next_order = -1 if current_max is None else current_max
+        else:
+            next_order = None
+
         # NOTE: can we hardcode 'tag_id' here or should the column name be got
         # dynamically from somewhere?
         vals = (
@@ -182,7 +214,8 @@ class _TaggableManager(models.Manager):
             .filter(**self._lookup_kwargs())
         )
 
-        new_ids = new_ids - set(vals)
+        existing_ids = set(vals)
+        new_ids = new_ids - existing_ids
 
         signals.m2m_changed.send(
             sender=self.through,
@@ -195,8 +228,16 @@ class _TaggableManager(models.Manager):
         )
 
         for tag in tag_objs:
+            defaults = through_defaults
+            if (
+                next_order is not None
+                and tag.pk not in existing_ids
+                and "_order" not in defaults
+            ):
+                next_order += 1
+                defaults = {**through_defaults, "_order": next_order}
             self.through._default_manager.using(db).get_or_create(
-                tag=tag, **self._lookup_kwargs(), defaults=through_defaults
+                tag=tag, **self._lookup_kwargs(), defaults=defaults
             )
 
         signals.m2m_changed.send(
@@ -320,6 +361,17 @@ class _TaggableManager(models.Manager):
         if clear:
             self.clear()
             self.add(*tags, **kwargs)
+        elif self._is_ordered:
+            # Ordered through models must be updated atomically so that a
+            # failure halfway through leaves the previous ordering (and the
+            # surviving through rows) intact.
+            with transaction.atomic(using=db):
+                self._set_ordered(
+                    tags,
+                    through_defaults=through_defaults,
+                    tag_kwargs=tag_kwargs,
+                    **kwargs,
+                )
         else:
             # make sure we're working with a collection of a uniform type
             objs = self._to_tag_model_instances(tags, tag_kwargs)
@@ -340,6 +392,87 @@ class _TaggableManager(models.Manager):
 
             self.remove(*old_tag_strs)
             self.add(*new_objs, through_defaults=through_defaults, **kwargs)
+
+    def _set_ordered(self, tags, *, through_defaults, tag_kwargs, **kwargs):
+        # make sure we're working with a collection of a uniform type, with
+        # duplicates collapsed while preserving the first occurrence.
+        objs = self._to_tag_model_instances(tags, tag_kwargs)
+        db = router.db_for_write(self.through, instance=self.instance)
+
+        existing_through = list(
+            self.through._default_manager.using(db)
+            .filter(**self._lookup_kwargs())
+            .select_related("tag")
+        )
+        through_by_tag_id = {row.tag_id: row for row in existing_through}
+
+        desired = []
+        seen_tag_ids = set()
+        for obj in objs:
+            if obj.pk in seen_tag_ids:
+                continue
+            seen_tag_ids.add(obj.pk)
+            desired.append(obj)
+
+        desired_tag_ids = {obj.pk for obj in desired}
+
+        removed_names = [
+            row.tag.name
+            for row in existing_through
+            if row.tag_id not in desired_tag_ids
+        ]
+        new_objs = [obj for obj in desired if obj.pk not in through_by_tag_id]
+
+        if removed_names:
+            self.remove(*removed_names)
+        if new_objs:
+            self.add(
+                *new_objs,
+                through_defaults=through_defaults,
+                tag_kwargs=tag_kwargs,
+                **kwargs,
+            )
+
+        self._reorder(desired)
+
+    def _reorder(self, ordered_tags):
+        """
+        Rewrite the ``_order`` column of the existing through rows so that
+        they match ``ordered_tags``. Rows are only updated, never recreated,
+        so primary keys and any other editable through data (weights, source,
+        ...) are preserved.
+
+        Positions are first shifted above every existing position and only
+        then written to their final value. This two phase update never
+        violates an object scoped uniqueness constraint on ``_order``, even
+        when the change is a simple swap of two rows.
+        """
+        db = router.db_for_write(self.through, instance=self.instance)
+        through_qs = self.through._default_manager.using(db).filter(
+            **self._lookup_kwargs()
+        )
+
+        rows = list(through_qs.select_related("tag"))
+        if not rows:
+            return
+
+        row_by_tag_id = {row.tag_id: row for row in rows}
+        target_rows = [
+            row_by_tag_id[tag.pk] for tag in ordered_tags if tag.pk in row_by_tag_id
+        ]
+        if not target_rows:
+            return
+
+        current_max = max(row._order for row in rows)
+        offset = current_max + 1
+
+        for index, row in enumerate(target_rows):
+            row._order = offset + index
+        through_qs.bulk_update(target_rows, ["_order"])
+
+        for index, row in enumerate(target_rows):
+            row._order = index
+        through_qs.bulk_update(target_rows, ["_order"])
 
     @require_instance_manager
     def remove(self, *tags):
@@ -613,6 +746,12 @@ class TaggableManager(RelatedField):
         qs = self.through.objects.select_related("tag").filter(
             **self.through.lookup_kwargs(obj)
         )
+        if any(
+            field.name == "_order"
+            for field in self.through._meta.local_concrete_fields
+        ):
+            # Render form initial values in the stored tag order.
+            qs = qs.order_by("_order", "pk")
         return [ti.tag for ti in qs]
 
     def m2m_reverse_name(self):

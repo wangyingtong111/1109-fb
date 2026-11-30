@@ -113,6 +113,70 @@ to use with models using an UUID primary key:
 
         tags = TaggableManager(through=UUIDTaggedItem)
 
+Keeping an explicit tag order
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+By default tags are ordered by the primary key of the through rows, which in
+practice reflects their creation order. If business users need to reorder the
+tags of an object, give your through model an explicit position column by
+combining :class:`taggit.models.OrderedItemBase` with one of the tagged item
+bases:
+
+.. code-block:: python
+
+    from django.db import models
+
+    from taggit.managers import TaggableManager
+    from taggit.models import (
+        GenericTaggedItemBase,
+        OrderedItemBase,
+        TaggedItemBase,
+    )
+
+
+    class OrderedTaggedItem(
+        GenericTaggedItemBase, TaggedItemBase, OrderedItemBase
+    ):
+        weight = models.IntegerField(default=0)
+
+        class Meta:
+            constraints = [
+                # One row per (object, tag), as usual.
+                models.UniqueConstraint(
+                    fields=("content_type", "object_id", "tag"),
+                    name="ordered_tag_uniq",
+                ),
+                # A position can only be used once per object.
+                models.UniqueConstraint(
+                    fields=("content_type", "object_id", "_order"),
+                    name="ordered_tag_position_uniq",
+                ),
+            ]
+
+
+    class Food(models.Model):
+        # ... fields here
+        tags = TaggableManager(through=OrderedTaggedItem)
+
+``TaggableManager`` detects the ``_order`` column automatically:
+
+* ``add`` appends new relations at the next available position;
+* reads (including ``prefetch_related``) are ordered by the stored position;
+* ``set`` reorders the object's tags atomically. Existing through rows are
+  updated in place, so their primary keys and any extra editable data (such as
+  ``weight`` above) are preserved. Tags absent from the new list are deleted
+  and new tags are created, receiving the values passed through
+  ``through_defaults``. Duplicate tags in the input only take one position.
+
+The position uniqueness constraint must be scoped to a single object. For a
+direct (non generic) foreign key use ``("content_object", "_order")`` instead.
+Reordering runs in two phases (positions are first moved past every existing
+position, then written to their final values), so even swapping two adjacent
+rows never transiently violates the constraint, and a failure rolls the whole
+operation back.
+
+Through models without an ``_order`` column are completely unaffected and
+keep their previous read ordering.
+
 Custom tag
 ~~~~~~~~~~
 
