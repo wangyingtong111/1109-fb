@@ -1,0 +1,16 @@
+{% load i18n %}
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>{% translate "Draft cannot be resumed" %}</title>
+</head>
+<body>
+  <h1>{% translate "Draft cannot be resumed" %}</h1>
+  <p>{{ migration_error_message }}</p>
+  {% if migration_error_step %}
+    <p>{% translate "Stored step:" %} {{ migration_error_step }}</p>
+  {% endif %}
+  <p>{% translate "The original draft has not been changed." %}</p>
+</body>
+</html>

@@ -1,10 +1,22 @@
 from django.utils.module_loading import import_string
 
 from .base import BaseStorage
-from .exceptions import MissingStorage, NoFileStorageConfigured
+from .exceptions import (
+    ConflictingStepMapping, DraftMigrationError, MigrationError,
+    MissingStepMapping, MissingStorage, NoFileStorageConfigured,
+    UnknownDraftVersion,
+)
 
 __all__ = [
-    "BaseStorage", "MissingStorage", "NoFileStorageConfigured", "get_storage",
+    "BaseStorage",
+    "ConflictingStepMapping",
+    "DraftMigrationError",
+    "MigrationError",
+    "MissingStepMapping",
+    "MissingStorage",
+    "NoFileStorageConfigured",
+    "UnknownDraftVersion",
+    "get_storage",
 ]
 
 

@@ -1,6 +1,7 @@
 from django.core.files.uploadedfile import UploadedFile
 from django.utils.datastructures import MultiValueDict
 
+from ..migrations import migrate_draft as migrate_draft_data
 from .exceptions import NoFileStorageConfigured
 
 
@@ -9,6 +10,11 @@ class BaseStorage:
     step_data_key = 'step_data'
     step_files_key = 'step_files'
     extra_data_key = 'extra_data'
+    version_key = 'version'
+    version_aliases = ('draft_version', 'wizard_version')
+    step_validation_versions_key = 'step_validation_versions'
+    step_validation_versions_aliases = ('validation_versions', 'step_versions')
+    invalid_steps_key = 'invalid_steps'
 
     def __init__(self, prefix, request=None, file_storage=None):
         self.prefix = 'wizard_%s' % prefix
@@ -34,6 +40,71 @@ class BaseStorage:
             for step_file in step_files.values():
                 self._tmp_files.append(step_file['tmp_name'])
         self.init_data()
+
+    def get_draft_version(self):
+        for key in (self.version_key, *self.version_aliases):
+            if key in self.data:
+                version = self.data[key]
+                if version is not None:
+                    return version
+        return None
+
+    def set_draft_version(self, version):
+        self.data[self.version_key] = version
+        for key in self.version_aliases:
+            if key in self.data:
+                self.data[key] = version
+
+    def get_step_validation_versions(self):
+        for key in (
+            self.step_validation_versions_key,
+            *self.step_validation_versions_aliases,
+        ):
+            if key in self.data:
+                return self.data.get(key, {}) or {}
+        return {}
+
+    def set_step_validation_version(self, step, version):
+        versions = dict(self.get_step_validation_versions())
+        versions[step] = version
+        self.data[self.step_validation_versions_key] = versions
+        for key in self.step_validation_versions_aliases:
+            if key in self.data:
+                self.data[key] = versions
+
+    def get_invalid_steps(self):
+        return set(self.data.get(self.invalid_steps_key, ()) or ())
+
+    def set_invalid_steps(self, steps):
+        self.data[self.invalid_steps_key] = sorted(set(steps))
+
+    def clear_invalid_step(self, step):
+        invalid_steps = self.get_invalid_steps()
+        invalid_steps.discard(step)
+        self.set_invalid_steps(invalid_steps)
+
+    def migrate_draft(self, from_version, to_version, rules, current_steps,
+                      **kwargs):
+        """Atomically migrate this storage's draft and return the result."""
+        result = migrate_draft_data(
+            self.data,
+            from_version=from_version,
+            to_version=to_version,
+            rules=rules,
+            current_steps=current_steps,
+            step_key=self.step_key,
+            step_data_key=self.step_data_key,
+            step_files_key=self.step_files_key,
+            version_key=self.version_key,
+            step_validation_versions_key=self.step_validation_versions_key,
+            invalid_steps_key=self.invalid_steps_key,
+            **kwargs,
+        )
+        self.data = result.data
+        self._files = {}
+        return result
+
+    migrate = migrate_draft
 
     def _get_current_step(self):
         return self.data[self.step_key]

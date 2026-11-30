@@ -76,6 +76,7 @@ ignore = ["UP031"]
 
 [tool.ruff.lint.per-file-ignores]
 "formtools/wizard/storage/base.py" = ["PLW2901"]
+"formtools/wizard/migrations.py" = ["PLR0913", "PLR0915"]
 "formtools/wizard/views.py" = ["N805", "PLW2901"]
 "tests/wizard/storage.py" = ["DTZ005"]
 "tests/wizard/test_forms.py" = ["DJ007", "DJ008", "N803"]

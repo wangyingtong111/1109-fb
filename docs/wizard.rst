@@ -707,6 +707,89 @@ As you can see, we defined a ``show_message_form_condition`` next to our
 :meth:`~WizardView.as_view` method. The key refers to the second wizard step
 (because of the zero based step index).
 
+Migrating stored drafts between wizard versions
+================================================
+
+Wizards may keep a draft for a long time while an application's forms and
+steps evolve. Set :attr:`WizardView.draft_version` on the view to enable
+explicit draft migrations. Without a declared version, stored data is left
+untouched and keeps the existing wizard behavior.
+
+.. attribute:: WizardView.draft_version
+
+The current application version for drafts. A version can be an integer or
+any other hashable value, as long as it is used consistently.
+
+.. attribute:: WizardView.legacy_draft_version
+
+The version assigned to drafts that do not contain version metadata yet.
+When it is omitted, an unversioned draft uses a flat migration declaration,
+or the first source version declared in a versioned migration map.
+
+.. attribute:: WizardView.step_migrations
+
+A mapping from stored step names to their current names. It can be a single
+mapping, or a mapping keyed by source draft version for upgrades through
+multiple versions::
+
+    class ApplicationWizard(NamedUrlSessionWizardView):
+        draft_version = 2
+        legacy_draft_version = 1
+        validation_versions = {'amount': 2}
+        step_migrations = {
+            1: {
+                'contacts': 'applicant',
+                'amount': {'to': 'amount', 'revalidate': True},
+            },
+        }
+
+The saved current step, step data and uploaded files are moved to the target
+step. Form prefixes such as ``contacts-name`` are renamed to
+``applicant-name``. Newly inserted steps simply have no stored data and are
+rendered empty. Steps whose names did not change do not need an entry.
+
+A migration entry may be a target name, a target name list, or a dictionary
+with these keys:
+
+``to`` (or ``target``/``new_name``)
+    The new step name. Use ``None`` to discard the stored step.
+
+``fields``
+    An optional mapping of old field suffixes to new field suffixes.
+
+``revalidate``
+    Set to ``True`` when the validation rules for this step changed.
+
+``validation_version``
+    The new validation rule version for this step. A stored version can also
+    be declared in :attr:`WizardView.legacy_validation_versions`.
+
+.. attribute:: WizardView.validation_versions
+
+A mapping of current per-step validation rule versions. After a successful
+step submission the wizard records the version in the draft. During a later
+migration, a difference marks only that step for revalidation.
+
+.. attribute:: WizardView.legacy_validation_versions
+
+Validation versions to compare with stored data that predates validation
+metadata.
+
+Only one target is allowed for a stored step. A list containing two or more
+targets is an error and the draft is not modified. Likewise, a stored step
+that is neither present in the current form list nor has a migration entry
+raises :class:`~formtools.wizard.migrations.MissingStepMapping`.
+
+The migration runs before the wizard resolves its current step. If it fails,
+the original session or cookie data and its files remain unchanged, and the
+default error template reports the missing or conflicting mapping. Override
+:meth:`WizardView.render_draft_migration_error` or set
+``migration_error_template_name`` to customize that response.
+
+Changed validation steps are revalidated first when the wizard finishes. Other
+steps that were already stored are not presented as newly changed. The
+``invalid_steps`` metadata is cleared as each step passes again.
+
 How to work with ModelForm and ModelFormSet
 ===========================================
 

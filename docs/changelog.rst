@@ -6,6 +6,10 @@ This page details the changes in the various ``django-formtools`` releases.
 Unreleased
 ----------
 
+- Added explicit, atomic draft migration for stored wizard sessions,
+  including renamed or inserted steps, uploaded files, resumed step position,
+  and selective revalidation of changed validation rules.
+
 - Added support for Django 6.1
 
 - Removed support for Python < 3.11

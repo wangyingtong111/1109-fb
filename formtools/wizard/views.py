@@ -11,6 +11,9 @@ from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
 
 from .forms import ManagementForm
+from .migrations import (
+    DraftMigrationError, infer_legacy_version, migrate_draft,
+)
 from .storage import get_storage
 from .storage.exceptions import NoFileStorageConfigured
 
@@ -106,6 +109,35 @@ class WizardView(TemplateView):
     initial_dict = None
     instance_dict = None
     condition_dict = None
+    draft_version = None
+    current_draft_version = None
+    version = None
+    legacy_draft_version = None
+    legacy_version = None
+    undeclared_draft_version = None
+    draft_migrations = None
+    migration_map = None
+    migration_rules = None
+    form_migrations = None
+    step_mapping = None
+    step_migrations = None
+    migrations = None
+    validation_versions = None
+    step_validation_versions = None
+    validation_rules = None
+    legacy_validation_versions = None
+    revalidate_steps = None
+    changed_validation_steps = None
+    validation_changed_steps = None
+    revalidation_steps = None
+    resume_step = None
+    migration_resume_step = None
+    draft_resume_step = None
+    migration_error_template_name = (
+        'formtools/wizard/draft_migration_error.html'
+    )
+    migration_error_status = 400
+    _draft_migration = None
     template_name = 'formtools/wizard/wizard_form.html'
 
     def __repr__(self):
@@ -259,11 +291,252 @@ class WizardView(TemplateView):
             getattr(self, 'file_storage', None),
         )
         self.steps = StepsHelper(self)
-        response = super().dispatch(request, *args, **kwargs)
+        self._draft_migration = None
+        self.draft_migration_error = None
+        try:
+            self.prepare_draft()
+        except DraftMigrationError as error:
+            self.draft_migration_error = error
+            response = self.render_draft_migration_error(error)
+        else:
+            response = super().dispatch(request, *args, **kwargs)
 
         # update the response (e.g. adding cookies)
         self.storage.update_response(response)
         return response
+
+    def get_draft_version(self):
+        for value in (
+            self.draft_version,
+            self.current_draft_version,
+            self.version,
+        ):
+            if value is not None:
+                return value
+        return None
+
+    def get_current_draft_version(self):
+        return self.get_draft_version()
+
+    def get_legacy_draft_version(self):
+        for value in (
+            self.legacy_draft_version,
+            self.legacy_version,
+            self.undeclared_draft_version,
+        ):
+            if value is not None:
+                return value
+        return None
+
+    def get_step_migration_rules(self, from_version):
+        rules = {}
+        for value in (
+            self.draft_migrations,
+            self.migration_map,
+            self.migration_rules,
+            self.form_migrations,
+            self.step_mapping,
+            self.step_migrations,
+            self.migrations,
+        ):
+            if callable(value):
+                value = value(from_version)
+            if value:
+                rules.update(value)
+        return rules
+
+    def get_migration_rules(self, from_version):
+        return self.get_step_migration_rules(from_version)
+
+    def get_validation_version(self, step):
+        versions = (
+            self.validation_versions or
+            self.step_validation_versions or
+            self.validation_rules or
+            {}
+        )
+        return versions.get(step)
+
+    def get_step_validation_version(self, step):
+        return self.get_validation_version(step)
+
+    def get_revalidation_steps(self):
+        steps = set(
+            self.revalidate_steps or
+            self.revalidation_steps or
+            ()
+        )
+        steps.update(self.changed_validation_steps or ())
+        steps.update(self.validation_changed_steps or ())
+        return steps
+
+    def get_steps_to_revalidate(self):
+        return self.get_revalidation_steps()
+
+    def get_resume_step(self, current_step, available_steps):
+        for value in (
+            self.migration_resume_step,
+            self.draft_resume_step,
+            self.resume_step,
+        ):
+            if value is None:
+                continue
+            if callable(value):
+                value = value(current_step, available_steps)
+            if value in available_steps:
+                return value
+        return current_step
+
+    def get_draft_resume_step(self, current_step, available_steps):
+        return self.get_resume_step(current_step, available_steps)
+
+    @staticmethod
+    def _versions_equal(left, right):
+        return left == right or str(left) == str(right)
+
+    def _draft_has_content(self):
+        return bool(
+            self.storage.data.get(self.storage.step_key) or
+            self.storage.data.get(self.storage.step_data_key) or
+            self.storage.data.get(self.storage.step_files_key)
+        )
+
+    def prepare_draft(self):
+        """Migrate a stored draft before the view resolves its current step.
+
+        Migration is deliberately disabled unless the application declares a
+        current version. Drafts without a version remain usable and are only
+        stamped when they are new.
+        """
+        current_version = self.get_current_draft_version()
+        if current_version is None:
+            return None
+
+        stored_version = self.storage.get_draft_version()
+        if stored_version is None:
+            if not self._draft_has_content():
+                self.storage.set_draft_version(current_version)
+                return None
+            stored_version = self.get_legacy_draft_version()
+            if stored_version is None:
+                undeclared_rules = self.get_migration_rules(None)
+                stored_version = infer_legacy_version(undeclared_rules)
+                if stored_version is None and not undeclared_rules:
+                    return None
+
+        if self._versions_equal(stored_version, current_version):
+            self._ensure_valid_current_step()
+            return None
+
+        rules = self.get_migration_rules(stored_version)
+        result = migrate_draft(
+            self.storage.data,
+            from_version=stored_version,
+            to_version=current_version,
+            rules=rules,
+            current_steps=self.form_list,
+            validation_versions={
+                step: self.get_step_validation_version(step)
+                for step in self.form_list
+                if self.get_step_validation_version(step) is not None
+            },
+            legacy_validation_versions=self.legacy_validation_versions,
+            revalidate_steps=self.get_steps_to_revalidate(),
+            step_key=self.storage.step_key,
+            step_data_key=self.storage.step_data_key,
+            step_files_key=self.storage.step_files_key,
+            version_key=self.storage.version_key,
+            step_validation_versions_key=(
+                self.storage.step_validation_versions_key
+            ),
+            invalid_steps_key=self.storage.invalid_steps_key,
+        )
+
+        original_data = self.storage.data
+        self.storage.data = result.data
+        self.storage._files = {}
+        try:
+            self._ensure_valid_current_step()
+        except Exception:
+            self.storage.data = original_data
+            self._clear_form_list_cache()
+            raise
+
+        result.current_step = self.storage.current_step
+        self._draft_migration = result
+        return result
+
+    def _clear_form_list_cache(self):
+        for name in (
+            '_resolved_form_list',
+            '_cache_signature',
+            '_check_cond_started',
+        ):
+            if hasattr(self, name):
+                delattr(self, name)
+
+    def _ensure_valid_current_step(self):
+        available_steps = list(self.get_form_list())
+        if not available_steps:
+            return
+
+        current_step = self.storage.current_step
+        current_step = self.get_draft_resume_step(
+            current_step, tuple(available_steps),
+        )
+        if current_step in available_steps:
+            self.storage.current_step = current_step
+            return
+
+        base_steps = list(self.form_list)
+        try:
+            index = base_steps.index(current_step)
+        except ValueError:
+            index = 0
+
+        candidates = (
+            base_steps[index:] +
+            list(reversed(base_steps[:index]))
+        )
+        for step in candidates:
+            if step in available_steps:
+                self.storage.current_step = step
+                return
+        self.storage.current_step = available_steps[0]
+
+    def record_step_metadata(self, step):
+        current_version = self.get_current_draft_version()
+        if current_version is None:
+            return
+        self.storage.set_draft_version(current_version)
+        validation_version = self.get_step_validation_version(step)
+        if validation_version is not None:
+            self.storage.set_step_validation_version(
+                step, validation_version,
+            )
+
+    def render_draft_migration_error(self, error):
+        context = {
+            'error': str(error),
+            'migration_error': error,
+            'migration_error_exception': error,
+            'draft_migration_error': str(error),
+            'migration_error_message': str(error),
+            'wizard': {
+                'steps': self.steps,
+            },
+        }
+        if hasattr(error, 'step'):
+            context['missing_step'] = error.step
+            context['migration_error_step'] = error.step
+        template_name = self.template_name
+        self.template_name = self.migration_error_template_name
+        try:
+            return self.render_to_response(
+                context, status=self.migration_error_status,
+            )
+        finally:
+            self.template_name = template_name
 
     def get(self, request, *args, **kwargs):
         """
@@ -313,9 +586,10 @@ class WizardView(TemplateView):
             # if the form is valid, store the cleaned data and files.
             self.storage.set_step_data(self.steps.current, self.process_step(form))
             self.storage.set_step_files(self.steps.current, self.process_step_files(form))
+            self.storage.clear_invalid_step(self.steps.current)
+            self.record_step_metadata(self.steps.current)
             # Clear caches as changed step data could affect conditions
-            del self._resolved_form_list
-            del self._cache_signature
+            self._clear_form_list_cache()
             for attr_name in list(self.__dict__.keys()):
                 if attr_name.startswith('_cleaned_data_cache_'):
                     delattr(self, attr_name)
@@ -373,16 +647,36 @@ class WizardView(TemplateView):
         If everything is fine call `done`.
         """
         final_forms = OrderedDict()
-        # walk through the form list and try to validate the data again.
-        for form_key in self.get_form_list():
+        invalid_steps = self.storage.get_invalid_steps()
+        form_list = list(self.get_form_list())
+        self.storage.set_invalid_steps(
+            invalid_steps.intersection(form_list)
+        )
+        # Steps whose validation rules changed are checked first. This keeps
+        # migrations from surfacing an unrelated later failure before the step
+        # that actually needs the user's attention.
+        ordered_steps = (
+            [step for step in form_list if step in invalid_steps] +
+            [step for step in form_list if step not in invalid_steps]
+        )
+        self.revalidated_steps = []
+        for form_key in ordered_steps:
             form_obj = self.get_form(
                 step=form_key,
                 data=self.storage.get_step_data(form_key),
                 files=self.storage.get_step_files(form_key)
             )
+            self.revalidated_steps.append(form_key)
             if not form_obj.is_valid():
                 return self.render_revalidation_failure(form_key, form_obj, **kwargs)
+            self.storage.clear_invalid_step(form_key)
             final_forms[form_key] = form_obj
+
+        final_forms = OrderedDict(
+            (step, final_forms[step])
+            for step in form_list
+            if step in final_forms
+        )
 
         # render the done view and reset the wizard before returning the
         # response. This is needed to prevent from rendering done with the
@@ -619,6 +913,11 @@ class WizardView(TemplateView):
                 'current_step': self.steps.current,
             }),
         }
+        if self._draft_migration is not None:
+            migration = self._draft_migration
+            context['draft_migration'] = migration
+            context['migration_applied'] = True
+            context['wizard']['draft_migration'] = migration
         return context
 
     def render(self, form=None, **kwargs):
