@@ -1,0 +1,47 @@
+# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
+
+one:
+  type: CommentNotifier
+  record: one
+  record_type: User
+  params:
+    foo: bar
+  notifications_count: 1
+
+two:
+  type: CommentNotifier
+  record: two
+  record_type: User
+  params:
+    foo: bar
+  notifications_count: 1
+
+three:
+  type: ReceiptNotifier
+  record: two
+  record_type: User
+  params:
+    foo: bar
+  notifications_count: 2
+
+account:
+  type: ReceiptNotifier
+  record: two
+  record_type: User
+  params:
+    foo: bar
+    account:
+      _aj_globalid: gid://dummy/Account/<%= ActiveRecord::FixtureSet.identify(:primary) %>
+    _aj_symbol_keys:
+    - account
+
+missing_account:
+  type: ReceiptNotifier
+  record: two
+  record_type: User
+  params:
+    foo: bar
+    account:
+      _aj_globalid: gid://dummy/Account/100000
+    _aj_symbol_keys:
+    - account

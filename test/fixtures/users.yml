@@ -1,0 +1,9 @@
+one:
+  email: one@example.org
+
+two:
+  email: two@example.org
+
+admin:
+  type: Admin
+  email: admin@example.org
