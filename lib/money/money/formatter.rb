@@ -184,6 +184,20 @@ class Money
     #   Money.new(10000, "USD").format(format: '%u %n') #=> "$ 100.00"
     #   Money.new(10000, "USD").format(format: '<span>%u%n</span>')  #=> "<span>$100.00</span>"
     #
+    # @option rules [Boolean] :negative_parens (false) Whether negative
+    #  amounts should be wrapped in parentheses, using accounting notation.
+    #  The sign is derived from the amount as it is rounded for display, so a
+    #  negative amount that rounds to zero is laid out without a sign. The
+    #  underlying Money object is never modified.
+    #
+    # @example
+    #   Money.new(-120, "USD").format(negative_parens: true) #=> "($1.20)"
+    #   Money.new(-120, "USD").format                         #=> "$-1.20"
+    #   Money.new(BigDecimal("-0.4"), "USD").format(
+    #     negative_parens: true,
+    #     rounded_infinite_precision: true,
+    #   ) #=> "$0.00"
+    #
     # Note that the default rules can be defined through {Money.default_formatting_rules} hash.
     #
     # @see Money.default_formatting_rules Money.default_formatting_rules for more information.
@@ -198,7 +212,8 @@ class Money
 
       result = format_number
       formatted = append_sign(result)
-      append_currency_symbol(formatted)
+      formatted = append_currency_symbol(formatted)
+      wrap_negative_in_parens(formatted)
     end
 
     def thousands_separator
@@ -219,6 +234,25 @@ class Money
     private
 
     attr_reader :money, :currency, :rules
+
+    def displayed_negative?
+      rounded_fractional.negative?
+    end
+
+    def rounded_fractional
+      @rounded_fractional ||=
+        if rules[:rounded_infinite_precision]
+          money.fractional.round(0, Money.rounding_mode)
+        else
+          money.fractional
+        end
+    end
+
+    def wrap_negative_in_parens(formatted_number)
+      return formatted_number unless rules[:negative_parens] && displayed_negative?
+
+      "(#{formatted_number})"
+    end
 
     def format_number
       whole_part, decimal_part = extract_whole_and_decimal_parts
@@ -244,10 +278,15 @@ class Money
     end
 
     def append_sign(formatted_number)
-      sign = money.negative? ? "-" : ""
+      sign = displayed_negative? ? "-" : ""
 
       if rules[:sign_positive] == true && money.positive?
         sign = "+"
+      end
+
+      if rules[:negative_parens] && displayed_negative?
+        sign = ""
+        sign_before = ""
       end
 
       if rules[:sign_before_symbol] == true
@@ -305,10 +344,7 @@ class Money
     end
 
     def extract_whole_and_decimal_parts
-      fractional = money.fractional.abs
-
-      # Round the infinite precision part if needed
-      fractional = fractional.round if rules[:rounded_infinite_precision]
+      fractional = rounded_fractional.abs
 
       # Translate subunits into units
       fractional_units = BigDecimal(fractional) / currency.subunit_to_unit

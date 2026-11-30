@@ -613,6 +613,110 @@ RSpec.describe "Money formatting" do
       end
     end
 
+    describe ":negative_parens option" do
+      it "does not change the default sign behaviour when the option is off" do
+        expect(Money.new(-120, "USD").format).to eq "$-1.20"
+      end
+
+      it "wraps a negative amount in parentheses and keeps positives untouched" do
+        expect(Money.new(-120, "USD").format(negative_parens: true)).to eq "($1.20)"
+        expect(Money.new(120, "USD").format(negative_parens: true)).to eq "$1.20"
+        expect(Money.new(0, "USD").format(negative_parens: true)).to eq "$0.00"
+        expect(Money.new(-123_456, "USD").format(negative_parens: true)).to eq "($1,234.56)"
+      end
+
+      it "never emits a minus sign together with the parentheses" do
+        money = Money.new(-120, "USD")
+
+        expect(money.format(negative_parens: true, sign_before_symbol: true)).to eq "($1.20)"
+        expect(money.format(negative_parens: true, sign_before_symbol: false)).to eq "($1.20)"
+      end
+
+      it "works when the currency symbol is placed after the number" do
+        expect(Money.new(-120, "DKK").format(negative_parens: true)).to eq "(1,20 kr.)"
+        expect(Money.new(-120, "PLN").format(negative_parens: true)).to eq "(1,20 zł)"
+      end
+
+      it "places the currency code inside the parentheses" do
+        expect(Money.new(-120, "USD").format(negative_parens: true, with_currency: true)).to eq "($1.20 USD)"
+      end
+
+      it "wraps the complete HTML representation without enclosing any tag" do
+        string = Money.new(-120, "USD").format(negative_parens: true, html_wrap: true)
+
+        expect(string).to eq(
+          "(<span class=\"money-currency-symbol\">$</span>" \
+          "<span class=\"money-whole\">1</span>" \
+          "<span class=\"money-decimal-mark\">.</span>" \
+          "<span class=\"money-decimal\">20</span>)",
+        )
+      end
+
+      it "includes the HTML currency part inside the parentheses" do
+        string = Money.new(-120, "USD").format(negative_parens: true, html_wrap: true, with_currency: true)
+
+        expect(string).to eq(
+          "(<span class=\"money-currency-symbol\">$</span>" \
+          "<span class=\"money-whole\">1</span>" \
+          "<span class=\"money-decimal-mark\">.</span>" \
+          "<span class=\"money-decimal\">20</span> " \
+          "<span class=\"money-currency\">USD</span>)",
+        )
+      end
+
+      context "with infinite precision", :default_infinite_precision_true do
+        it "lays out a negative amount rounded to zero without a sign" do
+          money = Money.new(BigDecimal("-0.4"), "USD")
+
+          expect(money.format(negative_parens: true, rounded_infinite_precision: true)).to eq "$0.00"
+          expect(money.fractional).to eq BigDecimal("-0.4")
+        end
+
+        it "wraps an amount that stays negative after rounding" do
+          money = Money.new(BigDecimal("-120"), "USD")
+
+          expect(money.format(negative_parens: true)).to eq "($1.20)"
+          expect(money.fractional).to eq BigDecimal("-120")
+        end
+
+        it "chooses the sign from the rounded result under ROUND_HALF_UP" do
+          crossing = Money.new(BigDecimal("-0.5"), "USD")
+          below_boundary = Money.new(BigDecimal("-0.499"), "USD")
+
+          Money.with_rounding_mode(BigDecimal::ROUND_HALF_UP) do
+            expect(crossing.format(negative_parens: true, rounded_infinite_precision: true)).to eq "($0.01)"
+            expect(below_boundary.format(negative_parens: true, rounded_infinite_precision: true)).to eq "$0.00"
+          end
+
+          expect(crossing.fractional).to eq BigDecimal("-0.5")
+          expect(below_boundary.fractional).to eq BigDecimal("-0.499")
+        end
+
+        it "chooses the sign from the rounded result under ROUND_HALF_DOWN" do
+          crossing = Money.new(BigDecimal("-0.5"), "USD")
+          below_boundary = Money.new(BigDecimal("-0.499"), "USD")
+
+          Money.with_rounding_mode(BigDecimal::ROUND_HALF_DOWN) do
+            expect(crossing.format(negative_parens: true, rounded_infinite_precision: true)).to eq "$0.00"
+            expect(below_boundary.format(negative_parens: true, rounded_infinite_precision: true)).to eq "$0.00"
+          end
+
+          expect(crossing.fractional).to eq BigDecimal("-0.5")
+          expect(below_boundary.fractional).to eq BigDecimal("-0.499")
+        end
+
+        it "does not let interleaved formats share rounding or rule state" do
+          money = Money.new(BigDecimal("-1234.5"), "BHD")
+
+          expect(money.format(negative_parens: true)).to eq "(د.ب1.2345)"
+          expect(money.format(negative_parens: true, rounded_infinite_precision: true)).to eq "(د.ب1.235)"
+          expect(money.format).to eq "د.ب-1.2345"
+          expect(money.format(negative_parens: true)).to eq "(د.ب1.2345)"
+          expect(money.fractional).to eq BigDecimal("-1234.5")
+        end
+      end
+    end
+
     describe ":delimiter_pattern option" do
       it "uses delimiter pattern" do
         expect(Money.new(1_456_00, "EUR").format(delimiter_pattern: /(\d)(?=\d)/)).to eq "€1.4.5.6,00"

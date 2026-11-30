@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `negative_parens` formatting rule to render negative amounts in accounting parentheses. The sign is derived from the amount rounded for display, so negative amounts that round to zero are formatted without a sign, and the underlying Money value is left unchanged
 - Fix `Money::Allocation.generate` converting a Rational with unlimited `to_d` precision. It now uses `Money.conversion_precision`
 - Fix `Money::Currency.reset!` keeping the cached key set, so a currency registered before the reset was still accepted by `Money::Currency.new` and raised `NoMethodError` instead of `UnknownCurrency`
 - Fix `Money::Bank::VariableExchange#import_rates` parsing `:json` with `JSON.load`, which instantiates any class named by a `json_class` key; it now uses `JSON.parse`

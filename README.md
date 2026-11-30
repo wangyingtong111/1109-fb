@@ -460,6 +460,37 @@ If you would like to customize currency symbols to avoid ambiguity between curre
 Money::Currency.table[:hkd][:symbol] = 'HK$'
 ```
 
+### Accounting notation for negative amounts
+
+Pass `negative_parens: true` to render a negative amount in parentheses instead
+of with a leading minus sign. The sign is taken from the amount as it is
+rounded for display, so a negative amount whose rounded display value is zero
+is laid out like any other zero. The underlying `Money` value, comparisons and
+exchanges keep using the original, unrounded amount.
+
+```ruby
+Money.from_cents(-120, "USD").format(negative_parens: true) #=> "($1.20)"
+Money.from_cents(-120, "USD").format                         #=> "$-1.20"
+
+Money.default_infinite_precision = true
+Money.from_amount(-0.004, "USD").format(
+  negative_parens: true,
+  rounded_infinite_precision: true,
+) #=> "$0.00"
+```
+
+The parentheses wrap the complete displayed amount, so the currency symbol
+(before or after the number), thousands separators, currency code and HTML
+wrapper all keep working, while the HTML tags stay inside the parentheses:
+
+```ruby
+Money.from_cents(-120, "DKK").format(negative_parens: true) #=> "(1,20 kr.)"
+Money.from_cents(-120, "USD").format(
+  negative_parens: true,
+  with_currency: true,
+) #=> "($1.20 USD)"
+```
+
 ## Rounding
 
 By default, `Money` objects are rounded to the nearest cent and the additional precision is not preserved:
