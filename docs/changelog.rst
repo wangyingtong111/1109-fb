@@ -16,6 +16,7 @@ Deprecations
 Enhancements
 ############
 
+- ``CachedInstanceLoader`` now supports composite ``import_id_fields`` and stages instances created or updated during an import in its cache, so that later rows in the same batch which share an import identity resolve to the staged instance (reported as an update) instead of being treated as new.  Staged entries are discarded with the loader at the end of each import, meaning dry runs, rolled back rows and aborted transactions never leak into a later import, and entries staged by a failed row are evicted so that its dirty attributes cannot be reused.
 - Added :meth:`~import_export.widgets.Widget.is_equal` hook so that widgets control how :meth:`~import_export.resources.Resource.skip_row` compares imported values against persisted values. The date / time widgets and ``ManyToManyWidget`` override it (`2174 <https://github.com/django-import-export/django-import-export/pull/2174>`_)
 - Added :meth:`~import_export.widgets.ManyToManyWidget.get_queryset` to customize the related objects available during import (`2172 <https://github.com/django-import-export/django-import-export/pull/2172>`_)
 - Replace ``DEFAULT_FORMATS`` and ``BINARY_FORMATS`` constants with ``get_default_formats()`` and ``get_binary_formats()`` functions to avoid expensive library imports at Django startup (`2149 <https://github.com/django-import-export/django-import-export/issues/2149>`_)

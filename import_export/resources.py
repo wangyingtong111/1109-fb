@@ -876,6 +876,8 @@ class Resource(metaclass=DeclarativeMetaclass):
         if self._meta.store_row_values:
             row_result.row_values = row
         original = None
+        instance = None
+        staged_in_cache = False
         try:
             self.before_import_row(row, **kwargs)
             instance, new = self.get_or_init_instance(instance_loader, row)
@@ -925,6 +927,11 @@ class Resource(metaclass=DeclarativeMetaclass):
                     self.validate_instance(instance, import_validation_errors)
                     self.save_instance(instance, new, row, **kwargs)
                     self.save_m2m(instance, row, **kwargs)
+                    # Stage the persisted instance in the loader cache so that
+                    # later rows in the same batch resolve this identity to the
+                    # same object.  If the row fails below, it is unstaged so a
+                    # later row cannot reuse the failed row's dirty attributes.
+                    staged_in_cache = instance_loader.cache_instance(instance)
                 row_result.add_instance_info(instance)
                 if self._meta.store_instance:
                     row_result.instance = instance
@@ -940,6 +947,8 @@ class Resource(metaclass=DeclarativeMetaclass):
         except ValidationError as e:
             row_result.import_type = RowResult.IMPORT_TYPE_INVALID
             row_result.validation_error = e
+            if staged_in_cache:
+                instance_loader.uncache_instance(instance)
         except Exception as e:
             row_result.import_type = RowResult.IMPORT_TYPE_ERROR
             # There is no point logging a transaction error for each row
@@ -949,6 +958,8 @@ class Resource(metaclass=DeclarativeMetaclass):
             row_result.errors.append(
                 self.get_error_result_class()(e, row=row, number=kwargs["row_number"])
             )
+            if staged_in_cache:
+                instance_loader.uncache_instance(instance)
 
         return row_result
 

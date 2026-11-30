@@ -207,3 +207,14 @@ class UUIDBook(models.Model):
 class WithPositiveIntegerFields(models.Model):
     big = models.PositiveBigIntegerField(null=True)
     small = models.PositiveSmallIntegerField(null=True)
+
+
+class TenantScoped(models.Model):
+    """Model identified by a composite natural key (tenant + code)."""
+
+    tenant = models.CharField(max_length=100)
+    code = models.CharField(max_length=100)
+    title = models.CharField(max_length=100)
+
+    class Meta:
+        unique_together = ("tenant", "code")
