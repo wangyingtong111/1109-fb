@@ -1,0 +1,10 @@
+* @asvetlov
+setup.py @webknjaz @asvetlov
+pyproject.toml @webknjaz @asvetlov
+*.yml @webknjaz @asvetlov
+*.rst @webknjaz @asvetlov
+/multidict/*.c @iemelyanov @asvetlov
+/multidict/*.h @iemelyanov @asvetlov
+/tools/* @webknjaz @asvetlov
+/.github/* @webknjaz @asvetlov
+/.circleci/* @webknjaz @asvetlov

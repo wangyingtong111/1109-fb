@@ -1,0 +1,332 @@
+import sys
+import sysconfig
+import types
+
+import pytest
+
+import multidict
+from multidict import MultiDict, MultiDictProxy
+
+FREETHREADED = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+
+
+def test_proxies(multidict_module: types.ModuleType) -> None:
+    assert issubclass(
+        multidict_module.CIMultiDictProxy,
+        multidict_module.MultiDictProxy,
+    )
+
+
+def test_dicts(multidict_module: types.ModuleType) -> None:
+    assert issubclass(multidict_module.CIMultiDict, multidict_module.MultiDict)
+
+
+def test_proxy_not_inherited_from_dict(multidict_module: types.ModuleType) -> None:
+    assert not issubclass(multidict_module.MultiDictProxy, multidict_module.MultiDict)
+
+
+def test_dict_not_inherited_from_proxy(multidict_module: types.ModuleType) -> None:
+    assert not issubclass(multidict_module.MultiDict, multidict_module.MultiDictProxy)
+
+
+def test_multidict_proxy_copy_type(multidict_module: types.ModuleType) -> None:
+    d = multidict_module.MultiDict(key="val")
+    p = multidict_module.MultiDictProxy(d)
+    assert isinstance(p.copy(), multidict_module.MultiDict)
+
+
+def test_cimultidict_proxy_copy_type(multidict_module: types.ModuleType) -> None:
+    d = multidict_module.CIMultiDict(key="val")
+    p = multidict_module.CIMultiDictProxy(d)
+    assert isinstance(p.copy(), multidict_module.CIMultiDict)
+
+
+def test_create_multidict_proxy_from_nonmultidict(
+    multidict_module: types.ModuleType,
+) -> None:
+    with pytest.raises(TypeError):
+        multidict_module.MultiDictProxy({})
+
+
+def test_create_multidict_proxy_from_cimultidict(
+    multidict_module: types.ModuleType,
+) -> None:
+    d = multidict_module.CIMultiDict(key="val")
+    p = multidict_module.MultiDictProxy(d)
+    assert p == d
+
+
+def test_create_multidict_proxy_from_multidict_proxy_from_mdict(
+    multidict_module: types.ModuleType,
+) -> None:
+    d = multidict_module.MultiDict(key="val")
+    p = multidict_module.MultiDictProxy(d)
+    assert p == d
+    p2 = multidict_module.MultiDictProxy(p)
+    assert p2 == p
+
+
+def test_create_cimultidict_proxy_from_cimultidict_proxy_from_ci(
+    multidict_module: types.ModuleType,
+) -> None:
+    d = multidict_module.CIMultiDict(key="val")
+    p = multidict_module.CIMultiDictProxy(d)
+    assert p == d
+    p2 = multidict_module.CIMultiDictProxy(p)
+    assert p2 == p
+
+
+@pytest.mark.skipif(
+    FREETHREADED,
+    reason="getrefcount is not meaningful under the free-threaded build",
+)
+@pytest.mark.c_extension
+@pytest.mark.parametrize(
+    ("dict_class_name", "proxy_class_name"),
+    (("MultiDict", "MultiDictProxy"), ("CIMultiDict", "CIMultiDictProxy")),
+)
+def test_proxy_reinitialization_releases_old_target(
+    multidict_module: types.ModuleType,
+    dict_class_name: str,
+    proxy_class_name: str,
+) -> None:
+    dict_class = getattr(multidict_module, dict_class_name)
+    proxy_class = getattr(multidict_module, proxy_class_name)
+    original = dict_class()
+    replacement = dict_class()
+    proxy = proxy_class(original)
+    original_refcount = sys.getrefcount(original)
+
+    proxy.__init__(replacement)
+
+    assert sys.getrefcount(original) == original_refcount - 1
+
+
+def test_create_cimultidict_proxy_from_nonmultidict(
+    multidict_module: types.ModuleType,
+) -> None:
+    with pytest.raises(
+        TypeError,
+        match=(
+            "ctor requires CIMultiDict or CIMultiDictProxy instance, not <class 'dict'>"
+        ),
+    ):
+        multidict_module.CIMultiDictProxy({})
+
+
+def test_create_ci_multidict_proxy_from_multidict(
+    multidict_module: types.ModuleType,
+) -> None:
+    d = multidict_module.MultiDict(key="val")
+    with pytest.raises(
+        TypeError,
+        match=(
+            "ctor requires CIMultiDict or CIMultiDictProxy instance, "
+            "not <class 'multidict._multidict.*.MultiDict'>"
+        ),
+    ):
+        multidict_module.CIMultiDictProxy(d)
+
+
+@pytest.mark.parametrize(
+    ("dict_class_name", "proxy_class_name"),
+    (("MultiDict", "MultiDictProxy"), ("CIMultiDict", "CIMultiDictProxy")),
+)
+def test_reinit_multidict_proxy_missing_arg(
+    multidict_module: types.ModuleType,
+    dict_class_name: str,
+    proxy_class_name: str,
+) -> None:
+    d = getattr(multidict_module, dict_class_name)(key="val")
+    proxy = getattr(multidict_module, proxy_class_name)(d)
+    with pytest.raises(
+        TypeError, match=r"missing 1 required positional argument: 'arg'$"
+    ):
+        proxy.__init__()
+    assert proxy == d
+
+
+@pytest.mark.parametrize("proxy_class_name", ("MultiDictProxy", "CIMultiDictProxy"))
+def test_create_multidict_proxy_missing_arg(
+    multidict_module: types.ModuleType,
+    proxy_class_name: str,
+) -> None:
+    proxy_class = getattr(multidict_module, proxy_class_name)
+    with pytest.raises(TypeError, match="missing 1 required positional argument"):
+        proxy_class()
+
+
+@pytest.mark.parametrize("proxy_class_name", ("MultiDictProxy", "CIMultiDictProxy"))
+def test_create_multidict_proxy_too_many_args(
+    multidict_module: types.ModuleType,
+    proxy_class_name: str,
+) -> None:
+    proxy_class = getattr(multidict_module, proxy_class_name)
+    dict_class_name = proxy_class_name.replace("Proxy", "")
+    d = getattr(multidict_module, dict_class_name)(key="val")
+    with pytest.raises(TypeError, match="positional argument"):
+        proxy_class(d, d)
+
+
+@pytest.mark.parametrize("proxy_class_name", ("MultiDictProxy", "CIMultiDictProxy"))
+def test_new_multidict_proxy_requires_target(
+    multidict_module: types.ModuleType,
+    proxy_class_name: str,
+) -> None:
+    """``__new__()`` without ``__init__()`` must not leave a proxy with
+    nothing to forward to."""
+    proxy_class = getattr(multidict_module, proxy_class_name)
+    with pytest.raises(TypeError, match="missing 1 required positional argument"):
+        proxy_class.__new__(proxy_class)
+    with pytest.raises(TypeError, match="ctor requires"):
+        proxy_class.__new__(proxy_class, {})
+
+
+def test_new_cimultidict_proxy_rejects_multidict(
+    multidict_module: types.ModuleType,
+) -> None:
+    proxy_class = multidict_module.CIMultiDictProxy
+    with pytest.raises(TypeError, match="ctor requires CIMultiDict"):
+        proxy_class.__new__(proxy_class, multidict_module.MultiDict())
+
+
+@pytest.mark.parametrize(
+    ("dict_class_name", "proxy_class_name"),
+    (("MultiDict", "MultiDictProxy"), ("CIMultiDict", "CIMultiDictProxy")),
+)
+def test_new_multidict_proxy_without_init(
+    multidict_module: types.ModuleType,
+    dict_class_name: str,
+    proxy_class_name: str,
+) -> None:
+    d = getattr(multidict_module, dict_class_name)([("k", "1"), ("k", "2")])
+    proxy_class = getattr(multidict_module, proxy_class_name)
+
+    class Sub(proxy_class):  # type: ignore[valid-type, misc]
+        def __init__(self, arg: object) -> None:
+            pass
+
+    for proxy in (
+        proxy_class.__new__(proxy_class, d),
+        proxy_class.__new__(proxy_class, proxy_class(d)),
+        Sub(d),
+    ):
+        assert len(proxy) == 2
+        assert proxy.get("k") == "1"
+        assert proxy.getone("k") == "1"
+        assert proxy["k"] == "1"
+        assert list(proxy) == list(d)
+        assert list(proxy.items()) == [("k", "1"), ("k", "2")]
+        assert "k" in proxy
+        assert "missing" not in proxy
+
+
+@pytest.mark.parametrize(
+    "override_init",
+    (
+        pytest.param(False, id="inherited-init"),
+        pytest.param(True, id="noop-init"),
+    ),
+)
+def test_multidict_proxy_subclass_empty_kwargs(
+    any_multidict_class: type[MultiDict[str]],
+    any_multidict_proxy_class: type[MultiDictProxy[str]],
+    override_init: bool,
+) -> None:
+    class Sub(any_multidict_proxy_class):  # type: ignore[valid-type, misc]
+        if override_init:
+
+            def __init__(self, *args: object, **kwargs: object) -> None:
+                pass
+
+    d = any_multidict_class([("k", "1"), ("k", "2")])
+    proxy = Sub(d, **{})
+    assert list(proxy.items()) == [("k", "1"), ("k", "2")]
+
+
+def test_multidict_proxy_subclass_converts_arg_in_init(
+    any_multidict_class: type[MultiDict[str]],
+    any_multidict_proxy_class: type[MultiDictProxy[str]],
+) -> None:
+    class Sub(any_multidict_proxy_class):  # type: ignore[valid-type, misc]
+        def __init__(self, items: list[tuple[str, str]]) -> None:
+            super().__init__(any_multidict_class(items))
+
+    proxy = Sub([("k", "1"), ("k", "2")])
+    assert list(proxy.items()) == [("k", "1"), ("k", "2")]
+    assert type(proxy.copy()) is any_multidict_class
+
+
+@pytest.mark.parametrize(
+    ("args", "kwargs"),
+    (
+        pytest.param((), {}, id="no-args"),
+        pytest.param(({},), {}, id="not-a-multidict"),
+        pytest.param((), {"arg": None}, id="kwarg"),
+    ),
+)
+def test_multidict_proxy_subclass_skips_super_init(
+    any_multidict_class: type[MultiDict[str]],
+    any_multidict_proxy_class: type[MultiDictProxy[str]],
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+) -> None:
+    """A subclass whose __init__() never sets a target gets an empty one."""
+
+    class Sub(any_multidict_proxy_class):  # type: ignore[valid-type, misc]
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+    proxy = Sub(*args, **kwargs)
+    assert len(proxy) == 0
+    assert "k" not in proxy
+    assert proxy.get("k") is None
+    assert type(proxy.copy()) is any_multidict_class
+
+
+@pytest.mark.c_extension
+@pytest.mark.parametrize("proxy_class_name", ("MultiDictProxy", "CIMultiDictProxy"))
+def test_create_multidict_proxy_rejects_kwargs(proxy_class_name: str) -> None:
+    # Unlike the pure-Python implementation, the C extension's
+    # constructor does not accept its single argument by keyword.
+    proxy_class = getattr(multidict, proxy_class_name)
+    dict_class_name = proxy_class_name.replace("Proxy", "")
+    d = getattr(multidict, dict_class_name)(key="val")
+    with pytest.raises(TypeError, match="keyword arguments"):
+        proxy_class(arg=d)
+
+
+def test_generic_alias(multidict_module: types.ModuleType) -> None:
+    assert multidict_module.MultiDict[int] == types.GenericAlias(
+        multidict_module.MultiDict, (int,)
+    )
+    assert multidict_module.MultiDictProxy[int] == types.GenericAlias(
+        multidict_module.MultiDictProxy, (int,)
+    )
+    assert multidict_module.CIMultiDict[int] == types.GenericAlias(
+        multidict_module.CIMultiDict, (int,)
+    )
+    assert multidict_module.CIMultiDictProxy[int] == types.GenericAlias(
+        multidict_module.CIMultiDictProxy, (int,)
+    )
+
+
+@pytest.mark.c_extension
+@pytest.mark.parametrize(
+    ("base", "derived"),
+    [("MultiDict", "CIMultiDict"), ("MultiDictProxy", "CIMultiDictProxy")],
+)
+def test_ci_methods_bound_to_own_type(base: str, derived: str) -> None:
+    # CPython specializes a method call on descr.__objclass__ being the
+    # exact type of self; an inherited descriptor deopts every call.
+    c_ext = pytest.importorskip("multidict._multidict")
+    base_cls = getattr(c_ext, base)
+    derived_cls = getattr(c_ext, derived)
+    methods = [
+        name
+        for name, member in vars(base_cls).items()
+        if isinstance(member, types.MethodDescriptorType)
+    ]
+    assert methods
+    for name in methods:
+        assert vars(derived_cls)[name].__objclass__ is derived_cls
