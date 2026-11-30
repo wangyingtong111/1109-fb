@@ -1,0 +1,13 @@
+*.pyc
+*.egg-info
+build
+dist
+.tox
+MANIFEST
+mydatabase
+*.egg
+.eggs
+venv/
+.idea/
+.coverage
+.venv
