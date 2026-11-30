@@ -1,0 +1,17 @@
+coverage
+django-extensions
+django-querysetsequence
+django-nested-admin
+django-taggit
+selenium
+pytest
+pytest-xdist
+splinter
+pytest-django
+pytest-cov
+pytest-splinter
+tenacity
+whitenoise
+sqlparse>=0.4.2 # not directly required, pinned by Snyk to avoid a vulnerability
+djhacker
+setuptools>=65.5.1 # not directly required, pinned by Snyk to avoid a vulnerability

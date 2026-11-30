@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  checkqa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install tox
+      - run: tox -e checkqa
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install tox
+      - run: tox -e docs
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.11"
+            django-version: "5.2"
+            tox-env: py311-dj52
+          - python-version: "3.12"
+            django-version: "5.2"
+            tox-env: py312-dj52
+          - python-version: "3.13"
+            django-version: "5.2"
+            tox-env: py313-dj52
+          - python-version: "3.14"
+            django-version: "5.2"
+            tox-env: py314-dj52
+          - python-version: "3.14"
+            django-version: "6.0"
+            tox-env: py314-dj60
+    name: unit / Python ${{ matrix.python-version }} / Django ${{ matrix.django-version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          allow-prereleases: true
+      - run: pip install tox
+      - run: tox -e ${{ matrix.tox-env }} -- --ignore-glob='**/test_functional.py'
+
+  browser-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.11"
+            django-version: "5.2"
+            tox-env: py311-dj52
+          - python-version: "3.12"
+            django-version: "5.2"
+            tox-env: py312-dj52
+          - python-version: "3.13"
+            django-version: "5.2"
+            tox-env: py313-dj52
+          - python-version: "3.14"
+            django-version: "5.2"
+            tox-env: py314-dj52
+          - python-version: "3.14"
+            django-version: "6.0"
+            tox-env: py314-dj60
+    name: browser / Python ${{ matrix.python-version }} / Django ${{ matrix.django-version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          allow-prereleases: true
+      - name: Install Firefox
+        uses: browser-actions/setup-firefox@v1
+      - run: pip install tox
+      - run: tox -e ${{ matrix.tox-env }} -- --ignore-glob='**/test_units.py' --ignore-glob='**/test_views.py' --ignore-glob='**/test_forms.py'
+        env:
+          MOZ_HEADLESS: "1"
+          BROWSER: firefox

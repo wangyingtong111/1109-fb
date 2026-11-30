@@ -1,0 +1,33 @@
+*pyc
+docs/build
+docs/_build
+docs/source/_static
+test_project/htmlcov/
+test_project/.coverage
+build
+dist
+django_autocomplete_light.egg-info/
+*swp
+docs/docs
+__pycache__
+test_env/
+.coverage
+.tox
+node_modules
+
+.cache/
+
+# Pycharm
+.idea/
+
+# Claude Code
+.claude/
+.python-version
+
+# SQLite databases
+*.sqlite3
+*.sqlite
+*.db
+
+# collectstatic output
+test_project/public/
