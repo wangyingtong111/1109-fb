@@ -1,0 +1,23 @@
+# This file is distributed under New Relic's license terms.
+# See https://github.com/newrelic/newrelic-ruby-agent/blob/main/LICENSE for complete details.
+# frozen_string_literal: true
+
+SEQUEL_VERSIONS = [
+  [nil],
+  ['5.17.0', 2.6, 2.7]
+]
+
+def sqlite3_version
+  "'< 1.6.0', " if RUBY_VERSION < '2.7'
+end
+
+def gem_list(sequel_version = nil)
+  <<~RB
+    gem 'newrelic_rpm', :require => false, :path => File.expand_path('../../../../')
+    gem 'jdbc-sqlite3', '3.7.2', :platform => :jruby
+    gem 'sqlite3',#{sqlite3_version} :platform => :ruby
+    gem 'sequel'#{sequel_version}
+  RB
+end
+
+create_gemfiles(SEQUEL_VERSIONS)

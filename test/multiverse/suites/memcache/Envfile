@@ -1,0 +1,32 @@
+# This file is distributed under New Relic's license terms.
+# See https://github.com/newrelic/newrelic-ruby-agent/blob/main/LICENSE for complete details.
+# frozen_string_literal: true
+
+require File.expand_path(File.join(File.dirname(__FILE__), '..', '..', '..', 'helpers', 'docker'))
+
+# Dalli
+instrumentation_methods :chain, :prepend
+
+DALLI_VERSIONS = [
+  ['>= 5.0', 3.3],
+  ['< 5.0'],
+  ['= 3.1.0']
+]
+def gem_list(version = nil)
+  "gem 'dalli'#{version}"
+end
+create_gemfiles(DALLI_VERSIONS)
+
+def memcache_running?
+  begin
+  require 'socket'
+    TCPSocket.new('localhost', 11211)
+    true
+  rescue
+    false
+  end
+end
+
+before_suite do
+  system('memcached -d -l localhost') unless memcache_running? || docker?
+end

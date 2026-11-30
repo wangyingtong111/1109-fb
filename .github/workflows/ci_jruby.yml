@@ -1,0 +1,168 @@
+name: JRuby Continuous Integration
+
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  jruby_unit_tests:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        jruby_version: [9.4.14.0, 10.1.2.0]
+    steps:
+      - name: Configure git
+        run: 'git config --global init.defaultBranch main'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag v7.0.1
+
+      - name: Install JRuby
+        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # tag v1.343.0
+        with:
+          ruby-version: jruby-${{ matrix.jruby_version }}
+
+      - name: Bundle
+        run: bundle install
+
+      - name: Run Unit Tests
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # tag v4.0.0
+        with:
+          timeout_minutes: 30
+          max_attempts: 2
+          command: bundle exec rake test:env[norails,rails61,rails71]
+        env:
+          VERBOSE_TEST_OUTPUT: true
+          JAVA_OPTS: --add-opens java.base/sun.nio.ch=org.jruby.dist --add-opens java.base/java.io=org.jruby.dist
+          JRUBY_OPTS: --dev
+
+  jruby_multiverse:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        jruby_version: [9.4.14.0, 10.1.2.0]
+        suite: [active_support_broadcast_logger, active_support_logger, activemerchant, agent_only, async_http, bare, deferred_instrumentation, grape, high_security, httpclient, httprb, httpx, hybrid_agent, json, logger, marshalling, rack, resque, roda, roda_agent_disabled, ruby_openai, sequel, sinatra, sinatra_agent_disabled, stripe, thread, tilt, typhoeus]
+
+    steps:
+      - name: Configure git
+        run: 'git config --global init.defaultBranch main'
+
+      - name: Check out the source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag v7.0.1
+
+      - name: Install JRuby
+        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # tag v1.343.0
+        with:
+          ruby-version: jruby-${{ matrix.jruby_version }}
+
+      - name: Bundle
+        run: bundle install
+
+      - name: Run Multiverse Tests
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # tag v4.0.0
+        with:
+          timeout_minutes: 20
+          max_attempts: 3
+          command: "bundle exec rake test:multiverse[${{ matrix.suite }}]"
+        env:
+          VERBOSE_TEST_OUTPUT: true
+          SERIALIZE: 1
+          JAVA_OPTS: --add-opens java.base/sun.nio.ch=org.jruby.dist --add-opens java.base/java.io=org.jruby.dist -Xmx4g -Xms512m
+          JRUBY_OPTS: --dev
+
+      - name: Annotate errors
+        if: ${{ failure() }}
+        uses: ./.github/actions/annotate
+
+  jruby_sidekiq:
+    runs-on: ubuntu-22.04
+    services:
+      redis:
+        image: redis
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    strategy:
+      fail-fast: false
+      matrix:
+        jruby_version: [9.4.14.0, 10.1.2.0]
+        suite: [sidekiq]
+
+    steps:
+      - name: Configure git
+        run: 'git config --global init.defaultBranch main'
+
+      - name: Check out the source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag v7.0.1
+
+      - name: Install JRuby
+        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # tag v1.343.0
+        with:
+          ruby-version: jruby-${{ matrix.jruby_version }}
+
+      - name: Bundle
+        run: bundle install
+
+      - name: Run Multiverse Tests
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # tag v4.0.0
+        with:
+          timeout_minutes: 20
+          max_attempts: 3
+          command: "bundle exec rake test:multiverse[${{ matrix.suite }}]"
+        env:
+          VERBOSE_TEST_OUTPUT: true
+          SERIALIZE: 1
+          JAVA_OPTS: --add-opens java.base/sun.nio.ch=org.jruby.dist --add-opens java.base/java.io=org.jruby.dist -Xmx4g -Xms512m
+          JRUBY_OPTS: --dev
+
+      - name: Annotate errors
+        if: ${{ failure() }}
+        uses: ./.github/actions/annotate
+
+  notify_slack_fail:
+    name: Notify slack fail
+    needs: [jruby_unit_tests, jruby_multiverse, jruby_sidekiq]
+    runs-on: ubuntu-22.04
+    if: always()
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag v7.0.1
+      - uses: ./.github/actions/workflow-conclusion
+      - uses: voxmedia/github-action-slack-notify-build@373da97827332b19e753c84d1e5b7937dbe0fbfa # tag v2
+        if: ${{ env.WORKFLOW_CONCLUSION == 'failure' && github.event_name != 'workflow_dispatch' }}
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.RUBY_GITHUB_ACTIONS_BOT_WEBHOOK }}
+        with:
+          channel: ruby-agent-notifications
+          status: FAILED
+          color: danger
+
+
+  notify_slack_success:
+    name: Notify slack success
+    needs: [jruby_unit_tests, jruby_multiverse, jruby_sidekiq]
+    runs-on: ubuntu-22.04
+    if: always()
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag v7.0.1
+      - uses: ./.github/actions/workflow-conclusion
+      - run: echo ${{ github.event_name }}
+      - uses: Mercymeilya/last-workflow-status@f86bce177498d6fdd3bda4113d7d93266cfc3fca # tag v0.3.5
+        id: last_status
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: voxmedia/github-action-slack-notify-build@373da97827332b19e753c84d1e5b7937dbe0fbfa # tag v2
+        if: ${{ env.WORKFLOW_CONCLUSION == 'success' && steps.last_status.outputs.last_status == 'failure' && github.event_name != 'workflow_dispatch' }}
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.RUBY_GITHUB_ACTIONS_BOT_WEBHOOK }}
+        with:
+          channel: ruby-agent-notifications
+          status: SUCCESS
+          color: good

@@ -1,0 +1,20 @@
+# This file is distributed under New Relic's license terms.
+# See https://github.com/newrelic/newrelic-ruby-agent/blob/main/LICENSE for complete details.
+# frozen_string_literal: true
+
+suite_condition("unicorn not supported for JRuby") do
+  RUBY_PLATFORM != 'java'
+end
+
+SUPPORTED_UNICORN_VERSIONS = [
+  [nil],
+  ['4.9.0']
+]
+def gem_list(unicorn_version = nil)
+  <<~RB
+    gem 'unicorn'#{unicorn_version}
+    gem 'rack', '~> 3.0.0'
+  RB
+end
+
+create_gemfiles(SUPPORTED_UNICORN_VERSIONS)

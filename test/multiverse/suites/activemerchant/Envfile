@@ -1,0 +1,25 @@
+# This file is distributed under New Relic's license terms.
+# See https://github.com/newrelic/newrelic-ruby-agent/blob/main/LICENSE for complete details.
+# frozen_string_literal: true
+
+ACTIVEMERCHANT_VERSIONS = [
+  [nil]
+]
+
+def gem_list(activemerchant_version = nil)
+  <<~RB
+    gem 'activemerchant'#{activemerchant_version}
+    gem 'rack'
+    gem 'rexml' if RUBY_VERSION >= '3.0.0'
+    
+    gem 'activesupport'
+    gem 'nokogiri'
+    gem 'minitest', '~> 5.1.0'
+    gem 'benchmark'
+
+    # Need to load newrelic_rpm after ActiveMerchant Gateways are required
+    gem 'newrelic_rpm', :require => false, :path => File.expand_path('../../../../')
+  RB
+end
+
+create_gemfiles(ACTIVEMERCHANT_VERSIONS)

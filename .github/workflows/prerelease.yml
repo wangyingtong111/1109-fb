@@ -1,0 +1,72 @@
+name: Create Prerelease
+
+on:
+  workflow_dispatch:
+
+jobs:
+  create_prerelease:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+    - name: Install Ruby 4.0
+      uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # tag v1.343.0
+      with:
+        ruby-version: 4.0
+
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag v7.0.1
+
+    - run: bundle install
+
+    - name: Update files with new version
+      run: bundle exec rake newrelic:version:bump
+
+    - name: Update newrelic.yml
+      run: bundle exec rake newrelic:update_newrelicyml
+
+    # Must run before the schema version bump, bc it compares vs last release
+    - name: Regenerate config schema
+      run: |
+        set +e
+        ruby .fleetControl/schemaGeneration/generate_schema.rb
+        code=$?
+        set -e
+        case "$code" in
+          0|1) ;;
+          *) echo "Schema generation failed (exit $code)."; exit 1 ;;
+        esac
+
+    # Fetch just the latest release tag (shallow) so the schema bump can diff
+    # against the previous release without a full-history checkout.
+    - name: Fetch last release tag for schema diff
+      run: |
+        latest=$(git ls-remote --tags --refs origin | awk -F/ '{print $NF}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+        [ -n "$latest" ] && git fetch --depth=1 origin "refs/tags/$latest:refs/tags/$latest" || echo 'No prior release tag; schema bump will treat this as the first.'
+
+    - name: Bump config schema version
+      run: bundle exec rake 'newrelic:config:schema:bump[write]'
+
+    - name: Set tag name
+      run: echo "prerelease_tag=$(bundle exec rake newrelic:version:current)-pre" >> $GITHUB_ENV
+
+    - name: Push branch and create pull request
+      run: |
+        git checkout -b "prerelease_updates_${{ env.prerelease_tag }}"
+        git add --all
+        git config --global user.email ${{ secrets.EMAIL }}
+        git config --global user.name 'newrelic-ruby-agent-bot'
+        git commit -m "bump version"
+        git push --set-upstream origin "prerelease_updates_${{ env.prerelease_tag }}"
+        PR_URL=$(gh pr create --title "$TITLE" --body "$BODY")
+        echo "pr_url=$PR_URL" >> $GITHUB_ENV
+      env:
+        GITHUB_TOKEN: ${{ secrets.NEWRELIC_RUBY_AGENT_BOT_TOKEN }}
+        TITLE: "Prerelease ${{env.prerelease_tag}}"
+        BODY: "Updates the version number, changelog, and newrelic.yml (if it needs updating). This is an automated PR."
+
+    - name: Add label to pull request
+      run: gh pr edit "${{ env.pr_url }}" --add-label prerelease
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

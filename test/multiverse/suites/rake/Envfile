@@ -1,0 +1,57 @@
+# This file is distributed under New Relic's license terms.
+# See https://github.com/newrelic/newrelic-ruby-agent/blob/main/LICENSE for complete details.
+# frozen_string_literal: true
+
+# NOTE:  Effective July, 2020, all the older versions of Rake prior to 12.3.3 are
+#        eliminated from the test suite due to security vulnerability.  Because of
+#        this and the fact that rake 12.3.3 supports Rubies going back to 2.0.0
+#        users are encouraged to upgrade their rake version to 12.3.3 rather than
+#        continue to rely on older versions of rake.
+#
+# NOTE:  older versions of rake going back to 10.0.0 are presumed to continue to work
+#        as no code changes were made to deprecate.  However, do be aware that over
+#        time these versions may cease to work if we change instrumentation around rake
+#        in the future.
+
+# These two are kept as comments to mark oldest supported and latest unsupported.
+# There are no plans to re-enable these going forward.
+# gemfile <<~RB
+#   gem 'rack'
+#   gem 'rake', '10.0.0' # Oldest supported version
+# RB
+
+# gemfile <<~RB
+#   gem 'rack'
+#   gem 'rake', '0.9.6' # Newest unsupported version
+# RB
+
+instrumentation_methods :chain, :prepend
+
+RAKE_VERSIONS = [
+  nil,
+  '12.3.3'
+]
+
+def gem_list(rake_version = nil)
+  <<~RB
+    gem 'rack'
+    gem 'rake'#{rake_version}
+    
+  RB
+end
+
+create_gemfiles(RAKE_VERSIONS)
+
+def rack_version
+  return '3.0.1' if RUBY_VERSION >= '3.1.0'
+
+  '2.2.4'
+end
+
+gemfile <<~RB
+  gem 'rack', "~> #{rack_version}"
+  gem 'rake'
+  
+  gem 'rails'
+  gem 'minitest', '5.2.3'
+RB

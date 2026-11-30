@@ -1,0 +1,18 @@
+# This file is distributed under New Relic's license terms.
+# See https://github.com/newrelic/newrelic-ruby-agent/blob/main/LICENSE for complete details.
+# frozen_string_literal: true
+
+excon_versions = [
+  [nil],
+  ['0.56.0']
+]
+
+def gem_list(excon_version = nil)
+  <<~RB
+    gem 'excon'#{excon_version}
+    gem 'rack'
+
+  RB
+end
+
+create_gemfiles(excon_versions)

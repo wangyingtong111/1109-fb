@@ -1,0 +1,43 @@
+# This file is distributed under New Relic's license terms.
+# See https://github.com/newrelic/newrelic-ruby-agent/blob/main/LICENSE for complete details.
+# frozen_string_literal: true
+
+suite_condition("Curb is not useful on JRuby") do
+  RUBY_PLATFORM != 'java'
+end
+
+# Gem Version Release Date  libcurl versions
+# 0.9.8 Jan 2019  7.58 - 7.63
+# 0.9.7 Nov 2018  7.56 - 7.60
+# 0.9.6 May 2018  7.51 - 7.59
+# 0.9.5 May 2018  7.51 - 7.59
+# 0.9.4 Aug 2017  7.41 - 7.58
+# 0.9.3 Apr 2016  7.26 - 7.58
+# https://curl.haxx.se/docs/releases.html
+instrumentation_methods :chain, :prepend
+
+def curl_version
+  @curl_version ||= `curl --version`.scan(/curl\s([^\s]+)/).join.to_f
+end
+
+# Supported versions of curb WRT libcurl taken from 
+# https://github.com/taf2/curb#version-compatibility-chart
+def curb_gem_version
+  if curl_version.between? 7.58, Float::INFINITY
+    '~> 1.0.0'
+  elsif curl_version.between? 7.56, 7.60
+    '0.9.7'
+  elsif curl_version.between? 7.51, 7.59
+    '0.9.6'
+  elsif curl_version.between? 7.41, 7.58
+    '0.9.4'
+  else
+    '0.9.3'
+  end
+end
+
+gemfile <<~RB
+  gem 'curb', '#{curb_gem_version}'
+  gem 'rack'
+  gem 'json', :platforms => [:rbx, :mri_18]
+RB

@@ -1,0 +1,22 @@
+# This file is distributed under New Relic's license terms.
+# See https://github.com/newrelic/newrelic-ruby-agent/blob/main/LICENSE for complete details.
+# frozen_string_literal: true
+
+suite_condition("Yajl not supported for JRuby") do
+  RUBY_PLATFORM != 'java'
+end
+
+YAJL_VERSIONS = [
+  [nil],
+  ['1.2.1']
+]
+
+def gem_list(yajl_version = nil)
+  <<~RB
+    gem 'rack'
+    gem 'yajl-ruby'#{yajl_version}, require: ['yajl', 'yajl/json_gem']
+    
+  RB
+end
+
+create_gemfiles(YAJL_VERSIONS)
