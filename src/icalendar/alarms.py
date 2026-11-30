@@ -13,7 +13,10 @@ This takes different calendar software into account and the RFC 9074 (Alarm Exte
 
 from __future__ import annotations
 
-from datetime import date, timedelta, tzinfo
+import heapq
+import warnings
+from datetime import date, datetime, timedelta, timezone, tzinfo
+from math import floor
 from typing import TYPE_CHECKING, overload
 
 from icalendar.cal.event import Event
@@ -28,14 +31,22 @@ from icalendar.timezone import tzp
 from icalendar.tools import is_date, normalize_pytz, to_datetime
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
-    from datetime import datetime
+    from collections.abc import Callable, Generator, Iterator
 
     from icalendar.cal.alarm import Alarm
     from icalendar.enums import ACTION
     from icalendar.prop import vBinary, vUri
 
 Parent = Event | Todo
+
+_SOURCE_ABSOLUTE = "ABSOLUTE"
+_SOURCE_END = "END"
+_SOURCE_START = "START"
+_SOURCE_PRIORITY = {
+    _SOURCE_END: 0,
+    _SOURCE_START: 1,
+    _SOURCE_ABSOLUTE: 2,
+}
 
 
 class AlarmTime:
@@ -55,6 +66,9 @@ class AlarmTime:
         parent: Parent component to which the alarm refers.
         snoozed_until: Datetime in UTC until which
             the alarm has been snoozed.
+        source: The ``TRIGGER`` source: ``"START"``, ``"END"``, or
+            ``"ABSOLUTE"``.
+        repeat_index: The zero-based index in the alarm's repeat sequence.
     """
 
     def __init__(
@@ -64,12 +78,16 @@ class AlarmTime:
         acknowledged_until: datetime | None = None,
         snoozed_until: datetime | None = None,
         parent: Parent | None = None,
+        source: str | None = None,
+        repeat_index: int = 0,
     ) -> None:
         self._alarm = alarm
         self._parent = parent
         self._trigger = trigger
         self._last_ack = acknowledged_until
         self._snooze_until = snoozed_until
+        self._source = source
+        self._repeat_index = repeat_index
 
     @property
     def acknowledged(self) -> datetime | None:
@@ -150,6 +168,29 @@ class AlarmTime:
         """
         return self._parent
 
+    @property
+    def repeat_index(self) -> int:
+        """The zero-based index in the alarm's repeat sequence.
+
+        The initial trigger has index ``0``. Additional triggers produced by
+        ``REPEAT`` have indices ``1`` through ``REPEAT``.
+        """
+        return self._repeat_index
+
+    @property
+    def source(self) -> str | None:
+        """The source of the trigger: ``"START"``, ``"END"``, ``"ABSOLUTE"``.
+
+        This is ``None`` for an :class:`AlarmTime` created directly without
+        providing the source.
+        """
+        return self._source
+
+    @property
+    def trigger_source(self) -> str | None:
+        """Alias for :attr:`source`."""
+        return self._source
+
     def is_active(self) -> bool:
         """Whether this alarm is active (``True``) or acknowledged (``False``).
 
@@ -181,8 +222,14 @@ class AlarmTime:
 
         If the alarm has been snoozed, this may differ from the TRIGGER property.
         """
-        if self._snooze_until is not None and self._snooze_until > self._trigger:
-            return self._snooze_until
+        if self._snooze_until is not None:
+            if getattr(self._trigger, "tzinfo", None) is None:
+                raise LocalTimezoneMissing(
+                    "A local timezone is required to compare a snoozed alarm with "
+                    "its trigger. Use Alarms.set_local_timezone()."
+                )
+            if self._snooze_until > self._trigger:
+                return self._snooze_until
         return self._trigger
 
 
@@ -233,6 +280,7 @@ class Alarms:
         self._absolute_alarms: list[Alarm] = []
         self._start_alarms: list[Alarm] = []
         self._end_alarms: list[Alarm] = []
+        self._alarm_entries: list[tuple[Alarm, str]] = []
         self._start: date | None = None
         self._end: date | None = None
         self._parent: Parent | None = None
@@ -279,10 +327,14 @@ class Alarms:
             return
         if isinstance(trigger, date):
             self._absolute_alarms.append(alarm)
+            source = _SOURCE_ABSOLUTE
         elif alarm.TRIGGER_RELATED == "START":
             self._start_alarms.append(alarm)
+            source = _SOURCE_START
         else:
             self._end_alarms.append(alarm)
+            source = _SOURCE_END
+        self._alarm_entries.append((alarm, source))
 
     def set_start(self, dt: date | None) -> None:
         """Set the start of the component.
@@ -356,19 +408,34 @@ class Alarms:
 
     @property
     def times(self) -> list[AlarmTime]:
-        """Compute and return the times of the alarms given.
+        """Compute and return the times of the alarms in chronological order.
+
+        The result merges alarms relative to the start, relative to the end,
+        and absolute alarms. Repeats are ordered by their actual trigger
+        instant. Equal instants use a stable source, alarm registration, and
+        repeat-index order.
 
         If the information for calculation is incomplete, this will raise a
         :exc:`~icalendar.error.IncompleteAlarmInformation` exception.
 
         Please make sure to set all the required parameters before calculating.
         If you forget to set the acknowledged times, that is not problem.
+
+        If floating and timezone-aware triggers are mixed and no local
+        timezone was configured, this legacy list falls back to the old
+        grouped order. Use :meth:`iter_times` when a comparison basis must be
+        explicit.
         """
-        return (
-            self._get_end_alarm_times()
-            + self._get_start_alarm_times()
-            + self._get_absolute_alarm_times()
-        )
+        try:
+            return list(self.iter_times())
+        except LocalTimezoneMissing:
+            if self._local_tzinfo is not None:
+                raise
+            return (
+                self._get_end_alarm_times()
+                + self._get_start_alarm_times()
+                + self._get_absolute_alarm_times()
+            )
 
     def _repeat(self, first: datetime, alarm: Alarm) -> Generator[datetime]:
         """The times when the alarm is triggered relative to start.
@@ -382,16 +449,49 @@ class Alarms:
             for i in range(1, repeat + 1):
                 yield self._add(first, duration * i)
 
-    def _alarm_time(self, alarm: Alarm, trigger: date) -> AlarmTime:
+    def _alarm_time(
+        self,
+        alarm: Alarm,
+        trigger: date,
+        source: str | None = None,
+        repeat_index: int = 0,
+    ) -> AlarmTime:
         """Create an alarm time with the additional attributes.
 
         :meta private:
         """
-        if getattr(trigger, "tzinfo", None) is None and self._local_tzinfo is not None:
-            trigger = normalize_pytz(trigger.replace(tzinfo=self._local_tzinfo))
+        trigger = self._localize_trigger(trigger)
         return AlarmTime(
-            alarm, trigger, self._last_ack, self._snooze_until, self._parent
+            alarm,
+            trigger,
+            self._last_ack,
+            self._snooze_until,
+            self._parent,
+            source,
+            repeat_index,
         )
+
+    def _missing_anchor(
+        self,
+        error_type: type[IncompleteAlarmInformation],
+        message: str,
+        alarm: Alarm | None = None,
+    ) -> IncompleteAlarmInformation:
+        """Add the parent context to a missing anchor error.
+
+        :meta private:
+        """
+        if self._parent is not None:
+            identity = self._parent.uid or self._parent.summary
+            if identity:
+                message = f"{message} The alarm belongs to {identity!r}."
+        error = error_type(message)
+        error.alarm = alarm
+        error.parent = self._parent
+        error.component = self._parent
+        error.event = self._parent if isinstance(self._parent, Event) else None
+        error.todo = self._parent if isinstance(self._parent, Todo) else None
+        return error
 
     def _get_absolute_alarm_times(self) -> list[AlarmTime]:
         """Return a list of absolute alarm times.
@@ -399,9 +499,9 @@ class Alarms:
         :meta private:
         """
         return [
-            self._alarm_time(alarm, trigger)
+            self._alarm_time(alarm, trigger, _SOURCE_ABSOLUTE, index)
             for alarm in self._absolute_alarms
-            for trigger in self._repeat(alarm.TRIGGER, alarm)
+            for index, trigger in enumerate(self._repeat(alarm.TRIGGER, alarm))
         ]
 
     def _get_start_alarm_times(self) -> list[AlarmTime]:
@@ -410,14 +510,18 @@ class Alarms:
         :meta private:
         """
         if self._start is None and self._start_alarms:
-            raise ComponentStartMissing(
+            raise self._missing_anchor(
+                ComponentStartMissing,
                 "Use Alarms.set_start because at least one alarm is relative to the "
-                "start of a component."
+                "start of a component.",
+                self._start_alarms[0],
             )
         return [
-            self._alarm_time(alarm, trigger)
+            self._alarm_time(alarm, trigger, _SOURCE_START, index)
             for alarm in self._start_alarms
-            for trigger in self._repeat(self._add(self._start, alarm.TRIGGER), alarm)
+            for index, trigger in enumerate(
+                self._repeat(self._add(self._start, alarm.TRIGGER), alarm)
+            )
         ]
 
     def _get_end_alarm_times(self) -> list[AlarmTime]:
@@ -426,15 +530,351 @@ class Alarms:
         :meta private:
         """
         if self._end is None and self._end_alarms:
-            raise ComponentEndMissing(
+            raise self._missing_anchor(
+                ComponentEndMissing,
                 "Use Alarms.set_end because at least one alarm is relative to the end "
-                "of a component."
+                "of a component.",
+                self._end_alarms[0],
             )
         return [
-            self._alarm_time(alarm, trigger)
+            self._alarm_time(alarm, trigger, _SOURCE_END, index)
             for alarm in self._end_alarms
-            for trigger in self._repeat(self._add(self._end, alarm.TRIGGER), alarm)
+            for index, trigger in enumerate(
+                self._repeat(self._add(self._end, alarm.TRIGGER), alarm)
+            )
         ]
+
+    def _localize_trigger(self, trigger: date) -> date:
+        """Interpret a floating trigger in the configured local timezone.
+
+        :meta private:
+        """
+        if getattr(trigger, "tzinfo", None) is None and self._local_tzinfo is not None:
+            return normalize_pytz(
+                tzp.localize(to_datetime(trigger), self._local_tzinfo)
+            )
+        return trigger
+
+    def _comparable_trigger(self, trigger: date) -> datetime:
+        """Return a value whose natural ordering is the trigger instant.
+
+        Floating values stay naive when no local timezone was configured.
+        Mixing them with timezone-aware values is rejected before ordering.
+
+        :meta private:
+        """
+        value = to_datetime(self._localize_trigger(trigger))
+        if value.tzinfo is None:
+            return value
+        return value.astimezone(timezone.utc)
+
+    def _trigger_mode(self, trigger: date) -> int:
+        """Return ``0`` for floating values and ``1`` for aware values.
+
+        :meta private:
+        """
+        return 0 if getattr(trigger, "tzinfo", None) is None else 1
+
+    def _ordering_key(
+        self,
+        alarm_time: AlarmTime,
+        source: str,
+        alarm_order: int,
+    ) -> tuple[int, datetime, int, int, int]:
+        """Create the stable key used to merge alarm occurrences.
+
+        :meta private:
+        """
+        trigger = alarm_time.trigger
+        return (
+            self._trigger_mode(trigger),
+            self._comparable_trigger(trigger),
+            _SOURCE_PRIORITY[source],
+            alarm_order,
+            alarm_time.repeat_index,
+        )
+
+    def _handle_alarm_error(
+        self,
+        error: IncompleteAlarmInformation,
+        on_error: str | Callable[[IncompleteAlarmInformation], object],
+    ) -> None:
+        """Apply the caller-selected policy for an uncomputable alarm.
+
+        :meta private:
+        """
+        if callable(on_error):
+            on_error(error)
+            return
+        if on_error == "raise":
+            raise error
+        if on_error == "skip":
+            return
+        if on_error == "warn":
+            warnings.warn(str(error), RuntimeWarning, stacklevel=3)
+            return
+        raise ValueError("on_error must be 'raise', 'skip', 'warn', or a callable.")
+
+    def _first_trigger(self, alarm: Alarm, source: str) -> date:
+        """Compute the initial trigger for one alarm source.
+
+        :meta private:
+        """
+        if source == _SOURCE_ABSOLUTE:
+            return alarm.TRIGGER
+        if source == _SOURCE_START:
+            return self._add(self._start, alarm.TRIGGER)
+        return self._add(self._end, alarm.TRIGGER)
+
+    def _repeat_trigger(
+        self,
+        first: date,
+        duration: timedelta,
+        index: int,
+    ) -> date:
+        """Compute one trigger without expanding preceding repetitions.
+
+        :meta private:
+        """
+        if index == 0:
+            return first
+        return self._add(first, duration * index)
+
+    def _skip_to_window_start(
+        self,
+        first: date,
+        duration: timedelta,
+        repeat: int,
+        start: datetime,
+    ) -> int:
+        """Find the first positive-direction repeat at or after ``start``.
+
+        The calculation jumps close to the requested instant and only adjusts
+        over the small discrepancy that daylight-saving transitions can cause.
+
+        :meta private:
+        """
+        first_key = self._comparable_trigger(first)
+        if first_key >= start:
+            return 0
+        if self._snooze_until is not None and start <= self._snooze_until:
+            return 0
+
+        step = duration.total_seconds()
+        if step <= 0:
+            return 0
+        try:
+            index = floor((start - first_key).total_seconds() / step)
+        except (OverflowError, ValueError):
+            return 0
+        index = max(0, min(repeat, index))
+
+        while index > 0:
+            previous = self._localize_trigger(
+                self._repeat_trigger(first, duration, index - 1)
+            )
+            if self._comparable_trigger(previous) < start:
+                break
+            index -= 1
+
+        while index <= repeat:
+            current = self._localize_trigger(
+                self._repeat_trigger(first, duration, index)
+            )
+            if self._comparable_trigger(current) >= start:
+                break
+            index += 1
+        return index
+
+    def _iter_sequence(
+        self,
+        alarm: Alarm,
+        first: date,
+        source: str,
+        alarm_order: int,
+        start: datetime | None,
+        end: datetime | None,
+    ) -> Iterator[tuple[tuple[int, datetime, int, int, int], AlarmTime]]:
+        """Yield one alarm's occurrences lazily in trigger order.
+
+        :meta private:
+        """
+        repeat = alarm.repeat
+        duration = alarm.DURATION
+        has_repeats = bool(repeat and duration)
+        max_index = repeat if has_repeats else 0
+
+        if not has_repeats or duration >= timedelta(0):
+            index = 0
+            if has_repeats and duration > timedelta(0) and start is not None:
+                index = self._skip_to_window_start(first, duration, repeat, start)
+            while index <= max_index:
+                trigger = (
+                    first
+                    if index == 0
+                    else self._repeat_trigger(first, duration, index)
+                )
+                alarm_time = self._alarm_time(alarm, trigger, source, index)
+                key = self._ordering_key(alarm_time, source, alarm_order)
+                if start is not None and key[1] < start:
+                    index += 1
+                    continue
+                if end is not None and key[1] > end:
+                    return
+                yield key, alarm_time
+                index += 1
+            return
+
+        index = max_index
+        while index >= 0:
+            trigger = (
+                first if index == 0 else self._repeat_trigger(first, duration, index)
+            )
+            alarm_time = self._alarm_time(alarm, trigger, source, index)
+            key = self._ordering_key(alarm_time, source, alarm_order)
+            if start is not None and key[1] < start:
+                index -= 1
+                continue
+            if end is not None and key[1] > end:
+                index -= 1
+                continue
+            yield key, alarm_time
+            index -= 1
+
+    def iter_times(
+        self,
+        start: date | None = None,
+        end: date | None = None,
+        *,
+        on_error: str | Callable[[IncompleteAlarmInformation], object] = "raise",
+    ) -> Iterator[AlarmTime]:
+        """Iterate over alarm occurrences in chronological order.
+
+        This is the lazy counterpart to :attr:`times`. It returns the earliest
+        occurrence first and only advances each alarm's repeat sequence as the
+        caller consumes results.
+
+        Parameters:
+            start: Optional inclusive lower bound for the trigger instant.
+            end: Optional inclusive upper bound for the trigger instant.
+            on_error: How to handle an alarm source that cannot be computed.
+                ``"raise"`` raises the documented
+                :exc:`~icalendar.error.IncompleteAlarmInformation` subclass.
+                ``"skip"`` omits that source and continues with computable
+                alarms. ``"warn"`` emits a runtime warning and skips it. A
+                callable receives the error and then the source is skipped.
+
+        Raises:
+            LocalTimezoneMissing: If floating dates and timezone-aware dates
+                would be compared without a configured local timezone.
+            IncompleteAlarmInformation: If required start/end information is
+                missing and ``on_error="raise"``.
+
+        Equal instants are ordered by source (end, start, absolute), then by
+        the order in which their alarms were added, then by repeat index.
+        """
+        if not callable(on_error) and on_error not in {"raise", "skip", "warn"}:
+            raise ValueError("on_error must be 'raise', 'skip', 'warn', or a callable.")
+
+        missing_sources: set[str] = set()
+        if self._end is None and any(
+            source == _SOURCE_END for _, source in self._alarm_entries
+        ):
+            self._handle_alarm_error(
+                self._missing_anchor(
+                    ComponentEndMissing,
+                    "Use Alarms.set_end because at least one alarm is relative to "
+                    "the end of a component.",
+                    next(
+                        alarm
+                        for alarm, source in self._alarm_entries
+                        if source == _SOURCE_END
+                    ),
+                ),
+                on_error,
+            )
+            missing_sources.add(_SOURCE_END)
+        if self._start is None and any(
+            source == _SOURCE_START for _, source in self._alarm_entries
+        ):
+            self._handle_alarm_error(
+                self._missing_anchor(
+                    ComponentStartMissing,
+                    "Use Alarms.set_start because at least one alarm is relative to "
+                    "the start of a component.",
+                    next(
+                        alarm
+                        for alarm, source in self._alarm_entries
+                        if source == _SOURCE_START
+                    ),
+                ),
+                on_error,
+            )
+            missing_sources.add(_SOURCE_START)
+
+        entries = [
+            (alarm, source, order)
+            for order, (alarm, source) in enumerate(self._alarm_entries)
+            if source not in missing_sources
+        ]
+        if not entries:
+            return
+
+        first_alarm_times = [
+            self._alarm_time(alarm, self._first_trigger(alarm, source), source, 0)
+            for alarm, source, _ in entries
+        ]
+        modes = {self._trigger_mode(item.trigger) for item in first_alarm_times}
+        if len(modes) > 1 and self._local_tzinfo is None:
+            raise LocalTimezoneMissing(
+                "A local timezone is required to compare alarms with and without "
+                "a timezone. Use Alarms.set_local_timezone()."
+            )
+
+        start_instant = None
+        if start is not None:
+            start_instant = self._comparable_trigger(start)
+            if modes and self._trigger_mode(start) not in modes:
+                raise LocalTimezoneMissing(
+                    "A local timezone is required to compare the time window with "
+                    "the alarms. Use Alarms.set_local_timezone()."
+                )
+        end_instant = None
+        if end is not None:
+            end_instant = self._comparable_trigger(end)
+            if modes and self._trigger_mode(end) not in modes:
+                raise LocalTimezoneMissing(
+                    "A local timezone is required to compare the time window with "
+                    "the alarms. Use Alarms.set_local_timezone()."
+                )
+
+        sequences = [
+            self._iter_sequence(
+                alarm,
+                self._first_trigger(alarm, source),
+                source,
+                order,
+                start_instant,
+                end_instant,
+            )
+            for alarm, source, order in entries
+        ]
+        for _, alarm_time in heapq.merge(*sequences, key=lambda item: item[0]):
+            yield alarm_time
+
+    def times_between(
+        self,
+        start: date | None = None,
+        end: date | None = None,
+        *,
+        on_error: str | Callable[[IncompleteAlarmInformation], object] = "raise",
+    ) -> list[AlarmTime]:
+        """Return alarm occurrences inside an inclusive time window."""
+        return list(self.iter_times(start, end, on_error=on_error))
+
+    def __iter__(self) -> Iterator[AlarmTime]:
+        """Iterate over alarm occurrences in chronological order."""
+        return self.iter_times()
 
     @property
     def active(self) -> list[AlarmTime]:
