@@ -5,7 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- ...
+### Changed
+- Relationship linkage now uses the selected serializer's `set_id` identity by
+  default, so linkage and included records always share the same public id.
+  Relationships that declare an explicit `id_method_name` keep the previous,
+  object-free fast path.
 
 ## [2.2.0] - 2021-03-11
 

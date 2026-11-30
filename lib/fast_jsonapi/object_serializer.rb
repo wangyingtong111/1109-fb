@@ -276,6 +276,7 @@ module FastJsonapi
             options[:serializer],
             block
           ),
+          explicit_id_method: options.key?(:id_method_name),
           record_type: options[:record_type],
           object_method_name: options[:object_method_name] || name,
           object_block: block,

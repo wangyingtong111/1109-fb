@@ -1,12 +1,13 @@
 module FastJsonapi
   class Relationship
-    attr_reader :owner, :key, :name, :id_method_name, :record_type, :object_method_name, :object_block, :serializer, :relationship_type, :cached, :polymorphic, :conditional_proc, :transform_method, :links, :meta, :lazy_load_data
+    attr_reader :owner, :key, :name, :id_method_name, :record_type, :object_method_name, :object_block, :serializer, :relationship_type, :cached, :polymorphic, :conditional_proc, :transform_method, :links, :meta, :lazy_load_data, :explicit_id_method
 
     def initialize(
       owner:,
       key:,
       name:,
       id_method_name:,
+      explicit_id_method:,
       record_type:,
       object_method_name:,
       object_block:,
@@ -24,6 +25,7 @@ module FastJsonapi
       @key = key
       @name = name
       @id_method_name = id_method_name
+      @explicit_id_method = explicit_id_method
       @record_type = record_type
       @object_method_name = object_method_name
       @object_block = object_block
@@ -103,7 +105,7 @@ module FastJsonapi
     def ids_hash_from_record_and_relationship(record, params = {})
       initialize_static_serializer unless @initialized_static_serializer
 
-      return ids_hash(fetch_id(record, params), @static_record_type) if @static_record_type
+      return ids_hash(fetch_id(record, params), @static_record_type) if static_fast_path?
 
       return unless associated_object = fetch_associated_object(record, params)
 
@@ -117,8 +119,26 @@ module FastJsonapi
     end
 
     def id_hash_from_record(record, params)
-      associated_record_type = record_type_for(record, params)
-      id_hash(record.public_send(id_method_name), associated_record_type)
+      serializer = serializer_for_record(record, params)
+      id = serializer.id_from_record(record, params)
+      raise MandatoryField, "id is a mandatory field in the jsonapi spec for #{record.class}" unless id.present?
+
+      id_hash(id, serializer_record_type(serializer))
+    end
+
+    # The fast path is only available when the relationship declared an
+    # explicit id method. Default relationships must go through the selected
+    # serializer so that the linkage honors its `set_id` contract.
+    def static_fast_path?
+      explicit_id_method && @static_record_type
+    end
+
+    def serializer_for_record(record, params)
+      @static_serializer || serializer_for(record, params)
+    end
+
+    def serializer_record_type(serializer)
+      @record_types_for[serializer] ||= run_key_transform(serializer.record_type)
     end
 
     def ids_hash(ids, record_type)
@@ -212,15 +232,6 @@ module FastJsonapi
 
     def serializer_for_name(name)
       @serializers_for_name[name] ||= owner.serializer_for(name)
-    end
-
-    def record_type_for(record, serialization_params)
-      # if the record type is static, return it
-      return @static_record_type if @static_record_type
-
-      # if not, use the record type of the serializer, and memoize the transformed version
-      serializer = serializer_for(record, serialization_params)
-      @record_types_for[serializer] ||= run_key_transform(serializer.record_type)
     end
 
     def compute_static_record_type

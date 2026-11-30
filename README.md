@@ -686,6 +686,15 @@ serializer | Set custom Serializer for a relationship | `has_many :actors, seria
 polymorphic | Allows different record types for a polymorphic association | `has_many :targets, polymorphic: true`
 polymorphic | Sets custom record types for each object class in a polymorphic association | `has_many :targets, polymorphic: { Person => :person, Group => :group }`
 
+By default a relationship derives its linkage id from the serializer selected
+for the related record, i.e. the same `set_id` contract used when that record is
+`included`. This keeps the linkage and included identities identical even when
+the record stores a private database id alongside a public id (for example
+`set_id :code`). Pass `id_method_name` to keep reading an id directly from the
+parent (the legacy fast path that never has to load the related object). When a
+record cannot produce its public id, both paths surface the same
+`FastJsonapi::MandatoryField` error instead of falling back to an internal id.
+
 ### Performance Instrumentation
 
 Performance instrumentation is available by using the
