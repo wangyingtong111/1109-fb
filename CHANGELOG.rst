@@ -4,6 +4,11 @@ Changelog
 (Unreleased)
 ~~~~~~~~~~~~
 
+* Add backslash escaping to tag parsing and rendering, so tag names containing
+  commas, double quotes, backslashes or leading/trailing whitespace round-trip
+  through form fields. A dangling escape character at the end of the input is
+  reported as a form error with its position.
+
 7.0.0 (2026-11-02)
 ~~~~~~~~~~~~
 

@@ -26,10 +26,11 @@ class TagField(forms.CharField):
         value = super().clean(value)
         try:
             return parse_tags(value)
-        except ValueError:
-            raise forms.ValidationError(
-                _("Please provide a comma-separated list of tags.")
-            )
+        except ValueError as exc:
+            message = _("Please provide a comma-separated list of tags.")
+            if str(exc):
+                message = "%s %s" % (message, exc)
+            raise forms.ValidationError(message)
 
     def has_changed(self, initial_value, data_value):
         # Always return False if the field is disabled since self.bound_data

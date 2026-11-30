@@ -20,6 +20,17 @@ as follows:
     be treated as comma-delimited. If not, it will be treated as
     space-delimited.
 
+* A backslash escapes the character that follows it, so tag names may
+  contain literal commas, double quotes and backslashes (e.g.
+  ``"say \"hi\""`` parses to the single tag ``say "hi"``). A backslash
+  at the very end of the input is invalid and will be reported as a
+  form error.
+
+The string displayed when editing existing tags uses the same rules, so
+submitting a form without modifying the tag input always yields the
+same set of tags, even for tag names containing commas, double quotes,
+backslashes or leading/trailing whitespace.
+
 Examples:
 
 ====================== ================================= ================================================
@@ -31,6 +42,7 @@ apple, ball cat        ``["apple", "ball cat"]``         Comma present, so comma
 "apple, ball", cat dog ``["apple, ball", "cat dog"]``    Contains an unquoted comma, so comma delimited
 apple "ball cat" dog   ``["apple", "ball cat", "dog"]``  No commas, so space delimited
 "apple" "ball dog      ``["apple", "ball", "dog"]``      Unclosed double quote is ignored
+"say \"a\", b" c       ``["say \"a\", b", "c"]``         Escaped double quotes inside a quoted tag
 ====================== ================================= ================================================
 
 

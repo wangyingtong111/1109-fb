@@ -1175,6 +1175,109 @@ class TaggableFormOfficialTestCase(TaggableFormTestCase):
     food_model = OfficialFood
 
 
+class TagWidgetRoundTripTestCase(TestCase):
+    """
+    The tag widget must round-trip real stored tags: the string it
+    displays must parse back to the exact same tag names, so submitting
+    an untouched form neither loses characters nor deletes and
+    recreates existing relations.
+    """
+
+    def _tag_names(self, food):
+        return sorted(food.tags.names())
+
+    def test_displayed_string_round_trips_without_touching_relations(self):
+        food = Food.objects.create(name="apple")
+        food.tags.add('Exhibit "A", west', "public")
+        tag_pks = {tag.name: tag.pk for tag in Tag.objects.all()}
+        through_pks = sorted(food.tags.through.objects.values_list("pk", flat=True))
+
+        # The edit form built from the real instance displays an escaped
+        # string that expresses the quote, the comma and the plain tag.
+        form = FoodForm(instance=food)
+        displayed = '"Exhibit \\"A\\", west", public'
+        self.assertIn('value="%s"' % displayed.replace('"', "&quot;"), form.as_div())
+
+        # Submitting the displayed string verbatim is a clean round-trip.
+        form = FoodForm({"name": "apple", "tags": displayed}, instance=food)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertNotIn("tags", form.changed_data)
+        form.save()
+
+        food.refresh_from_db()
+        self.assertEqual(self._tag_names(food), ['Exhibit "A", west', "public"])
+        # Neither the tags nor the relations were deleted and recreated.
+        self.assertEqual({tag.name: tag.pk for tag in Tag.objects.all()}, tag_pks)
+        self.assertEqual(
+            sorted(food.tags.through.objects.values_list("pk", flat=True)),
+            through_pks,
+        )
+
+    def test_escaped_input_creates_tag_with_literal_characters(self):
+        food = Food.objects.create(name="apple")
+        food.tags.add("public")
+
+        # The business side explicitly wants a new tag whose name contains
+        # a double quote and a comma.
+        submitted = r'"say \"hi\", folks", public'
+        form = FoodForm({"name": "apple", "tags": submitted}, instance=food)
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+
+        food.refresh_from_db()
+        self.assertEqual(self._tag_names(food), ["public", 'say "hi", folks'])
+        # Displaying the new state produces the same string again.
+        form = FoodForm(instance=food)
+        self.assertIn('value="%s"' % submitted.replace('"', "&quot;"), form.as_div())
+
+    def test_mixed_plain_quoted_and_escaped_input(self):
+        food = Food.objects.create(name="apple")
+        submitted = r'plain, "legacy quoted", "back\\slash", "com,ma"'
+        form = FoodForm({"name": "apple", "tags": submitted}, instance=food)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(
+            form.cleaned_data["tags"],
+            ["back\\slash", "com,ma", "legacy quoted", "plain"],
+        )
+        form.save()
+
+        food.refresh_from_db()
+        self.assertEqual(
+            self._tag_names(food),
+            ["back\\slash", "com,ma", "legacy quoted", "plain"],
+        )
+        # The widget displays every non-trivial name in a parseable way.
+        form = FoodForm(instance=food)
+        displayed = r'"back\\slash", "com,ma", "legacy quoted", plain'
+        self.assertIn('value="%s"' % displayed.replace('"', "&quot;"), form.as_div())
+
+    def test_dangling_escape_is_a_locatable_field_error(self):
+        food = Food.objects.create(name="apple")
+        food.tags.add("public")
+
+        # The input ends right after an escape initiator.
+        form = FoodForm({"name": "apple", "tags": "public, \\"}, instance=food)
+        self.assertFalse(form.is_valid())
+        [message] = form.errors["tags"]
+        self.assertIn("comma-separated list of tags", message)
+        self.assertIn("position 8", message)
+
+        # The invalid submission left the stored tags alone.
+        food.refresh_from_db()
+        self.assertEqual(self._tag_names(food), ["public"])
+
+    def test_failed_validation_rerenders_raw_input_verbatim(self):
+        food = Food.objects.create(name="apple")
+        food.tags.add("public")
+        raw_input = "public, \\"
+
+        form = FoodForm({"name": "apple", "tags": raw_input}, instance=food)
+        self.assertFalse(form.is_valid())
+        # The unvalidated input is re-displayed as-is instead of being
+        # passed through another formatting layer.
+        self.assertIn('value="public, \\"', form.as_div())
+
+
 class BlankFormTestCase(SimpleTestCase):
     form_class = BlankTagForm
 
@@ -1282,6 +1385,62 @@ class TagStringParseTestCase(SimpleTestCase):
         )
         self.assertEqual(edit_string_for_tags([plain, comma]), '"com,ma", plain')
         self.assertEqual(edit_string_for_tags([comma, spaces]), '"com,ma", "spa ces"')
+
+    def test_with_escaped_characters(self):
+        """
+        A backslash escapes the following character, inside and outside
+        of double quotes.
+        """
+        self.assertEqual(parse_tags(r'"say \"hi\""'), ['say "hi"'])
+        self.assertEqual(parse_tags(r'"back\\slash"'), ["back\\slash"])
+        self.assertEqual(parse_tags(r'"com\,ma"'), ["com,ma"])
+        self.assertEqual(parse_tags(r"a\,b"), ["a,b"])
+        self.assertEqual(parse_tags(r"a\\b"), ["a\\b"])
+        self.assertEqual(
+            parse_tags(r'plain, "quoted", "esc\"aped"'),
+            ['esc"aped', "plain", "quoted"],
+        )
+
+    def test_quoted_content_is_preserved_verbatim(self):
+        """
+        Quoted whitespace, including leading and trailing whitespace,
+        survives parsing so that displayed strings round-trip.
+        """
+        self.assertEqual(parse_tags('" lead"'), [" lead"])
+        self.assertEqual(parse_tags('"trail "'), ["trail "])
+        self.assertEqual(parse_tags('" inner  space "'), [" inner  space "])
+
+    def test_dangling_escape_raises_value_error_with_position(self):
+        with self.assertRaises(ValueError) as ctx:
+            parse_tags("one two\\")
+        self.assertIn("position 7", str(ctx.exception))
+
+        with self.assertRaises(ValueError) as ctx:
+            parse_tags('"quoted\\')
+        self.assertIn("position 7", str(ctx.exception))
+
+    def test_edit_string_escapes_special_characters(self):
+        quote = Tag(name='say "hi"')
+        backslash = Tag(name="back\\slash")
+        leading = Tag(name=" lead")
+        trailing = Tag(name="trail ")
+        self.assertEqual(edit_string_for_tags([quote]), r'"say \"hi\""')
+        self.assertEqual(edit_string_for_tags([backslash]), r'"back\\slash"')
+        self.assertEqual(edit_string_for_tags([leading]), '" lead"')
+        self.assertEqual(edit_string_for_tags([trailing]), '"trail "')
+
+    def test_edit_string_round_trips_through_parser(self):
+        names = [
+            'Exhibit "A", west',
+            "back\\slash",
+            "com,ma",
+            " lead",
+            "public",
+            "spa ces",
+            "trail ",
+        ]
+        tags = [Tag(name=name) for name in names]
+        self.assertEqual(parse_tags(edit_string_for_tags(tags)), sorted(set(names)))
 
     @override_settings(TAGGIT_TAGS_FROM_STRING="tests.custom_parser.comma_splitter")
     def test_custom_comma_splitter(self):

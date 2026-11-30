@@ -9,6 +9,11 @@ def _parse_tags(tagstring):
     delineated by commas and double quotes. Quotes take precedence, so
     they may contain commas.
 
+    A backslash escapes the character that follows it, so tag names may
+    contain literal commas, double quotes and backslashes. A backslash
+    at the very end of the input is a dangling escape and raises
+    ``ValueError``.
+
     Returns a sorted list of unique tag names.
 
     Ported from Jonathan Buchanan's `django-tagging
@@ -20,7 +25,7 @@ def _parse_tags(tagstring):
     # Special case - if there are no commas or double quotes in the
     # input, we don't *do* a recall... I mean, we know we only need to
     # split on spaces.
-    if "," not in tagstring and '"' not in tagstring:
+    if "," not in tagstring and '"' not in tagstring and "\\" not in tagstring:
         words = list(set(split_strip(tagstring, " ")))
         words.sort()
         return words
@@ -32,24 +37,27 @@ def _parse_tags(tagstring):
     to_be_split = []
     saw_loose_comma = False
     open_quote = False
-    i = iter(tagstring)
+    i = iter(enumerate(tagstring))
     try:
         while True:
-            c = next(i)
-            if c == '"':
+            pos, c = next(i)
+            if c == "\\":
+                pos, c = _consume_escape(i, pos)
+                buffer.append(c)
+            elif c == '"':
                 if buffer:
                     to_be_split.append("".join(buffer))
                     buffer = []
                 # Find the matching quote
                 open_quote = True
-                c = next(i)
+                pos, c = next(i)
                 while c != '"':
+                    if c == "\\":
+                        pos, c = _consume_escape(i, pos)
                     buffer.append(c)
-                    c = next(i)
+                    pos, c = next(i)
                 if buffer:
-                    word = "".join(buffer).strip()
-                    if word:
-                        words.append(word)
+                    words.append("".join(buffer))
                     buffer = []
                 open_quote = False
             else:
@@ -75,6 +83,19 @@ def _parse_tags(tagstring):
     return words
 
 
+def _consume_escape(iterator, pos):
+    """
+    Consume the character following a backslash from ``iterator`` and
+    return it as a ``(position, char)`` tuple. Raises ``ValueError``
+    with the position of the backslash if the input ends right after
+    it.
+    """
+    try:
+        return next(iterator)
+    except StopIteration:
+        raise ValueError("Dangling escape character at position %d" % pos) from None
+
+
 def split_strip(string, delimiter=","):
     """
     Splits ``string`` on ``delimiter``, stripping each resulting string
@@ -97,7 +118,10 @@ def _edit_string_for_tags(tags):
     given string representation back without changing it will give the
     same list of tags.
 
-    Tag names which contain commas will be double quoted.
+    Tag names which contain commas, double quotes, backslashes or
+    whitespace (including leading or trailing whitespace) will be
+    double quoted, with backslashes and double quotes inside them
+    escaped by a backslash.
 
     If any tag name which isn't being quoted contains whitespace, the
     resulting string of tag names will be comma-delimited, otherwise
@@ -109,7 +133,10 @@ def _edit_string_for_tags(tags):
     names = []
     for tag in tags:
         name = tag.name
-        if "," in name or " " in name:
+        if any(char in name for char in (",", '"', "\\")) or any(
+            char.isspace() for char in name
+        ):
+            name = name.replace("\\", "\\\\").replace('"', '\\"')
             names.append('"%s"' % name)
         else:
             names.append(name)
