@@ -59,7 +59,7 @@ module Liquid
 
       context_variable_name = @alias_name || template_name.split('/').last
 
-      render_partial_func = ->(var, forloop) {
+      render_partial_func = ->(var, forloop, binding_provided) {
         inner_context               = context.new_isolated_subcontext
         inner_context.template_name = partial.name
         inner_context.partial       = true
@@ -68,17 +68,18 @@ module Liquid
         @attributes.each do |key, value|
           inner_context[key] = context.evaluate(value)
         end
-        inner_context[context_variable_name] = var unless var.nil?
+        inner_context[context_variable_name] = var if binding_provided
         partial.render_to_output_buffer(inner_context, output)
         forloop&.send(:increment!)
       }
 
       variable = @variable_name_expr ? context.evaluate(@variable_name_expr) : nil
+      binding_provided = @has_variable && binding_provided?(context, variable)
       if @is_for_loop && variable.respond_to?(:each) && variable.respond_to?(:count)
         forloop = Liquid::ForloopDrop.new(template_name, variable.count, nil)
-        variable.each { |var| render_partial_func.call(var, forloop) }
+        variable.each { |var| render_partial_func.call(var, forloop, true) }
       else
-        render_partial_func.call(variable, nil)
+        render_partial_func.call(variable, nil, binding_provided)
       end
 
       output
@@ -90,6 +91,7 @@ module Liquid
 
       @template_name_expr = parse_expression(strict2_template_name(p), safe: true)
       with_or_for         = p.id?("for") || p.id?("with")
+      @has_variable       = !with_or_for.nil?
       @variable_name_expr = safe_parse_expression(p) if with_or_for
       @alias_name         = p.consume(:id) if p.id?("as")
       @is_for_loop        = (with_or_for == FOR)
@@ -126,11 +128,19 @@ module Liquid
       @variable_name_expr = variable_name ? parse_expression(variable_name) : nil
       @template_name_expr = parse_expression(template_name)
       @is_for_loop = (with_or_for == FOR)
+      @has_variable = !variable_name.nil?
 
       @attributes = {}
       markup.scan(TagAttributes) do |key, value|
         @attributes[key] = parse_expression(value)
       end
+    end
+
+    def binding_provided?(context, variable)
+      return true unless variable.nil?
+      return true unless @variable_name_expr.is_a?(VariableLookup)
+
+      context.variable_defined?(context.evaluate(@variable_name_expr.name))
     end
 
     class ParseTreeVisitor < Liquid::ParseTreeVisitor

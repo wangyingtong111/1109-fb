@@ -340,4 +340,128 @@ class RenderTagTest < Minitest::Test
       assert_match(/Unexpected character =/, error.message)
     end
   end
+
+  def test_render_with_binding_takes_precedence_over_same_named_attribute_when_nil
+    assert_template_result(
+      '',
+      '{% render "card" with absent as owner, owner: "fallback" %}',
+      { 'absent' => nil },
+      partials: { 'card' => '{{ owner }}' },
+    )
+  end
+
+  def test_render_with_binding_preserves_false_over_same_named_attribute
+    assert_template_result(
+      'false',
+      '{% render "card" with absent as owner, owner: "fallback" %}',
+      { 'absent' => false },
+      partials: { 'card' => '{{ owner }}' },
+    )
+  end
+
+  def test_render_with_literal_nil_binding_takes_precedence_over_same_named_attribute
+    assert_template_result(
+      '',
+      '{% render "card" with nil as owner, owner: "fallback" %}',
+      partials: { 'card' => '{{ owner }}' },
+    )
+  end
+
+  def test_render_without_binding_uses_same_named_attribute
+    assert_template_result(
+      'fallback',
+      '{% render "card", owner: "fallback" %}',
+      partials: { 'card' => '{{ owner }}' },
+    )
+  end
+
+  def test_render_with_unresolved_binding_uses_same_named_attribute
+    assert_template_result(
+      'fallback',
+      '{% render "card" with missing as owner, owner: "fallback" %}',
+      partials: { 'card' => '{{ owner }}' },
+    )
+  end
+
+  def test_render_with_binding_still_passes_other_attributes
+    assert_template_result(
+      'Product|preview',
+      '{% render "card" with product as product, kind: "preview" %}',
+      { 'product' => { 'name' => 'Product' } },
+      partials: { 'card' => '{{ product.name }}|{{ kind }}' },
+    )
+  end
+
+  def test_render_attribute_preserves_false
+    assert_template_result(
+      'false',
+      '{% render "card", owner: absent %}',
+      { 'absent' => false },
+      partials: { 'card' => '{{ owner }}' },
+    )
+  end
+
+  def test_render_for_binds_each_item_without_leaking_the_previous_item
+    assert_template_result(
+      'first|nil|false|last|',
+      '{% render "card" for owners as owner, owner: "fallback" %}',
+      { 'owners' => [{ 'name' => 'first' }, nil, false, { 'name' => 'last' }] },
+      partials: {
+        'card' => '{% if owner == nil %}nil{% elsif owner == false %}false{% else %}{{ owner.name }}{% endif %}|',
+      },
+    )
+  end
+
+  def test_nested_render_resolves_bindings_and_fallbacks_in_the_current_layer
+    assert_template_result(
+      'Wwrapper|P|Ffallback|E|',
+      '{% assign absent = nil %}{% assign owner = "root" %}' \
+        '{% render "wrapper", owner: "wrapper", absent: absent %}',
+      partials: {
+        'wrapper' => 'W{{ owner }}|{% render "plain_card" %}|' \
+          '{% render "fallback_card", owner: "fallback" %}|' \
+          '{% render "explicit_card" with absent as owner, owner: "fallback" %}|',
+        'plain_card' => 'P{{ owner }}',
+        'fallback_card' => 'F{{ owner }}',
+        'explicit_card' => 'E{{ owner }}',
+      },
+    )
+  end
+
+  def test_render_propagates_strict_variables_to_partials
+    environment = Liquid::Environment.build(
+      file_system: StubFileSystem.new('card' => '{{ owner }}'),
+    )
+    template = Template.parse('{% render "card" %}', environment: environment)
+
+    assert_raises(Liquid::UndefinedVariable) do
+      template.render!({}, strict_variables: true)
+    end
+  end
+
+  def test_render_with_unresolved_binding_raises_in_strict_mode
+    environment = Liquid::Environment.build(
+      file_system: StubFileSystem.new('card' => '{{ owner }}'),
+    )
+    template = Template.parse(
+      '{% render "card" with missing as owner, owner: "fallback" %}',
+      environment: environment,
+    )
+
+    assert_raises(Liquid::UndefinedVariable) do
+      template.render!({}, strict_variables: true)
+    end
+  end
+
+  def test_render_with_explicit_nil_binding_does_not_raise_in_strict_mode
+    environment = Liquid::Environment.build(
+      file_system: StubFileSystem.new('card' => '{{ owner }}'),
+    )
+    template = Template.parse(
+      '{% render "card" with absent as owner, owner: "fallback" %}',
+      environment: environment,
+    )
+
+    assert_equal('', template.render!({ 'absent' => nil }, strict_variables: true))
+  end
 end

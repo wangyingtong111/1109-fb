@@ -154,6 +154,8 @@ module Liquid
       ).tap do |subcontext|
         subcontext.base_scope_depth   = base_scope_depth + 1
         subcontext.exception_renderer = exception_renderer
+        subcontext.strict_variables   = strict_variables
+        subcontext.strict_filters     = strict_filters
         subcontext.filters  = @filters
         subcontext.strainer = nil
         subcontext.errors   = errors
