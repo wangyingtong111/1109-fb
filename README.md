@@ -96,6 +96,47 @@ Money.from_cents(100, "GBP").format #=> "£1.00"
 Money.from_cents(100, "EUR").format #=> "€1.00"
 ```
 
+## Allocation
+
+`Money#allocate` distributes an amount without losing minor units. Its default
+`:input_order` mode keeps the existing behavior of assigning leftover units in
+input order.
+
+```ruby
+Money.new(10, "USD").allocate([1, 1, 2]).map(&:fractional)
+#=> [3, 2, 5]
+```
+
+Use `mode: :largest_remainder` to assign whole units by exact proportional
+share first, then give leftover units to the largest exact fractional
+remainders. Ties keep the caller's input order, and zero-weight rows never
+receive an adjustment. Shares and remainders are compared exactly, including
+for decimal, rational and proportionally scaled weights.
+
+```ruby
+Money.new(11, "USD").allocate([1, 1, 2], mode: :largest_remainder).map(&:fractional)
+#=> [3, 3, 5]
+
+Money.new(-11, "USD").allocate([1, 1, 2], mode: :largest_remainder).map(&:fractional)
+#=> [-3, -3, -5]
+```
+
+`allocate_with_receipt` returns the allocations plus per-row records that keep
+the original input index and expose the exact share, base units, remainder and
+adjustment. This allows split rendering across multiple lists while retaining
+the audit trail.
+
+```ruby
+receipt = Money.new(11, "USD").allocate_with_receipt([1, 1, 2], mode: :largest_remainder)
+receipt.allocations.map(&:fractional) #=> [3, 3, 5]
+receipt.adjustments.map { |entry| [entry.index, entry.remainder, entry.adjustment] }
+#=> [[0, (3/4), 1], [1, (3/4), 1]]
+```
+
+A nonzero amount with all-zero weights raises `ArgumentError` in
+`:largest_remainder` mode because no participant can receive an adjustment.
+A zero amount returns zero allocations.
+
 ## Currency
 
 Currencies are consistently represented as instances of `Money::Currency`.

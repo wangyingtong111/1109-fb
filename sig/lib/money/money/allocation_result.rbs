@@ -1,0 +1,77 @@
+class Money
+  class Allocation
+    class Entry
+      attr_reader index: Integer
+      attr_reader weight: Rational
+      attr_reader share: Rational?
+      attr_reader base: (Numeric | Money)
+      attr_reader remainder: Rational
+      attr_reader adjustment: Integer
+      attr_reader amount: (Numeric | Money)
+
+      alias exact_share share
+      alias quota share
+      alias base_amount base
+      alias allocated amount
+      alias position index
+      alias input_index index
+      alias units adjustment
+
+      def initialize: (
+        index: Integer,
+        weight: Rational,
+        ?share: Rational?,
+        base: (Numeric | Money),
+        ?remainder: Rational,
+        ?adjustment: Integer,
+        ?amount: (Numeric | Money)?
+      ) -> void
+
+      def fractional: () -> Numeric
+      def adjusted?: () -> bool
+      def remainder_numerator: () -> Integer
+      def remainder_denominator: () -> Integer
+      def to_h: () -> Hash[Symbol, untyped]
+    end
+
+    class Result
+      include Enumerable[(Numeric | Money)]
+
+      attr_reader amount: (Numeric | Money)
+      attr_reader weights: Array[Rational]
+      attr_reader weight_total: Rational
+      attr_reader mode: Symbol
+      attr_reader entries: Array[Entry]
+      attr_reader currency: Money::Currency?
+
+      def initialize: (
+        amount: (Numeric | Money),
+        weights: Array[Rational],
+        mode: Symbol,
+        entries: Array[Entry],
+        ?currency: Money::Currency?
+      ) -> void
+
+      def amounts: () -> Array[Numeric | Money]
+      alias allocations amounts
+      alias parts amounts
+
+      def each: () { (Numeric | Money) -> void } -> Array[Numeric | Money]
+              | () -> Enumerator[Numeric | Money, Result]
+
+      def []: (Integer index) -> (Numeric | Money)
+              | (Range[Integer] range) -> Array[Numeric | Money]
+      def size: () -> Integer
+      alias length size
+      def sum: (?Numeric initial) -> (Numeric | Money)
+      def total: () -> (Numeric | Money)
+      def adjustments: () -> Array[Entry]
+      alias rounding_records adjustments
+      alias rounding adjustments
+      alias records entries
+      def remainder_records: () -> Array[Entry]
+      def receipt: () -> Array[Entry]
+      def to_a: () -> Array[Numeric | Money]
+    end
+  end
+end

@@ -929,6 +929,38 @@ RSpec.describe Money do
       end
     end
 
+    context "with largest remainder allocation" do
+      it "assigns leftover minor units by exact remainder" do
+        moneys = Money.us_dollar(11).allocate([1, 1, 2], mode: :largest_remainder)
+
+        expect(moneys.map(&:fractional)).to eq([3, 3, 5])
+      end
+
+      it "keeps the original currency" do
+        moneys = Money.new(11, "JPY").allocate([1, 1, 2], mode: :largest_remainder)
+
+        expect(moneys.map(&:currency)).to all(eq(Money::Currency.new("JPY")))
+        expect(moneys.sum.fractional).to eq(11)
+      end
+
+      it "preserves the total for a three-decimal currency with close ratios" do
+        ratios = [0.3333333333333333, 0.3333333333333333, 0.3333333333333334]
+        moneys = Money.new(1003, "BHD").allocate(ratios, mode: :largest_remainder)
+
+        expect(moneys.map(&:fractional)).to eq([334, 334, 335])
+        expect(moneys.sum.fractional).to eq(1003)
+      end
+
+      it "returns an auditable receipt with the original currency" do
+        result = Money.new(11, "USD").allocate_with_receipt([1, 1, 2], mode: :largest_remainder)
+
+        expect(result.allocations.map(&:fractional)).to eq([3, 3, 5])
+        expect(result.currency).to eq(Money::Currency.new("USD"))
+        expect(result.entries.map(&:amount)).to all(be_a(Money))
+        expect(result.total.fractional).to eq(11)
+      end
+    end
+
     it "keeps subclasses intact" do
       special_money_class = Class.new(Money)
       expect(special_money_class.new(5).allocate([1]).first).to be_a special_money_class

@@ -252,4 +252,58 @@ RSpec.describe Money::Allocation do
       end
     end
   end
+
+  context "with largest remainder allocation" do
+    it "assigns leftover units by exact fractional remainder" do
+      expect(described_class.generate(11, [1, 1, 2], mode: :largest_remainder)).to eq([3, 3, 5])
+    end
+
+    it "is unchanged by decimal or proportionally scaled weights" do
+      expect(described_class.generate(11, [0.1, 0.1, 0.2], mode: :largest_remainder)).to eq([3, 3, 5])
+      expect(described_class.generate(11, [10, 10, 20], mode: :largest_remainder)).to eq([3, 3, 5])
+    end
+
+    it "ranks very close ratios by their exact remainders" do
+      weights = [0.3333333333333333, 0.3333333333333333, 0.3333333333333334]
+
+      expect(described_class.generate(100, weights, mode: :largest_remainder)).to eq([33, 33, 34])
+    end
+
+    it "mirrors negative amounts without changing the rows selected for adjustment" do
+      positive = described_class.generate(11, [1, 1, 2], mode: :largest_remainder)
+      negative = described_class.generate(-11, [1, 1, 2], mode: :largest_remainder)
+      positive_receipt = described_class.generate_with_receipt(11, [1, 1, 2], mode: :largest_remainder)
+      negative_receipt = described_class.generate_with_receipt(-11, [1, 1, 2], mode: :largest_remainder)
+
+      expect(negative).to eq(positive.map(&:-@))
+      expect(negative_receipt.adjustments.map(&:index)).to eq(positive_receipt.adjustments.map(&:index))
+    end
+
+    it "never adjusts zero-weight rows" do
+      expect(described_class.generate(11, [0, 1, 1], mode: :largest_remainder)).to eq([0, 6, 5])
+    end
+
+    it "returns zeros for a zero amount" do
+      expect(described_class.generate(0, [1, 1, 2], mode: :largest_remainder)).to eq([0, 0, 0])
+    end
+
+    it "raises a clear error when all weights are zero" do
+      expect do
+        described_class.generate(11, [0, 0], mode: :largest_remainder)
+      end.to raise_error(ArgumentError, /at least one allocation weight must be positive/)
+    end
+
+    it "keeps the existing input-order mode available" do
+      expect(described_class.generate(10, [1, 1, 2], mode: :input_order)).to eq([3, 2, 5])
+    end
+
+    it "returns a receipt that preserves input positions and exact adjustments" do
+      result = described_class.generate_with_receipt(11, [1, 1, 2], mode: :largest_remainder)
+
+      expect(result.entries.map(&:index)).to eq([0, 1, 2])
+      expect(result.adjustments.map { |entry| [entry.index, entry.adjustment] }).to eq([[0, 1], [1, 1]])
+      expect(result.entries.first.remainder).to eq(Rational(3, 4))
+      expect(result.entries.drop(1).map(&:index)).to eq([1, 2])
+    end
+  end
 end

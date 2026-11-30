@@ -462,18 +462,40 @@ class Money
   # number instead of an array will split the amount evenly (without losing pennies when rounding).
   #
   # @param [Array<Numeric>, Numeric] parts how amount should be distributed to parts
+  # @param [Symbol, String] mode how remainder units are assigned
+  # @param [Boolean] with_receipt return per-part audit records
   #
   # @return [Array<Money>]
+  # @return [Money::Allocation::Result] when +with_receipt+ is true.
   #
   # @example
   #   Money.new(5,   "USD").allocate([3, 7]) #=> [Money.new(2), Money.new(3)]
   #   Money.new(100, "USD").allocate([1, 1, 1]) #=> [Money.new(34), Money.new(33), Money.new(33)]
   #   Money.new(100, "USD").allocate(2) #=> [Money.new(50), Money.new(50)]
   #   Money.new(100, "USD").allocate(3) #=> [Money.new(34), Money.new(33), Money.new(33)]
+  #   Money.new(11, "USD").allocate([1, 1, 2], mode: :largest_remainder)
+  #   #=> [Money.new(3), Money.new(3), Money.new(5)]
   #
-  def allocate: ((Array[Numeric] | Numeric) parts) -> Array[Money]
+  def allocate: (
+    (Array[Numeric] | Numeric) parts,
+    ?(Symbol | String) allocation_mode,
+    ?mode: (Symbol | String)?,
+    ?with_receipt: bool
+  ) -> (Array[Money] | Money::Allocation::Result)
 
   alias split allocate
+
+  def allocate_with_receipt: (
+    (Array[Numeric] | Numeric) parts,
+    ?mode: (Symbol | String)
+  ) -> Money::Allocation::Result
+
+  def allocate_largest_remainder: (
+    (Array[Numeric] | Numeric) parts,
+    ?with_receipt: bool
+  ) -> (Array[Money] | Money::Allocation::Result)
+
+  alias split_largest_remainder allocate_largest_remainder
 
   # Round the monetary amount to smallest unit of coinage.
   #

@@ -16,9 +16,37 @@ class Money
     #   - When an Integer N, splits are rounded to N decimal places.
     #   - When false or nil, no rounding/truncation is applied.
     #   Defaults to true (whole amounts).
+    # @param mode [Symbol, String] The allocation mode. +:input_order+ is the
+    #   default sequential behavior; +:largest_remainder+ assigns leftover
+    #   units by exact fractional remainder with input-order tie breaking.
+    # @param with_receipt [bool] Return a receipt with per-row audit records.
     #
     # @return [Array[Numeric]] An array containing the allocated amounts.
+    # @return [Money::Allocation::Result] When +with_receipt+ is true.
     # @raise [ArgumentError] If parts is empty or not provided.
-    def self.generate: (Numeric amount, (Numeric | Array[Numeric]) parts, ?(bool | Integer) decimal_cutoff) -> Array[Numeric]
+    def self.generate: (
+      Numeric amount,
+      (Numeric | Array[Numeric]) parts,
+      ?(bool | Integer) decimal_cutoff,
+      ?(Symbol | String) allocation_mode,
+      ?mode: (Symbol | String)?,
+      ?with_receipt: bool
+    ) -> (Array[Numeric] | Result)
+
+    def self.generate_with_receipt: (
+      Numeric amount,
+      (Numeric | Array[Numeric]) parts,
+      ?(bool | Integer) decimal_cutoff,
+      ?mode: (Symbol | String)
+    ) -> Result
+
+    def self.generate_largest_remainder: (
+      Numeric amount,
+      (Numeric | Array[Numeric]) parts,
+      ?(bool | Integer) decimal_cutoff,
+      ?with_receipt: bool
+    ) -> (Array[Numeric] | Result)
+
+    def self.convert_to_big_decimal: (Numeric number) -> BigDecimal
   end
 end

@@ -556,30 +556,88 @@ class Money
     exchange_to("EUR")
   end
 
-  # Splits a given amount in parts without losing pennies. The left-over pennies will be
-  # distributed round-robin amongst the parties. This means that parts listed first will likely
-  # receive more pennies than ones listed later.
+  # Splits a given amount in parts without losing pennies. By default, the left-over pennies
+  # are distributed round-robin amongst the parties. This means that parts listed first will
+  # likely receive more pennies than ones listed later.
   #
   # Pass [2, 1, 1] as input to give twice as much to part1 as part2 or
   # part3 which results in 50% of the cash to party1, 25% to part2, and 25% to part3. Passing a
   # number instead of an array will split the amount evenly (without losing pennies when rounding).
   #
   # @param [Array<Numeric>, Numeric] parts how amount should be distributed to parts
+  # @param [Symbol, String] mode how remainder units are assigned. +:input_order+ keeps the
+  #   existing sequential behavior. +:largest_remainder+ assigns them by exact fractional
+  #   remainder, with ties resolved by the original input order. Zero-weight parts never
+  #   receive an adjustment.
+  # @param [Boolean] with_receipt return a {Money::Allocation::Result} containing per-part
+  #   input indexes, exact shares, remainders and adjustments.
   #
   # @return [Array<Money>]
+  # @return [Money::Allocation::Result] when +with_receipt+ is true.
   #
   # @example
   #   Money.new(5,   "USD").allocate([3, 7]) #=> [Money.new(2), Money.new(3)]
   #   Money.new(100, "USD").allocate([1, 1, 1]) #=> [Money.new(34), Money.new(33), Money.new(33)]
   #   Money.new(100, "USD").allocate(2) #=> [Money.new(50), Money.new(50)]
   #   Money.new(100, "USD").allocate(3) #=> [Money.new(34), Money.new(33), Money.new(33)]
+  #   Money.new(11, "USD").allocate([1, 1, 2], mode: :largest_remainder)
+  #   #=> [Money.new(3), Money.new(3), Money.new(5)]
   #
-  def allocate(parts)
-    amounts = Money::Allocation.generate(fractional, parts, !Money.default_infinite_precision)
+  def allocate(parts, allocation_mode = :input_order, mode: nil, with_receipt: false)
+    selected_mode = mode || allocation_mode
+    return allocate_with_receipt(parts, mode: selected_mode) if with_receipt
+
+    amounts = Money::Allocation.generate(
+      fractional,
+      parts,
+      !Money.default_infinite_precision,
+      selected_mode,
+    )
     amounts.map { |amount| dup_with(fractional: amount) }
   end
 
   alias split allocate
+
+  # Allocates the amount and returns a receipt with per-part audit records.
+  #
+  # @see #allocate
+  def allocate_with_receipt(parts, mode: :input_order)
+    result = Money::Allocation.generate(
+      fractional,
+      parts,
+      !Money.default_infinite_precision,
+      mode,
+      with_receipt: true,
+    )
+    entries = result.entries.map do |entry|
+      Money::Allocation::Entry.new(
+        index: entry.index,
+        weight: entry.weight,
+        share: entry.share,
+        base: dup_with(fractional: entry.base),
+        remainder: entry.remainder,
+        adjustment: entry.adjustment,
+        amount: dup_with(fractional: entry.amount),
+      )
+    end
+
+    Money::Allocation::Result.new(
+      amount: self,
+      weights: result.weights,
+      mode: result.mode,
+      entries: entries,
+      currency: currency,
+    )
+  end
+
+  # Allocates using the largest exact fractional remainders.
+  #
+  # @see #allocate
+  def allocate_largest_remainder(parts, with_receipt: false)
+    allocate(parts, :largest_remainder, with_receipt: with_receipt)
+  end
+
+  alias split_largest_remainder allocate_largest_remainder
 
   # Round the monetary amount to smallest unit of coinage.
   #

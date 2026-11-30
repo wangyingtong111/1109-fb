@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `Money#allocate` mode `:largest_remainder` for allocating leftover minor units by exact fractional remainder, with input-order tie breaking, plus `Money#allocate_with_receipt` for per-row audit records
 - Fix `Money::Allocation.generate` converting a Rational with unlimited `to_d` precision. It now uses `Money.conversion_precision`
 - Fix `Money::Currency.reset!` keeping the cached key set, so a currency registered before the reset was still accepted by `Money::Currency.new` and raised `NoMethodError` instead of `UnknownCurrency`
 - Fix `Money::Bank::VariableExchange#import_rates` parsing `:json` with `JSON.load`, which instantiates any class named by a `json_class` key; it now uses `JSON.parse`
