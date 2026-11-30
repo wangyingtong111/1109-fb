@@ -424,20 +424,24 @@ module Liquid
     #   > Caution:
     #   > You shouldn't use the `sort_natural` filter to sort numerical values. When comparing items an array, each item is converted to a
     #   > string, so sorting on numerical values can lead to unexpected results.
+    #
+    #   An optional sort direction (`asc` or `desc`) can be passed as the second argument.
+    #   Items without a value are always placed at the end of the array, and items that
+    #   compare as equal keep their original relative order in both directions.
     # @liquid_syntax array | sort_natural
     # @liquid_return [array[untyped]]
-    def sort_natural(input, property = nil)
+    def sort_natural(input, property = nil, direction = nil)
       ary = InputIterator.new(input, context)
 
       return [] if ary.empty?
 
+      descending = sort_direction_descending?(direction)
+
       if property.nil?
-        ary.sort do |a, b|
-          nil_safe_casecmp(a, b)
-        end
+        stable_directional_sort(ary, descending) { |el| el }
       elsif ary.all? { |el| el.respond_to?(:[]) }
         begin
-          ary.sort { |a, b| nil_safe_casecmp(a[property], b[property]) }
+          stable_directional_sort(ary, descending) { |el| el[property] }
         rescue TypeError
           raise_property_error(property)
         end
@@ -1053,6 +1057,30 @@ module Liquid
       else
         a.nil? ? 1 : -1
       end
+    end
+
+    def sort_direction_descending?(direction)
+      case direction.nil? ? nil : Utils.to_s(direction).downcase
+      when nil, "asc", "ascending"
+        false
+      when "desc", "descending"
+        true
+      else
+        raise Liquid::ArgumentError, "invalid sort direction '#{Utils.to_s(direction)}'"
+      end
+    end
+
+    # Stable sort that keeps nils last and preserves the input order of
+    # equal items in both directions (rather than reversing an ascending sort).
+    def stable_directional_sort(ary, descending)
+      ary.each_with_index.sort do |(a, a_index), (b, b_index)|
+        a_value = yield(a)
+        b_value = yield(b)
+        result = nil_safe_casecmp(a_value, b_value)
+        result = -result if descending && !a_value.nil? && !b_value.nil?
+
+        result.zero? ? (a_index <=> b_index) : result
+      end.map(&:first)
     end
 
     class InputIterator

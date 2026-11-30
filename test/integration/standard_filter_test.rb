@@ -46,6 +46,15 @@ class TestModel
   end
 end
 
+class CodeDrop < Liquid::Drop
+  def initialize(code)
+    super()
+    @code = code
+  end
+
+  attr_reader :code
+end
+
 class TestEnumerable < Liquid::Drop
   include Enumerable
 
@@ -412,6 +421,76 @@ class StandardFiltersTest < Minitest::Test
 
     assert_raises(Liquid::ArgumentError) do
       @filters.sort_natural(foo, "bar")
+    end
+  end
+
+  def test_sort_natural_descending_keeps_nils_last_and_ties_in_input_order
+    alpha   = CodeDrop.new("b")
+    bravo   = CodeDrop.new("B")
+    charlie = CodeDrop.new(nil)
+    delta   = CodeDrop.new("a")
+    input   = [alpha, bravo, charlie, delta]
+
+    assert_equal([alpha, bravo, delta, charlie], @filters.sort_natural(input, "code", "desc"))
+    assert_equal([alpha, bravo, delta, charlie], @filters.sort_natural(input, "code", "descending"))
+    assert_equal([alpha, bravo, charlie, delta], input)
+  end
+
+  def test_sort_natural_ascending_keeps_equal_items_in_input_order
+    alpha   = CodeDrop.new("b")
+    bravo   = CodeDrop.new("B")
+    charlie = CodeDrop.new(nil)
+    delta   = CodeDrop.new("a")
+    input   = [alpha, bravo, charlie, delta]
+
+    assert_equal([delta, alpha, bravo, charlie], @filters.sort_natural(input, "code"))
+    assert_equal([delta, alpha, bravo, charlie], @filters.sort_natural(input, "code", "asc"))
+    assert_equal([delta, alpha, bravo, charlie], @filters.sort_natural(input, "code", "ASCENDING"))
+  end
+
+  def test_sort_natural_direction_treats_nil_and_missing_property_as_empty_but_sorts_zero
+    string_value  = { "code" => "a" }
+    nil_value     = { "code" => nil }
+    missing_value = {}
+    zero_value    = { "code" => 0 }
+    input         = [string_value, nil_value, missing_value, zero_value]
+
+    assert_equal(
+      [zero_value, string_value, nil_value, missing_value],
+      @filters.sort_natural(input, "code")
+    )
+    assert_equal(
+      [string_value, zero_value, nil_value, missing_value],
+      @filters.sort_natural(input, "code", "desc")
+    )
+  end
+
+  def test_sort_natural_invalid_direction
+    assert_raises(Liquid::ArgumentError) do
+      @filters.sort_natural(["b", "a"], nil, "sideways")
+    end
+  end
+
+  def test_sort_natural_direction_in_template_is_stable_across_renders_and_inputs
+    template = Liquid::Template.parse("{{ docs | sort_natural: 'code', 'desc' | map: 'code' | join: ',' }}")
+
+    first  = [CodeDrop.new("b"), CodeDrop.new("B"), CodeDrop.new(nil), CodeDrop.new("a")]
+    second = [CodeDrop.new("x"), CodeDrop.new("X"), CodeDrop.new("a")]
+
+    assert_equal("b,B,a,", template.render!("docs" => first))
+    assert_equal("b,B,a,", template.render!("docs" => first))
+    assert_equal("x,X,a", template.render!("docs" => second))
+  end
+
+  def test_sort_natural_template_without_direction_keeps_legacy_sort_and_errors
+    template = Liquid::Template.parse("{{ docs | sort_natural: 'code' | map: 'code' | join: ',' }}")
+    docs     = [CodeDrop.new("b"), CodeDrop.new("B"), CodeDrop.new(nil), CodeDrop.new("a")]
+
+    assert_equal("a,b,B,", template.render!("docs" => docs))
+
+    error_template = Liquid::Template.parse("{{ docs | sort_natural: 'bar' | join: ',' }}")
+    assert_raises(Liquid::ArgumentError) do
+      error_template.render!("docs" => [[1], [2], [3]])
     end
   end
 
