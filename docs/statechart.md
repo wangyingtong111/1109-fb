@@ -209,6 +209,40 @@ guards depend on runtime data:
 `allowed_events` is cheap — it only checks the state topology. `enabled_events`
 evaluates guards, so pass the same keyword arguments you would pass to `send()`.
 
+### Parallel regions share the event, not the listing
+
+When several {ref}`parallel states <n>` regions (or an ancestor and a descendant)
+declare the same event, the event is listed **once** by both `allowed_events` and
+`enabled_events()`. Sending it still broadcasts to every region whose active state
+and guards enable it, in a single macrostep:
+
+```py
+>>> class ParallelReview(StateChart):
+...     class review(State.Parallel):
+...         class material(State.Compound):
+...             draft = State(initial=True)
+...             submitted = State(final=True)
+...             submit = draft.to(submitted)
+...         class fee(State.Compound):
+...             entry = State(initial=True)
+...             filed = State(final=True)
+...             submit = entry.to(filed)
+
+>>> sm = ParallelReview()
+>>> [e.id for e in sm.allowed_events]
+['submit']
+
+>>> sm.send("submit")
+>>> {"submitted", "filed"} <= set(sm.configuration_values)
+True
+
+```
+
+Deduplication only changes how the event is offered to the caller. It never changes
+which transitions run, their order, or the callbacks each region fires. Guards keep
+deciding per region: if one region refuses the event, `enabled_events()` still lists
+it while another region accepts it, and the send advances only the accepting region.
+
 
 (querying-configuration)=
 

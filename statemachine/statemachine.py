@@ -432,12 +432,17 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
 
     @property
     def allowed_events(self) -> "list[Event]":
-        """List of the current allowed events."""
-        return [
-            getattr(self, event)
-            for state in self.configuration
-            for event in state.transitions.unique_events
-        ]
+        """List of the current allowed events.
+
+        Events reachable from any active state are returned once each, in document order, even
+        when several parallel regions or ancestor states declare the same event. Guards are not
+        evaluated here; use :meth:`enabled_events` for the guard-aware subset.
+        """
+        unique_events: dict[Event, None] = {}
+        for state in self.configuration:
+            for event in state.transitions.unique_events:
+                unique_events.setdefault(event, None)
+        return [getattr(self, event) for event in unique_events]
 
     def enabled_events(self, *args, **kwargs) -> Any:
         """List of the current enabled events, considering guard conditions.
