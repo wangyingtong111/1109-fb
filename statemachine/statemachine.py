@@ -30,6 +30,8 @@ from .factory import StateMachineMetaclass
 from .graph import iterate_states_and_transitions
 from .i18n import _
 from .model import Model
+from .preview import Preview
+from .preview import PreviewResult
 from .signature import SignatureAdapter
 from .state import InstanceState
 from .utils import run_async_from_sync
@@ -456,6 +458,45 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         if not isawaitable(result):
             return result
         return run_async_from_sync(result)
+
+    def preview(
+        self,
+        event: "str | Event",
+        conditions: Any = None,
+        **kwargs: Any,
+    ) -> PreviewResult:
+        """Explain what would happen if ``event`` were processed, without processing it.
+
+        The preview reads the current configuration and the class-level transition
+        model, then runs the same selection, conflict-resolution, exit-set and
+        entry-set rules as the engine against a private copy. Actions, invocations,
+        persistence and external reads are never executed. Guard values must be
+        supplied explicitly; a guard whose value was not supplied is reported as
+        pending instead of being called.
+
+        Args:
+            event: Event id (or event object) to preview.
+            conditions: Mapping of guard names to their values. An iterable of names
+                is treated as all ``True``. Extra keyword arguments are also accepted
+                as condition values.
+            **kwargs: Additional condition values, plus ``max_steps`` to bound the
+                number of automatic steps in the plan.
+
+        Returns:
+            A :class:`~statemachine.preview.PreviewResult` describing the selected
+            transitions, the states exited and entered at each step, the automatic
+            follow-up steps, and any locatable pending judgements.
+        """
+        return Preview.run(self, event, conditions=conditions, **kwargs)
+
+    preview_event = preview
+    simulate = preview
+    simulate_event = preview
+    dry_run = preview
+    dry_run_event = preview
+    explain = preview
+    explain_event = preview
+    plan = preview
 
     def _put_nonblocking(self, trigger_data: TriggerData, internal: bool = False):
         """Put the trigger on the queue without blocking the caller."""

@@ -19,6 +19,24 @@
     :undoc-members:
 ```
 
+## PreviewResult
+
+```{seealso}
+{ref}`Previewing transitions <preview>`.
+```
+
+```{eval-rst}
+.. autoclass:: statemachine.preview.PreviewResult
+    :members:
+```
+
+## PreviewPending
+
+```{eval-rst}
+.. autoclass:: statemachine.preview.PreviewPending
+    :members:
+```
+
 ## State
 
 ```{seealso}
