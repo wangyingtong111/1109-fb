@@ -1,0 +1,11 @@
+/.cache/
+/.pytest_cache/
+/.tox/
+/sqlobject.egg-info/
+/build/
+/data/
+/dist/
+/MANIFEST
+*.py[co]
+*.tmp
+*~
