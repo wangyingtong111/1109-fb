@@ -4,6 +4,13 @@ Changelog
 (Unreleased)
 ~~~~~~~~~~~~
 
+* ``TaggableManager.most_common()`` now accepts a ``queryset`` argument. When
+  given an already filtered queryset of the tagged model, the returned
+  ``num_times`` counts distinct documents within that queryset (honouring its
+  filters, database alias and slicing) instead of every object of the model.
+  Aggregation stays in a single database query, and an empty queryset returns
+  an empty result.
+
 7.0.0 (2026-11-02)
 ~~~~~~~~~~~~
 

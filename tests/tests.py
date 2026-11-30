@@ -1524,3 +1524,221 @@ class NaturalKeyTests(TestCase):
         # Test that get_by_natural_key raises an error when the wrong number of args is passed
         with self.assertRaises(ValueError):
             Tag.objects.get_by_natural_key()
+
+
+class MostCommonFacetTestCase(TestCase):
+    """Facet counts computed from an already filtered document queryset."""
+
+    food_model = Food
+
+    def setUp(self):
+        ContentType.objects.clear_cache()
+        # Only these two documents must be visible to the filtered queryset.
+        self.alpha = self.food_model.objects.create(name="alpha")
+        self.alpha.tags.add("red")
+        self.bravo = self.food_model.objects.create(name="bravo")
+        self.bravo.tags.add("blue")
+
+        # Five more documents across the whole table also carry "red", so the
+        # full-model count of red is six but the facet must stay at one.
+        for index in range(5):
+            food = self.food_model.objects.create(name=f"hidden-{index}")
+            food.tags.add("red")
+
+    def test_facets_respect_filtered_queryset(self):
+        visible = self.food_model.objects.filter(name__in=["alpha", "bravo"])
+        facets = self.food_model.tags.most_common(queryset=visible)
+
+        self.assertEqual(
+            [(tag.name, tag.num_times) for tag in facets],
+            [("red", 1), ("blue", 1)],
+        )
+
+    def test_empty_queryset_returns_empty_facets(self):
+        facets = self.food_model.tags.most_common(
+            queryset=self.food_model.objects.none()
+        )
+        self.assertEqual(list(facets), [])
+
+    def test_duplicate_rows_from_joins_count_each_document_once(self):
+        # A second shared tag makes the join below return each document twice.
+        self.alpha.tags.add("dupe")
+        self.bravo.tags.add("dupe")
+        # Filtering through the m2m tag relation duplicates joined rows: the
+        # underlying queryset returns the same document more than once.
+        duplicated = self.food_model.objects.filter(
+            pk__in=[self.alpha.pk, self.bravo.pk],
+            tags__name__in=["red", "dupe"],
+        )
+        self.assertGreater(duplicated.count(), duplicated.distinct().count())
+
+        facets = self.food_model.tags.most_common(queryset=duplicated)
+        # "dupe" tags both documents, so its real count is two. The duplicated
+        # join rows must not inflate any of these numbers further.
+        self.assertEqual(
+            [(tag.name, tag.num_times) for tag in facets.order_by("name")],
+            [("blue", 1), ("dupe", 2), ("red", 1)],
+        )
+
+    def test_sliced_queryset_keeps_page_limits_in_sql(self):
+        # Slice by the known primary keys so the page contents do not depend on
+        # database-specific ordering of the remaining rows.
+        page = self.food_model.objects.filter(
+            pk__in=[self.alpha.pk, self.bravo.pk]
+        ).order_by("pk")[:2]
+        with self.assertNumQueries(1) as ctx:
+            facets = list(self.food_model.tags.most_common(queryset=page))
+
+        # The pagination limits are pushed into the database subquery rather
+        # than silently widening the search back to the whole table.
+        self.assertIn("LIMIT 2", ctx.captured_queries[0]["sql"])
+        self.assertEqual(
+            sorted((tag.name, tag.num_times) for tag in facets),
+            [("blue", 1), ("red", 1)],
+        )
+
+    def test_facets_are_limited_to_target_content_type(self):
+        # A different model shares the same pk and also carries a red tag via
+        # the generic through table. Food facets must ignore that row.
+        pet = Pet.objects.create(name="alpha-pet")
+        pet.tags.add("red")
+        self.assertEqual(pet.pk, self.alpha.pk)
+
+        facets = self.food_model.tags.most_common(
+            queryset=self.food_model.objects.filter(pk=self.alpha.pk)
+        )
+        self.assertEqual([(tag.name, tag.num_times) for tag in facets], [("red", 1)])
+
+        # The pet manager, in turn, only sees the pet's own tagged item.
+        pet_facets = Pet.tags.most_common(queryset=Pet.objects.filter(pk=pet.pk))
+        self.assertEqual(
+            [(tag.name, tag.num_times) for tag in pet_facets], [("red", 1)]
+        )
+
+    def test_aggregation_runs_in_database_in_one_query(self):
+        visible = self.food_model.objects.filter(name__in=["alpha", "bravo"])
+        with self.assertNumQueries(1) as ctx:
+            facets = list(self.food_model.tags.most_common(queryset=visible))
+
+        sql = ctx.captured_queries[0]["sql"]
+        self.assertIn("GROUP BY", sql)
+        self.assertIn("COUNT", sql)
+        self.assertEqual(len(facets), 2)
+
+    def test_legacy_unfiltered_entry_point_still_works(self):
+        facets = self.food_model.tags.most_common()
+        self.assertEqual(
+            [(tag.name, tag.num_times) for tag in facets],
+            [("red", 6), ("blue", 1)],
+        )
+        self.assertEqual(
+            [tag.name for tag in self.food_model.tags.most_common(min_count=2)],
+            ["red"],
+        )
+
+    def test_min_count_applies_to_filtered_facets(self):
+        red_documents = self.food_model.objects.filter(
+            tags__name="red"
+        ).distinct()
+        facets = self.food_model.tags.most_common(
+            queryset=red_documents, min_count=2
+        )
+        self.assertEqual(
+            [(tag.name, tag.num_times) for tag in facets], [("red", 6)]
+        )
+
+    def test_extra_filters_combine_with_queryset(self):
+        visible = self.food_model.objects.all()
+        relname = self.food_model.tags.through.tag_relname()
+        facets = self.food_model.tags.most_common(
+            queryset=visible,
+            extra_filters={f"{relname}__tag__name": "red"},
+        )
+        self.assertEqual(
+            [(tag.name, tag.num_times) for tag in facets], [("red", 6)]
+        )
+
+    def test_queryset_database_alias_is_honoured(self):
+        queryset = self.food_model.objects.using("default")
+        facets = self.food_model.tags.most_common(queryset=queryset)
+        self.assertEqual(facets.db, "default")
+        self.assertEqual(
+            sorted((tag.name, tag.num_times) for tag in facets),
+            [("blue", 1), ("red", 6)],
+        )
+
+    def test_rejects_queryset_of_another_model(self):
+        message = f"queryset for {Pet._meta.label}"
+        with self.assertRaisesMessage(ValueError, message):
+            self.food_model.tags.most_common(queryset=Pet.objects.all())
+
+    def test_rejects_queryset_on_tagged_instance(self):
+        with self.assertRaisesMessage(ValueError, "tagged instance"):
+            self.alpha.tags.most_common(queryset=self.food_model.objects.all())
+
+
+class DirectMostCommonFacetTestCase(MostCommonFacetTestCase):
+    """Same behaviour with a non-generic through model (direct FK)."""
+
+    food_model = DirectFood
+
+    def setUp(self):
+        ContentType.objects.clear_cache()
+        self.alpha = self.food_model.objects.create(name="alpha")
+        self.alpha.tags.add("red")
+        self.bravo = self.food_model.objects.create(name="bravo")
+        self.bravo.tags.add("blue")
+
+        for index in range(5):
+            food = self.food_model.objects.create(name=f"hidden-{index}")
+            food.tags.add("red")
+
+        # A different model shares the same pk; direct through tables are
+        # scoped to one model anyway, so this only exercises the same-pk path.
+        self.pet = Pet.objects.create(name="alpha-pet")
+        self.pet.tags.add("red")
+
+    def test_facets_are_limited_to_target_content_type(self):
+        facets = self.food_model.tags.most_common(
+            queryset=self.food_model.objects.filter(pk=self.alpha.pk)
+        )
+        self.assertEqual([(tag.name, tag.num_times) for tag in facets], [("red", 1)])
+
+
+class MostCommonFacetCustomPKTestCase(TestCase):
+    """Facets must work when the document primary key is not an integer."""
+
+    def test_charfield_pk_generic_through(self):
+        apple = CustomPKFood.objects.create(name="apple")
+        apple.tags.add("red")
+        pear = CustomPKFood.objects.create(name="pear")
+        pear.tags.add("red")
+
+        visible = CustomPKFood.objects.filter(pk__in=["apple", "pear"])
+        facets = CustomPKFood.tags.most_common(queryset=visible)
+        self.assertEqual(
+            [(tag.name, tag.num_times) for tag in facets], [("red", 2)]
+        )
+
+    def test_charfield_pk_direct_through(self):
+        apple = DirectCustomPKFood.objects.create(name="apple")
+        apple.tags.add("red")
+
+        facets = DirectCustomPKFood.tags.most_common(
+            queryset=DirectCustomPKFood.objects.filter(pk="apple")
+        )
+        self.assertEqual(
+            [(tag.name, tag.num_times) for tag in facets], [("red", 1)]
+        )
+
+    def test_uuid_pk_through(self):
+        apple = UUIDFood.objects.create(name="apple")
+        apple.tags.add("red")
+
+        facets = UUIDFood.tags.most_common(
+            queryset=UUIDFood.objects.filter(pk=apple.pk)
+        )
+        self.assertEqual(
+            [(tag.name, tag.num_times) for tag in facets], [("red", 1)]
+        )
+        self.assertEqual(type(facets.first()).__name__, "UUIDTag")

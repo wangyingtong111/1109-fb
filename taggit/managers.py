@@ -404,16 +404,74 @@ class _TaggableManager(models.Manager):
             using=db,
         )
 
-    def most_common(self, min_count=None, extra_filters=None):
-        queryset = (
-            self.get_queryset(extra_filters)
-            .annotate(num_times=models.Count(self.through.tag_relname()))
-            .order_by("-num_times")
-        )
+    def most_common(self, min_count=None, extra_filters=None, queryset=None):
+        if queryset is None:
+            queryset = (
+                self.get_queryset(extra_filters)
+                .annotate(num_times=models.Count(self.through.tag_relname()))
+                .order_by("-num_times")
+            )
+        else:
+            queryset = self._facet_queryset(queryset, extra_filters)
         if min_count:
             queryset = queryset.filter(num_times__gte=min_count)
 
         return queryset
+
+    def _facet_queryset(self, queryset, extra_filters):
+        if self.instance is not None:
+            raise ValueError(
+                "most_common() cannot be restricted to a queryset when called "
+                "from a tagged instance."
+            )
+        if queryset.model._meta.concrete_model is not self.model._meta.concrete_model:
+            raise ValueError(
+                "most_common() received a queryset for %s, but this tag manager "
+                "is attached to %s."
+                % (
+                    queryset.model._meta.label,
+                    self.model._meta.label,
+                )
+            )
+
+        tag_relname = self.through.tag_relname()
+        using = queryset._db or router.db_for_read(self.model)
+        facet_filters = self._facet_object_filters(tag_relname, queryset)
+        if extra_filters:
+            facet_filters.update(extra_filters)
+
+        return (
+            self.through.tag_model()
+            ._default_manager.using(using)
+            .filter(**facet_filters)
+            .annotate(num_times=models.Count(tag_relname, distinct=True))
+            .order_by("-num_times")
+        )
+
+    def _facet_object_filters(self, tag_relname, queryset):
+        # A sliced queryset (e.g. a paginated page) cannot be reordered, but is
+        # still usable directly as an IN subquery, which preserves the slicing.
+        # In every case, collapse any m2m join duplicates so each tagged
+        # document contributes at most one primary key to the subquery.
+        if queryset.query.is_sliced:
+            object_queryset = queryset._chain().values("pk")
+            # QuerySet.distinct() refuses to run on a sliced queryset, while
+            # toggling the internal flag keeps both DISTINCT and the limits.
+            object_queryset.query.distinct = True
+        else:
+            object_queryset = queryset.order_by().values("pk").distinct()
+        if issubclass(self.through, CommonGenericTaggedItemBase):
+            concrete_model = self.model._meta.concrete_model
+            return {
+                "%s__content_type__app_label"
+                % tag_relname: concrete_model._meta.app_label,
+                "%s__content_type__model"
+                % tag_relname: concrete_model._meta.model_name,
+                "%s__object_id__in" % tag_relname: object_queryset,
+            }
+        return {
+            "%s__content_object__in" % tag_relname: object_queryset,
+        }
 
     @require_instance_manager
     def similar_objects(self):

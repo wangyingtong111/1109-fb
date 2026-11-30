@@ -53,6 +53,19 @@ playing around with the API.
         is lazily evaluated, and can be sliced efficiently.
 
         :param min_count: Specify a min count to limit the returned queryset
+        :param queryset: An optional, already filtered ``QuerySet`` of the
+            tagged model. When given, ``num_times`` counts how many *distinct*
+            documents in that queryset carry each tag, so joins that duplicate
+            a document never inflate the counts. The queryset's filters,
+            database alias and slicing (e.g. a paginated page) are all pushed
+            down into a single aggregate database query. Omitting it keeps the
+            existing behaviour of counting across every object of the model.
+            A queryset for a different model raises ``ValueError``, and an
+            empty queryset produces an empty result::
+
+                >>> visible_foods = Food.objects.filter(name__in=["apple", "pear"])
+                >>> Food.tags.most_common(queryset=visible_foods)
+                <QuerySet [<Tag: green>, <Tag: red>]>
 
     .. method:: similar_objects()
 
