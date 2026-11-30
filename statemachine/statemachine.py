@@ -1,11 +1,13 @@
 import warnings
 from collections.abc import MutableSet
 from inspect import isawaitable
+from threading import RLock
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Generic
 from typing import TypeVar
 from typing import cast
+from uuid import uuid4
 
 from statemachine.orderedset import OrderedSet
 
@@ -19,6 +21,7 @@ from .configuration import Configuration
 from .dispatcher import Listener
 from .dispatcher import Listeners
 from .engines.async_ import AsyncEngine
+from .engines.base import _running_engine
 from .engines.sync import SyncEngine
 from .event import BoundEvent
 from .event_data import TriggerData
@@ -40,6 +43,112 @@ if TYPE_CHECKING:
     from .states import States
 
 TModel = TypeVar("TModel")
+
+
+class _CompletedAwaitable:
+    """Already-finished awaitable, for a trigger queued by a running async step."""
+
+    def __await__(self):
+        return iter(())
+
+
+class ListenerHandle:
+    """Handle for one listener registration.
+
+    A handle identifies exactly one registration, even when the same listener object is
+    registered more than once or on more than one state machine. Removing it is idempotent
+    and never affects another registration or a class-level listener.
+    """
+
+    def __init__(
+        self,
+        machine: "StateChart",
+        listener: object,
+        registration_id: str,
+        origin: str = "runtime",
+        allowed_references: SpecReference = SPECS_SAFE,
+    ):
+        self.machine = machine
+        self.listener = listener
+        self.registration_id = registration_id
+        self.origin = origin
+        self.allowed_references = allowed_references
+        self._active = True
+        self._applied = False
+
+    @property
+    def active(self) -> bool:
+        """Whether this registration is still active or waiting for its event to finish."""
+        return self._active
+
+    def remove(self) -> bool:
+        """Remove only this registration. Repeated calls are safe no-ops."""
+        if not self._active:
+            return False
+        self._active = False
+        self.machine._schedule_listener_removal(self)
+        return True
+
+    unregister = remove
+    cancel = remove
+    dispose = remove
+
+    def __enter__(self) -> "ListenerHandle":
+        return self
+
+    def __exit__(self, *_exc_info) -> None:
+        self.remove()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.machine, name)
+
+    def __repr__(self) -> str:
+        return repr(self.machine)
+
+    def __str__(self) -> str:
+        return str(self.machine)
+
+
+class ListenerHandles(tuple):
+    """The handles returned when more than one listener is registered in one call."""
+
+    def __new__(cls, handles=()):
+        return super().__new__(cls, handles)
+
+    @property
+    def machine(self) -> "StateChart | None":
+        return self[0].machine if self else None
+
+    @property
+    def active(self) -> bool:
+        return any(handle.active for handle in self)
+
+    def remove(self) -> bool:
+        removed = False
+        for handle in self:
+            removed = handle.remove() or removed
+        return removed
+
+    unregister = remove
+    cancel = remove
+    dispose = remove
+
+    def __enter__(self) -> "ListenerHandles":
+        return self
+
+    def __exit__(self, *_exc_info) -> None:
+        self.remove()
+
+    def __getattr__(self, name: str) -> Any:
+        if not self:
+            raise AttributeError(name)
+        return getattr(self[0].machine, name)
+
+    def __repr__(self) -> str:
+        return repr(self.machine) if self else "ListenerHandles()"
+
+    def __str__(self) -> str:
+        return str(self.machine) if self else "ListenerHandles()"
 
 
 class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
@@ -161,8 +270,11 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         )
         self._callbacks = CallbacksRegistry()
         self._config = self._build_configuration()
-        self._listeners: dict[int, Any] = {}
+        self._listeners: dict[str, Any] = {}
         """Listeners that provides attributes to be used as callbacks."""
+        self._registrations: dict[str, ListenerHandle] = {}
+        self._pending_listener_changes: list[tuple[str, tuple[ListenerHandle, ...]]] = []
+        self._listener_changes_lock = RLock()
 
         if self._abstract:
             raise InvalidDefinition(_("There are no states or transitions."))
@@ -228,6 +340,8 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
     def _processing_loop(self, caller_future: "Any | None" = None) -> Any:
         # Only the async engine gives an event a future, for its caller to await the result by.
         if isinstance(self._engine, AsyncEngine):
+            if caller_future is None and _running_engine.get() is self._engine:
+                return _CompletedAwaitable()
             result = self._engine.processing_loop(caller_future)
         else:
             result = self._engine.processing_loop()
@@ -260,6 +374,9 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         del state["_callbacks"]
         del state["_config"]
         del state["_engine"]
+        del state["_registrations"]
+        del state["_pending_listener_changes"]
+        del state["_listener_changes_lock"]
         return state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
@@ -268,6 +385,9 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         self._callbacks = CallbacksRegistry()
         self._config = self._build_configuration()
         self._listeners = {}
+        self._registrations = {}
+        self._pending_listener_changes = []
+        self._listener_changes_lock = RLock()
 
         # _listeners already contained both class-level and runtime listeners
         # when serialized, so just re-register them all.
@@ -316,13 +436,21 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         return self
 
     def _register_callbacks(self, listeners: list[object]):
-        self._listeners.update({id(listener): listener for listener in listeners})
+        handles = [
+            self._new_listener_handle(
+                listener,
+                origin="initial",
+                allowed_references=SPECS_ALL,
+            )
+            for listener in listeners
+        ]
+        self._install_listener_handles(handles)
         self._add_listener(
             Listeners.from_listeners(
                 (
                     Listener.from_obj(self, skip_attrs=self._protected_attrs),
                     Listener.from_obj(self.model, skip_attrs={self.state_field}),
-                    *(Listener.from_obj(listener) for listener in listeners),
+                    *(self._listener_from_handle(handle) for handle in handles),
                 )
             )
         )
@@ -345,7 +473,95 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         Includes class-level listeners (resolved from the ``listeners`` class attribute),
         constructor ``listeners=`` parameter, and any added via :meth:`add_listener`.
         """
-        return list(self._listeners.values())
+        return [
+            handle.listener
+            for handle in self._registrations.values()
+            if handle.active and handle._applied
+        ]
+
+    def _new_listener_handle(
+        self,
+        listener: object,
+        origin: str = "runtime",
+        allowed_references: SpecReference = SPECS_SAFE,
+    ) -> ListenerHandle:
+        return ListenerHandle(
+            machine=self,
+            listener=listener,
+            registration_id=uuid4().hex,
+            origin=origin,
+            allowed_references=allowed_references,
+        )
+
+    @staticmethod
+    def _listener_from_handle(handle: ListenerHandle) -> Listener:
+        return Listener.from_obj(handle.listener, registration_id=handle.registration_id)
+
+    def _install_listener_handles(self, handles: list[ListenerHandle]) -> None:
+        with self._listener_changes_lock:
+            for handle in handles:
+                if not handle.active or handle._applied:
+                    continue
+                handle._applied = True
+                self._registrations[handle.registration_id] = handle
+                self._listeners[handle.registration_id] = handle.listener
+
+    def _add_listener_handles(self, handles: tuple[ListenerHandle, ...]) -> None:
+        active = [handle for handle in handles if handle.active and not handle._applied]
+        if not active:
+            return
+
+        allowed_references = active[0].allowed_references
+        self._install_listener_handles(active)
+        try:
+            self._add_listener(
+                Listeners.from_listeners(self._listener_from_handle(handle) for handle in active),
+                allowed_references=allowed_references,
+            )
+            self._callbacks.async_or_sync()
+        except Exception:
+            for handle in active:
+                self._discard_listener_handle(handle)
+            raise
+
+    def _discard_listener_handle(self, handle: ListenerHandle) -> None:
+        with self._listener_changes_lock:
+            if not handle._applied:
+                return
+            handle._applied = False
+            self._registrations.pop(handle.registration_id, None)
+            self._listeners.pop(handle.registration_id, None)
+        token = f"@{handle.registration_id}"
+        self._callbacks.discard(lambda callback: token in callback.unique_key)
+        self._callbacks.async_or_sync()
+
+    def _in_processing_step(self) -> bool:
+        engine = getattr(self, "_engine", None)
+        return engine is not None and _running_engine.get() is engine
+
+    def _schedule_listener_removal(self, handle: ListenerHandle) -> None:
+        if not handle._applied:
+            return
+        if self._in_processing_step():
+            with self._listener_changes_lock:
+                self._pending_listener_changes.append(("remove", (handle,)))
+            return
+        self._discard_listener_handle(handle)
+
+    def _apply_pending_listener_changes(self) -> None:
+        while True:
+            with self._listener_changes_lock:
+                if not self._pending_listener_changes:
+                    return
+                changes = self._pending_listener_changes
+                self._pending_listener_changes = []
+
+            for kind, handles in changes:
+                if kind == "add":
+                    self._add_listener_handles(handles)
+                else:
+                    for handle in handles:
+                        self._discard_listener_handle(handle)
 
     def add_listener(self, *listeners):
         """Add a listener.
@@ -353,15 +569,79 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
         Listener are a way to generically add behavior to a :ref:`StateMachine` without changing
         its internal implementation.
 
+        Returns a :class:`ListenerHandle` for each listener, so a short-lived listener can
+        remove only its own registration. Registering two listeners with the same class or
+        method names produces distinct handles.
+
         .. seealso::
 
             :ref:`listeners`.
         """
-        self._listeners.update({id(listener): listener for listener in listeners})
-        return self._add_listener(
-            Listeners.from_listeners(Listener.from_obj(listener) for listener in listeners),
-            allowed_references=SPECS_SAFE,
-        )
+        handles = tuple(self._new_listener_handle(listener) for listener in listeners)
+        if not handles:
+            return self
+
+        if self._in_processing_step():
+            with self._listener_changes_lock:
+                self._pending_listener_changes.append(("add", handles))
+        else:
+            self._add_listener_handles(handles)
+
+        if len(handles) == 1:
+            return handles[0]
+        return ListenerHandles(handles)
+
+    register_listener = add_listener
+
+    def remove_listener(self, *listeners_or_handles):
+        """Remove listener registrations.
+
+        Accepts the public handles returned by :meth:`add_listener`, a listener object,
+        or themselves in a tuple/list. Removing an already removed handle or an unknown
+        listener is a no-op. Class-level listeners and other instances are unaffected.
+        """
+        for target in listeners_or_handles:
+            if isinstance(target, ListenerHandle):
+                if target.machine is self:
+                    target.remove()
+            elif isinstance(target, ListenerHandles):
+                for handle in target:
+                    if handle.machine is self:
+                        handle.remove()
+            elif isinstance(target, (tuple, list, set, frozenset)):
+                self.remove_listener(*target)
+            elif isinstance(target, str):
+                self._remove_listener_by_registration_id(target)
+            else:
+                self._remove_listener_object(target)
+        return self
+
+    unregister_listener = remove_listener
+    detach_listener = remove_listener
+
+    def _remove_listener_by_registration_id(self, registration_id: str) -> None:
+        with self._listener_changes_lock:
+            handle = self._registrations.get(registration_id)
+        if handle is not None:
+            handle.remove()
+
+    def _remove_listener_object(self, listener: object) -> None:
+        with self._listener_changes_lock:
+            handles = [
+                handle
+                for handle in self._registrations.values()
+                if handle.origin == "runtime" and handle.listener is listener
+            ]
+            for _kind, pending in self._pending_listener_changes:
+                handles.extend(
+                    handle
+                    for handle in pending
+                    if handle.origin == "runtime"
+                    and handle.listener is listener
+                    and handle not in handles
+                )
+        for handle in handles:
+            handle.remove()
 
     def _repr_html_(self):
         return f'<div class="statemachine">{self._repr_svg_()}</div>'

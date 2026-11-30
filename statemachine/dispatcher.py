@@ -39,14 +39,15 @@ class Listener:
     resolver_id: str
 
     @classmethod
-    def from_obj(cls, obj, skip_attrs=None) -> "Listener":
+    def from_obj(cls, obj, skip_attrs=None, registration_id=None) -> "Listener":
         if isinstance(obj, Listener):
             return obj
         else:
             if skip_attrs is None:
                 skip_attrs = set()
             all_attrs = set(dir(obj)) - skip_attrs
-            return cls(obj, all_attrs, str(id(obj)))
+            resolver_id = str(id(obj)) if registration_id is None else str(registration_id)
+            return cls(obj, all_attrs, resolver_id)
 
     def build_key(self, attr_name) -> str:
         return f"{attr_name}@{self.resolver_id}"

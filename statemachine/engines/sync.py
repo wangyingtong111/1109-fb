@@ -75,8 +75,10 @@ class SyncEngine(BaseEngine):
                         # Spawn invoke handlers for states entered during this macrostep.
                         self._invoke_manager.spawn_pending_sync()
                     except Exception:
+                        self.sm._apply_pending_listener_changes()
                         self.clear()
                         raise
+                    self.sm._apply_pending_listener_changes()
                     self._check_root_final_state()
                     if not self.running:
                         break
@@ -86,6 +88,7 @@ class SyncEngine(BaseEngine):
                     )
                     took_events = took_events or took_external_events
 
+                self.sm._apply_pending_listener_changes()
                 if not self.running:
                     self._drop_external_events()
         finally:
@@ -112,6 +115,7 @@ class SyncEngine(BaseEngine):
             enabled_transitions = self.select_eventless_transitions(internal_event)
             if not enabled_transitions:
                 if self.internal_queue.is_empty():
+                    self.sm._apply_pending_listener_changes()
                     return took_events
                 internal_event = self.internal_queue.pop()
                 enabled_transitions = self.select_transitions(internal_event)

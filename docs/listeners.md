@@ -208,7 +208,8 @@ want to start observing after initialization:
 >>> sm = TrafficLight()
 >>> green_led = LedPanel("green")
 >>> yellow_led = LedPanel("yellow")
->>> sm.add_listener(green_led, yellow_led)  # doctest: +ELLIPSIS
+>>> lights = sm.add_listener(green_led, yellow_led)
+>>> lights  # doctest: +ELLIPSIS
 TrafficLight...
 
 >>> green_led.is_on, yellow_led.is_on
@@ -219,6 +220,31 @@ TrafficLight...
 (False, True)
 
 ```
+
+`add_listener()` returns a public handle for the registration (or a
+tuple-like group when several listeners are added in one call). A handle
+identifies exactly that registration: two listeners of the same class, or
+the same listener object registered on two machines, get distinct handles.
+
+Use the handle to stop observing without touching class-level listeners or
+other instances. Removing a handle twice is safe:
+
+```py
+>>> lights.remove()
+True
+>>> lights.remove()
+False
+>>> sm.active_listeners
+[]
+
+```
+
+Changes made from inside a callback take effect **after the current event
+finishes**. A listener removed from `before_<event>()` still receives the
+`on_<event>()` and `after_<event>()` phases of that event; an event queued
+from the same callback already sees the new set of listeners. The same
+boundary applies to `add_listener()`: a listener added during an event starts
+observing with the next event.
 
 
 ## The `setup()` protocol

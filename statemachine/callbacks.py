@@ -304,6 +304,20 @@ class CallbacksExecutor:
 
         insort(self.items, wrapper)
 
+    def discard(self, predicate: Callable[["CallbackWrapper"], bool]) -> int:
+        """Remove the callbacks that satisfy ``predicate``.
+
+        Returns the number of removed callbacks. The remaining order and the set used to
+        ignore duplicate keys are rebuilt, so a later registration is not mistaken for one
+        that was removed.
+        """
+        kept = deque(callback for callback in self.items if not predicate(callback))
+        removed = len(self.items) - len(kept)
+        if removed:
+            self.items = kept
+            self.items_already_seen = {callback.unique_key for callback in kept}
+        return removed
+
     async def async_call(
         self, *args, on_error: "Callable[[Exception], None] | None" = None, **kwargs
     ):
@@ -477,3 +491,15 @@ class CallbacksRegistry:
         if key not in self._registry:
             return ""
         return str(self._registry[key])
+
+    def discard(self, predicate: Callable[["CallbackWrapper"], bool]) -> int:
+        """Remove the callbacks that satisfy ``predicate`` from every executor."""
+        removed = 0
+        empty_keys: list[str] = []
+        for key, executor in self._registry.items():
+            removed += executor.discard(predicate)
+            if not executor.items:
+                empty_keys.append(key)
+        for key in empty_keys:
+            del self._registry[key]
+        return removed

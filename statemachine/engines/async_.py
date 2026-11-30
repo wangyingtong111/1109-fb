@@ -421,6 +421,7 @@ class AsyncEngine(BaseEngine):
                     # Spawn invoke handlers for states entered during this macrostep.
                     await self._invoke_manager.spawn_pending_async()
                     macrostep.answer()
+                    self.sm._apply_pending_listener_changes()
                     self._check_root_final_state()
                     if not self.running:
                         break
@@ -430,17 +431,20 @@ class AsyncEngine(BaseEngine):
                     )
                     took_events = took_events or took_external_events
 
+                self.sm._apply_pending_listener_changes()
                 macrostep.answer()
                 if not self.running:
                     self._drop_external_events()
 
         except Exception as exc:
             answered = caller_future is None or caller_future.done()
+            self.sm._apply_pending_listener_changes()
             self._reject_pending_futures(exc)
             self.clear()
             if not macrostep.reject(exc) and answered:
                 raise
         except BaseException:
+            self.sm._apply_pending_listener_changes()
             self.internal_queue.clear()
             macrostep.interrupt()
             if caller_future is not None:
@@ -474,6 +478,7 @@ class AsyncEngine(BaseEngine):
             enabled_transitions = await self.select_eventless_transitions(internal_event)
             if not enabled_transitions:
                 if self.internal_queue.is_empty():
+                    self.sm._apply_pending_listener_changes()
                     return took_events
                 internal_event = self.internal_queue.pop()
                 enabled_transitions = await self.select_transitions(internal_event)

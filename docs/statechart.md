@@ -298,8 +298,11 @@ also add listeners to a running instance:
 
 ```
 
-`add_listener()` returns the instance for chaining. Use `active_listeners` to
-inspect all currently attached listeners.
+`add_listener()` returns a handle for the registration (or a tuple-like group
+when several listeners are added at once). The handle forwards unknown
+attributes to the machine for chaining, and `remove_listener(handle)` (or
+`handle.remove()`) unregisters just that observation. Use `active_listeners`
+to inspect all currently attached listeners.
 
 
 ## Class-level attributes
