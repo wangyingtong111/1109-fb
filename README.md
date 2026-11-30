@@ -245,6 +245,51 @@ Money.add_rate("USD", "EUR", 0.5)
 Money.from_cents(1000, "EUR") + Money.from_cents(1000, "USD") == Money.from_cents(1500, "EUR")
 ```
 
+### Importing rates atomically
+
+`import_rates` validates the complete document before publishing anything. The
+existing JSON, Ruby and YAML export formats remain valid input.
+
+```ruby
+bank = Money::Bank::VariableExchange.new
+bank.add_rate("USD", "EUR", 0.8)
+
+begin
+  bank.import_rates(:json, '{"USD_TO_EUR":0.9,"GBP_TO_USD":-0.5}')
+rescue Money::Bank::InvalidRateError => e
+  e.errors # includes the source record index, key, normalized pair and reason
+end
+
+bank.get_rate("USD", "EUR") # => 0.8
+```
+
+Parsing and validation can also be separated from publication. A prepared
+import is a snapshot-bound proposal: if another rate is published before
+`apply`, the proposal raises `Money::Bank::RateImportConflict` rather than
+overwriting the newer write.
+
+```ruby
+proposal = bank.prepare_rates(:json, '{"USD_TO_EUR":0.9}')
+proposal.valid?       # => true
+proposal.duplicates   # => [] (populated with source entries when present)
+proposal.apply        # => publishes the whole batch or raises on conflict
+
+bank.version          # increments only after a successful publication
+```
+
+Use `snapshot` or `transaction` when two or more rates must be observed from
+the same version:
+
+```ruby
+bank.transaction do
+  bank.get_rate("USD", "EUR")
+  bank.get_rate("USD", "GBP")
+end
+```
+
+Loose updates remain supported through `add_rate`/`set_rate`; each one creates
+a new version.
+
 ### Exchange rate stores
 
 The default bank is initialized with an in-memory store for exchange rates.

@@ -285,6 +285,109 @@ RSpec.describe Money::Bank::VariableExchange do
       bank.import_rates(:yaml, s, foo: 1)
       expect(bank.store).to have_received(:transaction)
     end
+
+    context "with an invalid batch" do
+      before do
+        bank.add_rate("USD", "EUR", 0.8)
+        bank.add_rate("USD", "JPY", 150)
+      end
+
+      it "does not publish any part of the batch" do
+        original_version = bank.version
+        original_export = bank.export_rates(:json)
+
+        expect do
+          bank.import_rates(:json, '{"USD_TO_EUR":0.9,"GBP_TO_USD":-0.5}')
+        end.to raise_error(Money::Bank::InvalidRateError) do |error|
+          expect(error.errors).to include(
+            having_attributes(code: :invalid_rate, index: 1, key: "GBP_TO_USD")
+          )
+        end
+
+        expect(bank.version).to eq original_version
+        expect(bank.export_rates(:json)).to eq original_export
+        expect(bank.get_rate("USD", "EUR")).to eq 0.8
+        expect(bank.get_rate("USD", "JPY")).to eq 150
+      end
+
+      it "can be retried with a valid batch" do
+        expect do
+          bank.import_rates(:json, '{"USD_TO_EUR":-0.9}')
+        end.to raise_error(Money::Bank::InvalidRateError)
+
+        bank.import_rates(:json, '{"USD_TO_EUR":0.9}')
+
+        expect(bank.get_rate("USD", "EUR")).to eq 0.9
+      end
+    end
+
+    context "with duplicate normalized pairs" do
+      it "reports both original records" do
+        expect do
+          bank.import_rates(:json, '{"USD_TO_EUR":0.9,"usd_to_eur":0.95}')
+        end.to raise_error(Money::Bank::DuplicateRateError) do |error|
+          duplicate = error.errors.find { |issue| issue.code == :duplicate_rate }
+
+          expect(duplicate.indexes).to eq [0, 1]
+          expect(duplicate.keys).to eq ["USD_TO_EUR", "usd_to_eur"]
+          expect(duplicate.entries.map(&:rate)).to eq [0.9, 0.95]
+        end
+      end
+    end
+
+    context "when the rates change after validation" do
+      it "rejects the stale import instead of overwriting the newer write" do
+        bank.add_rate("USD", "EUR", 0.8)
+        proposal = bank.prepare_rates(:json, '{"USD_TO_EUR":0.9}')
+
+        expect(bank.get_rate("USD", "EUR")).to eq 0.8
+        bank.add_rate("USD", "EUR", 0.85)
+
+        expect { proposal.apply }.to raise_error(Money::Bank::RateImportConflict)
+        expect(bank.get_rate("USD", "EUR")).to eq 0.85
+      end
+    end
+
+    it "round-trips a real export and still accepts scattered updates" do
+      bank.add_rate("USD", "EUR", 0.8)
+      bank.add_rate("USD", "GBP", 0.7)
+
+      exported = bank.export_rates(:json)
+      imported = described_class.new
+      imported.import_rates(:json, exported)
+
+      expect(imported.rates).to eq bank.rates
+
+      imported.add_rate("USD", "GBP", 0.71)
+      expect(imported.get_rate("USD", "GBP")).to eq 0.71
+    end
+  end
+
+  describe "consistent reads" do
+    it "publishes imported pairs as one snapshot" do
+      bank.add_rate("USD", "EUR", 0.8)
+      bank.add_rate("USD", "GBP", 0.7)
+
+      writer = Thread.new do
+        100.times do |index|
+          rates = index.even? ? [0.9, 0.8] : [0.95, 0.85]
+          bank.import_rates(
+            :json,
+            JSON.dump("USD_TO_EUR" => rates[0], "USD_TO_GBP" => rates[1])
+          )
+        end
+      end
+
+      observations = Array.new(1_000) do
+        bank.transaction do
+          [bank.get_rate("USD", "EUR"), bank.get_rate("USD", "GBP")]
+        end
+      end
+
+      writer.join
+
+      expect(observations - [[0.8, 0.7], [0.9, 0.8], [0.95, 0.85]]).to be_empty
+    end
   end
 
   describe "#marshal_dump" do

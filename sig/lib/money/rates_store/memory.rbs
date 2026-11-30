@@ -12,6 +12,27 @@ class Money
     class Memory
       INDEX_KEY_SEPARATOR: string
 
+      class ConcurrentModification < StandardError
+      end
+
+      class Snapshot
+        attr_reader rates: Hash[String, Numeric | untyped]
+
+        attr_reader version: Integer
+
+        def initialize: (Hash[String, Numeric | untyped], Integer) -> void
+
+        def get_rate: (String currency_iso_from, String currency_iso_to) -> (Numeric | untyped | nil)
+
+        def each_rate: () ?{ (String iso_from, String iso_to, Numeric | untyped rate) -> untyped } -> untyped
+
+        def to_h: () -> Hash[String, Numeric | untyped]
+
+        private
+
+        def rate_key_for: (String currency_iso_from, String currency_iso_to) -> String
+      end
+
       # Initializes a new +Money::RatesStore::Memory+ object.
       #
       # @param [Hash] opts Optional store options.
@@ -33,6 +54,17 @@ class Money
       #   store.add_rate("CAD", "USD", 0.803115)
       def add_rate: (string currency_iso_from, string currency_iso_to, Numeric rate) -> Numeric
 
+      # Atomically apply several rates if the store is still at +expected_version+.
+      def apply_rates: (Array[[String, String, Numeric]] updates, ?expected_version: Integer?) -> Integer
+
+      # Atomically replace the complete rate table.
+      def replace_rates: (Hash[String, Numeric], ?expected_version: Integer?) -> Integer
+
+      # Return the current rate table version.
+      def version: () -> Integer
+
+      alias rate_version version
+
       # Retrieve the rate for the given currencies. Uses +Mutex+ to synchronize data access.
       # Delegates to +Money::RatesStore::Memory+
       #
@@ -47,6 +79,9 @@ class Money
       #
       #   store.get_rate("USD", "CAD") #=> 1.24515
       def get_rate: (string currency_iso_from, string currency_iso_to) -> Numeric
+
+      # Return a versioned, immutable view of the complete rate table.
+      def snapshot: () -> Snapshot
 
       def marshal_dump: () -> untyped
 
@@ -74,6 +109,10 @@ class Money
       attr_reader options: untyped
 
       attr_reader guard: untyped
+
+      def ensure_current: (Integer? expected_version) -> void
+
+      def publish: (Hash[String, Numeric | untyped] new_rates) -> Integer
 
       # Return the rate hashkey for the given currencies.
       #

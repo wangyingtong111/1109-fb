@@ -4,6 +4,25 @@ class Money
     class UnknownRateFormat < StandardError
     end
 
+    class RateImportError < Error
+      attr_reader errors: Array[untyped]
+
+      alias issues errors
+
+      def initialize: (?String? message, errors: Array[untyped]) -> void
+
+      def duplicates: () -> Array[untyped]
+    end
+
+    class InvalidRateError < RateImportError
+    end
+
+    class DuplicateRateError < RateImportError
+    end
+
+    class RateImportConflict < RateImportError
+    end
+
     # Class for aiding in exchanging money between different currencies. By
     # default, the +Money+ class uses an object of this class (accessible
     # through +Money#bank+) for performing currency exchanges.
@@ -130,6 +149,20 @@ class Money
       #   bank.set_rate("CAD", "USD", 0.803115)
       def set_rate: ((Money::Currency | string | Symbol) from, (Money::Currency | string | Symbol) to, Numeric rate, ?::Hash[untyped, untyped] opts) -> Numeric
 
+      # Current version of the rate table.
+      def version: () -> Integer
+
+      alias rates_version version
+      alias rate_version version
+
+      # Immutable, internally consistent rates snapshot.
+      def snapshot: () -> untyped
+
+      alias rates_snapshot snapshot
+
+      # Run several reads against one consistent rate table version.
+      def transaction: () { () -> untyped } -> untyped
+
       # Retrieve the rate for the given currencies.
       # data access.
       # Delegates to +Money::RatesStore::Memory+
@@ -193,6 +226,18 @@ class Money
       #   bank.get_rate("USD", "CAD") #=> 1.24515
       #   bank.get_rate("CAD", "USD") #=> 0.803115
       def import_rates: (Symbol format, string string, ?::Hash[untyped, untyped] opts) -> Money::Bank::VariableExchange
+
+      # Parse and validate rates without publishing them.
+      def prepare_rates: (Symbol format, string string, ?::Hash[untyped, untyped] opts) -> untyped
+
+      alias preview_rates prepare_rates
+
+      def validate_rates: (Symbol format, string string, ?::Hash[untyped, untyped] opts) -> untyped
+
+      # Apply a prepared import, or prepare and apply a format/string pair.
+      def apply_rates: (untyped format_or_import, ?string? string, ?::Hash[untyped, untyped] opts) -> untyped
+
+      def snapshot_version: () -> Integer
     end
   end
 end

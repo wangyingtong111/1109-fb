@@ -63,6 +63,48 @@ RSpec.describe Money::RatesStore::Memory do
     end
   end
 
+  describe "#apply_rates" do
+    it "publishes all updates with one new version" do
+      store.add_rate("USD", "EUR", 0.8)
+      version = store.version
+
+      store.apply_rates(
+        [["USD", "EUR", 0.9], ["USD", "GBP", 0.7]],
+        expected_version: version
+      )
+
+      expect(store.version).to eq(version + 1)
+      expect(store.get_rate("USD", "EUR")).to eq 0.9
+      expect(store.get_rate("USD", "GBP")).to eq 0.7
+    end
+
+    it "rejects a stale update without changing rates or version" do
+      store.add_rate("USD", "EUR", 0.8)
+      stale_version = store.version
+      store.add_rate("USD", "EUR", 0.85)
+
+      expect do
+        store.apply_rates([["USD", "EUR", 0.9]], expected_version: stale_version)
+      end.to raise_error(described_class::ConcurrentModification)
+
+      expect(store.version).to eq(stale_version + 1)
+      expect(store.get_rate("USD", "EUR")).to eq 0.85
+    end
+  end
+
+  describe "#snapshot" do
+    it "keeps rates and version together" do
+      store.add_rate("USD", "EUR", 0.8)
+      snapshot = store.snapshot
+
+      store.add_rate("USD", "EUR", 0.9)
+
+      expect(snapshot.version).to eq(1)
+      expect(snapshot.get_rate("USD", "EUR")).to eq 0.8
+      expect(store.get_rate("USD", "EUR")).to eq 0.9
+    end
+  end
+
   describe "#marshal_dump" do
     subject(:store) { described_class.new(optional: true) }
 

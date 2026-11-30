@@ -16,13 +16,53 @@ class Money
     class Memory
       INDEX_KEY_SEPARATOR = "_TO_"
 
+      # Raised when a rate update was prepared from an older store version.
+      class ConcurrentModification < StandardError; end
+
+      # An immutable view of all rates and the version they belong to.
+      class Snapshot
+        attr_reader :rates, :version
+
+        def initialize(rates, version)
+          @rates = rates.freeze
+          @version = version
+          freeze
+        end
+
+        # Retrieve a rate from this immutable snapshot.
+        def get_rate(currency_iso_from, currency_iso_to)
+          @rates[rate_key_for(currency_iso_from, currency_iso_to)]
+        end
+
+        # Iterate over the rate tuples in this immutable snapshot.
+        def each_rate(&)
+          return to_enum(:each_rate) unless block_given?
+
+          @rates.each do |key, rate|
+            iso_from, iso_to = key.split(INDEX_KEY_SEPARATOR)
+            yield iso_from, iso_to, rate
+          end
+        end
+
+        def to_h
+          @rates.dup
+        end
+
+        private
+
+        def rate_key_for(currency_iso_from, currency_iso_to)
+          [currency_iso_from, currency_iso_to].join(INDEX_KEY_SEPARATOR).upcase
+        end
+      end
+
       # Initializes a new +Money::RatesStore::Memory+ object.
       #
       # @param [Hash] opts Optional store options.
       # @option opts [Boolean] :without_mutex disables the usage of a mutex
       # @param [Hash] rates Optional initial exchange rate data.
       def initialize(opts = {}, rates = {})
-        @rates = rates
+        @rates = rates.transform_keys { |key| key.to_s.upcase }
+        @version = 0
         @options = opts
         @guard = Monitor.new
       end
@@ -41,9 +81,50 @@ class Money
       #   store.add_rate("CAD", "USD", 0.803115)
       def add_rate(currency_iso_from, currency_iso_to, rate)
         guard.synchronize do
-          rates[rate_key_for(currency_iso_from, currency_iso_to)] = rate
+          publish(
+            rates.merge(rate_key_for(currency_iso_from, currency_iso_to) => rate)
+          )
+          rate
         end
       end
+
+      # Replace a set of rates as one atomic update.
+      #
+      # When +expected_version+ is supplied, the update is rejected if any other
+      # write has changed the store since that version was observed. This makes
+      # stale bulk imports safe: they cannot overwrite newer single-rate writes.
+      #
+      # @return [Integer] the newly published version.
+      def apply_rates(updates, expected_version: nil)
+        transaction do
+          ensure_current!(expected_version)
+
+          updated_rates = rates.dup
+          updates.each do |currency_iso_from, currency_iso_to, rate|
+            updated_rates[rate_key_for(currency_iso_from, currency_iso_to)] = rate
+          end
+
+          publish(updated_rates)
+        end
+      end
+
+      # Replace the complete rate table as one atomic update.
+      #
+      # @return [Integer] the newly published version.
+      def replace_rates(new_rates, expected_version: nil)
+        transaction do
+          ensure_current!(expected_version)
+
+          publish(new_rates.transform_keys { |key| key.to_s.upcase })
+        end
+      end
+
+      # Return the current version of the rate table.
+      def version
+        guard.synchronize { @version }
+      end
+
+      alias rate_version version
 
       # Retrieve the rate for the given currencies. Uses +Mutex+ to synchronize data access.
       # Delegates to +Money::RatesStore::Memory+
@@ -62,6 +143,11 @@ class Money
         guard.synchronize do
           rates[rate_key_for(currency_iso_from, currency_iso_to)]
         end
+      end
+
+      # Return an immutable, internally consistent view of rates and version.
+      def snapshot
+        guard.synchronize { Snapshot.new(rates.dup, @version) }
       end
 
       def marshal_dump
@@ -101,6 +187,18 @@ class Money
       private
 
       attr_reader :rates, :options, :guard
+
+      def ensure_current!(expected_version)
+        return if expected_version.nil? || expected_version == @version
+
+        raise ConcurrentModification,
+              "rates changed since version #{expected_version}; current version is #{@version}"
+      end
+
+      def publish(new_rates)
+        @rates = new_rates.freeze
+        @version += 1
+      end
 
       # Return the rate hashkey for the given currencies.
       #

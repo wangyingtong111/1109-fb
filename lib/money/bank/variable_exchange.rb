@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "money/bank/base"
+require "money/bank/rate_import"
 require "money/rates_store/memory"
 require "json"
 require "yaml"
@@ -44,6 +45,11 @@ class Money
     #   bank.get_rate 'USD', 'CAD'
     class VariableExchange < Base
       attr_reader :mutex
+
+      RateEntry = Bank::RateEntry
+      RateIssue = Bank::RateIssue
+      DuplicateRate = Bank::DuplicateRate
+      RateImport = Bank::RateImport
 
       # Available formats for importing/exporting rates.
       RATE_FORMATS = [:json, :ruby, :yaml].freeze
@@ -177,6 +183,35 @@ class Money
         store.add_rate(Currency.wrap(from).iso_code, Currency.wrap(to).iso_code, rate)
       end
 
+      # Return the current version of the rate table.
+      def version
+        store.respond_to?(:version) ? store.version : 0
+      end
+
+      alias rates_version version
+      alias rate_version version
+
+      # Return an immutable, internally consistent rates snapshot.
+      def snapshot
+        return store.snapshot if store.respond_to?(:snapshot)
+
+        store.transaction do
+          entries = []
+          store.each_rate { |from, to, rate| entries << [from, to, rate] }
+          Money::RatesStore::Memory::Snapshot.new(
+            entries.each_with_object({}) { |(from, to, rate), hash| hash["#{from}_TO_#{to}"] = rate },
+            version
+          )
+        end
+      end
+
+      alias rates_snapshot snapshot
+
+      # Run several reads against one consistent rate table version.
+      def transaction(&)
+        store.transaction(&)
+      end
+
       # Retrieve the rate for the given currencies.
       # data access.
       # Delegates to +Money::RatesStore::Memory+
@@ -258,6 +293,19 @@ class Money
       #   bank.get_rate("USD", "CAD") #=> 1.24515
       #   bank.get_rate("CAD", "USD") #=> 0.803115
       def import_rates(format, string, _opts = {})
+        proposal = validate_rates(format, string)
+        raise_rate_import_error(proposal) unless proposal.valid?
+
+        apply_rates(proposal)
+        self
+      end
+
+      # Parse and validate an import without publishing any rate.
+      #
+      # The returned proposal records both the normalized entries and their
+      # source record indexes. It can be applied later; publication fails with
+      # +RateImportConflict+ if another write happened in the meantime.
+      def prepare_rates(format, string, _opts = {})
         raise Money::Bank::UnknownRateFormat unless RATE_FORMATS.include?(format)
 
         if format == :ruby
@@ -266,16 +314,96 @@ class Money
                "safe alternatives such as :json and :yaml."
         end
 
-        store.transaction do
-          data = format == :json ? JSON.parse(string) : FORMAT_SERIALIZERS[format].load(string)
+        expected_version = version
+        data = format == :json ? JSON.parse(string) : FORMAT_SERIALIZERS[format].load(string)
+        build_rate_import(data, expected_version)
+      rescue JSON::ParserError, Psych::Exception, TypeError => e
+        RateImport.new(
+          bank: self,
+          entries: [],
+          errors: [
+            RateIssue.new(
+              code: :invalid_format,
+              message: "could not parse rates: #{e.message}"
+            )
+          ],
+          duplicates: [],
+          expected_version: expected_version
+        )
+      end
 
-          data.each do |key, rate|
-            from, to = key.split(SERIALIZER_SEPARATOR)
-            store.add_rate from, to, rate
+      alias preview_rates prepare_rates
+
+      def validate_rates(format, string, opts = {})
+        prepare_rates(format, string, opts)
+      end
+
+      # Apply a prepared import. A format/string pair may also be supplied for
+      # convenience.
+      def apply_rates(format_or_import, string = nil, opts = {})
+        proposal = if format_or_import.is_a?(RateImport)
+                     format_or_import
+                   else
+                     prepare_rates(format_or_import, string, opts)
+                   end
+
+        raise_rate_import_error(proposal) unless proposal.valid?
+
+        proposal.apply
+      end
+
+      def snapshot_version
+        snapshot.version
+      end
+
+      private
+
+      def build_rate_import(data, expected_version)
+        RateImport::Parser.new(
+          bank: self,
+          document: data,
+          expected_version: expected_version
+        ).call
+      end
+
+      def raise_rate_import_error(proposal)
+        message = proposal.errors.map(&:message).join("; ")
+        error_class = if proposal.duplicates.any? &&
+                         proposal.errors.all? { |error| error.code == :duplicate_rate }
+                        DuplicateRateError
+                      else
+                        InvalidRateError
+                      end
+
+        raise error_class.new(message, errors: proposal.errors)
+      end
+
+      def publish_rate_import(proposal)
+        if !proposal.valid?
+          raise_rate_import_error(proposal)
+        elsif store.respond_to?(:apply_rates)
+          updates = proposal.entries.map { |entry| [entry.from, entry.to, entry.rate] }
+          store.apply_rates(updates, expected_version: proposal.expected_version)
+          proposal
+        else
+          store.transaction do
+            proposal.entries.each do |entry|
+              store.add_rate(entry.from, entry.to, entry.rate)
+            end
           end
-        end
 
-        self
+          proposal
+        end
+      rescue Money::RatesStore::Memory::ConcurrentModification => e
+        raise RateImportConflict.new(
+          "rate import is stale; newer rate updates were already published (#{e.message})",
+          errors: [
+            RateIssue.new(
+              code: :stale_import,
+              message: e.message
+            )
+          ]
+        )
       end
     end
   end
