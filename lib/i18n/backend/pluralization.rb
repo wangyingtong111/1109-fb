@@ -72,6 +72,27 @@ module I18n
         end
       end
 
+      # In exact count mode, ignore the legacy :zero short-circuit when no
+      # exact numeric key is present and let the locale's plural rule choose
+      # the category.
+      def exact_pluralize(locale, entry, count)
+        return entry unless entry.is_a?(Hash)
+
+        found, value = exact_count_translation(entry, count)
+        return value if found
+
+        pluralizer = pluralizer(locale)
+        return super unless pluralizer.respond_to?(:call)
+
+        plural_rule_category = pluralizer.call(count)
+
+        if entry.has_key?(plural_rule_category) || entry.has_key?(:other)
+          return entry[plural_rule_category] || entry[:other]
+        end
+
+        raise InvalidPluralizationData.new(entry, count, plural_rule_category)
+      end
+
       protected
 
       def pluralizers

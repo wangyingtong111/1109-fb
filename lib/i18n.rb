@@ -19,6 +19,7 @@ module I18n
   RESERVED_KEYS = %i[
     cascade
     deep_interpolation
+    exact_count
     skip_interpolation
     default
     exception_handler
@@ -178,6 +179,15 @@ module I18n
     # <tt>:foo => ['%{count} foo', '%{count} foos']</tt>, count will
     # be interpolated to the pluralized translation:
     #   I18n.t :foo, :count => 1 # => '1 foo'
+    #
+    # Pass <tt>:exact_count => true</tt> to prefer a translation key matching
+    # the numeric count exactly before applying pluralization rules. Both
+    # <tt>0</tt> and <tt>0.0</tt> match a zero key such as <tt>"0"</tt>.
+    #
+    #   I18n.t :foo, :count => 0, :exact_count => true
+    #
+    # Without this option, existing <tt>:zero</tt> and pluralization behavior
+    # is retained.
     #
     # *DEFAULTS*
     #

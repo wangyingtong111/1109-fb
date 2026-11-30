@@ -1,0 +1,6 @@
+en:
+  exact_count_conflict:
+    0: "Integer zero"
+    "0.0": "Decimal zero"
+    zero: "Zero items"
+    other: "%{count} items"

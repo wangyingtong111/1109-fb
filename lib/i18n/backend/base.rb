@@ -47,7 +47,11 @@ module I18n
         end
 
         entry = entry.dup if entry.is_a?(String)
-        entry = pluralize(locale, entry, count) if count
+        if count
+          entry = options[:exact_count] ?
+            exact_pluralize(locale, entry, count) :
+            pluralize(locale, entry, count)
+        end
 
         if entry.nil? && !subtrees?
           throw(:exception, I18n::MissingTranslation.new(locale, key, options))
@@ -186,6 +190,61 @@ module I18n
           key = pluralization_key(entry, count)
           raise InvalidPluralizationData.new(entry, count, key) unless entry.has_key?(key)
           entry[key]
+        end
+
+        # Picks an exact numeric translation for count before falling back to
+        # the backend's regular pluralization behavior.
+        def exact_pluralize(locale, entry, count)
+          return entry unless entry.is_a?(Hash)
+
+          found, value = exact_count_translation(entry, count)
+          return value if found
+
+          pluralize(locale, entry, count)
+        end
+
+        # Returns [true, value] when the entry contains a key matching count
+        # numerically. Multiple spellings of the same number are accepted only
+        # when they point to the same translation.
+        def exact_count_translation(entry, count)
+          count_value = canonical_count_value(count)
+          return [false, nil] unless count_value && entry.respond_to?(:each_pair)
+
+          matches = []
+          entry.each_pair do |key, value|
+            key_value = canonical_count_value(key)
+            matches << [key, value] if key_value == count_value
+          end
+
+          values = matches.filter_map { |_key, value| value unless value.nil? }
+          return [false, nil] if values.empty?
+
+          unless values.all? { |value| value == values.first }
+            keys = matches.sort_by { |key, _value| [key.class.name, key.inspect] }
+            raise ConflictingCountKeys.new(entry, count, keys)
+          end
+
+          [true, values.first]
+        end
+
+        NUMERIC_COUNT_KEY = /\A[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?\z/
+
+        def canonical_count_value(value)
+          case value
+          when Rational
+            value
+          when Integer
+            Rational(value, 1)
+          when Float
+            value.finite? ? Rational(value.to_s) : nil
+          when Numeric
+            Rational(value.to_s)
+          when String, Symbol
+            string = value.to_s
+            Rational(string) if NUMERIC_COUNT_KEY.match?(string)
+          end
+        rescue ArgumentError, TypeError, ZeroDivisionError
+          nil
         end
 
         # Interpolates values into a given subject.

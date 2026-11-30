@@ -58,6 +58,10 @@ module I18n
         with_metadata(:count => count) { super }
       end
 
+      def exact_pluralize(locale, entry, count)
+        with_metadata(:count => count) { super }
+      end
+
       protected
 
         def with_metadata(metadata, &block)

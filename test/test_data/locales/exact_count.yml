@@ -1,0 +1,10 @@
+en:
+  exact_count_materials:
+    0: "No materials for %{owner}"
+    zero: "Zero items"
+    one: "%{count} material"
+    other: "%{count} materials"
+  exact_count_fraction:
+    "1.5": "%{count} units from %{source}"
+    one: "one unit"
+    other: "%{count} units"

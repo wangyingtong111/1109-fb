@@ -89,9 +89,24 @@ module I18n
 
   class InvalidPluralizationData < ArgumentError
     attr_reader :entry, :count, :key
-    def initialize(entry, count, key)
+    def initialize(entry, count, key, message: nil)
       @entry, @count, @key = entry, count, key
-      super "translation data #{entry.inspect} can not be used with :count => #{count}. key '#{key}' is missing."
+      super(message || "translation data #{entry.inspect} can not be used with :count => #{count}. key '#{key}' is missing.")
+    end
+  end
+
+  class ConflictingCountKeys < InvalidPluralizationData
+    attr_reader :keys
+
+    def initialize(entry, count, keys)
+      @keys = keys
+      entries = keys.map { |key, value| "#{key.inspect} => #{value.inspect}" }.join(', ')
+      super(
+        entry,
+        count,
+        keys,
+        message: "translation data has conflicting translations for :count => #{count}: #{entries}"
+      )
     end
   end
 
