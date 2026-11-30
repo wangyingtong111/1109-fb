@@ -150,6 +150,61 @@ module Interactor
           expect(error.context).to eq(context)
         end
       end
+
+      it "preserves the pre-failure business payload" do
+        context = Context.build(why: "business reason", foo: "bar")
+
+        begin
+          context.fail!(why: "actual failure reason")
+        rescue
+          nil
+        end
+
+        expect(context.why).to eq("actual failure reason")
+        expect(context.pre_failure_payload).to eq({
+          why: "business reason",
+          foo: "bar"
+        })
+      end
+
+      it "keeps the first failure's payload on repeated failure" do
+        context = Context.build(why: "business reason")
+
+        begin
+          context.fail!(why: "first failure reason")
+        rescue
+          nil
+        end
+
+        begin
+          context.fail!(why: "second failure reason")
+        rescue
+          nil
+        end
+
+        expect(context.why).to eq("second failure reason")
+        expect(context.pre_failure_payload).to eq({why: "business reason"})
+      end
+
+      it "returns a copy of the pre-failure payload" do
+        context = Context.build(why: "business reason")
+
+        begin
+          context.fail!(why: "actual failure reason")
+        rescue
+          nil
+        end
+
+        context.pre_failure_payload[:why] = "tampered"
+
+        expect(context.pre_failure_payload[:why]).to eq("business reason")
+      end
+    end
+
+    describe "#pre_failure_payload" do
+      it "is nil before the context is failed" do
+        expect(Context.build(foo: "bar").pre_failure_payload).to be_nil
+      end
     end
 
     describe "#called!" do
@@ -212,6 +267,42 @@ module Interactor
       it "includes success and failure" do
         expect(deconstructed[:success]).to eq(true)
         expect(deconstructed[:failure]).to eq(false)
+      end
+
+      context "with business payload keys that collide with lifecycle keys" do
+        let(:context) { Context.build(success: true, why: "missing documents") }
+
+        before do
+          begin
+            context.fail!
+          rescue
+            nil
+          end
+        end
+
+        it "lets the business payload take precedence" do
+          expect(deconstructed[:success]).to eq(true)
+        end
+
+        it "fills in the lifecycle failure fact" do
+          expect(deconstructed[:failure]).to eq(true)
+        end
+
+        it "keeps the rest of the business payload" do
+          expect(deconstructed[:why]).to eq("missing documents")
+        end
+      end
+
+      context "with a business success field set to false" do
+        let(:context) { Context.build(success: false) }
+
+        it "reads the business value false" do
+          expect(deconstructed[:success]).to eq(false)
+        end
+
+        it "differs from a missing business success field" do
+          expect(Context.build.deconstruct_keys([:success])[:success]).to eq(true)
+        end
       end
     end
   end

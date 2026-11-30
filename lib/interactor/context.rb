@@ -109,6 +109,10 @@ module Interactor
     # Optionally the caller may provide a hash of key/value pairs to be merged
     # into the context before failure.
     #
+    # Before the given pairs are merged, the current business payload is
+    # preserved. It remains available via the "pre_failure_payload" method even
+    # if the failure details overwrite business keys of the same name.
+    #
     # context - A Hash whose key/value pairs are merged into the existing
     #           Interactor::Context instance. (default: {})
     #
@@ -125,9 +129,37 @@ module Interactor
     #
     # Raises Interactor::Failure initialized with the Interactor::Context.
     def fail!(context = {})
+      @pre_failure_payload = to_h unless failure?
       context.each { |key, value| self[key.to_sym] = value }
       @failure = true
       raise Failure, self
+    end
+
+    # Public: The business payload as it stood when the context was first
+    # failed. Failure details given to "fail!" are merged into the context and
+    # may overwrite business keys of the same name. The "pre_failure_payload"
+    # method preserves the overwritten business values so that both the
+    # original business payload and the actual failure details remain readable,
+    # for example while rolling back.
+    #
+    # Examples
+    #
+    #   context = Interactor::Context.new(why: "business reason")
+    #   # => #<Interactor::Context why="business reason">
+    #   context.pre_failure_payload
+    #   # => nil
+    #   context.fail!(why: "actual failure reason") rescue nil
+    #   # => nil
+    #   context.why
+    #   # => "actual failure reason"
+    #   context.pre_failure_payload
+    #   # => {:why=>"business reason"}
+    #
+    # Returns a Hash of the payload captured before the first failure or nil
+    #   if the context has never been failed. The returned Hash is a copy, so
+    #   mutating it does not affect the context.
+    def pre_failure_payload
+      @pre_failure_payload&.dup
     end
 
     # Internal: Track that an Interactor has been called. The "called!" method
@@ -201,12 +233,18 @@ module Interactor
     #     log_error(message: error_message)
     #   end
     #
-    # Returns the context as a hash, including success and failure
+    # The business payload takes precedence over the lifecycle "success" and
+    # "failure" entries, which only fill in when the payload does not use
+    # those keys. This keeps a business payload carrying its own "success" or
+    # "failure" fields readable alongside the lifecycle failure facts. The
+    # "success?" and "failure?" methods always report the lifecycle state.
+    #
+    # Returns the context as a hash, including success and failure.
     def deconstruct_keys(keys)
-      to_h.merge(
+      {
         success: success?,
         failure: failure?
-      )
+      }.merge(to_h)
     end
   end
 end

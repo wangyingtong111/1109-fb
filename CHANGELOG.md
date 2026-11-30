@@ -1,3 +1,8 @@
+## Unreleased
+
+* [ENHANCEMENT] Let the business payload take precedence over lifecycle keys in `Context#deconstruct_keys`, so payload fields named `success` or `failure` remain readable alongside the lifecycle failure facts
+* [FEATURE] Add `Context#pre_failure_payload` to preserve the business payload as it stood before the first `fail!`, so rollback can read both the original business fields and the actual failure details
+
 ## 3.2.0 / 2025-07-10
 * [BUGFIX] Raise failures from nested contexts [#170]
 * [FEATURE] Add `ostruct` dependency to gemspec.

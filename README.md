@@ -84,6 +84,51 @@ This works because the `call` class method swallows `Interactor::Failure` except
 
 See *Interactors in the Controller*, below, for the recommended usage of `call` and `success?`.
 
+#### Reading Failure Results
+
+The business payload may itself carry fields named `success`, `failure` or
+`why` — for example when mirroring data received from an external service.
+These live alongside the lifecycle failure facts, and both remain readable:
+
+```ruby
+result = ReviewApplication.call(success: true)
+# the interactor fails with context.fail!(why: "missing documents")
+
+result.success  # => true (business payload)
+result.why      # => "missing documents" (failure details, merged in)
+result.success? # => false (lifecycle)
+result.failure? # => true (lifecycle)
+```
+
+The `success?` and `failure?` predicates always report the lifecycle state,
+regardless of payload fields. The same applies to the context stored on a
+raised `Interactor::Failure`.
+
+When failure details overwrite business keys of the same name, the payload as
+it stood before the first failure is preserved:
+
+```ruby
+context = MyOrganizer.call(why: "original business value")
+# an inner interactor failed with context.fail!(why: "actual failure reason")
+
+context.why                 # => "actual failure reason"
+context.pre_failure_payload # => { why: "original business value" }
+```
+
+This is especially useful during rollback, where both the original business
+fields and the actual failure reason may be needed.
+
+`to_h` always returns just the business payload. Pattern matching via
+`deconstruct_keys` merges the lifecycle `success` and `failure` entries under
+the business payload, so payload keys win and the lifecycle facts fill in the
+gaps:
+
+```ruby
+result = ReviewApplication.call(success: true)
+result.deconstruct_keys(nil)
+# => { success: true, failure: true, why: "missing documents" }
+```
+
 ### Hooks
 
 #### Before Hooks

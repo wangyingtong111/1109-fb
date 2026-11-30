@@ -1774,4 +1774,119 @@ describe "Integration" do
       }.to raise_error("foo")
     end
   end
+
+  context "when business payload fields collide with lifecycle failure facts" do
+    let(:review_interactor) {
+      build_interactor do
+        def call
+          context.fail!(why: "missing documents") unless context.documents
+        end
+      end
+    }
+
+    it "reads the external true and this failure from the final context" do
+      result = review_interactor.call(success: true)
+
+      expect(result.success).to eq(true)
+      expect(result.why).to eq("missing documents")
+      expect(result.success?).to eq(false)
+      expect(result.failure?).to eq(true)
+    end
+
+    it "reads the external true and this failure from the exception's context" do
+      error = nil
+
+      begin
+        review_interactor.call!(success: true)
+      rescue Interactor::Failure => failure
+        error = failure
+      end
+
+      expect(error).to be_a(Interactor::Failure)
+      expect(error.context.success).to eq(true)
+      expect(error.context.why).to eq("missing documents")
+      expect(error.context.failure?).to eq(true)
+    end
+
+    it "reads the external true and this failure from pattern matching" do
+      result = review_interactor.call(success: true)
+
+      expect { result => {success: true, failure: true, why: "missing documents"} }.not_to raise_error
+    end
+
+    it "recovers both from the structured export regardless of key order" do
+      exported = review_interactor.call(success: true).deconstruct_keys(nil)
+
+      expect(exported[:success]).to eq(true)
+      expect(exported[:failure]).to eq(true)
+      expect(exported[:why]).to eq("missing documents")
+    end
+
+    it "lets rollback see the original business fields and the actual failure reason" do
+      seen = {}
+      recorder = build_interactor do
+        define_method(:rollback) do
+          seen[:why] = context.why
+          seen[:original_why] = context.pre_failure_payload[:why]
+        end
+      end
+      inner = build_interactor do
+        def call
+          context.fail!(why: "actual failure reason")
+        end
+      end
+      organizer = build_organizer(organize: [recorder, inner])
+
+      result = organizer.call(why: "original business value")
+
+      expect(result.failure?).to eq(true)
+      expect(seen[:why]).to eq("actual failure reason")
+      expect(seen[:original_why]).to eq("original business value")
+    end
+
+    it "keeps the exception's context stable when a returned hash is mutated" do
+      error = nil
+
+      begin
+        review_interactor.call!(success: true)
+      rescue Interactor::Failure => failure
+        error = failure
+      end
+
+      exported = error.context.to_h
+      exported[:success] = false
+      exported[:why] = "tampered"
+      error.context.pre_failure_payload[:success] = false
+
+      expect(error.context.success).to eq(true)
+      expect(error.context.why).to eq("missing documents")
+      expect(error.context.pre_failure_payload[:success]).to eq(true)
+    end
+
+    it "keeps the old result shape for a success call without conflicting fields" do
+      result = build_interactor.call(enabled: false)
+
+      expect(result.success?).to eq(true)
+      expect(result.failure?).to eq(false)
+      expect(result.to_h).to eq({enabled: false})
+      expect(result.deconstruct_keys(nil)).to eq({
+        enabled: false,
+        success: true,
+        failure: false
+      })
+      expect(result.pre_failure_payload).to be_nil
+    end
+
+    it "distinguishes a business value of false from a missing field" do
+      result = build_interactor.call
+
+      expect(result.to_h).to eq({})
+      expect(result.enabled).to be_nil
+
+      exported = result.deconstruct_keys(nil)
+
+      expect(exported).to eq({success: true, failure: false})
+      expect(exported.key?(:enabled)).to eq(false)
+    end
+  end
 end
