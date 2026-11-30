@@ -87,6 +87,16 @@ module I18n
     include MissingTranslation::Base
   end
 
+  class MissingLocalizationName < ArgumentError
+    attr_reader :locale, :key, :position, :fallback_locales
+
+    def initialize(locale, key, position, fallback_locales = [])
+      @locale, @key, @position, @fallback_locales = locale, key, position, fallback_locales
+      candidates = [locale, *fallback_locales].map(&:inspect).join(', ')
+      super "translation missing for name #{key.inspect} at position #{position.inspect} while localizing #{locale.inspect}. Candidates considered were: #{candidates}"
+    end
+  end
+
   class InvalidPluralizationData < ArgumentError
     attr_reader :entry, :count, :key
     def initialize(entry, count, key)

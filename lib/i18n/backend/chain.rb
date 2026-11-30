@@ -79,15 +79,6 @@ module I18n
           end
         end
 
-        def localize(locale, object, format = :default, options = EMPTY_HASH)
-          backends.each do |backend|
-            catch(:exception) do
-              result = backend.localize(locale, object, format, options) and return result
-            end
-          end
-          throw(:exception, I18n::MissingTranslation.new(locale, format, options))
-        end
-
         protected
           def init_translations
             backends.each do |backend|
@@ -107,6 +98,27 @@ module I18n
 
           def namespace_lookup?(result, options)
             result.is_a?(Hash) && !options.has_key?(:count)
+          end
+
+          # Resolves a single localized name entry by first checking every
+          # chained backend for the requested locale, then repeating the lookup
+          # for each configured name-fallback candidate locale. The first
+          # backend/locale combination that holds a present entry wins, so an
+          # existing local entry always takes precedence.
+          def localization_lookup_entry(locale, key, namespace, options)
+            candidate_locales = [locale, *Array(options[:name_fallback] == true ? [] : options[:name_fallback])]
+            candidate_locales.uniq { |candidate| candidate.to_s }.each do |candidate_locale|
+              backends.each do |backend|
+                entry = catch(:exception) do
+                  backend.send(:localization_lookup_entry, candidate_locale, key, namespace, options)
+                end
+                unless entry.nil? || entry.is_a?(I18n::MissingTranslation)
+                  found = entry.is_a?(Array) ? entry.first : entry
+                  return [found, candidate_locale]
+                end
+              end
+            end
+            nil
           end
 
         private

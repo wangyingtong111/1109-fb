@@ -87,6 +87,33 @@ This keeps inherited state safe and lets updates happen by replacing config obje
 * [Gettext support](https://github.com/ruby-i18n/i18n/wiki/Gettext)
 * Translation metadata
 
+## Localized name fallbacks
+
+Regional locale packs sometimes ship a date format while only translating part
+of their month or day name arrays. `I18n.localize` can fill those individual
+missing name positions from other locales without changing the requested
+locale's format string. Pass `:name_fallback` with an ordered list of candidate
+locales and, optionally, a `:name_sources` hash to learn which locale supplied
+each name:
+
+```ruby
+sources = {}
+I18n.l(Date.new(2008, 3, 2),
+       locale: :'fr-CA', format: '%A %d / %^B',
+       name_fallback: [:fr], name_sources: sources)
+# => "dimanche_ca 02 / MARS_FR"
+sources # => { A: :"fr-CA", B: :fr }
+```
+
+The requested locale is always consulted first and a present local name wins
+(an empty string still counts as present). Candidates are only checked, in the
+given order, for the name positions that are actually missing. When a position
+is missing in the requested locale and every candidate, an
+`I18n::MissingLocalizationName` is raised, identifying the locale, name key and
+position. Escaped literals such as `%%B` are left untouched and percent signs
+inside a chosen name are escaped so they are never interpreted as directives.
+Without `:name_fallback`, `localize` keeps its previous behavior.
+
 ## Alternative Backend
 
 * Chain

@@ -26,6 +26,8 @@ module I18n
     fallback_in_progress
     fallback_original_locale
     format
+    name_fallback
+    name_sources
     object
     raise
     resolve

@@ -75,6 +75,14 @@ module I18n
       # Acts the same as +strftime+, but uses a localized version of the
       # format string. Takes a key from the date/time formats translations as
       # a format argument (<em>e.g.</em>, <tt>:short</tt> in <tt>:'date.formats'</tt>).
+      #
+      # When the +:name_fallback+ option is enabled (set to +true+ or an Array of
+      # candidate locales) localized month, day and meridian names are looked up in
+      # the requested locale first and, only when the name position is missing, in
+      # each of the candidate locales in their configured order. Other directives
+      # (including the format string itself) are always resolved in the requested
+      # locale. A hash passed through the +:name_sources+ option is populated with
+      # the locale that actually supplied every used name directive.
       def localize(locale, object, format = :default, options = EMPTY_HASH)
         if object.nil? && options.include?(:default)
           return options[:default]
@@ -88,7 +96,11 @@ module I18n
           format  = I18n.t(:"#{type}.formats.#{key}", **options)
         end
 
-        format = translate_localization_format(locale, object, format, options)
+        if name_fallback_enabled?(options)
+          format = localize_format_with_name_fallbacks(locale, object, format, options)
+        else
+          format = translate_localization_format(locale, object, format, options)
+        end
         object.strftime(format)
       end
 
@@ -107,6 +119,20 @@ module I18n
       end
 
       protected
+
+        LOCALIZATION_NAME_DIRECTIVES = {
+          'a' => [:date, :abbr_day_names,   :wday],
+          'A' => [:date, :day_names,        :wday],
+          'b' => [:date, :abbr_month_names, :mon],
+          'B' => [:date, :month_names,      :mon],
+          'p' => [:time, :am,               :hour],
+          'P' => [:time, :am,               :hour],
+        }.freeze
+
+        # Matches either an escaped +%%+ literal or a localized name directive.
+        # The +^+ flag only applies to day and month names; +%^p+ and +%^P+ are
+        # not localized directives (mirroring the legacy gsub behavior).
+        LOCALIZATION_FORMAT_TOKEN = /%%|%(|\^)([aAbBpP])/
 
         def eager_loaded?
           @eager_loaded ||= false
@@ -303,6 +329,121 @@ module I18n
           end
         rescue MissingTranslationData => e
           e.message
+        end
+
+        # Walks the format string once, leaving +%%+ escapes and every non-name
+        # directive untouched while resolving each localized name directive with
+        # per-locale name fallbacks. Returned names have their +%+ characters
+        # escaped so +strftime+ never interprets them as directives again.
+        def localize_format_with_name_fallbacks(locale, object, format, options)
+          candidates = name_fallback_candidates(options)
+          sources = options[:name_sources]
+
+          format.to_s.gsub(LOCALIZATION_FORMAT_TOKEN) do |token|
+            if token == '%%'
+              token
+            else
+              flag = $1
+              directive = $2
+              # %^p and %^P are not localized name directives.
+              next '' if flag == '^' && %w[p P].include?(directive)
+
+              name, source = resolve_localization_name(locale, object, directive, candidates, options)
+
+              name = name.upcase if flag == '^'
+              record_name_source(sources, directive, flag, source)
+
+              name.gsub('%', '%%')
+            end
+          end
+        end
+
+        # Returns the chosen name together with the locale that supplied it. The
+        # requested locale is checked first and always wins when the position
+        # holds a present value (an empty string counts as present, matching the
+        # regular translate semantics). Candidates are only consulted for the
+        # positions that are actually missing.
+        def resolve_localization_name(locale, object, directive, candidates, options)
+          namespace, key, position_method = LOCALIZATION_NAME_DIRECTIVES[directive]
+          position = localization_name_position(object, directive, position_method)
+
+          each_localization_candidate(locale, candidates) do |candidate_locale|
+            value, value_locale = localization_name_value(object, candidate_locale, namespace, key, directive, position, options)
+            next if value.nil?
+            return [value, value_locale || candidate_locale]
+          end
+
+          raise MissingLocalizationName.new(locale, localization_name_key(object, namespace, key, directive), position, candidates)
+        end
+
+        def each_localization_candidate(locale, candidates)
+          yield locale
+          candidates.each { |candidate| yield candidate unless candidate.to_s == locale.to_s }
+        end
+
+        def localization_name_position(object, directive, position_method)
+          return nil if position_method == :hour
+          object.public_send(position_method)
+        end
+
+        def localization_name_key(object, namespace, key, directive)
+          if %w[p P].include?(directive)
+            :"time.#{object_meridian_indicator(object)}"
+          else
+            :"#{namespace}.#{key}"
+          end
+        end
+
+        def localization_name_value(object, locale, namespace, key, directive, position, options)
+          if %w[p P].include?(directive)
+            key = object_meridian_indicator(object)
+            entry, entry_locale = localization_lookup_entry(locale, key, namespace, options)
+            return if entry.nil?
+            value = entry
+            value = value.upcase if directive == 'p'
+            value = value.downcase if directive == 'P'
+          else
+            entry, entry_locale = localization_lookup_entry(locale, key, namespace, options)
+            return if entry.nil?
+            value = entry[position]
+          end
+          [value, entry_locale]
+        end
+
+        # Looks up the whole name entry (e.g. the month names array) for a
+        # locale. Returns nil when the entry is absent. Backends such as the
+        # Chain override this to consult their individual translation sources.
+        # Returns a +[entry, locale]+ pair so callers can record the locale that
+        # actually supplied the entry.
+        def localization_lookup_entry(locale, key, namespace, options)
+          [I18n.t!(key, **localization_name_options(options).merge(
+            :locale => locale, :scope => namespace, :raise => false
+          )), locale]
+        rescue I18n::MissingTranslation::Base
+          nil
+        end
+
+        def object_meridian_indicator(object)
+          hour = object.respond_to?(:hour) ? object.hour : 0
+          hour < 12 ? :am : :pm
+        end
+
+        def localization_name_options(options)
+          Utils.except(options, :name_fallback, :name_sources, :format, :object, :raise)
+        end
+
+        def record_name_source(sources, directive, flag, source)
+          return unless sources.is_a?(Hash)
+          sources[directive.to_sym] = source unless sources.frozen?
+        end
+
+        def name_fallback_enabled?(options)
+          options.key?(:name_fallback) && options[:name_fallback] != false && !options[:name_fallback].nil?
+        end
+
+        def name_fallback_candidates(options)
+          fallback = options[:name_fallback]
+          fallback == true ? [] : Array(fallback)
         end
 
         def pluralization_key(entry, count)
