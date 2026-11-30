@@ -310,6 +310,63 @@ If the object to be marshalled has a relationship to an object of the same type,
     #     }
     # }
 
+.. _polymorphic-nesting:
+
+Nesting one of several schemas
+------------------------------
+
+Pass a mapping of discriminator values to schemas to select one child schema
+before any child field conversion or validation runs.
+
+.. code-block:: python
+
+    class LinkSchema(Schema):
+        title = fields.Str()
+        url = fields.Url(required=True)
+
+
+    class AttachmentSchema(Schema):
+        title = fields.Str()
+        file = fields.Str(required=True)
+
+
+    class RequestSchema(Schema):
+        item = fields.Nested(
+            {"link": LinkSchema, "attachment": AttachmentSchema},
+            discriminator="kind",
+        )
+
+
+    request = RequestSchema().load(
+        {
+            "item": {
+                "kind": "attachment",
+                "title": "Specification",
+                "file": "spec.pdf",
+            }
+        }
+    )
+
+The selected kind is included in loaded and dumped data, so a dump can be
+loaded back through the same field without losing the branch. Field-level
+``unknown``, ``partial``, ``only``, and ``exclude`` options are forwarded to
+the selected schema. A missing or unknown discriminator is reported at the
+discriminator key.
+
+For partial updates where the original kind is already known, pass it through
+the call context instead of repeating it in the payload::
+
+    request = RequestSchema().load(
+        {"item": {"title": "Updated"}},
+        partial=True,
+        kind="attachment",
+    )
+
+The same fixed kind can be declared on the field with
+``fields.Nested(schemas, kind="attachment")``. If a payload supplies a
+different kind than the explicit context, loading fails at the discriminator
+instead of trying or merging another branch.
+
 Next steps
 ----------
 

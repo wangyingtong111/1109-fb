@@ -18,6 +18,7 @@ from typing import Unpack
 
 from marshmallow import class_registry, types, utils, validate
 from marshmallow.constants import missing as missing_
+from marshmallow.error_store import ErrorStore
 from marshmallow.exceptions import (
     StringNotCollectionError,
     ValidationError,
@@ -41,6 +42,7 @@ __all__ = [
     "DateTime",
     "Decimal",
     "Dict",
+    "DiscriminatedNested",
     "Email",
     "Enum",
     "Field",
@@ -58,14 +60,18 @@ __all__ = [
     "Method",
     "NaiveDateTime",
     "Nested",
+    "NestedOneOf",
     "Number",
+    "OneOf",
     "Pluck",
+    "PolymorphicNested",
     "Raw",
     "Str",
     "String",
     "Time",
     "TimeDelta",
     "Tuple",
+    "Union",
     "Url",
 ]
 
@@ -505,6 +511,7 @@ class Nested(Field):
     :param nested: `Schema <marshmallow.Schema>` instance, class, class name (string), dictionary, or callable that
         returns a `Schema <marshmallow.Schema>` or dictionary.
         Dictionaries are converted with `Schema.from_dict <marshmallow.Schema.from_dict>`.
+        A mapping of discriminator values to schemas enables polymorphic nesting.
     :param exclude: A list or tuple of fields to exclude.
     :param only: A list or tuple of fields to marshal. If `None`, all fields are marshalled.
         This parameter takes precedence over ``exclude``.
@@ -514,11 +521,27 @@ class Nested(Field):
         If `True | False`, nested `[nested_field].schema.many` is overridden.
     :param unknown: Whether to exclude, include, or raise an error for unknown
         fields in the data. Use `EXCLUDE`, `INCLUDE` or `RAISE`.
+    :param discriminator: Name of the external field used to select a schema when
+        ``nested`` (or ``schemas``) is a mapping. Defaults to ``"kind"``.
+    :param schemas: Mapping of discriminator values to schemas. An alternative to
+        passing the mapping as ``nested``.
+    :param kind: A fixed discriminator value, or a mapping of discriminator values
+        to schemas. A fixed value is useful for partial updates where the input
+        omits the discriminator. An explicitly supplied input discriminator that
+        conflicts with it is rejected.
+    :param default_kind: Alias for a fixed discriminator value.
+    :param strip_kind: If `True`, do not add the discriminator to loaded or dumped
+        data when the selected schema does not declare it.
     :param kwargs: The same keyword arguments that :class:`Field` receives.
     """
 
     #: Default error messages.
-    default_error_messages = {"type": "Invalid type."}
+    default_error_messages = {
+        "type": "Invalid type.",
+        "missing_kind": "Missing data for required field.",
+        "unknown_kind": "Unknown kind {kind!r}. Must be one of: {choices}.",
+        "kind_conflict": "Kind {kind!r} conflicts with expected kind {expected!r}.",
+    }
 
     def __init__(
         self,
@@ -528,77 +551,241 @@ class Nested(Field):
             | str
             | dict[str, Field]
             | typing.Callable[[], Schema | SchemaMeta | str | dict[str, Field]]
-        ),
+            | _Mapping[typing.Any, typing.Any]
+            | None
+        ) = None,
         *,
         only: types.StrSequenceOrSet | None = None,
         exclude: types.StrSequenceOrSet = (),
         many: bool | None = None,
         unknown: types.UnknownOption | None = None,
+        discriminator: str | None = None,
+        kind: typing.Any = missing_,
+        schemas: _Mapping[typing.Any, typing.Any] | None = None,
+        by_kind: _Mapping[typing.Any, typing.Any] | None = None,
+        schema_map: _Mapping[typing.Any, typing.Any] | None = None,
+        schema_by_kind: _Mapping[typing.Any, typing.Any] | None = None,
+        schemas_by_kind: _Mapping[typing.Any, typing.Any] | None = None,
+        type_schemas: _Mapping[typing.Any, typing.Any] | None = None,
+        kind_schemas: _Mapping[typing.Any, typing.Any] | None = None,
+        variants: _Mapping[typing.Any, typing.Any] | None = None,
+        choices: _Mapping[typing.Any, typing.Any] | None = None,
+        kind_field: str | None = None,
+        type_field: str | None = None,
+        kind_key: str | None = None,
+        type_key: str | None = None,
+        selector: str | None = None,
+        default_kind: typing.Any = missing_,
+        context_kind: typing.Any = missing_,
+        expected_kind: typing.Any = missing_,
+        selected_kind: typing.Any = missing_,
+        fixed_kind: typing.Any = missing_,
+        static_kind: typing.Any = missing_,
+        strip_kind: bool = False,
         **kwargs: Unpack[_BaseFieldKwargs],
     ):
-        # Raise error if only or exclude is passed as string, not list of strings
         if only is not None and not utils.is_sequence_but_not_string(only):
             raise StringNotCollectionError('"only" should be a collection of strings.')
         if not utils.is_sequence_but_not_string(exclude):
             raise StringNotCollectionError(
                 '"exclude" should be a collection of strings.'
             )
+
+        mapping_values = [
+            value
+            for value in (
+                schemas,
+                by_kind,
+                schema_map,
+                schema_by_kind,
+                schemas_by_kind,
+                type_schemas,
+                kind_schemas,
+                variants,
+                choices,
+            )
+            if value is not None
+        ]
+        if isinstance(kind, _Mapping):
+            mapping_values.insert(0, kind)
+            kind = missing_
+        if (
+            isinstance(nested, _Mapping)
+            and nested
+            and not self._is_field_mapping(nested)
+        ):
+            mapping_values.insert(0, nested)
+            nested = None
+
+        declared_schemas: dict[typing.Any, typing.Any] = {}
+        for mapping in mapping_values:
+            declared_schemas.update(mapping)
+
+        static_kind = missing_
+        for candidate in (
+            default_kind,
+            context_kind,
+            expected_kind,
+            selected_kind,
+            fixed_kind,
+            static_kind,
+        ):
+            if candidate is not missing_:
+                static_kind = candidate
+                break
+        if kind is not missing_:
+            if (
+                declared_schemas
+                and kind not in declared_schemas
+                and kind
+                in {
+                    "kind",
+                    "type",
+                    "kind_field",
+                    "type_field",
+                }
+            ):
+                discriminator = discriminator or kind
+            elif static_kind is missing_:
+                static_kind = kind
+
+        if declared_schemas and nested is not None:
+            raise ValueError(
+                "Pass either a fixed schema or a mapping of schemas to `Nested`, not both."
+            )
+
+        discriminator = next(
+            (
+                value
+                for value in (
+                    discriminator,
+                    kind_field,
+                    type_field,
+                    kind_key,
+                    type_key,
+                    selector,
+                )
+                if value is not None
+            ),
+            "kind",
+        )
+
+        # Raise error if only or exclude is passed as string, not list of strings
         self.nested = nested
         self.only = only
         self.exclude = exclude
         self.many = many
         self.unknown = unknown
+        self.discriminator = discriminator
+        self.kind_field = discriminator
+        self.type_field = discriminator
+        self.kind = static_kind
+        self.strip_kind = strip_kind
+        self._kind_schemas = declared_schemas
+        self.kind_schemas = self._kind_schemas
+        self._schema_cache: dict[typing.Any, Schema] = {}
+        self._discriminator_attributes: set[str] | None = None
         self._schema: Schema | None = None  # Cached Schema instance
         super().__init__(**kwargs)
+
+    @staticmethod
+    def _is_field_mapping(value: _Mapping[typing.Any, typing.Any]) -> bool:
+        return all(
+            isinstance(item, Field)
+            or (isinstance(item, type) and issubclass(item, Field))
+            for item in value.values()
+        )
+
+    @property
+    def _is_polymorphic(self) -> bool:
+        return bool(self._kind_schemas)
 
     @property
     def schema(self) -> Schema:
         """The nested Schema object."""
+        if self._is_polymorphic:
+            raise ValueError(
+                "Polymorphic `Nested` fields have multiple schemas. "
+                "Use `schema_for(kind)` or `schemas` instead."
+            )
         if not self._schema:
-            # defer the import of `marshmallow.schema` to avoid circular imports
-            from marshmallow.schema import Schema, SchemaMeta  # noqa: PLC0415
-
-            nested = self.nested
-            if callable(nested) and not isinstance(nested, SchemaMeta):
-                nested = nested()
-
-            if isinstance(nested, dict):
-                nested = Schema.from_dict(nested)
-
-            if isinstance(nested, Schema):
-                self._schema = copy.copy(nested)
-                # Respect only and exclude and many passed from parent and re-initialize fields
-                set_class = typing.cast("type[set]", self._schema.set_class)
-                if self.only is not None:
-                    if self._schema.only is not None:
-                        original = self._schema.only
-                    else:  # only=None -> all fields
-                        original = self._schema.fields.keys()
-                    self._schema.only = set_class(self.only) & set_class(original)
-                if self.exclude:
-                    original = self._schema.exclude
-                    self._schema.exclude = set_class(self.exclude) | set_class(original)
-                if self.many is not None:
-                    self._schema.many = self.many
-                self._schema._init_fields()
-            else:
-                if isinstance(nested, type) and issubclass(nested, Schema):
-                    schema_class: type[Schema] = nested
-                elif not isinstance(nested, (str, bytes)):
-                    raise ValueError(
-                        "`Nested` fields must be passed a "
-                        f"`Schema`, not {nested.__class__}."
-                    )
-                else:
-                    schema_class = class_registry.get_class(nested, all=False)
-                self._schema = schema_class(
-                    many=bool(self.many),
-                    only=self.only,
-                    exclude=self.exclude,
-                    load_only=self._nested_normalized_option("load_only"),
-                    dump_only=self._nested_normalized_option("dump_only"),
-                )
+            self._schema = self._resolve_schema(self.nested, many=self.many)
         return self._schema
+
+    def _resolve_schema(self, nested, *, many: bool | None = None) -> Schema:
+        # defer the import of `marshmallow.schema` to avoid circular imports
+        from marshmallow.schema import Schema, SchemaMeta  # noqa: PLC0415
+
+        if callable(nested) and not isinstance(nested, SchemaMeta):
+            nested = nested()
+
+        if isinstance(nested, dict):
+            nested = Schema.from_dict(nested)
+
+        if isinstance(nested, Schema):
+            schema = copy.copy(nested)
+            # Respect only and exclude and many passed from parent and re-initialize fields
+            set_class = typing.cast("type[set]", schema.set_class)
+            if self.only is not None:
+                if schema.only is not None:
+                    original = schema.only
+                else:  # only=None -> all fields
+                    original = schema.fields.keys()
+                schema.only = set_class(self.only) & set_class(original)
+            if self.exclude:
+                original = schema.exclude
+                schema.exclude = set_class(self.exclude) | set_class(original)
+            if many is not None:
+                schema.many = many
+            schema._init_fields()
+            return schema
+
+        if isinstance(nested, type) and issubclass(nested, Schema):
+            schema_class: type[Schema] = nested
+        elif not isinstance(nested, (str, bytes)):
+            raise ValueError(
+                f"`Nested` fields must be passed a `Schema`, not {nested.__class__}."
+            )
+        else:
+            schema_class = class_registry.get_class(nested, all=False)
+        return schema_class(
+            many=bool(self.many if many is None else many),
+            only=self.only,
+            exclude=self.exclude,
+            load_only=self._nested_normalized_option("load_only"),
+            dump_only=self._nested_normalized_option("dump_only"),
+        )
+
+    def schema_for(self, kind: typing.Any) -> Schema:
+        """Return the schema declared for ``kind``."""
+        try:
+            nested = self._kind_schemas[kind]
+        except KeyError:
+            choices = ", ".join(str(item) for item in self._kind_schemas)
+            raise ValidationError(
+                {
+                    self.discriminator: [
+                        self.error_messages["unknown_kind"].format(
+                            kind=kind, choices=choices
+                        )
+                    ]
+                }
+            ) from None
+        if kind not in self._schema_cache:
+            self._schema_cache[kind] = self._resolve_schema(nested, many=False)
+        return self._schema_cache[kind]
+
+    get_schema = schema_for
+
+    @property
+    def schemas(self) -> dict[typing.Any, Schema]:
+        """Mapping of discriminator values to resolved schemas."""
+        return {kind: self.schema_for(kind) for kind in self._kind_schemas}
+
+    @property
+    def schema_map(self) -> _Mapping[typing.Any, typing.Any]:
+        """Mapping of discriminator values to declared schema values."""
+        return self._kind_schemas
 
     def _nested_normalized_option(self, option_name: str) -> list[str]:
         nested_field = f"{self.name}."
@@ -609,6 +796,17 @@ class Nested(Field):
         ]
 
     def _serialize(self, nested_obj, attr, obj, **kwargs):
+        if self._is_polymorphic:
+            if nested_obj is None:
+                return None
+            if self.many:
+                if not utils.is_collection(nested_obj):
+                    raise self.make_error(
+                        "type", input=nested_obj, type=nested_obj.__class__.__name__
+                    )
+                return [self._dump_one(item) for item in nested_obj]
+            return self._dump_one(nested_obj)
+
         # Load up the schema first. This allows a RegistryError to be raised
         # if an invalid schema name was passed
         schema = self.schema
@@ -618,6 +816,12 @@ class Nested(Field):
         return schema.dump(nested_obj, many=many)
 
     def _test_collection(self, value: typing.Any) -> None:
+        if self._is_polymorphic:
+            if self.many and not utils.is_collection(value):
+                raise self.make_error(
+                    "type", input=value, type=value.__class__.__name__
+                )
+            return
         many = self.schema.many or self.many
         if many and not utils.is_collection(value):
             raise self.make_error("type", input=value, type=value.__class__.__name__)
@@ -651,8 +855,249 @@ class Nested(Field):
         .. versionchanged:: 3.0.0
             Add ``partial`` parameter.
         """
+        if not self._is_polymorphic:
+            self._test_collection(value)
+            return self._load(value, partial=partial)
+
         self._test_collection(value)
-        return self._load(value, partial=partial)
+        if self.many:
+            return self._load_many(value, partial=partial)
+        return self._load_one(value, partial=partial)
+
+    def _schema_declares_discriminator(self, schema: Schema) -> bool:
+        for attr_name, field_obj in schema.load_fields.items():
+            external_name = (
+                field_obj.data_key if field_obj.data_key is not None else attr_name
+            )
+            if external_name == self.discriminator:
+                return True
+        return False
+
+    def _context_paths(self) -> list[str]:
+        paths: list[str] = []
+        if self.name:
+            paths.append(self.name)
+        if self.data_key:
+            paths.append(self.data_key)
+        if self.attribute:
+            paths.append(self.attribute)
+
+        names = []
+        field: Field | Schema | None = self
+        while isinstance(field, Field):
+            if field.name:
+                names.append(field.name)
+            field = field.parent
+        if names:
+            paths.append(".".join(reversed(names)))
+        return list(dict.fromkeys(paths))
+
+    def _kind_from_context(self, context: typing.Any) -> typing.Any:
+        if context is None:
+            return missing_
+        if not isinstance(context, _Mapping):
+            return context
+
+        result = missing_
+        for key in self._context_paths():
+            if key in context:
+                value = context[key]
+                if isinstance(value, _Mapping):
+                    result = value.get(
+                        "kind",
+                        value.get("type", value.get("value", missing_)),
+                    )
+                else:
+                    result = value
+                break
+
+        if result is missing_:
+            for container_name in ("fields", "polymorphic", "context"):
+                container = context.get(container_name)
+                if isinstance(container, _Mapping):
+                    value = self._kind_from_context(container)
+                    if value is not missing_:
+                        result = value
+                        break
+
+        if result is missing_:
+            for key in (
+                "kind",
+                "type",
+                "value",
+                "selection",
+                "selected_kind",
+                "default_kind",
+                "expected_kind",
+            ):
+                if key in context:
+                    result = context[key]
+                    break
+        return result
+
+    def _expected_kind(self) -> typing.Any:
+        if self.kind is not missing_:
+            return self.kind
+        context = utils.get_selection_context()
+        if context is None:
+            context = getattr(self.root, "context", None)
+        return self._kind_from_context(context)
+
+    def _select_kind(self, kind: typing.Any) -> typing.Any:
+        expected = self._expected_kind()
+        if kind is missing_:
+            if expected is missing_:
+                raise ValidationError(
+                    {self.discriminator: [self.error_messages["missing_kind"]]}
+                )
+            kind = expected
+        elif expected is not missing_ and kind != expected:
+            raise ValidationError(
+                {
+                    self.discriminator: [
+                        self.error_messages["kind_conflict"].format(
+                            kind=kind, expected=expected
+                        )
+                    ]
+                }
+            )
+
+        if kind not in self._kind_schemas:
+            choices = ", ".join(str(item) for item in self._kind_schemas)
+            raise ValidationError(
+                {
+                    self.discriminator: [
+                        self.error_messages["unknown_kind"].format(
+                            kind=kind, choices=choices
+                        )
+                    ]
+                }
+            )
+        return kind
+
+    def _ensure_kind(self, data: typing.Any, kind: typing.Any) -> None:
+        if self.strip_kind:
+            return
+        if isinstance(data, _Mapping):
+            try:
+                if self.discriminator not in data:
+                    data[self.discriminator] = kind
+            except (AttributeError, TypeError):
+                pass
+            return
+        try:
+            if getattr(data, self.discriminator, missing_) is missing_:
+                setattr(data, self.discriminator, kind)
+        except (AttributeError, TypeError):
+            pass
+
+    def _load_one(
+        self,
+        value: typing.Any,
+        *,
+        partial: bool | types.StrSequenceOrSet | None = None,
+    ):
+        if not isinstance(value, _Mapping):
+            raise self.make_error("type", input=value, type=value.__class__.__name__)
+
+        raw_kind = value.get(self.discriminator, missing_)
+        kind = self._select_kind(raw_kind)
+        schema = self.schema_for(kind)
+        declares_discriminator = self._schema_declares_discriminator(schema)
+
+        payload = value
+        if not declares_discriminator:
+            payload = {
+                key: item for key, item in value.items() if key != self.discriminator
+            }
+        elif raw_kind is missing_:
+            payload = {**value, self.discriminator: kind}
+
+        try:
+            valid_data = schema.load(payload, unknown=self.unknown, partial=partial)
+        except ValidationError as error:
+            self._ensure_kind(error.valid_data, kind)
+            raise ValidationError(
+                error.messages, valid_data=error.valid_data
+            ) from error
+        self._ensure_kind(valid_data, kind)
+        return valid_data
+
+    def _load_many(
+        self,
+        value: typing.Iterable[typing.Any],
+        *,
+        partial: bool | types.StrSequenceOrSet | None = None,
+    ):
+        error_store = ErrorStore()
+        opts = getattr(self.root, "opts", None)
+        index_errors = getattr(opts, "index_errors", True)
+        result = []
+        has_errors = False
+        for index, item in enumerate(value):
+            try:
+                result.append(self._load_one(item, partial=partial))
+            except ValidationError as error:
+                has_errors = True
+                error_store.store_error(
+                    error.messages, index=index if index_errors else None
+                )
+                result.append(error.valid_data if error.valid_data is not None else {})
+        if has_errors:
+            raise ValidationError(error_store.errors, valid_data=result)
+        return result
+
+    def _discriminator_attribute_names(self) -> set[str]:
+        if self._discriminator_attributes is None:
+            names = {self.discriminator}
+            for kind in self._kind_schemas:
+                schema = self.schema_for(kind)
+                for attr_name, field_obj in schema.fields.items():
+                    external_name = (
+                        field_obj.data_key
+                        if field_obj.data_key is not None
+                        else attr_name
+                    )
+                    if external_name == self.discriminator:
+                        names.add(attr_name)
+                        if field_obj.attribute:
+                            names.add(field_obj.attribute)
+            self._discriminator_attributes = names
+        return self._discriminator_attributes
+
+    def _kind_from_object(self, obj: typing.Any) -> typing.Any:
+        if isinstance(obj, _Mapping) and self.discriminator in obj:
+            return obj[self.discriminator]
+        for attr_name in self._discriminator_attribute_names():
+            value = utils.get_value(obj, attr_name, missing_)
+            if value is not missing_:
+                return value
+        return missing_
+
+    def _dump_one(self, obj: typing.Any):
+        kind = self._select_kind(self._kind_from_object(obj))
+        result = self.schema_for(kind).dump(obj, many=False)
+        self._ensure_kind(result, kind)
+        return result
+
+
+class PolymorphicNested(Nested):
+    """`Nested <marshmallow.fields.Nested>` with discriminator-based schema selection."""
+
+
+class OneOf(PolymorphicNested):
+    """Alias for :class:`PolymorphicNested`."""
+
+
+class DiscriminatedNested(PolymorphicNested):
+    """Alias for :class:`PolymorphicNested`."""
+
+
+class Union(PolymorphicNested):
+    """Alias for :class:`PolymorphicNested`."""
+
+
+NestedOneOf = PolymorphicNested
 
 
 class Pluck(Nested):

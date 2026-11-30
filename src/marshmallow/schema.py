@@ -36,6 +36,8 @@ from marshmallow.utils import (
     get_value,
     is_collection,
     is_sequence_but_not_string,
+    pop_selection_context,
+    push_selection_context,
     set_value,
 )
 
@@ -545,7 +547,15 @@ class Schema(metaclass=SchemaMeta):
             ret[key] = value
         return ret
 
-    def dump(self, obj: typing.Any, *, many: bool | None = None):
+    def dump(
+        self,
+        obj: typing.Any,
+        *,
+        many: bool | None = None,
+        context: typing.Any = None,
+        kind: typing.Any = missing,
+        polymorphic: typing.Any = None,
+    ):
         """Serialize an object to native Python data types according to this
         Schema's fields.
 
@@ -561,24 +571,39 @@ class Schema(metaclass=SchemaMeta):
         .. versionchanged:: 3.0.0rc9
             Validation no longer occurs upon serialization.
         """
-        many = self.many if many is None else bool(many)
-        if self._hooks[PRE_DUMP]:
-            processed_obj = self._invoke_dump_processors(
-                PRE_DUMP, obj, many=many, original_data=obj
-            )
-        else:
-            processed_obj = obj
+        token = push_selection_context(
+            context=context, kind=kind, polymorphic=polymorphic
+        )
+        try:
+            many = self.many if many is None else bool(many)
+            if self._hooks[PRE_DUMP]:
+                processed_obj = self._invoke_dump_processors(
+                    PRE_DUMP, obj, many=many, original_data=obj
+                )
+            else:
+                processed_obj = obj
 
-        result = self._serialize(processed_obj, many=many)
+            result = self._serialize(processed_obj, many=many)
 
-        if self._hooks[POST_DUMP]:
-            result = self._invoke_dump_processors(
-                POST_DUMP, result, many=many, original_data=obj
-            )
+            if self._hooks[POST_DUMP]:
+                result = self._invoke_dump_processors(
+                    POST_DUMP, result, many=many, original_data=obj
+                )
 
-        return result
+            return result
+        finally:
+            pop_selection_context(token)
 
-    def dumps(self, obj: typing.Any, *args, many: bool | None = None, **kwargs):
+    def dumps(
+        self,
+        obj: typing.Any,
+        *args,
+        many: bool | None = None,
+        context: typing.Any = None,
+        kind: typing.Any = missing,
+        polymorphic: typing.Any = None,
+        **kwargs,
+    ):
         """Same as :meth:`dump`, except return a JSON-encoded string.
 
         :param obj: The object to serialize.
@@ -591,7 +616,13 @@ class Schema(metaclass=SchemaMeta):
             A :exc:`ValidationError <marshmallow.exceptions.ValidationError>` is raised
             if ``obj`` is invalid.
         """
-        serialized = self.dump(obj, many=many)
+        serialized = self.dump(
+            obj,
+            many=many,
+            context=context,
+            kind=kind,
+            polymorphic=polymorphic,
+        )
         return self.opts.render_module.dumps(serialized, *args, **kwargs)
 
     def _deserialize(
@@ -711,6 +742,9 @@ class Schema(metaclass=SchemaMeta):
         many: bool | None = None,
         partial: bool | types.StrSequenceOrSet | None = None,
         unknown: types.UnknownOption | None = None,
+        context: typing.Any = None,
+        kind: typing.Any = missing,
+        polymorphic: typing.Any = None,
     ):
         """Deserialize a data structure to an object defined by this Schema's fields.
 
@@ -731,9 +765,15 @@ class Schema(metaclass=SchemaMeta):
             A :exc:`ValidationError <marshmallow.exceptions.ValidationError>` is raised
             if invalid data are passed.
         """
-        return self._do_load(
-            data, many=many, partial=partial, unknown=unknown, postprocess=True
+        token = push_selection_context(
+            context=context, kind=kind, polymorphic=polymorphic
         )
+        try:
+            return self._do_load(
+                data, many=many, partial=partial, unknown=unknown, postprocess=True
+            )
+        finally:
+            pop_selection_context(token)
 
     def loads(
         self,
@@ -743,6 +783,9 @@ class Schema(metaclass=SchemaMeta):
         many: bool | None = None,
         partial: bool | types.StrSequenceOrSet | None = None,
         unknown: types.UnknownOption | None = None,
+        context: typing.Any = None,
+        kind: typing.Any = missing,
+        polymorphic: typing.Any = None,
         **kwargs,
     ):
         """Same as :meth:`load`, except it uses `marshmallow.Schema.Meta.render_module` to deserialize
@@ -768,7 +811,15 @@ class Schema(metaclass=SchemaMeta):
             Rename ``json_module`` parameter to ``s``.
         """
         data = self.opts.render_module.loads(s, **kwargs)
-        return self.load(data, many=many, partial=partial, unknown=unknown)
+        return self.load(
+            data,
+            many=many,
+            partial=partial,
+            unknown=unknown,
+            context=context,
+            kind=kind,
+            polymorphic=polymorphic,
+        )
 
     def _run_validator(
         self,
@@ -818,6 +869,9 @@ class Schema(metaclass=SchemaMeta):
         *,
         many: bool | None = None,
         partial: bool | types.StrSequenceOrSet | None = None,
+        context: typing.Any = None,
+        kind: typing.Any = missing,
+        polymorphic: typing.Any = None,
     ) -> dict[str, list[str]]:
         """Validate `data` against the schema, returning a dictionary of
         validation errors.
@@ -831,10 +885,15 @@ class Schema(metaclass=SchemaMeta):
             will be ignored. Use dot delimiters to specify nested fields.
         :return: A dictionary of validation errors.
         """
+        token = push_selection_context(
+            context=context, kind=kind, polymorphic=polymorphic
+        )
         try:
             self._do_load(data, many=many, partial=partial, postprocess=False)
         except ValidationError as exc:
             return typing.cast("dict[str, list[str]]", exc.messages)
+        finally:
+            pop_selection_context(token)
         return {}
 
     ##### Private Helpers #####

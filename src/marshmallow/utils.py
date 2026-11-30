@@ -6,8 +6,59 @@ import datetime as dt
 import inspect
 import typing
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 
 from marshmallow.constants import missing
+
+_selection_context: ContextVar[typing.Any] = ContextVar(
+    "marshmallow_selection_context", default=None
+)
+
+
+def get_selection_context() -> typing.Any:
+    """Return the explicit polymorphic selection context for the current call."""
+    return _selection_context.get()
+
+
+def push_selection_context(
+    *,
+    context: typing.Any = None,
+    kind: typing.Any = missing,
+    polymorphic: typing.Any = None,
+):
+    """Set selection context for the duration of a schema (de)serialization call.
+
+    Returns a token suitable for :func:`pop_selection_context`, or ``None`` if
+    no new context was supplied.
+    """
+    supplied = {
+        "kind": kind,
+        "polymorphic": polymorphic,
+    }
+    supplied = {key: value for key, value in supplied.items() if value is not missing}
+    if context is not None:
+        supplied["context"] = context
+    if not supplied:
+        return None
+
+    existing = _selection_context.get()
+    if existing is None:
+        value: typing.Any = (
+            supplied["context"]
+            if len(supplied) == 1 and "context" in supplied
+            else supplied
+        )
+    elif all(isinstance(item, Mapping) for item in (existing, supplied)):
+        value = {**existing, **supplied}
+    else:
+        value = supplied
+    return _selection_context.set(value)
+
+
+def pop_selection_context(token) -> None:
+    """Reset selection context previously set by :func:`push_selection_context`."""
+    if token is not None:
+        _selection_context.reset(token)
 
 
 def is_generator(obj) -> typing.TypeGuard[typing.Generator]:
