@@ -9,3 +9,4 @@ docs/_build
 *.egg/
 .coverage
 coverage.xml
+.test_wizard_uploads/

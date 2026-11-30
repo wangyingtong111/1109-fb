@@ -568,6 +568,14 @@ Advanced ``WizardView`` methods
     the cleaned data, the stored values are revalidated through the form. If
     the data doesn't validate, ``None`` will be returned.
 
+    The stored values are validated at most once for a given input: the result
+    is cached per step and the cache is invalidated only when new input is
+    saved for that step. Every call returns a fresh copy of the container
+    structure, so callers (such as a preview view) may freely change lists or
+    dictionaries without affecting the cached data used by conditions and other
+    callers. Non-container values, including uploaded files and lazy objects,
+    are shared by reference and are never read or copied by the copying step.
+
 .. method:: WizardView.get_all_cleaned_data()
 
     This method returns a merged dictionary of all form steps' ``cleaned_data``

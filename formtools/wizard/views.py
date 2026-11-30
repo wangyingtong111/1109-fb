@@ -14,6 +14,8 @@ from .forms import ManagementForm
 from .storage import get_storage
 from .storage.exceptions import NoFileStorageConfigured
 
+_MISSING = object()
+
 
 def normalize_name(name):
     """
@@ -27,6 +29,52 @@ def normalize_name(name):
     """
     new = re.sub('(((?<=[a-z])[A-Z])|([A-Z](?![A-Z]|$)))', '_\\1', name)
     return new.lower().strip('_')
+
+
+def _copy_cleaned_data(value):
+    """
+    Return a copy of ``value`` that callers can mutate freely without
+    touching the wizard's cached cleaned data.
+
+    Only built-in container structures are duplicated; every other object
+    (uploaded files, lazy values, model instances, ...) is shared by
+    reference. Nested containers that appear more than once keep being the
+    same object in the copy, and file-like objects are never read or copied.
+    """
+    memo = {}
+
+    def copy(value):
+        if isinstance(value, dict):
+            if id(value) in memo:
+                return memo[id(value)]
+            new_value = value.copy()
+            memo[id(value)] = new_value
+            for key, item in new_value.items():
+                new_value[key] = copy(item)
+            return new_value
+        if isinstance(value, list):
+            if id(value) in memo:
+                return memo[id(value)]
+            new_value = value.copy()
+            memo[id(value)] = new_value
+            for index, item in enumerate(new_value):
+                new_value[index] = copy(item)
+            return new_value
+        if isinstance(value, tuple):
+            if id(value) in memo:
+                return memo[id(value)]
+            new_value = type(value)(copy(item) for item in value)
+            memo[id(value)] = new_value
+            return new_value
+        if isinstance(value, set):
+            if id(value) in memo:
+                return memo[id(value)]
+            new_value = type(value)(value)
+            memo[id(value)] = new_value
+            return new_value
+        return value
+
+    return copy(value)
 
 
 class StepsHelper:
@@ -201,6 +249,15 @@ class WizardView(TemplateView):
         # TODO: Add some kind of unique id to prefix
         return normalize_name(self.__class__.__name__)
 
+    @property
+    def _cleaned_data_generation(self):
+        """
+        Per-step input generations, persisted in the storage so they survive
+        across requests of the same wizard run. A cache entry is only valid
+        for the input generation it was produced from.
+        """
+        return self.storage.extra_data.setdefault('_cleaned_data_generation', {})
+
     def get_form_list(self):
         """
         This method returns a form_list based on the initial form list but
@@ -305,6 +362,13 @@ class WizardView(TemplateView):
             # form refreshed, change current step
             self.storage.current_step = form_current_step
 
+        # New POST input is arriving for the submitted step. Any value cached
+        # before this point (including a "not validated yet" None produced
+        # while evaluating conditions) belongs to older input.
+        generations = self._cleaned_data_generation
+        current = self.steps.current
+        generations[current] = generations.get(current, 0) + 1
+
         # get the form for the current step
         form = self.get_form(data=self.request.POST, files=self.request.FILES)
 
@@ -316,9 +380,6 @@ class WizardView(TemplateView):
             # Clear caches as changed step data could affect conditions
             del self._resolved_form_list
             del self._cache_signature
-            for attr_name in list(self.__dict__.keys()):
-                if attr_name.startswith('_cleaned_data_cache_'):
-                    delattr(self, attr_name)
 
             # check if the current step is the last step
             if self.steps.current == self.steps.last:
@@ -521,22 +582,35 @@ class WizardView(TemplateView):
         Returns the cleaned data for a given `step`. Before returning the
         cleaned data, the stored values are revalidated through the form.
         If the data doesn't validate, None will be returned.
+
+        The stored values are validated at most once for a given input; a
+        copy of the container structure is returned on every call so callers
+        can modify it without polluting the cached result or other callers.
+        Non-container values (such as uploaded files or lazy objects) stay the
+        same object and their streams are never read or copied.
         """
         if step in self.form_list:
             cache_key = f'_cleaned_data_cache_{step}'
-            if cached_data := getattr(self, cache_key, None):
-                return cached_data
+            generation = self._cleaned_data_generation.get(step, 0)
+            cached = self.__dict__.get(cache_key, _MISSING)
+            if cached is not _MISSING and cached[0] == generation:
+                cached_data = cached[1]
+                if cached_data is None:
+                    return None
+                return _copy_cleaned_data(cached_data)
             form_obj = self.get_form(
                 step=step,
                 data=self.storage.get_step_data(step),
                 files=self.storage.get_step_files(step),
             )
             if form_obj.is_valid():
-                cleaned_data = form_obj.cleaned_data
-                setattr(self, cache_key, cleaned_data)
-                return cleaned_data
+                result = form_obj.cleaned_data
             else:
-                setattr(self, cache_key, None)
+                result = None
+            setattr(self, cache_key, (generation, result))
+            if result is None:
+                return None
+            return _copy_cleaned_data(result)
         return None
 
     def get_next_step(self, step=None):
