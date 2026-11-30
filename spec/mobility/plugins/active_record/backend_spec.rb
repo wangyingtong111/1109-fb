@@ -1,0 +1,26 @@
+require "spec_helper"
+
+return unless defined?(ActiveRecord)
+
+require "mobility/plugins/active_record/backend"
+
+describe Mobility::Plugins::ActiveRecord::Backend, orm: :active_record, type: :plugin do
+  plugins :active_record_backend
+  plugin_setup
+
+  describe "#load_backend" do
+    context "backend with name exists in ActiveRecord namespace" do
+      it "attempts to load active_record variant of backend" do
+        expect(translations.load_backend(:key_value)).to eq(Mobility::Backends::ActiveRecord::KeyValue)
+      end
+    end
+
+    context "backend with name does not exist in ActiveRecord namespace" do
+      it "raises LoadError on backend name" do
+        expect {
+          translations.load_backend(:foo)
+        }.to raise_error(LoadError, /mobility\/backends\/foo/)
+      end
+    end
+  end
+end
