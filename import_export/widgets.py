@@ -9,7 +9,7 @@ from decimal import Decimal
 import django
 from django.apps import apps
 from django.conf import settings
-from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db.models import F
 from django.utils import timezone
 from django.utils.dateparse import parse_duration
@@ -1032,8 +1032,12 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
         Converts a separated string of values into a QuerySet for ManyToMany
         relationships.
 
-        Splits the input by the configured separator and looks up model instances
-        using the specified field. Filters out empty values after splitting.
+        Splits the input by the configured separator and resolves every
+        non-empty item against the queryset allowed for the current row. All
+        items are resolved before the result is returned, so one validation
+        error can report every item which could not be resolved. Empty items
+        are ignored, but the positions of the remaining items refer to the
+        original input.
 
         :param value: String of separated values, or a single numeric value.
         :param row: The current row being processed.
@@ -1041,16 +1045,72 @@ class ManyToManyWidget(RelatedModelWidgetMixin, Widget):
         :returns: A QuerySet containing the related model instances, or an empty
             QuerySet
             if no value provided.
+        :raises ValidationError: If any non-empty item does not match exactly
+            one object in the allowed queryset. Items are deduplicated by
+            primary key only after they have been resolved unambiguously.
         """
         if not value:
             return self.model.objects.none()
         queryset = self.get_queryset(value, row, **kwargs)
         if isinstance(value, (float, int)):
-            ids = [int(value)]
+            items = [(1, str(int(value)))]
         else:
-            ids = value.split(self.separator)
-            ids = filter(None, [i.strip() for i in ids])
-        return queryset.filter(**{"%s__in" % self.field: ids})
+            items = [
+                (position, item.strip())
+                for position, item in enumerate(value.split(self.separator), 1)
+                if item.strip()
+            ]
+
+        matches_by_item = {}
+        resolved = []
+        resolved_pks = set()
+        errors = []
+        model_name = self.model._meta.object_name
+        for position, item in items:
+            if item not in matches_by_item:
+                try:
+                    matches = list(queryset.filter(**{self.field: item})[:2])
+                except (ValueError, ValidationError):
+                    matches = []
+                matches_by_item[item] = matches
+            matches = matches_by_item[item]
+            if not matches:
+                errors.append(
+                    _(
+                        "Item %(position)d (%(value)s) was not found in the "
+                        "allowed %(model)s candidates."
+                    )
+                    % {
+                        "position": position,
+                        "value": item,
+                        "model": model_name,
+                    }
+                )
+            elif len(matches) > 1:
+                match_count = queryset.filter(**{self.field: item}).count()
+                errors.append(
+                    _(
+                        "Item %(position)d (%(value)s) matched multiple "
+                        "%(model)s candidates (%(count)d matches)."
+                    )
+                    % {
+                        "position": position,
+                        "value": item,
+                        "model": model_name,
+                        "count": match_count,
+                    }
+                )
+            else:
+                instance = matches[0]
+                if instance.pk not in resolved_pks:
+                    resolved_pks.add(instance.pk)
+                    resolved.append(instance)
+
+        if errors:
+            raise ValidationError(errors, code="invalid")
+        if not resolved:
+            return self.model.objects.none()
+        return queryset.filter(pk__in=[instance.pk for instance in resolved])
 
     def render(self, value, **kwargs):
         """

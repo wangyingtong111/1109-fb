@@ -1,14 +1,17 @@
 import tablib
-from core.models import Author, Book, Category, Profile
+from core.models import Author, Book, Category, Profile, UUIDBook, UUIDCategory
 from core.tests.resources import (
     AuthorResource,
     BookResource,
     CategoryResource,
     ProfileResource,
 )
+from django.db import transaction
 from django.test import TransactionTestCase, skipUnlessDBFeature
 from django.utils.encoding import force_str
 from django.utils.html import strip_tags
+
+from import_export import fields, resources, widgets
 
 
 class ModelResourceTransactionTest(TransactionTestCase):
@@ -116,3 +119,101 @@ class ModelResourceTransactionTest(TransactionTestCase):
 
         # Ensure the rollback has worked properly, no instances were created.
         self.assertFalse(Author.objects.exists())
+
+
+class ScopedManyToManyTransactionTest(TransactionTestCase):
+    class ScopedCategoryWidget(widgets.ManyToManyWidget):
+        def get_queryset(self, value, row, *args, **kwargs):
+            ids = [item for item in row["scope"].split("|") if item]
+            return self.model.objects.filter(catid__in=ids)
+
+    class ScopedUUIDBookResource(resources.ModelResource):
+        categories = fields.Field(attribute="categories")
+
+        class Meta:
+            model = UUIDBook
+            fields = ("id", "name", "categories")
+
+    def setUp(self):
+        self.resource = self.ScopedUUIDBookResource()
+        self.resource.fields["categories"].widget = self.ScopedCategoryWidget(
+            UUIDCategory, field="name"
+        )
+        self.category = UUIDCategory.objects.create(name="valid")
+
+    def _dataset(self, rows):
+        dataset = tablib.Dataset(headers=["id", "name", "categories", "scope"])
+        for row in rows:
+            dataset.append(row)
+        return dataset
+
+    def test_invalid_relation_row_does_not_block_following_row_by_default(self):
+        first = UUIDBook.objects.create(name="first")
+        scope = str(self.category.pk)
+        dataset = self._dataset(
+            [
+                [first.pk, first.name, "missing", scope],
+                [None, "second", self.category.name, scope],
+            ]
+        )
+
+        result = self.resource.import_data(
+            dataset,
+            use_transactions=True,
+            rollback_on_validation_errors=False,
+        )
+
+        self.assertTrue(result.has_validation_errors())
+        self.assertTrue(UUIDBook.objects.filter(name="second").exists())
+
+    def test_invalid_relation_row_rolls_back_following_row_on_request(self):
+        first = UUIDBook.objects.create(name="first")
+        scope = str(self.category.pk)
+        dataset = self._dataset(
+            [
+                [first.pk, first.name, "missing", scope],
+                [None, "second", self.category.name, scope],
+            ]
+        )
+
+        result = self.resource.import_data(
+            dataset,
+            use_transactions=True,
+            rollback_on_validation_errors=True,
+        )
+
+        self.assertTrue(result.has_validation_errors())
+        self.assertFalse(UUIDBook.objects.filter(name="second").exists())
+
+    def test_relation_write_failure_rolls_back_the_whole_row(self):
+        class FailingResource(self.ScopedUUIDBookResource):
+            def save_m2m(self, instance, row, **kwargs):
+                super().save_m2m(instance, row, **kwargs)
+                raise RuntimeError("relationship write failed")
+
+        book = UUIDBook.objects.create(name="before")
+        old = UUIDCategory.objects.create(name="old")
+        book.categories.add(old)
+        resource = FailingResource()
+        resource.fields["categories"].widget = self.ScopedCategoryWidget(
+            UUIDCategory, field="name"
+        )
+        dataset = self._dataset(
+            [[book.pk, "after", self.category.name, str(self.category.pk)]]
+        )
+        instance_loader = resource._meta.instance_loader_class(resource, dataset)
+        row = dict(zip(dataset.headers, dataset[0]))
+
+        with transaction.atomic():
+            row_result = resource.import_row(
+                row,
+                instance_loader,
+                dry_run=False,
+                using_transactions=True,
+                row_number=1,
+            )
+
+        self.assertTrue(row_result.is_error())
+        book.refresh_from_db()
+        self.assertEqual("before", book.name)
+        self.assertQuerySetEqual(book.categories.all(), [old], ordered=False)

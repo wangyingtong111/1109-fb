@@ -1,5 +1,5 @@
 import tablib
-from core.models import Author, Book, Category
+from core.models import Author, Book, Category, UUIDBook, UUIDCategory
 from core.tests.resources import BookResource
 from django.test import TestCase
 
@@ -127,3 +127,74 @@ class ForeignKeyM2MTest(TestCase):
         self.assertIn(cat2, book2.categories.all())
         self.assertIn(cat3, book2.categories.all())
         self.assertIn(cat4, book2.categories.all())
+
+
+class ScopedManyToManyResolutionTest(TestCase):
+    class ScopedCategoryWidget(widgets.ManyToManyWidget):
+        def get_queryset(self, value, row, *args, **kwargs):
+            ids = [item for item in row["scope"].split("|") if item]
+            return self.model.objects.filter(catid__in=ids)
+
+    class ScopedUUIDBookResource(resources.ModelResource):
+        categories = fields.Field(attribute="categories")
+
+        class Meta:
+            model = UUIDBook
+            fields = ("id", "name", "categories")
+
+    def setUp(self):
+        self.resource = self.ScopedUUIDBookResource()
+        self.resource.fields["categories"].widget = self.ScopedCategoryWidget(
+            UUIDCategory, field="name"
+        )
+        self.book = UUIDBook.objects.create(name="Scoped book")
+        self.old = UUIDCategory.objects.create(name="old")
+        self.valid = UUIDCategory.objects.create(name="valid")
+        self.dup1 = UUIDCategory.objects.create(name="dup")
+        self.dup2 = UUIDCategory.objects.create(name="dup")
+        self.book.categories.add(self.old)
+
+    def _dataset(self, categories, scope):
+        return tablib.Dataset(
+            [self.book.pk, self.book.name, categories, scope],
+            headers=["id", "name", "categories", "scope"],
+        )
+
+    def test_ambiguous_cell_reports_all_items_and_preserves_relations(self):
+        scope = "|".join(
+            str(category.pk) for category in (self.valid, self.dup1, self.dup2)
+        )
+        dataset = self._dataset(f"{self.valid.name},missing,{self.dup1.name}", scope)
+
+        for dry_run in (True, False):
+            result = self.resource.import_data(
+                dataset, dry_run=dry_run, use_transactions=True
+            )
+
+            self.assertTrue(result.has_validation_errors())
+            self.assertFalse(result.has_errors())
+            messages = result.invalid_rows[0].error_dict["categories"]
+            self.assertEqual(2, len(messages))
+            self.assertIn("Item 2", messages[0])
+            self.assertIn("not found", messages[0])
+            self.assertIn("Item 3", messages[1])
+            self.assertIn("multiple", messages[1])
+            self.assertQuerySetEqual(
+                self.book.categories.all(), [self.old], ordered=False
+            )
+
+    def test_unique_scope_deduplicates_repeated_codes(self):
+        scope = "|".join(str(category.pk) for category in (self.valid, self.dup1))
+        dataset = self._dataset(
+            f"{self.valid.name},{self.valid.name},{self.dup1.name}", scope
+        )
+
+        result = self.resource.import_data(dataset, use_transactions=True)
+
+        self.assertFalse(result.has_errors())
+        self.assertFalse(result.has_validation_errors())
+        self.assertQuerySetEqual(
+            self.book.categories.all(),
+            [self.valid, self.dup1],
+            ordered=False,
+        )

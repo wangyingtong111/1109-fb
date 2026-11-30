@@ -651,6 +651,20 @@ class Resource(metaclass=DeclarativeMetaclass):
         errors = {}
         for field in self.get_import_fields():
             if isinstance(field.widget, widgets.ManyToManyWidget):
+                if (
+                    not field.attribute
+                    or field.readonly
+                    or self._meta.use_bulk
+                    or field.column_name not in row
+                ):
+                    continue
+                try:
+                    # Resolve the complete cell before any relationship is
+                    # written. This also runs for dry-run imports, where
+                    # save_m2m() may not write anything.
+                    field.clean(row, **kwargs)
+                except ValidationError as e:
+                    errors[field.attribute] = e
                 continue
             try:
                 self.import_field(field, instance, row, **kwargs)
@@ -923,8 +937,12 @@ class Resource(metaclass=DeclarativeMetaclass):
                     row_result.import_type = RowResult.IMPORT_TYPE_SKIP
                 else:
                     self.validate_instance(instance, import_validation_errors)
-                    self.save_instance(instance, new, row, **kwargs)
-                    self.save_m2m(instance, row, **kwargs)
+                    with atomic_if_using_transaction(
+                        self._is_using_transactions(kwargs),
+                        using=self.get_db_connection_name(),
+                    ):
+                        self.save_instance(instance, new, row, **kwargs)
+                        self.save_m2m(instance, row, **kwargs)
                 row_result.add_instance_info(instance)
                 if self._meta.store_instance:
                     row_result.instance = instance

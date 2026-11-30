@@ -548,6 +548,15 @@ declaration.
         class Meta:
             model = Book
 
+Each non-empty item in a many-to-many import cell is resolved independently
+against the queryset returned by
+:meth:`~import_export.widgets.ManyToManyWidget.get_queryset` for the current
+row.  The import is rejected if an item does not match any object, or if it
+matches more than one.  All such items are reported together, using their
+positions in the original cell.  Successfully resolved repeated items are
+deduplicated.  Resolution is performed during the preview as well as during
+the import, before any relationship is written.
+
 .. _related_model_as_string:
 
 Referencing the related model by name

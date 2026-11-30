@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import tablib
 from core.models import Author, Book, Category
 from django.apps import apps
+from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext, override_settings
@@ -1136,12 +1137,20 @@ class ManyToManyWidget(TestCase):
                 return self.model.objects.filter(name=row["category"])
 
         widget = FilteredWidget(Category)
-        value = f"{self.cat1.pk},{self.cat2.pk}"
+        value = f"{self.cat1.pk}"
         cleaned_data = widget.clean(
             value, row={"category": self.cat1.name}, row_number=1
         )
 
         self.assertQuerySetEqual(cleaned_data, [self.cat1])
+        with self.assertRaises(ValidationError) as cm:
+            widget.clean(
+                f"{self.cat1.pk},{self.cat2.pk}",
+                row={"category": self.cat1.name},
+                row_number=1,
+            )
+        self.assertIn("Item 2", cm.exception.messages[0])
+        self.assertIn("not found", cm.exception.messages[0])
 
     def test_clean_typo(self):
         value = "%s," % self.cat1.pk
