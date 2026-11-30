@@ -1,3 +1,5 @@
+require "interactor/deferred"
+
 module Interactor
   # Internal: Methods relating to supporting hooks around Interactor invocation.
   module Hooks
@@ -123,9 +125,65 @@ module Interactor
       #
       # Returns nothing.
       def after(*hooks, &block)
+        options = hooks.last
+
+        if options.is_a?(Hash) &&
+            (options[:defer] || options[:deferred] || options[:commit] ||
+              options[:after_commit])
+          hooks.pop
+          return after_commit(*hooks, &block)
+        end
+
         hooks << block if block
         hooks.each { |hook| after_hooks.unshift(hook) }
       end
+
+      # Public: Declare hooks to run after the outermost invocation succeeds.
+      # The after_commit method may be called multiple times; subsequent calls
+      # prepend declared hooks to existing after commit hooks.
+      #
+      # Deferred hooks are registered by each successful invocation. A nested
+      # invocation gives its registered hooks to the enclosing invocation. The
+      # actions only run after the outermost invocation has completed
+      # successfully, and each action runs at most once. If the enclosing
+      # context fails or is rolled back before that point, pending actions are
+      # discarded.
+      #
+      # hooks - Zero or more Symbol method names representing instance methods
+      #         to be deferred until the outermost invocation succeeds.
+      # block - An optional block to be deferred. If given, the block is
+      #         executed before methods corresponding to any given Symbols.
+      #
+      # Examples
+      #
+      #   class MyInteractor
+      #     include Interactor
+      #
+      #     after do
+      #       context.code = "A7"
+      #     end
+      #
+      #     after_commit do
+      #       context.confirmations << context.code
+      #     end
+      #
+      #     def call
+      #       context.prepared = true
+      #     end
+      #   end
+      #
+      # Returns nothing.
+      def after_commit(*hooks, &block)
+        hooks << block if block
+        hooks.each { |hook| after_commit_hooks.unshift(hook) }
+      end
+
+      # Public: Aliases for declaring hooks that run after the outermost
+      # invocation succeeds.
+      alias_method :after_success, :after_commit
+      alias_method :after_complete, :after_commit
+      alias_method :after_confirmation, :after_commit
+      alias_method :deferred_after, :after_commit
 
       # Internal: An Array of declared hooks to run around Interactor
       # invocation. The hooks appear in the order in which they will be run.
@@ -183,6 +241,31 @@ module Interactor
       def after_hooks
         @after_hooks ||= []
       end
+
+      # Internal: An Array of declared hooks to run after the outermost
+      # invocation succeeds. The hooks appear in the order in which they will
+      # be registered.
+      #
+      # Examples
+      #
+      #   class MyInteractor
+      #     include Interactor
+      #
+      #     after_commit :send_confirmation
+      #   end
+      #
+      #   MyInteractor.after_commit_hooks
+      #   # => [:send_confirmation]
+      #
+      # Returns an Array of Symbols and Procs.
+      def after_commit_hooks
+        @after_commit_hooks ||= []
+      end
+
+      # Internal: Aliases for the deferred hook collection.
+      alias_method :after_success_hooks, :after_commit_hooks
+      alias_method :deferred_after_hooks, :after_commit_hooks
+      alias_method :confirmation_hooks, :after_commit_hooks
     end
 
     private
@@ -212,6 +295,7 @@ module Interactor
         run_before_hooks
         yield
         run_after_hooks
+        run_after_commit_hooks
       end
     end
 
@@ -236,6 +320,15 @@ module Interactor
     # Returns nothing.
     def run_after_hooks
       run_hooks(self.class.after_hooks)
+    end
+
+    # Internal: Register after commit hooks with the current invocation.
+    #
+    # Returns nothing.
+    def run_after_commit_hooks
+      self.class.after_commit_hooks.each do |hook|
+        Interactor::Deferred.register(self, hook)
+      end
     end
 
     # Internal: Run a colection of hooks. The "run_hooks" method is the common

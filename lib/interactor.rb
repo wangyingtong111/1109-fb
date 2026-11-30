@@ -1,5 +1,6 @@
 require "interactor/context"
 require "interactor/error"
+require "interactor/deferred"
 require "interactor/hooks"
 require "interactor/organizer"
 
@@ -142,13 +143,22 @@ module Interactor
   # Returns nothing.
   # Raises Interactor::Failure if the context is failed.
   def run!
-    with_hooks do
-      call
-      context.called!(self)
+    frame = Interactor::Deferred.begin(self, context)
+    successful = false
+
+    begin
+      with_hooks do
+        call
+        context.called!(self)
+      end
+
+      successful = true
+    rescue
+      context.rollback!
+      raise
+    ensure
+      Interactor::Deferred.finish(frame, successful: successful)
     end
-  rescue
-    context.rollback!
-    raise
   end
 
   # Public: Invoke an Interactor instance without any hooks, tracking, or

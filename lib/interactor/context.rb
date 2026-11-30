@@ -1,4 +1,5 @@
 require "ostruct"
+require "interactor/deferred"
 
 module Interactor
   # Public: The object for tracking state of an Interactor's invocation. The
@@ -158,8 +159,33 @@ module Interactor
     # Returns true if rolled back successfully or false if already rolled back.
     def rollback!
       return false if @rolled_back
-      _called.reverse_each(&:rollback)
+
+      begin
+        _called.reverse_each(&:rollback)
+      ensure
+        Interactor::Deferred.discard(self)
+      end
+
       @rolled_back = true
+      true
+    end
+
+    # Public: Whether the Interactor::Context has been rolled back.
+    #
+    # Examples
+    #
+    #   context = Interactor::Context.new
+    #   # => #<Interactor::Context>
+    #   context.rolled_back?
+    #   # => false
+    #   context.rollback!
+    #   # => true
+    #   context.rolled_back?
+    #   # => true
+    #
+    # Returns false by default or true if rolled back.
+    def rolled_back?
+      @rolled_back || false
     end
 
     # Internal: An Array of successfully called Interactor instances invoked

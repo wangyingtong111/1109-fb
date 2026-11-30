@@ -1,3 +1,7 @@
+## Unreleased
+* [FEATURE] Add `after_commit` (and aliases) for deferred confirmations that run once after the outermost invocation succeeds and are discarded on failure or rollback.
+* [FEATURE] Add `Interactor::DeferredError` with `sent`, `failed`, and `unsent` actions when a deferred confirmation raises.
+
 ## 3.2.0 / 2025-07-10
 * [BUGFIX] Raise failures from nested contexts [#170]
 * [FEATURE] Add `ostruct` dependency to gemspec.

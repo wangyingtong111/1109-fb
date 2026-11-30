@@ -120,6 +120,74 @@ end
 
 NB: After hooks are only run on success.  If the `fail!` method is called, the interactor's after hooks are not run.
 
+#### After Commit Hooks
+
+Some after hooks calculate values that later steps need immediately. Others
+perform an irreversible action, such as sending a confirmation, and should only
+run once the outermost interactor or organizer has succeeded. Use
+`after_commit` for the latter.
+
+```ruby
+class IssueAccountNumber
+  include Interactor
+
+  after do
+    context.account_number = "A7"
+  end
+
+  after_commit do
+    Confirmations.issue_account_number(context.account_number)
+  end
+end
+
+class ReviewAccount
+  include Interactor
+
+  def call
+    context.fail!(why: :rejected) unless context.approved?
+  end
+end
+
+class OpenAccount
+  include Interactor::Organizer
+
+  organize IssueAccountNumber, ReviewAccount
+
+  after_commit do
+    Confirmations.issue_receipt(context.account_number)
+  end
+end
+```
+
+Ordinary `after` hooks still run when their own interactor succeeds, so
+`ReviewAccount` can read `account_number` before the outer organizer has
+finished. Actions declared with `after_commit` are registered instead of being
+called immediately. A successful nested invocation hands its registered
+actions to its parent. The outermost invocation calls them once, in registration
+order, after all of its hooks have completed successfully.
+
+If the outer context fails or is rolled back before that point, pending after
+commit actions are discarded. This means a rejected review sends no
+confirmations, even when the inner step that produced the account number
+succeeded. Each call has its own pending actions, so a later call in the same
+thread cannot inherit work from an earlier failed call.
+
+`after_commit`, `after_success`, `after_complete`, `after_confirmation`, and
+`deferred_after` are equivalent. A deferred hook can also be declared with
+`after :method_name, defer: true`.
+
+If an action raises while committing, the remaining actions are not attempted.
+The raised `Interactor::DeferredError` exposes:
+
+* `sent` - actions that completed successfully;
+* `failed` - the action that raised;
+* `unsent` (also `pending`) - actions that were not attempted;
+* `error` (also `original_error`) - the exception raised by the action;
+* `context` - the successful business context being committed.
+
+The error is a delivery failure, not a business failure: the context is not
+failed or rolled back by the commit, and already sent actions are not replayed.
+
 #### Around Hooks
 
 You can also define around hooks in the same way as before or after hooks, using
