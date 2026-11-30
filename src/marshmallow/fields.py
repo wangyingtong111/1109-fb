@@ -1587,6 +1587,11 @@ class Mapping(Field[_MappingT], metaclass=abc.ABCMeta):
 
     :param keys: A field class or instance for dict keys.
     :param values: A field class or instance for dict values.
+    :param allow_duplicate_keys: If `False`, raise a
+        `ValidationError <marshmallow.exceptions.ValidationError>` when
+        multiple input keys resolve to the same key after the ``keys``
+        field is applied, instead of silently overwriting values.
+        Defaults to `True` for backwards compatibility.
     :param kwargs: The same keyword arguments that :class:`Field` receives.
 
     .. note::
@@ -1597,6 +1602,8 @@ class Mapping(Field[_MappingT], metaclass=abc.ABCMeta):
     .. versionchanged:: 3.24.0
         `Mapping <marshmallow.fields.Mapping>` should no longer be used as a field within a `Schema <marshmallow.Schema>`.
         Use `Dict <marshmallow.fields.Dict>` instead.
+    .. versionchanged:: 4.5.0
+        Add ``allow_duplicate_keys`` parameter.
     """
 
     @property
@@ -1604,15 +1611,20 @@ class Mapping(Field[_MappingT], metaclass=abc.ABCMeta):
     def mapping_type(self) -> type[_MappingT]: ...
 
     #: Default error messages.
-    default_error_messages = {"invalid": "Not a valid mapping type."}
+    default_error_messages = {
+        "invalid": "Not a valid mapping type.",
+        "duplicate_keys": "Multiple keys {input!r} resolve to the same key {output!r}.",
+    }
 
     def __init__(
         self,
         keys: Field | type[Field] | None = None,
         values: Field | type[Field] | None = None,
+        allow_duplicate_keys: bool = True,
         **kwargs: Unpack[_BaseFieldKwargs],
     ):
         super().__init__(**kwargs)
+        self.allow_duplicate_keys = allow_duplicate_keys
         if keys is None:
             self.key_field = None
         else:
@@ -1663,6 +1675,18 @@ class Mapping(Field[_MappingT], metaclass=abc.ABCMeta):
                 k: self.key_field._serialize(k, None, None, **kwargs) for k in value
             }
 
+        if not self.allow_duplicate_keys:
+            messages = []
+            for output_key, input_keys in self._group_by_resolved_key(keys).items():
+                if len(input_keys) > 1:
+                    messages.extend(
+                        self.make_error(
+                            "duplicate_keys", input=input_keys, output=output_key
+                        ).messages
+                    )
+            if messages:
+                raise ValidationError(messages)
+
         # Serialize values
         result = self.mapping_type()
         if self.value_field is None:
@@ -1694,11 +1718,23 @@ class Mapping(Field[_MappingT], metaclass=abc.ABCMeta):
                 except ValidationError as error:
                     errors[key]["key"] = error.messages
 
+        # Reject input keys that resolve to the same deserialized key
+        duplicate_keys: set = set()
+        if not self.allow_duplicate_keys:
+            for resolved_key, input_keys in self._group_by_resolved_key(keys).items():
+                if len(input_keys) > 1:
+                    duplicate_keys.update(input_keys)
+                    message = self.make_error(
+                        "duplicate_keys", input=input_keys, output=resolved_key
+                    )
+                    for key in input_keys:
+                        errors[key]["key"] = message.messages
+
         # Deserialize values
         result = self.mapping_type()
         if self.value_field is None:
             for k, v in value.items():
-                if k in keys:
+                if k in keys and k not in duplicate_keys:
                     result[keys[k]] = v
         else:
             for key, val in value.items():
@@ -1706,16 +1742,28 @@ class Mapping(Field[_MappingT], metaclass=abc.ABCMeta):
                     deser_val = self.value_field.deserialize(val, **kwargs)
                 except ValidationError as error:
                     errors[key]["value"] = error.messages
-                    if error.valid_data is not None and key in keys:
+                    if (
+                        error.valid_data is not None
+                        and key in keys
+                        and key not in duplicate_keys
+                    ):
                         result[keys[key]] = error.valid_data
                 else:
-                    if key in keys:
+                    if key in keys and key not in duplicate_keys:
                         result[keys[key]] = deser_val
 
         if errors:
             raise ValidationError(errors, valid_data=result)
 
         return result
+
+    @staticmethod
+    def _group_by_resolved_key(keys: dict) -> dict:
+        """Group input keys by the key they resolve to."""
+        groups: dict = {}
+        for input_key, resolved_key in keys.items():
+            groups.setdefault(resolved_key, []).append(input_key)
+        return groups
 
 
 class Dict(Mapping[dict]):
@@ -1725,9 +1773,18 @@ class Dict(Mapping[dict]):
 
         numbers = fields.Dict(keys=fields.Str(), values=fields.Float())
 
+    :param keys: A field class or instance for dict keys.
+    :param values: A field class or instance for dict values.
+    :param allow_duplicate_keys: If `False`, raise a
+        `ValidationError <marshmallow.exceptions.ValidationError>` when
+        multiple input keys resolve to the same key after the ``keys``
+        field is applied, instead of silently overwriting values.
+        Defaults to `True` for backwards compatibility.
     :param kwargs: The same keyword arguments that :class:`Mapping` receives.
 
     .. versionadded:: 2.1.0
+    .. versionchanged:: 4.5.0
+        Add ``allow_duplicate_keys`` parameter.
     """
 
     mapping_type = dict

@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import pytest
 
-from marshmallow import Schema, fields
+from marshmallow import Schema, ValidationError, fields
 from marshmallow import missing as missing_
 from tests.base import ALL_FIELDS, DateEnum, GenderEnum, HairColorEnum, User, central
 
@@ -451,6 +451,22 @@ class TestFieldSerialization:
         user.various_data = {1: decimal.Decimal(1)}
         field = fields.Dict(keys=fields.Str, values=fields.Decimal)
         assert field.serialize("various_data", user) == {"1": 1}
+
+    def test_dict_disallow_duplicate_keys_serialize(self, user):
+        # 1 and "1" both serialize to the same public key "1"
+        user.various_data = {1: "a", "1": "b"}
+        field = fields.Dict(keys=fields.Str, allow_duplicate_keys=False)
+        with pytest.raises(ValidationError) as excinfo:
+            field.serialize("various_data", user)
+        assert excinfo.value.messages == [
+            "Multiple keys [1, '1'] resolve to the same key '1'."
+        ]
+
+    def test_dict_allow_duplicate_keys_serialize_by_default(self, user):
+        user.various_data = {1: "a", "1": "b"}
+        field = fields.Dict(keys=fields.Str)
+        # Legacy declarations silently keep the last value
+        assert field.serialize("various_data", user) == {"1": "b"}
 
     def test_url_field_serialize_none(self, user):
         user.homepage = None

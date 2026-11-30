@@ -1,6 +1,19 @@
 Changelog
 =========
 
+4.5.0 (unreleased)
+------------------
+
+Features:
+
+- Add ``allow_duplicate_keys`` parameter to `Dict <marshmallow.fields.Dict>`
+  and `Mapping <marshmallow.fields.Mapping>`. When set to `False`, a
+  `ValidationError <marshmallow.exceptions.ValidationError>` is raised if
+  multiple input keys resolve to the same key after the ``keys`` field is
+  applied, instead of silently overwriting values. The check applies to both
+  serialization and deserialization, and defaults to `True` for backwards
+  compatibility.
+
 4.4.0 (2026-11-03)
 ------------------
 

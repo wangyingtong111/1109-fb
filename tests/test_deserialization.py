@@ -960,6 +960,76 @@ class TestFieldDeserialization:
         }
         assert excinfo.value.valid_data == {}
 
+    def test_dict_disallow_duplicate_keys_deserialization(self):
+        field = fields.Dict(
+            keys=fields.Int, values=fields.Float, allow_duplicate_keys=False
+        )
+        # Healthy input with a single non-standard key still deserializes
+        assert field.deserialize({"04": "1.5"}) == {4: 1.5}
+
+        # "04" and "4" both resolve to 4 and are rejected
+        message = "Multiple keys ['04', '4'] resolve to the same key 4."
+        with pytest.raises(ValidationError) as excinfo:
+            field.deserialize({"04": "1.5", "4": "2.5", "7": "3.0"})
+        assert excinfo.value.messages == {
+            "04": {"key": [message]},
+            "4": {"key": [message]},
+        }
+        # Non-conflicting entries are still returned as valid_data,
+        # but no value is reported for the duplicated key
+        assert excinfo.value.valid_data == {7: 3.0}
+
+    def test_dict_disallow_duplicate_keys_with_value_error(self):
+        field = fields.Dict(
+            keys=fields.Int, values=fields.Float, allow_duplicate_keys=False
+        )
+        message = "Multiple keys ['04', '4'] resolve to the same key 4."
+        with pytest.raises(ValidationError) as excinfo:
+            field.deserialize({"04": "notanumber", "4": "2.5"})
+        # The invalid value error is reported independently of the duplicate key error
+        assert excinfo.value.messages == {
+            "04": {"key": [message], "value": ["Not a valid number."]},
+            "4": {"key": [message]},
+        }
+        assert excinfo.value.valid_data == {}
+
+    def test_dict_allow_duplicate_keys_by_default(self):
+        field = fields.Dict(keys=fields.Int, values=fields.Float)
+        # Legacy declarations silently keep the last value
+        assert field.deserialize({"04": "1.5", "4": "2.5"}) == {4: 2.5}
+
+    def test_dict_disallow_duplicate_keys_in_list_and_nested(self):
+        class ExpenseSchema(Schema):
+            charges = fields.Dict(
+                keys=fields.Int, values=fields.Float, allow_duplicate_keys=False
+            )
+
+        class ImportSchema(Schema):
+            rows = fields.List(fields.Nested(ExpenseSchema))
+
+        schema = ImportSchema()
+        message = "Multiple keys ['04', '4'] resolve to the same key 4."
+        with pytest.raises(ValidationError) as excinfo:
+            schema.load(
+                {
+                    "rows": [
+                        {"charges": {"04": "1.5", "4": "2.5", "7": "3.0"}},
+                        {"charges": {"8": "notanumber"}},
+                    ]
+                }
+            )
+        # Errors are located by outer row, field, and original item
+        assert excinfo.value.messages == {
+            "rows": {
+                0: {"charges": {"04": {"key": [message]}, "4": {"key": [message]}}},
+                1: {"charges": {"8": {"value": ["Not a valid number."]}}},
+            }
+        }
+        # Non-conflicting entries are returned through the valid_data mechanism;
+        # the second row has no valid entries, so its "charges" is omitted
+        # (empty valid_data is treated as missing by Schema._call_and_store)
+        assert excinfo.value.valid_data == {"rows": [{"charges": {7: 3.0}}, {}]}
+
     def test_url_field_deserialization(self):
         field = fields.Url()
         assert field.deserialize("https://duckduckgo.com") == "https://duckduckgo.com"
