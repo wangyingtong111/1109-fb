@@ -1,0 +1,23 @@
+.idea
+
+/.bundle/
+/.yardoc
+/_yardoc/
+/coverage/
+/doc/
+/pkg/
+/spec/reports/
+/tmp/
+
+# rspec failure tracking
+.rspec_status
+.env
+*.gem
+*.DS_Store
+
+.pryrc
+coverage
+
+runner*.rb
+
+bin/*.cmd
