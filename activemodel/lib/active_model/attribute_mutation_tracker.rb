@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "active_support/core_ext/hash/indifferent_access"
+require "active_support/core_ext/object/deep_dup"
 require "active_support/core_ext/object/duplicable"
 
 module ActiveModel
@@ -150,6 +151,62 @@ module ActiveModel
 
       def type_cast(attr_name, value)
         value
+      end
+  end
+
+  class SnapshotMutationTracker # :nodoc:
+    def initialize(changes, attributes = {})
+      @changes = changes.transform_keys(&:to_s).transform_values do |change|
+        change.map(&:deep_dup)
+      end
+      @attributes = attributes
+    end
+
+    def changed_attribute_names
+      @changes.keys
+    end
+
+    def changed_values
+      @changes.each_with_object(ActiveSupport::HashWithIndifferentAccess.new) do |(attr_name, change), result|
+        result.store(attr_name, change.first, convert_value: false)
+      end
+    end
+
+    def changes
+      @changes.each_key.each_with_object(ActiveSupport::HashWithIndifferentAccess.new) do |attr_name, result|
+        result.store(attr_name, change_to_attribute(attr_name), convert_value: false)
+      end
+    end
+
+    def change_to_attribute(attr_name)
+      @changes[attr_name]&.dup
+    end
+
+    def any_changes?
+      @changes.any?
+    end
+
+    def changed?(attr_name, from: AttributeMutationTracker::OPTION_NOT_GIVEN, to: AttributeMutationTracker::OPTION_NOT_GIVEN)
+      change = change_to_attribute(attr_name)
+      change && (AttributeMutationTracker::OPTION_NOT_GIVEN == from || change.first == type_cast(attr_name, from)) &&
+        (AttributeMutationTracker::OPTION_NOT_GIVEN == to || change.last == type_cast(attr_name, to))
+    end
+
+    def changed_in_place?(attr_name)
+      false
+    end
+
+    def original_value(attr_name)
+      change_to_attribute(attr_name)&.first
+    end
+
+    private
+      def type_cast(attr_name, value)
+        if attribute = @attributes[attr_name]
+          attribute.type_cast(value)
+        else
+          value
+        end
       end
   end
 

@@ -16,6 +16,17 @@ class AttributesDirtyTest < ActiveModel::TestCase
     end
   end
 
+  class PartialDirtyModel
+    include ActiveModel::Model
+    include ActiveModel::Attributes
+    include ActiveModel::Dirty
+
+    attribute :reference_id, :string
+    attribute :memo, :string, default: "old"
+
+    alias_attribute :ref, :reference_id
+  end
+
   setup do
     @model = DirtyModel.new
   end
@@ -183,6 +194,65 @@ class AttributesDirtyTest < ActiveModel::TestCase
     assert_predicate @model, :changed?
     assert_equal "Dmitry", @model.name
     assert_equal "White", @model.color
+  end
+
+  test "changes_applied can apply only the given attributes" do
+    model = PartialDirtyModel.new
+    model.ref = "S2"
+    model.memo = "draft"
+
+    model.changes_applied(:ref)
+
+    assert_equal "S2", model.ref
+    assert_equal "draft", model.memo
+    assert_equal({ "memo" => ["old", "draft"] }, model.changes)
+    assert_equal({ "reference_id" => [nil, "S2"] }, model.previous_changes)
+
+    model.restore_attributes
+
+    assert_equal "S2", model.ref
+    assert_equal "old", model.memo
+    assert_empty model.changes
+    assert_equal({ "reference_id" => [nil, "S2"] }, model.previous_changes)
+  end
+
+  test "changes_applied without arguments still applies all attributes" do
+    model = PartialDirtyModel.new
+    model.ref = "S2"
+    model.memo = "draft"
+
+    model.changes_applied
+
+    assert_empty model.changes
+    assert_equal({ "reference_id" => [nil, "S2"], "memo" => ["old", "draft"] }, model.previous_changes)
+  end
+
+  test "changes_applied uses the constructor default as the previous value" do
+    model = PartialDirtyModel.new
+    model.memo = "draft"
+
+    model.changes_applied(:memo)
+
+    assert_empty model.changes
+    assert_equal({ "memo" => ["old", "draft"] }, model.previous_changes)
+  end
+
+  test "changes_applied leaves in-place changes to other attributes pending" do
+    model = PartialDirtyModel.new
+    model.memo = +"old"
+    model.changes_applied
+
+    model.memo.replace("draft")
+    model.ref = "S2"
+    model.changes_applied(:ref)
+
+    assert_equal({ "memo" => ["old", "draft"] }, model.changes)
+    assert_equal({ "reference_id" => [nil, "S2"] }, model.previous_changes)
+
+    model.restore_attributes
+
+    assert_equal "old", model.memo
+    assert_equal({ "reference_id" => [nil, "S2"] }, model.previous_changes)
   end
 
   test "changing the attribute reports a change only when the cast value changes" do

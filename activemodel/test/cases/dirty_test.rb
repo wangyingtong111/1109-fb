@@ -135,6 +135,75 @@ class DirtyTest < ActiveModel::TestCase
     assert_equal ["initialized", "waiting"], @model.previous_changes["status"]
   end
 
+  test "changes_applied can apply only the given attributes" do
+    @model.name = "S1"
+    @model.save
+
+    @model.name = "S2"
+    @model.status = "draft"
+    @model.changes_applied(:name)
+
+    assert_equal "S2", @model.name
+    assert_equal "draft", @model.status
+    assert_equal({ "status" => ["initialized", "draft"] }, @model.changes)
+    assert_equal({ "name" => ["S1", "S2"] }, @model.previous_changes)
+
+    @model.restore_attributes
+
+    assert_equal "S2", @model.name
+    assert_equal "initialized", @model.status
+    assert_empty @model.changes
+    assert_equal({ "name" => ["S1", "S2"] }, @model.previous_changes)
+  end
+
+  test "changes_applied can apply an aliased attribute" do
+    model = Class.new(DirtyModel) do
+      alias_attribute :label, :name
+    end.new
+
+    model.name = "Ringo"
+    model.status = "draft"
+    model.changes_applied(:label)
+
+    assert_equal({ "status" => ["initialized", "draft"] }, model.changes)
+    assert_equal({ "name" => [nil, "Ringo"] }, model.previous_changes)
+  end
+
+  test "changes_applied leaves in-place changes to other attributes pending" do
+    @model.instance_variable_set(:@name, +"old")
+    @model.name_will_change!
+    @model.name.replace("draft")
+    @model.status = "waiting"
+
+    @model.changes_applied(:name)
+
+    assert_equal "draft", @model.name
+    assert_equal ["old", "draft"], @model.previous_changes["name"]
+    assert_equal({ "status" => ["initialized", "waiting"] }, @model.changes)
+
+    @model.restore_attributes
+
+    assert_equal "draft", @model.name
+    assert_equal "initialized", @model.status
+  end
+
+  test "changes_applied does not apply in-place changes to other attributes" do
+    @model.instance_variable_set(:@status, +"old")
+    @model.status_will_change!
+    @model.status.replace("draft")
+    @model.name = "Ringo"
+
+    @model.changes_applied(:name)
+
+    assert_equal({ "status" => ["old", "draft"] }, @model.changes)
+    assert_equal({ "name" => [nil, "Ringo"] }, @model.previous_changes)
+
+    @model.restore_attributes
+
+    assert_equal "old", @model.status
+    assert_equal({ "name" => [nil, "Ringo"] }, @model.previous_changes)
+  end
+
   test "setting new attributes should not affect previous changes" do
     @model.name = "Jericho Cane"
     @model.status = "waiting"

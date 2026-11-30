@@ -311,13 +311,45 @@ module ActiveModel
 
     # Clears dirty data and moves `changes` to `previous_changes` and
     # `mutations_from_database` to `mutations_before_last_save` respectively.
-    def changes_applied
-      unless defined?(@attributes)
-        mutations_from_database.finalize_changes
+    #
+    # When +attr_names+ are given, only those attributes have their changes
+    # applied. Other changes remain current, and can still be read from
+    # #changes.
+    #
+    # ```ruby
+    # person.name = "Bob"
+    # person.age = 42
+    # person.changes_applied(["name"])
+    # person.changes                  # => { "age" => [nil, 42] }
+    # person.previous_changes         # => { "name" => [nil, "Bob"] }
+    # ```
+    def changes_applied(*attr_names, **options)
+      attr_names = options[:attributes] || options[:only] || attr_names unless options.empty?
+
+      if attr_names.empty? && options.empty?
+        unless defined?(@attributes)
+          mutations_from_database.finalize_changes
+        end
+        @mutations_before_last_save = mutations_from_database
+        forget_attribute_assignments
+        @mutations_from_database = nil
+      elsif attr_names == [nil]
+        changes_applied
+      else
+        attr_names = normalize_attribute_names(attr_names)
+        changed_names = attr_names.select { |attr_name| mutations_from_database.changed?(attr_name) }
+
+        @mutations_before_last_save = ActiveModel::SnapshotMutationTracker.new(
+          mutations_from_database.changes.slice(*changed_names),
+          if defined?(@attributes)
+            changed_names.to_h { |attr_name| [attr_name, @attributes[attr_name]] }
+          else
+            {}
+          end
+        )
+        changed_names.each { |attr_name| clear_attribute_change(attr_name) }
+        nil
       end
-      @mutations_before_last_save = mutations_from_database
-      forget_attribute_assignments
-      @mutations_from_database = nil
     end
 
     # Returns `true` if any of the attributes has unsaved changes, `false` otherwise.
@@ -452,6 +484,17 @@ module ActiveModel
 
       def forget_attribute_assignments
         @attributes = @attributes.map(&:forgetting_assignment) if defined?(@attributes)
+      end
+
+      def normalize_attribute_names(attr_names)
+        Array(attr_names).flatten.compact.map do |attr_name|
+          attr_name = attr_name.name if attr_name.is_a?(Symbol)
+          attr_name = attr_name.to_s
+          while (alias_name = self.class.attribute_aliases[attr_name])
+            attr_name = alias_name
+          end
+          attr_name
+        end.uniq
       end
 
       def mutations_before_last_save

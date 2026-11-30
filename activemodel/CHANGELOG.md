@@ -1,3 +1,18 @@
+*   Allow `ActiveModel::Dirty#changes_applied` to apply only a subset of
+    changed attributes. Unapplied attributes remain dirty and can still be
+    read through `changes`.
+
+    ```ruby
+    record.name = "Bob"
+    record.age = 42
+    record.changes_applied(["name"])
+
+    record.changes          # => { "age" => [nil, 42] }
+    record.previous_changes # => { "name" => [nil, "Bob"] }
+    ```
+
+    *Rails Contributors*
+
 *   Fix numericality `:odd` and `:even` options raising for non-finite values.
 
     Infinity, NaN, and numeric strings that overflow to infinity, such as
