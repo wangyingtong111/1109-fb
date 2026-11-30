@@ -438,6 +438,67 @@ serializer = ActorSerializer.new(actor, { fields: { actor: [:first_name] } })
 
 The following cache namespace will be generated: `'jsonapi-serializer-fieldset:first_name'`.
 
+Fieldsets are normalized before being used as part of the cache key, so the
+same set of fields always maps to the same cached fragment regardless of the
+order in which they were passed. Both requests below therefore share the
+`'jsonapi-serializer-fieldset:first_name_last_name'` entry:
+
+```ruby
+ActorSerializer.new(actor, fields: { actor: [:first_name, :last_name] })
+ActorSerializer.new(actor, fields: { actor: [:last_name, :first_name] })
+```
+
+The default (no `fields`) request caches the full attribute set under the base
+namespace, while an explicit empty fieldset (`fields: { actor: [] }`) keeps its
+own fragment containing no attributes.
+
+#### Caching, Includes and Params
+
+The cache key describes the full projection of a record, so the active
+`include` paths and the `params` values that participate in the projection are
+part of the namespace as well. Two requests only share a cached fragment when
+their sparse fieldsets, active includes and projection params are identical.
+
+Declare the params that influence the projection with `params:` in
+`cache_options`. Only declared params become part of the cache key; any other,
+temporary params are ignored and therefore never invalidate a reusable
+fragment:
+
+```ruby
+class ActorSerializer
+  include JSONAPI::Serializer
+
+  attribute :email, if: ->(actor, params) { params[:show_email] }
+
+  cache_options(
+    store: Rails.cache,
+    namespace: 'jsonapi-serializer',
+    params: [:show_email]
+  )
+end
+
+# Distinct projections, cached independently:
+ActorSerializer.new(actor)                                      # namespace: 'jsonapi-serializer'
+ActorSerializer.new(actor, params: { show_email: true })        # namespace: 'jsonapi-serializer-params:show_email:true'
+
+# An undeclared param reuses the existing fragment instead of busting the cache:
+ActorSerializer.new(actor, params: { request_id: 'abc-123' })  # namespace: 'jsonapi-serializer'
+```
+
+Active include paths are appended with an `include:` segment, so a relationship
+linkage that is only rendered when included is cached separately from the same
+record serialized without that include:
+
+```ruby
+ActorSerializer.new(actor, include: [:movies])
+# namespace: 'jsonapi-serializer-include:movies'
+```
+
+The cache namespace, expiry and any other store options are still taken from
+`cache_options`; the projection only adds segments to the namespace. Changing a
+projection on an included (child) record never invalidates the cached fragment
+of the parent record.
+
 ### Params
 
 In some cases, attribute values might require more information than what is

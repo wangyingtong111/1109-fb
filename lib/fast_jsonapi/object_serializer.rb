@@ -126,6 +126,7 @@ module FastJsonapi
         subclass.data_links = data_links.dup if data_links.present?
         subclass.cache_store_instance = cache_store_instance
         subclass.cache_store_options = cache_store_options
+        subclass.cache_params = cache_params&.dup
         subclass.set_type(subclass.reflected_record_type) if subclass.reflected_record_type
         subclass.meta_to_serialize = meta_to_serialize
         subclass.record_id = record_id
@@ -181,7 +182,8 @@ module FastJsonapi
         end
 
         self.cache_store_instance = cache_options[:store]
-        self.cache_store_options = cache_options.except(:store)
+        self.cache_store_options = cache_options.except(:store, :params)
+        self.cache_params = Array(cache_options[:params]).map(&:to_sym)
       end
 
       # FIXME: remove this method once deprecated cache_options are not supported anymore

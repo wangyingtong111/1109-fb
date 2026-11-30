@@ -21,6 +21,7 @@ module FastJsonapi
                       :record_id,
                       :cache_store_instance,
                       :cache_store_options,
+                      :cache_params,
                       :data_links,
                       :meta_to_serialize
       end
@@ -76,7 +77,21 @@ module FastJsonapi
             temp_hash[:links] = links_hash(record, params) if data_links.present?
             temp_hash
           end
-          record_hash[:relationships] = (record_hash[:relationships] || {}).merge(relationships_hash(record, uncachable_relationships_to_serialize, fieldset, includes_list, params)) if uncachable_relationships_to_serialize.present?
+          if uncachable_relationships_to_serialize.present?
+            # Never write the per-call, uncachable relationships back into the
+            # cached fragment. Dup the cached hash so the object held by the
+            # cache backend stays untouched even when it returns the same
+            # object it stores.
+            record_hash = record_hash.dup
+            uncached_relationships = relationships_hash(
+              record,
+              uncachable_relationships_to_serialize,
+              fieldset,
+              includes_list,
+              params
+            )
+            record_hash[:relationships] = (record_hash[:relationships] || {}).merge(uncached_relationships)
+          end
         else
           record_hash = id_hash(id_from_record(record, params), record_type, true)
           record_hash[:attributes] = attributes_hash(record, fieldset, params) if attributes_to_serialize.present?
@@ -88,10 +103,14 @@ module FastJsonapi
         record_hash
       end
 
-      # Cache options helper. Use it to adapt cache keys/rules.
+      # Cache options helper. Builds the cache namespace from the projection
+      # boundary of the current request.
       #
-      # If a fieldset is specified, it modifies the namespace to include the
-      # fields from the fieldset.
+      # The reusable fragment is only shared by requests with the same sparse
+      # fieldset, the same active include paths and the same values for the
+      # params explicitly declared as part of the projection. Temporary params
+      # that were not declared are ignored so they cannot invalidate a
+      # reusable fragment.
       #
       # @param options [Hash] default cache options
       # @param fieldset [Array, nil] passed fieldset values
@@ -99,25 +118,92 @@ module FastJsonapi
       # @param params [Hash] the serializer params
       #
       # @return [Hash] processed options hash
-      # rubocop:disable Lint/UnusedMethodArgument
       def record_cache_options(options, fieldset, includes_list, params)
-        return options unless fieldset
-
         options = options ? options.dup : {}
-        options[:namespace] ||= 'jsonapi-serializer'
+        namespace = [options[:namespace] || 'jsonapi-serializer']
 
-        fieldset_key = fieldset.join('_')
+        projection = projection_namespace_segments(fieldset, includes_list, params)
+        namespace.concat(projection)
 
-        # Use a fixed-length fieldset key if the current length is more than
-        # the length of a SHA1 digest
-        if fieldset_key.length > 40
-          fieldset_key = Digest::SHA1.hexdigest(fieldset_key)
-        end
-
-        options[:namespace] = "#{options[:namespace]}-fieldset:#{fieldset_key}"
+        options[:namespace] = namespace.join('-')
         options
       end
-      # rubocop:enable Lint/UnusedMethodArgument
+
+      # Builds the ordered, value-stable list of namespace segments that
+      # describe the current projection. Fieldset ordering is normalized so
+      # equivalent fields, regardless of input order, map to the same cache
+      # entry.
+      #
+      # @param fieldset [Array, nil] passed fieldset values
+      # @param includes_list [Array, nil] passed included values
+      # @param params [Hash] the serializer params
+      #
+      # @return [Array<String>] namespace segments describing the projection
+      def projection_namespace_segments(fieldset, includes_list, params)
+        segments = []
+
+        unless fieldset.nil?
+          fieldset_key = stable_key(fieldset.map(&:to_s).sort)
+          segments << "fieldset:#{fieldset_key}"
+        end
+
+        if includes_list.present?
+          include_key = stable_key(include_segments(includes_list))
+          segments << "include:#{include_key}"
+        end
+
+        params_key = params_projection_key(params)
+        segments << "params:#{params_key}" unless params_key.nil?
+
+        segments
+      end
+
+      # Reduces the declared projection params to a stable, order-independent
+      # key. Returns nil when no params participate in the projection.
+      #
+      # @param params [Hash] the serializer params
+      #
+      # @return [String, nil]
+      def params_projection_key(params)
+        declared = cache_params
+        return nil if declared.blank? || params.blank?
+
+        values = declared.each_with_object([]) do |name, result|
+          result << "#{name}:#{params[name].inspect}" if params.key?(name)
+        end
+
+        return nil if values.empty?
+
+        stable_key(values.sort)
+      end
+
+      # Produces a deterministic, length-bounded key for a list of string
+      # segments.
+      #
+      # @param segments [Array<String>]
+      #
+      # @return [String]
+      def stable_key(segments)
+        joined = segments.join('_')
+        return Digest::SHA1.hexdigest(joined) if joined.length > 40
+
+        joined
+      end
+
+      # Normalizes the include paths that are active for the current record.
+      # Top-level records receive an Array of include symbols; records reached
+      # through `get_included_records` receive the parsed Hash whose keys are
+      # the active root includes.
+      #
+      # @param includes_list [Array, Hash, nil]
+      #
+      # @return [Array<String>] sorted, unique include path strings
+      def include_segments(includes_list)
+        return [] if includes_list.blank?
+
+        list = includes_list.is_a?(Hash) ? includes_list.keys : includes_list
+        list.map(&:to_s).uniq.sort
+      end
 
       def id_from_record(record, params)
         return FastJsonapi.call_proc(record_id, record, params) if record_id.is_a?(Proc)
