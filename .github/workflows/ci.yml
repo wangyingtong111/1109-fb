@@ -1,0 +1,174 @@
+name: Continuous Integration
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit-tests:
+    name: Test on Python v${{ matrix.python-version }}${{ matrix.dateutil && format(' with python-dateutil {0}', matrix.dateutil) || '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        # an empty value keeps the locked python-dateutil, the include entries below replace it
+        dateutil: ['']
+        include:
+          # the newest python-dateutil releases, on a Python version that all of them support
+          - python-version: '3.14'
+            dateutil: '3.0.0'
+          - python-version: '3.14'
+            dateutil: '4.0.0'
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install build essentials
+        run: |
+          sudo apt-get update
+          sudo apt-get --yes install build-essential
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Install python-dateutil ${{ matrix.dateutil }}
+        if: matrix.dateutil
+        run: uv pip install "python-dateutil==${{ matrix.dateutil }}"
+
+      - name: Generate the parser tables
+        run: uv run --no-sync invoke tables
+
+      - name: Run tests
+        run: uv run --no-sync python -m unittest -v tests
+
+      - name: Run tests with coverage
+        run: |
+          uv run --no-sync coverage run -m unittest -v tests
+          uv run --no-sync coverage report --include="*/rule_engine/*"
+
+      - name: Check the parser tables in the wheel
+        run: |
+          uv build --wheel --python 3.14 --out-dir dist
+          uv venv --python ${{ matrix.python-version }} ${{ runner.temp }}/wheel
+          uv pip install --python ${{ runner.temp }}/wheel/bin/python dist/*.whl
+          ${{ runner.temp }}/wheel/bin/python -m rule_engine.parser --check
+
+  test-documentation:
+    name: Test building the documentation
+    if: github.ref != 'refs/heads/master'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install build essentials
+        run: |
+          sudo apt-get update
+          sudo apt-get --yes install build-essential
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Build the documentation
+        run: uv run sphinx-build -b html -a -E -v docs/source docs/html
+
+  publish-documentation:
+    name: Build and publish the documentation
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install build essentials
+        run: |
+          sudo apt-get update
+          sudo apt-get --yes install build-essential
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Build the documentation
+        run: uv run sphinx-build -b html -a -E -v docs/source docs/html
+
+      - name: Publish the documentation
+        uses: JamesIves/github-pages-deploy-action@3.7.1
+        with:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: gh-pages
+          FOLDER: docs/html
+          CLEAN: true
+
+  publish-release:
+    name: Publish the release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install build essentials
+        run: |
+          sudo apt-get update
+          sudo apt-get --yes install build-essential
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Create the distribution
+        # the unit-tests job checks a wheel built with this version on every python version
+        run: uv build --python 3.14
+
+      - name: Check the parser tables in the wheel
+        run: |
+          uv venv ${{ runner.temp }}/wheel
+          uv pip install --python ${{ runner.temp }}/wheel/bin/python dist/*.whl
+          ${{ runner.temp }}/wheel/bin/python -m rule_engine.parser --check
+
+      - name: Publish the distribution
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          user: __token__
+          password: ${{ secrets.PYPI_TOKEN }}
+
+      - name: Check if pre-release
+        id: check_prerelease
+        run: |
+          if echo "${{ github.ref_name }}" | grep -qE '(a|b|rc)[0-9]+$'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create the release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ steps.check_prerelease.outputs.prerelease == 'true' }}
+
