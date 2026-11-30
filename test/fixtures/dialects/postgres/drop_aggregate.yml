@@ -1,0 +1,85 @@
+# YML test files are auto-generated from SQL files and should not be edited by
+# hand. To help enforce this, the "hash" field in the file must match a hash
+# computed by SQLFluff when running the tests. Please run
+# `python test/generate_parse_fixture_yml.py`  to generate them after adding or
+# altering SQL files.
+_hash: c80673d4625632c767b8b3f38102d997e22987668e9de0e79184fccabadc0ed7
+file:
+- statement:
+    drop_aggregate_statement:
+    - keyword: DROP
+    - keyword: AGGREGATE
+    - function_name:
+        function_name_identifier: myavg
+    - function_parameter_list:
+        bracketed:
+          start_bracket: (
+          data_type:
+            keyword: integer
+          end_bracket: )
+    - comma: ','
+    - function_name:
+        function_name_identifier: myavg
+    - function_parameter_list:
+        bracketed:
+          start_bracket: (
+          data_type:
+            keyword: bigint
+          end_bracket: )
+- statement_terminator: ;
+- statement:
+    drop_aggregate_statement:
+    - keyword: DROP
+    - keyword: AGGREGATE
+    - function_name:
+        function_name_identifier: myrank
+    - bracketed:
+      - start_bracket: (
+      - word: VARIADIC
+      - double_quote: '"any"'
+      - word: ORDER
+      - word: BY
+      - word: VARIADIC
+      - double_quote: '"any"'
+      - end_bracket: )
+- statement_terminator: ;
+- statement:
+    drop_aggregate_statement:
+    - keyword: DROP
+    - keyword: AGGREGATE
+    - function_name:
+        function_name_identifier: myavg
+    - function_parameter_list:
+        bracketed:
+          start_bracket: (
+          data_type:
+            keyword: integer
+          end_bracket: )
+- statement_terminator: ;
+- statement:
+    drop_aggregate_statement:
+    - keyword: DROP
+    - keyword: AGGREGATE
+    - keyword: IF
+    - keyword: EXISTS
+    - function_name:
+        naked_identifier: util
+        dot: .
+        function_name_identifier: myavg
+    - function_parameter_list:
+        bracketed:
+          start_bracket: (
+          data_type:
+            keyword: integer
+          end_bracket: )
+    - comma: ','
+    - function_name:
+        quoted_identifier: '"MyAvg"'
+    - function_parameter_list:
+        bracketed:
+          start_bracket: (
+          data_type:
+            keyword: integer
+          end_bracket: )
+    - keyword: CASCADE
+- statement_terminator: ;

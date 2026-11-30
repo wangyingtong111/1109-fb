@@ -1,0 +1,120 @@
+# YML test files are auto-generated from SQL files and should not be edited by
+# hand. To help enforce this, the "hash" field in the file must match a hash
+# computed by SQLFluff when running the tests. Please run
+# `python test/generate_parse_fixture_yml.py`  to generate them after adding or
+# altering SQL files.
+_hash: 3cd046f8028d11e88244e523407c8873989028a94c7d86a42b1a85ee96d2cf6a
+file:
+- statement:
+    install_statement:
+      keyword: INSTALL
+      naked_identifier: httpfs
+- statement_terminator: ;
+- statement:
+    install_statement:
+      keyword: INSTALL
+      quoted_literal: "'httpfs'"
+- statement_terminator: ;
+- statement:
+    install_statement:
+    - keyword: FORCE
+    - keyword: INSTALL
+    - naked_identifier: httpfs
+- statement_terminator: ;
+- statement:
+    install_statement:
+    - keyword: INSTALL
+    - naked_identifier: h3
+    - keyword: FROM
+    - naked_identifier: community
+- statement_terminator: ;
+- statement:
+    install_statement:
+    - keyword: INSTALL
+    - naked_identifier: spatial
+    - keyword: FROM
+    - naked_identifier: core_nightly
+- statement_terminator: ;
+- statement:
+    install_statement:
+    - keyword: FORCE
+    - keyword: INSTALL
+    - naked_identifier: h3
+    - keyword: FROM
+    - naked_identifier: community
+- statement_terminator: ;
+- statement:
+    install_statement:
+    - keyword: INSTALL
+    - naked_identifier: custom_ext
+    - keyword: FROM
+    - quoted_literal: "'http://my-extension-repository'"
+- statement_terminator: ;
+- statement:
+    install_statement:
+      keyword: INSTALL
+      quoted_literal: "'/path/to/httpfs.duckdb_extension'"
+- statement_terminator: ;
+- statement:
+    install_statement:
+    - keyword: INSTALL
+    - naked_identifier: spatial
+    - keyword: VERSION
+    - quoted_literal: "'v1.1.8'"
+- statement_terminator: ;
+- statement:
+    install_statement:
+    - keyword: INSTALL
+    - naked_identifier: spatial
+    - keyword: FROM
+    - naked_identifier: core
+    - keyword: VERSION
+    - quoted_literal: "'v1.1.8'"
+- statement_terminator: ;
+- statement:
+    install_statement:
+    - keyword: FORCE
+    - keyword: INSTALL
+    - quoted_literal: "'spatial'"
+    - keyword: FROM
+    - quoted_literal: "'https://extensions.duckdb.org'"
+    - keyword: VERSION
+    - quoted_literal: "'v1.1.8'"
+- statement_terminator: ;
+- statement:
+    install_statement:
+    - keyword: INSTALL
+    - naked_identifier: spatial
+    - keyword: VERSION
+    - naked_identifier: latest
+- statement_terminator: ;
+- statement:
+    load_statement:
+      keyword: LOAD
+      naked_identifier: httpfs
+- statement_terminator: ;
+- statement:
+    load_statement:
+      keyword: LOAD
+      quoted_literal: "'httpfs'"
+- statement_terminator: ;
+- statement:
+    load_statement:
+      keyword: LOAD
+      quoted_literal: "'/path/to/httpfs.duckdb_extension'"
+- statement_terminator: ;
+- statement:
+    select_statement:
+      select_clause:
+        keyword: SELECT
+        select_clause_element:
+          column_reference:
+            naked_identifier: install
+      from_clause:
+        keyword: FROM
+        from_expression:
+          from_expression_element:
+            table_expression:
+              table_reference:
+                naked_identifier: install
+- statement_terminator: ;
