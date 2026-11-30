@@ -1,0 +1,17 @@
+/.bundle/
+/.yardoc
+/Gemfile.lock
+/_yardoc/
+/coverage/
+/doc/
+/pkg/
+/spec/reports/
+/tmp/
+/*.rubocop-*
+*.log
+
+.DS_Store
+.vscode
+.ruby-version
+.ruby-gemset
+CLAUDE.md
