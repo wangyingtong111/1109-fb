@@ -1,3 +1,25 @@
+*   Add optional back-edge handling to `serializable_hash` via the `:back_edges` option.
+
+    Associations that point back to an object already on the current
+    serialization path previously caused infinite recursion. Pass
+    `back_edges: :reference` to emit a back reference to that object instead.
+    Each serialization path keeps its own depth and field selection, so the
+    same object reached through a different path is still serialized in full,
+    and collections without a cycle keep their original order and keys. A
+    Proc may be passed to customize the back reference:
+
+    ```ruby
+    post.serializable_hash(
+      back_edges: :reference,
+      include: { comments: { include: :post } }
+    )
+    # => { "id" => 1, "comments" => [{ "id" => 2, "post" => { "id" => 1 } }] }
+    ```
+
+    Without the option, output is unchanged.
+
+    *Active Model*
+
 *   Fix numericality `:odd` and `:even` options raising for non-finite values.
 
     Infinity, NaN, and numeric strings that overflow to infinity, such as

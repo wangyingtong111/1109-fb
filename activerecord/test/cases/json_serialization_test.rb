@@ -321,3 +321,57 @@ class DatabaseConnectedJsonEncodingTest < ActiveRecord::TestCase
     end
   end
 end
+
+class JsonSerializationBackEdgesTest < ActiveRecord::TestCase
+  def test_back_edges_uses_the_primary_key_for_the_back_reference
+    parent = Comment.new(id: 1, body: "parent")
+    child = Comment.new(id: 2, body: "child")
+    child.parent = parent
+    parent.children = [child]
+
+    hash = parent.serializable_hash(
+      back_edges: :reference,
+      only: :id,
+      include: { children: { only: :id, include: :parent } }
+    )
+
+    assert_equal({ "id" => 1, "children" => [{ "id" => 2, "parent" => { "id" => 1 } }] }, hash)
+  end
+
+  def test_back_edges_keeps_each_path_independent
+    root = Comment.new(id: 1, body: "root")
+    shared = Comment.new(id: 2, body: "shared")
+    root.children = [shared]
+    shared.parent = root
+
+    root_hash = root.serializable_hash(
+      back_edges: :reference,
+      only: :id,
+      include: {
+        children: { only: :id, include: :parent }
+      }
+    )
+
+    # The cycle through shared.parent closes back on root: emit a reference.
+    assert_equal({ "id" => 1 }, root_hash["children"][0]["parent"])
+
+    # Reached as the root of a fresh serialization, the same record expands.
+    fresh_hash = shared.serializable_hash(back_edges: :reference, only: :id)
+    assert_equal({ "id" => 2 }, fresh_hash)
+  end
+
+  def test_back_edges_to_json_round_trip
+    parent = Comment.new(id: 1, body: "parent")
+    child = Comment.new(id: 2, body: "child")
+    child.parent = parent
+    parent.children = [child]
+
+    json = parent.to_json(
+      back_edges: :reference,
+      only: :id,
+      include: { children: { only: :id, include: :parent } }
+    )
+
+    assert_equal %({"id":1,"children":[{"id":2,"parent":{"id":1}}]}), json
+  end
+end

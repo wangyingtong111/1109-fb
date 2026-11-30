@@ -195,4 +195,118 @@ class SerializationTest < ActiveModel::TestCase
                 "friends" => [{ "name" => "Joe" }, { "name" => "Sue" }] }
     assert_equal expected, @user.serializable_hash(include: [address: { only: "street" }, friends: { only: "name" }])
   end
+
+  class IdentifiableUser
+    include ActiveModel::Serializers::JSON
+
+    attr_accessor :id, :name, :friends, :evidence
+
+    def initialize(id, name)
+      @id = id
+      @name = name
+      @friends = []
+    end
+
+    def attributes
+      instance_values.except("friends", "evidence")
+    end
+  end
+
+  def test_back_edges_replaces_a_cycle_with_a_reference
+    root = IdentifiableUser.new(1, "root")
+    child = IdentifiableUser.new(2, "child")
+    root.friends = [child]
+    child.friends = [root]
+
+    expected = {
+      "id" => 1, "name" => "root",
+      "friends" => [{ "id" => 2, "name" => "child",
+                      "friends" => [{ "id" => 1 }] }]
+    }
+    assert_equal expected, root.serializable_hash(back_edges: :reference, include: { friends: { include: :friends } })
+  end
+
+  def test_back_edges_keeps_each_path_independent
+    root = IdentifiableUser.new(1, "root")
+    shared = IdentifiableUser.new(2, "shared")
+    evidence = IdentifiableUser.new(3, "evidence")
+    root.friends = [shared]
+    root.evidence = evidence
+    evidence.friends = [shared]
+    shared.friends = [root]
+
+    hash = root.serializable_hash(
+      back_edges: :reference,
+      include: {
+        friends: { only: :id, include: :friends },
+        evidence: { include: { friends: { only: :name } } }
+      }
+    )
+
+    assert_equal({ "id" => 1 }, hash["friends"][0]["friends"][0])
+    assert_equal [{ "name" => "shared" }], hash["evidence"]["friends"]
+  end
+
+  def test_back_edges_accepts_a_proc_for_custom_references
+    root = IdentifiableUser.new(1, "root")
+    child = IdentifiableUser.new(2, "child")
+    root.friends = [child]
+    child.friends = [root]
+
+    hash = root.serializable_hash(
+      back_edges: ->(record) { { "reference" => record.id } },
+      include: { friends: { include: :friends } }
+    )
+
+    assert_equal({ "reference" => 1 }, hash["friends"][0]["friends"][0])
+  end
+
+  def test_back_edges_keeps_duplicate_members_in_order_without_a_cycle
+    root = IdentifiableUser.new(1, "root")
+    shared = IdentifiableUser.new(2, "shared")
+    root.friends = [shared, shared]
+
+    hash = root.serializable_hash(back_edges: :reference, include: :friends)
+
+    assert_equal [2, 2], hash["friends"].map { |friend| friend["id"] }
+  end
+
+  def test_back_edges_defaults_to_an_empty_hash_without_an_id
+    child = User.new("Joe", "joe@example.com", "male")
+    child.friends = [@user]
+    @user.friends = [child]
+
+    hash = @user.serializable_hash(back_edges: :reference, include: { friends: { include: :friends } })
+
+    assert_equal({}, hash["friends"][0]["friends"][0])
+  end
+
+  def test_back_edges_raises_for_unknown_values
+    error = assert_raises(ArgumentError) do
+      @user.serializable_hash(back_edges: :unknown, include: :friends)
+    end
+    assert_match(/:back_edges/, error.message)
+  end
+
+  def test_back_edges_false_disables_back_edge_handling
+    root = IdentifiableUser.new(1, "root")
+    child = IdentifiableUser.new(2, "child")
+    root.friends = [child]
+
+    hash = root.serializable_hash(back_edges: false, include: :friends)
+
+    assert_equal child.serializable_hash, hash["friends"][0]
+  end
+
+  def test_back_edges_does_not_leak_internal_state
+    root = IdentifiableUser.new(1, "root")
+    child = IdentifiableUser.new(2, "child")
+    root.friends = [child]
+    child.friends = [root]
+
+    hash = root.serializable_hash(back_edges: :reference, include: { friends: { include: :friends } })
+
+    assert_not hash.key?("_serialization_state")
+    assert_not hash["friends"][0].key?("_serialization_state")
+  end
 end

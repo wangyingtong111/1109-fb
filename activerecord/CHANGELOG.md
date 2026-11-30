@@ -1,3 +1,14 @@
+*   Emit primary-key back references for cyclic associations when serializing
+    with `back_edges: :reference`.
+
+    `ActiveRecord::Serialization#serializable_back_reference` now identifies a
+    record on the current serialization path by its primary key, including
+    composite primary keys. Models without a primary key fall back to the
+    Active Model behavior. See `ActiveModel::Serialization` for the
+    `:back_edges` option.
+
+    *Active Record*
+
 *   Clear `fallback_order` when calling `reorder`.
 
     Previously, `reorder(nil)` removed only explicit ordering, so a relation

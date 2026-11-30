@@ -69,15 +69,54 @@ module ActiveModel
   # person.to_json             # => "{\"name\":\"Bob\"}"
   # ```
   #
-  # Valid options are `:only`, `:except`, `:methods` and
-  # `:include`. The following are all valid examples:
+  # Valid options are `:only`, `:except`, `:methods`, `:include` and
+  # `:back_edges`. The following are all valid examples:
   #
   # ```
   # person.serializable_hash(only: 'name')
   # person.serializable_hash(include: :address)
   # person.serializable_hash(include: { address: { only: 'city' }})
   # ```
+  #
+  # When an association points back to an object already present on the
+  # current serialization path, the recursion would never terminate. Pass
+  # `back_edges: :reference` to emit a back reference to that object instead
+  # of traversing it again:
+  #
+  # ```
+  # person.serializable_hash(include: { company: { include: :employees } },
+  #                          back_edges: :reference)
+  # # => { "name" => "Dimitri",
+  # #      "company" => { "name" => "Acme",
+  # #                     "employees" => [{ "id" => 1 }] } }
+  # ```
+  #
+  # Only objects on the path currently being serialized produce back
+  # references. The same object reached through a different path is still
+  # serialized in full, and collections keep their original order and keys.
+  # A Proc may be passed instead of `:reference` to customize the back
+  # reference; it receives the object that closed the cycle.
   module Serialization
+    # Carries the back-edge strategy and the objects on the serialization
+    # path currently being traversed. Each branch derives its own state, so
+    # an object reached through a different path is serialized in full.
+    class SerializationState # :nodoc:
+      attr_reader :back_edges, :path
+
+      def initialize(back_edges, path)
+        @back_edges = back_edges
+        @path = path
+      end
+
+      def including(record)
+        SerializationState.new(back_edges, path + [record])
+      end
+
+      def include?(record)
+        path.any? { |ancestor| ancestor.equal?(record) }
+      end
+    end
+
     # Returns a serialized hash of your object.
     #
     # ```
@@ -152,12 +191,11 @@ module ActiveModel
 
       Array(options[:methods]).each { |m| hash[m.to_s] = send(m) }
 
+      state = serializable_state_for(options)
+      state = state.including(self) if state
+
       serializable_add_includes(options) do |association, records, opts|
-        hash[association.to_s] = if records.respond_to?(:to_ary)
-          records.to_ary.map { |a| a.serializable_hash(opts) }
-        else
-          records.serializable_hash(opts)
-        end
+        hash[association.to_s] = serializable_records_for_association(records, opts, state)
       end
 
       hash
@@ -185,6 +223,17 @@ module ActiveModel
       send(key)
     end
 
+    # Returns the value emitted in place of an association that points back
+    # to an object already present on the current serialization path when
+    # `back_edges: :reference` is used.
+    #
+    # Override this method to change how back references are represented.
+    # The default implementation references the object's `id` when it
+    # responds to it, and otherwise emits an empty hash.
+    def serializable_back_reference
+      respond_to?(:id) ? { "id" => id } : {}
+    end
+
     private
       def attribute_names_for_serialization
         attributes.keys
@@ -192,6 +241,61 @@ module ActiveModel
 
       def serializable_attributes(attribute_names)
         attribute_names.index_with { |n| read_attribute_for_serialization(n) }
+      end
+
+      # Serializes the records of an association while tracking the current
+      # serialization path. Records that are already part of the path are
+      # treated as back edges when `:back_edges` is enabled.
+      def serializable_records_for_association(records, options, state)
+        return serializable_records(records, options) unless state
+
+        if records.respond_to?(:to_ary)
+          records.to_ary.map do |record|
+            serializable_record_for_path(record, options, state)
+          end
+        else
+          serializable_record_for_path(records, options, state)
+        end
+      end
+
+      def serializable_records(records, options)
+        if records.respond_to?(:to_ary)
+          records.to_ary.map { |record| record.serializable_hash(options) }
+        else
+          records.serializable_hash(options)
+        end
+      end
+
+      def serializable_record_for_path(record, options, state)
+        if state.include?(record)
+          return build_serializable_back_reference(record, state.back_edges)
+        end
+
+        record.serializable_hash(options.merge(_serialization_state: state))
+      end
+
+      def build_serializable_back_reference(record, back_edges)
+        if back_edges.is_a?(Proc)
+          back_edges.call(record)
+        else
+          record.serializable_back_reference
+        end
+      end
+
+      def validate_back_edges_option(back_edges)
+        unless back_edges == :reference || back_edges.is_a?(Proc) || !back_edges
+          raise ArgumentError, "Unknown :back_edges option #{back_edges.inspect}; expected :reference or a Proc"
+        end
+      end
+
+      def serializable_state_for(options)
+        if options.key?(:back_edges)
+          back_edges = options[:back_edges]
+          validate_back_edges_option(back_edges)
+          SerializationState.new(back_edges, []) if back_edges
+        else
+          options[:_serialization_state]
+        end
       end
 
       # Add associations specified via the `:include` option.

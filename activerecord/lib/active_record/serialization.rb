@@ -26,6 +26,16 @@ module ActiveRecord # :nodoc:
       super(options)
     end
 
+    def serializable_back_reference
+      primary_key = self.class.primary_key
+      return super unless primary_key
+      if primary_key.is_a?(Array)
+        primary_key.index_with { |key| _read_attribute(key) }
+      else
+        { primary_key => _read_attribute(primary_key) }
+      end
+    end
+
     private
       def attribute_names_for_serialization
         attribute_names

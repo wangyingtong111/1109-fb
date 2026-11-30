@@ -1242,6 +1242,25 @@ irb> person.serializable_hash(include: { notes: { only: "title" }})
 => {"name" => "Napoleon", "notes" => [{"title" => "Weekend Plans"}]}
 ```
 
+When an association points back to an object that is already part of the
+serialization path, following it would never terminate. Pass `back_edges:
+:reference` to emit a back reference to that object instead of traversing it
+again:
+
+```irb
+irb> person.serializable_hash(back_edges: :reference,
+irb>                          include: { notes: { include: :person } })
+=> {"name" => "Napoleon",
+    "notes" => [{"title" => "Weekend Plans", "person" => {"id" => 1}}]}
+```
+
+Only objects on the path currently being serialized produce back references.
+The same object reached through a different path is still serialized in full,
+and each path keeps its own `:only`, `:except`, and `:include` selection. A
+Proc can be passed instead of `:reference` to customize the value emitted for
+a back reference; it receives the object that closed the cycle. Without the
+option, serialization behaves exactly as before.
+
 #### ActiveModel::Serializers::JSON
 
 Active Model also provides the
