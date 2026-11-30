@@ -329,7 +329,11 @@ class MoneyField(models.DecimalField):
         defaults["default_currency"] = self.default_currency
         if self._has_default:
             if callable(self.default):
-                defaults["default_amount"] = self.default().amount
+                # Pass the callable through unevaluated: it is a single logical
+                # default that provides both the amount and the currency. The
+                # form field evaluates it lazily, only when an unbound form
+                # actually displays its initial value.
+                defaults["default_amount"] = self.default
             else:
                 defaults["default_amount"] = self.default.amount
         return super().formfield(**defaults)

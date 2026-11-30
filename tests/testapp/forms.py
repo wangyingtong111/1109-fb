@@ -15,6 +15,7 @@ from .models import (
     ModelWithCallableDefaultCurrency,
     ModelWithDefaultAsString,
     ModelWithDefaultPrecision,
+    ModelWithPairedCallableDefaults,
     ModelWithValidation,
     ModelWithVanillaMoneyField,
     NullMoneyFieldModel,
@@ -22,6 +23,8 @@ from .models import (
     PreciseModel,
     SimpleModel,
     ValidatedMoneyModel,
+    get_quote_cost_default,
+    get_quote_price_default,
 )
 
 
@@ -65,6 +68,19 @@ class MoneyModelFormWithCallableDefaultAndCallableDefaultCurrency(forms.ModelFor
     class Meta:
         model = ModelWithCallableDefaultAndDefaultCurrency
         fields = ("money",)
+
+
+class QuoteForm(forms.Form):
+    """Unbound quote form sharing the same dynamic paired defaults as the model."""
+
+    price = MoneyField(default_amount=get_quote_price_default)
+    cost = MoneyField(default_amount=get_quote_cost_default)
+
+
+class QuoteModelForm(forms.ModelForm):
+    class Meta:
+        model = ModelWithPairedCallableDefaults
+        fields = ("price", "cost")
 
 
 class NullableModelForm(forms.ModelForm):

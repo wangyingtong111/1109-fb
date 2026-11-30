@@ -23,6 +23,7 @@ from djmoney.money import Money
 from moneyed import Money as OldMoney
 from moneyed.classes import CurrencyDoesNotExist
 
+from .testapp.forms import QuoteForm
 from .testapp.models import (
     AbstractModel,
     BaseModel,
@@ -49,6 +50,7 @@ from .testapp.models import (
     ModelWithNonMoneyField,
     ModelWithNullableCurrency,
     ModelWithNullDefaultOnNonNullableField,
+    ModelWithPairedCallableDefaults,
     ModelWithSharedCurrency,
     ModelWithTwoMoneyFields,
     ModelWithUniqueIdAndCurrency,
@@ -58,6 +60,8 @@ from .testapp.models import (
     ProxyModel,
     ProxyModelWrapper,
     SimpleModel,
+    get_quote_cost_default,
+    get_quote_price_default,
 )
 
 
@@ -773,6 +777,60 @@ def test_different_hashes():
 def test_migration_serialization():
     serialized = "djmoney.money.Money(100, 'GBP')"
     assert MigrationWriter.serialize(Money(100, "GBP")) == (serialized, {"import djmoney.money"})
+
+
+class TestPairedCallableDefaults:
+    """
+    A callable ``default`` returning a ``Money`` instance is a single logical
+    default: one call provides both the amount and the currency.
+    """
+
+    def test_interleaved_independent_paired_defaults(self, paired_default_calls):
+        price_calls, cost_calls = paired_default_calls
+
+        first_form = QuoteForm()
+        first_instance = ModelWithPairedCallableDefaults()
+        second_form = QuoteForm()
+        second_instance = ModelWithPairedCallableDefaults()
+
+        first_html = first_form.as_p()
+        second_html = second_form.as_p()
+
+        # Each instance received one yield per field, in creation order.
+        assert first_instance.price == Money(12, "EUR")
+        assert first_instance.cost == Money(3, "GBP")
+        assert second_instance.price == Money(18, "USD")
+        assert second_instance.cost == Money(4, "CHF")
+
+        # Each form's initial display received the next yield per field.
+        assert 'value="12"' in first_html
+        assert '<option value="EUR" selected>' in first_html
+        assert 'value="18"' in second_html
+        assert '<option value="USD" selected>' in second_html
+
+        # Per-field call logs: counts, values and currencies are all accounted for.
+        assert price_calls == [Money(12, "EUR"), Money(18, "USD"), Money(12, "EUR"), Money(18, "USD")]
+        assert cost_calls == [Money(3, "GBP"), Money(4, "CHF"), Money(3, "GBP"), Money(4, "CHF")]
+
+    def test_deconstruct_keeps_callable_and_currency_config(self):
+        price_field = ModelWithPairedCallableDefaults._meta.get_field("price")
+        _, _, args, kwargs = price_field.deconstruct()
+        assert kwargs["default"] is get_quote_price_default
+        # Django can reliably rebuild the field configuration from the deconstructed values.
+        assert MoneyField(*args, **kwargs).default is get_quote_price_default
+
+        cost_field = ModelWithPairedCallableDefaults._meta.get_field("cost")
+        _, _, args, kwargs = cost_field.deconstruct()
+        assert kwargs["default"] is get_quote_cost_default
+        assert kwargs["currency_max_length"] == 4
+        rebuilt = MoneyField(*args, **kwargs)
+        assert rebuilt.default is get_quote_cost_default
+        assert rebuilt.currency_max_length == 4
+
+    def test_migration_serialization_keeps_callable(self):
+        field = ModelWithPairedCallableDefaults._meta.get_field("price")
+        serialized, imports = MigrationWriter.serialize(field)
+        assert "tests.testapp.models.get_quote_price_default" in serialized
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,15 @@ Changelog
 `Unreleased`_
 -------------
 
-...
+**Fixed**
+
+- A callable ``default`` on a ``MoneyField`` is now treated as a single logical
+  default providing both the amount and the currency: it is no longer evaluated
+  eagerly when a model form class is defined, and an unbound form's initial
+  value displays the ``Money`` pair returned by one call of the callable. Forms
+  built from a model instance that already holds a value no longer call the
+  callable again.
+
 
 `3.6.1`_ - 2026-06-07
 ---------------------

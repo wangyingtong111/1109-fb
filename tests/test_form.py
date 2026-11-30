@@ -30,6 +30,8 @@ from .testapp.forms import (
     PositiveValidatedMoneyModelForm,
     PreciseForm,
     PreciseModelForm,
+    QuoteForm,
+    QuoteModelForm,
     ValidatedMoneyModelForm,
 )
 from .testapp.models import (
@@ -37,6 +39,7 @@ from .testapp.models import (
     ModelWithCallableDefault,
     ModelWithCallableDefaultAndDefaultCurrency,
     ModelWithCallableDefaultCurrency,
+    ModelWithPairedCallableDefaults,
     ModelWithVanillaMoneyField,
     NullMoneyFieldModel,
 )
@@ -111,6 +114,78 @@ def test_save_with_callable_currency_choices():
 
     retrieved = ModelWithCallableCurrencyChoices.objects.get(pk=instance.pk)
     assert expected_money == retrieved.money
+
+
+class TestPairedCallableDefault:
+    """
+    A callable ``default`` returning a ``Money`` instance is a single logical
+    default: one call provides both the amount and the currency, shared by
+    forms and model instances.
+    """
+
+    def test_unbound_form_and_instance_share_one_logical_default(self, paired_default_calls):
+        price_calls, cost_calls = paired_default_calls
+
+        form = QuoteForm()
+        # Instantiating the form must not evaluate the rule.
+        assert price_calls == []
+        assert cost_calls == []
+
+        html = form.as_p()
+        # The unbound form's initial display uses the first yield of each rule.
+        assert 'value="12"' in html
+        assert '<option value="EUR" selected>' in html
+        assert 'value="3"' in html
+        assert '<option value="GBP" selected>' in html
+        assert price_calls == [Money(12, "EUR")]
+        assert cost_calls == [Money(3, "GBP")]
+
+        # A new standalone instance reads the next yield of the same rules.
+        instance = ModelWithPairedCallableDefaults()
+        assert instance.price == Money(18, "USD")
+        assert instance.cost == Money(4, "CHF")
+        assert price_calls == [Money(12, "EUR"), Money(18, "USD")]
+        assert cost_calls == [Money(3, "GBP"), Money(4, "CHF")]
+
+    def test_form_from_instance_does_not_call_default(self, paired_default_calls):
+        price_calls, cost_calls = paired_default_calls
+
+        instance = ModelWithPairedCallableDefaults()
+        assert instance.price == Money(12, "EUR")
+        assert price_calls == [Money(12, "EUR")]
+        assert cost_calls == [Money(3, "GBP")]
+
+        # Building a form from an instance that already obtained its default
+        # must not call the rule again to replace its currency.
+        html = QuoteModelForm(instance=instance).as_p()
+        assert price_calls == [Money(12, "EUR")]
+        assert cost_calls == [Money(3, "GBP")]
+        assert 'value="12"' in html
+        assert '<option value="EUR" selected>' in html
+        assert 'value="3"' in html
+        assert '<option value="GBP" selected>' in html
+
+    def test_explicit_currency_input_takes_precedence(self, paired_default_calls):
+        form = QuoteModelForm(data={"price_0": "10", "price_1": "SEK", "cost_0": "20", "cost_1": "NOK"})
+        assert form.is_valid()
+        instance = form.save()
+
+        retrieved = ModelWithPairedCallableDefaults.objects.get(pk=instance.pk)
+        assert retrieved.price == Money(10, "SEK")
+        assert retrieved.cost == Money(20, "NOK")
+
+    def test_failed_validation_redisplays_bound_input(self, paired_default_calls):
+        form = QuoteModelForm(data={"price_0": "not-a-number", "price_1": "SEK", "cost_0": "5", "cost_1": "GBP"})
+        assert not form.is_valid()
+
+        html = form.as_p()
+        # The submitted input is redisplayed, not overwritten by the dynamic default.
+        assert 'value="not-a-number"' in html
+        assert '<option value="SEK" selected>' in html
+        assert 'value="5"' in html
+        assert '<option value="GBP" selected>' in html
+        assert 'value="12"' not in html
+        assert '<option value="EUR" selected>' not in html
 
 
 def test_validate():

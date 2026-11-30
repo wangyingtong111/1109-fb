@@ -46,20 +46,44 @@ class MoneyField(MultiValueField):
 
         super().__init__(fields, *args, **kwargs)
 
-        # set the initial value to the default currency so that the
-        # default currency appears as the selected menu item
+        if callable(default_amount):
+            # A callable default is a single logical default that provides
+            # both the amount and the currency (when it returns a ``Money``
+            # instance). Evaluate it lazily so that the callable is only
+            # invoked when an unbound form actually displays its initial
+            # value, and never for forms that are bound or built from a
+            # model instance that already holds a value.
+            self._default_amount = default_amount
+            self._default_currency = default_currency
+            self.initial = self._get_lazy_initial
+        else:
+            # set the initial value to the default currency so that the
+            # default currency appears as the selected menu item
 
-        # Callables might be supplied in cases where the initial data is directly copied from the MoneyField db
-        # object - this seems to happen internally when Django auto-generates certain hidden input fields to track
-        # initial data in a formset.
-        if callable(default_currency):
-            default_currency = default_currency()
+            # Callables might be supplied in cases where the initial data is directly copied from the MoneyField db
+            # object - this seems to happen internally when Django auto-generates certain hidden input fields to track
+            # initial data in a formset.
+            if callable(default_currency):
+                default_currency = default_currency()
 
-        # TODO: are we sure we do not have default_amount callables here?
-        if isinstance(default_amount, Money):
-            default_amount = default_amount.amount
+            if isinstance(default_amount, Money):
+                default_amount = default_amount.amount
 
-        self.initial = [default_amount, default_currency]
+            self.initial = [default_amount, default_currency]
+
+    def _get_lazy_initial(self):
+        """
+        Evaluate the callable default once, returning the ``[amount, currency]``
+        pair. When the callable returns a ``Money`` instance, the currency is
+        taken from the same logical default as the amount.
+        """
+        amount = self._default_amount()
+        if isinstance(amount, MONEY_CLASSES):
+            return [amount.amount, amount.currency]
+        currency = self._default_currency
+        if callable(currency):
+            currency = currency()
+        return [amount, currency]
 
     def hidden_widget(self):
         # TODO: This should inherit the constraints of the field

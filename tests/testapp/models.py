@@ -273,6 +273,36 @@ class ModelWithCallableDefaultAndDefaultCurrency(models.Model):
     )
 
 
+# Dynamic paired defaults: a single callable provides both the amount and the
+# currency of the default ``Money``. The sequences cycle, and every call is
+# logged so tests can verify per-field, per-instance call counts and values.
+QUOTE_PRICE_DEFAULTS = (Money(12, "EUR"), Money(18, "USD"))
+QUOTE_COST_DEFAULTS = (Money(3, "GBP"), Money(4, "CHF"))
+
+quote_price_calls = []
+quote_cost_calls = []
+
+
+def _next_paired_default(values, calls):
+    value = values[len(calls) % len(values)]
+    calls.append(value)
+    return value
+
+
+def get_quote_price_default():
+    return _next_paired_default(QUOTE_PRICE_DEFAULTS, quote_price_calls)
+
+
+def get_quote_cost_default():
+    return _next_paired_default(QUOTE_COST_DEFAULTS, quote_cost_calls)
+
+
+class ModelWithPairedCallableDefaults(models.Model):
+
+    price = MoneyField(max_digits=10, decimal_places=2, default=get_quote_price_default)
+    cost = MoneyField(max_digits=10, decimal_places=2, default=get_quote_cost_default, currency_max_length=4)
+
+
 class ModelWithCallableCurrencyChoices(models.Model):
 
     money = MoneyField(
