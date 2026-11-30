@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from icalendar.cal.timezone_references import TimezoneReferences
+
     from icalendar.parser.xcal.adapter import ElementAdapter
 
 
@@ -86,6 +88,35 @@ class LocalTimezoneMissing(IncompleteAlarmInformation):
 
     Use Alarms.set_local_timezone().
     """
+
+
+class UnresolvableTimezoneError(InvalidCalendar):
+    """A referenced TZID cannot be resolved into a VTIMEZONE.
+
+    This is raised in strict mode when a calendar property references a
+    timezone that is neither defined by a ``VTIMEZONE`` component in the
+    calendar nor known to the timezone provider. The calendar is left
+    unchanged so that the same object can be fixed and completed again.
+
+    Attributes:
+        tzids: The literal TZIDs that could not be resolved.
+        references: The
+            :class:`~icalendar.cal.timezone_references.TimezoneReferences`
+            collected from the calendar, used to trace every unresolved
+            reference to its component and property.
+    """
+
+    def __init__(
+        self, tzids: list[str], references: TimezoneReferences
+    ) -> None:
+        self.tzids = tuple(tzids)
+        self.references: TimezoneReferences = references
+        super().__init__(
+            "The following TZIDs cannot be resolved to VTIMEZONE components: "
+            + ", ".join(sorted(self.tzids))
+            + ". Either add the VTIMEZONE components to the calendar or run "
+            "the completion without strict mode."
+        )
 
 
 class ComponentEndMissing(IncompleteAlarmInformation):
@@ -413,5 +444,6 @@ __all__ = [
     "InvalidToken",
     "JCalParsingError",
     "LocalTimezoneMissing",
+    "UnresolvableTimezoneError",
     "XCalParsingError",
 ]

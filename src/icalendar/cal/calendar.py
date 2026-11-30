@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, Literal, cast, overload
 
 from icalendar.attr import (
@@ -21,13 +22,19 @@ from icalendar.attr import (
 from icalendar.cal.component import Component
 from icalendar.cal.examples import get_example
 from icalendar.cal.timezone import Timezone
+from icalendar.cal.timezone_references import (
+    TimezoneReferences,
+    collect_timezone_references,
+)
 from icalendar.error import IncompleteComponent
+from icalendar.error import UnresolvableTimezoneError
 from icalendar.parser.ical.calendar import CalendarIcalParser
+from icalendar.timezone import TZP, tzp
 from icalendar.version import __version__
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
-    from datetime import date, datetime
+    from datetime import datetime
     from pathlib import Path
 
     from icalendar.cal import (
@@ -43,6 +50,52 @@ if TYPE_CHECKING:
 
 DEFAULT_PRODID = f"-//PyCalendar//icalendar//{__version__}//EN"
 """The value for :attr:`~icalendar.cal.calendar.Calendar.prodid` when it's not provided."""
+
+
+@dataclass
+class TimezoneCompletionResult:
+    """The outcome of :meth:`Calendar.add_missing_timezones`.
+
+    Attributes:
+        added_tzids: The literal TZIDs for which a new ``VTIMEZONE`` was
+            generated and inserted into the calendar.
+        existing_tzids: The TZIDs already covered by a ``VTIMEZONE``
+            component supplied with the calendar. These are kept as-is and
+            never rewritten.
+        unresolvable_tzids: The referenced TZIDs that are neither supplied
+            with the calendar nor known to the timezone provider. They stay
+            untouched, together with the properties that reference them.
+        references: The complete
+            :class:`~icalendar.cal.timezone_references.TimezoneReferences`
+            collected before the completion, used to trace every TZID back to
+            the events and properties that depend on it.
+    """
+
+    added_tzids: tuple[str, ...] = ()
+    existing_tzids: tuple[str, ...] = ()
+    unresolvable_tzids: tuple[str, ...] = ()
+    references: TimezoneReferences | None = None
+
+    @property
+    def tzids(self) -> tuple[str, ...]:
+        """All TZIDs that were referenced by the calendar."""
+        return () if self.references is None else self.references.tzids
+
+    def is_resolved(self, tzid: str) -> bool:
+        """Whether the TZID is covered after the completion."""
+        return tzid in self.added_tzids or tzid in self.existing_tzids
+
+    def references_of(self, tzid: str):
+        """Return the references that depend on the given TZID."""
+        if self.references is None:
+            return ()
+        return self.references.get(tzid)
+
+    def locations_of(self, tzid: str) -> tuple[str, ...]:
+        """Return the human readable locations referencing the given TZID."""
+        if self.references is None:
+            return ()
+        return self.references.locations_of(tzid)
 
 
 class Calendar(Component):
@@ -264,11 +317,24 @@ class Calendar(Component):
 
         Even if you use UTC, this will not show up.
         """
-        result = set()
-        for _name, value in self.property_items(sorted=False):
-            if hasattr(value, "params"):
-                result.add(value.params.get("TZID"))
-        return result - {None}
+        return set(self.get_timezone_references().tzids)
+
+    def get_timezone_references(self) -> TimezoneReferences:
+        """Collect all actual TZID references in this calendar.
+
+        The references are taken from the calendar model and its property
+        parameters: every event, recurrence exception (``RECURRENCE-ID``),
+        to-do, journal, alarm and other component contributes each date or
+        time property that carries a ``TZID`` parameter. Floating values
+        without a ``TZID`` and UTC values with a ``Z`` suffix are not
+        referenced and therefore never lead to a generated ``VTIMEZONE``.
+
+        Returns:
+            A :class:`~icalendar.cal.timezone_references.TimezoneReferences`
+            object that groups every reference by its literal TZID and can
+            trace each one back to its component and property.
+        """
+        return collect_timezone_references(self)
 
     def get_missing_tzids(self) -> set[str]:
         """The set of missing timezone component tzids.
@@ -276,15 +342,21 @@ class Calendar(Component):
         To create a :rfc:`5545` compatible calendar,
         all of these timezones should be added.
 
+        The comparison uses the literal TZID values: an existing
+        ``VTIMEZONE`` is only treated as a match when its ``TZID`` property
+        equals the referenced identifier character for character.
+
         UTC is excluded: per :rfc:`5545#section-3.2.19`, UTC datetimes use
         the ``Z`` suffix and never require a VTIMEZONE component.
         """
-        tzids = self.get_used_tzids() - {"UTC"}
-        for timezone in self.timezones:
-            # discard (not remove) — a VTIMEZONE may exist for a timezone not
-            # referenced by any event TZID (e.g. added by x-wr-timezone conversion)
-            tzids.discard(timezone.tz_name)
-        return tzids
+        references = self.get_timezone_references()
+        missing = {
+            tzid
+            for tzid in references.tzids
+            if tzid != "UTC"
+            and not any(timezone.tz_name == tzid for timezone in self.timezones)
+        }
+        return missing
 
     @property
     def timezones(self) -> list[Timezone]:
@@ -303,22 +375,49 @@ class Calendar(Component):
 
     def add_missing_timezones(
         self,
-        first_date: date = Timezone.DEFAULT_FIRST_DATE,
-        last_date: date = Timezone.DEFAULT_LAST_DATE,
+        first_date: date | None = None,
+        last_date: date | None = None,
+        strict: bool = False,
+        tzp: TZP = tzp,
+        return_result: bool = True,
     ):
-        """Add all missing VTIMEZONE components.
+        r"""Add all missing VTIMEZONE components.
 
-        This adds all the timezone components that are required.
-        VTIMEZONE components are inserted at the beginning of the calendar
-        to ensure they appear before other components that reference them.
+        The actual references of the calendar are collected first: every
+        event, recurrence exception and other component contributes its date
+        and time properties that carry a ``TZID`` parameter. Floating
+        date-times and UTC date-times are ignored and never add a
+        ``VTIMEZONE``.
 
-        .. note::
-
-            Timezones that are not known will not be added.
+        Timezones already supplied with the calendar take precedence and are
+        matched by their literal ``TZID``; their content is never rewritten.
+        Each remaining TZID is looked up exactly once in the local timezone
+        provider and, when known, a ``VTIMEZONE`` is generated and inserted
+        before the other components. TZIDs that cannot be resolved stay
+        untouched and are reported in the result.
 
         Parameters:
             first_date: Earlier than anything that happens in the calendar.
-            last_date: Later than anything happening in the calendar.
+                When ``None``, the start of the year of the earliest reference
+                of each timezone is used, falling back to
+                :attr:`Timezone.DEFAULT_FIRST_DATE`.
+            last_date: Later than anything happening in the calendar. When
+                ``None``, the end of the year of the latest reference of each
+                timezone is used, falling back to
+                :attr:`Timezone.DEFAULT_LAST_DATE`.
+            strict: When ``True``, any TZID that cannot be resolved aborts the
+                whole completion and raises
+                :class:`~icalendar.error.UnresolvableTimezoneError` without
+                modifying the calendar. When ``False`` (the default),
+                unresolvable TZIDs are reported in the result.
+            tzp: The timezone provider used to resolve the TZIDs.
+            return_result: When ``True`` (the default), a
+                :class:`TimezoneCompletionResult` is returned. When ``False``,
+                the method returns ``None`` as in older versions.
+
+        Returns:
+            The :class:`TimezoneCompletionResult` or ``None`` when
+            ``return_result`` is ``False``.
 
         >>> from icalendar import Calendar, Event
         >>> from datetime import datetime
@@ -329,27 +428,92 @@ class Calendar(Component):
         >>> event.start = datetime(1990, 10, 11, 12, tzinfo=ZoneInfo("Europe/Berlin"))
         >>> calendar.timezones
         []
-        >>> calendar.add_missing_timezones()
+        >>> result = calendar.add_missing_timezones()
+        >>> result.added_tzids
+        ('Europe/Berlin',)
         >>> calendar.timezones[0].tz_name
         'Europe/Berlin'
         >>> calendar.get_missing_tzids()  # check that all are added
         set()
         """
-        missing_tzids = self.get_missing_tzids()
-        if not missing_tzids:
-            return
+        references = self.get_timezone_references()
+        existing_tzids = tuple(
+            tzid
+            for tzid in references.tzids
+            if tzid != "UTC"
+            and any(timezone.tz_name == tzid for timezone in self.timezones)
+        )
+        missing_tzids = tuple(
+            tzid
+            for tzid in references.tzids
+            if tzid != "UTC" and tzid not in existing_tzids
+        )
+
+        added_tzids: list[str] = []
+        unresolvable_tzids: list[str] = []
+        resolved_timezones = {}
+        for tzid in missing_tzids:
+            # Resolve each TZID exactly once through the provider.
+            resolved_timezones[tzid] = tzp.timezone(tzid)
+            if resolved_timezones[tzid] is None:
+                unresolvable_tzids.append(tzid)
+        if strict and unresolvable_tzids:
+            raise UnresolvableTimezoneError(unresolvable_tzids, references)
 
         existing_timezone_count = len(self.timezones)
-
         for tzid in missing_tzids:
-            try:
-                timezone = Timezone.from_tzid(
-                    tzid, first_date=first_date, last_date=last_date
-                )
-            except ValueError:
+            if tzid in unresolvable_tzids:
                 continue
+            timezone_first_date, timezone_last_date = self._timezone_date_range(
+                tzid, references, first_date, last_date
+            )
+            timezone = Timezone.from_tzinfo(
+                resolved_timezones[tzid],
+                tzid=tzid,
+                first_date=timezone_first_date,
+                last_date=timezone_last_date,
+            )
             self.subcomponents.insert(existing_timezone_count, timezone)
             existing_timezone_count += 1
+            added_tzids.append(tzid)
+
+        if not return_result:
+            return None
+        return TimezoneCompletionResult(
+            added_tzids=tuple(added_tzids),
+            existing_tzids=existing_tzids,
+            unresolvable_tzids=tuple(unresolvable_tzids),
+            references=references,
+        )
+
+    @staticmethod
+    def _timezone_date_range(
+        tzid: str,
+        references: TimezoneReferences,
+        first_date: date | None,
+        last_date: date | None,
+    ) -> tuple[date, date]:
+        """Derive the generation range for one timezone.
+
+        Explicit arguments win. Otherwise the range covers the whole years of
+        the earliest and latest reference to the TZID.
+        :meta private:
+        """
+        if first_date is not None and last_date is not None:
+            return first_date, last_date
+        date_range = references.date_range_of(tzid)
+        if date_range is None:
+            return (
+                first_date or Timezone.DEFAULT_FIRST_DATE,
+                last_date or Timezone.DEFAULT_LAST_DATE,
+            )
+        earliest, latest = date_range
+        derived_first = date(earliest.year, 1, 1)
+        derived_last = date(latest.year, 12, 31)
+        return (
+            first_date or derived_first,
+            last_date or derived_last,
+        )
 
     calendar_name = multi_language_text_property(
         "NAME",

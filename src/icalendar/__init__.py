@@ -16,7 +16,11 @@ from icalendar.cal import (
     Timezone,
     TimezoneDaylight,
     TimezoneStandard,
+    TimezoneCompletionResult,
+    TimezoneReference,
+    TimezoneReferences,
     Todo,
+    collect_timezone_references,
 )
 from icalendar.enums import (
     ACTION,
@@ -46,6 +50,7 @@ from icalendar.error import (
     InvalidToken,
     JCalParsingError,
     LocalTimezoneMissing,
+    UnresolvableTimezoneError,
     XCalParsingError,
 )
 
@@ -150,11 +155,16 @@ __all__ = [
     "Timezone",
     "TimezoneDaylight",
     "TimezoneStandard",
+    "TimezoneCompletionResult",
+    "TimezoneReference",
+    "TimezoneReferences",
     "Todo",
     "TypesFactory",
+    "UnresolvableTimezoneError",
     "XCalParsingError",
     "__version__",
     "__version_tuple__",
+    "collect_timezone_references",
     "is_utc",
     "q_join",
     "q_split",

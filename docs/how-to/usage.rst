@@ -625,3 +625,24 @@ The following example creates a calendar with an event in ``Europe/Zurich``, and
     True
 
 After running :meth:`~icalendar.cal.calendar.Calendar.add_missing_timezones`, the calendar now contains all needed timezones and can be saved as a file with :meth:`~icalendar.cal.component.Component.to_ical`.
+
+The completion inspects the real calendar model and collects every property that carries a ``TZID`` parameter, including the properties of recurring events and their recurrence exceptions. Floating date-times (no ``TZID``) and UTC date-times (``Z`` suffix) never create a ``VTIMEZONE``.
+
+The returned result reports which timezones were added, which were already supplied with the calendar, and which could not be resolved. The references trace each timezone back to the events and properties that depend on it:
+
+.. code-block:: pycon
+
+    >>> result = calendar.add_missing_timezones()
+    >>> result.added_tzids
+    ('Europe/Zurich',)
+    >>> result.locations_of("Europe/Zurich")
+    ('VEVENT[...].DTSTART', 'VEVENT[...].DTEND')
+
+A ``VTIMEZONE`` that is already part of the calendar takes precedence and is matched by its literal ``TZID``; its content is kept unchanged and running the completion again neither duplicates nor rewrites it. Timezones unknown to the local timezone provider stay untouched and are listed in ``result.unresolvable_tzids``.
+
+To make an unknown timezone a hard error, pass ``strict=True``. In strict mode, :class:`~icalendar.error.UnresolvableTimezoneError` is raised before the calendar is modified, so the same calendar object can be fixed and completed again:
+
+.. code-block:: pycon
+
+    >>> calendar.add_missing_timezones(strict=True)  # doctest: +SKIP
+    icalendar.error.UnresolvableTimezoneError: The following TZIDs cannot be resolved ...
