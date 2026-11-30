@@ -1,0 +1,16 @@
+/.tox/
+build
+dist
+*.pyc
+.DS_Store
+MANIFEST
+__pycache__
+/coverage/
+/.coverage
+.idea/
+*.egg-info
+db.sqlite3
+runtests/static/
+.envrc
+.ropeproject/
+htmlcov/
