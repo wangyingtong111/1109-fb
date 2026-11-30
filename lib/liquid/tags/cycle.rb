@@ -13,13 +13,16 @@ module Liquid
   #   > Tip:
   #   > Use the `cycle` tag to output text in a predictable pattern. For example, to apply odd/even classes to rows in a table.
   # @liquid_syntax
-  #   {% cycle string, string, ... %}
+  #   {% cycle [name:] string, string, ... [scope: expression] %}
+  # @liquid_optional_param name: [string] The name of the cycle group.
+  # @liquid_optional_param scope: [untyped] Resets the cycle for each distinct scope value.
   class Cycle < Tag
     SimpleSyntax = /\A#{QuotedFragment}+/o
     NamedSyntax  = /\A(#{QuotedFragment})\s*\:\s*(.*)/om
+    ScopeSyntax  = /(?:,|\s)(?:scope|group_by|group|scoped)\s*:\s*(#{QuotedFragment})\s*,?\s*\z/om
     UNNAMED_CYCLE_PATTERN = /\w+:0x\h{8}/
 
-    attr_reader :variables
+    attr_reader :variables, :scope
 
     def initialize(tag_name, markup, options)
       super
@@ -30,11 +33,15 @@ module Liquid
       @is_named
     end
 
+    def scoped?
+      @has_scope
+    end
+
     def render_to_output_buffer(context, output)
-      context.registers[:cycle] ||= {}
+      cycles = cycle_register(context)
 
       key       = context.evaluate(@name)
-      iteration = context.registers[:cycle][key].to_i
+      iteration = cycles[key].to_i
 
       val = context.evaluate(@variables[iteration])
 
@@ -49,14 +56,34 @@ module Liquid
       iteration += 1
       iteration = 0 if iteration >= @variables.size
 
-      context.registers[:cycle][key] = iteration
+      cycles[key] = iteration
       output
     end
 
     private
 
+    def cycle_register(context)
+      return context.registers[:cycle] ||= {} unless scoped?
+
+      scoped_cycles = context.registers[:cycle_scoped] ||= {}
+      scoped_cycles[scope_key(context)] ||= {}
+    end
+
+    def scope_key(context)
+      value = context.evaluate(@scope)
+      case value
+      when String, Symbol, Numeric, NilClass, TrueClass, FalseClass
+        value
+      else
+        value.object_id
+      end
+    end
+
     # cycle [name:] expression(, expression)*
     def strict2_parse(markup)
+      markup, scope_markup = extract_scope_markup(markup)
+      parse_strict_scope(scope_markup) if scope_markup
+
       p = @parse_context.new_parser(markup)
 
       @variables = []
@@ -96,6 +123,9 @@ module Liquid
     end
 
     def lax_parse(markup)
+      markup, scope_markup = extract_scope_markup(markup)
+      parse_scope(scope_markup) if scope_markup
+
       case markup
       when NamedSyntax
         @variables = variables_from_string(Regexp.last_match(2))
@@ -108,6 +138,25 @@ module Liquid
       else
         raise SyntaxError, options[:locale].t("errors.syntax.cycle")
       end
+    end
+
+    def extract_scope_markup(markup)
+      match = ScopeSyntax.match(markup)
+      return [markup, nil] unless match
+
+      [match.pre_match, match[1]]
+    end
+
+    def parse_strict_scope(markup)
+      parser = @parse_context.new_parser(markup)
+      @scope = safe_parse_expression(parser)
+      parser.consume(:end_of_string)
+      @has_scope = true
+    end
+
+    def parse_scope(markup)
+      @scope = parse_expression(markup)
+      @has_scope = true
     end
 
     def variables_from_string(markup)
@@ -133,7 +182,7 @@ module Liquid
 
     class ParseTreeVisitor < Liquid::ParseTreeVisitor
       def children
-        Array(@node.variables)
+        Array(@node.variables) + [@node.scope].compact
       end
     end
   end

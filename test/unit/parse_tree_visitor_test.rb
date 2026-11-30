@@ -201,6 +201,13 @@ class ParseTreeVisitorTest < Minitest::Test
     )
   end
 
+  def test_cycle_with_scope
+    assert_equal(
+      ["test", "scope"],
+      visit(%({% cycle test scope: scope %})),
+    )
+  end
+
   def test_assign
     assert_equal(
       ["test"],

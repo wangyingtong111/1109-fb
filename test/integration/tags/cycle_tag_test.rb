@@ -177,4 +177,136 @@ class CycleTagTest < Minitest::Test
       assert_match(/Unexpected character =/, error.message)
     end
   end
+
+  def test_named_cycle_scope_resets_for_each_group
+    template = "{% for group in groups %}{% for item in group %}{% cycle 'shade': 'light', 'dark', scope: group %}{% endfor %}|{% endfor %}"
+
+    with_error_modes(:lax, :strict, :strict2) do
+      assert_template_result(
+        "light|lightdarklight|",
+        template,
+        { "groups" => [["A"], ["B1", "B2", "B3"]] },
+      )
+    end
+  end
+
+  def test_unnamed_cycle_scope_resets_for_each_group
+    template = "{% for group in groups %}{% for item in group %}{% cycle 'light', 'dark', scope: group %}{% endfor %}|{% endfor %}"
+
+    assert_template_result(
+      "light|lightdarklight|",
+      template,
+      { "groups" => [["A"], ["B1", "B2", "B3"]] },
+    )
+  end
+
+  def test_cycle_scope_accepts_group_alias_without_a_leading_comma
+    template = "{% for group in groups %}{% for item in group %}{% cycle 'shade': 'light', 'dark' group: group, %}{% endfor %}|{% endfor %}"
+
+    assert_template_result(
+      "light|lightdarklight|",
+      template,
+      { "groups" => [["A"], ["B1", "B2", "B3"]] },
+    )
+  end
+
+  def test_cycle_scope_distinguishes_equal_group_instances
+    template = "{% for group in groups %}{% for item in group %}{% cycle 'shade': 'light', 'dark', scope: group %}{% endfor %}|{% endfor %}"
+
+    assert_template_result(
+      "light|light|",
+      template,
+      { "groups" => [["A"], ["A"]] },
+    )
+  end
+
+  def test_named_cycles_remain_independent_with_the_same_scope
+    template = "{% for group in groups %}{% for item in group %}{% cycle 'left': 'L1', 'L2', scope: group %}{% cycle 'right': 'R1', 'R2', scope: group %},{% endfor %}|{% endfor %}"
+
+    assert_template_result(
+      "L1R1,|L1R1,L2R2,|",
+      template,
+      { "groups" => [["A"], ["B1", "B2"]] },
+    )
+  end
+
+  def test_unscoped_named_cycle_keeps_cross_group_continuity
+    template = "{% for group in groups %}{% for item in group %}{% cycle 'shade': 'light', 'dark' %}{% endfor %}|{% endfor %}"
+
+    assert_template_result(
+      "light|darklight|",
+      template,
+      { "groups" => [["A"], ["B1", "B2"]] },
+    )
+  end
+
+  def test_scoped_cycle_is_not_affected_by_a_same_named_cycle_in_a_partial
+    template = [
+      "{% for department in departments %}{% for material in department.materials %}",
+      "{% cycle 'shade': 'light', 'dark', scope: department.name %}",
+      "{% if material.child %}({% include 'child' with material %}){% endif %}",
+      "{% unless forloop.last %},{% endunless %}{% endfor %}|{% endfor %}",
+    ].join
+    partials = {
+      "child" => "{% cycle 'shade': 'child-light', 'child-dark', scope: child %}",
+    }
+    departments = [
+      { "name" => "A", "materials" => [{ "child" => false }] },
+      { "name" => "B", "materials" => [{ "child" => false }, { "child" => true }, { "child" => false }] },
+    ]
+
+    assert_template_result(
+      "light|light,dark(child-light),light|",
+      template,
+      { "departments" => departments },
+      partials: partials,
+    )
+  end
+
+  def test_scoped_cycle_preserves_continue_and_break_boundaries
+    template = "{% for group in groups %}{% for item in group.items %}{% if item.skip %}{% continue %}{% endif %}{% cycle 'shade': 'light', 'dark', scope: group.name %}{% if item.stop %}{% break %}{% endif %}{% endfor %}|{% endfor %}"
+    groups = [
+      { "name" => "A", "items" => [{ "skip" => true }, {}, {}] },
+      { "name" => "B", "items" => [{ "stop" => true }, {}] },
+    ]
+
+    assert_template_result("lightdark|light|", template, { "groups" => groups })
+  end
+
+  def test_scoped_cycle_state_belongs_to_each_render
+    template = Template.parse("{% for item in items %}{% cycle 'shade': 'light', 'dark', scope: group %}{% break %}{% endfor %}")
+
+    assert_equal("light", template.render("items" => [1], "group" => "A"))
+    assert_equal("light", template.render("items" => [1], "group" => "A"))
+  end
+
+  def test_scoped_cycle_state_does_not_leak_after_an_exception
+    template = Template.parse("{% for item in items %}{% cycle 'shade': 'light', 'dark', scope: group %}{% if item.fail %}{{ 1 | divided_by: 0 }}{% endif %}{% endfor %}")
+    context = Context.build(
+      environments: { "items" => [{ "fail" => true }], "group" => "A" },
+      rethrow_errors: true,
+    )
+
+    assert_raises(Liquid::ZeroDivisionError) { template.render(context) }
+    assert_equal("light", template.render("items" => [{ "fail" => false }], "group" => "A"))
+  end
+
+  def test_materials_table_cycle_scopes_stripes_by_department
+    template = [
+      '<table>{% for department in departments %}<tbody data-department="{{ department.name }}">',
+      "{% for material in department.materials %}",
+      '<tr class="{% cycle \'row\': \'light\', \'dark\', scope: department.id %}"><td>{{ material }}</td></tr>',
+      "{% endfor %}</tbody>{% endfor %}</table>",
+    ].join
+    departments = [
+      { "id" => 1, "name" => "A", "materials" => ["A1"] },
+      { "id" => 2, "name" => "B", "materials" => ["B1", "B2", "B3"] },
+    ]
+
+    assert_template_result(
+      '<table><tbody data-department="A"><tr class="light"><td>A1</td></tr></tbody><tbody data-department="B"><tr class="light"><td>B1</td></tr><tr class="dark"><td>B2</td></tr><tr class="light"><td>B3</td></tr></tbody></table>',
+      template,
+      { "departments" => departments },
+    )
+  end
 end
