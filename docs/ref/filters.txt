@@ -808,6 +808,51 @@ default select widget does not enable the use of this, but it is useful
 for APIs. ``SelectMultiple`` widgets are not compatible, given that they
 are not able to retain selection order.
 
+Aliases and stable ordering
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* ``aliases`` is an ordered mapping (or list of two-tuples) of
+  ``{public parameter name: field name}``. Use it when several clients know
+  the same column under different names. Each alias is an independently
+  selectable choice with its own option restrictions, while all of them resolve
+  to the same underlying model field or queryset annotation.
+
+  .. code-block:: python
+
+      o = OrderingFilter(
+          fields=(('priority_value', 'priority'),),
+          # both public names sort the same model column
+          aliases=(('weight', 'priority_value'),),
+      )
+
+  Referencing the same field more than once in a request only applies it once,
+  keeping the position of the first occurrence (e.g. ``?o=priority,weight``).
+  Requesting conflicting directions for the same field (e.g.
+  ``?o=priority,-weight``) raises a validation error on the bound ordering
+  field, naming the underlying field and the two conflicting inputs. The other
+  filters in the request are still processed normally.
+
+* ``stable_ordering`` is an iterable of field names used only to break ties.
+  These keys are appended after every valid request ordering key, which keeps
+  paginated exports deterministic when the requested columns contain equal
+  values. Stable keys are not exposed as choices and are ignored entirely when
+  the request omits ordering, so the queryset keeps its default ordering.
+
+  .. code-block:: python
+
+      o = OrderingFilter(
+          fields=(('risk', 'risk'),),
+          stable_ordering=('region_id', 'case_id'),
+      )
+
+  If a stable key is already requested through one of its public names, it is
+  not appended again; the requested position and direction take precedence.
+
+  The field names may point at annotations present on the queryset, such as a
+  computed ``risk`` value. They are passed straight to
+  :meth:`~django.db.models.query.QuerySet.order_by`, so an annotation is
+  referenced as an ordering expression rather than looked up as a column.
+
 Adding Custom filter choices
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

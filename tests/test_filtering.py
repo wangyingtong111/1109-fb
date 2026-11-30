@@ -6,6 +6,7 @@ from unittest import mock
 
 import django
 from django import forms
+from django.db.models import F
 from django.http import QueryDict
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -2089,6 +2090,184 @@ class OrderingFilterTests(TestCase):
                 self.assertIs(True, f.is_valid())
                 names = f.qs.values_list("username", flat=True)
                 self.assertEqual(list(names), ["alex", "jacob", "aaron", "carl"])
+
+
+class OrderingAliasAndStableOrderingTests(TestCase):
+    def setUp(self):
+        # price (exposed as both `priority` and `weight`) and the annotated
+        # `risk` are deliberately tied across groups of records.
+        self.books = [
+            Book.objects.create(title="a", price=1, average_rating=1.0),
+            Book.objects.create(title="b", price=1, average_rating=2.0),
+            Book.objects.create(title="c", price=1, average_rating=3.0),
+            Book.objects.create(title="d", price=2, average_rating=1.0),
+            Book.objects.create(title="e", price=2, average_rating=2.0),
+            Book.objects.create(title="f", price=2, average_rating=3.0),
+        ]
+
+    def annotated_qs(self):
+        return Book.objects.annotate(risk=F("price") * 10)
+
+    def build_filterset(self, data=None, queryset=None):
+        class CaseExportFilter(FilterSet):
+            title = CharFilter(field_name="title")
+            o = OrderingFilter(
+                fields=(("price", "priority"), ("risk", "risk")),
+                aliases=(("weight", "price"), ("case_id", "id")),
+                stable_ordering=("average_rating", "id"),
+            )
+
+            class Meta:
+                model = Book
+                fields = ["title"]
+
+        return CaseExportFilter(
+            data, queryset=queryset or self.annotated_qs()
+        )
+
+    def test_annotation_ordering_uses_annotation_not_string_or_column(self):
+        f = self.build_filterset({"o": "risk"})
+        self.assertTrue(f.is_valid())
+
+        query = str(f.qs.query)
+        # the annotation is selected and referenced positionally, rather than
+        # being looked up as a missing model column
+        self.assertIn('AS "risk"', query)
+        self.assertNotIn('ORDER BY "risk"', query)
+        self.assertEqual(
+            list(f.qs.values_list("price", flat=True)),
+            [1, 1, 1, 2, 2, 2],
+        )
+
+    def test_duplicate_alias_collapses_to_first_position(self):
+        f = self.build_filterset({"o": "priority,weight"})
+        self.assertTrue(f.is_valid())
+        self.assertEqual(f.form.cleaned_data["o"], ["priority"])
+
+        query = str(f.qs.query)
+        # price appears exactly once, followed by the stable tie-breakers
+        self.assertIn(
+            'ORDER BY "tests_book"."price" ASC, '
+            '"tests_book"."average_rating" ASC, "tests_book"."id" ASC',
+            query,
+        )
+
+    def test_conflicting_aliases_error_on_bound_field_other_filters_apply(self):
+        f = self.build_filterset(
+            {"o": "priority,-weight", "title": "a"}
+        )
+        self.assertFalse(f.is_valid())
+        self.assertIn("o", f.errors)
+
+        message = str(f.errors["o"])
+        self.assertIn("price", message)
+        self.assertIn("priority", message)
+        self.assertIn("-weight", message)
+
+        # the unrelated, valid filter is still processed normally
+        self.assertEqual(f.form.cleaned_data["title"], "a")
+
+    def test_stable_keys_break_ties_across_pages(self):
+        from django.core.paginator import Paginator
+
+        def page_ids(data):
+            f = self.build_filterset(data)
+            self.assertTrue(f.is_valid(), f.errors)
+            paginator = Paginator(f.qs, 2)
+            return [
+                pk
+                for page_number in paginator.page_range
+                for pk in paginator.page(page_number).object_list.values_list(
+                    "id", flat=True
+                )
+            ]
+
+        # every request must produce the same fully-deterministic order,
+        # regardless of alias choice or the order in which aliases appear
+        expected = page_ids({"o": "priority"})
+        self.assertEqual(
+            page_ids({"o": "weight,priority"}),
+            expected,
+        )
+        self.assertEqual(
+            page_ids(QueryDict("o=weight")),
+            expected,
+        )
+        self.assertEqual(
+            page_ids({"o": "risk,priority"}),
+            page_ids({"o": "priority,risk"}),
+        )
+
+        # stable ordering actually disambiguates the tied records
+        self.assertEqual(expected, sorted(expected))
+        self.assertEqual(len(expected), len(set(expected)))
+
+    def test_stable_key_requested_via_alias_keeps_position_and_direction(self):
+        f = self.build_filterset({"o": "-case_id,risk"})
+        self.assertTrue(f.is_valid())
+        self.assertEqual(f.form.cleaned_data["o"], ["-case_id", "risk"])
+
+        query = str(f.qs.query)
+        order_by = query.split("ORDER BY", 1)[1]
+        self.assertTrue(order_by.startswith(' "tests_book"."id" DESC,'))
+        self.assertIn("ASC", order_by.split(",", 1)[1])
+        self.assertIn('"tests_book"."average_rating" ASC', order_by)
+        # id is not appended a second time by the stable keys
+        self.assertEqual(query.count('"tests_book"."id" DESC'), 1)
+
+    def test_default_ordering_preserved_without_ordering_input(self):
+        for data in ({}, {"o": ""}, {"title": "a"}):
+            with self.subTest(data=data):
+                f = self.build_filterset(data)
+                self.assertTrue(f.is_valid(), f.errors)
+                self.assertNotIn("ORDER BY", str(f.qs.query))
+
+        # an unbound filterset returns the queryset untouched as well
+        unbound = self.build_filterset(None)
+        self.assertFalse(unbound.is_bound)
+        self.assertNotIn("ORDER BY", str(unbound.qs.query))
+
+    def test_repeated_bindings_on_same_class_keep_independent_state(self):
+        invalid = self.build_filterset({"o": "priority,-weight"})
+        self.assertFalse(invalid.is_valid())
+
+        valid = self.build_filterset({"o": "weight"})
+        self.assertTrue(valid.is_valid())
+        self.assertEqual(valid.form.cleaned_data["o"], ["weight"])
+
+        # the first, invalid binding is unaffected by the later request
+        self.assertFalse(invalid.is_valid())
+        self.assertIn("o", invalid.errors)
+
+
+class LegacyOrderingChoicesTests(TestCase):
+    def test_custom_choices_keep_range_descending_and_csv_behavior(self):
+        class F(FilterSet):
+            o = OrderingFilter(
+                choices=(("priority", "Priority"),),
+                fields=(("price", "priority"),),
+            )
+
+            class Meta:
+                model = Book
+                fields = []
+
+        self.assertSequenceEqual(
+            list(F().filters["o"].field.choices),
+            (("", "---------"), ("priority", "Priority")),
+        )
+
+        # descending sort is not an exposed option and is rejected
+        descending = F({"o": "-priority"})
+        self.assertFalse(descending.is_valid())
+
+        # ascending CSV input is accepted and mapped to the model field
+        ascending = F({"o": "priority"})
+        self.assertTrue(ascending.is_valid())
+        self.assertIn(
+            'ORDER BY "tests_book"."price" ASC',
+            str(ascending.qs.query),
+        )
 
 
 class MiscFilterSetTests(TestCase):

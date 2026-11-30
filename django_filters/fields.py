@@ -322,3 +322,111 @@ class ModelMultipleChoiceField(ChoiceIteratorMixin, forms.ModelMultipleChoiceFie
         result = list(super()._check_values(value))
         result += [self.null_value] if null else []
         return result
+
+
+class OrderingField(ChoiceIteratorMixin, forms.MultipleChoiceField):
+    """
+    CSV-aware multiple choice field for ordering input.
+
+    Replicates :class:`BaseCSVField`'s widget handling and per-value cleaning,
+    while understanding that several exposed parameter names may resolve to
+    the same underlying model field/annotation. Repeated references to the
+    same underlying field in the same direction are collapsed, keeping the
+    position of the first occurrence. References that request conflicting
+    directions raise a validation error naming the field and both of the
+    conflicting inputs.
+    """
+
+    iterator = ChoiceIterator
+
+    base_widget_class = BaseCSVWidget
+
+    default_error_messages = {
+        "conflicting_order": _(
+            "Ordering field '%(field_name)s' was given conflicting directions "
+            "via '%(first)s' and '%(second)s'."
+        ),
+    }
+
+    def __init__(self, *args, **kwargs):
+        widget = kwargs.get("widget") or self.widget
+        kwargs["widget"] = self._get_widget_class(widget)
+        self.param_map = kwargs.pop("param_map", {})
+        self.empty_label = kwargs.pop("empty_label", settings.EMPTY_CHOICE_LABEL)
+        self.null_label = kwargs.pop("null_label", settings.NULL_CHOICE_LABEL)
+        self.null_value = kwargs.pop("null_value", settings.NULL_CHOICE_VALUE)
+        super().__init__(*args, **kwargs)
+
+    def _get_widget_class(self, widget):
+        if isinstance(widget, BaseCSVWidget) or (
+            isinstance(widget, type) and issubclass(widget, BaseCSVWidget)
+        ):
+            return widget
+
+        assert isinstance(
+            widget, type
+        ), "'%s.widget' must be a widget class, not %s." % (
+            self.__class__.__name__,
+            repr(widget),
+        )
+
+        bases = (
+            self.base_widget_class,
+            widget,
+        )
+        return type(str("CSV%s" % widget.__name__), bases, {})
+
+    def clean(self, value):
+        if value is None:
+            value = []
+
+        # Normalize CSV input: the widget usually splits values itself, but
+        # some inputs (e.g. a QueryDict with a trailing comma) retain the raw
+        # comma-separated string, which is split here. Empty segments such
+        # as those produced by "a," or "," are dropped.
+        normalized = []
+        for item in value:
+            if isinstance(item, str):
+                normalized.extend(part for part in item.split(",") if part)
+            elif item not in EMPTY_VALUES:
+                normalized.append(item)
+        value = normalized
+
+        if not value:
+            if self.required:
+                raise forms.ValidationError(
+                    self.error_messages["required"], code="required"
+                )
+            return value
+
+        value = super(forms.MultipleChoiceField, self).clean(value)
+        return self._resolve_aliases(value)
+
+    def _resolve_aliases(self, value):
+        if value in EMPTY_VALUES:
+            return value
+
+        seen = {}
+        ordered = []
+        for param in value:
+            descending = param.startswith("-")
+            exposed = param[1:] if descending else param
+            field_name = self.param_map.get(exposed, exposed)
+
+            if field_name in seen:
+                if seen[field_name][0] != descending:
+                    raise forms.ValidationError(
+                        self.error_messages["conflicting_order"],
+                        code="conflicting_order",
+                        params={
+                            "field_name": field_name,
+                            "first": seen[field_name][1],
+                            "second": param,
+                        },
+                    )
+                continue
+
+            seen[field_name] = (descending, param)
+            ordered.append(param)
+
+        return ordered

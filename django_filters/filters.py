@@ -25,6 +25,7 @@ from .fields import (
     ModelChoiceField,
     ModelMultipleChoiceField,
     MultipleChoiceField,
+    OrderingField,
     RangeField,
     TimeRangeField,
 )
@@ -739,7 +740,27 @@ class OrderingFilter(BaseCSVFilter, ChoiceFilter):
     default select widget does not enable the use of this, but it is useful
     for APIs.
 
+    * ``aliases`` is an optional ordered mapping of {public parameter name:
+      field name}. It lets several public names (e.g. ``priority`` and
+      ``weight``) point at the same underlying model field or annotation
+      (e.g. ``risk``). Each alias is an independently selectable choice and
+      keeps its own option restrictions. When the same underlying field is
+      referenced more than once in a request, only the first occurrence is
+      applied unless conflicting directions are requested, in which case the
+      bound field raises a validation error.
+
+    * ``stable_ordering`` is an optional iterable of field names (the same
+      names used in ``order_by()``, not the public parameter names) that are
+      appended after every valid request ordering key solely to break ties
+      and keep paginated exports deterministic. A stable key that the caller
+      already requested through one of its public names is not appended again;
+      the requested position and direction take precedence. Stable keys are not
+      exposed as choices and never replace the queryset's default ordering when
+      the request omits ordering altogether.
+
     """
+
+    field_class = OrderingField
 
     descending_fmt = _("%s (descending)")
 
@@ -751,16 +772,42 @@ class OrderingFilter(BaseCSVFilter, ChoiceFilter):
         fields = kwargs.pop("fields", {})
         fields = self.normalize_fields(fields)
         field_labels = kwargs.pop("field_labels", {})
+        aliases = kwargs.pop("aliases", {})
+        stable_ordering = kwargs.pop("stable_ordering", None)
 
-        self.param_map = {v: k for k, v in fields.items()}
+        # {public parameter name: underlying field name}. Fields defined in
+        # ``fields`` are registered first, so their positions/choices remain
+        # unchanged; explicitly enabled aliases follow afterwards.
+        self.param_map = OrderedDict(
+            (param, field_name) for field_name, param in fields.items()
+        )
+        for param, field_name in self.normalize_aliases(aliases).items():
+            assert param not in self.param_map, (
+                "Ordering alias '%s' clashes with an existing parameter name."
+                % param
+            )
+            self.param_map[param] = field_name
+
+        self.stable_ordering = tuple(stable_ordering or ())
 
         if "choices" not in kwargs:
-            kwargs["choices"] = self.build_choices(fields, field_labels)
+            kwargs["choices"] = self.build_choices(
+                fields, field_labels, aliases
+            )
 
         kwargs.setdefault("label", _("Ordering"))
         kwargs.setdefault("help_text", "")
         kwargs.setdefault("null_label", None)
-        super().__init__(*args, **kwargs)
+
+        # ``OrderingField`` already implements the CSV widget/clean behavior,
+        # so skip ``BaseCSVFilter``'s dynamic concrete-class construction.
+        super(BaseCSVFilter, self).__init__(*args, **kwargs)
+
+    @property
+    def field(self):
+        if not hasattr(self, "_field"):
+            self.extra["param_map"] = self.param_map
+        return super().field
 
     def get_ordering_value(self, param):
         descending = param.startswith("-")
@@ -778,7 +825,34 @@ class OrderingFilter(BaseCSVFilter, ChoiceFilter):
             for param in value
             if param not in EMPTY_VALUES
         ]
+        ordering.extend(self.get_stable_ordering(ordering))
         return qs.order_by(*ordering)
+
+    def get_stable_ordering(self, ordering):
+        applied = {key.lstrip("-") for key in ordering}
+        return [
+            key for key in self.stable_ordering if key.lstrip("-") not in applied
+        ]
+
+    @classmethod
+    def normalize_aliases(cls, aliases):
+        """
+        Normalize the aliases into an ordered map of {param name: field name}.
+        """
+        if isinstance(aliases, dict):
+            return OrderedDict(aliases)
+
+        assert isinstance(
+            aliases, Iterable
+        ), "'aliases' must be an iterable (e.g., a list, tuple, or mapping)."
+
+        assert all(
+            isinstance(alias, Iterable) and not isinstance(alias, str)
+            and len(alias) == 2
+            for alias in aliases
+        ), "'aliases' must contain (parameter name, field name) pairs."
+
+        return OrderedDict(aliases)
 
     @classmethod
     def normalize_fields(cls, fields):
@@ -804,7 +878,7 @@ class OrderingFilter(BaseCSVFilter, ChoiceFilter):
 
         return OrderedDict([(f, f) if isinstance(f, str) else f for f in fields])
 
-    def build_choices(self, fields, labels):
+    def build_choices(self, fields, labels, aliases=None):
         ascending = [
             (param, labels.get(field, _(pretty_name(param))))
             for field, param in fields.items()
@@ -814,8 +888,18 @@ class OrderingFilter(BaseCSVFilter, ChoiceFilter):
             for param, label in ascending
         ]
 
+        alias_choices = []
+        for param, field in self.normalize_aliases(aliases).items():
+            label = labels.get(field, _(pretty_name(param)))
+            alias_choices.append((param, label))
+            alias_choices.append(
+                ("-%s" % param, labels.get("-%s" % param, self.descending_fmt % label))
+            )
+
         # interleave the ascending and descending choices
-        return [val for pair in zip(ascending, descending) for val in pair]
+        choices = [val for pair in zip(ascending, descending) for val in pair]
+        choices.extend(alias_choices)
+        return choices
 
 
 class FilterMethod:

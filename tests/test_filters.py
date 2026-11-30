@@ -1727,3 +1727,130 @@ class OrderingFilterTests(TestCase):
         # regression test for #756 - the usual CSV help_text is not relevant to ordering filters.
         self.assertEqual(OrderingFilter().field.help_text, "")
         self.assertEqual(OrderingFilter(help_text="a").field.help_text, "a")
+
+    def test_aliases_expose_distinct_public_names_for_same_field(self):
+        f = OrderingFilter(
+            fields=(("priority_col", "priority"),),
+            aliases=(("weight", "priority_col"),),
+        )
+
+        self.assertEqual(
+            f.param_map,
+            OrderedDict([("priority", "priority_col"), ("weight", "priority_col")]),
+        )
+        self.assertSequenceEqual(
+            list(f.field.choices),
+            (
+                ("", "---------"),
+                ("priority", "Priority"),
+                ("-priority", "Priority (descending)"),
+                ("weight", "Weight"),
+                ("-weight", "Weight (descending)"),
+            ),
+        )
+
+    def test_alias_resolves_to_underlying_field(self):
+        qs = mock.Mock(spec=["order_by"])
+        f = OrderingFilter(
+            fields=(("priority_col", "priority"),),
+            aliases=(("weight", "priority_col"),),
+        )
+        f.filter(qs, ["weight", "-priority"])
+        qs.order_by.assert_called_once_with("priority_col", "-priority_col")
+
+    def test_aliases_keep_custom_choice_restrictions(self):
+        # only the explicitly provided choices remain selectable
+        f = OrderingFilter(
+            choices=(("weight", "Weight"),),
+            fields=(("priority_col", "priority"),),
+            aliases=(("weight", "priority_col"),),
+        )
+
+        self.assertSequenceEqual(
+            list(f.field.choices),
+            (("", "---------"), ("weight", "Weight")),
+        )
+        self.assertEqual(f.field.clean(["weight"]), ["weight"])
+        with self.assertRaises(forms.ValidationError):
+            f.field.clean(["priority"])
+
+    def test_duplicate_field_same_direction_applied_once_at_first_position(self):
+        f = OrderingFilter(
+            fields=(("priority_col", "priority"),),
+            aliases=(("weight", "priority_col"),),
+        )
+
+        self.assertEqual(
+            f.field.clean(["priority", "weight"]), ["priority"]
+        )
+        self.assertEqual(
+            f.field.clean(["-weight", "-priority"]), ["-weight"]
+        )
+
+    def test_conflicting_directions_raise_named_field_and_inputs(self):
+        f = OrderingFilter(
+            fields=(("priority_col", "priority"),),
+            aliases=(("weight", "priority_col"),),
+        )
+
+        with self.assertRaises(forms.ValidationError) as ctx:
+            f.field.clean(["priority", "-weight"])
+
+        self.assertEqual(ctx.exception.code, "conflicting_order")
+        message = ctx.exception.messages[0]
+        self.assertIn("priority_col", message)
+        self.assertIn("priority", message)
+        self.assertIn("-weight", message)
+
+    def test_normalize_aliases(self):
+        normalize = OrderingFilter.normalize_aliases
+
+        self.assertEqual(
+            normalize({"weight": "priority_col"}),
+            OrderedDict([("weight", "priority_col")]),
+        )
+        self.assertEqual(
+            normalize([("weight", "priority_col"), ("risk", "risk")]),
+            OrderedDict(
+                [("weight", "priority_col"), ("risk", "risk")]
+            ),
+        )
+
+        with self.assertRaises(AssertionError):
+            normalize(None)
+        with self.assertRaises(AssertionError):
+            normalize(["weight"])
+
+    def test_stable_ordering_appended_after_request_keys(self):
+        qs = mock.Mock(spec=["order_by"])
+        f = OrderingFilter(
+            fields=(("risk", "risk"),),
+            stable_ordering=("region_id", "case_id"),
+        )
+        f.filter(qs, ["risk"])
+        qs.order_by.assert_called_once_with("risk", "region_id", "case_id")
+
+    def test_stable_ordering_respects_requested_alias_position_and_direction(self):
+        qs = mock.Mock(spec=["order_by"])
+        f = OrderingFilter(
+            fields=(("risk", "risk"),),
+            aliases=(("case", "case_id"),),
+            stable_ordering=("region_id", "case_id"),
+        )
+        f.filter(qs, ["-case", "risk"])
+        # case_id keeps the requested leading position/direction and is not
+        # appended again among the stable keys
+        qs.order_by.assert_called_once_with(
+            "-case_id", "risk", "region_id"
+        )
+
+    def test_no_ordering_returns_queryset_unchanged(self):
+        qs = mock.Mock(spec=["order_by"])
+        f = OrderingFilter(
+            fields=(("risk", "risk"),),
+            stable_ordering=("region_id", "case_id"),
+        )
+        for empty in (None, [], ()):
+            result = f.filter(qs, empty)
+            self.assertEqual(qs, result)
+        qs.order_by.assert_not_called()
