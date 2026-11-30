@@ -286,6 +286,66 @@ class TestVanillaMoneyField:
         assert usd_instance in query
         assert query.count() == 1
 
+    def test_same_field_bounds_keep_their_own_currencies(self):
+        instance = ModelWithVanillaMoneyField.objects.create(money=Money(5, "USD"))
+
+        mixed_currency_bounds = {
+            "money__gte": Money(2, "EUR"),
+            "money__lte": Money(9, "USD"),
+        }
+        assert not ModelWithVanillaMoneyField.objects.filter(**mixed_currency_bounds).exists()
+        assert not ModelWithVanillaMoneyField.objects.filter(**dict(reversed(mixed_currency_bounds.items()))).exists()
+
+        usd_bounds = {
+            "money__gte": Money(2, "USD"),
+            "money__lte": Money(9, "USD"),
+        }
+        assert list(ModelWithVanillaMoneyField.objects.filter(**usd_bounds)) == [instance]
+        assert not ModelWithVanillaMoneyField.objects.filter(**usd_bounds, money_currency="EUR").exists()
+        assert not ModelWithVanillaMoneyField.objects.filter(money_currency="EUR", **usd_bounds).exists()
+
+    def test_same_field_bounds_inside_nested_q_expressions(self):
+        lower_and_upper_match = ModelWithVanillaMoneyField.objects.create(
+            money=Money(5, "USD"), second_money=Money(10, "USD")
+        )
+        neither_matches = ModelWithVanillaMoneyField.objects.create(
+            money=Money(1, "USD"), second_money=Money("0.5", "USD")
+        )
+        condition = ~(Q(money__gte=Money(2, "USD")) | Q(money__lte=F("second_money")))
+
+        assert list(ModelWithVanillaMoneyField.objects.filter(condition)) == [neither_matches]
+        assert lower_and_upper_match not in ModelWithVanillaMoneyField.objects.filter(condition)
+
+    def test_same_field_money_and_expression_bounds_keep_their_currencies(self):
+        instance = ModelWithVanillaMoneyField.objects.create(
+            money=Money(5, "USD"), second_money=Money(10, "USD")
+        )
+        ModelWithVanillaMoneyField.objects.create(money=Money(5, "USD"), second_money=Money(3, "USD"))
+        ModelWithVanillaMoneyField.objects.create(money=Money(5, "USD"), second_money=Money(10, "EUR"))
+
+        assert list(
+            ModelWithVanillaMoneyField.objects.filter(
+                money__gte=Money(2, "USD"),
+                money__lte=F("second_money"),
+            )
+        ) == [instance]
+
+    def test_multiple_money_fields_keep_independent_filters(self):
+        instance = ModelWithTwoMoneyFields.objects.create(
+            amount1=Money(5, "USD"),
+            amount2=Money(3, "EUR"),
+        )
+        single_pass = ModelWithTwoMoneyFields.objects.filter(
+            amount1__gte=Money(4, "USD"),
+            amount2__lte=Money(4, "EUR"),
+        )
+        chained = ModelWithTwoMoneyFields.objects.filter(amount1__gte=Money(4, "USD")).filter(
+            amount2__lte=Money(4, "EUR")
+        )
+
+        assert list(single_pass) == [instance]
+        assert list(chained) == [instance]
+
     @pytest.mark.parametrize("model_class", (ModelWithVanillaMoneyField, ModelWithChoicesMoneyField))
     def test_currency_querying(self, model_class):
         model_class.objects.create(money=Money("100.0", "ZWN"))

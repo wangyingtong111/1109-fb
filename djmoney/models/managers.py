@@ -131,15 +131,17 @@ def _expand_money_kwargs(model, args=(), kwargs=None, exclusions=()):
     """
     Augments kwargs so that they contain _currency lookups.
     """
+    money_expansions = {}
+    in_lookups = {}
+
     for name, value in list(kwargs.items()):
         if name in exclusions:
             continue
         field = _get_field(model, name)
         if isinstance(value, MONEY_CLASSES):
             clean_name = _get_clean_name(model, name)
-            kwargs[name] = value.amount
             currency_field_name = get_currency_field_name(clean_name, field)
-            kwargs[currency_field_name] = smart_str(value.currency)
+            money_expansions[name] = (currency_field_name, smart_str(value.currency))
         else:
             if isinstance(field, MoneyField):
                 if isinstance(value, (BaseExpression, F)) and not isinstance(value, (Case, Cast, Coalesce)):
@@ -150,12 +152,45 @@ def _expand_money_kwargs(model, args=(), kwargs=None, exclusions=()):
                         continue
                     currency_field_name = get_currency_field_name(clean_name, field)
                     target_field = _get_field(model, value.name)
-                    kwargs[currency_field_name] = F(get_currency_field_name(value.name, target_field))
+                    money_expansions[name] = (
+                        currency_field_name,
+                        F(get_currency_field_name(value.name, target_field)),
+                    )
                 if is_in_lookup(name, value):
-                    args += (_convert_in_lookup(model, name, value),)
-                    del kwargs[name]
+                    in_lookups[name] = value
             elif isinstance(field, CurrencyField) and "defaults" in exclusions:
                 _handle_currency_field(model, name, kwargs)
+
+    currency_expansions = {}
+    for currency_field_name, currency in money_expansions.values():
+        currency_expansions.setdefault(currency_field_name, []).append(currency)
+
+    # A single currency kwarg can only describe one bound. If several bounds target
+    # the same currency field, or the caller supplied a conflicting value, expand
+    # each bound into its own Q object so none of the constraints can overwrite another.
+    shared_currency_fields = {name for name, currencies in currency_expansions.items() if len(currencies) > 1}
+    shared_currency_fields.update(
+        name
+        for name, currencies in currency_expansions.items()
+        if name in kwargs and (len(currencies) > 1 or currencies[0] != kwargs[name])
+    )
+
+    for name, value in list(kwargs.items()):
+        if name in exclusions:
+            continue
+        if name in in_lookups:
+            args += (_convert_in_lookup(model, name, in_lookups[name]),)
+            del kwargs[name]
+        elif name in money_expansions:
+            currency_field_name, currency = money_expansions[name]
+            if currency_field_name in shared_currency_fields:
+                amount = value.amount if isinstance(value, MONEY_CLASSES) else value
+                args += (Q(**{name: amount, currency_field_name: currency}),)
+                del kwargs[name]
+            else:
+                if isinstance(value, MONEY_CLASSES):
+                    kwargs[name] = value.amount
+                kwargs[currency_field_name] = currency
 
     return args, kwargs
 
