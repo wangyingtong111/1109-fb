@@ -92,7 +92,12 @@ class Money
       #
       #   # Exchange 100 CAD to USD:
       #   bank.exchange_with(c2, "USD") #=> #<Money fractional:8031 currency:USD>
-      def exchange_with: (Money from, (Money::Currency | string | Symbol) to_currency) { () -> int } -> Money
+      def exchange_with: (
+        Money from,
+        (Money::Currency | string | Symbol) to_currency,
+        ?untyped options,
+        **untyped keywords
+      ) ?{ (untyped) -> untyped } -> Money
 
       def calculate_fractional: (untyped from, untyped to_currency) -> untyped
 
@@ -111,7 +116,15 @@ class Money
       #   bank = Money::Bank::VariableExchange.new
       #   bank.add_rate("USD", "CAD", 1.24515)
       #   bank.add_rate("CAD", "USD", 0.803115)
-      def add_rate: ((Money::Currency | string | Symbol) from, (Money::Currency | string | Symbol) to, Numeric rate) -> Numeric
+      def add_rate: (
+        (Money::Currency | string | Symbol) from,
+        (Money::Currency | string | Symbol) to,
+        Numeric rate,
+        ?untyped options,
+        **untyped keywords
+      ) -> Numeric
+
+      alias add_rate_version add_rate
 
       # Set the rate for the given currencies.
       # access.
@@ -128,7 +141,13 @@ class Money
       #   bank = Money::Bank::VariableExchange.new
       #   bank.set_rate("USD", "CAD", 1.24515)
       #   bank.set_rate("CAD", "USD", 0.803115)
-      def set_rate: ((Money::Currency | string | Symbol) from, (Money::Currency | string | Symbol) to, Numeric rate, ?::Hash[untyped, untyped] opts) -> Numeric
+      def set_rate: (
+        (Money::Currency | string | Symbol) from,
+        (Money::Currency | string | Symbol) to,
+        Numeric rate,
+        ?untyped options,
+        **untyped keywords
+      ) -> Numeric
 
       # Retrieve the rate for the given currencies.
       # data access.
@@ -147,7 +166,32 @@ class Money
       #
       #   bank.get_rate("USD", "CAD") #=> 1.24515
       #   bank.get_rate("CAD", "USD") #=> 0.803115
-      def get_rate: ((Money::Currency | string | Symbol) from, (Money::Currency | string | Symbol) to, ?::Hash[untyped, untyped] opts) -> Numeric
+      def get_rate: (
+        (Money::Currency | string | Symbol) from,
+        (Money::Currency | string | Symbol) to,
+        ?untyped options,
+        **untyped keywords
+      ) -> Numeric?
+
+      def get_rate_at: (
+        (Money::Currency | string | Symbol) from,
+        (Money::Currency | string | Symbol) to,
+        untyped instant
+      ) -> Numeric?
+
+      alias rate_at get_rate_at
+
+      def get_rate_version: (
+        (Money::Currency | string | Symbol) from,
+        (Money::Currency | string | Symbol) to,
+        untyped instant
+      ) -> Money::RatesStore::RateVersion?
+
+      def exchange_with_at: (
+        Money from,
+        (Money::Currency | string | Symbol) to_currency,
+        untyped instant
+      ) ?{ (untyped) -> untyped } -> Money
 
       # Return the known rates as a string in the format specified. If +file+
       # is given will also write the string out to the file specified.

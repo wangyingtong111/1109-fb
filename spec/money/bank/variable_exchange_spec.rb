@@ -164,6 +164,67 @@ RSpec.describe Money::Bank::VariableExchange do
     end
   end
 
+  describe "effective rate replay" do
+    let(:april_first) { Time.utc(2026, 4, 1) }
+    let(:april_eighth) { Time.utc(2026, 4, 8) }
+
+    before do
+      bank.add_rate("USD", "EUR", 0.8, effective_from: april_first)
+      bank.add_rate("USD", "EUR", 0.9, effective_from: april_eighth)
+      bank.add_rate("EUR", "USD", 1.25, effective_from: april_first, effective_to: april_eighth)
+      bank.add_rate("EUR", "USD", 1.1, effective_from: april_eighth)
+    end
+
+    it "exchanges at the requested instant across timezone representations" do
+      ten_dollars = Money.new(10_00, "USD")
+
+      expect(bank.exchange_with(ten_dollars, "EUR", at: april_first)).to eq Money.new(8_00, "EUR")
+      expect(bank.exchange_with(ten_dollars, "EUR", at: april_eighth)).to eq Money.new(9_00, "EUR")
+      expect(
+        bank.exchange_with(
+          ten_dollars,
+          "EUR",
+          at: Time.new(2026, 4, 8, 8, 0, 0, "+08:00"),
+        ),
+      ).to eq Money.new(9_00, "EUR")
+      expect(
+        Money.new(10_00, "USD", bank: bank).exchange_to(
+          "EUR",
+          at: Time.new(2026, 4, 1, 8, 0, 0, "+08:00"),
+        ),
+      ).to eq Money.new(8_00, "EUR")
+    end
+
+    it "has no quote before the first interval" do
+      expect(bank.get_rate_at("USD", "EUR", april_first - 1)).to be_nil
+      expect do
+        bank.exchange_with(Money.new(10_00, "USD"), "EUR", at: april_first - 1)
+      end.to raise_error(Money::Bank::UnknownRate)
+    end
+
+    it "uses only the rate effective at the instant for the reverse pair" do
+      expect(bank.exchange_with(Money.new(10_00, "EUR"), "USD", at: april_eighth))
+        .to eq Money.new(11_00, "USD")
+      expect(bank.exchange_with(Money.new(10_00, "EUR"), "USD", at: april_eighth - 1))
+        .to eq Money.new(12_50, "USD")
+    end
+
+    it "does not change the current quote when replaying history" do
+      expect(bank.get_rate("USD", "EUR")).to eq 0.9
+
+      bank.exchange_with(Money.new(10_00, "USD"), "EUR", at: april_first)
+      bank.get_rate_at("USD", "EUR", april_first)
+
+      expect(bank.get_rate("USD", "EUR")).to eq 0.9
+    end
+
+    it "keeps imported rates queryable" do
+      bank.import_rates(:json, '{"USD_TO_CAD":1.25}')
+
+      expect(bank.get_rate("USD", "CAD")).to eq 1.25
+    end
+  end
+
   describe "#export_rates" do
     let(:expected_rates) { { "USD_TO_EUR" => 1.25, "USD_TO_JPY" => 2.55 } }
 

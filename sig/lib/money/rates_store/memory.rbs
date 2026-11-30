@@ -1,5 +1,38 @@
 class Money
   module RatesStore
+    class RateVersion
+      attr_reader rate: Numeric
+      attr_reader effective_from: Time?
+      attr_reader effective_to: Time?
+
+      alias valid_from effective_from
+      alias valid_to effective_to
+      alias valid_until effective_to
+      alias starts_at effective_from
+      alias ends_at effective_to
+      alias from effective_from
+      alias to effective_to
+
+      def initialize: (Numeric rate, Time? effective_from, Time? effective_to) -> void
+
+      def covers?: (Time instant) -> bool
+
+      def to_h: () -> ::Hash[Symbol, untyped]
+    end
+
+    class RateOverlapError < ArgumentError
+      attr_reader currency_iso_from: String
+      attr_reader currency_iso_to: String
+      attr_reader rate_version: RateVersion
+      attr_reader existing_rate_version: RateVersion
+
+      def currency_pair: () -> String
+      def effective_from: () -> Time?
+      def effective_to: () -> Time?
+      def existing_effective_from: () -> Time?
+      def existing_effective_to: () -> Time?
+    end
+
     # Class for thread-safe storage of exchange rate pairs.
     # Used by instances of +Money::Bank::VariableExchange+.
     #
@@ -17,7 +50,11 @@ class Money
       # @param [Hash] opts Optional store options.
       # @option opts [Boolean] :without_mutex disables the usage of a mutex
       # @param [Hash] rates Optional initial exchange rate data.
-      def initialize: (?::Hash[untyped, untyped] opts, ?::Hash[untyped, untyped] rates) -> void
+      def initialize: (
+        ?::Hash[untyped, untyped] opts,
+        ?::Hash[untyped, untyped] rates,
+        ?::Hash[untyped, untyped] effective_rates
+      ) -> void
 
       # Registers a conversion rate and returns it. Uses +Mutex+ to synchronize data access.
       #
@@ -31,7 +68,21 @@ class Money
       #   store = Money::RatesStore::Memory.new
       #   store.add_rate("USD", "CAD", 1.24515)
       #   store.add_rate("CAD", "USD", 0.803115)
-      def add_rate: (string currency_iso_from, string currency_iso_to, Numeric rate) -> Numeric
+      def add_rate: (
+        string currency_iso_from,
+        string currency_iso_to,
+        Numeric rate,
+        ?untyped options,
+        **untyped keywords
+      ) -> Numeric
+
+      def add_rate_version: (
+        string currency_iso_from,
+        string currency_iso_to,
+        Numeric rate,
+        ?untyped options,
+        **untyped keywords
+      ) -> Numeric
 
       # Retrieve the rate for the given currencies. Uses +Mutex+ to synchronize data access.
       # Delegates to +Money::RatesStore::Memory+
@@ -46,7 +97,29 @@ class Money
       #   store.add_rate("USD", "CAD", 1.24515)
       #
       #   store.get_rate("USD", "CAD") #=> 1.24515
-      def get_rate: (string currency_iso_from, string currency_iso_to) -> Numeric
+      def get_rate: (
+        string currency_iso_from,
+        string currency_iso_to,
+        ?untyped options,
+        **untyped keywords
+      ) -> Numeric?
+
+      def get_rate_at: (string currency_iso_from, string currency_iso_to, untyped instant) -> Numeric?
+
+      alias rate_at get_rate_at
+
+      def rate_version_at: (
+        string currency_iso_from,
+        string currency_iso_to,
+        untyped instant
+      ) -> RateVersion?
+
+      alias get_rate_version rate_version_at
+
+      def each_rate_version: (
+        string currency_iso_from,
+        string currency_iso_to
+      ) ?{ (RateVersion version) -> untyped } -> (Enumerator[RateVersion] | untyped)
 
       def marshal_dump: () -> untyped
 
@@ -70,6 +143,8 @@ class Money
       private
 
       attr_reader rates: untyped
+
+      attr_reader effective_rates: untyped
 
       attr_reader options: untyped
 

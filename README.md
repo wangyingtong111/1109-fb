@@ -235,6 +235,38 @@ Money.us_dollar(100).exchange_to("CAD")  # => Money.from_cents(124, "CAD")
 Money.ca_dollar(100).exchange_to("USD")  # => Money.from_cents(80, "USD")
 ```
 
+### Effective-dated rates
+
+Rates can retain the interval in which they were effective. Intervals are
+half-open (`effective_from` is inclusive and `effective_to` is exclusive), so
+an instant at a boundary belongs to exactly one version.
+
+```ruby
+bank = Money::Bank::VariableExchange.new
+bank.add_rate("USD", "EUR", 0.80, effective_from: Time.utc(2026, 4, 1))
+bank.add_rate("USD", "EUR", 0.90, effective_from: Time.utc(2026, 4, 8))
+
+bank.get_rate("USD", "EUR", at: Time.utc(2026, 4, 1)) # => 0.80
+bank.get_rate("USD", "EUR", at: Time.utc(2026, 4, 8)) # => 0.90
+bank.get_rate("USD", "EUR", at: Time.utc(2026, 3, 31)) # => nil
+bank.get_rate("USD", "EUR") # => 0.90, the current selection
+
+bank.exchange_with(
+  Money.new(10_00, "USD"),
+  "EUR",
+  at: Time.utc(2026, 4, 1),
+) # => Money.new(8_00, "EUR")
+```
+
+An explicit-time lookup never falls back to the current rate. A contained
+interval can be added to backfill a historical revision; the surrounding
+version is split around it. An interval that partially overlaps an existing
+version raises `Money::RatesStore::RateOverlapError` without changing the
+stored data.
+
+Existing calls without `at:` and rates loaded with `import_rates` continue to
+use the current-rate behavior described above.
+
 Comparison and arithmetic operations work as expected:
 
 ```ruby

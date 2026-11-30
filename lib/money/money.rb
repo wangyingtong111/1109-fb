@@ -288,8 +288,29 @@ class Money
   #
   # @example
   #   Money.add_rate("USD", "CAD", 1.25) #=> 1.25
-  def self.add_rate(from_currency, to_currency, rate)
-    Money.default_bank.add_rate(from_currency, to_currency, rate)
+  def self.add_rate(from_currency, to_currency, rate, options = nil, **keywords)
+    if options.nil? && keywords.empty?
+      Money.default_bank.add_rate(from_currency, to_currency, rate)
+    else
+      Money.default_bank.add_rate(from_currency, to_currency, rate, options, **keywords)
+    end
+  end
+
+  def self.get_rate(from_currency, to_currency, options = nil, **keywords)
+    if options.nil? && keywords.empty?
+      Money.default_bank.get_rate(from_currency, to_currency)
+    else
+      Money.default_bank.get_rate(from_currency, to_currency, options, **keywords)
+    end
+  end
+
+  def self.get_rate_at(from_currency, to_currency, instant)
+    Money.default_bank.get_rate_at(from_currency, to_currency, instant)
+  end
+
+  class << self
+    alias rate_at get_rate_at
+    alias get_rate_on get_rate_at
   end
 
   # Sets the default bank to be a SingleCurrency bank that raises on
@@ -511,13 +532,19 @@ class Money
   #   Money.new(2000, "USD").exchange_to("EUR")
   #   Money.new(2000, "USD").exchange_to("EUR") {|x| x.round}
   #   Money.new(2000, "USD").exchange_to(Currency.new("EUR"))
-  def exchange_to(other_currency, &)
+  def exchange_to(other_currency, options = nil, **keywords, &)
     other_currency = Currency.wrap(other_currency)
     if currency == other_currency
       self
-    else
+    elsif options.nil? && keywords.empty?
       @bank.exchange_with(self, other_currency, &)
+    else
+      @bank.exchange_with(self, other_currency, options, **keywords, &)
     end
+  end
+
+  def exchange_to_at(other_currency, instant, &)
+    exchange_to(other_currency, at: instant, &)
   end
 
   # Receive a money object with the same amount as the current Money object

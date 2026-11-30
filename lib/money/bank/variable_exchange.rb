@@ -10,6 +10,11 @@ class Money
     # Thrown when an unknown rate format is requested.
     class UnknownRateFormat < StandardError; end
 
+    # Backwards-friendly names for the store's overlap error.
+    RateOverlapError = Money::RatesStore::RateOverlapError
+    RateOverlap = RateOverlapError
+    OverlappingRateError = RateOverlapError
+
     # Class for aiding in exchanging money between different currencies. By
     # default, the +Money+ class uses an object of this class (accessible
     # through +Money#bank+) for performing currency exchanges.
@@ -107,11 +112,12 @@ class Money
       #
       #   # Exchange 100 CAD to USD:
       #   bank.exchange_with(c2, "USD") #=> #<Money fractional:8031 currency:USD>
-      def exchange_with(from, to_currency, &)
+      def exchange_with(from, to_currency, options = nil, **keywords, &)
+        options, keywords = normalize_rate_options(options, keywords)
         to_currency = Currency.wrap(to_currency)
         if from.currency == to_currency
           from
-        elsif (rate = get_rate(from.currency, to_currency))
+        elsif (rate = rate_for_exchange(from.currency, to_currency, options, keywords))
           fractional = calculate_fractional(from, to_currency)
           from.dup_with(
             fractional: exchange(fractional, rate, &),
@@ -119,7 +125,7 @@ class Money
             bank: self,
           )
         else
-          raise UnknownRate, "No conversion rate known for '#{from.currency.iso_code}' -> '#{to_currency}'"
+          raise UnknownRate, unknown_rate_message(from.currency, to_currency, options, keywords)
         end
       end
 
@@ -154,9 +160,11 @@ class Money
       #   bank = Money::Bank::VariableExchange.new
       #   bank.add_rate("USD", "CAD", 1.24515)
       #   bank.add_rate("CAD", "USD", 0.803115)
-      def add_rate(from, to, rate)
-        set_rate(from, to, rate)
+      def add_rate(from, to, rate, options = nil, **keywords)
+        set_rate(from, to, rate, options, **keywords)
       end
+
+      alias add_rate_version add_rate
 
       # Set the rate for the given currencies.
       # access.
@@ -173,8 +181,16 @@ class Money
       #   bank = Money::Bank::VariableExchange.new
       #   bank.set_rate("USD", "CAD", 1.24515)
       #   bank.set_rate("CAD", "USD", 0.803115)
-      def set_rate(from, to, rate, _opts = {})
-        store.add_rate(Currency.wrap(from).iso_code, Currency.wrap(to).iso_code, rate)
+      def set_rate(from, to, rate, options = nil, **keywords)
+        options, keywords = normalize_rate_options(options, keywords)
+        iso_from = Currency.wrap(from).iso_code
+        iso_to = Currency.wrap(to).iso_code
+
+        if !interval_options?(options.merge(keywords))
+          store.add_rate(iso_from, iso_to, rate)
+        else
+          store.add_rate(iso_from, iso_to, rate, options, **keywords)
+        end
       end
 
       # Retrieve the rate for the given currencies.
@@ -194,8 +210,44 @@ class Money
       #
       #   bank.get_rate("USD", "CAD") #=> 1.24515
       #   bank.get_rate("CAD", "USD") #=> 0.803115
-      def get_rate(from, to, _opts = {})
-        store.get_rate(Currency.wrap(from).iso_code, Currency.wrap(to).iso_code)
+      def get_rate(from, to, options = nil, **keywords)
+        options, keywords = normalize_rate_options(options, keywords)
+        iso_from = Currency.wrap(from).iso_code
+        iso_to = Currency.wrap(to).iso_code
+
+        if (instant = rate_instant(options, keywords))
+          if store.respond_to?(:get_rate_at)
+            store.get_rate_at(iso_from, iso_to, instant)
+          else
+            store.get_rate(iso_from, iso_to, options, **keywords)
+          end
+        else
+          store.get_rate(iso_from, iso_to)
+        end
+      end
+
+      # Retrieve the rate for a pair at an explicit instant. Returns +nil+ when
+      # no version was effective at that instant.
+      def get_rate_at(from, to, instant)
+        get_rate(from, to, at: instant)
+      end
+
+      alias rate_at get_rate_at
+      alias get_rate_on get_rate_at
+      alias rate_on get_rate_at
+      alias get_rate_for get_rate
+      alias rate_for get_rate
+
+      def get_rate_version(from, to, instant)
+        store.rate_version_at(
+          Currency.wrap(from).iso_code,
+          Currency.wrap(to).iso_code,
+          instant,
+        )
+      end
+
+      def exchange_with_at(from, to_currency, instant, &)
+        exchange_with(from, to_currency, at: instant, &)
       end
 
       # Return the known rates as a string in the format specified. If +file+
@@ -276,6 +328,53 @@ class Money
         end
 
         self
+      end
+
+      private
+
+      def rate_for_exchange(from, to, options, keywords)
+        instant = rate_instant(options, keywords)
+        if instant
+          get_rate(from, to, at: instant)
+        else
+          get_rate(from, to)
+        end
+      end
+
+      def interval_options?(options)
+        keys = Money::RatesStore::Memory::EFFECTIVE_FROM_KEYS +
+               Money::RatesStore::Memory::EFFECTIVE_TO_KEYS +
+               Money::RatesStore::Memory::PERIOD_KEYS
+        keys.any? { |key| options.key?(key) }
+      end
+
+      def rate_instant(options, keywords)
+        keys = Money::RatesStore::Memory::QUERY_TIME_KEYS
+        hash = options.merge(keywords)
+        key = keys.find { |candidate| hash.key?(candidate) && !hash[candidate].nil? }
+        key ? hash[key] : nil
+      end
+
+      def unknown_rate_message(from, to, options, keywords)
+        instant = rate_instant(options, keywords)
+        suffix = instant ? " at #{instant.inspect}" : ""
+        "No conversion rate known for '#{from.iso_code}' -> '#{to}'#{suffix}"
+      end
+
+      def normalize_rate_options(options, keywords)
+        options =
+          case options
+          when nil
+            {}
+          when Hash
+            options
+          when Time, Date, DateTime, Numeric, String
+            { at: options }
+          else
+            raise ArgumentError, "options must be a Hash or an instant"
+          end
+
+        [options, keywords]
       end
     end
   end

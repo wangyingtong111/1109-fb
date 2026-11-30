@@ -265,8 +265,23 @@ class Money
   def self.add_rate: (
       (Money::Currency | string | Symbol) from_currency,
       (Money::Currency | string | Symbol) to_currency,
-      (Money::Currency | string | Symbol) rate)
+      Numeric rate,
+      ?untyped options,
+      **untyped keywords)
     -> Numeric
+
+  def self.get_rate: (
+      (Money::Currency | string | Symbol) from_currency,
+      (Money::Currency | string | Symbol) to_currency,
+      ?untyped options,
+      **untyped keywords)
+    -> Numeric?
+
+  def self.get_rate_at: (
+      (Money::Currency | string | Symbol) from_currency,
+      (Money::Currency | string | Symbol) to_currency,
+      untyped instant)
+    -> Numeric?
 
   # Sets the default bank to be a SingleCurrency bank that raises on
   # currency exchange. Useful when apps operate in a single currency at a time.
@@ -421,7 +436,16 @@ class Money
   #   Money.new(2000, "USD").exchange_to("EUR")
   #   Money.new(2000, "USD").exchange_to("EUR") {|x| x.round}
   #   Money.new(2000, "USD").exchange_to(Currency.new("EUR"))
-  def exchange_to: ((Money::Currency | string | Symbol) other_currency) { () -> int } -> Money
+  def exchange_to: (
+    (Money::Currency | string | Symbol) other_currency,
+    ?untyped options,
+    **untyped keywords
+  ) ?{ (untyped) -> untyped } -> Money
+
+  def exchange_to_at: (
+    (Money::Currency | string | Symbol) other_currency,
+    untyped instant
+  ) ?{ (untyped) -> untyped } -> Money
 
   # Receive a money object with the same amount as the current Money object
   # in United States dollar.
