@@ -7,6 +7,11 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ## [Unreleased]
 
+### Added
+
+- `Rule#each` accepts `deps:` with item-relative paths so a rule can run when its
+  declared dependencies passed schema checks, even if other item fields did not
+
 
 ## [1.11.1] - 2025-01-21
 

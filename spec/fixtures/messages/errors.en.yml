@@ -20,3 +20,7 @@ en:
           toddler: "should be included in %{list}"
         small_integers:
           too_big: "is too big!"
+        items:
+          row_invalid: "row is invalid"
+          qty:
+            too_big: "is too big!"
