@@ -48,6 +48,29 @@ string values. It is expected that the field class handle a list of values as
 well as type conversion.
 
 
+.. _query-array-merged-widget:
+.. class:: QueryArrayMergedWidget
+
+This widget merges the repeated-key (``?topic=map&topic=road``) and array
+(``?topic[]=map&topic[]=road``) notations of a multiple-choice filter into a
+single list of selections. It is the widget used by
+:class:`~django_filters.filters.QueryArrayMergedMultipleChoiceFilter`.
+
+Unlike :class:`CSVWidget`, it never splits a value on commas: an encoded
+comma (``culture%2Carts``) stays a single label. Duplicate selections are
+removed while preserving the position of their first occurrence. On rendering,
+each selection is emitted as a separate input so that labels containing
+commas keep their boundaries when the form is echoed or used to build the
+next request.
+
+Because a :class:`~django.http.QueryDict` only preserves the order of the
+values that share a key, mixing both keys requires the original request
+sequence. Provide it through the FilterSet's ``query_string`` argument.
+Without it the field raises an ``ambiguous_order`` error; when the raw
+sequence and the bound data disagree on the selections it raises
+``mismatched_values``.
+
+
 .. _range-widget:
 .. class:: RangeWidget
 

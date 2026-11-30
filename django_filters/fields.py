@@ -1,4 +1,5 @@
 from collections import namedtuple
+from collections import Counter
 from datetime import datetime, time
 
 from django import forms
@@ -14,7 +15,9 @@ from .widgets import (
     CSVWidget,
     DateRangeWidget,
     LookupChoiceWidget,
+    QueryArrayMergedWidget,
     RangeWidget,
+    _MergedWidgetValue,
 )
 
 try:
@@ -299,6 +302,58 @@ class MultipleChoiceField(ChoiceIteratorMixin, forms.MultipleChoiceField):
     def __init__(self, *args, **kwargs):
         self.empty_label = None
         super().__init__(*args, **kwargs)
+
+
+class QueryArrayMergedField(MultipleChoiceField):
+    """
+    Field backing filters that opt into merging the repeated-key and
+    ``[]``-array notations. The heavy lifting of reading the bound data lives
+    on :class:`~django_filters.widgets.QueryArrayMergedWidget`; this class
+    turns the widget's merge metadata into field-level validation errors.
+    """
+
+    widget = QueryArrayMergedWidget
+
+    default_error_messages = {
+        "ambiguous_order": _(
+            "Both '%(name)s' and '%(alias)s' were provided, but the original "
+            "request order is unavailable. Pass the raw query string so the "
+            "values can be merged in request order."
+        ),
+        "mismatched_values": _(
+            "The raw request and the bound data disagree on the '%(name)s' "
+            "values. Refusing to filter on values that were removed from the "
+            "bound data."
+        ),
+    }
+
+    def clean(self, value):
+        if isinstance(value, _MergedWidgetValue):
+            if value.ambiguous is not None:
+                name, alias = value.ambiguous
+                raise forms.ValidationError(
+                    self.error_messages["ambiguous_order"],
+                    code="ambiguous_order",
+                    params={"name": name, "alias": alias},
+                )
+
+            if value.bound is not None:
+                bound_selection = Counter(
+                    item
+                    for values in value.bound.values()
+                    for item in values
+                )
+                raw_selection = Counter(value)
+                if bound_selection != raw_selection:
+                    raise forms.ValidationError(
+                        self.error_messages["mismatched_values"],
+                        code="mismatched_values",
+                        params={"name": value.field_name},
+                    )
+
+            value = list(value)
+
+        return super().clean(value)
 
 
 class ModelChoiceField(ChoiceIteratorMixin, forms.ModelChoiceField):

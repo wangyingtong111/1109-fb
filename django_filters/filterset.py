@@ -2,6 +2,7 @@ import copy
 import warnings
 from collections import OrderedDict
 from enum import Enum
+from urllib.parse import parse_qsl
 
 from django import forms
 from django.db import models
@@ -28,6 +29,25 @@ from .filters import (
     UUIDFilter,
 )
 from .utils import get_all_model_fields, get_model_field, resolve_field, try_dbfield
+
+
+class OrderedQueryDict(QueryDict):
+    """
+    A :class:`~django.http.QueryDict` that additionally carries the raw
+    ``(key, value)`` pairs of the originating request.
+
+    ``getlist`` behaves exactly as on the bound data, while widgets that need
+    the cross-key request order can consult ``ordered_data``. The bound data
+    remains the authority on which values are actually present: the raw
+    sequence is only used for ordering and consistency checking.
+    """
+
+    def __init__(self, data, ordered_data, encoding=None):
+        super().__init__(mutable=True, encoding=encoding)
+        for key, values in data.lists():
+            self.setlist(key, list(values))
+        self._mutable = False
+        self.ordered_data = list(ordered_data)
 
 
 def remote_queryset(field):
@@ -190,16 +210,30 @@ FILTER_FOR_DBFIELD_DEFAULTS = {
 class BaseFilterSet:
     FILTER_DEFAULTS = FILTER_FOR_DBFIELD_DEFAULTS
 
-    def __init__(self, data=None, queryset=None, *, request=None, prefix=None):
+    def __init__(
+        self,
+        data=None,
+        queryset=None,
+        *,
+        request=None,
+        prefix=None,
+        query_string=None,
+    ):
         if queryset is None:
             queryset = self._meta.model._default_manager.all()
         model = queryset.model
 
         self.is_bound = data is not None
-        self.data = data or QueryDict()
+        if data is None:
+            self.data = QueryDict()
+        elif query_string is not None:
+            self.data = self._bind_ordered_data(data, query_string)
+        else:
+            self.data = data
         self.queryset = queryset
         self.request = request
         self.form_prefix = prefix
+        self.query_string = query_string
 
         self.filters = copy.deepcopy(self.base_filters)
 
@@ -207,6 +241,21 @@ class BaseFilterSet:
         for filter_ in self.filters.values():
             filter_.model = model
             filter_.parent = self
+
+    @staticmethod
+    def _bind_ordered_data(data, query_string):
+        if not isinstance(data, QueryDict):
+            raise TypeError(
+                "'query_string' can only be combined with a QueryDict of "
+                "preprocessed bound data, not %s." % type(data).__name__
+            )
+
+        ordered_data = parse_qsl(
+            query_string,
+            keep_blank_values=True,
+            encoding=data.encoding or "utf-8",
+        )
+        return OrderedQueryDict(data, ordered_data, encoding=data.encoding)
 
     def is_valid(self):
         """

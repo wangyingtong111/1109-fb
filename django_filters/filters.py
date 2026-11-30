@@ -25,6 +25,7 @@ from .fields import (
     ModelChoiceField,
     ModelMultipleChoiceField,
     MultipleChoiceField,
+    QueryArrayMergedField,
     RangeField,
     TimeRangeField,
 )
@@ -63,6 +64,7 @@ __all__ = [
     "NumberFilter",
     "NumericRangeFilter",
     "OrderingFilter",
+    "QueryArrayMergedMultipleChoiceFilter",
     "RangeFilter",
     "TimeFilter",
     "TimeRangeFilter",
@@ -285,6 +287,27 @@ class MultipleChoiceFilter(Filter):
 
 class TypedMultipleChoiceFilter(MultipleChoiceFilter):
     field_class = forms.TypedMultipleChoiceField
+
+
+class QueryArrayMergedMultipleChoiceFilter(MultipleChoiceFilter):
+    """
+    A :class:`MultipleChoiceFilter` that explicitly merges both supported
+    query notations::
+
+        ?topic=map&topic=road          # repeated key (legacy clients)
+        ?topic[]=map&topic[]=road      # array key (new clients)
+
+    The merge keeps the first-seen request order of each selection and does
+    not split values on commas, so an encoded comma (``culture%2Carts``) is
+    retained as the single label ``culture,arts``.
+
+    When both keys appear in the same request, construct the FilterSet with
+    ``query_string`` so the interleaved order can be recovered. See
+    :class:`~django_filters.widgets.QueryArrayMergedWidget` for the exact
+    validation rules.
+    """
+
+    field_class = QueryArrayMergedField
 
 
 class DateFilter(Filter):

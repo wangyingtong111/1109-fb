@@ -1,3 +1,21 @@
+Version 26.3 (unreleased)
+-------------------------
+
+* Added ``QueryArrayMergedMultipleChoiceFilter`` and the matching
+  ``QueryArrayMergedWidget`` and ``QueryArrayMergedField``.
+
+  The filter explicitly merges the legacy repeated-key (``?topic=a&topic=b``)
+  and array (``?topic[]=a&topic[]=b``) notations. Values are not split on
+  commas, duplicates are removed while keeping first-seen request order, and
+  each selection is echoed as its own input so labels containing commas keep
+  their boundaries.
+
+  When both keys are interleaved, pass the original sequence through the
+  FilterSet's new ``query_string`` argument. Without it the field raises an
+  ``ambiguous_order`` error; when the raw sequence and the preprocessed bound
+  data disagree on the field's values it raises ``mismatched_values``, rather
+  than requerying values removed from the bound data.
+
 Version 26.2 (2026-10-03)
 -------------------------
 

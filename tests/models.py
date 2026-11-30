@@ -210,3 +210,19 @@ class SpacewalkRecord(models.Model):
 
     astronaut = models.CharField(max_length=100)
     duration = models.DurationField()
+
+
+class CatalogItem(models.Model):
+    """Items used to exercise the merged repeated-key/array filter input."""
+
+    TOPIC_CHOICES = (
+        ("map", "Map"),
+        ("road", "Road"),
+        ("culture,arts", "Culture & Arts"),
+    )
+
+    title = models.CharField(max_length=100)
+    topic = models.CharField(max_length=100, choices=TOPIC_CHOICES)
+
+    def __str__(self):
+        return self.title

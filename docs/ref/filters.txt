@@ -273,6 +273,42 @@ Like :class:`~django_filters.filters.MultipleChoiceFilter`, but in addition acce
 ``coerce`` parameter, as in :class:`~django_filters.filters.TypedChoiceFilter`.
 
 
+.. class:: QueryArrayMergedMultipleChoiceFilter
+
+An :class:`~django_filters.filters.MultipleChoiceFilter` that explicitly
+accepts both query notations for the same field and merges them:
+
+* the legacy repeated key (``?topic=map&topic=road``)
+* the array key used by newer clients (``?topic[]=map&topic[]=road``)
+
+The merged selections keep the order in which each distinct value first
+appears in the request and values are never split on commas. An encoded comma
+therefore remains part of a single label (``?topic=culture%2Carts`` yields the
+selection ``culture,arts``). When the bound form is echoed, every selection is
+rendered as its own input so that label boundaries survive the next request.
+
+A :class:`~django.http.QueryDict` only preserves the order of the values
+sharing a key. When both ``topic`` and ``topic[]`` are present, their relative
+order cannot be recovered from the bound data alone. Pass the original query
+string to the FilterSet to provide the ordered source::
+
+    CatalogFilterSet(
+        data=request.query_params,
+        query_string=request.META["QUERY_STRING"],
+    )
+
+Without ``query_string`` a mixed request raises a field-level
+``ambiguous_order`` validation error instead of guessing an order. When the
+raw sequence and the preprocessed bound data disagree on the field's values
+(for example because a value was removed from the bound data), a
+``mismatched_values`` error is raised. Values dropped from the bound data are
+never reintroduced into the query.
+
+This merge behavior is opt-in: the regular
+:class:`~django_filters.filters.MultipleChoiceFilter` and the CSV-based
+filters keep their existing input conventions.
+
+
 .. class:: DateFilter
 
 Matches on a date.  Used with :class:`~django.db.models.DateField` by default.

@@ -9,6 +9,7 @@ from django_filters.widgets import (
     CSVWidget,
     LinkWidget,
     LookupChoiceWidget,
+    QueryArrayMergedWidget,
     QueryArrayWidget,
     RangeWidget,
     SuffixedMultiWidget,
@@ -631,3 +632,78 @@ class QueryArrayWidgetTests(TestCase):
 
         result = w.value_from_datadict({}, {}, "price")
         self.assertEqual(result, [])
+
+
+class QueryArrayMergedWidgetTests(TestCase):
+    def setUp(self):
+        self.widget = QueryArrayMergedWidget()
+
+    def test_omitted_field_returns_none(self):
+        self.assertIsNone(
+            self.widget.value_from_datadict(QueryDict(), {}, "topic")
+        )
+
+    def test_repeated_key_keeps_first_seen_order_and_dedupes(self):
+        data = QueryDict("topic=map&topic=road&topic=map")
+
+        result = self.widget.value_from_datadict(data, {}, "topic")
+
+        self.assertEqual(result, ["map", "road"])
+
+    def test_array_key_keeps_first_seen_order(self):
+        data = QueryDict("topic[]=road&topic[]=map")
+
+        result = self.widget.value_from_datadict(data, {}, "topic")
+
+        self.assertEqual(result, ["road", "map"])
+
+    def test_encoded_comma_is_a_single_label(self):
+        data = QueryDict("topic=culture%2Carts")
+
+        result = self.widget.value_from_datadict(data, {}, "topic")
+
+        self.assertEqual(result, ["culture,arts"])
+
+    def test_mixed_keys_without_ordered_data_are_marked_ambiguous(self):
+        data = QueryDict("topic=map&topic[]=road")
+
+        result = self.widget.value_from_datadict(data, {}, "topic")
+
+        self.assertEqual(list(result), ["map", "road"])
+        self.assertEqual(result.ambiguous, ("topic", "topic[]"))
+
+    def test_ordered_data_drives_order_while_bound_data_is_retained(self):
+        from django_filters.filterset import OrderedQueryDict
+
+        bound = QueryDict("topic=map&topic[]=road&topic=culture%2Carts")
+        data = OrderedQueryDict(
+            bound,
+            ordered_data=[
+                ("topic", "map"),
+                ("topic[]", "road"),
+                ("topic", "culture,arts"),
+            ],
+        )
+
+        result = self.widget.value_from_datadict(data, {}, "topic")
+
+        self.assertEqual(list(result), ["map", "road", "culture,arts"])
+        # the bound QueryDict groups values per key and loses the interleaving,
+        # while the raw sequence preserves the cross-key request order
+        self.assertEqual(
+            result.bound,
+            {"topic": ["map", "culture,arts"], "topic[]": ["road"]},
+        )
+
+    def test_render_keeps_comma_boundary_in_separate_inputs(self):
+        html = self.widget.render("topic", ["map", "culture,arts"])
+
+        self.assertIn('name="topic" value="map"', html)
+        self.assertIn('name="topic" value="culture,arts"', html)
+        self.assertNotIn('value="map,culture,arts"', html)
+
+    def test_render_empty_value(self):
+        self.assertHTMLEqual(
+            self.widget.render("topic", []),
+            '<input type="text" name="topic" />',
+        )

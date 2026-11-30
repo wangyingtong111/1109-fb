@@ -1,6 +1,7 @@
 import datetime
 from decimal import Decimal
 
+from django.http import QueryDict
 from django.test import TestCase
 from django.test.utils import override_settings
 from django.urls import path, reverse
@@ -428,3 +429,74 @@ class DjangoFilterOrderingTests(TestCase):
                 {"id": 1, "date": "2012-10-08", "text": "abc"},
             ],
         )
+
+
+class QueryArrayMergedIntegrationTests(TestCase):
+    def test_repeated_key_filter_through_backend(self):
+        from tests.models import CatalogItem
+
+        class CatalogSerializer(serializers.ModelSerializer):
+            class Meta:
+                model = CatalogItem
+                fields = "__all__"
+
+        class CatalogFilter(FilterSet):
+            topic = filters.QueryArrayMergedMultipleChoiceFilter(
+                choices=CatalogItem.TOPIC_CHOICES
+            )
+
+            class Meta:
+                model = CatalogItem
+                fields = ["topic"]
+
+        class CatalogView(generics.ListAPIView):
+            serializer_class = CatalogSerializer
+            queryset = CatalogItem.objects.all()
+            filter_backends = (DjangoFilterBackend,)
+            filterset_class = CatalogFilter
+
+        CatalogItem.objects.create(title="a", topic="map")
+        CatalogItem.objects.create(title="b", topic="road")
+
+        view = CatalogView.as_view()
+        request = factory.get("/", {"topic": ["map", "road"]})
+        response = view(request)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            sorted(item["title"] for item in response.data), ["a", "b"]
+        )
+
+    def test_ambiguous_mixed_keys_raise_through_backend(self):
+        from tests.models import CatalogItem
+
+        class CatalogSerializer(serializers.ModelSerializer):
+            class Meta:
+                model = CatalogItem
+                fields = "__all__"
+
+        class CatalogFilter(FilterSet):
+            topic = filters.QueryArrayMergedMultipleChoiceFilter(
+                choices=CatalogItem.TOPIC_CHOICES
+            )
+
+            class Meta:
+                model = CatalogItem
+                fields = ["topic"]
+
+        class CatalogView(generics.ListAPIView):
+            serializer_class = CatalogSerializer
+            queryset = CatalogItem.objects.all()
+            filter_backends = (DjangoFilterBackend,)
+            filterset_class = CatalogFilter
+
+        view = CatalogView.as_view()
+        request = factory.get(
+            "/", QueryDict("topic=map&topic[]=road"),
+        )
+        response = view(request)
+
+        self.assertEqual(
+            response.status_code, status.HTTP_400_BAD_REQUEST
+        )
+        self.assertIn("topic", response.data)
