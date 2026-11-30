@@ -262,40 +262,52 @@ module IceCube
     # Determine if this schedule conflicts with another schedule
     # @param [IceCube::Schedule] other_schedule - The schedule to compare to
     # @param [Time] closing_time - the last time to consider
+    # @param [Time] opening_time - the first time to consider
     # @return [Boolean] whether or not the schedules conflict at all
-    def conflicts_with?(other_schedule, closing_time = nil)
+    def conflicts_with?(other_schedule, closing_time = nil, opening_time = nil, **options)
+      if opening_time.is_a?(Hash)
+        options = opening_time.merge(options)
+        opening_time = nil
+      end
+      closing_time = options[:closing_time] if options.key?(:closing_time)
+      opening_time = options[:opening_time] if options.key?(:opening_time)
+      opening_time = options[:from] if options.key?(:from)
       closing_time = TimeUtil.ensure_time(closing_time)
+      opening_time = TimeUtil.ensure_time(opening_time)
       unless terminating? || other_schedule.terminating? || closing_time
         raise ArgumentError, "One or both schedules must be terminating to use #conflicts_with?"
       end
-      # Pick the terminating schedule, and other schedule
-      # No need to reverse if terminating? or there is a closing time
-      terminating_schedule = self
-      unless terminating? || closing_time
-        terminating_schedule, other_schedule = other_schedule, terminating_schedule
+
+      opening_time ||= [start_time, other_schedule.start_time].min
+      if closing_time.nil?
+        terminating_schedule = terminating? ? self : other_schedule
+        last_occurrence = terminating_schedule.last
+        return false unless last_occurrence
+
+        closing_time = last_occurrence + terminating_schedule.duration
       end
-      # Go through each occurrence of the terminating schedule and determine
-      # if the other occurs at that time
-      #
-      last_time = nil
-      terminating_schedule.each_occurrence do |time|
-        if closing_time && time > closing_time
-          last_time = closing_time
-          break
+      return false if opening_time > closing_time
+
+      # Snapshot one side so schedules that share rule objects (or compare
+      # against themselves) don't corrupt each other's enumeration state.
+      ours = conflict_occurrences(opening_time, closing_time).to_a.each
+      theirs = other_schedule.conflict_occurrences(opening_time, closing_time)
+      occurrence = next_conflict_occurrence(ours)
+      other_occurrence = next_conflict_occurrence(theirs)
+
+      while occurrence && other_occurrence
+        occurrence_end = conflict_end(occurrence)
+        other_end = conflict_end(other_occurrence)
+
+        if occurrence.start_time <= other_end && other_occurrence.start_time <= occurrence_end
+          return true
+        elsif occurrence_end < other_occurrence.start_time
+          occurrence = next_conflict_occurrence(ours)
+        else
+          other_occurrence = next_conflict_occurrence(theirs)
         end
-        last_time = time
-        return true if other_schedule.occurring_at?(time)
       end
-      # Due to durations, we need to walk up to the end time, and verify in the
-      # other direction
-      if last_time
-        last_time += terminating_schedule.duration
-        other_schedule.each_occurrence do |time|
-          break if time > last_time
-          return true if terminating_schedule.occurring_at?(time)
-        end
-      end
-      # No conflict, return false
+
       false
     end
 
@@ -417,12 +429,31 @@ module IceCube
       from_yaml(yaml)
     end
 
+    protected
+
+    def conflict_occurrences(opening_time, closing_time)
+      enumerate_occurrences(opening_time, closing_time, spans: true)
+    end
+
     private
 
     # Reset all rules for another run
     def reset
       @all_recurrence_rules.each(&:reset)
       @all_exception_rules.each(&:reset)
+    end
+
+    # Pull the next occurrence from an enumerator, or nil when exhausted
+    def next_conflict_occurrence(occurrences)
+      occurrences.next
+    rescue StopIteration
+      nil
+    end
+
+    # Last second occupied by an occurrence. Zero-length occurrences occupy
+    # only their start time, matching the library's inclusive-second convention.
+    def conflict_end(occurrence)
+      occurrence.duration > 0 ? occurrence.end_time - 1 : occurrence.start_time
     end
 
     # Find all of the occurrences for the schedule between opening_time
