@@ -310,9 +310,16 @@ class WizardView(TemplateView):
 
         # and try to validate
         if form.is_valid():
-            # if the form is valid, store the cleaned data and files.
-            self.storage.set_step_data(self.steps.current, self.process_step(form))
-            self.storage.set_step_files(self.steps.current, self.process_step_files(form))
+            # If the form is valid, store the cleaned data and files as one
+            # unit so a failed file write cannot leave a half-replaced step.
+            step_data = self.process_step(form)
+            step_files = self.process_step_files(form)
+            commit_step = getattr(self.storage, 'commit_step', None)
+            if commit_step is not None:
+                commit_step(self.steps.current, step_data, step_files)
+            else:
+                self.storage.set_step_data(self.steps.current, step_data)
+                self.storage.set_step_files(self.steps.current, step_files)
             # Clear caches as changed step data could affect conditions
             del self._resolved_form_list
             del self._cache_signature

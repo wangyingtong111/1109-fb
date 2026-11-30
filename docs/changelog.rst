@@ -6,6 +6,10 @@ This page details the changes in the various ``django-formtools`` releases.
 Unreleased
 ----------
 
+- Wizard step uploads are now replaced atomically. If writing a new file fails,
+  the previously stored files remain available and uncommitted new files are
+  cleaned up.
+
 - Added support for Django 6.1
 
 - Removed support for Python < 3.11
