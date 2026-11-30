@@ -1,0 +1,6 @@
+-e .
+flake8==7.5.0
+pytest-cov==7.1.0
+pytest-django==4.14.0
+pytest==9.2.0
+sphinx_rtd_theme==3.1.0
