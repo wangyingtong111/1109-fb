@@ -23,6 +23,7 @@ from .engines.sync import SyncEngine
 from .event import BoundEvent
 from .event_data import TriggerData
 from .exceptions import InvalidDefinition
+from .exceptions import InvalidStateConfiguration
 from .exceptions import InvalidStateValue
 from .exceptions import StateMachineError
 from .exceptions import TransitionNotAllowed
@@ -32,14 +33,33 @@ from .i18n import _
 from .model import Model
 from .signature import SignatureAdapter
 from .state import InstanceState
+from .state import State
 from .utils import run_async_from_sync
 
 if TYPE_CHECKING:
     from .event import Event
-    from .state import State
     from .states import States
 
 TModel = TypeVar("TModel")
+
+
+def _state_path(state: "State") -> str:
+    path = ".".join(s.id for s in reversed([state, *state.ancestors()]))
+    if state.value != state.id:
+        return f"{path} (value={state.value!r})"
+    return path
+
+
+def _normalize_configuration_values(configuration_values: Any) -> list[Any]:
+    if configuration_values is None:
+        return []
+    if isinstance(configuration_values, State):
+        return [configuration_values.value]
+    if isinstance(configuration_values, MutableSet):
+        return list(configuration_values)
+    if isinstance(configuration_values, (list, tuple)):
+        return list(configuration_values)
+    return [configuration_values]
 
 
 class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
@@ -287,6 +307,136 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
             return [self.states_map[value] for value in initial_state_values]
         except KeyError as err:
             raise InvalidStateValue(initial_state_values) from err
+
+    def _resolve_configuration_values(
+        self, configuration_values: Any
+    ) -> tuple[list[Any], "OrderedSet[State]"]:
+        normalized = [
+            value.value if isinstance(value, State) else value
+            for value in _normalize_configuration_values(configuration_values)
+        ]
+        unknown = []
+        resolved = OrderedSet[State]()
+        for value in normalized:
+            try:
+                state = self.states_map[value]
+            except KeyError:
+                unknown.append(value)
+            else:
+                resolved.add(state)
+
+        if unknown:
+            raise InvalidStateValue(
+                unknown,
+                _("State configuration contains unknown values: {}").format(unknown),
+            )
+        return normalized, resolved
+
+    def _inactive_ancestor_conflicts(
+        self, resolved: "OrderedSet[State]", active: set[State]
+    ) -> list[str]:
+        conflicts = []
+        for state in sorted(resolved, key=lambda item: item.document_order):
+            inactive_ancestor = next(
+                (ancestor for ancestor in state.ancestors() if ancestor not in active),
+                None,
+            )
+            if inactive_ancestor is not None:
+                conflicts.append(
+                    _("active state '{}' requires inactive ancestor '{}' to be active").format(
+                        _state_path(state), _state_path(inactive_ancestor)
+                    )
+                )
+        return conflicts
+
+    def _root_conflicts(self, active: set[State]) -> list[str]:
+        active_roots = [state for state in self.states if state in active]
+        if len(active_roots) > 1:
+            return [
+                _("top-level states are mutually exclusive: {}").format(
+                    ", ".join(f"'{_state_path(state)}'" for state in active_roots)
+                )
+            ]
+        return []
+
+    def _container_conflicts(self, resolved: "OrderedSet[State]", active: set[State]) -> list[str]:
+        conflicts = []
+        for state in sorted(resolved, key=lambda item: item.document_order):
+            if state.parallel:
+                inactive_regions = [child for child in state.states if child not in active]
+                if inactive_regions:
+                    conflicts.append(
+                        _("parallel state '{}' requires active regions: {}").format(
+                            _state_path(state),
+                            ", ".join(f"'{_state_path(child)}'" for child in inactive_regions),
+                        )
+                    )
+            elif state.is_compound:
+                active_children = [child for child in state.states if child in active]
+                if not active_children:
+                    conflicts.append(
+                        _("compound state '{}' requires one active child").format(
+                            _state_path(state)
+                        )
+                    )
+                elif len(active_children) > 1:
+                    conflicts.append(
+                        _("compound state '{}' has conflicting active children: {}").format(
+                            _state_path(state),
+                            ", ".join(f"'{_state_path(child)}'" for child in active_children),
+                        )
+                    )
+        return conflicts
+
+    def _validate_configuration(
+        self, configuration_values: Any, resolved: "OrderedSet[State]"
+    ) -> None:
+        if not resolved:
+            raise InvalidStateConfiguration(
+                configuration_values, ["the configuration has no active states"]
+            )
+
+        active = set(resolved)
+        conflicts = [
+            *self._inactive_ancestor_conflicts(resolved, active),
+            *self._root_conflicts(active),
+            *self._container_conflicts(resolved, active),
+        ]
+        if conflicts:
+            raise InvalidStateConfiguration(configuration_values, conflicts)
+
+    def validate_configuration(self, configuration_values: Any) -> "OrderedSet[State]":
+        """Validate that ``configuration_values`` describe a legal active configuration.
+
+        The values are resolved through :attr:`states_map`, so custom state values are
+        honored. Every active state must have all of its ancestors active; a compound
+        state must have exactly one active child; and every region of an active parallel
+        state must be active.
+
+        Returns:
+            The resolved states in the same order as the input values.
+
+        Raises:
+            InvalidStateValue: If a value is not mapped to a state.
+            InvalidStateConfiguration: If the values are known but do not form a legal
+                configuration. ``conflicts`` lists the paths involved.
+        """
+        normalized, resolved = self._resolve_configuration_values(configuration_values)
+        self._validate_configuration(normalized, resolved)
+        return resolved
+
+    def restore_configuration(self, configuration_values: Any, *, strict: bool = True) -> None:
+        """Restore the active configuration from persisted state values.
+
+        With ``strict=True`` (the default), the complete configuration is validated
+        before the model is touched. Invalid values never result in a partial update and
+        do not run entry/exit callbacks. Pass ``strict=False`` only for the legacy
+        behavior of accepting structurally incomplete configurations.
+        """
+        normalized, resolved = self._resolve_configuration_values(configuration_values)
+        if strict:
+            self._validate_configuration(normalized, resolved)
+        self.current_state_value = OrderedSet(normalized)
 
     def bind_events_to(self, *targets):
         """Bind the state machine events to the target objects."""

@@ -26,6 +26,15 @@ class InvalidStateValue(InvalidDefinition):
         super().__init__(msg)
 
 
+class InvalidStateConfiguration(InvalidStateValue):
+    "The model state values do not describe a legal active state configuration."
+
+    def __init__(self, value, conflicts):
+        self.conflicts = tuple(conflicts)
+        msg = _("Invalid state configuration {!r}: {}").format(value, "; ".join(self.conflicts))
+        super().__init__(value, msg)
+
+
 class AttrNotFound(InvalidDefinition):
     "There's no method or property with the given name"
 

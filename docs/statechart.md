@@ -246,6 +246,36 @@ True
 
 ```
 
+(restoring-configuration)=
+
+## Restoring a saved configuration
+
+Use **`restore_configuration(values)`** to resume a machine from a persisted
+configuration. The default strict mode validates the complete graph before touching the
+model: every active state must have all ancestors active, each active compound state must
+have exactly one active child, and every region of an active parallel state must be
+present. An invalid configuration raises
+{class}`~statemachine.exceptions.InvalidStateConfiguration`; its `conflicts` attribute
+lists the paths involved. No partial configuration is written and no entry callbacks run.
+
+```py
+>>> class SavedReview(StateChart):
+...     pending = State(initial=True, value="pending")
+...     approved = State(final=True, value="approved")
+...     approve = pending.to(approved)
+
+>>> saved_review = SavedReview()
+>>> saved_review.restore_configuration(["approved"])
+>>> saved_review.approved.is_active
+True
+
+```
+
+State values are resolved through `states_map`, so custom values and enum-based values
+keep their existing meaning. The constructor's model-field restore and the low-level
+`current_state_value` setter are unchanged; pass `strict=False` to
+`restore_configuration()` only when structural tolerance is explicitly required.
+
 
 (checking-termination)=
 
