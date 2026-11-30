@@ -12,12 +12,22 @@ from .fields import CurrencyField, MoneyField
 
 
 def _get_clean_name(model, name):
-    # Get rid of __lt, __gt etc for the currency lookup
-    if LOOKUP_SEP not in name:
-        return name
     lookup_fields = name.split(LOOKUP_SEP)
     field = _get_field(model, name)
-    return name.rsplit(LOOKUP_SEP, lookup_fields.index(field.name) + 1)[0]
+    for index in range(len(lookup_fields) - 1, -1, -1):
+        if lookup_fields[index] == field.name:
+            return LOOKUP_SEP.join(lookup_fields[: index + 1])
+    return name
+
+
+def _get_currency_field_name(model, name, field=None):
+    field = field or _get_field(model, name)
+    amount_field_name = _get_clean_name(model, name)
+    currency_field_name = get_currency_field_name(field.name, field)
+    if LOOKUP_SEP in amount_field_name:
+        relation_path = amount_field_name.rsplit(LOOKUP_SEP, 1)[0]
+        return f"{relation_path}{LOOKUP_SEP}{currency_field_name}"
+    return currency_field_name
 
 
 def _get_field(model, name):
@@ -60,21 +70,23 @@ def _convert_in_lookup(model, field_name, options):
         Q(amount=10, amount_currency='EUR') or Q(amount=5, amount_currency='USD')
     """
     field = _get_field(model, field_name)
+    amount_field_name = _get_clean_name(model, field_name)
+    currency_field_name = _get_currency_field_name(model, field_name, field)
     new_query = Q()
     for value in options:
         if isinstance(value, MONEY_CLASSES):
             # amount__in=[Money(1, 'EUR'), Money(2, 'EUR')]
-            option = {field.name: value.amount, get_currency_field_name(field.name, field): value.currency}
+            option = {amount_field_name: value.amount, currency_field_name: value.currency}
         elif isinstance(value, F):
             # amount__in=[Money(1, 'EUR'), F('another_money')]
             target_field = _get_field(model, value.name)
             option = {
-                field.name: value,
-                get_currency_field_name(field.name, field): F(get_currency_field_name(value.name, target_field)),
+                amount_field_name: value,
+                currency_field_name: F(_get_currency_field_name(model, value.name, target_field)),
             }
         else:
             # amount__in=[1, 2, 3]
-            option = {field.name: value}
+            option = {amount_field_name: value}
         new_query |= Q(**option)
     return new_query
 
@@ -97,20 +109,19 @@ def _expand_arg(model, arg):
             name, value = child
             field = _get_field(model, name)
             if isinstance(value, MONEY_CLASSES):
-                clean_name = _get_clean_name(model, name)
-                currency_field_name = get_currency_field_name(clean_name, field)
+                currency_field_name = _get_currency_field_name(model, name, field)
                 arg.children[i] = Q(child, (currency_field_name, smart_str(value.currency)))
             if isinstance(field, MoneyField):
                 if isinstance(value, (BaseExpression, F)):
-                    clean_name = _get_clean_name(model, name)
                     if not isinstance(value, F):
                         value = prepare_expression(value)
                     if not _is_money_field(model, value, name):
                         continue
-                    currency_field_name = get_currency_field_name(clean_name, field)
+                    currency_field_name = _get_currency_field_name(model, name, field)
                     target_field = _get_field(model, value.name)
                     arg.children[i] = Q(
-                        child, (currency_field_name, F(get_currency_field_name(value.name, target_field)))
+                        child,
+                        (currency_field_name, F(_get_currency_field_name(model, value.name, target_field))),
                     )
                 if is_in_lookup(name, value):
                     arg.children[i] = _convert_in_lookup(model, name, value)
@@ -136,21 +147,19 @@ def _expand_money_kwargs(model, args=(), kwargs=None, exclusions=()):
             continue
         field = _get_field(model, name)
         if isinstance(value, MONEY_CLASSES):
-            clean_name = _get_clean_name(model, name)
             kwargs[name] = value.amount
-            currency_field_name = get_currency_field_name(clean_name, field)
+            currency_field_name = _get_currency_field_name(model, name, field)
             kwargs[currency_field_name] = smart_str(value.currency)
         else:
             if isinstance(field, MoneyField):
                 if isinstance(value, (BaseExpression, F)) and not isinstance(value, (Case, Cast, Coalesce)):
-                    clean_name = _get_clean_name(model, name)
                     if not isinstance(value, F):
                         value = prepare_expression(value)
                     if not _is_money_field(model, value, name):
                         continue
-                    currency_field_name = get_currency_field_name(clean_name, field)
+                    currency_field_name = _get_currency_field_name(model, name, field)
                     target_field = _get_field(model, value.name)
-                    kwargs[currency_field_name] = F(get_currency_field_name(value.name, target_field))
+                    kwargs[currency_field_name] = F(_get_currency_field_name(model, value.name, target_field))
                 if is_in_lookup(name, value):
                     args += (_convert_in_lookup(model, name, value),)
                     del kwargs[name]

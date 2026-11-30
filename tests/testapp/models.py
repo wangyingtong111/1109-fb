@@ -286,3 +286,23 @@ class ParentModel(models.Model):
 
 class ModelWithParentAndCallableFields(ModelWithCallableDefaultAndDefaultCurrency):
     parent = models.ForeignKey(ParentModel, on_delete=models.CASCADE)
+
+
+class BillLine(models.Model):
+    offer = MoneyField(
+        max_digits=10,
+        decimal_places=2,
+        default_currency="EUR",
+        currency_field_name="offer_currency_code",
+    )
+
+
+class Bill(models.Model):
+    line = models.ForeignKey(BillLine, on_delete=models.SET_NULL, null=True, related_name="bills")
+    fee = MoneyField(
+        max_digits=10,
+        decimal_places=2,
+        default_currency="USD",
+        currency_field_name="fee_currency_code",
+    )
+    status = models.CharField(max_length=20, default="open")
