@@ -60,6 +60,61 @@ module Interactor
       end
     end
 
+    # Public: Build an isolated Interactor::Context for a parallel branch.
+    # Only the declared input keys are copied onto the new context and each
+    # value is deep duplicated, so a branch may freely mutate nested objects
+    # (for example nested Arrays or Hashes) without being observed by its
+    # siblings or by the originating context. The returned context starts
+    # successful and does not share rollback tracking with the source.
+    #
+    # inputs - An Array of Symbol keys whose values should be copied onto the
+    #          forked context. Keys that are absent on the source context are
+    #          simply skipped. (default: [])
+    #
+    # Examples
+    #
+    #   context = Interactor::Context.new(version: "v1", items: [1, 2])
+    #   branch_context = context.fork([:version, :items])
+    #   branch_context.items << 3
+    #   context.items
+    #   # => [1, 2]
+    #
+    # Returns a new Interactor::Context containing copies of the inputs.
+    def fork(inputs = [])
+      forked = self.class.new
+      Array(inputs).each do |key|
+        symbol = key.to_sym
+        next unless table.key?(symbol)
+        forked[symbol] = deep_dup(table[symbol])
+      end
+      forked
+    end
+
+    # Internal: Recursively duplicate mutable values so that nested objects
+    # owned by a forked branch cannot be mutated through the source context.
+    # Immutable values and values without meaningful duplication semantics are
+    # returned unchanged.
+    #
+    # value - Any Object to duplicate.
+    #
+    # Returns a copy of mutable values or the value itself when immutable.
+    def deep_dup(value)
+      case value
+      when Hash
+        value.each_with_object(value.class.new) do |(key, pair), copy|
+          copy[deep_dup(key)] = deep_dup(pair)
+        end
+      when Array
+        value.map { |element| deep_dup(element) }
+      when Context
+        value.fork(value.to_h.keys)
+      else
+        value.dup
+      end
+    rescue TypeError
+      value
+    end
+
     # Public: Whether the Interactor::Context is successful. By default, a new
     # context is successful and only changes when explicitly failed.
     #

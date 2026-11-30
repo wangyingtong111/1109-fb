@@ -1,3 +1,8 @@
+## Unreleased
+* [FEATURE] Add `Interactor::Parallel` branch groups with isolated forked contexts, declared inputs/outputs, locatable merge conflicts, and coordinated rollback.
+* [FEATURE] Add `Context#fork` for deep-duplicated isolated branch contexts.
+* [FEATURE] Add the `parallel` organizer DSL for declaring inline branch groups.
+
 ## 3.2.0 / 2025-07-10
 * [BUGFIX] Raise failures from nested contexts [#170]
 * [FEATURE] Add `ostruct` dependency to gemspec.

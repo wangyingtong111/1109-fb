@@ -65,6 +65,50 @@ module Interactor
       def organized
         @organized ||= []
       end
+
+      # Public: Declare a parallel branch group as one of the organized steps.
+      # A fresh Interactor::Parallel class is built from the block and appended
+      # to the organized list, so existing shared-context steps keep their
+      # sequential behavior. Inside the block, use "branch" to declare each
+      # isolated branch.
+      #
+      # block - A block evaluated against the new Parallel class in which
+      #         branches are declared.
+      # before: - An optional Interactor class already present in the
+      #           organized list before which the group should be inserted. By
+      #           default the group is appended after the current steps.
+      #
+      # Examples
+      #
+      #   class ReviewOrganizer
+      #     include Interactor::Organizer
+      #
+      #     organize LoadApplication, ArchiveApplication
+      #
+      #     parallel(before: ArchiveApplication) do
+      #       branch :source_review,
+      #              inputs: [:application],
+      #              outputs: [:source_checks],
+      #              organize: [VerifySources]
+      #
+      #       branch :material_list,
+      #              inputs: [:application],
+      #              outputs: [:materials],
+      #              organize: [CompileMaterials]
+      #     end
+      #   end
+      #
+      # Returns the generated Interactor::Parallel class.
+      def parallel(before: nil, &block)
+        group = Class.new.send(:include, Interactor::Parallel)
+        group.class_eval(&block) if block
+        if before && (index = organized.index(before))
+          organized.insert(index, group)
+        else
+          organized << group
+        end
+        group
+      end
     end
 
     # Internal: Interactor::Organizer instance methods.

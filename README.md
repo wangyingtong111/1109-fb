@@ -470,6 +470,117 @@ end
 interactor should have a single purpose, there should be no need to clean up
 after any failed interactor.
 
+### Parallel Branch Groups
+
+Some steps can be computed independently from the same input and only combined
+once they are all finished. An `Interactor::Parallel` branch group runs each
+branch against its own *isolated* context and merges the declared outputs back
+into the organizer's current context. A branch can never observe another
+branch's uncommitted intermediate state.
+
+#### Declaring a Branch Group
+
+Include `Interactor::Parallel` and declare each branch with the inputs it is
+allowed to see and the outputs it is allowed to merge:
+
+```ruby
+class ReviewApplication
+  include Interactor::Parallel
+
+  branch :source_review,
+         inputs: [:application],
+         outputs: [:source_checks],
+         organize: [VerifySources]
+
+  branch :material_list,
+         inputs: [:application],
+         outputs: [:materials],
+         organize: [CompileMaterials]
+end
+```
+
+Each branch receives a forked context containing deep copies of its declared
+`inputs`. When every branch succeeds, only the declared `outputs` are written
+to the shared context, in declaration order. The result is the same regardless
+of which branch finishes first.
+
+A branch group is an interactor, so it can be used anywhere an interactor can,
+including inside an organizer:
+
+```ruby
+class ProcessApplication
+  include Interactor::Organizer
+
+  organize LoadApplication, ReviewApplication, ArchiveApplication
+end
+```
+
+You can also declare a group inline. Because `organize` replaces the organized
+list, use `before:` to position the group relative to a shared-context step:
+
+```ruby
+class ProcessApplication
+  include Interactor::Organizer
+
+  organize ArchiveApplication
+
+  parallel(before: ArchiveApplication) do
+    branch :source_review,
+           inputs: [:application],
+           outputs: [:source_checks],
+           organize: [VerifySources]
+
+    branch :material_list,
+           inputs: [:application],
+           outputs: [:materials],
+           organize: [CompileMaterials]
+  end
+end
+```
+
+#### Merge Conflicts
+
+If two branches write different values into the same output key, an
+`Interactor::Parallel::ConflictError` is raised *before* the surrounding
+organizer proceeds. The error identifies the group, the conflicting key, and
+which branch produced each value. The successful branches' side effects are
+rolled back, and fields that existed before the group are left untouched.
+
+```ruby
+error.conflicts
+# => [{ key: :version, group: #<ReviewApplication>,
+#       values: [[:source_review, "v2-a"], [:material_list, "v2-b"]] }]
+```
+
+Equal values written to the same key do not conflict.
+
+#### Isolation and Rollback
+
+Because every branch owns a forked context, nested objects (such as nested
+arrays or hashes) can be mutated freely without leaking between branches.
+After a successful merge, the branch interactors join the shared context's
+rollback chain. If an outer step later fails, the original branch interactor
+instances are rolled back in reverse order, each exactly once, just like
+ordinary organized interactors.
+
+#### Controlling Interleaving in Tests
+
+Branches run concurrently. For deterministic tests, attach a
+`Interactor::Parallel::Scheduler` and have branch interactors wait at named
+gates with `Interactor::Parallel.await`:
+
+```ruby
+scheduler = Interactor::Parallel::Scheduler.new(
+  checkpoint: [:material_list, :source_review]
+)
+context = Interactor::Parallel.with_scheduler(
+  Interactor::Context.new(application: application),
+  scheduler
+)
+
+ReviewApplication.call(context)
+```
+
 ## Testing Interactors
 
 When written correctly, an interactor is easy to test because it only *does* one
