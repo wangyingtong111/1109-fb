@@ -5,15 +5,17 @@ Created on May 7, 2011
 """
 
 import datetime
+import re
 from copy import copy
 from decimal import Decimal, InvalidOperation
 
 from django import VERSION
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, models
+from django.db import IntegrityError, connection, models
 from django.db.migrations.writer import MigrationWriter
 from django.db.models import Case, F, Func, Q, Value, When
 from django.db.models.functions import Coalesce
+from django.test.utils import CaptureQueriesContext
 from django.utils.translation import override
 
 import pytest
@@ -962,3 +964,123 @@ class TestQuerySet:
         assert instance.money == Money("0.0", "XYZ")
         only_instance = ModelWithVanillaMoneyField.objects.filter(pk=instance.pk).only("money").first()
         assert only_instance.money == Money("0.0", "XYZ")  # fails with `Keyerror: 'money_currency'`
+
+
+def _updated_columns(sql):
+    """Extracts the columns written by an UPDATE statement."""
+    match = re.search(r'UPDATE\s+"?\w+"?\s+SET\s+(.*?)\s+WHERE', sql, flags=re.IGNORECASE | re.DOTALL)
+    assert match is not None, sql
+    return {assignment.split("=", 1)[0].strip().strip('"') for assignment in match.group(1).split(",")}
+
+
+class TestUpdateFields:
+    def test_money_field_saves_amount_and_currency_together(self):
+        """
+        Listing only the amount column still persists the currency component,
+        while any other field keeps its database value.
+        """
+        instance = ModelWithVanillaMoneyField.objects.create(
+            money=Money(8, "USD"), second_money=Money(5, "USD"), integer=1
+        )
+        instance.money = Money(12, "EUR")
+        instance.second_money = Money(99, "GBP")
+        instance.integer = 42
+
+        with CaptureQueriesContext(connection) as queries:
+            instance.save(update_fields=["money"])
+
+        update_queries = [query for query in queries if query["sql"].upper().startswith("UPDATE")]
+        assert len(update_queries) == 1
+        assert _updated_columns(update_queries[0]["sql"]) == {"money", "money_currency"}
+
+        reloaded = ModelWithVanillaMoneyField.objects.get(pk=instance.pk)
+        assert reloaded.money == Money(12, "EUR")
+        assert reloaded.second_money == Money(5, "USD")
+        assert reloaded.integer == 1
+
+    def test_deferred_currency_is_submitted_with_deferred_instance(self):
+        """
+        An instance loaded with ``only()`` (currency and other columns
+        deferred) only writes the requested amount/currency pair. Changes made
+        in the database to deferred, unrequested columns are not reverted.
+        """
+        instance = ModelWithVanillaMoneyField.objects.create(money=Money(8, "USD"), integer=1)
+        deferred = ModelWithVanillaMoneyField.objects.only("money").get(pk=instance.pk)
+        assert "money_currency" in deferred.get_deferred_fields()
+
+        # Change a column that was not loaded and is not part of the save.
+        ModelWithVanillaMoneyField.objects.filter(pk=instance.pk).update(integer=77)
+
+        deferred.money = Money(12, "EUR")
+        with CaptureQueriesContext(connection) as queries:
+            deferred.save(update_fields=["money"])
+
+        update_queries = [query for query in queries if query["sql"].upper().startswith("UPDATE")]
+        assert len(update_queries) == 1
+        assert _updated_columns(update_queries[0]["sql"]) == {"money", "money_currency"}
+
+        reloaded = ModelWithVanillaMoneyField.objects.get(pk=instance.pk)
+        assert reloaded.money == Money(12, "EUR")
+        assert reloaded.integer == 77
+
+    def test_currency_only_save_then_numeric_amount_save(self):
+        """
+        The legacy call that updates only the currency column stays
+        independent. A later numeric amount save must not read the deferred
+        currency and must not implicitly restore the previously committed one.
+        """
+        instance = ModelWithVanillaMoneyField.objects.create(money=Money(8, "USD"), integer=1)
+
+        # Legacy behaviour: the currency column can be updated on its own.
+        instance.money_currency = "EUR"
+        with CaptureQueriesContext(connection) as queries:
+            instance.save(update_fields=["money_currency"])
+        update_queries = [query for query in queries if query["sql"].upper().startswith("UPDATE")]
+        assert len(update_queries) == 1
+        assert _updated_columns(update_queries[0]["sql"]) == {"money_currency"}
+        assert ModelWithVanillaMoneyField.objects.get(pk=instance.pk).money == Money(8, "EUR")
+
+        # A fresh deferred instance only knows the amount column.
+        deferred = ModelWithVanillaMoneyField.objects.only("money").get(pk=instance.pk)
+        assert "money_currency" in deferred.get_deferred_fields()
+
+        # Setting a plain numeric value does not require reading the deferred
+        # currency: the attribute stays deferred after the assignment.
+        deferred.money = 12
+        assert "money_currency" in deferred.get_deferred_fields()
+
+        # Django reads the deferred currency lazily during the save and keeps
+        # the currently committed value (EUR), instead of restoring the
+        # original USD that the currency-only save had replaced.
+        with CaptureQueriesContext(connection) as queries:
+            deferred.save(update_fields=["money"])
+        update_queries = [query for query in queries if query["sql"].upper().startswith("UPDATE")]
+        assert len(update_queries) == 1
+        assert _updated_columns(update_queries[0]["sql"]) == {"money", "money_currency"}
+        assert deferred.money_currency == "EUR"
+
+        reloaded = ModelWithVanillaMoneyField.objects.get(pk=instance.pk)
+        assert reloaded.money == Money(12, "EUR")
+
+    def test_configured_currency_column_name_is_used(self):
+        instance = ModelWithSharedCurrency.objects.create(first=Money(8, "USD"), second=Money(3, "USD"))
+        instance.first = Money(12, "EUR")
+
+        with CaptureQueriesContext(connection) as queries:
+            instance.save(update_fields=["first"])
+
+        update_queries = [query for query in queries if query["sql"].upper().startswith("UPDATE")]
+        assert len(update_queries) == 1
+        assert _updated_columns(update_queries[0]["sql"]) == {"first", "currency"}
+        assert ModelWithSharedCurrency.objects.get(pk=instance.pk).first == Money(12, "EUR")
+
+    def test_positional_update_fields_argument(self):
+        instance = ModelWithVanillaMoneyField.objects.create(money=Money(8, "USD"), integer=1)
+        instance.money = Money(12, "EUR")
+
+        # Legacy positional signature: save(force_insert, force_update, using, update_fields)
+        with pytest.warns(DeprecationWarning):
+            instance.save(False, False, None, ["money"])
+
+        instance.refresh_from_db()
+        assert instance.money == Money(12, "EUR")

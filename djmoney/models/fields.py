@@ -1,4 +1,5 @@
 from decimal import Decimal
+from functools import wraps
 
 from django.core.exceptions import ValidationError
 from django.core.validators import DecimalValidator
@@ -354,6 +355,48 @@ class MoneyField(models.DecimalField):
         return name, path, args, kwargs
 
 
+def _expand_update_fields(sender, update_fields):
+    """
+    Adds the currency column of every MoneyField listed in ``update_fields``.
+
+    A MoneyField is persisted as a pair of columns (amount + currency). When a
+    caller saves with ``update_fields`` containing only the amount column, the
+    currency column configured on the field has to be updated as part of the
+    same save so that the whole Money value is written atomically.
+
+    Explicitly listing only a currency column keeps working unchanged, as do
+    fields that are not part of any MoneyField pair.
+    """
+    expanded = set(update_fields)
+    for field in sender._meta.local_fields:
+        if isinstance(field, MoneyField) and (field.name in expanded or field.attname in expanded):
+            expanded.add(get_currency_field_name(field.name, field))
+    return expanded
+
+
+def patch_save(sender):
+    """
+    Wraps ``Model.save`` so MoneyField amounts saved through ``update_fields``
+    always persist their currency component in the same UPDATE statement.
+    """
+    original_save = sender.save
+
+    @wraps(original_save)
+    def save(self, *args, **kwargs):
+        if "update_fields" in kwargs:
+            update_fields = kwargs["update_fields"]
+            if update_fields is not None and not isinstance(update_fields, frozenset):
+                kwargs["update_fields"] = _expand_update_fields(sender, update_fields)
+        elif len(args) >= 4 and args[3] is not None and not isinstance(args[3], frozenset):
+            # Legacy positional usage:
+            # save(force_insert, force_update, using, update_fields)
+            args = (*args[:3], _expand_update_fields(sender, args[3]), *args[4:])
+        return original_save(self, *args, **kwargs)
+
+    save.alters_data = True
+    sender.save = save
+
+
 def patch_managers(sender, **kwargs):
     """
     Patches models managers.
@@ -365,6 +408,7 @@ def patch_managers(sender, **kwargs):
 
     if has_money_field:
         setup_managers(sender)
+        patch_save(sender)
 
 
 class_prepared.connect(patch_managers)
