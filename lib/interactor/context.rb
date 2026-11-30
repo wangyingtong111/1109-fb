@@ -155,11 +155,21 @@ module Interactor
     #   context
     #   # => #<Interactor::Context foo="bar">
     #
+    # If the context is failed inside a fallback scope (see
+    # Interactor::Organizer.fallback), only the interactors called since the
+    # scope began are rolled back and the context remains eligible for a
+    # future full rollback.
+    #
     # Returns true if rolled back successfully or false if already rolled back.
     def rollback!
       return false if @rolled_back
-      _called.reverse_each(&:rollback)
-      @rolled_back = true
+      if (scope = _fallback_scopes.last)
+        _rollback_called_since(scope.first)
+        true
+      else
+        _called.reverse_each(&:rollback)
+        @rolled_back = true
+      end
     end
 
     # Internal: An Array of successfully called Interactor instances invoked
@@ -180,6 +190,109 @@ module Interactor
     # Returns an Array of Interactor instances or an empty Array.
     def _called
       @called ||= []
+    end
+
+    # Public: An Array of errors recovered by fallback scopes while invoking
+    # interactors against this Interactor::Context instance. When a nested
+    # interactor declared with a local fallback path fails, the error (and any
+    # error raised while undoing the nested attempt, via its "cause") is
+    # recorded here and invocation of the organizing interactors continues.
+    #
+    # Examples
+    #
+    #   context = MyOrganizer.call
+    #   # => #<Interactor::Context foo="bar">
+    #   context.fallback_errors
+    #   # => [#<Interactor::Failure: #<Interactor::Context foo="bar">>]
+    #
+    # Returns an Array of errors or an empty Array.
+    def fallback_errors
+      @fallback_errors ||= []
+    end
+
+    # Internal: Begin a fallback scope. While a fallback scope is open, the
+    # "rollback!" method only rolls back interactors called since the scope
+    # began, leaving previously called interactors tracked for a future full
+    # rollback. A snapshot of the context's fields is taken so a recovered
+    # scope can discard intermediate fields set by the failed attempt.
+    #
+    # Returns nothing.
+    def _begin_fallback
+      _fallback_scopes.push([_called.length, to_h])
+      nil
+    end
+
+    # Internal: End a fallback scope successfully. Interactors called during
+    # the scope remain tracked so a later failure of the context rolls them
+    # back as part of the whole invocation.
+    #
+    # Returns nothing.
+    def _commit_fallback
+      _fallback_scopes.pop
+      nil
+    end
+
+    # Internal: Abandon a fallback scope without recovering from the error
+    # that ended it. Used when the error does not belong to this context.
+    #
+    # Returns nothing.
+    def _abandon_fallback
+      _fallback_scopes.pop
+      nil
+    end
+
+    # Internal: Recover from an error that ended a fallback scope. Any
+    # interactors called during the scope are rolled back (or forgotten if
+    # they already were), intermediate fields set during the scope are
+    # discarded, the failure flag is cleared and the error is recorded in
+    # "fallback_errors".
+    #
+    # error - The error that ended the fallback scope.
+    #
+    # Returns nothing.
+    def _recover_fallback(error)
+      checkpoint, fields = _fallback_scopes.pop
+      begin
+        _rollback_called_since(checkpoint)
+      ensure
+        _restore_fields(fields)
+        @failure = false
+        fallback_errors << error
+      end
+      nil
+    end
+
+    # Internal: An Array of open fallback scopes. Each scope is a pair of the
+    # number of called interactors tracked when the scope began and a snapshot
+    # of the context's fields at that time.
+    #
+    # Returns an Array of fallback scopes or an empty Array.
+    def _fallback_scopes
+      @fallback_scopes ||= []
+    end
+
+    # Internal: Roll back and forget interactors called since the given
+    # checkpoint. Each interactor is forgotten before it is rolled back so an
+    # error raised by a rollback does not cause it to be rolled back twice.
+    #
+    # checkpoint - The number of called interactors to keep.
+    #
+    # Returns nothing.
+    def _rollback_called_since(checkpoint)
+      _called.pop.rollback while _called.length > checkpoint
+      nil
+    end
+
+    # Internal: Restore the context's fields to the given snapshot, discarding
+    # any fields set since the snapshot was taken.
+    #
+    # fields - A Hash of key/value pairs to restore.
+    #
+    # Returns nothing.
+    def _restore_fields(fields)
+      (to_h.keys - fields.keys).each { |key| delete_field(key) }
+      fields.each { |key, value| self[key] = value }
+      nil
     end
 
     # Internal: Support for ruby 3.0 pattern matching

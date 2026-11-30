@@ -200,6 +200,81 @@ module Interactor
       end
     end
 
+    describe "#fallback_errors" do
+      let(:context) { Context.build }
+
+      it "is empty by default" do
+        expect(context.fallback_errors).to eq([])
+      end
+    end
+
+    describe "fallback scopes" do
+      let(:context) { Context.build(foo: "bar") }
+      let(:instance1) { double(:instance1) }
+      let(:instance2) { double(:instance2) }
+
+      it "rolls back only instances called since the scope began" do
+        context.called!(instance1)
+        context._begin_fallback
+        context.called!(instance2)
+
+        expect(instance2).to receive(:rollback).once.with(no_args)
+        expect(instance1).not_to receive(:rollback)
+
+        context.rollback!
+      end
+
+      it "forgets recovered instances so a later rollback skips them" do
+        allow(instance2).to receive(:rollback)
+        context.called!(instance1)
+        context._begin_fallback
+        context.called!(instance2)
+        context.rollback!
+        context._recover_fallback(Interactor::Failure.new(context))
+
+        expect(instance2).not_to receive(:rollback)
+        expect(instance1).to receive(:rollback).once.with(no_args)
+
+        context.rollback!
+      end
+
+      it "discards fields set during a recovered scope" do
+        context._begin_fallback
+        context.baz = "qux"
+        context.foo = "changed"
+        begin
+          context.fail!(error: "boom")
+        rescue Interactor::Failure
+          nil
+        end
+        context.rollback!
+        context._recover_fallback(Interactor::Failure.new(context))
+
+        expect(context.baz).to be_nil
+        expect(context.foo).to eq("bar")
+        expect(context.error).to be_nil
+        expect(context).to be_success
+      end
+
+      it "records the recovered error" do
+        error = Interactor::Failure.new(context)
+        context._begin_fallback
+        context._recover_fallback(error)
+
+        expect(context.fallback_errors).to eq([error])
+      end
+
+      it "keeps committed instances tracked for a later rollback" do
+        context._begin_fallback
+        context.called!(instance2)
+        context._commit_fallback
+
+        expect(instance2).to receive(:rollback).once.with(no_args)
+
+        context.rollback!
+      end
+    end
+
     describe "#deconstruct_keys" do
       let(:context) { Context.build(foo: :bar) }
 

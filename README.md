@@ -470,6 +470,35 @@ end
 interactor should have a single purpose, there should be no need to clean up
 after any failed interactor.
 
+#### Fallbacks
+
+Sometimes a nested interactor or organizer is worth attempting but its failure
+should not fail the whole organizer. Declare such an interactor with
+`fallback` to give it a local fallback path:
+
+```ruby
+class QuoteOrder
+  include Interactor::Organizer
+
+  organize LockQuote, fallback(ApplySubsidy), QuoteStandardPrice, ReviewQuote
+end
+```
+
+If `ApplySubsidy` (or any interactor it organizes) fails, only the
+interactors called during that attempt are rolled back, any fields the
+attempt set on the context are discarded and the organizer continues with
+`QuoteStandardPrice`. Interactors that ran before the attempt, like
+`LockQuote`, are left alone. The recovered error is recorded in the
+context's `fallback_errors`; if the attempt's own undo raises, that error is
+recorded instead and the original failure remains available from its
+`cause`.
+
+If the attempt succeeds, its interactors stay tracked, so a later failure of
+the organizer rolls them back along with everything else, in reverse order.
+
+Organized interactors not declared with `fallback` keep the existing failure
+and rollback contract described above.
+
 ## Testing Interactors
 
 When written correctly, an interactor is easy to test because it only *does* one
