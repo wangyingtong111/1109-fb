@@ -158,6 +158,58 @@ The only requirement on this subclass is that it implement a
         Previously, the ``form_dict`` argument wasn't passed to the
         ``done`` method.
 
+Rejecting a completed submission
+--------------------------------
+
+.. class:: WizardRejection(step, reason=None)
+
+    An explicit business-level rejection returned or raised by
+    :meth:`~WizardView.done`.
+
+Sometimes the forms are valid but the application still cannot accept the
+submission. In that case ``done()`` may return (or raise)
+``formtools.wizard.views.WizardRejection`` to send the user back to a step
+for correction::
+
+    from formtools.wizard.views import WizardRejection
+
+    def done(self, form_list, form_dict, **kwargs):
+        application = form_dict['application'].cleaned_data
+        if not is_eligible(application):
+            return WizardRejection(
+                step='application',
+                reason='This application is not eligible.',
+            )
+        return create_application(application)
+
+``self.reject(step, reason=...)`` is a convenience method that returns the
+same result. A rejection is a business-level result, not an HTTP error, so its
+HTTP status code is not used for detection. The wizard keeps the stored draft
+data and uploaded files, sets ``storage.current_step`` to the requested step,
+and renders that step with the following context variables:
+
+* ``rejection`` -- the rejection details, including ``step``,
+  ``requested_step``, and ``reason``.
+* ``rejection_reason`` -- the reason, also available as
+  ``wizard.rejection_reason``.
+* ``wizard.rejection`` -- the rejection details.
+
+.. method:: WizardView.reject(step, reason=None, **kwargs)
+
+    Return a :class:`WizardRejection` for the given step. Extra keyword
+    arguments are retained with the rejection details.
+
+The reason is also added as a form error so the default form rendering shows
+it. If the requested step is no longer active because of a ``condition_dict``
+condition, the wizard falls back to the first active step and keeps
+``requested_step`` in the rejection details so the original request remains
+visible.
+
+A normal response returned by ``done()`` keeps the existing cleanup behavior:
+the wizard storage, including uploaded files, is reset when that response is
+returned. A rejection does not reset the storage. Exceptions other than
+``WizardRejection`` propagate as usual.
+
 See the section :ref:`Advanced WizardView methods <wizardview-advanced-methods>`
 below to learn about more :class:`WizardView` hooks.
 
@@ -528,6 +580,15 @@ Advanced ``WizardView`` methods
         def render_revalidation_failure(self, step, form, **kwargs):
             self.storage.current_step = step
             return self.render(form, **kwargs)
+
+.. method:: WizardView.render_rejection_failure(rejection, **kwargs)
+
+    When :meth:`~WizardView.done` returns or raises
+    :class:`~formtools.wizard.views.WizardRejection`, this method displays the
+    requested step. The default implementation resolves an inactive target to
+    the first active step, stores the rejection details, and renders the form
+    without resetting the wizard storage. :class:`NamedUrlWizardView`
+    overrides it to redirect to the resulting step URL.
 
 .. method:: WizardView.get_form_step_data(form)
 

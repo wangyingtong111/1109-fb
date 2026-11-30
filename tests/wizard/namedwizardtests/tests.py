@@ -1,9 +1,11 @@
 import copy
 
+from django import http
 from django.contrib.auth.models import User
 from django.http import QueryDict
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils.datastructures import MultiValueDict
 
 from formtools.wizard.views import (
     NamedUrlCookieWizardView, NamedUrlSessionWizardView,
@@ -376,6 +378,108 @@ class NamedFormTests:
 
         instance.render_done(None)
         self.assertEqual(instance.storage.current_step, 'start')
+
+
+class RejectingNamedWizard(NamedUrlSessionWizardView):
+    def dispatch(self, request, *args, **kwargs):
+        response = super().dispatch(request, *args, **kwargs)
+        return response, self
+
+    def done(self, form_list, form_dict, **kwargs):
+        if form_dict['start'].cleaned_data['name'] == 'reject':
+            return self.reject('start', reason='Please correct the start value.')
+        return http.HttpResponse('accepted', status=200)
+
+
+@override_settings(ROOT_URLCONF='tests.wizard.namedwizardtests.urls')
+class NamedRejectionTests(TestCase):
+    def setUp(self):
+        self.view = RejectingNamedWizard.as_view(
+            [('start', Step1), ('step2', Step2)],
+            url_name='nwiz_session',
+            done_step_name='nwiz_session_done',
+        )
+        self.prefix = 'rejecting_named_wizard'
+        self.request = get_request()
+
+    def post(self, step, data):
+        self.request.method = 'POST'
+        self.request.POST.clear()
+        self.request.POST.update(data)
+        self.request.FILES = MultiValueDict()
+        return self.view(self.request, step=step)
+
+    def get(self, step):
+        self.request.method = 'GET'
+        self.request.POST.clear()
+        self.request.FILES = MultiValueDict()
+        return self.view(self.request, step=step)
+
+    def submit(self, start_name):
+        response, instance = self.post('start', {
+            f'{self.prefix}-current_step': 'start',
+            'start-name': start_name,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.url,
+            reverse('nwiz_session', kwargs={'step': 'step2'}),
+        )
+
+        response, instance = self.post('step2', {
+            f'{self.prefix}-current_step': 'step2',
+            'step2-name': 'material',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.url,
+            reverse('nwiz_session', kwargs={'step': 'nwiz_session_done'}),
+        )
+        return self.get('nwiz_session_done')
+
+    def test_rejection_redirect_preserves_session_and_cleans_on_acceptance(self):
+        response, instance = self.get('start')
+        self.assertEqual(response.status_code, 200)
+
+        response, instance = self.submit('reject')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.url,
+            reverse('nwiz_session', kwargs={'step': 'start'}),
+        )
+        self.assertEqual(instance.storage.current_step, 'start')
+        self.assertEqual(
+            instance.storage.extra_data['wizard_rejection']['requested_step'],
+            'start',
+        )
+
+        response, instance = self.get('start')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(instance.steps.current, 'start')
+        self.assertEqual(
+            response.context_data['rejection_reason'],
+            'Please correct the start value.',
+        )
+        self.assertEqual(
+            response.context_data['wizard']['form']['name'].value(),
+            'reject',
+        )
+
+        response, instance = self.submit('reject')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(instance.storage.current_step, 'start')
+        self.assertEqual(
+            instance.storage.extra_data['wizard_rejection']['reason'],
+            'Please correct the start value.',
+        )
+
+        response, instance = self.submit('accept')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b'accepted')
+        self.assertEqual(instance.storage.current_step, None)
+        self.assertEqual(instance.storage.data['step_data'], {})
+        self.assertEqual(instance.storage.data['step_files'], {})
+        self.assertNotIn('wizard_rejection', instance.storage.extra_data)
 
 
 class TestNamedUrlSessionWizardView(NamedUrlSessionWizardView):

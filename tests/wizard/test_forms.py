@@ -5,12 +5,15 @@ from importlib import import_module
 from django import forms, http
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.files.storage import InMemoryStorage
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import models
 from django.template.response import TemplateResponse
 from django.test import TestCase
+from django.utils.datastructures import MultiValueDict
 
 from formtools.wizard.views import (
-    CookieWizardView, SessionWizardView, WizardView,
+    CookieWizardView, SessionWizardView, WizardRejection, WizardView,
 )
 
 
@@ -101,7 +104,48 @@ class TestWizardWithCustomGetFormList(TestWizard):
         return {'start': Step1, 'step2': Step2}
 
 
+class RejectionStep2(Step2):
+    upload = forms.FileField(required=False)
+
+
+class RejectingWizard(TestWizard):
+    file_storage = InMemoryStorage()
+
+    def done(self, form_list, form_dict, **kwargs):
+        if form_dict['start'].cleaned_data['name'] == 'reject':
+            return self.reject('start', reason='Please correct the start value.')
+        return http.HttpResponse('accepted', status=200)
+
+
+class InactiveRejectionWizard(TestWizard):
+    condition_dict = {
+        'conditional': lambda wizard: (
+            wizard.get_cleaned_data_for_step('info') or {}
+        ).get('name') == 'show',
+    }
+
+    def done(self, form_list, **kwargs):
+        return self.reject('conditional', reason='That section is no longer available.')
+
+
+class ErrorWizard(TestWizard):
+    def done(self, form_list, **kwargs):
+        raise RuntimeError('business error')
+
+
+class NormalDoneWizard(TestWizard):
+    def done(self, form_list, **kwargs):
+        return http.HttpResponse('ok', status=200)
+
+
 class FormTests(TestCase):
+    def post_to(self, view, request, data, files=None):
+        request.method = 'POST'
+        request.POST.clear()
+        request.POST.update(data)
+        request.FILES = MultiValueDict(files or {})
+        return view(request)
+
     def test_form_init(self):
         testform = TestWizard.get_initkwargs([Step1, Step2])
         self.assertEqual(testform['form_list'], {'0': Step1, '1': Step2})
@@ -356,6 +400,137 @@ class FormTests(TestCase):
         response, instance = testform(request)
         instance.render_done(None)
         self.assertEqual(instance.storage.current_step, 'start')
+
+    def test_rejection_preserves_draft_and_upload(self):
+        request = get_request()
+        testform = RejectingWizard.as_view([
+            ('start', Step1),
+            ('step2', RejectionStep2),
+        ])
+        response, instance = testform(request)
+        self.assertEqual(response.status_code, 200)
+
+        response, instance = self.post_to(testform, request, {
+            f'{instance.prefix}-current_step': 'start',
+            'start-name': 'reject',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(instance.steps.current, 'step2')
+
+        upload = SimpleUploadedFile('draft.txt', b'draft data')
+        response, instance = self.post_to(testform, request, {
+            f'{instance.prefix}-current_step': 'step2',
+            'step2-name': 'material',
+        }, {'step2-upload': [upload]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(instance.steps.current, 'start')
+        self.assertEqual(instance.storage.current_step, 'start')
+        self.assertEqual(
+            response.context_data['rejection_reason'],
+            'Please correct the start value.',
+        )
+        self.assertIn(
+            'Please correct the start value.',
+            response.context_data['wizard']['form'].non_field_errors(),
+        )
+        self.assertEqual(
+            instance.storage.get_step_data('step2')['step2-name'],
+            'material',
+        )
+        tmp_name = instance.storage.data['step_files']['step2']['step2-upload']['tmp_name']
+        self.assertTrue(RejectingWizard.file_storage.exists(tmp_name))
+
+        response, instance = self.post_to(testform, request, {
+            f'{instance.prefix}-current_step': 'start',
+            'start-name': 'accept',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(instance.steps.current, 'step2')
+        self.assertTrue(RejectingWizard.file_storage.exists(tmp_name))
+
+        response, instance = self.post_to(testform, request, {
+            f'{instance.prefix}-current_step': 'step2',
+            'step2-name': 'material',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b'accepted')
+        self.assertEqual(instance.storage.current_step, None)
+        self.assertEqual(instance.storage.data['step_data'], {})
+        self.assertEqual(instance.storage.data['step_files'], {})
+        self.assertFalse(RejectingWizard.file_storage.exists(tmp_name))
+
+    def test_rejection_to_inactive_step_uses_first_active_step(self):
+        request = get_request()
+        testform = InactiveRejectionWizard.as_view([
+            ('info', Step1),
+            ('conditional', Step2),
+            ('last', Step3),
+        ])
+        response, instance = testform(request)
+        self.assertEqual(response.status_code, 200)
+
+        response, instance = self.post_to(testform, request, {
+            f'{instance.prefix}-current_step': 'info',
+            'info-name': 'hide',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(instance.steps.current, 'last')
+
+        response, instance = self.post_to(testform, request, {
+            f'{instance.prefix}-current_step': 'last',
+            'last-data': 'finished',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(instance.steps.current, 'info')
+        self.assertEqual(instance.storage.current_step, 'info')
+        self.assertNotIn('conditional', instance.get_form_list())
+        rejection = response.context_data['rejection']
+        self.assertEqual(rejection.step, 'info')
+        self.assertEqual(rejection.requested_step, 'conditional')
+        self.assertEqual(
+            rejection.reason,
+            'That section is no longer available.',
+        )
+        self.assertEqual(
+            instance.storage.get_step_data('last')['last-data'],
+            'finished',
+        )
+
+    def test_normal_done_response_still_resets_storage(self):
+        request = get_request()
+        testform = NormalDoneWizard.as_view([('start', Step1)])
+        response, instance = testform(request)
+        self.assertEqual(response.status_code, 200)
+        response, instance = self.post_to(testform, request, {
+            f'{instance.prefix}-current_step': 'start',
+            'start-name': 'accepted',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b'ok')
+        self.assertEqual(instance.storage.current_step, None)
+        self.assertEqual(instance.storage.data['step_data'], {})
+
+    def test_done_errors_are_not_treated_as_rejections(self):
+        request = get_request({'error_wizard-current_step': 'start', 'start-name': 'accepted'})
+        testform = ErrorWizard.as_view([('start', Step1)])
+        with self.assertRaisesMessage(RuntimeError, 'business error'):
+            testform(request)
+
+    def test_rejection_can_be_raised(self):
+        class RaisingWizard(TestWizard):
+            def done(self, form_list, **kwargs):
+                raise WizardRejection('start', reason='Raised rejection')
+
+        request = get_request()
+        testform = RaisingWizard.as_view([('start', Step1)])
+        response, instance = testform(request)
+        response, instance = self.post_to(testform, request, {
+            f'{instance.prefix}-current_step': 'start',
+            'start-name': 'value',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(instance.steps.current, 'start')
+        self.assertEqual(response.context_data['rejection_reason'], 'Raised rejection')
 
     def test_form_list_type(self):
         request = get_request({'test_wizard_with_type_check-current_step': 'start', 'start-name': 'data1'})

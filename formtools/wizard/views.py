@@ -29,6 +29,87 @@ def normalize_name(name):
     return new.lower().strip('_')
 
 
+class WizardRejection(Exception):
+    """
+    Explicitly reject a wizard submission from :meth:`WizardView.done`.
+
+    A rejection carries the step that should be shown to the user and an
+    optional reason that is made available in that step's template context.
+    It may either be returned or raised by ``done()``.
+    """
+
+    def __init__(self, step=None, reason=None, **kwargs):
+        if step is None:
+            step = (
+                kwargs.pop('goto_step', None)
+                or kwargs.pop('step_name', None)
+                or kwargs.pop('target_step', None)
+            )
+        if reason is None:
+            reason = (
+                kwargs.pop('message', None)
+                or kwargs.pop('error', None)
+                or kwargs.pop('error_message', None)
+                or kwargs.pop('detail', None)
+            )
+        self.step = step
+        self.reason = reason
+        self.context = kwargs.pop('context', None) or {}
+        self.context.update(kwargs)
+        super().__init__(reason or '')
+
+    @property
+    def step_name(self):
+        return self.step
+
+    @property
+    def goto_step(self):
+        return self.step
+
+    def as_dict(self, step=None):
+        data = WizardRejectionContext(self.context)
+        data.update({
+            'step': step if step is not None else self.step,
+            'requested_step': self.step,
+            'reason': str(self.reason) if self.reason is not None else None,
+        })
+        return data
+
+
+class WizardRejectionContext(dict):
+    """
+    Serialization-friendly rejection data with attribute access.
+    """
+
+    @property
+    def step(self):
+        return self.get('step')
+
+    @property
+    def requested_step(self):
+        return self.get('requested_step')
+
+    @property
+    def goto_step(self):
+        return self.get('step')
+
+    @property
+    def step_name(self):
+        return self.get('step')
+
+    @property
+    def reason(self):
+        return self.get('reason')
+
+
+# Descriptive aliases for code that prefers a noun other than "rejection".
+WizardRejected = WizardRejection
+WizardRejectionError = WizardRejection
+WizardStepRejection = WizardRejection
+StepRejection = WizardRejection
+Rejection = WizardRejection
+
+
 class StepsHelper:
 
     def __init__(self, wizard):
@@ -107,6 +188,9 @@ class WizardView(TemplateView):
     instance_dict = None
     condition_dict = None
     template_name = 'formtools/wizard/wizard_form.html'
+    rejection_storage_key = 'wizard_rejection'
+    WizardRejection = WizardRejection
+    Rejection = WizardRejection
 
     def __repr__(self):
         return f'<{self.__class__.__name__}: forms: {self.form_list}>'
@@ -320,6 +404,8 @@ class WizardView(TemplateView):
                 if attr_name.startswith('_cleaned_data_cache_'):
                     delattr(self, attr_name)
 
+            self.clear_rejection(self.steps.current)
+
             # check if the current step is the last step
             if self.steps.current == self.steps.last:
                 # no more steps, render done view
@@ -384,12 +470,87 @@ class WizardView(TemplateView):
                 return self.render_revalidation_failure(form_key, form_obj, **kwargs)
             final_forms[form_key] = form_obj
 
-        # render the done view and reset the wizard before returning the
-        # response. This is needed to prevent from rendering done with the
-        # same data twice.
-        done_response = self.done(list(final_forms.values()), form_dict=final_forms, **kwargs)
+        # Render the done view. A normal response resets the wizard before
+        # being returned, which prevents rendering done with the same data
+        # twice. A WizardRejection is a business-level result, not an HTTP
+        # failure, and must retain the draft for the user to correct.
+        try:
+            done_response = self.done(
+                list(final_forms.values()), form_dict=final_forms, **kwargs
+            )
+        except WizardRejection as rejection:
+            return self.render_rejection_failure(rejection, **kwargs)
+        if isinstance(done_response, WizardRejection):
+            return self.render_rejection_failure(done_response, **kwargs)
         self.storage.reset()
         return done_response
+
+    def reject(self, step, reason=None, **kwargs):
+        """
+        Return an explicit rejection from :meth:`done`.
+
+        ``step`` is the step that should be shown for correction. ``reason``
+        and any extra keyword arguments are exposed in that step's context.
+        """
+        return WizardRejection(step, reason=reason, **kwargs)
+
+    # Common spellings for the same operation.
+    reject_step = reject
+    reject_to_step = reject
+    rejected = reject
+    step_rejected = reject
+    rejection = reject
+
+    def get_rejection_step(self, step):
+        """
+        Return an active step to use for a rejection.
+
+        If the requested step is no longer active because of a condition, fall
+        back to the first active step. This keeps ``storage.current_step``
+        valid and ensures the rejection reason can still be displayed.
+        """
+        form_list = self.get_form_list()
+        if step in form_list:
+            return step
+        if form_list:
+            return next(iter(form_list))
+        raise SuspiciousOperation(
+            _('Cannot reject a wizard submission because it has no active steps.')
+        )
+
+    def clear_rejection(self, step=None):
+        """
+        Remove a stored rejection once its target step has been submitted.
+        """
+        rejection = self.storage.extra_data.get(self.rejection_storage_key)
+        if rejection and rejection.get('step') == (step or self.steps.current):
+            self.storage.extra_data.pop(self.rejection_storage_key, None)
+
+    def render_rejection_failure(self, rejection, **kwargs):
+        """
+        Display the step requested by a business-level rejection.
+
+        Unlike :meth:`render_revalidation_failure`, this does not reset the
+        storage. Draft data and uploaded files therefore remain available.
+        """
+        step = self.get_rejection_step(rejection.step)
+        rejection_data = rejection.as_dict(step=step)
+        self.storage.current_step = step
+        self.storage.extra_data[self.rejection_storage_key] = rejection_data
+        form = self.get_form(
+            step=step,
+            data=self.storage.get_step_data(step),
+            files=self.storage.get_step_files(step),
+        )
+        return self.render(form, **kwargs)
+
+    def handle_rejection(self, rejection, **kwargs):
+        # Kept as a convenience for code that treats the rejection rendering as
+        # a generic handler rather than a revalidation-style failure hook.
+        return self.render_rejection_failure(rejection, **kwargs)
+
+    def render_rejection(self, rejection, **kwargs):
+        return self.render_rejection_failure(rejection, **kwargs)
 
     def get_form_prefix(self, step=None, form=None):
         """
@@ -619,6 +780,25 @@ class WizardView(TemplateView):
                 'current_step': self.steps.current,
             }),
         }
+        rejection = context.get(self.rejection_storage_key)
+        if rejection and rejection.get('step') == self.steps.current:
+            rejection = WizardRejectionContext(rejection)
+            context[self.rejection_storage_key] = rejection
+            context['rejection'] = rejection
+            context['rejection_step'] = rejection.get('step')
+            context['rejection_reason'] = rejection.get('reason')
+            context['rejection_message'] = rejection.get('reason')
+            context['wizard']['rejection'] = rejection
+            context['wizard']['rejection_step'] = rejection.get('step')
+            context['wizard']['rejection_reason'] = rejection.get('reason')
+            context['wizard']['rejection_message'] = rejection.get('reason')
+
+            reason = rejection.get('reason')
+            if reason and hasattr(form, 'add_error'):
+                field = rejection.get('field')
+                if field not in getattr(form, 'fields', {}):
+                    field = None
+                form.add_error(field, str(reason))
         return context
 
     def render(self, form=None, **kwargs):
@@ -772,6 +952,15 @@ class NamedUrlWizardView(WizardView):
         """
         self.storage.current_step = failed_step
         return redirect(self.get_step_url(failed_step))
+
+    def render_rejection_failure(self, rejection, **kwargs):
+        """
+        Redirect to the step requested by a business-level rejection.
+        """
+        step = self.get_rejection_step(rejection.step)
+        self.storage.current_step = step
+        self.storage.extra_data[self.rejection_storage_key] = rejection.as_dict(step=step)
+        return redirect(self.get_step_url(step))
 
     def render_done(self, form, **kwargs):
         """

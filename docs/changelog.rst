@@ -6,6 +6,10 @@ This page details the changes in the various ``django-formtools`` releases.
 Unreleased
 ----------
 
+- Added ``WizardRejection`` so ``WizardView.done()`` can reject a valid
+  submission, return to a step for correction, and keep draft data and uploaded
+  files until the submission is accepted.
+
 - Added support for Django 6.1
 
 - Removed support for Python < 3.11
