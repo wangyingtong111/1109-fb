@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Literal, cast, overload
 
 from icalendar.attr import (
@@ -27,7 +27,6 @@ from icalendar.version import __version__
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
-    from datetime import date, datetime
     from pathlib import Path
 
     from icalendar.cal import (
@@ -43,6 +42,43 @@ if TYPE_CHECKING:
 
 DEFAULT_PRODID = f"-//PyCalendar//icalendar//{__version__}//EN"
 """The value for :attr:`~icalendar.cal.calendar.Calendar.prodid` when it's not provided."""
+
+
+def _canonical_time_key(value: date | datetime | None) -> tuple[datetime, int]:
+    """Return a sort key for a date or datetime value.
+
+    All-day dates, floating datetimes and timezone-aware datetimes are
+    mapped onto naive datetimes so that they can be ordered together
+    without raising ``TypeError`` from comparing a date with a datetime
+    or a naive with an aware datetime:
+
+    - aware datetimes are normalized to UTC,
+    - floating datetimes are compared as-is,
+    - all-day dates are compared at midnight.
+
+    The second element ranks the representation (date < floating < aware)
+    so that values denoting the same moment still sort deterministically.
+    """
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return (value, 1)
+        return (value.astimezone(timezone.utc).replace(tzinfo=None), 2)
+    if isinstance(value, date):
+        return (datetime(value.year, value.month, value.day), 0)
+    return (datetime.min, 3)
+
+
+def _decoded_date_or_datetime(component: Component, name: str) -> date | datetime | None:
+    """Return the decoded value of a date-or-datetime property, if present."""
+    if name not in component:
+        return None
+    try:
+        value = component.decoded(name)
+    except Exception:  # noqa: BLE001 - unparseable values sort last
+        return None
+    if isinstance(value, date):
+        return value
+    return None
 
 
 class Calendar(Component):
@@ -350,6 +386,119 @@ class Calendar(Component):
                 continue
             self.subcomponents.insert(existing_timezone_count, timezone)
             existing_timezone_count += 1
+
+    def to_ical_canonical(self, sorted: bool = True) -> bytes:
+        """Serialize the calendar with a deterministic component order.
+
+        While :meth:`to_ical` keeps the subcomponents in the order they
+        were added, this method orders the top-level components by fixed
+        rules so that calendars assembled in different batches but
+        containing the same data serialize to identical bytes:
+
+        1. ``VTIMEZONE`` components come first, ordered by ``TZID``, so
+           that every timezone definition precedes the events using it.
+        2. ``VEVENT`` components are grouped by ``UID``: the main event
+           is followed by its exception instances (those with a
+           ``RECURRENCE-ID``). Groups are ordered by start time and
+           ``UID``; exceptions are ordered by their ``RECURRENCE-ID``.
+           All-day dates, floating datetimes and timezone-aware datetimes
+           are normalized to a common scale for this comparison, see
+           :func:`_canonical_time_key`.
+        3. All other components, including ``X-`` extension components
+           that cannot be interpreted by the event rules, come last,
+           ordered by component name and serialized content. They are
+           kept as-is, so no content is lost and the output stays
+           reproducible.
+
+        The calendar itself is not modified: the properties of each
+        component, the order of nested subcomponents such as ``VALARM``,
+        and the order of this calendar's own subcomponents all stay as
+        they are. Repeated calls return identical bytes.
+
+        :param sorted: Whether parameters and properties should be
+                       lexicographically sorted, as in :meth:`to_ical`.
+
+        Example:
+            ..  code-block:: pycon
+
+                >>> from icalendar import Calendar, Event
+                >>> from datetime import datetime, timezone
+                >>> calendar = Calendar()
+                >>> calendar.add("VERSION", "2.0")
+                >>> calendar.add("PRODID", "canonical-example")
+                >>> event = Event()
+                >>> event.add("UID", "event-1")
+                >>> event.add("DTSTART", datetime(2026, 5, 4, 10, 0, tzinfo=timezone.utc))
+                >>> calendar.add_component(event)
+                >>> print(calendar.to_ical_canonical().decode())
+                BEGIN:VCALENDAR
+                VERSION:2.0
+                PRODID:canonical-example
+                BEGIN:VEVENT
+                DTSTART:20260504T100000Z
+                UID:event-1
+                END:VEVENT
+                END:VCALENDAR
+
+        ..  versionadded:: 7.0.0
+        """
+        clone = type(self)()
+        for key, value in self.items():
+            clone[key] = value
+        clone.subcomponents = self._canonically_ordered_subcomponents()
+        return clone.to_ical(sorted=sorted)
+
+    def _canonically_ordered_subcomponents(self) -> list[Component]:
+        """Return the subcomponents in canonical order.
+
+        This builds a new list; ``self.subcomponents`` is left untouched.
+        See :meth:`to_ical_canonical` for the ordering rules.
+
+        :meta private:
+        """
+        timezones: list[Component] = []
+        events: list[Component] = []
+        others: list[Component] = []
+        for subcomponent in self.subcomponents:
+            if subcomponent.name == "VTIMEZONE":
+                timezones.append(subcomponent)
+            elif subcomponent.name == "VEVENT":
+                events.append(subcomponent)
+            else:
+                others.append(subcomponent)
+
+        timezones.sort(key=lambda tz: str(tz.get("TZID", "")))
+
+        groups: dict[str, list[Component]] = {}
+        for event in events:
+            uid = event.get("UID")
+            groups.setdefault(str(uid) if uid is not None else "", []).append(event)
+
+        def group_key(group: tuple[str, list[Component]]):
+            uid, members = group
+            starts = [
+                _canonical_time_key(_decoded_date_or_datetime(member, "DTSTART"))
+                for member in members
+            ]
+            return (min(starts), uid)
+
+        def instance_key(event: Component):
+            recurrence_id = _decoded_date_or_datetime(event, "RECURRENCE-ID")
+            return (
+                recurrence_id is not None,  # main event before its exceptions
+                _canonical_time_key(recurrence_id),
+                _canonical_time_key(_decoded_date_or_datetime(event, "DTSTART")),
+                event.to_ical(),
+            )
+
+        ordered_events: list[Component] = []
+        for _, members in sorted(groups.items(), key=group_key):
+            members.sort(key=instance_key)
+            ordered_events.extend(members)
+
+        others.sort(key=lambda component: (component.name or "", component.to_ical()))
+
+        return [*timezones, *ordered_events, *others]
 
     calendar_name = multi_language_text_property(
         "NAME",
