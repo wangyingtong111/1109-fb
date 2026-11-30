@@ -1,5 +1,6 @@
-from core.models import Author, Book, Category, Profile, WithDefault
+from core.models import Author, Book, Category, Profile, Stock, WithDefault
 from core.tests.widget import HarshRussianWidget
+from django.core.exceptions import ValidationError
 
 from import_export import fields, resources, widgets
 
@@ -73,6 +74,38 @@ class WithDefaultResource(resources.ModelResource):
     class Meta:
         model = WithDefault
         fields = ("name",)
+
+
+class StockResource(resources.ModelResource):
+    """Resource used by the failed-row download / re-import tests.
+
+    The import column is called ``Units`` (matching the upstream header) and a
+    missing value is rejected before the row is written, producing a
+    field-specific "missing units" diagnostic.
+    """
+
+    units = fields.Field(
+        attribute="units",
+        column_name="Units",
+        widget=widgets.IntegerWidget(),
+    )
+
+    class Meta:
+        model = Stock
+        fields = ("id", "sku", "units")
+        import_id_fields = ("id",)
+
+    def before_import_row(self, row, **kwargs):
+        value = row.get("Units")
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise ValidationError({"Units": "missing units"})
+
+    def before_save_instance(self, instance, row, **kwargs):
+        # Distinct from the "missing units" validation above: this failure is
+        # raised at write time (and still runs during a dry-run preview), so a
+        # single import can report two different classes of failure.
+        if instance.sku == "SKU-FAIL-ON-WRITE":
+            raise RuntimeError("write failed")
 
 
 class AuthorResourceWithCustomWidget(resources.ModelResource):

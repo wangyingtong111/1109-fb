@@ -174,6 +174,39 @@ names returned by :meth:`~import_export.admin.ImportMixin.get_import_data_kwargs
 If the session entry or the temporary file has gone, page navigation returns to the upload form with a warning
 rather than failing silently.
 
+.. _download_failed_rows:
+
+Download failed rows
+^^^^^^^^^^^^^^^^^^^^
+
+When an import preview reports rows with errors or validation errors, the
+preview page shows a **Download failed rows** link. The download contains the
+original business columns for every failed row, in their original order, with a
+failure description appended to each row.
+
+The failure description is written by the application to a single, namespaced
+column whose header is
+:data:`~import_export.constants.IMPORT_EXPORT_ERROR_COLUMN`. Because the header
+is namespaced it cannot collide with a column that already exists in your data,
+including a column literally called ``Error`` or any other diagnostic-looking
+header: user supplied columns are never renamed, removed or overwritten, and the
+business values and the generated description can each be traced back to the
+original row.
+
+The downloaded file is intended to be corrected and re-imported. On re-import
+the generated column is recognised as application bookkeeping and is discarded,
+so it is never treated as a new business field, and a stale description can never
+overwrite one of your own columns. If some rows still fail, the next download
+refreshes the generated description in place (it does not add a second column),
+while your columns keep their order and values.
+
+The download is produced from the same dry-run used to render the preview, via
+:meth:`~import_export.admin.ImportMixin.download_failed_rows`, and is available
+for any import format which can also be exported. At the resource level the same
+failed rows are available on
+:attr:`~import_export.results.Result.failed_dataset` when ``import_data()`` is
+called with ``collect_failed_rows=True``.
+
 .. _customizable_storage:
 
 Customizable storage

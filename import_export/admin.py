@@ -1,6 +1,6 @@
 import logging
 import os
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 from django.conf import settings
 from django.contrib import admin, messages
@@ -23,6 +23,7 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.decorators import method_decorator
 from django.utils.module_loading import import_string
+from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
 
@@ -184,6 +185,11 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
                 self.admin_site.admin_view(self.import_action),
                 name="%s_%s_import" % info,
             ),
+            path(
+                "import/failed-rows/",
+                self.admin_site.admin_view(self.download_failed_rows),
+                name="%s_%s_import_failed_rows" % info,
+            ),
         ]
         return my_urls + urls
 
@@ -250,6 +256,7 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
         return resource.import_data(
             dataset,
             dry_run=False,
+            collect_failed_rows=True,
             file_name=file_name,
             user=request.user,
             **imp_kwargs,
@@ -612,6 +619,7 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
 
         if "result" in context:
             self._add_preview_pagination_context(request, context)
+            self._add_failed_rows_download_context(request, context)
 
         context.update(self.admin_site.each_context(request))
 
@@ -630,6 +638,30 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
 
         request.current_app = self.admin_site.name
         return TemplateResponse(request, [self.import_template_name], context)
+
+    def _add_failed_rows_download_context(self, request, context):
+        """
+        Expose a ready-made query string for the "Download failed rows" link
+        when the dry-run produced failed rows which can be downloaded.
+        """
+        result = context.get("result")
+        base = context.get("preview_query_base")
+        if result is None or not base or not result.failed_dataset:
+            return
+        if not (result.has_errors() or result.has_validation_errors()):
+            return
+        format_idx = 0
+        # ``base`` is the urlencoded ``import_file_name=<tmp name>`` value also
+        # used by the preview pagination links, so it is reused verbatim.
+        tmp_name = parse_qs(base).get("import_file_name", [""])[0]
+        metadata = self._get_pagination_metadata(request, tmp_name)
+        if metadata.get("format") is not None:
+            parsed = self._parse_non_negative_int(metadata.get("format"), default=-1)
+            if parsed >= 0:
+                format_idx = parsed
+        context["failed_rows_download_query"] = (
+            f"{base}&{urlencode({'format': format_idx})}"
+        )
 
     def get_import_preview_page_size(self):
         """
@@ -815,9 +847,82 @@ class ImportMixin(BaseImportMixin, ImportExportMixinBase):
             dataset,
             dry_run=True,
             raise_errors=False,
+            collect_failed_rows=True,
             file_name=original_file_name,
             user=user,
             **imp_kwargs,
+        )
+
+    def download_failed_rows(self, request, **kwargs):
+        """
+        Download the rows which failed the most recent import preview, with an
+        application generated failure description appended to every row.
+
+        The failed rows are re-derived from the same temporary file and dry-run
+        used to render the preview, so the download always matches what the
+        user saw. The generated description is written to the namespaced
+        :data:`~import_export.constants.IMPORT_EXPORT_ERROR_COLUMN` column.
+        User supplied columns - including one called ``Error`` - are preserved
+        unchanged, and the generated column is recognised and ignored again if
+        the file is re-imported.
+        """
+        if not self.has_import_permission(request):
+            raise PermissionDenied
+
+        import_formats = self.get_import_formats()
+        context = self.get_import_context_data()
+        resources = self._handle_preview_pagination_get(
+            request, context, import_formats, kwargs
+        )
+        result = context.get("result")
+        if resources is None or result is None or not result.failed_dataset:
+            messages.warning(
+                request,
+                _("There are no failed rows to download. Please upload a file."),
+            )
+            return HttpResponseRedirect(self._import_changelist_url())
+
+        file_format = self._get_failed_rows_format(request, import_formats)
+        if file_format is None or not file_format.can_export():
+            messages.warning(
+                request,
+                _("The selected format is not available for export."),
+            )
+            return HttpResponseRedirect(self._import_changelist_url())
+
+        export_data = file_format.export_data(result.failed_dataset)
+        response = HttpResponse(
+            export_data, content_type=file_format.get_content_type()
+        )
+        response["Content-Disposition"] = 'attachment; filename="{}"'.format(
+            self.get_failed_rows_filename(file_format),
+        )
+        return response
+
+    def _get_failed_rows_format(self, request, import_formats):
+        format_idx = self._parse_non_negative_int(
+            request.GET.get("format"), default=0
+        )
+        if format_idx is None or format_idx < 0 or format_idx >= len(import_formats):
+            return None
+        return import_formats[format_idx](encoding=self.from_encoding)
+
+    def get_failed_rows_filename(self, file_format):
+        date_str = now().strftime("%Y-%m-%d")
+        return "{}-failed-rows-{}.{}".format(
+            self.model.__name__,
+            date_str,
+            file_format.get_extension(),
+        )
+
+    def _import_changelist_url(self):
+        return reverse(
+            "%s:%s_%s_changelist"
+            % (
+                self.admin_site.name,
+                self.model._meta.app_label,
+                self.model._meta.model_name,
+            )
         )
 
     def _add_preview_pagination_context(self, request, context):

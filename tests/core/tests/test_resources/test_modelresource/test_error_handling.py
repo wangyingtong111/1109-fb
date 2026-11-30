@@ -12,6 +12,7 @@ from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.test import TestCase
 
 from import_export import exceptions, resources, results
+from import_export.constants import IMPORT_EXPORT_ERROR_COLUMN
 
 
 class ErrorHandlingTest(TestCase):
@@ -101,7 +102,10 @@ class ErrorHandlingTest(TestCase):
             use_transactions=True,
             collect_failed_rows=True,
         )
-        self.assertEqual(result.failed_dataset.headers, ["id", "user", "Error"])
+        self.assertEqual(
+            result.failed_dataset.headers,
+            ["id", "user", IMPORT_EXPORT_ERROR_COLUMN],
+        )
         self.assertEqual(len(result.failed_dataset), 1)
         # We can't check the error message because it's package- and version-dependent
 
@@ -135,13 +139,17 @@ class ErrorHandlingTest(TestCase):
                 use_transactions=True,
                 collect_failed_rows=True,
             )
-        self.assertEqual(result.failed_dataset.headers, ["id", "Error"])
+        self.assertEqual(
+            result.failed_dataset.headers, ["id", IMPORT_EXPORT_ERROR_COLUMN]
+        )
         self.assertEqual(
             1,
             len(result.failed_dataset),
         )
         self.assertEqual("1", result.failed_dataset.dict[0]["id"])
-        self.assertEqual("fail!", result.failed_dataset.dict[0]["Error"])
+        self.assertEqual(
+            "fail!", result.failed_dataset.dict[0][IMPORT_EXPORT_ERROR_COLUMN]
+        )
 
     def test_row_result_raise_ValidationError(self):
         resource = ProfileResource()
@@ -172,5 +180,6 @@ class ErrorHandlingTest(TestCase):
                 dataset, use_transactions=True, collect_failed_rows=True
             )
         self.assertEqual(
-            res.failed_dataset.dict[0], {"id": "1", "Error": "{'__all__': ['fail!']}"}
+            res.failed_dataset.dict[0],
+            {"id": "1", IMPORT_EXPORT_ERROR_COLUMN: "{'__all__': ['fail!']}"},
         )

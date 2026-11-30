@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase
 from tablib import Dataset
 
+from import_export.constants import IMPORT_EXPORT_ERROR_COLUMN
 from import_export.results import Error, InvalidRow, Result, RowResult
 
 
@@ -65,19 +66,39 @@ class ResultTest(SimpleTestCase):
         self.dataset = Dataset(*rows, headers=headers)
 
     def test_add_dataset_headers(self):
-        target = ["some_header", "Error"]
+        target = ["some_header", IMPORT_EXPORT_ERROR_COLUMN]
         self.result.add_dataset_headers(["some_header"])
         self.assertEqual(target, self.result.failed_dataset.headers)
 
     def test_add_dataset_headers_empty_list(self):
-        target = ["Error"]
+        target = [IMPORT_EXPORT_ERROR_COLUMN]
         self.result.add_dataset_headers([])
         self.assertEqual(target, self.result.failed_dataset.headers)
 
     def test_add_dataset_headers_None(self):
-        target = ["Error"]
+        target = [IMPORT_EXPORT_ERROR_COLUMN]
         self.result.add_dataset_headers(None)
         self.assertEqual(target, self.result.failed_dataset.headers)
+
+    def test_add_dataset_headers_keeps_user_error_column(self):
+        # A user supplied "Error" column is a business column and must be kept
+        # rather than replaced by the generated diagnostic column.
+        headers = ["id", "Error"]
+        self.result.add_dataset_headers(headers)
+        self.assertEqual(
+            ["id", "Error", IMPORT_EXPORT_ERROR_COLUMN],
+            self.result.failed_dataset.headers,
+        )
+
+    def test_add_dataset_headers_does_not_duplicate_diagnostic_column(self):
+        # Re-importing a downloaded failure report must not add a second
+        # diagnostic column.
+        headers = ["id", IMPORT_EXPORT_ERROR_COLUMN]
+        self.result.add_dataset_headers(headers)
+        self.assertEqual(
+            ["id", IMPORT_EXPORT_ERROR_COLUMN],
+            self.result.failed_dataset.headers,
+        )
 
     def test_result_append_failed_row_with_ValidationError(self):
         target = [[1, "Some book", "['some error']"]]
@@ -93,6 +114,43 @@ class ResultTest(SimpleTestCase):
         row_result.errors = [error]
         self.result.append_failed_row(self.dataset.dict[0], row_result.errors[0])
         self.assertEqual(target, self.result.failed_dataset.dict)
+
+    def test_append_failed_row_refreshes_stale_diagnostic_on_reimport(self):
+        # The file already contains the generated diagnostic column (it is a
+        # re-imported failure report). The stale value must be overwritten with
+        # the current run's message, never appended as a new column, and the
+        # user's other columns must keep their values and order.
+        self.result.add_dataset_headers(["id", "name", IMPORT_EXPORT_ERROR_COLUMN])
+        row = {
+            "id": 1,
+            "name": "Some book",
+            IMPORT_EXPORT_ERROR_COLUMN: "stale previous message",
+        }
+        self.result.append_failed_row(row, ValidationError("new failure"))
+        self.assertEqual(
+            ["id", "name", IMPORT_EXPORT_ERROR_COLUMN],
+            self.result.failed_dataset.headers,
+        )
+        self.assertEqual(
+            [
+                {
+                    "id": 1,
+                    "name": "Some book",
+                    IMPORT_EXPORT_ERROR_COLUMN: "['new failure']",
+                }
+            ],
+            self.result.failed_dataset.dict,
+        )
+
+    def test_append_failed_row_preserves_user_error_column_value(self):
+        # A user column called "Error" is distinct from the generated
+        # diagnostic column and its value must be preserved untouched.
+        self.result.add_dataset_headers(["id", "Error"])
+        row = {"id": 1, "Error": "user supplied note"}
+        self.result.append_failed_row(row, ValidationError("boom"))
+        exported = self.result.failed_dataset.dict[0]
+        self.assertEqual("user supplied note", exported["Error"])
+        self.assertEqual("['boom']", exported[IMPORT_EXPORT_ERROR_COLUMN])
 
     def test_add_instance_info_null_instance(self):
         row_result = RowResult()

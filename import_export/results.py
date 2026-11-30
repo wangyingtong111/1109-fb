@@ -8,6 +8,8 @@ from django.utils.encoding import force_str
 from django.utils.translation import gettext_lazy as _
 from tablib import Dataset
 
+from .constants import IMPORT_EXPORT_ERROR_COLUMN
+
 logger = logging.getLogger(__name__)
 
 
@@ -233,15 +235,40 @@ class Result:
 
     def add_dataset_headers(self, headers):
         headers = [] if not headers else headers
-        self.failed_dataset.headers = headers + ["Error"]
+        # The diagnostic column is namespaced (see
+        # ``IMPORT_EXPORT_ERROR_COLUMN``) so that a column which the user
+        # already supplied - including one literally called "Error" - is kept
+        # untouched. Only append our own column when it is not already present:
+        # re-importing a previously downloaded failure report must not spawn a
+        # second, duplicate diagnostic column.
+        failed_headers = list(headers)
+        if IMPORT_EXPORT_ERROR_COLUMN not in failed_headers:
+            failed_headers.append(IMPORT_EXPORT_ERROR_COLUMN)
+        self.failed_dataset.headers = failed_headers
 
     def append_failed_row(self, row, error):
-        row_values = [v for (k, v) in row.items()]
-        try:
-            row_values.append(str(error.error))
-        except AttributeError:
-            row_values.append(str(error))
+        diagnostic = self._error_message(error)
+        if IMPORT_EXPORT_ERROR_COLUMN in row:
+            # The imported file already carries the diagnostic column (i.e. it
+            # is a re-imported failure report). Replace the stale value in
+            # place rather than appending a second value, so that the column
+            # count always matches the headers and the report always carries
+            # the failure description for the current run.
+            row_values = [
+                diagnostic if k == IMPORT_EXPORT_ERROR_COLUMN else v
+                for (k, v) in row.items()
+            ]
+        else:
+            row_values = [v for (k, v) in row.items()]
+            row_values.append(diagnostic)
         self.failed_dataset.append(row_values)
+
+    @staticmethod
+    def _error_message(error):
+        try:
+            return str(error.error)
+        except AttributeError:
+            return str(error)
 
     def append_invalid_row(self, number, row, validation_error):
         # NOTE: value order must match diff_headers order, so that row

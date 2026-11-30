@@ -207,3 +207,17 @@ class UUIDBook(models.Model):
 class WithPositiveIntegerFields(models.Model):
     big = models.PositiveBigIntegerField(null=True)
     small = models.PositiveSmallIntegerField(null=True)
+
+
+class Stock(models.Model):
+    """Minimal model used to exercise failed-row downloads and re-imports.
+
+    ``sku`` identifies the row and ``units`` is validated by the resource
+    (a missing value is rejected before the row is written).
+    """
+
+    sku = models.CharField(max_length=100, unique=True)
+    units = models.PositiveIntegerField(null=True, blank=True)
+
+    def __str__(self):
+        return self.sku

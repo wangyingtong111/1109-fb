@@ -84,6 +84,16 @@
     {% if result.has_errors %}
     {% block errors %}
       <h2>{% translate "Errors" %}</h2>
+      {% block failed_rows_download %}
+        {% if failed_rows_download_query %}
+          <p>
+            <a class="download-failed-rows-link"
+               href="{% url opts|admin_urlname:"import_failed_rows" %}?{{ failed_rows_download_query }}">
+              {% translate "Download failed rows" %}
+            </a>
+          </p>
+        {% endif %}
+      {% endblock %}
       {% include "admin/import_export/preview_pagination.html" with error_rows=True %}
       <ul>
         {% for error in result.base_errors  %}
@@ -120,6 +130,17 @@
       <h2>{% translate "Some rows failed to validate" %}</h2>
 
       <p>{% translate "Please correct these errors in your data where possible, then reupload it using the form above." %}</p>
+
+      {% block validation_failed_rows_download %}
+        {% if failed_rows_download_query %}
+          <p>
+            <a class="download-failed-rows-link"
+               href="{% url opts|admin_urlname:"import_failed_rows" %}?{{ failed_rows_download_query }}">
+              {% translate "Download failed rows" %}
+            </a>
+          </p>
+        {% endif %}
+      {% endblock %}
 
       {% include "admin/import_export/preview_pagination.html" with error_rows=True %}
 

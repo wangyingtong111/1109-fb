@@ -16,9 +16,11 @@ from .models import (
     Child,
     EBook,
     NamedAuthor,
+    Stock,
     UUIDBook,
     UUIDCategory,
 )
+from .tests.resources import StockResource
 
 
 @admin.register(Child)
@@ -98,6 +100,11 @@ class UUIDCategoryAdmin(ExportActionModelAdmin):
 @admin.register(NamedAuthor)
 class NamedAuthorAdmin(ExportActionModelAdmin):
     pass
+
+
+@admin.register(Stock)
+class StockAdmin(ImportExportModelAdmin):
+    resource_classes = [StockResource]
 
 
 @admin.register(Author)
