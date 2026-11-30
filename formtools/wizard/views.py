@@ -218,29 +218,55 @@ class WizardView(TemplateView):
             tuple(sorted(self.condition_dict.items())),
             tuple(self.form_list.items()),
         )
-        if (hasattr(self, '_resolved_form_list') and
-            self._cache_signature == cache_signature):
+        if (getattr(self, '_cache_signature', None) == cache_signature and
+                hasattr(self, '_resolved_form_list')):
             return self._resolved_form_list.copy()
 
+        # While the conditions are being evaluated, expose the in-progress
+        # (partial) form list to reentrant calls so a condition can inspect the
+        # steps resolved so far without recursing into itself.
+        if getattr(self, '_form_list_eval_in_progress', False):
+            return self._form_list_in_progress.copy()
+
+        # Reuse the outcome of conditions that already evaluated successfully
+        # for the current form/condition configuration. A condition that raised
+        # is simply absent here and is retried on the next evaluation.
+        if getattr(self, '_condition_cache_signature', None) == cache_signature:
+            condition_results = self._condition_results
+        else:
+            condition_results = {}
+
         form_list = OrderedDict()
-        if getattr(self, '_check_cond_started', False):
-            # Guard against infinite recursion, in the case a get_form_list is
-            # called in the context of a condition() call.
-            return self.form_list
-        self._check_cond_started = True
-        for form_key, form_class in self.form_list.items():
-            # try to fetch the value from condition list, by default, the form
-            # gets passed to the new list.
-            condition = self.condition_dict.get(form_key, True)
-            if callable(condition):
-                # call the value if needed, passes the current instance.
-                condition = condition(self)
-            if condition:
-                form_list[form_key] = form_class
-        del self._check_cond_started
+        self._form_list_eval_in_progress = True
+        self._form_list_in_progress = form_list
+        try:
+            for form_key, form_class in self.form_list.items():
+                # try to fetch the value from condition list, by default, the
+                # form gets passed to the new list.
+                if form_key in condition_results:
+                    condition = condition_results[form_key]
+                else:
+                    condition = self.condition_dict.get(form_key, True)
+                    if callable(condition):
+                        # call the value if needed, passes the current instance.
+                        condition = condition(self)
+                    # Only successful evaluations are remembered; an exception
+                    # propagates unchanged and leaves no partial result behind.
+                    condition_results[form_key] = condition
+                if condition:
+                    form_list[form_key] = form_class
+        finally:
+            # The reentrancy guard must be released even when a condition
+            # fails, so the next request can evaluate the list again.
+            del self._form_list_eval_in_progress
+            del self._form_list_in_progress
+
+        # Only a fully successful evaluation is cached as the public result.
         self._resolved_form_list = form_list
         self._cache_signature = cache_signature
-        return form_list
+        self._condition_results = condition_results
+        self._condition_cache_signature = cache_signature
+        return form_list.copy()
 
     def dispatch(self, request, *args, **kwargs):
         """
@@ -314,8 +340,14 @@ class WizardView(TemplateView):
             self.storage.set_step_data(self.steps.current, self.process_step(form))
             self.storage.set_step_files(self.steps.current, self.process_step_files(form))
             # Clear caches as changed step data could affect conditions
-            del self._resolved_form_list
-            del self._cache_signature
+            for attr_name in (
+                '_resolved_form_list',
+                '_cache_signature',
+                '_condition_results',
+                '_condition_cache_signature',
+            ):
+                if hasattr(self, attr_name):
+                    delattr(self, attr_name)
             for attr_name in list(self.__dict__.keys()):
                 if attr_name.startswith('_cleaned_data_cache_'):
                     delattr(self, attr_name)
@@ -438,7 +470,14 @@ class WizardView(TemplateView):
         """
         if step is None:
             step = self.steps.current
-        form_class = self.get_form_list()[step]
+        # Resolve the form class from the full configured list. During a
+        # reentrant get_form_list() call (e.g. from a condition) the resolved
+        # list is still partial, so indexing it would drop later steps. Fall
+        # back to get_form_list() to keep supporting subclasses that add steps.
+        try:
+            form_class = self.form_list[step]
+        except KeyError:
+            form_class = self.get_form_list()[step]
         # prepare the kwargs for the form instance.
         kwargs = self.get_form_kwargs(step)
         kwargs.update({

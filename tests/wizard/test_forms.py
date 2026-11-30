@@ -180,6 +180,173 @@ class FormTests(TestCase):
         finally:
             sys.setrecursionlimit(old_limit)
 
+    def test_condition_failure_is_retryable_with_reentrant_next_step(self):
+        class ExtraConditionError(Exception):
+            pass
+
+        state = {'extra_should_fail': True}
+
+        def extra_condition(wizard):
+            # Reading the already saved data is the point at which the first
+            # evaluation blows up; the second one explicitly drops the step.
+            wizard.get_cleaned_data_for_step('start')
+            if state['extra_should_fail']:
+                raise ExtraConditionError('boom')
+            return False
+
+        def step2_condition(wizard):
+            # Reenters the form-list resolution through a form entry point to
+            # decide whether the next page is included.
+            data = wizard.get_cleaned_data_for_step('start') or {}
+            return bool(data.get('name'))
+
+        request = get_request()
+        testform = TestWizard.as_view(
+            [('start', Step1), ('step2', Step2), ('step3', Step3),
+             ('extra', Step1)],
+            condition_dict={'step2': True, 'extra': False},
+        )
+        _, instance = testform(request)
+        instance.condition_dict = {
+            'step2': step2_condition,
+            'extra': extra_condition,
+        }
+
+        # First round: the genuine exception is reported untouched and no
+        # intermediate step list is cached for subsequent public queries.
+        with self.assertRaises(ExtraConditionError):
+            instance.get_form_list()
+        with self.assertRaises(ExtraConditionError):
+            instance.get_next_step()
+
+        # Retry on the same wizard instance with the same saved input. The
+        # reentrant condition now succeeds and the extra step stays excluded.
+        instance.storage.set_step_data(
+            'start', {'start-name': ['Ada']}
+        )
+        state['extra_should_fail'] = False
+
+        self.assertEqual(
+            instance.get_form_list(),
+            OrderedDict([('start', Step1), ('step2', Step2),
+                         ('step3', Step3)]),
+        )
+        self.assertEqual(instance.get_next_step('start'), 'step2')
+        self.assertEqual(instance.get_next_step('step3'), None)
+        self.assertNotIn('extra', instance.get_form_list())
+
+        # The previously failing request must not surface through navigation.
+        self.assertEqual(instance.get_step_index('step3'), 2)
+
+    def test_failed_evaluation_keeps_recursion_only_list_private(self):
+        class LateConditionError(Exception):
+            pass
+
+        seen_during_recursion = []
+
+        def early_condition(wizard):
+            # The earlier callback successfully reads the temporary step graph
+            # that only exists for the duration of the recursive call.
+            seen_during_recursion.append(list(wizard.get_form_list().keys()))
+            return True
+
+        def late_condition(wizard):
+            raise LateConditionError('later callback fails')
+
+        request = get_request()
+        testform = TestWizard.as_view(
+            [('start', Step1), ('middle', Step2), ('late', Step3)],
+            condition_dict={'middle': True, 'late': True},
+        )
+        _, instance = testform(request)
+        instance.condition_dict = {
+            'middle': early_condition,
+            'late': late_condition,
+        }
+
+        with self.assertRaises(LateConditionError):
+            instance.get_form_list()
+
+        self.assertEqual(seen_during_recursion, [['start']])
+
+        # After the failure the recursion-only partial graph must not be
+        # observable; another failure keeps the guard released as well.
+        with self.assertRaises(LateConditionError):
+            instance.get_form_list()
+        with self.assertRaises(LateConditionError):
+            instance.get_next_step()
+
+        # Guard is released: once the later condition succeeds the full public
+        # list in original order is available.
+        instance.condition_dict['late'] = True
+        self.assertEqual(
+            instance.get_form_list(),
+            OrderedDict([('start', Step1), ('middle', Step2),
+                         ('late', Step3)]),
+        )
+
+    def test_nested_evaluation_failures_unwind_independently(self):
+        class InnerConditionError(Exception):
+            pass
+
+        class OuterConditionError(Exception):
+            pass
+
+        class FailingInnerForm(forms.Form):
+            def __init__(self, *args, **kwargs):
+                raise InnerConditionError('inner boom')
+
+        def outer_condition(wizard):
+            try:
+                # A nested query through the public form entry point failing
+                # independently while the outer list is being resolved.
+                wizard.get_cleaned_data_for_step('inner')
+            except InnerConditionError:
+                # The inner failure unwinds here; the outer condition then
+                # reports its own distinct failure.
+                raise OuterConditionError('outer boom')
+            return True
+
+        request = get_request()
+        testform = TestWizard.as_view(
+            [('start', Step1), ('inner', FailingInnerForm), ('outer', Step3)],
+            condition_dict={'inner': True, 'outer': True},
+        )
+        _, instance = testform(request)
+        instance.condition_dict = {'outer': outer_condition}
+
+        with self.assertRaises(OuterConditionError):
+            instance.get_form_list()
+
+        # A second consecutive failure still leaves the reentrancy guard
+        # released so a later evaluation can complete.
+        with self.assertRaises(OuterConditionError):
+            instance.get_form_list()
+
+        instance.condition_dict = {}
+        self.assertEqual(
+            instance.get_form_list(),
+            OrderedDict([('start', Step1), ('inner', FailingInnerForm),
+                         ('outer', Step3)]),
+        )
+
+    def test_condition_error_propagates_through_public_navigation(self):
+        class NavigationConditionError(Exception):
+            pass
+
+        def failing_condition(wizard):
+            raise NavigationConditionError('public entry boom')
+
+        request = get_request()
+        testform = TestWizard.as_view(
+            [('start', Step1), ('step2', Step2)],
+            condition_dict={'step2': failing_condition},
+        )
+        # The exception surfaces unchanged through the real GET dispatch and
+        # the steps navigation helper, instead of being swallowed or cached.
+        with self.assertRaises(NavigationConditionError):
+            testform(request)
+
     def test_form_initial_multiple_calls_regression(self):
         def step2_condition(wizard):
             wizard.get_cleaned_data_for_step('start')
