@@ -1,0 +1,17 @@
+*.pyc
+*.egg-info
+.DS_Store
+.Python
+.cache/
+.idea/
+.vscode/
+.python-version
+.tox*
+bin/
+build/
+dist/
+docs/_build/
+include/
+lib/
+pip-selfcheck.json
+uv.lock

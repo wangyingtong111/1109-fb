@@ -1,0 +1,30 @@
+---
+repos:
+    - repo: https://github.com/astral-sh/ruff-pre-commit
+      rev: v0.14.0
+      hooks:
+        - id: ruff-format
+        - id: ruff-check
+          args: ["--exit-non-zero-on-fix"]
+    - repo: https://github.com/pre-commit/pre-commit-hooks
+      rev: v6.0.0
+      hooks:
+        - id: trailing-whitespace
+        - id: end-of-file-fixer
+        - id: check-yaml
+        - id: debug-statements
+          language_version: python3
+    - repo: https://github.com/sphinx-contrib/sphinx-lint
+      rev: v1.0.0
+      hooks:
+        - id: sphinx-lint
+          args: [--enable=default-role]
+    - repo: https://github.com/tox-dev/pyproject-fmt
+      rev: v2.10.0
+      hooks:
+        - id: pyproject-fmt
+          additional_dependencies: [ tox ]
+    - repo: https://github.com/abravalheri/validate-pyproject
+      rev: v0.24.1
+      hooks:
+        - id: validate-pyproject
