@@ -1,0 +1,7 @@
+*.swp
+/.rdoc
+/TAGS
+/doc
+/pkg
+.idea
+/Gemfile.lock
