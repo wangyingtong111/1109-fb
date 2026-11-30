@@ -1,0 +1,88 @@
+name: "Tests"
+
+on:
+  push:
+    branches: [ develop ]
+  pull_request:
+    # The branches below must be a subset of the branches above
+    branches: [ develop ]
+  schedule:
+    - cron: '30 22 15 * *'
+
+jobs:
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.11', '3.12', '3.13', '3.14']
+        django: ['4.1', '4.2', '5.0', '5.1', '5.2', '6.0', '6.1']
+        database: ['postgres', 'sqlite']
+        exclude:
+          - python: '3.11'
+            django: '6.0'
+          - python: '3.11'
+            django: '6.1'
+          - python: '3.12'
+            django: '4.1'
+          - python: '3.13'
+            django: '4.1'
+          - python: '3.13'
+            django: '4.2'
+          - python: '3.13'
+            django: '5.0'
+          - python: '3.14'
+            django: '4.1'
+          - python: '3.14'
+            django: '4.2'
+          - python: '3.14'
+            django: '5.0'
+          - python: '3.14'
+            django: '5.1'
+
+    services:
+      # as far as I can see, no way to make this conditional on the matrix database
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dirtyfields_test
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install test requirements
+        run: |
+          pip install django~=${{ matrix.django }}.0 --group test
+          python --version
+          pip list
+
+      - name: Run unit tests
+        run: coverage run -m pytest -v
+        env:
+          TEST_DATABASE: ${{ matrix.database }}
+          # Run tests on original source code, rather than installing the package into the python environment.
+          # This ensures coverage report has files listed with paths relative to the repository root.
+          PYTHONPATH: './src'
+
+      - name: Report coverage to console
+        run: coverage report
+
+      - name: Create XML coverage report for coveralls.io
+        if: ${{ matrix.django == '5.2' && matrix.python == '3.13' && matrix.database == 'postgres' }}
+        run: coverage xml
+
+      - name: Upload coverage report to coveralls.io
+        if: ${{ matrix.django == '5.2' && matrix.python == '3.13' && matrix.database == 'postgres' }}
+        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
+        with:
+          file: coverage.xml

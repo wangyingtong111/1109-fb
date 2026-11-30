@@ -1,0 +1,89 @@
+[build-system]
+requires = ["setuptools >= 84.0.0, < 85"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "django-dirtyfields"
+dynamic = ["version"]
+description = "Tracking dirty fields on a Django model instance."
+keywords = ["django", "dirtyfields", "track", "model", "changes"]
+readme = {file = "README.rst", content-type = "text/x-rst"}
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{name = "Romain Garrigues"}]
+maintainers = [{name = "Lincoln Puzey"}]
+requires-python = ">=3.11"
+dependencies = [
+  "Django>=4.1",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Framework :: Django",
+    "Framework :: Django :: 4.1",
+    "Framework :: Django :: 4.2",
+    "Framework :: Django :: 5.0",
+    "Framework :: Django :: 5.1",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.0",
+    "Framework :: Django :: 6.1",
+]
+
+[project.urls]
+Homepage = "https://github.com/romgar/django-dirtyfields"
+Repository = "https://github.com/romgar/django-dirtyfields.git"
+Changelog = "https://github.com/romgar/django-dirtyfields/blob/develop/ChangeLog.rst"
+Documentation = "https://django-dirtyfields.readthedocs.io"
+
+[tool.setuptools.dynamic]
+version = {attr = "dirtyfields.__version__"}
+
+[dependency-groups]
+dev = [
+    {include-group = "test"},
+    {include-group = "lint"},
+    {include-group = "security"},
+    {include-group = "build"},
+]
+test = [
+    "pytest>=9.1.1,<10",
+    "coverage[toml]>=7.10.0,<8",
+    "psycopg2",
+    # let pip choose the latest version compatible with the python/django version being tested.
+    "pytest-django",
+    "jsonfield",
+]
+lint = [
+    "flake8",
+]
+security = [
+    "bandit",
+]
+build = [
+    "build",
+]
+
+[tool.pytest.ini_options]
+django_find_project = false
+DJANGO_SETTINGS_MODULE = 'tests.django_settings'
+filterwarnings = [
+    'error',
+]
+
+[tool.coverage.run]
+branch = true
+source = ['dirtyfields']
+
+[tool.coverage.report]
+show_missing = true
+precision = 2

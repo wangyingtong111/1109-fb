@@ -1,0 +1,17 @@
+*.pyc
+ve
+.venv
+*.egg-info
+*.db
+docs/_build/*
+docs/_template/*
+docs/_static/*
+docs/.venv-docs/*
+.tox
+.cache
+.coverage
+coverage.xml
+htmlcov
+.idea
+dist/*
+build/*
