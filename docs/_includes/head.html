@@ -1,0 +1,151 @@
+<!-- ai_widget_start -->
+<!-- GENERATED FILE! DO NOT EDIT -->
+<script>
+  const PagyAIWidget = {
+  HOST_ID:              'gurubase-chat-widget-container',
+  IMG_SELECTOR:         '#chatWindow > div.anteon-header > div > img',
+  NAME_SELECTOR:        '#chatWindow > div.anteon-header > div > span',
+  DESCRIPTION_SELECTOR: '#chatWindow > div.chat-messages > div > p',
+  NEW_IMG_SIZE:         '40px',
+  NEW_NAME:             'Ask Pagy AI',
+  NEW_DESCRIPTION:      'Pagy AI uses the latest data in the documentation to answer your questions.',
+  ICON_URL:             'https://github.com/ddnexus/pagy/blob/master/assets/images/pagy-the-frog.png?raw=true',
+  skipTurbo:            true,
+
+  checkAndEdit: function() {
+    const hostElement = document.getElementById(this.HOST_ID);
+    if (hostElement && hostElement.shadowRoot) {
+      const shadowRoot  = hostElement.shadowRoot;
+      const img         = shadowRoot.querySelector(this.IMG_SELECTOR);
+      const name        = shadowRoot.querySelector(this.NAME_SELECTOR);
+      const description = shadowRoot.querySelector(this.DESCRIPTION_SELECTOR);
+
+      if (img) {
+        img.style.maxWidth  = this.NEW_IMG_SIZE;
+        img.style.maxHeight = this.NEW_IMG_SIZE;
+      }
+      if (name) {
+        name.textContent = this.NEW_NAME;
+      }
+      if (description) {
+        description.textContent = this.NEW_DESCRIPTION;
+      }
+      return true;
+    }
+    return false;
+  },
+
+  attemptEditing: function() {
+    if (this.checkAndEdit()) {
+      return;
+    }
+    setTimeout(() => this.attemptEditing(), 200);
+  },
+
+  editChatWidget: function() {
+    this.attemptEditing();
+  },
+
+  appendWidgetScript: function() {
+    const script   = document.createElement('script');
+    const hostname = window.location.hostname;
+
+    switch (hostname) {
+      case 'ddnexus.github.io':  // remote docs
+        script.dataset.widgetId = 'HKtFSPZLGiAXOdBWS4rSAxEkqv8czIbJoQdMEwCqgEc';
+        script.dataset.margins  = '{"bottom": "1.48rem", "right": "6rem"}';
+        break;
+      case 'localhost':  // local docs
+        script.dataset.widgetId = 'djgBhRlpdH8b07oj0Gsaerz69Xfs0FXMuUluyOo2iR4';
+        script.dataset.margins  = '{"bottom": "1.48rem", "right": "6rem"}';
+        break;
+      case '127.0.0.1': // apps
+        script.dataset.widgetId = '_rXLissYyqe-dJ9vGGGXzmJwavoW0GvuzQPEq5BZjP8';
+        break;
+      default:
+        console.error('Pagy AI - Unknown hostname: ', hostname);
+    }
+    script.async               = true;
+    script.src                 = 'https://widget.gurubase.io/widget.latest.min.js';
+    script.id                  = 'guru-widget-id';
+    script.dataset.iconUrl     = this.ICON_URL;
+    script.dataset.text        = 'Pagy AI';
+    script.dataset.bgColor     = '#1f7a1f';
+    script.dataset.lightMode   = 'auto';
+    script.dataset.tooltipSide = 'bottom';
+    document.head.appendChild(script);
+  }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+  PagyAIWidget.appendWidgetScript();
+  PagyAIWidget.editChatWidget();
+});
+
+document.addEventListener("turbo:load", () => {
+  // skip only the first time (already done by DOMContentLoaded)
+  if (PagyAIWidget.skipTurbo) {
+    PagyAIWidget.skipTurbo = false;
+  } else {
+    window.chatWidget = new ChatWidget();
+    PagyAIWidget.editChatWidget();
+  }
+});
+
+</script>
+<!-- ai_widget_end -->
+
+<style>
+  .sidebar-right {
+    display: none;
+  }
+  #retype-page-footer {
+    padding-top: 0;
+    /*border-top: 0;*/
+    margin-bottom: 0;
+  }
+  footer {
+    justify-content: left;
+    margin-bottom: 0;
+  }
+  #retype-copyright {
+    padding-bottom: .25rem;
+  }
+  .compact-dl div {
+    border: none !important;
+    margin: 0;
+    padding: 0 !important;
+  }
+  .compact-dl div:hover {
+    background-color: rgba(100, 100, 100, 0.2);
+  }
+  .raised {
+    padding: .5em !important;
+    margin: .5em auto;
+    display: table;
+    width: fit-content;
+    box-shadow: 5px 5px 10px 0px rgba(0,0,0,0.2);
+    border: 1px solid rgba(200, 200, 200, 0.1);
+    background-color: rgba(200, 200, 200, 0.04);
+  }
+  .raised hr {
+    margin: .5em !important;
+  }
+  .raised p, .raised figcaption.caption {
+    display: none !important;
+  }
+  .raised figure.content-center {
+    margin-bottom: 0 !important;
+  }
+  #text-only {
+    display: block !important;
+    margin-bottom: 0 !important;
+    padding: 5px !important;
+    font-size: .9rem !important;
+  }
+  *:target {
+    background-color: rgba(180, 200, 000, 0.5); /* Highlights the background with yellow */
+    border: solid .05rem #0f0;
+    padding: .25rem;
+  }
+</style>

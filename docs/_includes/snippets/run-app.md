@@ -1,0 +1,1 @@
+[!button corners="pill" variant="info" icon="play-24" text="Check it out with `bundle exec pagy {{ $.app }}`"](/sandbox/playground/#{{ $.anchor | object.default $.app }})
