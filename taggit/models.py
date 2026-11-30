@@ -7,6 +7,8 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
+from taggit.exceptions import AmbiguousTagError as AmbiguousTagError
+
 try:
     from unidecode import unidecode
 

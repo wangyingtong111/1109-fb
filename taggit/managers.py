@@ -18,6 +18,7 @@ from django.db.models.query_utils import PathInfo
 from django.utils.text import capfirst
 from django.utils.translation import gettext_lazy as _
 
+from taggit.exceptions import AmbiguousTagError
 from taggit.forms import TagField
 from taggit.models import (
     CommonGenericTaggedItemBase,
@@ -166,12 +167,12 @@ class _TaggableManager(models.Manager):
 
     @require_instance_manager
     def add(self, *tags, through_defaults=None, tag_kwargs=None, **kwargs):
-        self._remove_prefetched_objects()
         if tag_kwargs is None:
             tag_kwargs = {}
         db = router.db_for_write(self.through, instance=self.instance)
 
         tag_objs = self._to_tag_model_instances(tags, tag_kwargs)
+        self._remove_prefetched_objects()
         new_ids = {t.pk for t in tag_objs}
 
         # NOTE: can we hardcode 'tag_id' here or should the column name be got
@@ -216,8 +217,18 @@ class _TaggableManager(models.Manager):
         """
         db = router.db_for_write(self.through, instance=self.instance)
 
-        case_insensitive = getattr(settings, "TAGGIT_CASE_INSENSITIVE", False)
+        case_insensitive, strict = self._case_insensitive_mode()
         manager = self.through.tag_model()._default_manager.using(db)
+        tag_model = self.through.tag_model()
+
+        tags = list(tags)
+        for tag in tags:
+            if not isinstance(tag, (str, tag_model)):
+                raise ValueError(
+                    "Cannot add {} ({}). Expected {} or str.".format(
+                        tag, type(tag), type(tag_model)
+                    )
+                )
 
         # tags can be instances of our through models, or strings
 
@@ -229,23 +240,35 @@ class _TaggableManager(models.Manager):
         existing_tags_for_str = {}
         # we are going to first try and lookup existing tags (in a single query)
         if case_insensitive:
-            # Some databases can do case-insensitive comparison with IN, which
-            # would be faster, but we can't rely on it or easily detect it
-            existing = []
-            tags_to_create = []
-            for name in tag_strs:
-                try:
-                    tag = manager.get(name__iexact=name, **tag_kwargs)
-                    existing_tags_for_str[name] = tag
-                except self.through.tag_model().DoesNotExist:
-                    tags_to_create.append(name)
-                except MultipleObjectsReturned:
-                    tag = (
-                        manager.filter(name__iexact=name, **tag_kwargs)
-                        .order_by("pk")
-                        .first()
+            if strict:
+                for name in tag_strs:
+                    candidates = list(
+                        manager.filter(name__iexact=name, **tag_kwargs).order_by("pk")
                     )
-                    existing_tags_for_str[name] = tag
+                    exact = next((tag for tag in candidates if tag.name == name), None)
+                    if exact is not None:
+                        existing_tags_for_str[name] = exact
+                    elif len(candidates) == 1:
+                        existing_tags_for_str[name] = candidates[0]
+                    elif len(candidates) > 1:
+                        raise AmbiguousTagError(name, candidates)
+            else:
+                # Some databases can do case-insensitive comparison with IN,
+                # which would be faster, but we can't rely on it or easily
+                # detect it.
+                for name in tag_strs:
+                    try:
+                        tag = manager.get(name__iexact=name, **tag_kwargs)
+                        existing_tags_for_str[name] = tag
+                    except tag_model.DoesNotExist:
+                        pass
+                    except MultipleObjectsReturned:
+                        tag = (
+                            manager.filter(name__iexact=name, **tag_kwargs)
+                            .order_by("pk")
+                            .first()
+                        )
+                        existing_tags_for_str[name] = tag
         else:
             # Django is smart enough to not actually query if tag_strs is empty
             # but importantly, this is a single query for all potential tags
@@ -258,7 +281,7 @@ class _TaggableManager(models.Manager):
         # this set is used for deduplicating tags
         seen_tags = set()
         for t in tags:
-            if isinstance(t, self.through.tag_model()):
+            if isinstance(t, tag_model):
                 if t not in seen_tags:
                     seen_tags.add(t)
                     result.append(t)
@@ -284,14 +307,39 @@ class _TaggableManager(models.Manager):
                 if existing_tag not in seen_tags:
                     seen_tags.add(existing_tag)
                     result.append(existing_tag)
-            else:
-                raise ValueError(
-                    "Cannot add {} ({}). Expected {} or str.".format(
-                        t, type(t), type(self.through.tag_model())
-                    )
-                )
 
         return result
+
+    @staticmethod
+    def _case_insensitive_mode():
+        value = getattr(settings, "TAGGIT_CASE_INSENSITIVE", False)
+        strict = False
+
+        if isinstance(value, str):
+            normalized = value.strip().lower().replace("_", "-")
+            if normalized in {
+                "strict",
+                "strict-case-insensitive",
+                "case-insensitive-strict",
+            }:
+                return True, True
+            if normalized in {"", "0", "false", "no", "off"}:
+                case_insensitive = False
+            else:
+                case_insensitive = True
+        else:
+            case_insensitive = bool(value)
+
+        for setting_name in (
+            "TAGGIT_CASE_INSENSITIVE_STRICT",
+            "TAGGIT_STRICT_CASE_INSENSITIVE",
+            "TAGGIT_CASE_INSENSITIVE_STRICT_MATCHING",
+        ):
+            if getattr(settings, setting_name, False):
+                strict = True
+                break
+
+        return case_insensitive or strict, strict
 
     @require_instance_manager
     def names(self):
@@ -317,13 +365,14 @@ class _TaggableManager(models.Manager):
         clear = kwargs.pop("clear", False)
         tag_kwargs = kwargs.pop("tag_kwargs", {})
 
+        # Resolve every input before changing any relationships. This ensures
+        # an ambiguous input cannot clear or otherwise modify existing tags.
+        objs = self._to_tag_model_instances(tags, tag_kwargs)
+
         if clear:
             self.clear()
-            self.add(*tags, **kwargs)
+            self.add(*objs, through_defaults=through_defaults, **kwargs)
         else:
-            # make sure we're working with a collection of a uniform type
-            objs = self._to_tag_model_instances(tags, tag_kwargs)
-
             # get the existing tag strings
             old_tag_strs = set(
                 self.through._default_manager.using(db)

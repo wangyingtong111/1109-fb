@@ -4,6 +4,12 @@ Changelog
 (Unreleased)
 ~~~~~~~~~~~~
 
+* Add strict case-insensitive tag resolution. It prefers an exact
+  case-sensitive match, reports ``AmbiguousTagError`` with the original input
+  and candidate tags when no exact match is available, and validates a whole
+  batch before writing any tags or relationships. The existing
+  lowest-primary-key fallback remains the default for non-strict projects.
+
 7.0.0 (2026-11-02)
 ~~~~~~~~~~~~
 
