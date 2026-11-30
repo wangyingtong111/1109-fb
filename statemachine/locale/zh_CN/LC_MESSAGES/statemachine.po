@@ -184,6 +184,21 @@ msgid ""
 "this event."
 msgstr "运行处理循环的任务在处理此事件时被取消。"
 
+#: statemachine/persistence.py
+#, python-brace-format
+msgid "Snapshot references state value(s) {} that are not defined on {}."
+msgstr "快照引用了未在 {} 上定义的状态值：{}。"
+
+#: statemachine/persistence.py
+#, python-brace-format
+msgid ""
+"Snapshot history references path(s) removed from {machine}: {details}. "
+"Load with strict_history=False to drop the stale history explicitly, or "
+"use a definition that still contains these states."
+msgstr ""
+"快照历史引用了已从 {machine} 中移除的路径：{details}。"
+"可使用 strict_history=False 显式丢弃过时历史，或改用仍包含这些状态的定义。"
+
 #~ msgid "There are no states."
 #~ msgstr "没有状态。"
 

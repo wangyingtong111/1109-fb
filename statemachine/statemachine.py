@@ -30,6 +30,10 @@ from .factory import StateMachineMetaclass
 from .graph import iterate_states_and_transitions
 from .i18n import _
 from .model import Model
+from .persistence import Snapshot
+from .persistence import _expand_to_full_configuration
+from .persistence import sync_engine_running_state
+from .persistence import take_snapshot
 from .signature import SignatureAdapter
 from .state import InstanceState
 from .utils import run_async_from_sync
@@ -276,6 +280,65 @@ class StateChart(Generic[TModel], metaclass=StateMachineMetaclass):
             self.add_listener(*listeners.values())
         self._engine = self._get_engine()
         self._engine.start()
+
+    def snapshot(self) -> Snapshot:
+        """Capture a portable, JSON-safe image of the running configuration and history.
+
+        The returned :class:`~statemachine.persistence.Snapshot` references states only by their
+        stable ``value`` and history pseudo-states by ``id``. It contains no engine, queue,
+        lock, callback or listener, so it can be written to disk or transferred to another
+        process and later fed back through :meth:`restore` without any action being replayed.
+        """
+        return take_snapshot(self)
+
+    @classmethod
+    def restore(
+        cls,
+        snapshot: "Snapshot | dict[str, Any]",
+        model: "TModel | None" = None,
+        *,
+        strict_history: bool = True,
+        listeners: "list[object] | None" = None,
+        **kwargs: Any,
+    ) -> "StateChart[TModel]":
+        """Rebuild a machine directly into a previously captured :class:`Snapshot`.
+
+        The machine is constructed without running its initial transition and is then placed in
+        the recorded configuration, so no entry/exit/transition action ever runs during load.
+        Pass a fresh ``model`` (or rely on the internal :class:`~statemachine.model.Model`) to
+        receive the restored state value.
+
+        Args:
+            snapshot: A :class:`~statemachine.persistence.Snapshot` or its ``to_dict()`` form.
+            model: Optional domain model that will hold the restored configuration.
+            strict_history: When ``True`` (default), an explicitly recorded history path that
+                the current graph no longer defines raises
+                :class:`~statemachine.exceptions.InvalidSnapshot` naming the missing path. Set
+                to ``False`` to deliberately drop stale history and keep the rest of the data.
+            listeners: Extra runtime listeners attached after construction.
+            **kwargs: Forwarded to class listener ``setup()`` callbacks.
+        """
+        if isinstance(snapshot, dict):
+            snapshot = Snapshot.from_dict(snapshot)
+        snapshot.validate(cls, strict_history=strict_history)
+        if model is None:
+            model = cast(TModel, Model())
+        # Seed the model before construction so the engine's start() sees an existing
+        # configuration and skips the initial transition: loading must not replay any action.
+        seeded = _expand_to_full_configuration(cls, snapshot.configuration)
+        stored_seed = None if not seeded else (seeded[0] if len(seeded) == 1 else seeded)
+        setattr(model, snapshot.state_field, stored_seed)
+        machine = cls.__new__(cls)
+        StateChart.__init__(
+            machine,
+            model=model,
+            state_field=snapshot.state_field,
+            listeners=listeners,
+            **kwargs,
+        )
+        snapshot.apply(machine, strict_history=strict_history)
+        sync_engine_running_state(machine)
+        return machine
 
     def _get_initial_configuration(self):
         initial_state_values = self.start_configuration_values

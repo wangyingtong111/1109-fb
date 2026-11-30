@@ -1,4 +1,7 @@
 from .event import Event
+from .exceptions import InvalidSnapshot
+from .exceptions import SnapshotError
+from .persistence import Snapshot
 from .state import HistoryState
 from .state import HistoryType
 from .state import State
@@ -18,4 +21,7 @@ __all__ = [
     "HistoryType",
     "Event",
     "TModel",
+    "Snapshot",
+    "SnapshotError",
+    "InvalidSnapshot",
 ]

@@ -30,6 +30,19 @@ class AttrNotFound(InvalidDefinition):
     "There's no method or property with the given name"
 
 
+class SnapshotError(StateMachineError):
+    """Base class for errors while saving or loading a portable state snapshot."""
+
+
+class InvalidSnapshot(SnapshotError):
+    """A snapshot cannot be applied to the given state machine definition.
+
+    The message always names the concrete state values (or history pseudo-states) that the
+    snapshot recorded but the target graph does not define, so a caller can decide how to
+    migrate rather than having them silently replaced by the new graph's defaults.
+    """
+
+
 class TransitionNotAllowed(StateMachineError):
     "Raised when there's no transition that can run from the current :ref:`configuration`."
 

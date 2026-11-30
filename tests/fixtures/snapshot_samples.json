@@ -1,0 +1,24 @@
+{
+  "description": "Readable, runtime-object-free state snapshots for cross-process restore. Each sample contains only JSON primitives: no engine, queue, lock, callback, listener or invocation is referenced. Load with StateChart.restore(sample).",
+  "samples": {
+    "paused_approval": {
+      "format": "1.0",
+      "machine": "ApprovalV1",
+      "state_field": "state",
+      "configuration": ["triage"],
+      "history": {
+        "h": ["second_check"]
+      }
+    },
+    "parallel_approval": {
+      "format": "1.0",
+      "machine": "ParallelApproval",
+      "state_field": "state",
+      "configuration": ["idle"],
+      "history": {
+        "ha": ["a2"],
+        "hb": ["b3"]
+      }
+    }
+  }
+}

@@ -79,6 +79,19 @@
     :members:
 ```
 
+## Snapshot
+
+```{seealso}
+{ref}`persistence` guide.
+```
+
+```{eval-rst}
+.. autoclass:: statemachine.persistence.Snapshot
+    :members:
+
+.. autoexception:: statemachine.exceptions.InvalidSnapshot
+```
+
 ## TriggerData
 
 

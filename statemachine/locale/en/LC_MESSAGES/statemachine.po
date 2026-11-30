@@ -199,3 +199,21 @@ msgid ""
 "The task running the processing loop was cancelled while it processed "
 "this event."
 msgstr ""
+"The task running the processing loop was cancelled while it processed "
+"this event."
+
+#: statemachine/persistence.py
+#, python-brace-format
+msgid "Snapshot references state value(s) {} that are not defined on {}."
+msgstr "Snapshot references state value(s) {} that are not defined on {}."
+
+#: statemachine/persistence.py
+#, python-brace-format
+msgid ""
+"Snapshot history references path(s) removed from {machine}: {details}. "
+"Load with strict_history=False to drop the stale history explicitly, or "
+"use a definition that still contains these states."
+msgstr ""
+"Snapshot history references path(s) removed from {machine}: {details}. "
+"Load with strict_history=False to drop the stale history explicitly, or "
+"use a definition that still contains these states."
