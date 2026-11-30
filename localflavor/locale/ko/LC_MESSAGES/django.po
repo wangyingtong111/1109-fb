@@ -1,0 +1,8705 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+#
+# Translators:
+# Chang-Gun Kim <kiravspace@gmail.com>, 2015
+# Chang-Gun Kim <kiravspace@gmail.com>, 2015
+# DONGHO JEONG <nearermg@gmail.com>, 2020
+# Jaehong Kim <mixe@korea.com>, 2011
+# Jannis Leidel <jannis@leidel.info>, 2011
+# Jay Oh <theanswer.jay@gmail.com>, 2016,2020,2026
+# LEE Hwanyong <hwan@ajou.ac.kr>, 2023
+# Seoyoung Chung <chungseo@usc.edu>, 2021
+msgid ""
+msgstr ""
+"Project-Id-Version: django-localflavor\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-07-09 19:13+0200\n"
+"PO-Revision-Date: 2013-05-29 13:57+0000\n"
+"Last-Translator: Jay Oh <theanswer.jay@gmail.com>, 2016,2020,2026\n"
+"Language-Team: Korean (http://app.transifex.com/django/django-localflavor/"
+"language/ko/)\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: ko\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Abu Dhabi"
+msgstr "아부다비"
+
+msgid "Ajman"
+msgstr "아즈만"
+
+msgid "Dubai"
+msgstr "두바이"
+
+msgid "Fujairah"
+msgstr "푸자이라"
+
+msgid "Ras Al Khaimah"
+msgstr "라스알카이마"
+
+msgid "Sharjah"
+msgstr "샤르자"
+
+msgid "Umm Al Quwain"
+msgstr "움알쿠와인"
+
+msgid "Enter a valid UAE Emirates ID number in format 784-YYYY-NNNNNNN-N."
+msgstr ""
+"유효한 UAE 에미리트 신분증 번호를 784-YYYY-NNNNNNN-N 형식으로 입력하세요."
+
+msgid "Enter a valid UAE postal code. Use 00000 if postal code is required."
+msgstr ""
+"유효한 UAE 우편번호를 입력하세요. 우편번호가 필수인 경우 00000을 사용하세요."
+
+msgid "Enter a valid P.O. Box number."
+msgstr "유효한 사서함 번호를 입력하세요."
+
+msgid "Enter a valid UAE Tax Registration Number (15 digits)."
+msgstr "유효한 UAE 세금 등록 번호(15자리)를 입력하세요."
+
+msgid "UAE Emirates ID number"
+msgstr "UAE 에미리트 신분증 번호"
+
+msgid "UAE Emirate"
+msgstr "UAE 에미리트"
+
+msgid "UAE postal code"
+msgstr "UAE 우편번호"
+
+msgid "UAE P.O. Box number"
+msgstr "UAE 사서함 번호"
+
+msgid "UAE Tax Registration Number"
+msgstr "UAE 세금 등록 번호"
+
+msgid "Enter a valid UAE Emirates ID number."
+msgstr "유효한 UAE 에미리트 신분증 번호를 입력하세요."
+
+msgid "Buenos Aires"
+msgstr "부에노스아이레스"
+
+msgid "Catamarca"
+msgstr "카타마르카"
+
+msgid "Chaco"
+msgstr "차코"
+
+msgid "Chubut"
+msgstr "추부트"
+
+msgid "Ciudad Autónoma de Buenos Aires"
+msgstr "부에노스아이레스 자치시"
+
+msgid "Córdoba"
+msgstr "코르도바"
+
+msgid "Corrientes"
+msgstr "코리엔테스"
+
+msgid "Entre Ríos"
+msgstr "엔트레리오스"
+
+msgid "Formosa"
+msgstr "포르모사"
+
+msgid "Jujuy"
+msgstr "후후이"
+
+msgid "La Pampa"
+msgstr "팜파"
+
+msgid "La Rioja"
+msgstr "리오하"
+
+msgid "Mendoza"
+msgstr "멘도사"
+
+msgid "Misiones"
+msgstr "시오네스"
+
+msgid "Neuquén"
+msgstr "네우켄"
+
+msgid "Río Negro"
+msgstr "리오네그로"
+
+msgid "Salta"
+msgstr "살타"
+
+msgid "San Juan"
+msgstr "산후안"
+
+msgid "San Luis"
+msgstr "산루이스"
+
+msgid "Santa Cruz"
+msgstr "산타크루스"
+
+msgid "Santa Fe"
+msgstr "산타페"
+
+msgid "Santiago del Estero"
+msgstr "산티아고델에스테로"
+
+msgid "Tierra del Fuego, Antártida e Islas del Atlántico Sur"
+msgstr "티에라델푸에고, 남극 및 남대서양 제도"
+
+msgid "Tucumán"
+msgstr "투쿠만"
+
+msgid "Enter a postal code in the format NNNN or ANNNNAAA."
+msgstr "우편번호를 입력하세요.(NNNN 또는 ANNNNAAA)"
+
+msgid "This field requires only numbers."
+msgstr "숫자만 입력해야 합니다."
+
+msgid "This field requires 7 or 8 digits."
+msgstr "7개 또는 8개의 숫자만 허용됩니다."
+
+msgid "Enter a valid CUIT in XX-XXXXXXXX-X or XXXXXXXXXXXX format."
+msgstr "CUIT를 입력하세요.(XX-XXXXXXXX-X 또는 XXXXXXXXXXXX 형식)"
+
+msgid "Invalid CUIT."
+msgstr "부적절한 CUIT"
+
+msgid "Invalid legal type. Type must be 27, 20, 30, 23, 24, 33 or 34."
+msgstr ""
+"유형이 잘못 되었습니다. 유형은 27, 20, 30, 23, 24, 33, 34 중 하나이어야 합니"
+"다. "
+
+msgid "Enter a valid CBU in XXXXXXXXXXXXXXXXXXXXXX format."
+msgstr "올바른 CBU를 XXXXXXXXXXXXXXXXXXXXXX 형식으로 입력하세요."
+
+msgid "CBU must be exactly 22 digits long."
+msgstr "CBU는 정확히 22자리여야 합니다."
+
+msgid "Invalid CBU."
+msgstr "CBU가 유효하지 않습니다."
+
+msgid "Burgenland"
+msgstr "부르겐란트"
+
+msgid "Carinthia"
+msgstr "케른텐"
+
+msgid "Lower Austria"
+msgstr "니더외스터라이히"
+
+msgid "Upper Austria"
+msgstr "오버외스터라이히"
+
+msgid "Salzburg"
+msgstr "잘츠부르크"
+
+msgid "Styria"
+msgstr "슈티리아"
+
+msgid "Tyrol"
+msgstr "티롤"
+
+msgid "Vorarlberg"
+msgstr "포어아를베르크"
+
+msgid "Vienna"
+msgstr "빈"
+
+msgid "Enter a zip code in the format XXXX."
+msgstr "우편번호를 입력하세요. (XXXX 형식)"
+
+msgid "Enter a valid Austrian Social Security Number in XXXX XXXXXX format."
+msgstr "올바른 오스트리아 사회보장번호(XXXX XXXXX 형식)를 입력하세요."
+
+msgid "Enter a 4 digit postcode."
+msgstr "4자리 우편번호를 입력하세요."
+
+msgid "Australian State"
+msgstr "호주 주"
+
+msgid "Australian Postcode"
+msgstr "호주 우편 번호"
+
+msgid "Australian Business Number"
+msgstr "호주 사업자 번호"
+
+msgid "Australian Company Number"
+msgstr "호주 법인 번호"
+
+msgid "Australian Tax File Number"
+msgstr "호주 세금 파일 번호"
+
+msgid "Enter a valid ABN."
+msgstr "올바른 ABN을 입력하세요."
+
+msgid "Enter a valid ACN."
+msgstr "올바른 ACN을 입력하세요."
+
+msgid "Enter a valid TFN."
+msgstr "올바른 TFN을 입력하세요."
+
+msgid "Antwerp"
+msgstr "안트베르펜"
+
+msgid "Brussels"
+msgstr "브뤼셀"
+
+msgid "East Flanders"
+msgstr "오스트플란데런"
+
+msgid "Flemish Brabant"
+msgstr "플람스브라반트"
+
+msgid "Hainaut"
+msgstr "에노"
+
+msgid "Liege"
+msgstr "리에주"
+
+msgid "Limburg"
+msgstr "림뷔르흐"
+
+msgid "Luxembourg"
+msgstr "뤽상부르"
+
+msgid "Namur"
+msgstr "나뮈르"
+
+msgid "Walloon Brabant"
+msgstr "왈롱브라반트"
+
+msgid "West Flanders"
+msgstr "베스트플란데런"
+
+msgid "Brussels Capital Region"
+msgstr "브뤼셀 수도 지역"
+
+msgid "Flemish Region"
+msgstr "플란데런 지역"
+
+msgid "Wallonia"
+msgstr "왈로니"
+
+msgid "Enter a valid postal code in the range and format 1XXX - 9XXX."
+msgstr "우편번호를 1XXX-9XXX 형식으로 입력하세요."
+
+msgid "The EGN is not valid"
+msgstr "EGN이 올바르지 않습니다"
+
+msgid "EIK/BULSTAT is not valid"
+msgstr "EIK/BULSTAT이 올바르지 않습니다"
+
+msgid ""
+"Select a valid brazilian state. That state is not one of the available "
+"states."
+msgstr "올바르게 선택해 주세요. 선택하신 것이 선택가능항목에 없습니다."
+
+msgid "Invalid CPF number."
+msgstr "CPF 값이 올바르지 않습니다."
+
+msgid "This field requires at most 11 digits or 14 characters."
+msgstr "최대 11자 또는 14자 이하로 입력해 주세요."
+
+msgid "Invalid CNPJ number."
+msgstr "올바른 CNPJ 번호를 입력하세요."
+
+msgid "This field requires at least 14 digits"
+msgstr "이 필드는 최소한 14개의 숫자를 입력해야 합니다"
+
+msgid "Invalid Process number."
+msgstr "프로세스 번호가 올바르지 않습니다."
+
+msgid "State of Brazil (two uppercase letters)"
+msgstr "브라질 주 (두개의 대문자로)"
+
+msgid "CPF Document"
+msgstr "CPF 문서"
+
+msgid "CNPJ Document"
+msgstr "CNPJ 문서"
+
+msgid "Postal Code"
+msgstr "우편 번호"
+
+msgid "Enter a postal code in the format 00000-000."
+msgstr "우편번호를 00000-000 형식으로 입력하세요."
+
+msgid "Brest Region"
+msgstr "브레스트 주"
+
+msgid "Vitebsk Region"
+msgstr "비쳅스크 주"
+
+msgid "Gomel Region"
+msgstr "호멜 주"
+
+msgid "Grodno Region"
+msgstr "흐로드나 주"
+
+msgid "Minsk Region"
+msgstr "민스크 주"
+
+msgid "Mogilev Region"
+msgstr "마힐료프 주"
+
+msgid "City of Minsk"
+msgstr "민스크 시"
+
+msgid "Passport number format is: XX1234567"
+msgstr "여권 번호 형식: XX1234567"
+
+msgid "ID format is: 1234567X123XX1"
+msgstr "신분증 형식: 1234567X123XX1"
+
+msgid "Postal code format is: 123456"
+msgstr "우편번호 형식: 123456"
+
+msgid "Belarusian Regions (one integer value in the range 1-7)."
+msgstr "벨라루스 행정 구역(1~7 범위의 정수 값)."
+
+msgid "Belarusian passport number (2 letters followed by 7 digits)."
+msgstr "벨라루스 여권 번호(영문자 2자 + 숫자 7자)."
+
+msgid "Belarusian passport ID number (14 letters and digits)."
+msgstr "벨라루스 여권 ID 번호(영문자 및 숫자 14자)."
+
+msgid "Belarusian Postal code (6 digits)."
+msgstr "벨라루스 우편번호(6자리)."
+
+msgid "Alberta"
+msgstr "앨버타"
+
+msgid "British Columbia"
+msgstr "브리티시컬럼비아"
+
+msgid "Manitoba"
+msgstr "매니토바"
+
+msgid "New Brunswick"
+msgstr "뉴브런즈윅"
+
+msgid "Newfoundland and Labrador"
+msgstr "뉴펀들랜드래브라도"
+
+msgid "Northwest Territories"
+msgstr "노스웨스트 준주"
+
+msgid "Nova Scotia"
+msgstr "노바스코샤"
+
+msgid "Nunavut"
+msgstr "누나부트"
+
+msgid "Ontario"
+msgstr "온타리오"
+
+msgid "Prince Edward Island"
+msgstr "프린스에드워드아일랜드"
+
+msgid "Quebec"
+msgstr "퀘벡"
+
+msgid "Saskatchewan"
+msgstr "서스캐처원"
+
+msgid "Yukon"
+msgstr "유콘"
+
+msgid "Enter a postal code in the format XXX XXX."
+msgstr "우편번호를 입력하세요.(XXX XXX 형식)"
+
+msgid "Enter a Canadian province or territory."
+msgstr "캐나다 주명 혹은 지역명을 입력하세요."
+
+msgid "Enter a valid Canadian Social Insurance number in XXX-XXX-XXX format."
+msgstr "올바른 캐나다 사회보장번호(XXX-XXX-XXX 형식)를 입력하세요."
+
+msgid "Canadian Province (two uppercase letters)"
+msgstr "캐나다 주(대문자 2자)"
+
+msgid "Canadian Postal Code"
+msgstr "캐나다 우편번호"
+
+msgid "Canadian Social Insurance Number"
+msgstr "캐나다 사회보장번호"
+
+msgid "Aargau"
+msgstr "아르가우"
+
+msgid "Appenzell Innerrhoden"
+msgstr "아펜첼이너로덴"
+
+msgid "Appenzell Ausserrhoden"
+msgstr "아펜첼아우서로덴"
+
+msgid "Basel-Stadt"
+msgstr "바젤슈타트"
+
+msgid "Basel-Land"
+msgstr "바젤란트"
+
+msgid "Berne"
+msgstr "베른"
+
+msgid "Fribourg"
+msgstr "프리부르"
+
+msgid "Geneva"
+msgstr "제네바"
+
+msgid "Glarus"
+msgstr "글라루스"
+
+msgid "Graubuenden"
+msgstr "그라뷘덴"
+
+msgid "Jura"
+msgstr "쥐라"
+
+msgid "Lucerne"
+msgstr "루체른"
+
+msgid "Neuchatel"
+msgstr "뇌샤텔"
+
+msgid "Nidwalden"
+msgstr "니트발덴"
+
+msgid "Obwalden"
+msgstr "오브발덴"
+
+msgid "Schaffhausen"
+msgstr "샤프하우젠"
+
+msgid "Schwyz"
+msgstr "슈비츠"
+
+msgid "Solothurn"
+msgstr "졸로투른"
+
+msgid "St. Gallen"
+msgstr "장크트갈렌"
+
+msgid "Thurgau"
+msgstr "투르가우"
+
+msgid "Ticino"
+msgstr "티치노"
+
+msgid "Uri"
+msgstr "우리"
+
+msgid "Valais"
+msgstr "발레"
+
+msgid "Vaud"
+msgstr "보"
+
+msgid "Zug"
+msgstr "추크"
+
+msgid "Zurich"
+msgstr "취리히"
+
+msgid ""
+"Enter a valid Swiss identity or passport card number in X1234567<0 or "
+"1234567890 format."
+msgstr ""
+"유효한 스위스 신분증 또는 여권 카드 번호를 X1234567<0 또는 1234567890 형식으"
+"로 입력하세요."
+
+msgid "Enter a valid Swiss Social Security number in 756.XXXX.XXXX.XX format."
+msgstr "유효한 스위스 사회보장 번호를 756.XXXX.XXXX.XX 형식으로 입력하세요."
+
+msgid "Enter a valid Chilean RUT."
+msgstr "올바른 칠레 RUT를 입력하세요."
+
+msgid "Enter a valid Chilean RUT. The format is XX.XXX.XXX-X."
+msgstr "올바른 칠레 RUT를 XX.XXX.XXX-X 형식으로 입력하세요."
+
+msgid "The Chilean RUT is not valid."
+msgstr "칠레 RUT 값이 올바르지 않습니다."
+
+msgid "Enter a post code in the format XXXXXX."
+msgstr "우편 번호를 XXXXXX 형식으로 입력하세요."
+
+msgid "ID Card Number consists of 15 or 18 digits."
+msgstr "ID 카드 번호는 15자리 또는 18자리로 구성됩니다."
+
+msgid "Invalid ID Card Number: Wrong checksum"
+msgstr "올바르지 않은 ID 카드 번호: 잘못된 체크섬"
+
+msgid "Invalid ID Card Number: Wrong birthdate"
+msgstr "올바르지 않은 ID 카드 번호: 잘못된 생년월일"
+
+msgid "Invalid ID Card Number: Wrong location code"
+msgstr "올바르지 않은 ID 카드 번호: 잘못된 지역 코드"
+
+msgid "Enter a valid NIT in XXXXXXXXXXX-Y or XXXXXXXXXXXY format."
+msgstr "유효한 NIT 번호를 XXXXXXXXXXX-Y 또는 XXXXXXXXXXXY 형식으로 입력하세요."
+
+msgid "Invalid NIT."
+msgstr "NIT가 유효하지 않습니다."
+
+msgid "Occidental"
+msgstr "오시덴탈"
+
+msgid "Central"
+msgstr "센트랄"
+
+msgid "Oriental"
+msgstr "오리엔탈"
+
+msgid "Pinar del Río"
+msgstr "피나르델리오"
+
+msgid "Artemisa"
+msgstr "아르테미사"
+
+msgid "Mayabeque"
+msgstr "마야베케"
+
+msgid "La Habana"
+msgstr "아바나"
+
+msgid "Matanzas"
+msgstr "마탄사스"
+
+msgid "Cienfuegos"
+msgstr "시엔푸에고스"
+
+msgid "Villa Clara"
+msgstr "비야클라라"
+
+msgid "Sancti Spíritus"
+msgstr "상크티스피리투스"
+
+msgid "Ciego de Ávila"
+msgstr "시에고데아빌라"
+
+msgid "Camagüey"
+msgstr "카마궤이"
+
+msgid "Las Tunas"
+msgstr "라스투나스"
+
+msgid "Holguín"
+msgstr "올긴"
+
+msgid "Granma"
+msgstr "그란마"
+
+msgid "Santiago de Cuba"
+msgstr "산티아고데쿠바"
+
+msgid "Guantánamo"
+msgstr "관타나모"
+
+msgid "Isla de la Juventud"
+msgstr "이슬라데라후벤투드"
+
+msgid "Enter a Cuban region."
+msgstr "쿠바 지역을 입력하세요."
+
+msgid "Enter a Cuban province."
+msgstr "쿠바 주를 입력하세요."
+
+msgid "Enter a valid postal code in the format XXXXX."
+msgstr "유효한 우편번호를 XXXXX 형식으로 입력하세요."
+
+msgid "Enter a valid identity card number in the format XXXXXXXXXXX."
+msgstr "유효한 신분증 번호를 XXXXXXXXXXX 형식으로 입력하세요."
+
+msgid "Cuban regions (three uppercase letters)"
+msgstr "쿠바 지역(대문자 3자)"
+
+msgid "Cuban provinces (three uppercase letters)"
+msgstr "쿠바 주(대문자 3자)"
+
+msgid "Cuban postal code"
+msgstr "쿠바 우편번호"
+
+msgid "Cuban identity card number"
+msgstr "쿠바 신분증 번호"
+
+msgid ""
+"Enter a valid date (yymmdd) for the first 6 digits of the Identity Card "
+"Number."
+msgstr "신분증 번호의 처음 6자리를 유효한 날짜 형식(yymmdd)으로 입력하세요."
+
+msgid "Prague"
+msgstr "프라하"
+
+msgid "Central Bohemian Region"
+msgstr "중앙보헤미아 주"
+
+msgid "South Bohemian Region"
+msgstr "남보헤미아 주"
+
+msgid "Pilsen Region"
+msgstr "플젠 주"
+
+msgid "Carlsbad Region"
+msgstr "카를로비바리 주"
+
+msgid "Usti Region"
+msgstr "우스티나트라벰 주"
+
+msgid "Liberec Region"
+msgstr "리베레츠 주"
+
+msgid "Hradec Region"
+msgstr "흐라데츠크랄로베 주"
+
+msgid "Pardubice Region"
+msgstr "파르두비체 주"
+
+msgid "Vysocina Region"
+msgstr "비소치나 주"
+
+msgid "South Moravian Region"
+msgstr "남모라바 주"
+
+msgid "Olomouc Region"
+msgstr "올로모우츠 주"
+
+msgid "Zlin Region"
+msgstr "즐린 주"
+
+msgid "Moravian-Silesian Region"
+msgstr "모라바실레시아 주"
+
+msgid "Enter a postal code in the format XXXXX or XXX XX."
+msgstr "우편번호를 입력하세요. (XXXXX 또는 XXX XX 형식)"
+
+msgid "Enter a birth number in the format XXXXXX/XXXX or XXXXXXXXXX."
+msgstr "출생 번호를 입력하세요. (XXXXXX/XXXX 또는 XXXXXXXXXX 형식)"
+
+msgid "Enter a valid birth number."
+msgstr "올바른 출생 번호를 입력하세요."
+
+msgid "Enter a valid IC number."
+msgstr "올바른 IC 번호를 입력하세요."
+
+msgid "Baden-Wuerttemberg"
+msgstr "바덴뷔르템베르크"
+
+msgid "Bavaria"
+msgstr "바이에른"
+
+msgid "Berlin"
+msgstr "베를린"
+
+msgid "Brandenburg"
+msgstr "브란덴부르크"
+
+msgid "Bremen"
+msgstr "브레멘"
+
+msgid "Hamburg"
+msgstr "함부르크"
+
+msgid "Hessen"
+msgstr "헤센"
+
+msgid "Mecklenburg-Western Pomerania"
+msgstr "메클렌부르크포어포메른"
+
+msgid "Lower Saxony"
+msgstr "니더작센"
+
+msgid "North Rhine-Westphalia"
+msgstr "노르트라인베스트팔렌"
+
+msgid "Rhineland-Palatinate"
+msgstr "라인란트팔츠"
+
+msgid "Saarland"
+msgstr "를란트"
+
+msgid "Saxony"
+msgstr "작센"
+
+msgid "Saxony-Anhalt"
+msgstr "작센안할트"
+
+msgid "Schleswig-Holstein"
+msgstr "슐레스비히홀슈타인"
+
+msgid "Thuringia"
+msgstr "튀링겐"
+
+msgid "Enter a zip code in the format XXXXX."
+msgstr "우편번호를 입력하세요. (XXXXX 형식)"
+
+msgid ""
+"Enter a valid German identity card number in XXXXXXXXXXX-XXXXXXX-XXXXXXX-X "
+"format."
+msgstr ""
+"올바른 독일 신분증 번호를 XXXXXXXXXXX-XXXXXXX-XXXXXXX-X 형식으로 입력하세요."
+
+msgid "Albertslund"
+msgstr "알베르츨룬"
+
+msgid "Allerød"
+msgstr "알뢰드"
+
+msgid "Ballerup"
+msgstr "발레루프"
+
+msgid "Bornholm"
+msgstr "보른홀름"
+
+msgid "Brøndby"
+msgstr "브뢴뷔"
+
+msgid "Dragør"
+msgstr "드라괴르"
+
+msgid "Egedal"
+msgstr "에그달"
+
+msgid "Fredensborg"
+msgstr "프레덴스보리"
+
+msgid "Frederiksberg"
+msgstr "프레데릭스베리"
+
+msgid "Frederikssund"
+msgstr "프레데릭순"
+
+msgid "Furesø"
+msgstr "푸레쇠"
+
+msgid "Gentofte"
+msgstr "젠토프테"
+
+msgid "Gladsaxe"
+msgstr "글락삭세"
+
+msgid "Glostrup"
+msgstr "글로스트루프"
+
+msgid "Gribskov"
+msgstr "그리브스코우"
+
+msgid "Halsnæs"
+msgstr "할스네스"
+
+msgid "Helsingør"
+msgstr "헬싱괴르"
+
+msgid "Herlev"
+msgstr "헤를레우"
+
+msgid "Hillerød"
+msgstr "힐레뢰드"
+
+msgid "Hvidovre"
+msgstr "비도브레"
+
+msgid "Høje-Taastrup"
+msgstr "호예타스트루프"
+
+msgid "Hørsholm"
+msgstr "헤르스홀름"
+
+msgid "Ishøj"
+msgstr "이스호이"
+
+msgid "København"
+msgstr "코펜하겐"
+
+msgid "Lyngby-Taarbæk"
+msgstr "린뷔타르베크"
+
+msgid "Rudersdal"
+msgstr "루데르스달"
+
+msgid "Rødovre"
+msgstr "뢰도브레"
+
+msgid "Tårnby"
+msgstr "톤뷔"
+
+msgid "Vallensbæk"
+msgstr "발렌스베크"
+
+msgid "Favrskov"
+msgstr "파브르스코우"
+
+msgid "Hedensted"
+msgstr "헤덴스테드"
+
+msgid "Herning"
+msgstr "헤르닝"
+
+msgid "Holstebro"
+msgstr "홀스테브로"
+
+msgid "Horsens"
+msgstr "호르센스"
+
+msgid "Ikast-Brande"
+msgstr "이카스트브란데"
+
+msgid "Lemvig"
+msgstr "렘뷔"
+
+msgid "Norddjurs"
+msgstr "노르듀르스"
+
+msgid "Odder"
+msgstr "오더"
+
+msgid "Randers"
+msgstr "란데르스"
+
+msgid "Ringkøbing-Skjern"
+msgstr "링쾨빙스케른"
+
+msgid "Samsø"
+msgstr "삼쇠"
+
+msgid "Silkeborg"
+msgstr "실케보리"
+
+msgid "Skanderborg"
+msgstr "스칸데르보리"
+
+msgid "Skive"
+msgstr "스케베"
+
+msgid "Struer"
+msgstr "스트루에르"
+
+msgid "Syddjurs"
+msgstr "쉬드듀르스"
+
+msgid "Viborg"
+msgstr "비보리"
+
+msgid "Aarhus"
+msgstr "오르후스"
+
+msgid "Brønderslev"
+msgstr "브뢴데르슬레우"
+
+msgid "Frederikshavn"
+msgstr "프레데릭스하운"
+
+msgid "Hjørring"
+msgstr "홋링"
+
+msgid "Jammerbugt"
+msgstr "야메르부그트"
+
+msgid "Læsø"
+msgstr "레쇠"
+
+msgid "Mariagerfjord"
+msgstr "마리아에르피오르"
+
+msgid "Morsø"
+msgstr "모르쇠"
+
+msgid "Rebild"
+msgstr "레빌"
+
+msgid "Thisted"
+msgstr "티스테드"
+
+msgid "Vesthimmerland"
+msgstr "베스트힘메를란"
+
+msgid "Aalborg"
+msgstr "올보르"
+
+msgid "Faxe"
+msgstr "팍세"
+
+msgid "Greve"
+msgstr "그레베"
+
+msgid "Guldborgsund"
+msgstr "굴드보리순"
+
+msgid "Holbæk"
+msgstr "홀베크"
+
+msgid "Kalundborg"
+msgstr "칼룬보리"
+
+msgid "Køge"
+msgstr "코에"
+
+msgid "Lejre"
+msgstr "레이레"
+
+msgid "Lolland"
+msgstr "롤란"
+
+msgid "Næstved"
+msgstr "네스테드"
+
+msgid "Odsherred"
+msgstr "오스헤레드"
+
+msgid "Ringsted"
+msgstr "링스테드"
+
+msgid "Roskilde"
+msgstr "로스킬레"
+
+msgid "Slagelse"
+msgstr "슬라엘세"
+
+msgid "Solrød"
+msgstr "솔뢰드"
+
+msgid "Sorø"
+msgstr "소뢰"
+
+msgid "Stevns"
+msgstr "스테운스"
+
+msgid "Vordingborg"
+msgstr "보딩보리"
+
+msgid "Assens"
+msgstr "아센스"
+
+msgid "Billund"
+msgstr "빌룬"
+
+msgid "Esbjerg"
+msgstr "에스비에르"
+
+msgid "Fanø"
+msgstr "파노"
+
+msgid "Fredericia"
+msgstr "프레데리시아"
+
+msgid "Faaborg-Midtfyn"
+msgstr "포보리미트푠"
+
+msgid "Haderslev"
+msgstr "하데르슬레우"
+
+msgid "Kerteminde"
+msgstr "케르테민데"
+
+msgid "Kolding"
+msgstr "콜링"
+
+msgid "Langeland"
+msgstr "랑엘란"
+
+msgid "Middelfart"
+msgstr "미델파르트"
+
+msgid "Nordfyn"
+msgstr "노르푠"
+
+msgid "Nyborg"
+msgstr "뉘보리"
+
+msgid "Odense"
+msgstr "오덴세"
+
+msgid "Svendborg"
+msgstr "스벤보리"
+
+msgid "Sønderborg"
+msgstr "쇤데르보리"
+
+msgid "Tønder"
+msgstr "Tønder"
+
+msgid "Varde"
+msgstr "바데"
+
+msgid "Vejen"
+msgstr "바이엔"
+
+msgid "Vejle"
+msgstr "바일레"
+
+msgid "Ærø"
+msgstr "에뢰"
+
+msgid "Aabenraa"
+msgstr "오벤로"
+
+msgid "Region Hovedstaden"
+msgstr "호브스테덴 지역"
+
+msgid "Region Midtjylland"
+msgstr "미트윌란 지역"
+
+msgid "Region Nordjylland"
+msgstr "노르윌란 지역"
+
+msgid "Region Sjælland"
+msgstr "셸란 지역"
+
+msgid "Region Syddanmark"
+msgstr "쉬단마크 지역"
+
+msgid "Scanning"
+msgstr "스캐닝"
+
+msgid "Facility"
+msgstr "시설"
+
+msgid "Høje Taastrup"
+msgstr "호예 타스트루프"
+
+msgid "København C"
+msgstr "코펜하겐 C"
+
+msgid "Sjælland USF P"
+msgstr "셸란 USF P"
+
+msgid "Sjælland USF B"
+msgstr "셸란 USF B"
+
+msgid "Udbetaling"
+msgstr "우드베틀링"
+
+msgid "eBrevsprækken"
+msgstr "e브레브스프레켄"
+
+msgid "Kommuneservice"
+msgstr "코뮤네서비스"
+
+msgid "Københavns Pakkecenter"
+msgstr "코펜하겐스 파케센터"
+
+msgid "Københavns Pakke BRC"
+msgstr "코펜하겐스 파케 BRC"
+
+msgid "Returprint BRC"
+msgstr "레투르프린트 BRC"
+
+msgid "Internationalt Postcenter"
+msgstr "인터내셔날 포스트센터"
+
+msgid "København K"
+msgstr "코펜하겐 K"
+
+msgid "København V"
+msgstr "코펜하겐 V"
+
+msgid "Returpost"
+msgstr "레투르포스트"
+
+msgid "Centraltastning"
+msgstr "센트론타스트닝"
+
+msgid "Frederiksberg C"
+msgstr "프레데릭스베리 C"
+
+msgid "København Ø"
+msgstr "코펜하겐 외"
+
+msgid "Nordhavn"
+msgstr "노르드하운"
+
+msgid "København N"
+msgstr "코펜하겐 N"
+
+msgid "København S"
+msgstr "코펜하겐 S"
+
+msgid "København NV"
+msgstr "코펜하겐 NV"
+
+msgid "København SV"
+msgstr "코펜하겐 SV"
+
+msgid "Valby"
+msgstr "발뷔"
+
+msgid "Taastrup"
+msgstr "타스트루프"
+
+msgid "Hedehusene"
+msgstr "헤데후세네"
+
+msgid "Brøndby Strand"
+msgstr "브뢴뷔 스트란"
+
+msgid "Vallensbæk Strand"
+msgstr "발렌스베크 스트란"
+
+msgid "Solrød Strand"
+msgstr "솔뢰드 스트란"
+
+msgid "Karlslunde"
+msgstr "카를순데"
+
+msgid "Brønshøj"
+msgstr "브뢴스호이"
+
+msgid "Vanløse"
+msgstr "반뢰세"
+
+msgid "Skovlunde"
+msgstr "스코울룬데"
+
+msgid "Måløv"
+msgstr "몰뢰우"
+
+msgid "Smørum"
+msgstr "스뫼룸"
+
+msgid "Kastrup"
+msgstr "카스트루프"
+
+msgid "Kongens Lyngby"
+msgstr "콩겐스 린뷔"
+
+msgid "Virum"
+msgstr "비룸"
+
+msgid "Holte"
+msgstr "홀테"
+
+msgid "Nærum"
+msgstr "네룸"
+
+msgid "Søborg"
+msgstr "쇠보리"
+
+msgid "Dyssegård"
+msgstr "뒤세고르"
+
+msgid "Bagsværd"
+msgstr "박스베르"
+
+msgid "Hellerup"
+msgstr "Hellerup"
+
+msgid "Charlottenlund"
+msgstr "Charlottenlund"
+
+msgid "Klampenborg"
+msgstr "클람펜보리"
+
+msgid "Skodsborg"
+msgstr "스코스보리"
+
+msgid "Vedbæk"
+msgstr "베드베크"
+
+msgid "Rungsted Kyst"
+msgstr "룽스테드퀴스트"
+
+msgid "Kokkedal"
+msgstr "코케달"
+
+msgid "Nivå"
+msgstr "니보"
+
+msgid "Humlebæk"
+msgstr "훔레베크"
+
+msgid "Espergærde"
+msgstr "에스페르네르데"
+
+msgid "Snekkersten"
+msgstr "스네케르스텐"
+
+msgid "Tikøb"
+msgstr "티쾨브"
+
+msgid "Hornbæk"
+msgstr "호른베크"
+
+msgid "Dronningmølle"
+msgstr "드론닝が始ま"
+
+msgid "Ålsgårde"
+msgstr "올스고르데"
+
+msgid "Hellebæk"
+msgstr "헬레베크"
+
+msgid "Helsinge"
+msgstr "헬싱에"
+
+msgid "Vejby"
+msgstr "바이뷔"
+
+msgid "Tisvildeleje"
+msgstr "티스빌레레이에"
+
+msgid "Græsted"
+msgstr "그레스테드"
+
+msgid "Gilleleje"
+msgstr "길레레이에"
+
+msgid "Frederiksværk"
+msgstr "프레데릭스베르크"
+
+msgid "Ølsted"
+msgstr "욀스테드"
+
+msgid "Skævinge"
+msgstr "스캥에"
+
+msgid "Gørløse"
+msgstr "괴를뢰세"
+
+msgid "Liseleje"
+msgstr "리세레이에"
+
+msgid "Melby"
+msgstr "멜뷔"
+
+msgid "Hundested"
+msgstr "훈데스테드"
+
+msgid "Birkerød"
+msgstr "비케뢰드"
+
+msgid "Kvistgård"
+msgstr "크비스트고르"
+
+msgid "Værløse"
+msgstr "베를뢰세"
+
+msgid "Farum"
+msgstr "파룸"
+
+msgid "Lynge"
+msgstr "륀에"
+
+msgid "Slangerup"
+msgstr "슬랑에루프"
+
+msgid "Jægerspris"
+msgstr "예에르스프리스"
+
+msgid "Ølstykke"
+msgstr "욀스튀케"
+
+msgid "Stenløse"
+msgstr "스텐뢰세"
+
+msgid "Veksø Sjælland"
+msgstr "벡쇠 셸란"
+
+msgid "Rønne"
+msgstr "뢴네"
+
+msgid "Aakirkeby"
+msgstr "오아키르케뷔"
+
+msgid "Nexø"
+msgstr "넥쇠"
+
+msgid "Svaneke"
+msgstr "스바네케"
+
+msgid "Østermarie"
+msgstr "외스테르마리에"
+
+msgid "Gudhjem"
+msgstr "구드𝑯jem"
+
+msgid "Allinge"
+msgstr "알링에"
+
+msgid "Klemensker"
+msgstr "클레멘스케르"
+
+msgid "Hasle"
+msgstr "할슬레"
+
+msgid "Tune"
+msgstr "투네"
+
+msgid "Jyllinge"
+msgstr "윌링에"
+
+msgid "Skibby"
+msgstr "스키뷔"
+
+msgid "Kirke Såby"
+msgstr "키르케 소뷔"
+
+msgid "Kirke Hyllinge"
+msgstr "키르케 힐링에"
+
+msgid "Viby Sjælland"
+msgstr "비뷔 셸란"
+
+msgid "Borup"
+msgstr "보루프"
+
+msgid "Herlufmagle"
+msgstr "헤를루프마글레"
+
+msgid "Glumsø"
+msgstr "글룸쇠"
+
+msgid "Fjenneslev"
+msgstr "피엔네슬레우"
+
+msgid "Jystrup Midtsj"
+msgstr "위스트루프 미트셀"
+
+msgid "Munke Bjergby"
+msgstr "문케 비에르뷔"
+
+msgid "Korsør"
+msgstr "코르쇠르"
+
+msgid "Skælskør"
+msgstr "스켸尔斯쾨르"
+
+msgid "Vemmelev"
+msgstr "베흘레우"
+
+msgid "Boeslunde"
+msgstr "보슬룬데"
+
+msgid "Rude"
+msgstr "루데"
+
+msgid "Agersø"
+msgstr "아게르쇠"
+
+msgid "Omø"
+msgstr "오뫼"
+
+msgid "Fuglebjerg"
+msgstr "풀레비에르"
+
+msgid "Dalmose"
+msgstr "달모세"
+
+msgid "Sandved"
+msgstr "산베드"
+
+msgid "Høng"
+msgstr "홍"
+
+msgid "Gørlev"
+msgstr "괴를레우"
+
+msgid "Ruds Vedby"
+msgstr "루스 베뷔"
+
+msgid "Dianalund"
+msgstr "디아나룬"
+
+msgid "Stenlille"
+msgstr "스텐릴레"
+
+msgid "Nyrup"
+msgstr "뉘루프"
+
+msgid "Orø"
+msgstr "오뢰"
+
+msgid "Hvalsø"
+msgstr "발쇠"
+
+msgid "Tølløse"
+msgstr "톨뢰세"
+
+msgid "Ugerløse"
+msgstr "우게를뢰세"
+
+msgid "Kirke Eskilstrup"
+msgstr "키르케 에스킬스트루프"
+
+msgid "Store Merløse"
+msgstr "스토레 메를뢰세"
+
+msgid "Vipperød"
+msgstr "비페뢰드"
+
+msgid "Regstrup"
+msgstr "레그스트루프"
+
+msgid "Mørkøv"
+msgstr "뫼르쾨우"
+
+msgid "Jyderup"
+msgstr "위데루프"
+
+msgid "Snertinge"
+msgstr "스네르팅에"
+
+msgid "Svebølle"
+msgstr "스베뵐레"
+
+msgid "Store Fuglede"
+msgstr "스토레 풀레데"
+
+msgid "Jerslev Sjælland"
+msgstr "예르슬레우 셸란"
+
+msgid "Nykøbing Sj"
+msgstr "뉘쾨빙 셸"
+
+msgid "Svinninge"
+msgstr "스비닝에"
+
+msgid "Gislinge"
+msgstr "기슬링에"
+
+msgid "Hørve"
+msgstr "회르베"
+
+msgid "Fårevejle"
+msgstr "포레바일레"
+
+msgid "Asnæs"
+msgstr "아스네스"
+
+msgid "Vig"
+msgstr "비"
+
+msgid "Grevinge"
+msgstr "그레빙에"
+
+msgid "Nørre Asmindrup"
+msgstr "뇌레 아스민드루프"
+
+msgid "Højby"
+msgstr "호이뷔"
+
+msgid "Rørvig"
+msgstr "뢰르비"
+
+msgid "Sjællands Odde"
+msgstr "셸란스 오데"
+
+msgid "Føllenslev"
+msgstr "푤렌슬레우"
+
+msgid "Sejerø"
+msgstr "세이에뢰"
+
+msgid "Eskebjerg"
+msgstr "에스케비에르"
+
+msgid "Gadstrup"
+msgstr "가드스트루프"
+
+msgid "Havdrup"
+msgstr "하브드루프"
+
+msgid "Lille Skensved"
+msgstr "릴레 스켄스베드"
+
+msgid "Bjæverskov"
+msgstr "비에베르스코우"
+
+msgid "Hårlev"
+msgstr "호를레우"
+
+msgid "Karise"
+msgstr "카리세"
+
+msgid "Faxe Ladeplads"
+msgstr "팍세 라데플라스"
+
+msgid "Store Heddinge"
+msgstr "스토레 헤딩에"
+
+msgid "Strøby"
+msgstr "스트뢰뷔"
+
+msgid "Klippinge"
+msgstr "클리핑에"
+
+msgid "Rødvig Stevns"
+msgstr "뢰드비 스테운스"
+
+msgid "Herfølge"
+msgstr "헤르푤게"
+
+msgid "Tureby"
+msgstr "투레뷔"
+
+msgid "Rønnede"
+msgstr "뢴네데"
+
+msgid "Holmegaard"
+msgstr "홀메고르"
+
+msgid "Haslev"
+msgstr "하슬레우"
+
+msgid "Præstø"
+msgstr "프레스퇴"
+
+msgid "Tappernøje"
+msgstr "타페르뇌에"
+
+msgid "Mern"
+msgstr "메른"
+
+msgid "Karrebæksminde"
+msgstr "카레베크스민데"
+
+msgid "Lundby"
+msgstr "룬뷔"
+
+msgid "Kalvehave"
+msgstr "칼베하베"
+
+msgid "Langebæk"
+msgstr "朗에베크"
+
+msgid "Stensved"
+msgstr "스텐스베드"
+
+msgid "Stege"
+msgstr "스테에"
+
+msgid "Borre"
+msgstr "보레"
+
+msgid "Askeby"
+msgstr "아스크뷔"
+
+msgid "Bogø By"
+msgstr "보öğret"
+
+msgid "Nykøbing F"
+msgstr "뉘쾨빙 F"
+
+msgid "Nørre Alslev"
+msgstr "뇌레 알슬레우"
+
+msgid "Stubbekøbing"
+msgstr "스투베퀴빙"
+
+msgid "Guldborg"
+msgstr "굴드보리"
+
+msgid "Eskilstrup"
+msgstr "에스킬스트루프"
+
+msgid "Horbelev"
+msgstr "호르벨레우"
+
+msgid "Idestrup"
+msgstr "이데스트루프"
+
+msgid "Væggerløse"
+msgstr "베게를뢰세"
+
+msgid "Gedser"
+msgstr "게드세르"
+
+msgid "Nysted"
+msgstr "뉘스테드"
+
+msgid "Toreby L"
+msgstr "토레뷔 L"
+
+msgid "Kettinge"
+msgstr "케팅에"
+
+msgid "Øster Ulslev"
+msgstr "외스테르 울슬레우"
+
+msgid "Errindlev"
+msgstr "에린들레우"
+
+msgid "Nakskov"
+msgstr "낙스코우"
+
+msgid "Harpelunde"
+msgstr "하르펠룬데"
+
+msgid "Horslunde"
+msgstr "호르슬룬데"
+
+msgid "Søllested"
+msgstr "숄레스테드"
+
+msgid "Maribo"
+msgstr "마리보"
+
+msgid "Bandholm"
+msgstr "반홀름"
+
+msgid "Askø og Lilleø"
+msgstr "아스쾨 오 릴뢰"
+
+msgid "Torrig L"
+msgstr "토리 L"
+
+msgid "Fejø"
+msgstr "페이외"
+
+msgid "Femø"
+msgstr "페뫼"
+
+msgid "Nørreballe"
+msgstr "뇌레발레"
+
+msgid "Stokkemarke"
+msgstr "스토케마르케"
+
+msgid "Vesterborg"
+msgstr "베스테르보리"
+
+msgid "Holeby"
+msgstr "홀레뷔"
+
+msgid "Rødby"
+msgstr "뢰뷔"
+
+msgid "Dannemare"
+msgstr "단네마레"
+
+msgid "Sakskøbing"
+msgstr "삭스쾨빙"
+
+msgid "Midtsjælland USF P"
+msgstr "미트셸란 USF P"
+
+msgid "Odense C"
+msgstr "오덴세 C"
+
+msgid "Odense V"
+msgstr "오덴세 V"
+
+msgid "Odense NV"
+msgstr "오덴세 NV"
+
+msgid "Odense SØ"
+msgstr "오덴세 SØ"
+
+msgid "Odense M"
+msgstr "오덴세 M"
+
+msgid "Odense NØ"
+msgstr "오덴세 NØ"
+
+msgid "Odense SV"
+msgstr "오덴세 SV"
+
+msgid "Odense S"
+msgstr "오덴세 S"
+
+msgid "Odense N"
+msgstr "오덴세 N"
+
+msgid "Marslev"
+msgstr "마르슬레우"
+
+msgid "Agedrup"
+msgstr "아게드루프"
+
+msgid "Munkebo"
+msgstr "문케보"
+
+msgid "Rynkeby"
+msgstr "륀케뷔"
+
+msgid "Mesinge"
+msgstr "메싱에"
+
+msgid "Dalby"
+msgstr "달뷔"
+
+msgid "Martofte"
+msgstr "마르토프테"
+
+msgid "Bogense"
+msgstr "보겐세"
+
+msgid "Otterup"
+msgstr "오테루프"
+
+msgid "Morud"
+msgstr "모루드"
+
+msgid "Harndrup"
+msgstr "하른드루프"
+
+msgid "Brenderup Fyn"
+msgstr "브렌데루프푠"
+
+msgid "Asperup"
+msgstr "아스페루프"
+
+msgid "Søndersø"
+msgstr "쇤데르쇠"
+
+msgid "Veflinge"
+msgstr "베흘링에"
+
+msgid "Skamby"
+msgstr "스캄뷔"
+
+msgid "Blommenslyst"
+msgstr "블로멘슬뤼스트"
+
+msgid "Vissenbjerg"
+msgstr "비센비에르"
+
+msgid "Ullerslev"
+msgstr "울레르슬레우"
+
+msgid "Langeskov"
+msgstr "朗에스코우"
+
+msgid "Aarup"
+msgstr "오루프"
+
+msgid "Nørre Aaby"
+msgstr "뇌레 오뷔"
+
+msgid "Gelsted"
+msgstr "게일스테드"
+
+msgid "Ejby"
+msgstr "아이뷔"
+
+msgid "Faaborg"
+msgstr "포보리"
+
+msgid "Lyø"
+msgstr "뤼외"
+
+msgid "Avernakø"
+msgstr "아베르나쾨"
+
+msgid "Bjørnø"
+msgstr "비외르뇌"
+
+msgid "Glamsbjerg"
+msgstr "글람스비에르"
+
+msgid "Ebberup"
+msgstr "에베루프"
+
+msgid "Millinge"
+msgstr "밀링에"
+
+msgid "Broby"
+msgstr "브로뷔"
+
+msgid "Haarby"
+msgstr "호르뷔"
+
+msgid "Tommerup"
+msgstr "토메루프"
+
+msgid "Ringe"
+msgstr "링에"
+
+msgid "Vester Skerninge"
+msgstr "베스테르 스케르닝에"
+
+msgid "Stenstrup"
+msgstr "스텐스트루프"
+
+msgid "Kværndrup"
+msgstr "크베른드루프"
+
+msgid "Årslev"
+msgstr "올슬레우"
+
+msgid "Ørbæk"
+msgstr "외르베크"
+
+msgid "Gislev"
+msgstr "기슬레우"
+
+msgid "Ryslinge"
+msgstr "뤼슬링에"
+
+msgid "Ferritslev Fyn"
+msgstr "페리츨레우푠"
+
+msgid "Frørup"
+msgstr "프뢰루프"
+
+msgid "Hesselager"
+msgstr "헤세라게르"
+
+msgid "Skårup Fyn"
+msgstr "스코루프푠"
+
+msgid "Vejstrup"
+msgstr "바이스트루프"
+
+msgid "Oure"
+msgstr "오우레"
+
+msgid "Gudme"
+msgstr "구드메"
+
+msgid "Gudbjerg Sydfyn"
+msgstr "구드비에르 쉬푠"
+
+msgid "Rudkøbing"
+msgstr "루드쾨빙"
+
+msgid "Humble"
+msgstr "훔블레"
+
+msgid "Bagenkop"
+msgstr "바겐코프"
+
+msgid "Strynø"
+msgstr "스트뤼뇌"
+
+msgid "Tranekær"
+msgstr "트라네케르"
+
+msgid "Marstal"
+msgstr "마르스탈"
+
+msgid "Birkholm"
+msgstr "비르크홀름"
+
+msgid "Ærøskøbing"
+msgstr "에뢰스쾨빙"
+
+msgid "Søby Ærø"
+msgstr "쇠뷔 에뢰"
+
+msgid "Egtved"
+msgstr "에그트베드"
+
+msgid "Almind"
+msgstr "알마인"
+
+msgid "Viuf"
+msgstr "비우프"
+
+msgid "Jordrup"
+msgstr "요르드루프"
+
+msgid "Christiansfeld"
+msgstr "크리스티안스펠트"
+
+msgid "Bjert"
+msgstr "비에르트"
+
+msgid "Sønder Stenderup"
+msgstr "쇤데르 스텐데루프"
+
+msgid "Sjølund"
+msgstr "숄룬"
+
+msgid "Hejls"
+msgstr "헤일스"
+
+msgid "Barsø"
+msgstr "보르쇠"
+
+msgid "Rødekro"
+msgstr "뢰데크로"
+
+msgid "Løgumkloster"
+msgstr "뢰굼클로스테르"
+
+msgid "Bredebro"
+msgstr "브레데브로"
+
+msgid "Højer"
+msgstr "호이에르"
+
+msgid "Gråsten"
+msgstr "그로스텐"
+
+msgid "Broager"
+msgstr "브로아게르"
+
+msgid "Egernsund"
+msgstr "에게른순"
+
+msgid "Padborg"
+msgstr "파드보리"
+
+msgid "Kruså"
+msgstr "크루소"
+
+msgid "Tinglev"
+msgstr "팅글레우"
+
+msgid "Bylderup-Bov"
+msgstr "뷜레루프-보우"
+
+msgid "Bolderslev"
+msgstr "볼데르슬레우"
+
+msgid "Nordborg"
+msgstr "노르보리"
+
+msgid "Augustenborg"
+msgstr "아우구스텐보리"
+
+msgid "Sydals"
+msgstr "쉬달스"
+
+msgid "Vojens"
+msgstr "보옌스"
+
+msgid "Gram"
+msgstr "그람"
+
+msgid "Toftlund"
+msgstr "토프틀룬"
+
+msgid "Agerskov"
+msgstr "아게르스코우"
+
+msgid "Branderup J"
+msgstr "브란데루프 J"
+
+msgid "Bevtoft"
+msgstr "베프토프트"
+
+msgid "Sommersted"
+msgstr "소메르스테드"
+
+msgid "Vamdrup"
+msgstr "밤드루프"
+
+msgid "Gesten"
+msgstr "게스텐"
+
+msgid "Bække"
+msgstr "베크"
+
+msgid "Vorbasse"
+msgstr "보르바세"
+
+msgid "Rødding"
+msgstr "뢰딩"
+
+msgid "Lunderskov"
+msgstr "룬데르스코우"
+
+msgid "Brørup"
+msgstr "브뢰루프"
+
+msgid "Lintrup"
+msgstr "린트루프"
+
+msgid "Holsted"
+msgstr "홀스테드"
+
+msgid "Hovborg"
+msgstr "호우보리"
+
+msgid "Føvling"
+msgstr "푤울링"
+
+msgid "Gørding"
+msgstr "괴르딩"
+
+msgid "Esbjerg Ø"
+msgstr "에스비에르 Ø"
+
+msgid "Esbjerg V"
+msgstr "에스비에르 V"
+
+msgid "Esbjerg N"
+msgstr "에스비에르 N"
+
+msgid "Tjæreborg"
+msgstr "켸레보리"
+
+msgid "Bramming"
+msgstr "브라밍"
+
+msgid "Glejbjerg"
+msgstr "글레이비에르"
+
+msgid "Agerbæk"
+msgstr "아게르베크"
+
+msgid "Ribe"
+msgstr "리베"
+
+msgid "Gredstedbro"
+msgstr "그레드스테드브로"
+
+msgid "Skærbæk"
+msgstr "스켸르베크"
+
+msgid "Rømø"
+msgstr "뢰뫼"
+
+msgid "Årre"
+msgstr "오레"
+
+msgid "Ansager"
+msgstr "안사게르"
+
+msgid "Nørre Nebel"
+msgstr "뇌레 네벨"
+
+msgid "Oksbøl"
+msgstr "옥스뵐"
+
+msgid "Janderup Vestj"
+msgstr "얀데루프 베스트"
+
+msgid "Billum"
+msgstr "빌룸"
+
+msgid "Vejers Strand"
+msgstr "바이에르스 스트란"
+
+msgid "Henne"
+msgstr "헤네"
+
+msgid "Outrup"
+msgstr "오우트루프"
+
+msgid "Blåvand"
+msgstr "블로반"
+
+msgid "Tistrup"
+msgstr "티스트루프"
+
+msgid "Ølgod"
+msgstr "욀고"
+
+msgid "Tarm"
+msgstr "타름"
+
+msgid "Hemmet"
+msgstr "헤메트"
+
+msgid "Skjern"
+msgstr "스케른"
+
+msgid "Videbæk"
+msgstr "비데베크"
+
+msgid "Kibæk"
+msgstr "키베크"
+
+msgid "Lem St"
+msgstr "렘 St"
+
+msgid "Ringkøbing"
+msgstr "링쾨빙"
+
+msgid "Hvide Sande"
+msgstr "비데 산데"
+
+msgid "Spjald"
+msgstr "스피알"
+
+msgid "Ørnhøj"
+msgstr "욀른호이"
+
+msgid "Tim"
+msgstr "팀"
+
+msgid "Ulfborg"
+msgstr "울프보리"
+
+msgid "Taulov Pakkecenter"
+msgstr "타울로프 파케센터"
+
+msgid "Pakker TLP"
+msgstr "파케르 TLP"
+
+msgid "Børkop"
+msgstr "뵈르코프"
+
+msgid "Vejle Øst"
+msgstr "바일레 오스트"
+
+msgid "Juelsminde"
+msgstr "율스민데"
+
+msgid "Stouby"
+msgstr "스토뷔"
+
+msgid "Barrit"
+msgstr "바리트"
+
+msgid "Tørring"
+msgstr "퇴링"
+
+msgid "Uldum"
+msgstr "울둠"
+
+msgid "Vonge"
+msgstr "봉에"
+
+msgid "Bredsten"
+msgstr "브레드스텐"
+
+msgid "Randbøl"
+msgstr "란뵐"
+
+msgid "Vandel"
+msgstr "반델"
+
+msgid "Grindsted"
+msgstr "그린스테드"
+
+msgid "Hejnsvig"
+msgstr "헤인스비"
+
+msgid "Sønder Omme"
+msgstr "쇤데르 오메"
+
+msgid "Stakroge"
+msgstr "스타크로게"
+
+msgid "Sønder Felding"
+msgstr ""
+
+msgid "Jelling"
+msgstr "옐링"
+
+msgid "Gadbjerg"
+msgstr "가드비에르"
+
+msgid "Give"
+msgstr "기베"
+
+msgid "Brande"
+msgstr "브란데"
+
+msgid "Ejstrupholm"
+msgstr "아이스트루프홀름"
+
+msgid "Hampen"
+msgstr "함펜"
+
+msgid "Ikast"
+msgstr "이카스트"
+
+msgid "Bording"
+msgstr "보르딩"
+
+msgid "Engesvang"
+msgstr "엥에스방"
+
+msgid "Sunds"
+msgstr "순스"
+
+msgid "Karup J"
+msgstr "카루프 J"
+
+msgid "Vildbjerg"
+msgstr "빌비에르"
+
+msgid "Aulum"
+msgstr "아울룸"
+
+msgid "Haderup"
+msgstr "하데루프"
+
+msgid "Sørvad"
+msgstr "쇠르바드"
+
+msgid "Hjerm"
+msgstr ""
+
+msgid "Vemb"
+msgstr "벰"
+
+msgid "Bøvlingbjerg"
+msgstr "뵈울링비에르"
+
+msgid "Bækmarksbro"
+msgstr "베크마르크스브로"
+
+msgid "Harboøre"
+msgstr "하르뵈레"
+
+msgid "Thyborøn"
+msgstr "튀보뢴"
+
+msgid "Hanstholm"
+msgstr "한스홀름"
+
+msgid "Frøstrup"
+msgstr "프뢰스트루프"
+
+msgid "Vesløs"
+msgstr "베슬뢰스"
+
+msgid "Snedsted"
+msgstr "스네드스테드"
+
+msgid "Bedsted Thy"
+msgstr "베드스테드 튀"
+
+msgid "Hurup Thy"
+msgstr "후루프 튀"
+
+msgid "Vestervig"
+msgstr "베스테르비"
+
+msgid "Thyholm"
+msgstr "튀홀름"
+
+msgid "Vinderup"
+msgstr "빈데루프"
+
+msgid "Højslev"
+msgstr "호이슬레우"
+
+msgid "Stoholm Jyll"
+msgstr "스토홀름 윌"
+
+msgid "Spøttrup"
+msgstr "스푀트루프"
+
+msgid "Roslev"
+msgstr "로슬레우"
+
+msgid "Fur"
+msgstr "푸르"
+
+msgid "Nykøbing M"
+msgstr "뉘쾨빙 M"
+
+msgid "Erslev"
+msgstr "에르슬레우"
+
+msgid "Karby"
+msgstr "카르뷔"
+
+msgid "Redsted M"
+msgstr "레드스테드 M"
+
+msgid "Vils"
+msgstr "빌스"
+
+msgid "Øster Assels"
+msgstr "외스테르 아셀스"
+
+msgid "Sydjylland/Fyn USF P"
+msgstr "쉬ylland/푠 USF P"
+
+msgid "Sydjylland/Fyn USF B"
+msgstr "쉬ylland/푠 USF B"
+
+msgid "Fakturaservice"
+msgstr "파크투라서비스"
+
+msgid "Fakturascanning"
+msgstr "파크투라스캐닝"
+
+msgid "Statsservice"
+msgstr "스타츠서비스"
+
+msgid "Kommunepost"
+msgstr "코뮤네포스트"
+
+msgid "Aarhus C"
+msgstr "오르후스 C"
+
+msgid "Aarhus N"
+msgstr "오르후스 N"
+
+msgid "Aarhus V"
+msgstr "오르후스 V"
+
+msgid "Brabrand"
+msgstr "브라브란"
+
+msgid "Risskov Ø"
+msgstr "리스코우 Ø"
+
+msgid "Åbyhøj"
+msgstr "오뷔호이"
+
+msgid "Risskov"
+msgstr "리스코우"
+
+msgid "Egå"
+msgstr "에고"
+
+msgid "Viby J"
+msgstr "비뷔 J"
+
+msgid "Højbjerg"
+msgstr "호이비에르"
+
+msgid "Tranbjerg J"
+msgstr "트란비에르 J"
+
+msgid "Mårslet"
+msgstr "몰슬레트"
+
+msgid "Beder"
+msgstr "베데르"
+
+msgid "Malling"
+msgstr "말링"
+
+msgid "Hundslund"
+msgstr "훈슬룬"
+
+msgid "Solbjerg"
+msgstr "솔비에르"
+
+msgid "Hasselager"
+msgstr "하세라게르"
+
+msgid "Hørning"
+msgstr "회르닝"
+
+msgid "Hadsten"
+msgstr "하드스텐"
+
+msgid "Trige"
+msgstr "트리게"
+
+msgid "Tilst"
+msgstr "틸스트"
+
+msgid "Hinnerup"
+msgstr "히네루프"
+
+msgid "Ebeltoft"
+msgstr "에벨토프트"
+
+msgid "Rønde"
+msgstr "뢴데"
+
+msgid "Knebel"
+msgstr "크네벨"
+
+msgid "Balle"
+msgstr "발레"
+
+msgid "Hammel"
+msgstr "하멜"
+
+msgid "Harlev J"
+msgstr "하를레우 J"
+
+msgid "Galten"
+msgstr "갈텐"
+
+msgid "Sabro"
+msgstr "사브로"
+
+msgid "Sporup"
+msgstr "스포루프"
+
+msgid "Grenaa"
+msgstr "그레노"
+
+msgid "Lystrup"
+msgstr "뤼스트루프"
+
+msgid "Hjortshøj"
+msgstr "홋쇼이"
+
+msgid "Skødstrup"
+msgstr ""
+
+msgid "Hornslet"
+msgstr "호른슬레트"
+
+msgid "Mørke"
+msgstr "뫼르케"
+
+msgid "Ryomgård"
+msgstr "뤼욤고르"
+
+msgid "Kolind"
+msgstr "콜린"
+
+msgid "Trustrup"
+msgstr "트루스트루프"
+
+msgid "Nimtofte"
+msgstr "님토프테"
+
+msgid "Glesborg"
+msgstr "글레스보리"
+
+msgid "Ørum Djurs"
+msgstr "외룸 듀르스"
+
+msgid "Anholt"
+msgstr "안홀트"
+
+msgid "Kjellerup"
+msgstr "첼레루프"
+
+msgid "Lemming"
+msgstr "레밍"
+
+msgid "Sorring"
+msgstr "소링"
+
+msgid "Ans By"
+msgstr "안스뷔"
+
+msgid "Them"
+msgstr "템"
+
+msgid "Bryrup"
+msgstr "브뤼루프"
+
+msgid "Låsby"
+msgstr "로스뷔"
+
+msgid "Ry"
+msgstr "뤼"
+
+msgid "Daugård"
+msgstr "다우고르"
+
+msgid "Løsning"
+msgstr "뢰스닝"
+
+msgid "Hovedgård"
+msgstr "호베고르"
+
+msgid "Brædstrup"
+msgstr "브레드스트루프"
+
+msgid "Gedved"
+msgstr "게드베드"
+
+msgid "Østbirk"
+msgstr "외스트비르크"
+
+msgid "Flemming"
+msgstr "플레밍"
+
+msgid "Rask Mølle"
+msgstr "라스크 묄레"
+
+msgid "Klovborg"
+msgstr "클로우보리"
+
+msgid "Nørre Snede"
+msgstr "뇌레 스네데"
+
+msgid "Stenderup"
+msgstr "스텐데루프"
+
+msgid "Hornsyld"
+msgstr "호른쉴드"
+
+msgid "Endelave"
+msgstr "엔델라베"
+
+msgid "Tunø"
+msgstr "투뇌"
+
+msgid "Tjele"
+msgstr "첼레"
+
+msgid "Løgstrup"
+msgstr "뢰그스트루프"
+
+msgid "Skals"
+msgstr "스칼스"
+
+msgid "Rødkærsbro"
+msgstr "뢰드케르스브로"
+
+msgid "Bjerringbro"
+msgstr "비에링브로"
+
+msgid "Ulstrup"
+msgstr "울스트루프"
+
+msgid "Langå"
+msgstr "朗오"
+
+msgid "Thorsø"
+msgstr "토르쇠"
+
+msgid "Fårvang"
+msgstr "포르방"
+
+msgid "Gjern"
+msgstr "게른"
+
+msgid "Randers C"
+msgstr "란데르스 C"
+
+msgid "Randers NV"
+msgstr "란데르스 NV"
+
+msgid "Randers NØ"
+msgstr "란데르스 NØ"
+
+msgid "Randers SV"
+msgstr "란데르스 SV"
+
+msgid "Ørsted"
+msgstr "외르스테드"
+
+msgid "Randers SØ"
+msgstr "란데르스 SØ"
+
+msgid "Allingåbro"
+msgstr "알링오브로"
+
+msgid "Auning"
+msgstr "아우닝"
+
+msgid "Havndal"
+msgstr "하운달"
+
+msgid "Spentrup"
+msgstr "스펜트루프"
+
+msgid "Gjerlev J"
+msgstr "게를레우 J"
+
+msgid "Fårup"
+msgstr "포루프"
+
+msgid "Aalborg SV"
+msgstr "올보르 SV"
+
+msgid "Aalborg SØ"
+msgstr "올보르 SØ"
+
+msgid "Aalborg Øst"
+msgstr "올보르 오스트"
+
+msgid "Svenstrup J"
+msgstr "스벤스트루프 J"
+
+msgid "Nibe"
+msgstr "니베"
+
+msgid "Gistrup"
+msgstr "기스트루프"
+
+msgid "Klarup"
+msgstr "클라루프"
+
+msgid "Storvorde"
+msgstr "스토르보르데"
+
+msgid "Kongerslev"
+msgstr "콩에르슬레우"
+
+msgid "Sæby"
+msgstr "세뷔"
+
+msgid "Vodskov"
+msgstr "보드스코우"
+
+msgid "Hjallerup"
+msgstr "얄레루프"
+
+msgid "Dronninglund"
+msgstr "드론닝룬"
+
+msgid "Asaa"
+msgstr "아소"
+
+msgid "Dybvad"
+msgstr "뒤바드"
+
+msgid "Gandrup"
+msgstr "간드루프"
+
+msgid "Hals"
+msgstr "할스"
+
+msgid "Vestbjerg"
+msgstr "베스트비에르"
+
+msgid "Sulsted"
+msgstr "술스테드"
+
+msgid "Tylstrup"
+msgstr "쉴스트루프"
+
+msgid "Nørresundby"
+msgstr "뇌레순뷔"
+
+msgid "Vadum"
+msgstr "바둠"
+
+msgid "Aabybro"
+msgstr "오뷔브로"
+
+msgid "Brovst"
+msgstr "브로우스트"
+
+msgid "Løkken"
+msgstr "뢰켄"
+
+msgid "Pandrup"
+msgstr "판드루프"
+
+msgid "Blokhus"
+msgstr "블로쿠스"
+
+msgid "Saltum"
+msgstr "살툼"
+
+msgid "Hobro"
+msgstr "호브로"
+
+msgid "Arden"
+msgstr "아르덴"
+
+msgid "Skørping"
+msgstr "스켸르핑"
+
+msgid "Støvring"
+msgstr "스퇴브링"
+
+msgid "Suldrup"
+msgstr "술드루프"
+
+msgid "Mariager"
+msgstr "마리아에르"
+
+msgid "Hadsund"
+msgstr "하순"
+
+msgid "Bælum"
+msgstr "벨룸"
+
+msgid "Terndrup"
+msgstr "테른드루프"
+
+msgid "Aars"
+msgstr "오르스"
+
+msgid "Nørager"
+msgstr "뇌라게르"
+
+msgid "Aalestrup"
+msgstr "올레스트루프"
+
+msgid "Gedsted"
+msgstr "게드스테드"
+
+msgid "Møldrup"
+msgstr "とはい루프"
+
+msgid "Farsø"
+msgstr "파르쇠"
+
+msgid "Løgstør"
+msgstr "뢰그스퇴르"
+
+msgid "Ranum"
+msgstr "라눔"
+
+msgid "Fjerritslev"
+msgstr "피에리츨레우"
+
+msgid "Jerslev J"
+msgstr "예르슬레우 J"
+
+msgid "Østervrå"
+msgstr "외스테르브로"
+
+msgid "Vrå"
+msgstr "브로"
+
+msgid "Tårs"
+msgstr "토르스"
+
+msgid "Hirtshals"
+msgstr "히르트스할스"
+
+msgid "Sindal"
+msgstr "신달"
+
+msgid "Bindslev"
+msgstr "빈슬레우"
+
+msgid "Strandby"
+msgstr "스트란뷔"
+
+msgid "Jerup"
+msgstr "예루프"
+
+msgid "Ålbæk"
+msgstr "올베크"
+
+msgid "Skagen"
+msgstr "스카겐"
+
+msgid "Jylland USF P"
+msgstr "윌란 USF P"
+
+msgid "Jylland USF B"
+msgstr "윌란 USF B"
+
+msgid "Borgerservice"
+msgstr "보르에르서비스"
+
+msgid "Santa Claus/Julemanden"
+msgstr "산타클로스/율레만넨"
+
+msgid "Nuuk"
+msgstr "누크"
+
+msgid "Nuussuaq"
+msgstr "누수아크"
+
+msgid "Kangerlussuaq"
+msgstr "캉게를루수아크"
+
+msgid "Sisimiut"
+msgstr "시시미우트"
+
+msgid "Maniitsoq"
+msgstr "마니초크"
+
+msgid "Tasiilaq"
+msgstr "타실라크"
+
+msgid "Kulusuk"
+msgstr "쿨루수크"
+
+msgid "Alluitsup Paa"
+msgstr "알루이춥 파"
+
+msgid "Qaqortoq"
+msgstr "콰코르토크"
+
+msgid "Narsaq"
+msgstr "나르사크"
+
+msgid "Nanortalik"
+msgstr "나노르탈리크"
+
+msgid "Narsarsuaq"
+msgstr "나르사르수아크"
+
+msgid "Ikerasassuaq"
+msgstr "이케라사수아크"
+
+msgid "Kangilinnguit"
+msgstr "캉길린귀트"
+
+msgid "Arsuk"
+msgstr "아르수크"
+
+msgid "Paamiut"
+msgstr "파미우트"
+
+msgid "Aasiaat"
+msgstr "아시아트"
+
+msgid "Qasigiannguit"
+msgstr "카시기안귀트"
+
+msgid "Ilulissat"
+msgstr "일루리사트"
+
+msgid "Qeqertarsuaq"
+msgstr "케케르타르수아크"
+
+msgid "Kangaatsiaq"
+msgstr "캉아트시아크"
+
+msgid "Uummannaq"
+msgstr "우만나크"
+
+msgid "Upernavik"
+msgstr "우페르나비크"
+
+msgid "Qaarsut"
+msgstr "카르수트"
+
+msgid "Pituffik"
+msgstr "피투피크"
+
+msgid "Qaanaaq"
+msgstr "카나아크"
+
+msgid "Station Nord"
+msgstr "스테이션 노르"
+
+msgid "Ittoqqortoormiit"
+msgstr "이토크코르토르미트"
+
+msgid "Mestersvig"
+msgstr "메스테르스비"
+
+msgid "Danmarkshavn"
+msgstr "단마르크스하운"
+
+msgid "Constable Pynt"
+msgstr "콘스터블 풀ント"
+
+msgid "Slædepatrulje Sirius"
+msgstr "슬레데파트롤리에 시리우스"
+
+msgid "Tórshavn"
+msgstr "토르스하운"
+
+msgid "Argir"
+msgstr "아르기르"
+
+msgid "Kirkjubøur"
+msgstr "키르유뵈우르"
+
+msgid "Velbastadur"
+msgstr "벨바스타뒤르"
+
+msgid "\"Sydradalur, Streymoy\""
+msgstr "\"쉬드라달루르, 스트레이모이\""
+
+msgid "Nordradalur"
+msgstr "노르드라달루르"
+
+msgid "Kaldbak"
+msgstr "칼드바크"
+
+msgid "Kaldbaksbotnur"
+msgstr "칼드바크스보트누르"
+
+msgid "Sund"
+msgstr "순"
+
+msgid "Hvitanes"
+msgstr "비타네스"
+
+msgid "Hoyvík"
+msgstr "호이비크"
+
+msgid "Sandur"
+msgstr "산두르"
+
+msgid "Skálavík"
+msgstr "스칼라비크"
+
+msgid "Húsavík"
+msgstr "후사비크"
+
+msgid "Dalur"
+msgstr "달루르"
+
+msgid "Skarvanes"
+msgstr "스카르바네스"
+
+msgid "Skopun"
+msgstr "스코푼"
+
+msgid "Skúvoy"
+msgstr "스쿠보이"
+
+msgid "Nólsoy"
+msgstr "놀쇠이"
+
+msgid "Hestur"
+msgstr "헤스투르"
+
+msgid "Koltur"
+msgstr "콜투르"
+
+msgid "Stóra Dimun"
+msgstr "스토라 디문"
+
+msgid "Stykkid"
+msgstr "스투키드"
+
+msgid "Leynar"
+msgstr "레이나르"
+
+msgid "Skællingur"
+msgstr "스켈링구르"
+
+msgid "Kvívík"
+msgstr "크비비크"
+
+msgid "Vestmanna"
+msgstr "베스트만나"
+
+msgid "Válur"
+msgstr "발루르"
+
+msgid "Sandavágur"
+msgstr "산다바구르"
+
+msgid "Midvágur"
+msgstr "미드바구르"
+
+msgid "Sørvágur"
+msgstr "쇠르바구르"
+
+msgid "Vatnsoyrar"
+msgstr "바트노소이라르"
+
+msgid "Bøur"
+msgstr "뵈우르"
+
+msgid "Gásadalur"
+msgstr "가사달루르"
+
+msgid "Mykines"
+msgstr "미키네스"
+
+msgid "Oyrarbakki"
+msgstr "오이라르바키"
+
+msgid "Kollafjørdur"
+msgstr "콜라피외르뒤르"
+
+msgid "Oyrareingir"
+msgstr "오이라레잉기르"
+
+msgid "Signabøur"
+msgstr "시그나뵈우르"
+
+msgid "Hósvík"
+msgstr "호스비크"
+
+msgid "Hvalvík"
+msgstr "발비크"
+
+msgid "Streymnes"
+msgstr "스트레이므네스"
+
+msgid "Saksun"
+msgstr "삭순"
+
+msgid "Nesvík"
+msgstr "네스비크"
+
+msgid "Langasandur"
+msgstr "朗가산두르"
+
+msgid "Haldarsvík"
+msgstr "할다르스비크"
+
+msgid "Tjørnuvík"
+msgstr ""
+
+msgid "Oyri"
+msgstr "오이리"
+
+msgid "Nordskáli"
+msgstr "노르드스칼리"
+
+msgid "Svináir"
+msgstr "스비나이르"
+
+msgid "Ljósá"
+msgstr "요사"
+
+msgid "Eidi"
+msgstr "아이디"
+
+msgid "Funningur"
+msgstr "푸닝구르"
+
+msgid "Gjógv"
+msgstr ""
+
+msgid "Funningsfjørdur"
+msgstr "푸닝스피외르뒤르"
+
+msgid "Elduvík"
+msgstr "엘두비크"
+
+msgid "Skáli"
+msgstr "스칼리"
+
+msgid "Skálafjørdur"
+msgstr "스칼라피외르뒤르"
+
+msgid "Strendur"
+msgstr "스트렌두르"
+
+msgid "Innan Glyvur"
+msgstr "인난 글리부르"
+
+msgid "Kolbanargjógv"
+msgstr ""
+
+msgid "Morskranes"
+msgstr ""
+
+msgid "Selatrad"
+msgstr ""
+
+msgid "Gøta"
+msgstr ""
+
+msgid "Gøtugjógv"
+msgstr ""
+
+msgid "Nordragøta"
+msgstr ""
+
+msgid "Sydrugøta"
+msgstr ""
+
+msgid "Leirvík"
+msgstr ""
+
+msgid "Fuglafjørdur"
+msgstr ""
+
+msgid "Saltangará"
+msgstr ""
+
+msgid "Runavík"
+msgstr ""
+
+msgid "Glyvrar"
+msgstr ""
+
+msgid "Lambareidi"
+msgstr ""
+
+msgid "Lambi"
+msgstr ""
+
+msgid "Rituvík"
+msgstr ""
+
+msgid "Æduvík"
+msgstr ""
+
+msgid "Toftir"
+msgstr ""
+
+msgid "\"Nes, Eysturoy\""
+msgstr ""
+
+msgid "Saltnes"
+msgstr ""
+
+msgid "Søldarfjørdur"
+msgstr ""
+
+msgid "Skipanes"
+msgstr ""
+
+msgid "Gøtueidi"
+msgstr ""
+
+msgid "Oyndarfjørdur"
+msgstr ""
+
+msgid "Hellur"
+msgstr ""
+
+msgid "Klaksvík"
+msgstr ""
+
+msgid "Nordoyri"
+msgstr ""
+
+msgid "Ánir"
+msgstr ""
+
+msgid "Árnafjørdur"
+msgstr ""
+
+msgid "Norddepil"
+msgstr ""
+
+msgid "Depil"
+msgstr ""
+
+msgid "Nordtoftir"
+msgstr ""
+
+msgid "Múli"
+msgstr ""
+
+msgid "Hvannasund"
+msgstr ""
+
+msgid "Vidareidi"
+msgstr ""
+
+msgid "Svinoy"
+msgstr ""
+
+msgid "Kirkja"
+msgstr ""
+
+msgid "Hattarvík"
+msgstr ""
+
+msgid "Kunoy"
+msgstr ""
+
+msgid "Haraldssund"
+msgstr ""
+
+msgid "\"Sydradalur, Kalsoy\""
+msgstr ""
+
+msgid "Húsar"
+msgstr ""
+
+msgid "Mikladalur"
+msgstr ""
+
+msgid "Trøllanes"
+msgstr ""
+
+msgid "Tvøroyri"
+msgstr ""
+
+msgid "Frodba"
+msgstr ""
+
+msgid "Trongisvágur"
+msgstr ""
+
+msgid "Øravík"
+msgstr ""
+
+msgid "Hvalba"
+msgstr ""
+
+msgid "Sandvík"
+msgstr ""
+
+msgid "Fámjin"
+msgstr ""
+
+msgid "Vágur"
+msgstr ""
+
+msgid "\"Nes, Vágur\""
+msgstr ""
+
+msgid "Lopra"
+msgstr ""
+
+msgid "Akrar"
+msgstr ""
+
+msgid "Vikarbyrgi"
+msgstr ""
+
+msgid "Porkeri"
+msgstr ""
+
+msgid "Hov"
+msgstr ""
+
+msgid "Sumba"
+msgstr ""
+
+msgid "Enter a postal code in the format XXXX."
+msgstr "우편 번호를 XXXX형식으로 입력하세요."
+
+msgid "Ecuadorian province"
+msgstr ""
+
+msgid "Harju County"
+msgstr ""
+
+msgid "Hiiu County"
+msgstr ""
+
+msgid "Ida-Viru County"
+msgstr ""
+
+msgid "Jõgeva County"
+msgstr ""
+
+msgid "Järva County"
+msgstr ""
+
+msgid "Lääne County"
+msgstr ""
+
+msgid "Lääne-Viru County"
+msgstr ""
+
+msgid "Põlva County"
+msgstr ""
+
+msgid "Pärnu County"
+msgstr ""
+
+msgid "Rapla County"
+msgstr ""
+
+msgid "Saare County"
+msgstr ""
+
+msgid "Tartu County"
+msgstr ""
+
+msgid "Valga County"
+msgstr ""
+
+msgid "Viljandi County"
+msgstr ""
+
+msgid "Võru County"
+msgstr ""
+
+msgid "Enter an 11-digit Estonian personal identification code."
+msgstr "11자리의 에스토니아 주민 번호를 입력하세요."
+
+msgid "Enter a valid Estonian personal identification code."
+msgstr "유요한 에스토니아 주민번호를 입력하세요."
+
+msgid "Enter an 8-digit Estonian business registry code."
+msgstr "8자리의 에스토니아 사업자 번호를 입력하세요"
+
+msgid "Enter a valid Estonian business registry code."
+msgstr "유효한 에스토니아 사업자 번호를 입력하세요."
+
+msgid "Dakahlia"
+msgstr ""
+
+msgid "Red Sea"
+msgstr ""
+
+msgid "Beheira"
+msgstr ""
+
+msgid "Faiyum"
+msgstr ""
+
+msgid "Gharbia"
+msgstr ""
+
+msgid "Alexandria"
+msgstr ""
+
+msgid "Ismailia"
+msgstr ""
+
+msgid "Giza"
+msgstr ""
+
+msgid "Monufia"
+msgstr ""
+
+msgid "Minya"
+msgstr ""
+
+msgid "Cairo"
+msgstr ""
+
+msgid "Qalyubia"
+msgstr ""
+
+msgid "Luxor"
+msgstr ""
+
+msgid "New Valley"
+msgstr ""
+
+msgid "Suez"
+msgstr ""
+
+msgid "Al Sharqia"
+msgstr ""
+
+msgid "Aswan"
+msgstr ""
+
+msgid "Asyut"
+msgstr ""
+
+msgid "Beni Suef"
+msgstr ""
+
+msgid "Port Said"
+msgstr ""
+
+msgid "Damietta"
+msgstr ""
+
+msgid "South Sinai"
+msgstr ""
+
+msgid "Kafr el-Sheikh"
+msgstr ""
+
+msgid "Matrouh"
+msgstr ""
+
+msgid "Qena"
+msgstr ""
+
+msgid "North Sinai"
+msgstr ""
+
+msgid "Sohag"
+msgstr ""
+
+msgid "Enter a valid Egyptian National ID number"
+msgstr "유요한 이집트 국가 등록 번호를 입력하세요."
+
+msgid "Araba"
+msgstr ""
+
+msgid "Albacete"
+msgstr "Albacete"
+
+msgid "Alacant"
+msgstr "Alacant"
+
+msgid "Almeria"
+msgstr "Almeria"
+
+msgid "Avila"
+msgstr "Avila"
+
+msgid "Badajoz"
+msgstr "Badajoz"
+
+msgid "Illes Balears"
+msgstr "Illes Balears"
+
+msgid "Barcelona"
+msgstr "Barcelona"
+
+msgid "Burgos"
+msgstr "Burgos"
+
+msgid "Caceres"
+msgstr "Caceres"
+
+msgid "Cadiz"
+msgstr "Cadiz"
+
+msgid "Castello"
+msgstr "Castello"
+
+msgid "Ciudad Real"
+msgstr "Ciudad Real"
+
+msgid "Cordoba"
+msgstr "Cordoba"
+
+msgid "A Coruna"
+msgstr "A Coruna"
+
+msgid "Cuenca"
+msgstr "Cuenca"
+
+msgid "Girona"
+msgstr "Girona"
+
+msgid "Granada"
+msgstr "Granada"
+
+msgid "Guadalajara"
+msgstr "Guadalajara"
+
+msgid "Guipuzkoa"
+msgstr "Guipuzkoa"
+
+msgid "Huelva"
+msgstr "Huelva"
+
+msgid "Huesca"
+msgstr "Huesca"
+
+msgid "Jaen"
+msgstr "Jaen"
+
+msgid "Leon"
+msgstr "Leon"
+
+msgid "Lleida"
+msgstr "Lleida"
+
+msgid "Lugo"
+msgstr "Lugo"
+
+msgid "Madrid"
+msgstr "Madrid"
+
+msgid "Malaga"
+msgstr "Malaga"
+
+msgid "Murcia"
+msgstr "Murcia"
+
+msgid "Navarre"
+msgstr "Navarre"
+
+msgid "Ourense"
+msgstr "Ourense"
+
+msgid "Asturias"
+msgstr "Asturias"
+
+msgid "Palencia"
+msgstr "Palencia"
+
+msgid "Las Palmas"
+msgstr "Las Palmas"
+
+msgid "Pontevedra"
+msgstr "Pontevedra"
+
+msgid "Salamanca"
+msgstr "Salamanca"
+
+msgid "Santa Cruz de Tenerife"
+msgstr "Santa Cruz de Tenerife"
+
+msgid "Cantabria"
+msgstr "Cantabria"
+
+msgid "Segovia"
+msgstr "Segovia"
+
+msgid "Seville"
+msgstr "Seville"
+
+msgid "Soria"
+msgstr "Soria"
+
+msgid "Tarragona"
+msgstr "Tarragona"
+
+msgid "Teruel"
+msgstr "Teruel"
+
+msgid "Toledo"
+msgstr "Toledo"
+
+msgid "Valencia"
+msgstr "Valencia"
+
+msgid "Valladolid"
+msgstr "Valladolid"
+
+msgid "Bizkaia"
+msgstr "Bizkaia"
+
+msgid "Zamora"
+msgstr "Zamora"
+
+msgid "Zaragoza"
+msgstr "Zaragoza"
+
+msgid "Ceuta"
+msgstr "Ceuta"
+
+msgid "Melilla"
+msgstr "Melilla"
+
+msgid "Andalusia"
+msgstr "Andalusia"
+
+msgid "Aragon"
+msgstr "Aragon"
+
+msgid "Principality of Asturias"
+msgstr "Principality of Asturias"
+
+msgid "Balearic Islands"
+msgstr "Balearic Islands"
+
+msgid "Basque Country"
+msgstr "Basque Country"
+
+msgid "Canary Islands"
+msgstr "Canary Islands"
+
+msgid "Castile-La Mancha"
+msgstr "Castile-La Mancha"
+
+msgid "Castile and Leon"
+msgstr "Castile and Leon"
+
+msgid "Catalonia"
+msgstr "Catalonia"
+
+msgid "Extremadura"
+msgstr "Extremadura"
+
+msgid "Galicia"
+msgstr "Galicia"
+
+msgid "Region of Murcia"
+msgstr "Region of Murcia"
+
+msgid "Foral Community of Navarre"
+msgstr "Foral Community of Navarre"
+
+msgid "Valencian Community"
+msgstr "Valencian Community"
+
+msgid "Autonomous city of Ceuta"
+msgstr "Autonomous city of Ceuta"
+
+msgid "Autonomous city of Mellila"
+msgstr ""
+
+msgid "Enter a valid postal code in the range and format 01XXX - 52XXX."
+msgstr "우편번호를 입력하세요. (01XXX - 52XXX 형식)"
+
+msgid "Please enter a valid NIF, NIE, or CIF."
+msgstr "올바른 NIF, NIE 또는 CIF를 입력하세요."
+
+msgid "Please enter a valid NIF or NIE."
+msgstr "올바른 NIF 또는 NIE를 입력하세요."
+
+msgid "Invalid checksum for NIF."
+msgstr "NIF의 체크섬이 틀립니다."
+
+msgid "Invalid checksum for NIE."
+msgstr "NIE의 체크섬이 틀립니다."
+
+msgid "Invalid checksum for CIF."
+msgstr "CIF의 체크섬이 틀립니다."
+
+msgid ""
+"Please enter a valid bank account number in format XXXX-XXXX-XX-XXXXXXXXXX."
+msgstr "올바른 계좌번호를 입력하세요. (XXXX-XXXX-XX-XXXXXXXXXX 형식)"
+
+msgid "Invalid checksum for bank account number."
+msgstr "계좌번호의 체크섬이 틀립니다."
+
+msgid "Spain postal code (five numbers)"
+msgstr "스페인 우편 번호 (5자리 숫자)"
+
+msgid "Identification National Document"
+msgstr "국가 주민등록 문서"
+
+msgid "Enter a valid Finnish social security number."
+msgstr "올바른 핀란드 사회보장 번호를 입력하세요."
+
+msgid "Zip code"
+msgstr "우편번호 "
+
+msgid "Select Department"
+msgstr "부서 선택"
+
+msgid "Select Region"
+msgstr "지역 선택"
+
+msgid "Enter a valid French National Identification number."
+msgstr "유효한 프랑스 국가 등록 번호를 입력하세요."
+
+msgid "Enter a valid French SIREN number."
+msgstr "유효한 프랑스 SIREN 번호를 입력하세요."
+
+msgid "Enter a valid French SIRET number."
+msgstr "유효한 프랑스 SIRET 번호를 입력하세요."
+
+msgid "Enter a valid French RNA number."
+msgstr ""
+
+msgid "SIREN Number"
+msgstr "SIREN 번호"
+
+msgid "SIRET Number"
+msgstr "SIRET 번호"
+
+msgid "RNA Number"
+msgstr ""
+
+msgid "Enter a valid postcode."
+msgstr "올바른 우편번호를 입력하세요."
+
+msgid "Bath and North East Somerset"
+msgstr ""
+
+msgid "Bedford"
+msgstr ""
+
+msgid "Berkshire"
+msgstr ""
+
+msgid "Blackburn with Darwen"
+msgstr ""
+
+msgid "Blackpool"
+msgstr ""
+
+msgid "Bournemouth"
+msgstr ""
+
+msgid "Brighton & Hove"
+msgstr ""
+
+msgid "Bristol"
+msgstr "브리스톨"
+
+msgid "Buckinghamshire"
+msgstr "버킹엄셔 주"
+
+msgid "Cambridgeshire"
+msgstr ""
+
+msgid "Central Bedfordshire"
+msgstr ""
+
+msgid "Cheshire East"
+msgstr ""
+
+msgid "Cheshire West and Chester"
+msgstr ""
+
+msgid "Cornwall"
+msgstr ""
+
+msgid "Cumbria"
+msgstr "컴브리아 주"
+
+msgid "Darlington"
+msgstr ""
+
+msgid "Derby"
+msgstr ""
+
+msgid "Derbyshire"
+msgstr "더비셔 주"
+
+msgid "Devon"
+msgstr "데번 주"
+
+msgid "Dorset"
+msgstr "Dorest 주"
+
+msgid "Durham"
+msgstr ""
+
+msgid "East Riding of Yorkshire"
+msgstr ""
+
+msgid "East Sussex"
+msgstr "이스트 서섹스 주"
+
+msgid "Essex"
+msgstr "에섹스 주"
+
+msgid "Gloucestershire"
+msgstr "글로스터셔 주"
+
+msgid "Greater Manchester"
+msgstr "그레이터 멘체스터 주"
+
+msgid "Halton"
+msgstr ""
+
+msgid "Hampshire"
+msgstr "햄프셔 주"
+
+msgid "Hartlepool"
+msgstr ""
+
+msgid "Herefordshire"
+msgstr ""
+
+msgid "Hertfordshire"
+msgstr "허트퍼드셔 주"
+
+msgid "Isle of Wight"
+msgstr ""
+
+msgid "Kent"
+msgstr "켄트 주"
+
+msgid "Kingston upon Hull"
+msgstr ""
+
+msgid "Lancashire"
+msgstr "랭커셔 주"
+
+msgid "Leicester"
+msgstr ""
+
+msgid "Leicestershire"
+msgstr "레스터셔 주"
+
+msgid "Lincolnshire"
+msgstr "링컨셔 주"
+
+msgid "London"
+msgstr "런던"
+
+msgid "Luton"
+msgstr ""
+
+msgid "Medway"
+msgstr ""
+
+msgid "Merseyside"
+msgstr "머시사이드 주"
+
+msgid "Middlesbrough"
+msgstr ""
+
+msgid "Milton Keynes"
+msgstr ""
+
+msgid "Norfolk"
+msgstr "노퍽 주"
+
+msgid "North East Lincolnshire"
+msgstr ""
+
+msgid "North Lincolnshire"
+msgstr ""
+
+msgid "North Somerset"
+msgstr ""
+
+msgid "North Yorkshire"
+msgstr "노스요크셔 주"
+
+msgid "Northamptonshire"
+msgstr "노스햄프턴 주"
+
+msgid "Northumberland"
+msgstr "노섬벌랜드 주"
+
+msgid "Nottingham"
+msgstr ""
+
+msgid "Nottinghamshire"
+msgstr "노팅험셔 주"
+
+msgid "Oxfordshire"
+msgstr "옥스포드셔 주"
+
+msgid "Peterborough"
+msgstr ""
+
+msgid "Plymouth"
+msgstr ""
+
+msgid "Poole"
+msgstr ""
+
+msgid "Portsmouth"
+msgstr ""
+
+msgid "Redcar and Cleveland"
+msgstr ""
+
+msgid "Rutland"
+msgstr ""
+
+msgid "Shropshire"
+msgstr "시롭셔 주"
+
+msgid "Somerset"
+msgstr "서머셋 주"
+
+msgid "South Gloucestershire"
+msgstr ""
+
+msgid "South Yorkshire"
+msgstr "사우스요크셔 주"
+
+msgid "Southampton"
+msgstr ""
+
+msgid "Southend-on-Sea"
+msgstr ""
+
+msgid "Staffordshire"
+msgstr "스태포드셔 주"
+
+msgid "Stockton-on-Tees"
+msgstr ""
+
+msgid "Stoke-on-Trent"
+msgstr ""
+
+msgid "Suffolk"
+msgstr "서퍽 주"
+
+msgid "Surrey"
+msgstr "서리 주"
+
+msgid "Swindon"
+msgstr ""
+
+msgid "Telford and Wrekin"
+msgstr ""
+
+msgid "Thurrock"
+msgstr ""
+
+msgid "Torbay"
+msgstr ""
+
+msgid "Tyne and Wear"
+msgstr "타인-웨어 주"
+
+msgid "Warrington"
+msgstr ""
+
+msgid "Warwickshire"
+msgstr "워릭셔 주"
+
+msgid "West Midlands"
+msgstr "웨스트미들랜즈"
+
+msgid "West Sussex"
+msgstr "웨스트서섹스 주"
+
+msgid "West Yorkshire"
+msgstr "웨스트요크셔 주"
+
+msgid "Wiltshire"
+msgstr "윌트셔 주"
+
+msgid "Worcestershire"
+msgstr "우스터셔 주"
+
+msgid "York"
+msgstr ""
+
+msgid "Antrim"
+msgstr ""
+
+msgid "Armagh"
+msgstr ""
+
+msgid "Down"
+msgstr ""
+
+msgid "Fermanagh"
+msgstr ""
+
+msgid "Londonderry"
+msgstr ""
+
+msgid "Tyrone"
+msgstr ""
+
+msgid "Blaenau Gwent"
+msgstr ""
+
+msgid "Bridgend"
+msgstr ""
+
+msgid "Caerphilly"
+msgstr ""
+
+msgid "Cardiff"
+msgstr ""
+
+msgid "Carmarthenshire"
+msgstr ""
+
+msgid "Ceredigion"
+msgstr ""
+
+msgid "Conwy"
+msgstr ""
+
+msgid "Denbighshire"
+msgstr ""
+
+msgid "Flintshire"
+msgstr ""
+
+msgid "Gwynedd"
+msgstr "귀네드 주"
+
+msgid "Isle of Anglesey"
+msgstr ""
+
+msgid "Merthyr Tydfil"
+msgstr ""
+
+msgid "Monmouthshire"
+msgstr ""
+
+msgid "Neath Port Talbot"
+msgstr ""
+
+msgid "Newport"
+msgstr ""
+
+msgid "Pembrokeshire"
+msgstr ""
+
+msgid "Powys"
+msgstr "포이스 주"
+
+msgid "Rhondda Cynon Taf"
+msgstr ""
+
+msgid "Swansea"
+msgstr ""
+
+msgid "Torfaen"
+msgstr ""
+
+msgid "Vale of Glamorgan"
+msgstr ""
+
+msgid "Wrexham"
+msgstr ""
+
+msgid "Aberdeen City"
+msgstr ""
+
+msgid "Aberdeenshire"
+msgstr ""
+
+msgid "Angus"
+msgstr ""
+
+msgid "Argyll and Bute"
+msgstr ""
+
+msgid "Clackmannanshire"
+msgstr ""
+
+msgid "Dumfries and Galloway"
+msgstr "덤프리스갤러웨이 주"
+
+msgid "Dundee City"
+msgstr ""
+
+msgid "East Ayrshire"
+msgstr ""
+
+msgid "East Dunbartonshire"
+msgstr ""
+
+msgid "East Lothian"
+msgstr ""
+
+msgid "East Renfrewshire"
+msgstr ""
+
+msgid "Edinburgh, City of"
+msgstr ""
+
+msgid "Falkirk"
+msgstr ""
+
+msgid "Fife"
+msgstr "파이프 주"
+
+msgid "Glasgow City"
+msgstr ""
+
+msgid "Highland"
+msgstr "하이랜드 주"
+
+msgid "Inverclyde"
+msgstr ""
+
+msgid "Midlothian"
+msgstr ""
+
+msgid "Moray"
+msgstr ""
+
+msgid "North Ayrshire"
+msgstr ""
+
+msgid "North Lanarkshire"
+msgstr ""
+
+msgid "Perth and Kinross"
+msgstr ""
+
+msgid "Renfrewshire"
+msgstr ""
+
+msgid "Scottish Borders"
+msgstr ""
+
+msgid "South Ayrshire"
+msgstr ""
+
+msgid "South Lanarkshire"
+msgstr ""
+
+msgid "Stirling"
+msgstr ""
+
+msgid "West Dunbartonshire"
+msgstr ""
+
+msgid "West Lothian"
+msgstr ""
+
+msgid "Na h-Eileanan Siar"
+msgstr ""
+
+msgid "Orkney Islands"
+msgstr "오크니 제도"
+
+msgid "Shetland Islands"
+msgstr "셰틀랜드 제도"
+
+msgid "England"
+msgstr "잉글랜드 주"
+
+msgid "Northern Ireland"
+msgstr "노던아일랜드 주"
+
+msgid "Wales"
+msgstr "웨일즈 주"
+
+msgid "Scotland"
+msgstr "스코틀랜드 주"
+
+msgid "An International Bank Account Number"
+msgstr ""
+
+msgid "Business Identifier Code"
+msgstr " 사업자 코드"
+
+#, python-format
+msgid "%(character)s is not a valid character for IBAN."
+msgstr ""
+
+#, python-format
+msgid "%(country_code)s IBANs must contain %(number)s characters."
+msgstr "%(country_code)s IBAN에는 반드시 %(number)s 문자가 포함됩니다."
+
+#, python-format
+msgid "%(country_code)s is not a valid country code for IBAN."
+msgstr "%(country_code)s는 유효한 IBAN 국가코드가 아닙니다."
+
+#, python-format
+msgid "%(country_code)s IBANs are not allowed in this field."
+msgstr "%(country_code)s IBAN 이 필드를 허용하지 않습니다."
+
+msgid "Not a valid IBAN."
+msgstr ""
+
+msgid "BIC codes have either 8 or 11 characters."
+msgstr "BIC 코드는 8자리 혹은 11자리 글자입니다."
+
+msgid "BIC codes only contain alphabet letters and digits."
+msgstr "BIC 코드에는 알파벳과 숫자만 허용됩니다."
+
+#, python-format
+msgid "%(institution_code)s is not a valid institution code."
+msgstr "%(institution_code)s 는 유효한 기관 코드가 아닙니다."
+
+#, python-format
+msgid "%(country_code)s is not a valid country code."
+msgstr "%(country_code)s 는 유효한 국가 코드가 아닙니다."
+
+#, python-format
+msgid "%(location_code)s is not a valid location code."
+msgstr "%(location_code)s 는 유효한 지역코드가 아닙니다."
+
+msgid "Not a valid EAN code."
+msgstr "유효한 EAN 코드가 아닙니다."
+
+#, python-format
+msgid "%(vatin)s is not a valid VAT identification number."
+msgstr ""
+
+msgid "Ahafo"
+msgstr ""
+
+msgid "Ashanti"
+msgstr ""
+
+msgid "Bono East"
+msgstr ""
+
+msgid "Brong Ahafo"
+msgstr ""
+
+msgid "Eastern"
+msgstr ""
+
+msgid "Greater Accra"
+msgstr ""
+
+msgid "North East"
+msgstr ""
+
+msgid "Northern"
+msgstr ""
+
+msgid "Oti"
+msgstr ""
+
+msgid "Savannah"
+msgstr ""
+
+msgid "Upper East"
+msgstr ""
+
+msgid "Upper West"
+msgstr ""
+
+msgid "Western"
+msgstr ""
+
+msgid "Western North"
+msgstr ""
+
+msgid "Volta"
+msgstr ""
+
+msgid "Enter a valid 5-digit greek postal code."
+msgstr "유효한 5자리의 그리스 우편번호를 입력하세요."
+
+msgid "Enter a valid greek tax number (9 digits)."
+msgstr "유요한 그리스 납세 번호를 입력하세요 (9자리)"
+
+msgid "Enter a valid greek social security number (AMKA - 11 digits)."
+msgstr "유효한 그리스 사회보장번호 (AMKA - 11자리)를 입력하세요."
+
+msgid "Enter a valid 13 digit JMBG"
+msgstr "유효한 13자리 JMBG 번호를 입력하세요."
+
+msgid "Error in date segment"
+msgstr ""
+
+msgid "Enter a valid 11 digit OIB"
+msgstr "유효한 11자리 OIB번호를 입력하세요."
+
+msgid "Enter a valid vehicle license plate number"
+msgstr "올바른 차량 등록 번호를 입력하세요."
+
+msgid "Enter a valid location code"
+msgstr "유효한 지역 코드를 입력하세요."
+
+msgid "Number part cannot be zero"
+msgstr ""
+
+msgid "Enter a valid 5 digit postal code"
+msgstr "5자리의 우편번호를 입력하세요."
+
+msgid "Enter a valid 19 digit JMBAG starting with 601983"
+msgstr "601983으로 시작하는 유효한 JMBAG 문자열을 입력하세요."
+
+msgid "Card issue number cannot be zero"
+msgstr ""
+
+msgid "Grad Zagreb"
+msgstr ""
+
+msgid "Bjelovarsko-bilogorska županija"
+msgstr ""
+
+msgid "Brodsko-posavska županija"
+msgstr ""
+
+msgid "Dubrovačko-neretvanska županija"
+msgstr ""
+
+msgid "Istarska županija"
+msgstr ""
+
+msgid "Karlovačka županija"
+msgstr ""
+
+msgid "Koprivničko-križevačka županija"
+msgstr ""
+
+msgid "Krapinsko-zagorska županija"
+msgstr ""
+
+msgid "Ličko-senjska županija"
+msgstr ""
+
+msgid "Međimurska županija"
+msgstr ""
+
+msgid "Osječko-baranjska županija"
+msgstr ""
+
+msgid "Požeško-slavonska županija"
+msgstr ""
+
+msgid "Primorsko-goranska županija"
+msgstr ""
+
+msgid "Sisačko-moslavačka županija"
+msgstr ""
+
+msgid "Splitsko-dalmatinska županija"
+msgstr ""
+
+msgid "Šibensko-kninska županija"
+msgstr ""
+
+msgid "Varaždinska županija"
+msgstr ""
+
+msgid "Virovitičko-podravska županija"
+msgstr ""
+
+msgid "Vukovarsko-srijemska županija"
+msgstr ""
+
+msgid "Zadarska županija"
+msgstr ""
+
+msgid "Zagrebačka županija"
+msgstr ""
+
+msgid "Bács-Kiskun"
+msgstr ""
+
+msgid "Baranya"
+msgstr ""
+
+msgid "Békés"
+msgstr ""
+
+msgid "Borsod-Abaúj-Zemplén"
+msgstr ""
+
+msgid "Csongrád"
+msgstr ""
+
+msgid "Fejér"
+msgstr ""
+
+msgid "Győr-Moson-Sopron"
+msgstr ""
+
+msgid "Hajdú-Bihar"
+msgstr ""
+
+msgid "Heves"
+msgstr ""
+
+msgid "Jász-Nagykun-Szolnok"
+msgstr ""
+
+msgid "Komárom-Esztergom"
+msgstr ""
+
+msgid "Nógrád"
+msgstr ""
+
+msgid "Pest"
+msgstr ""
+
+msgid "Somogy"
+msgstr ""
+
+msgid "Szabolcs-Szatmár-Bereg"
+msgstr ""
+
+msgid "Tolna"
+msgstr ""
+
+msgid "Vas"
+msgstr ""
+
+msgid "Veszprém"
+msgstr ""
+
+msgid "Zala"
+msgstr ""
+
+msgid "Enter a valid post code"
+msgstr "올바른 우편번호를 입력하세요."
+
+msgid "Enter a valid NIK/KTP number"
+msgstr "올바른 NIK/KTP 번호를 입력하세요."
+
+msgid "Aceh"
+msgstr "Aceh"
+
+msgid "Bali"
+msgstr "Bali"
+
+msgid "Banten"
+msgstr "Banten"
+
+msgid "Bengkulu"
+msgstr "Bengkulu"
+
+msgid "Yogyakarta"
+msgstr "Yogyakarta"
+
+msgid "Jakarta"
+msgstr "Jakarta"
+
+msgid "Gorontalo"
+msgstr "Gorontalo"
+
+msgid "Jambi"
+msgstr "Jambi"
+
+msgid "Jawa Barat"
+msgstr "Jawa Barat"
+
+msgid "Jawa Tengah"
+msgstr "Jawa Tengah"
+
+msgid "Jawa Timur"
+msgstr "Jawa Timur"
+
+msgid "Kalimantan Barat"
+msgstr "Kalimantan Barat"
+
+msgid "Kalimantan Selatan"
+msgstr "Kalimantan Selatan"
+
+msgid "Kalimantan Tengah"
+msgstr "Kalimantan Tengah"
+
+msgid "Kalimantan Timur"
+msgstr "Kalimantan Timur"
+
+msgid "Kalimantan Utara"
+msgstr ""
+
+msgid "Kepulauan Bangka-Belitung"
+msgstr "Kepulauan Bangka-Belitung"
+
+msgid "Kepulauan Riau"
+msgstr "Kepulauan Riau"
+
+msgid "Lampung"
+msgstr "Lampung"
+
+msgid "Maluku"
+msgstr "Maluku"
+
+msgid "Maluku Utara"
+msgstr "Maluku Utara"
+
+msgid "Nusa Tenggara Barat"
+msgstr "Nusa Tenggara Barat"
+
+msgid "Nusa Tenggara Timur"
+msgstr "Nusa Tenggara Timur"
+
+msgid "Papua"
+msgstr "Papua"
+
+msgid "Papua Barat"
+msgstr "Papua Barat"
+
+msgid "Riau"
+msgstr "Riau"
+
+msgid "Sulawesi Barat"
+msgstr "Sulawesi Barat"
+
+msgid "Sulawesi Selatan"
+msgstr "Sulawesi Selatan"
+
+msgid "Sulawesi Tengah"
+msgstr "Sulawesi Tengah"
+
+msgid "Sulawesi Tenggara"
+msgstr "Sulawesi Tenggara"
+
+msgid "Sulawesi Utara"
+msgstr "Sulawesi Utara"
+
+msgid "Sumatera Barat"
+msgstr "Sumatera Barat"
+
+msgid "Sumatera Selatan"
+msgstr "Sumatera Selatan"
+
+msgid "Sumatera Utara"
+msgstr "Sumatera Utara"
+
+msgid "Magelang"
+msgstr ""
+
+msgid "Surakarta - Solo"
+msgstr "Surakarta - Solo"
+
+msgid "Madiun"
+msgstr ""
+
+msgid "Kediri"
+msgstr ""
+
+msgid "Tapanuli"
+msgstr ""
+
+msgid "Nanggroe Aceh Darussalam"
+msgstr "Nanggroe Aceh Darussalam"
+
+msgid "Kepulauan Bangka Belitung"
+msgstr ""
+
+msgid "Corps Consulate"
+msgstr "Corps Consulate"
+
+msgid "Corps Diplomatic"
+msgstr "Corps Diplomatic"
+
+msgid "Bandung"
+msgstr "Bandung"
+
+msgid "Sulawesi Utara Daratan"
+msgstr "Sulawesi Utara Daratan"
+
+msgid "NTT - Timor"
+msgstr "NTT - Timor"
+
+msgid "Sulawesi Utara Kepulauan"
+msgstr "Sulawesi Utara Kepulauan"
+
+msgid "NTB - Lombok"
+msgstr "NTB - Lombok"
+
+msgid "Papua dan Papua Barat"
+msgstr "Papua dan Papua Barat"
+
+msgid "Cirebon"
+msgstr ""
+
+msgid "NTB - Sumbawa"
+msgstr ""
+
+msgid "NTT - Flores"
+msgstr "NTT - Flores"
+
+msgid "NTT - Sumba"
+msgstr ""
+
+msgid "Bogor"
+msgstr "Bogor"
+
+msgid "Pekalongan"
+msgstr ""
+
+msgid "Semarang"
+msgstr "Semarang"
+
+msgid "Pati"
+msgstr ""
+
+msgid "Surabaya"
+msgstr "Surabaya"
+
+msgid "Madura"
+msgstr ""
+
+msgid "Malang"
+msgstr ""
+
+msgid "Jember"
+msgstr ""
+
+msgid "Banyumas"
+msgstr ""
+
+msgid "Federal Government"
+msgstr "연방 정부"
+
+msgid "Bojonegoro"
+msgstr ""
+
+msgid "Purwakarta"
+msgstr ""
+
+msgid "Sidoarjo"
+msgstr ""
+
+msgid "Garut"
+msgstr ""
+
+msgid "Enter a valid Eircode."
+msgstr "유효한 Eircode를 입력하세요."
+
+msgid "Carlow"
+msgstr ""
+
+msgid "Cavan"
+msgstr "Cavan"
+
+msgid "Clare"
+msgstr "Clare"
+
+msgid "Cork"
+msgstr "Cork"
+
+msgid "Donegal"
+msgstr "Donegal"
+
+msgid "Dublin"
+msgstr "Dublin"
+
+msgid "Galway"
+msgstr "Galway"
+
+msgid "Kerry"
+msgstr "Kerry"
+
+msgid "Kildare"
+msgstr "Kildare"
+
+msgid "Kilkenny"
+msgstr "Kilkenny"
+
+msgid "Laois"
+msgstr "Laois"
+
+msgid "Leitrim"
+msgstr "Leitrim"
+
+msgid "Limerick"
+msgstr ""
+
+msgid "Longford"
+msgstr "Longford"
+
+msgid "Louth"
+msgstr "Louth"
+
+msgid "Mayo"
+msgstr "Mayo"
+
+msgid "Meath"
+msgstr "Meath"
+
+msgid "Monaghan"
+msgstr "Monaghan"
+
+msgid "Offaly"
+msgstr "Offaly"
+
+msgid "Roscommon"
+msgstr "Roscommon"
+
+msgid "Sligo"
+msgstr "Sligo"
+
+msgid "Tipperary"
+msgstr ""
+
+msgid "Waterford"
+msgstr "Waterford"
+
+msgid "Westmeath"
+msgstr ""
+
+msgid "Wexford"
+msgstr "Wexford"
+
+msgid "Wicklow"
+msgstr "Wicklow"
+
+msgid "Enter a postal code in the format XXXXXXX (or XXXXX) - digits only"
+msgstr "XXXXXXX (또는 XXXXX)으로 되어 있는 우편번호의 숫자만 입력하세요. "
+
+msgid "Enter a valid ID number."
+msgstr "올바른 ID 번호를 입력하세요."
+
+msgid "Enter a zip code in the format XXXXXX or XXX XXX."
+msgstr "우편번호를 XXXXXX 또는 XXX XXX 형식으로 입력하세요."
+
+msgid "Enter an Indian state or territory."
+msgstr "인도의 주명 혹은 지역명을 입력하세요."
+
+msgid ""
+"Enter a valid Aadhaar number in XXXX XXXX XXXX or XXXX-XXXX-XXXX format."
+msgstr "XXXX XXXX XXXX 또는 XXXX-XXXX-XXXX 형식으로 Aadhaar 번호를 입력하세요."
+
+msgid "Please enter a valid Indian PAN card number."
+msgstr ""
+
+msgid "Indian state (two uppercase letters)"
+msgstr ""
+
+msgid "PAN Card number field"
+msgstr ""
+
+msgid "Enter a postal code in the format XXXXXXXXXX - digits only"
+msgstr "XXXXXXXXXX 형식의 우편번호의 숫자만 입력하세요."
+
+msgid "Alborz"
+msgstr ""
+
+msgid "Ardabil"
+msgstr ""
+
+msgid "Azerbaijan East"
+msgstr ""
+
+msgid "Azerbaijan Wast"
+msgstr ""
+
+msgid "Bushehr"
+msgstr ""
+
+msgid "Chahar Mahaal and Bakhtiari"
+msgstr ""
+
+msgid "Fars"
+msgstr ""
+
+msgid "Gilan"
+msgstr ""
+
+msgid "Golestan"
+msgstr ""
+
+msgid "Hamadan"
+msgstr ""
+
+msgid "Hormozgan"
+msgstr ""
+
+msgid "Ilam"
+msgstr ""
+
+msgid "Isfahan"
+msgstr ""
+
+msgid "Kerman"
+msgstr ""
+
+msgid "Kermanshah"
+msgstr ""
+
+msgid "Khorasan North"
+msgstr ""
+
+msgid "Khorasan Razavi"
+msgstr ""
+
+msgid "Khorasan South"
+msgstr ""
+
+msgid "Khuzestan"
+msgstr ""
+
+msgid "Kohgiluyeh and Boyer-Ahmad"
+msgstr ""
+
+msgid "Kurdistan"
+msgstr ""
+
+msgid "Lorestan"
+msgstr ""
+
+msgid "Markazi"
+msgstr ""
+
+msgid "Mazandaran"
+msgstr ""
+
+msgid "Qazvin"
+msgstr ""
+
+msgid "Qom"
+msgstr ""
+
+msgid "Semnan"
+msgstr ""
+
+msgid "Sistan and Baluchestan"
+msgstr ""
+
+msgid "Tehran"
+msgstr ""
+
+msgid "Yazd"
+msgstr ""
+
+msgid "Zanjan"
+msgstr ""
+
+msgid ""
+"Enter a valid Icelandic identification number. The format is XXXXXX-XXXX."
+msgstr "올바른 아이슬란드 주민번호를 입력하세요. (XXXXXX-XXXX 형식)"
+
+msgid "The Icelandic identification number is not valid."
+msgstr "아이슬란드 주민번호가 올바르지 않습니다."
+
+msgid "Enter a valid zip code."
+msgstr "올바른 우편번호를 입력하세요."
+
+msgid "Enter a valid Tax code."
+msgstr "유효한 납세 번호를 입력하세요."
+
+msgid "Enter a valid VAT number."
+msgstr "올바른 VAT 번호를 입력하세요."
+
+msgid "Check digit does not match."
+msgstr ""
+
+msgid "Enter a postal code in the format XXXXXXX or XXX-XXXX."
+msgstr "우편번호를 입력하세요. (XXXXXXX or XXX-XXXX 형식)"
+
+msgid "Hokkaido"
+msgstr "홋카이도"
+
+msgid "Aomori"
+msgstr "아오모리 현"
+
+msgid "Iwate"
+msgstr "이와테 현"
+
+msgid "Miyagi"
+msgstr "미야기 현"
+
+msgid "Akita"
+msgstr "아키타 현"
+
+msgid "Yamagata"
+msgstr "야마가타 현"
+
+msgid "Fukushima"
+msgstr "후쿠시마 현"
+
+msgid "Ibaraki"
+msgstr "이바라키 현"
+
+msgid "Tochigi"
+msgstr "도치기 현"
+
+msgid "Gunma"
+msgstr "군마 현"
+
+msgid "Saitama"
+msgstr "사이타마 현"
+
+msgid "Chiba"
+msgstr "지바 현"
+
+msgid "Tokyo"
+msgstr "도쿄 도"
+
+msgid "Kanagawa"
+msgstr "카나가와 현"
+
+msgid "Niigata"
+msgstr "니가타 현"
+
+msgid "Toyama"
+msgstr "도야마 현"
+
+msgid "Ishikawa"
+msgstr "이시카와 현"
+
+msgid "Fukui"
+msgstr "후쿠이 현"
+
+msgid "Yamanashi"
+msgstr "야마나시 현"
+
+msgid "Nagano"
+msgstr "나가노 현"
+
+msgid "Gifu"
+msgstr "기후 현"
+
+msgid "Shizuoka"
+msgstr "시즈오카 현"
+
+msgid "Aichi"
+msgstr "아이치 현"
+
+msgid "Mie"
+msgstr "미에 현"
+
+msgid "Shiga"
+msgstr "시가 현"
+
+msgid "Kyoto"
+msgstr "교토 부"
+
+msgid "Osaka"
+msgstr "오사카 부"
+
+msgid "Hyogo"
+msgstr "효고 현"
+
+msgid "Nara"
+msgstr "나라 현"
+
+msgid "Wakayama"
+msgstr "와카야마 현"
+
+msgid "Tottori"
+msgstr "돗토리 현"
+
+msgid "Shimane"
+msgstr "시마네 현"
+
+msgid "Okayama"
+msgstr "아카야마 현"
+
+msgid "Hiroshima"
+msgstr "히로시마 현"
+
+msgid "Yamaguchi"
+msgstr "야마구치 현"
+
+msgid "Tokushima"
+msgstr "도구시마 현"
+
+msgid "Kagawa"
+msgstr "카가와 현"
+
+msgid "Ehime"
+msgstr "에히메 현"
+
+msgid "Kochi"
+msgstr "고치 현"
+
+msgid "Fukuoka"
+msgstr "후쿠오카 현"
+
+msgid "Saga"
+msgstr "사가 현"
+
+msgid "Nagasaki"
+msgstr "나가사키 현"
+
+msgid "Kumamoto"
+msgstr "구마모토 현"
+
+msgid "Oita"
+msgstr "오이타 현"
+
+msgid "Miyazaki"
+msgstr "미야자키 현"
+
+msgid "Kagoshima"
+msgstr "가고시마 현"
+
+msgid "Okinawa"
+msgstr "오키나와 현"
+
+msgid "Enter a valid Kuwaiti Civil ID number"
+msgstr "올바른 쿠웨이트 주민번호를 입력하세요."
+
+msgid "Kuwait City"
+msgstr ""
+
+msgid "Abdullah Al-Salem"
+msgstr ""
+
+msgid "Adailiya"
+msgstr ""
+
+msgid "Bneid Al Qar"
+msgstr ""
+
+msgid "Daiya"
+msgstr ""
+
+msgid "Dasma"
+msgstr ""
+
+msgid "Dasman"
+msgstr ""
+
+msgid "Doha"
+msgstr ""
+
+msgid "Faiha"
+msgstr ""
+
+msgid "Jaber Al Ahmad"
+msgstr ""
+
+msgid "Jibla"
+msgstr ""
+
+msgid "Kaifan"
+msgstr ""
+
+msgid "Khaldiya"
+msgstr ""
+
+msgid "Kuwait Free Trade Zone"
+msgstr ""
+
+msgid "Mansouriya"
+msgstr ""
+
+msgid "Mirqab"
+msgstr ""
+
+msgid "Mubarekiya Camps"
+msgstr ""
+
+msgid "Nahdha"
+msgstr ""
+
+msgid "North West Al-Sulaibikhat"
+msgstr ""
+
+msgid "Nuzha"
+msgstr ""
+
+msgid "Qadsiya"
+msgstr ""
+
+msgid "Qairawan"
+msgstr ""
+
+msgid "Qortuba"
+msgstr ""
+
+msgid "Rawda"
+msgstr ""
+
+msgid "Salhiya"
+msgstr ""
+
+msgid "Shamiya"
+msgstr ""
+
+msgid "Sharq"
+msgstr ""
+
+msgid "Shuwaikh Administrative"
+msgstr ""
+
+msgid "Shuwaikh Industrial"
+msgstr ""
+
+msgid "Shuwaikh Residential"
+msgstr ""
+
+msgid "Sulaibikhat"
+msgstr ""
+
+msgid "Surra"
+msgstr ""
+
+msgid "Yarmouk"
+msgstr ""
+
+msgid "Farwaniya"
+msgstr ""
+
+msgid "Abbasiya"
+msgstr ""
+
+msgid "Abdullah Al Mubarak Al Sabah"
+msgstr ""
+
+msgid "Abraq Khaitan"
+msgstr ""
+
+msgid "Al-Dajeej"
+msgstr ""
+
+msgid "Al-Shadadiya"
+msgstr ""
+
+msgid "Andalous"
+msgstr ""
+
+msgid "Ardiya"
+msgstr ""
+
+msgid "Ardiya Small Industrial"
+msgstr ""
+
+msgid "Ardiya Storage Zone"
+msgstr ""
+
+msgid "Firdous"
+msgstr ""
+
+msgid "Ishbiliya"
+msgstr ""
+
+msgid "Jeleeb Al-Shuyoukh"
+msgstr ""
+
+msgid "Khaitan"
+msgstr ""
+
+msgid "Omariya"
+msgstr ""
+
+msgid "Rabia"
+msgstr ""
+
+msgid "Rai"
+msgstr ""
+
+msgid "Rehab"
+msgstr ""
+
+msgid "Rigai"
+msgstr ""
+
+msgid "Sabah Al Nasser"
+msgstr ""
+
+msgid "South Khaitan - Exhibits"
+msgstr ""
+
+msgid "Mubarak Al Kabir"
+msgstr ""
+
+msgid "Abu Al Hasaniya"
+msgstr ""
+
+msgid "Abu Fatira"
+msgstr ""
+
+msgid "Adan"
+msgstr ""
+
+msgid "Al-Masayel"
+msgstr ""
+
+msgid "Coast Strip B"
+msgstr ""
+
+msgid "Fnaitees"
+msgstr ""
+
+msgid "Messila"
+msgstr ""
+
+msgid "Mubarak Al Kabeer"
+msgstr ""
+
+msgid "Qurain"
+msgstr ""
+
+msgid "Qusor"
+msgstr ""
+
+msgid "Sabah Al Salem"
+msgstr ""
+
+msgid "Sabhan Industrial Area"
+msgstr ""
+
+msgid "South Wista"
+msgstr ""
+
+msgid "West Abu Fatira Small Industrial"
+msgstr ""
+
+msgid "Hawally"
+msgstr ""
+
+msgid "Al-Siddeeq"
+msgstr ""
+
+msgid "Anjafa"
+msgstr ""
+
+msgid "Bayan"
+msgstr ""
+
+msgid "Hateen"
+msgstr ""
+
+msgid "Jabriya"
+msgstr ""
+
+msgid "Maidan Hawally"
+msgstr ""
+
+msgid "Mishref"
+msgstr ""
+
+msgid "Mubarak Al-Abdullah"
+msgstr ""
+
+msgid "Rumaithiya"
+msgstr ""
+
+msgid "Al-Salam"
+msgstr ""
+
+msgid "Salmiya"
+msgstr ""
+
+msgid "Salwa"
+msgstr ""
+
+msgid "Shaab"
+msgstr ""
+
+msgid "Shuhada"
+msgstr ""
+
+msgid "Zahra"
+msgstr ""
+
+msgid "Ahmadi"
+msgstr ""
+
+msgid "Abu Halifa"
+msgstr ""
+
+msgid "Al Khiran"
+msgstr ""
+
+msgid "Al Wafrah"
+msgstr ""
+
+msgid "Al-Nuwaiseeb"
+msgstr ""
+
+msgid "Al-Riqqa"
+msgstr ""
+
+msgid "Ali Sabah Al Salem"
+msgstr ""
+
+msgid "Assabahiyah"
+msgstr ""
+
+msgid "Bnaider"
+msgstr ""
+
+msgid "Dahar"
+msgstr ""
+
+msgid "Eqaila"
+msgstr ""
+
+msgid "Fahad Al Ahmad"
+msgstr ""
+
+msgid "Fahaheel"
+msgstr ""
+
+msgid "Fintas"
+msgstr ""
+
+msgid "Hadiya"
+msgstr ""
+
+msgid "Jaber Al Ali"
+msgstr ""
+
+msgid "Mahboula"
+msgstr ""
+
+msgid "Mangaf"
+msgstr ""
+
+msgid "Sabah Al Ahmad"
+msgstr ""
+
+msgid "Al Dubaiya"
+msgstr ""
+
+msgid "Mina Abdullah"
+msgstr ""
+
+msgid "Shuaiba Block 1"
+msgstr ""
+
+msgid "West Industrial Shuaiba"
+msgstr ""
+
+msgid "Zour"
+msgstr ""
+
+msgid "Jahra"
+msgstr ""
+
+msgid "Al Sulaibiya Industrial 1"
+msgstr ""
+
+msgid "Al Sulaibiya Industrial 2"
+msgstr ""
+
+msgid "Amgarah Industrial Area"
+msgstr ""
+
+msgid "Naeem"
+msgstr ""
+
+msgid "Naseem"
+msgstr ""
+
+msgid "Oyoun"
+msgstr ""
+
+msgid "Qasr"
+msgstr ""
+
+msgid "Saad Al Abdullah"
+msgstr ""
+
+msgid "Sulaibiya"
+msgstr ""
+
+msgid "Taima'"
+msgstr ""
+
+msgid "Waha"
+msgstr ""
+
+msgid "Farwaniyah"
+msgstr ""
+
+msgid "Capital"
+msgstr ""
+
+msgid "Hawalli"
+msgstr ""
+
+msgid "Enter a postal code in format NNNNN"
+msgstr ""
+
+msgid "Kandy"
+msgstr ""
+
+msgid "Matale"
+msgstr ""
+
+msgid "Nuwara Eliya"
+msgstr ""
+
+msgid "Anuradhapura"
+msgstr ""
+
+msgid "Polonnaruwa"
+msgstr ""
+
+msgid "Jaffna"
+msgstr ""
+
+msgid "Kilinochchi"
+msgstr ""
+
+msgid "Mannar"
+msgstr ""
+
+msgid "Vavuniya"
+msgstr ""
+
+msgid "Mullativu"
+msgstr ""
+
+msgid "Alambil"
+msgstr ""
+
+msgid "Ampara"
+msgstr ""
+
+msgid "Batticaloa"
+msgstr ""
+
+msgid "Trincomalee"
+msgstr ""
+
+msgid "Kurunagala"
+msgstr ""
+
+msgid "Puttalam"
+msgstr ""
+
+msgid "Galle"
+msgstr ""
+
+msgid "Hambanthota"
+msgstr ""
+
+msgid "Mathara"
+msgstr ""
+
+msgid "Badulla"
+msgstr ""
+
+msgid "Monaragala"
+msgstr ""
+
+msgid "Kegalle"
+msgstr ""
+
+msgid "Rathnapura"
+msgstr ""
+
+msgid "Colombo"
+msgstr ""
+
+msgid "Gampaha"
+msgstr ""
+
+msgid "Kaluthara"
+msgstr ""
+
+msgid "North Central"
+msgstr ""
+
+msgid "North Western"
+msgstr ""
+
+msgid "Sabaragamuwa"
+msgstr ""
+
+msgid "Southern"
+msgstr ""
+
+msgid "Uva"
+msgstr ""
+
+msgid "ID Code consists of exactly 11 decimal digits."
+msgstr "ID 코드는 정확히 11자리 숫자 입니다."
+
+msgid "Wrong ID Code checksum."
+msgstr "ID Code 첵크섬이 잘못되었습니다."
+
+msgid "ID Code contains invalid date."
+msgstr "ID Code가 잘못된 날짜를 포함하고 있습니다."
+
+msgid "Enter a postal code in the format XXXXX or LT-XXXXX."
+msgstr "유효한 우편번호를 XXXXX  또는 LT-XXXXX 형식으로 입력하세요."
+
+msgid "Alytus"
+msgstr ""
+
+msgid "Kaunas"
+msgstr ""
+
+msgid "Klaipėda"
+msgstr ""
+
+msgid "Marijampolė"
+msgstr ""
+
+msgid "Panevėžys"
+msgstr ""
+
+msgid "Šiauliai"
+msgstr ""
+
+msgid "Tauragė"
+msgstr ""
+
+msgid "Telšiai"
+msgstr ""
+
+msgid "Utena"
+msgstr ""
+
+msgid "Vilnius"
+msgstr ""
+
+msgid "Akmenė district"
+msgstr ""
+
+msgid "Alytus city"
+msgstr ""
+
+msgid "Alytus district"
+msgstr ""
+
+msgid "Anykščiai district"
+msgstr ""
+
+msgid "Birštonas"
+msgstr ""
+
+msgid "Biržai district"
+msgstr ""
+
+msgid "Druskininkai"
+msgstr ""
+
+msgid "Elektrėnai"
+msgstr ""
+
+msgid "Ignalina district"
+msgstr ""
+
+msgid "Jonava district"
+msgstr ""
+
+msgid "Joniškis district"
+msgstr ""
+
+msgid "Jurbarkas district"
+msgstr ""
+
+msgid "Kaišiadorys district"
+msgstr ""
+
+msgid "Kalvarija"
+msgstr ""
+
+msgid "Kaunas city"
+msgstr ""
+
+msgid "Kaunas district"
+msgstr ""
+
+msgid "Kazlų Rūda"
+msgstr ""
+
+msgid "Kėdainiai district"
+msgstr ""
+
+msgid "Kelmė district"
+msgstr ""
+
+msgid "Klaipėda city"
+msgstr ""
+
+msgid "Klaipėda district"
+msgstr ""
+
+msgid "Kretinga district"
+msgstr ""
+
+msgid "Kupiškis district"
+msgstr ""
+
+msgid "Lazdijai district"
+msgstr ""
+
+msgid "Mažeikiai district"
+msgstr ""
+
+msgid "Molėtai district"
+msgstr ""
+
+msgid "Neringa"
+msgstr ""
+
+msgid "Pagėgiai"
+msgstr ""
+
+msgid "Pakruojis district"
+msgstr ""
+
+msgid "Palanga city"
+msgstr ""
+
+msgid "Panevėžys city"
+msgstr ""
+
+msgid "Panevėžys district"
+msgstr ""
+
+msgid "Pasvalys district"
+msgstr ""
+
+msgid "Plungė district"
+msgstr ""
+
+msgid "Prienai district"
+msgstr ""
+
+msgid "Radviliškis district"
+msgstr ""
+
+msgid "Raseiniai district"
+msgstr ""
+
+msgid "Rietavas"
+msgstr ""
+
+msgid "Rokiškis district"
+msgstr ""
+
+msgid "Skuodas district"
+msgstr ""
+
+msgid "Šakiai district"
+msgstr ""
+
+msgid "Šalčininkai district"
+msgstr ""
+
+msgid "Šiauliai city"
+msgstr ""
+
+msgid "Šiauliai district"
+msgstr ""
+
+msgid "Šilalė district"
+msgstr ""
+
+msgid "Šilutė district"
+msgstr ""
+
+msgid "Širvintos district"
+msgstr ""
+
+msgid "Švenčionys district"
+msgstr ""
+
+msgid "Tauragė district"
+msgstr ""
+
+msgid "Telšiai district"
+msgstr ""
+
+msgid "Trakai district"
+msgstr ""
+
+msgid "Ukmergė district"
+msgstr ""
+
+msgid "Utena district"
+msgstr ""
+
+msgid "Varėna district"
+msgstr ""
+
+msgid "Vilkaviškis district"
+msgstr ""
+
+msgid "Vilnius city"
+msgstr ""
+
+msgid "Vilnius district"
+msgstr ""
+
+msgid "Visaginas"
+msgstr ""
+
+msgid "Zarasai district"
+msgstr ""
+
+msgid "Enter a postal code in the format XXXX or LV-XXXX."
+msgstr "우편번호를 XXXX 또는 LV-XXXX 형식으로 입력하세요."
+
+msgid "Enter a Latvian personal code in format XXXXXX-XXXXX."
+msgstr "라트비아 주민 코드를 XXXXXX-XXXXX 형식으로 입력하세요."
+
+msgid "Enter a valid Latvian personal code."
+msgstr "유효한 라트비아 주민 코드를 입력하세요."
+
+msgid "Daugavpils"
+msgstr ""
+
+msgid "Jelgava"
+msgstr ""
+
+msgid "Jūrmala"
+msgstr ""
+
+msgid "Liepāja"
+msgstr ""
+
+msgid "Rēzekne"
+msgstr ""
+
+msgid "Riga"
+msgstr ""
+
+msgid "Ventspils"
+msgstr ""
+
+msgid "Aizkraukle municipality"
+msgstr ""
+
+msgid "Alūksne municipality"
+msgstr ""
+
+msgid "Ādaži municipality"
+msgstr ""
+
+msgid "Balvi municipality"
+msgstr ""
+
+msgid "Bauska municipality"
+msgstr ""
+
+msgid "Cēsis municipality"
+msgstr ""
+
+msgid "Dobele municipality"
+msgstr ""
+
+msgid "Gulbene municipality"
+msgstr ""
+
+msgid "Jelgava municipality"
+msgstr ""
+
+msgid "Jēkabpils municipality"
+msgstr ""
+
+msgid "Krāslava municipality"
+msgstr ""
+
+msgid "Kuldīga municipality"
+msgstr ""
+
+msgid "Ķekava municipality"
+msgstr ""
+
+msgid "Limbaži municipality"
+msgstr ""
+
+msgid "Līvāni municipality"
+msgstr ""
+
+msgid "Ludza municipality"
+msgstr ""
+
+msgid "Madona municipality"
+msgstr ""
+
+msgid "Mārupe municipality"
+msgstr ""
+
+msgid "Ogre municipality"
+msgstr ""
+
+msgid "Olaine municipality"
+msgstr ""
+
+msgid "Preiļi municipality"
+msgstr ""
+
+msgid "Rēzekne municipality"
+msgstr ""
+
+msgid "Ropaži municipality"
+msgstr ""
+
+msgid "Salaspils municipality"
+msgstr ""
+
+msgid "Saldus municipality"
+msgstr ""
+
+msgid "Saulkrasti municipality"
+msgstr ""
+
+msgid "Sigulda municipality"
+msgstr ""
+
+msgid "Smiltene municipality"
+msgstr ""
+
+msgid "Talsi municipality"
+msgstr ""
+
+msgid "Tukums municipality"
+msgstr ""
+
+msgid "Valka municipality"
+msgstr ""
+
+msgid "Varakļāni municipality"
+msgstr ""
+
+msgid "Ventspils municipality"
+msgstr ""
+
+msgid "Augšdaugava municipality"
+msgstr ""
+
+msgid "Dienvidkurzeme municipality"
+msgstr ""
+
+msgid "Valmiera municipality"
+msgstr ""
+
+msgid "Enter a postal code in the format XXXXX."
+msgstr "XXXXX형식의 우편 번호를 입력하세요."
+
+msgid "Postal code"
+msgstr "우편번호"
+
+msgid "Select Province"
+msgstr ""
+
+msgid "Enter a valid Moroccan CIN number."
+msgstr ""
+
+msgid "CIN Number"
+msgstr ""
+
+msgid "Al Hoceima"
+msgstr ""
+
+msgid "Larache"
+msgstr ""
+
+msgid "M’Diq - Fnideq"
+msgstr ""
+
+msgid "Tetouan"
+msgstr ""
+
+msgid "Chefchaouene"
+msgstr ""
+
+msgid "Tanger - Assilah"
+msgstr ""
+
+msgid "Fahs - Anjra"
+msgstr ""
+
+msgid "Ouezzane"
+msgstr ""
+
+msgid "Driouch"
+msgstr ""
+
+msgid "Nador"
+msgstr ""
+
+msgid "Berkan"
+msgstr ""
+
+msgid "Taourirt"
+msgstr ""
+
+msgid "Jerada"
+msgstr ""
+
+msgid "Guercif"
+msgstr ""
+
+msgid "Feguig"
+msgstr ""
+
+msgid "Oujda - Angad"
+msgstr ""
+
+msgid "El Hajeb"
+msgstr ""
+
+msgid "Ifrane"
+msgstr ""
+
+msgid "Boulemane"
+msgstr ""
+
+msgid "Taza"
+msgstr ""
+
+msgid "Taounate"
+msgstr ""
+
+msgid "Sefrou"
+msgstr ""
+
+msgid "Fès"
+msgstr ""
+
+msgid "Meknès"
+msgstr ""
+
+msgid "Moulay Yacoub"
+msgstr ""
+
+msgid "Khémisset"
+msgstr ""
+
+msgid "Rabat"
+msgstr ""
+
+msgid "Skhirate - Temara"
+msgstr ""
+
+msgid "Kénitra"
+msgstr ""
+
+msgid "Salé"
+msgstr ""
+
+msgid "Sidi Slimane"
+msgstr ""
+
+msgid "Sidi Kacem"
+msgstr ""
+
+msgid "Casablanca"
+msgstr ""
+
+msgid "Mohamedia"
+msgstr ""
+
+msgid "Nouaceur"
+msgstr ""
+
+msgid "Mediouna"
+msgstr ""
+
+msgid "Benslimane"
+msgstr ""
+
+msgid "Berrachid"
+msgstr ""
+
+msgid "El Jadida"
+msgstr ""
+
+msgid "Sidi Bennour"
+msgstr ""
+
+msgid "Settat"
+msgstr ""
+
+msgid "Azilal"
+msgstr ""
+
+msgid "Fquih Ben Saleh"
+msgstr ""
+
+msgid "Beni Mellal"
+msgstr ""
+
+msgid "Khouribga"
+msgstr ""
+
+msgid "Khénifra"
+msgstr ""
+
+msgid "Safi"
+msgstr ""
+
+msgid "Al Haouz"
+msgstr ""
+
+msgid "Rhamna"
+msgstr ""
+
+msgid "Essaouira"
+msgstr ""
+
+msgid "Youssoufia"
+msgstr ""
+
+msgid "Marrakech"
+msgstr ""
+
+msgid "Chichaoua"
+msgstr ""
+
+msgid "El Kelaa Des Sraghna"
+msgstr ""
+
+msgid "Agadir - Idda Outanane"
+msgstr ""
+
+msgid "Inezgane - Ait Melloul"
+msgstr ""
+
+msgid "Chtouka - Ait Baha"
+msgstr ""
+
+msgid "Tiznit"
+msgstr ""
+
+msgid "Tata"
+msgstr ""
+
+msgid "Taroudant"
+msgstr ""
+
+msgid "Errachidia"
+msgstr ""
+
+msgid "Tinghir"
+msgstr ""
+
+msgid "Zagoura"
+msgstr ""
+
+msgid "Midelt"
+msgstr ""
+
+msgid "Ouarzazate"
+msgstr ""
+
+msgid "Es -Semara"
+msgstr ""
+
+msgid "Laayoune"
+msgstr ""
+
+msgid "Boujdour"
+msgstr ""
+
+msgid "Terfaya"
+msgstr ""
+
+msgid "Aousserd"
+msgstr ""
+
+msgid "Oued Eddahab"
+msgstr ""
+
+msgid "Assa - Zag"
+msgstr ""
+
+msgid "Sidi Ifni"
+msgstr ""
+
+msgid "Tantan"
+msgstr ""
+
+msgid "Guelmim"
+msgstr ""
+
+msgid "Tanger-Tétouan-Al Hoceïma"
+msgstr ""
+
+msgid "L’Oriental"
+msgstr ""
+
+msgid "Fès-Meknès"
+msgstr ""
+
+msgid "Rabat-Salé-Kénitra"
+msgstr ""
+
+msgid "Béni Mellal-Khénifra"
+msgstr ""
+
+msgid "Casablanca-Settat"
+msgstr ""
+
+msgid "Marrakech-Safi"
+msgstr ""
+
+msgid "Drâa-Tafilalet"
+msgstr ""
+
+msgid "Souss-Massa"
+msgstr ""
+
+msgid "Guelmim-Oued Noun"
+msgstr ""
+
+msgid "Laâyoune-Sakia El Hamra"
+msgstr ""
+
+msgid "Dakhla-Oued Ed Dahab"
+msgstr ""
+
+msgid "Întreprindere Individuală"
+msgstr ""
+
+msgid "Societate pe acţiuni"
+msgstr ""
+
+msgid "Societate în nume colectiv"
+msgstr ""
+
+msgid "Societatea în comandită"
+msgstr ""
+
+msgid "Cooperativa de producţie"
+msgstr ""
+
+msgid "Cooperativa de întreprinzători"
+msgstr ""
+
+msgid "Societate cu răspundere limitată"
+msgstr ""
+
+msgid "Gospodăria ţărănească"
+msgstr ""
+
+msgid "Diplomatic Corps"
+msgstr ""
+
+msgid "Service Staff"
+msgstr ""
+
+msgid "Consular Staff"
+msgstr ""
+
+msgid "Administrative body"
+msgstr ""
+
+msgid "Ministry of Internal Affairs"
+msgstr ""
+
+msgid "Carabinieri Subdivision"
+msgstr ""
+
+msgid "Military Forces"
+msgstr ""
+
+msgid "Border Control"
+msgstr ""
+
+msgid "Parliament"
+msgstr ""
+
+msgid "Government"
+msgstr ""
+
+msgid "Chancellery"
+msgstr ""
+
+msgid "Anenii Noi"
+msgstr ""
+
+msgid "Tighina"
+msgstr ""
+
+msgid "Bălți"
+msgstr ""
+
+msgid "Briceni"
+msgstr ""
+
+msgid "Basarabeasca"
+msgstr ""
+
+msgid "Chișinău"
+msgstr ""
+
+msgid "Camenca"
+msgstr ""
+
+msgid "Ceadîr-Lunga"
+msgstr ""
+
+msgid "Cahul"
+msgstr ""
+
+msgid "Călărași"
+msgstr ""
+
+msgid "Cimișlia"
+msgstr ""
+
+msgid "Căinari"
+msgstr ""
+
+msgid "Comrat"
+msgstr ""
+
+msgid "Criuleni"
+msgstr ""
+
+msgid "Căușeni"
+msgstr ""
+
+msgid "Cantemir"
+msgstr ""
+
+msgid "Dubăsari"
+msgstr ""
+
+msgid "Dondușeni"
+msgstr ""
+
+msgid "Drochia"
+msgstr ""
+
+msgid "Edineț"
+msgstr ""
+
+msgid "Fălești"
+msgstr ""
+
+msgid "Florești"
+msgstr ""
+
+msgid "Gagauzia"
+msgstr ""
+
+msgid "Glodeni"
+msgstr ""
+
+msgid "Grigoriopol"
+msgstr ""
+
+msgid "Hîncești"
+msgstr ""
+
+msgid "Ialoveni"
+msgstr ""
+
+msgid "Leova"
+msgstr ""
+
+msgid "Nisporeni"
+msgstr ""
+
+msgid "Ocnița"
+msgstr ""
+
+msgid "Orhei"
+msgstr ""
+
+msgid "Rîbnița"
+msgstr ""
+
+msgid "Rîșcani"
+msgstr ""
+
+msgid "Rezina"
+msgstr ""
+
+msgid "Șoldănești"
+msgstr ""
+
+msgid "Sîngerei"
+msgstr ""
+
+msgid "Slobozia"
+msgstr ""
+
+msgid "Soroca"
+msgstr ""
+
+msgid "Strășeni"
+msgstr ""
+
+msgid "Ștefan Vodă"
+msgstr ""
+
+msgid "Taraclia"
+msgstr ""
+
+msgid "Telenești"
+msgstr ""
+
+msgid "Ungheni"
+msgstr ""
+
+msgid "Vulcănești"
+msgstr ""
+
+msgid "Moldavian identity number"
+msgstr ""
+
+msgid "Moldavian license plate number"
+msgstr ""
+
+msgid "Moldavian company types"
+msgstr ""
+
+msgid "Enter a valid IDNO number."
+msgstr "유효한 IDNO 번호를 입력하세요."
+
+msgid "Enter a valid license plate."
+msgstr "유효한 번호판 번호를 입력하세요."
+
+msgid ""
+"Identity card numbers must contain either 4 to 7 digits or an uppercase "
+"letter and 7 digits."
+msgstr ""
+
+msgid "This field should contain exactly 13 digits."
+msgstr ""
+
+msgid "The first 7 digits of the UMCN must represent a valid past date."
+msgstr ""
+
+msgid "The UMCN is not valid."
+msgstr ""
+
+msgid "Aerodrom"
+msgstr ""
+
+msgid "Aračinovo"
+msgstr ""
+
+msgid "Berovo"
+msgstr ""
+
+msgid "Bitola"
+msgstr ""
+
+msgid "Bogdanci"
+msgstr ""
+
+msgid "Bogovinje"
+msgstr ""
+
+msgid "Bosilovo"
+msgstr ""
+
+msgid "Brvenica"
+msgstr ""
+
+msgid "Butel"
+msgstr ""
+
+msgid "Valandovo"
+msgstr ""
+
+msgid "Vasilevo"
+msgstr ""
+
+msgid "Vevčani"
+msgstr ""
+
+msgid "Veles"
+msgstr ""
+
+msgid "Vinica"
+msgstr ""
+
+msgid "Vraneštica"
+msgstr ""
+
+msgid "Vrapčište"
+msgstr ""
+
+msgid "Gazi Baba"
+msgstr ""
+
+msgid "Gevgelija"
+msgstr ""
+
+msgid "Gostivar"
+msgstr ""
+
+msgid "Gradsko"
+msgstr ""
+
+msgid "Debar"
+msgstr ""
+
+msgid "Debarca"
+msgstr ""
+
+msgid "Delčevo"
+msgstr ""
+
+msgid "Demir Kapija"
+msgstr ""
+
+msgid "Demir Hisar"
+msgstr ""
+
+msgid "Dolneni"
+msgstr ""
+
+msgid "Drugovo"
+msgstr ""
+
+msgid "Gjorče Petrov"
+msgstr ""
+
+msgid "Želino"
+msgstr ""
+
+msgid "Zajas"
+msgstr ""
+
+msgid "Zelenikovo"
+msgstr ""
+
+msgid "Zrnovci"
+msgstr ""
+
+msgid "Ilinden"
+msgstr ""
+
+msgid "Jegunovce"
+msgstr ""
+
+msgid "Kavadarci"
+msgstr ""
+
+msgid "Karbinci"
+msgstr ""
+
+msgid "Karpoš"
+msgstr ""
+
+msgid "Kisela Voda"
+msgstr ""
+
+msgid "Kičevo"
+msgstr ""
+
+msgid "Konče"
+msgstr ""
+
+msgid "Koćani"
+msgstr ""
+
+msgid "Kratovo"
+msgstr ""
+
+msgid "Kriva Palanka"
+msgstr ""
+
+msgid "Krivogaštani"
+msgstr ""
+
+msgid "Kruševo"
+msgstr ""
+
+msgid "Kumanovo"
+msgstr ""
+
+msgid "Lipkovo"
+msgstr ""
+
+msgid "Lozovo"
+msgstr ""
+
+msgid "Mavrovo i Rostuša"
+msgstr ""
+
+msgid "Makedonska Kamenica"
+msgstr ""
+
+msgid "Makedonski Brod"
+msgstr ""
+
+msgid "Mogila"
+msgstr ""
+
+msgid "Negotino"
+msgstr ""
+
+msgid "Novaci"
+msgstr ""
+
+msgid "Novo Selo"
+msgstr ""
+
+msgid "Oslomej"
+msgstr ""
+
+msgid "Ohrid"
+msgstr ""
+
+msgid "Petrovec"
+msgstr ""
+
+msgid "Pehčevo"
+msgstr ""
+
+msgid "Plasnica"
+msgstr ""
+
+msgid "Prilep"
+msgstr ""
+
+msgid "Probištip"
+msgstr ""
+
+msgid "Radoviš"
+msgstr ""
+
+msgid "Rankovce"
+msgstr ""
+
+msgid "Resen"
+msgstr ""
+
+msgid "Rosoman"
+msgstr ""
+
+msgid "Saraj"
+msgstr ""
+
+msgid "Sveti Nikole"
+msgstr ""
+
+msgid "Sopište"
+msgstr ""
+
+msgid "Star Dojran"
+msgstr ""
+
+msgid "Staro Nagoričane"
+msgstr ""
+
+msgid "Struga"
+msgstr ""
+
+msgid "Strumica"
+msgstr ""
+
+msgid "Studeničani"
+msgstr ""
+
+msgid "Tearce"
+msgstr ""
+
+msgid "Tetovo"
+msgstr ""
+
+msgid "Centar"
+msgstr ""
+
+msgid "Centar-Župa"
+msgstr ""
+
+msgid "Čair"
+msgstr ""
+
+msgid "Čaška"
+msgstr ""
+
+msgid "Češinovo-Obleševo"
+msgstr ""
+
+msgid "Čučer-Sandevo"
+msgstr ""
+
+msgid "Štip"
+msgstr ""
+
+msgid "Šuto Orizari"
+msgstr ""
+
+msgid "Macedonian identity card number"
+msgstr ""
+
+msgid "A Macedonian municipality (2 character code)"
+msgstr "마케도니아 지역 코드 (2 글자)"
+
+msgid "Unique master citizen number (13 digits)"
+msgstr ""
+
+msgid "Enter a valid postal code in format AAA 0000."
+msgstr "유효한 우편 번호를 AAA 0000 형식으로 입력하세요."
+
+msgid "Enter a valid zip code in the format XXXXX."
+msgstr "유효한 우편번호를 XXXXX 형식으로 입력하세요."
+
+msgid "Enter a valid RFC."
+msgstr "유효한 RFC 를 입력하세요."
+
+msgid "Invalid checksum for RFC."
+msgstr ""
+
+msgid "Enter a valid CLABE."
+msgstr "유효한 CLABE를 입력하세요."
+
+msgid "Invalid checksum for CLABE."
+msgstr ""
+
+msgid "Enter a valid CURP."
+msgstr "유효한 CURR을 입력하세요."
+
+msgid "Invalid checksum for CURP."
+msgstr ""
+
+msgid "Enter a valid Social Security Number."
+msgstr "유효한 사회보장번호를 입력하세요."
+
+msgid "Invalid checksum for Social Security Number."
+msgstr ""
+
+msgid "Mexico state (three or four uppercase letters)"
+msgstr ""
+
+msgid "Mexico zip code"
+msgstr "멕시코 우편번호"
+
+msgid "Mexican RFC"
+msgstr ""
+
+msgid "Mexican CLABE"
+msgstr ""
+
+msgid "Mexican CURP"
+msgstr ""
+
+msgid "Mexican Social Security Number"
+msgstr ""
+
+msgid "Aguascalientes"
+msgstr "아과스칼리엔테스 주"
+
+msgid "Baja California"
+msgstr "바하칼리포르니아 주"
+
+msgid "Baja California Sur"
+msgstr "바하칼리포르니아수르 주"
+
+msgid "Campeche"
+msgstr "캄페체 주"
+
+msgid "Ciudad de México"
+msgstr ""
+
+msgid "Chihuahua"
+msgstr "치와와 주"
+
+msgid "Chiapas"
+msgstr "치아파스 주"
+
+msgid "Coahuila"
+msgstr "코아우일라 주"
+
+msgid "Colima"
+msgstr "콜리마 주"
+
+msgid "Durango"
+msgstr "두랑고 주"
+
+msgid "Guerrero"
+msgstr "게레로 주"
+
+msgid "Guanajuato"
+msgstr "과나후아토 주"
+
+msgid "Hidalgo"
+msgstr "이달고 주"
+
+msgid "Jalisco"
+msgstr "할리스코 주"
+
+msgid "Estado de México"
+msgstr "멕시코 주"
+
+msgid "Michoacán"
+msgstr "미초아칸 주"
+
+msgid "Morelos"
+msgstr "모렐로스 주"
+
+msgid "Nayarit"
+msgstr "나야리트 주"
+
+msgid "Nuevo León"
+msgstr "누에보레온 주"
+
+msgid "Oaxaca"
+msgstr "오아하카 주"
+
+msgid "Puebla"
+msgstr "푸에블라 주"
+
+msgid "Querétaro"
+msgstr "케레타로 주"
+
+msgid "Quintana Roo"
+msgstr "킨타나로오 주"
+
+msgid "Sinaloa"
+msgstr "시날로아 주"
+
+msgid "San Luis Potosí"
+msgstr "산루이스포토시 주"
+
+msgid "Sonora"
+msgstr "소노라 주"
+
+msgid "Tabasco"
+msgstr "타바스코 주"
+
+msgid "Tamaulipas"
+msgstr "타마울리파스 주"
+
+msgid "Tlaxcala"
+msgstr "틀락스칼라 주"
+
+msgid "Veracruz"
+msgstr "베라크루스 주"
+
+msgid "Yucatán"
+msgstr "유카탄 주"
+
+msgid "Zacatecas"
+msgstr "사카테카스 주"
+
+msgid "Invalid MyKad number."
+msgstr ""
+
+msgid "Dutch zipcode"
+msgstr "네델란드 우편번호"
+
+msgid "Dutch province"
+msgstr ""
+
+msgid "Dutch social security number (BSN)"
+msgstr ""
+
+msgid "Dutch license plate"
+msgstr ""
+
+msgid "Drenthe"
+msgstr "드렌터 주"
+
+msgid "Flevoland"
+msgstr "플레볼란트 주"
+
+msgid "Fryslân"
+msgstr ""
+
+msgid "Gelderland"
+msgstr "힐데를란트 주"
+
+msgid "Groningen"
+msgstr "흐로닝언 주"
+
+msgid "Noord-Brabant"
+msgstr "노르트브라반트 주"
+
+msgid "Noord-Holland"
+msgstr "노르트홀란트 주"
+
+msgid "Overijssel"
+msgstr "오버레이셜 주"
+
+msgid "Utrecht"
+msgstr "위트레흐트 주"
+
+msgid "Zeeland"
+msgstr "제일란트 주"
+
+msgid "Zuid-Holland"
+msgstr "자위트홀란트 주"
+
+msgid "Enter a valid BSN."
+msgstr "유효한 BSN을 입력하세요."
+
+msgid "Enter a valid license plate"
+msgstr "유효한 자동차 번호판 번호를 입력하세요."
+
+msgid "Enter a valid Norwegian social security number."
+msgstr "올바른 노르웨이 사회보장번호를 입력해 주세요."
+
+msgid "Enter a valid Norwegian bank account number."
+msgstr "유효한 노르웨의 은행 계좌 번호를 입력하세요."
+
+msgid "Invalid control digit. Enter a valid Norwegian bank account number."
+msgstr "번호가 잘못되었습니다. 유효한 노르웨이 은행 계좌번호를 입력하세요."
+
+msgid "Invalid length. Norwegian bank account numbers are 11 digits long."
+msgstr ""
+
+msgid "Enter a postal code in format XXXXX"
+msgstr ""
+
+msgid "Bhaktapur"
+msgstr ""
+
+msgid "Dhading"
+msgstr ""
+
+msgid "Kathmandu"
+msgstr ""
+
+msgid "Kavrepalanchok"
+msgstr ""
+
+msgid "Lalitpur"
+msgstr ""
+
+msgid "Nuwakot"
+msgstr ""
+
+msgid "Rasuwa"
+msgstr ""
+
+msgid "Sindhupalchok"
+msgstr ""
+
+msgid "Banke"
+msgstr ""
+
+msgid "Bardiya"
+msgstr ""
+
+msgid "Dailekh"
+msgstr ""
+
+msgid "Jajarkot"
+msgstr ""
+
+msgid "Surkhet"
+msgstr ""
+
+msgid "Baglung"
+msgstr ""
+
+msgid "Mustang"
+msgstr ""
+
+msgid "Myagdi"
+msgstr ""
+
+msgid "Parbat"
+msgstr ""
+
+msgid "Gorkha"
+msgstr ""
+
+msgid "Kaski"
+msgstr ""
+
+msgid "Lamjung"
+msgstr ""
+
+msgid "Manang"
+msgstr ""
+
+msgid "Syangja"
+msgstr ""
+
+msgid "Tanahu"
+msgstr ""
+
+msgid "Dhanusa"
+msgstr ""
+
+msgid "Dholkha"
+msgstr ""
+
+msgid "Mahottari"
+msgstr ""
+
+msgid "Ramechhap"
+msgstr ""
+
+msgid "Sarlahi"
+msgstr ""
+
+msgid "Sindhuli"
+msgstr ""
+
+msgid "Dolpa"
+msgstr ""
+
+msgid "Humla"
+msgstr ""
+
+msgid "Jumla"
+msgstr ""
+
+msgid "Kalikot"
+msgstr ""
+
+msgid "Mugu"
+msgstr ""
+
+msgid "Bhojpur"
+msgstr ""
+
+msgid "Dhankuta"
+msgstr ""
+
+msgid "Morang"
+msgstr ""
+
+msgid "Sankhuwasabha"
+msgstr ""
+
+msgid "Sunsari"
+msgstr ""
+
+msgid "Terhathum"
+msgstr ""
+
+msgid "Arghakhanchi"
+msgstr ""
+
+msgid "Gulmi"
+msgstr ""
+
+msgid "Kapilvastu"
+msgstr ""
+
+msgid "Nawalparasi"
+msgstr ""
+
+msgid "Palpa"
+msgstr ""
+
+msgid "Rupandehi"
+msgstr ""
+
+msgid "Baitadi"
+msgstr ""
+
+msgid "Dadeldhura"
+msgstr ""
+
+msgid "Darchula"
+msgstr ""
+
+msgid "Kanchanpur"
+msgstr ""
+
+msgid "Jhapa"
+msgstr ""
+
+msgid "Panchthar"
+msgstr ""
+
+msgid "Taplejung"
+msgstr ""
+
+msgid "Bara"
+msgstr ""
+
+msgid "Chitwan"
+msgstr ""
+
+msgid "Makwanpur"
+msgstr ""
+
+msgid "Parsa"
+msgstr ""
+
+msgid "Rautahat"
+msgstr ""
+
+msgid "Dang Deukhuri"
+msgstr ""
+
+msgid "Pyuthan"
+msgstr ""
+
+msgid "Rolpa"
+msgstr ""
+
+msgid "Rukum"
+msgstr ""
+
+msgid "Salyan"
+msgstr ""
+
+msgid "Khotang"
+msgstr ""
+
+msgid "Okhaldhunga"
+msgstr ""
+
+msgid "Saptari"
+msgstr ""
+
+msgid "Siraha"
+msgstr ""
+
+msgid "Solukhumbu"
+msgstr ""
+
+msgid "Udayapur"
+msgstr ""
+
+msgid "Achham"
+msgstr ""
+
+msgid "Bajhang"
+msgstr ""
+
+msgid "Bajura"
+msgstr ""
+
+msgid "Doti"
+msgstr ""
+
+msgid "Kailali"
+msgstr ""
+
+msgid "Bagmati"
+msgstr ""
+
+msgid "Gandaki"
+msgstr ""
+
+msgid "Karnali"
+msgstr ""
+
+msgid "Lumbini"
+msgstr ""
+
+msgid "Koshi"
+msgstr ""
+
+msgid "Madhesh"
+msgstr ""
+
+msgid "Sudurpaschim"
+msgstr ""
+
+msgid "Bheri"
+msgstr ""
+
+msgid "Dhawalagiri"
+msgstr ""
+
+msgid "Janakpur"
+msgstr ""
+
+msgid "Mahakali"
+msgstr ""
+
+msgid "Mechi"
+msgstr ""
+
+msgid "Narayani"
+msgstr ""
+
+msgid "Rapti"
+msgstr ""
+
+msgid "Sagarmatha"
+msgstr ""
+
+msgid "Seti"
+msgstr ""
+
+msgid "Invalid post code."
+msgstr "잘못된 우편번호"
+
+msgid "Invalid bank account number."
+msgstr ""
+
+msgid "Far North District"
+msgstr ""
+
+msgid "Whangarei District"
+msgstr ""
+
+msgid "Kaipara District"
+msgstr ""
+
+msgid "Auckland"
+msgstr ""
+
+msgid "Thames-Coromandel District"
+msgstr ""
+
+msgid "Hauraki District"
+msgstr ""
+
+msgid "Waikato District"
+msgstr ""
+
+msgid "Matamata-Piako District"
+msgstr ""
+
+msgid "Hamilton"
+msgstr ""
+
+msgid "Waipa District"
+msgstr ""
+
+msgid "South Waikato District"
+msgstr ""
+
+msgid "Otorohanga District"
+msgstr ""
+
+msgid "Waitomo District"
+msgstr ""
+
+msgid "Taupo District"
+msgstr ""
+
+msgid "Western Bay of Plenty District"
+msgstr ""
+
+msgid "Tauranga"
+msgstr ""
+
+msgid "Opotiki District"
+msgstr ""
+
+msgid "Whakatane District"
+msgstr ""
+
+msgid "Rotorua District"
+msgstr ""
+
+msgid "Kawerau District"
+msgstr ""
+
+msgid "Gisborne District"
+msgstr ""
+
+msgid "Wairoa District"
+msgstr ""
+
+msgid "Hastings District"
+msgstr ""
+
+msgid "Napier"
+msgstr ""
+
+msgid "Central Hawke's Bay District"
+msgstr ""
+
+msgid "New Plymouth District"
+msgstr ""
+
+msgid "Stratford District"
+msgstr ""
+
+msgid "South Taranaki District"
+msgstr ""
+
+msgid "Ruapehu District"
+msgstr ""
+
+msgid "Rangitikei District"
+msgstr ""
+
+msgid "Wanganui District"
+msgstr ""
+
+msgid "Manawatu District"
+msgstr ""
+
+msgid "Palmerston North"
+msgstr ""
+
+msgid "Tararua District"
+msgstr ""
+
+msgid "Horowhenua District"
+msgstr ""
+
+msgid "Masterton District"
+msgstr ""
+
+msgid "Kapiti Coast District"
+msgstr ""
+
+msgid "Carterton District"
+msgstr ""
+
+msgid "South Wairarapa District"
+msgstr ""
+
+msgid "Upper Hutt"
+msgstr ""
+
+msgid "Porirua"
+msgstr ""
+
+msgid "Hutt"
+msgstr ""
+
+msgid "Wellington"
+msgstr ""
+
+msgid "Tasman District"
+msgstr ""
+
+msgid "Nelson"
+msgstr ""
+
+msgid "Marlborough District"
+msgstr ""
+
+msgid "Buller District"
+msgstr ""
+
+msgid "Grey District"
+msgstr ""
+
+msgid "Westland District"
+msgstr ""
+
+msgid "Kaikoura District"
+msgstr ""
+
+msgid "Hurunui District"
+msgstr ""
+
+msgid "Selwyn District"
+msgstr ""
+
+msgid "Waimakariri District"
+msgstr ""
+
+msgid "Christchurch"
+msgstr ""
+
+msgid "Ashburton District"
+msgstr ""
+
+msgid "Mackenzie District"
+msgstr ""
+
+msgid "Timaru District"
+msgstr ""
+
+msgid "Waimate District"
+msgstr ""
+
+msgid "Waitaki District"
+msgstr ""
+
+msgid "Queenstown-Lakes District"
+msgstr ""
+
+msgid "Central Otago District"
+msgstr ""
+
+msgid "Dunedin"
+msgstr "더니든"
+
+msgid "Clutha District"
+msgstr ""
+
+msgid "Southland District"
+msgstr ""
+
+msgid "Gore District"
+msgstr ""
+
+msgid "Invercargill"
+msgstr "인버카길"
+
+msgid "Taranaki"
+msgstr "타라나키"
+
+msgid "Hawke's Bay"
+msgstr ""
+
+msgid "Marlborough"
+msgstr ""
+
+msgid "Canterbury"
+msgstr ""
+
+msgid "South Canterbury"
+msgstr ""
+
+msgid "Westland"
+msgstr ""
+
+msgid "Otago"
+msgstr ""
+
+msgid "Southland"
+msgstr ""
+
+msgid "Chatham Islands"
+msgstr ""
+
+msgid "Northland"
+msgstr ""
+
+msgid "Waikato"
+msgstr ""
+
+msgid "Bay of Plenty"
+msgstr ""
+
+msgid "Gisborne"
+msgstr ""
+
+msgid "Manawatu-Wanganui"
+msgstr ""
+
+msgid "Tasman"
+msgstr ""
+
+msgid "West Coast"
+msgstr ""
+
+msgid "This field requires 8 digits."
+msgstr "이 항목은 8자리 숫자로 필요합니다."
+
+msgid "This field requires 11 digits."
+msgstr "이 항목은 11자리 숫자가 필요합니다."
+
+msgid "Enter a 5 digit postcode."
+msgstr "5자리의 우편번호를 입력하세요."
+
+msgid "Pakistani State"
+msgstr ""
+
+msgid "Pakistani Postcode"
+msgstr "파키스탄 우편번호"
+
+msgid "Azad Jammu & Kashmir"
+msgstr ""
+
+msgid "Balochistan"
+msgstr ""
+
+msgid "Federally Administered Tribal Areas"
+msgstr ""
+
+msgid "Gilgit-Baltistan"
+msgstr ""
+
+msgid "Islamabad"
+msgstr ""
+
+msgid "Khyber Pakhtunkhwa"
+msgstr ""
+
+msgid "Punjab"
+msgstr ""
+
+msgid "Sindh"
+msgstr ""
+
+msgid "National Identification Number consists of 11 digits."
+msgstr "주민번호는 11자리 숫자로 구성됩니다."
+
+msgid "Wrong checksum for the National Identification Number."
+msgstr "주민번호 체크섬이 올바르지 않습니다."
+
+msgid "The National Identification Number contains an invalid birth date."
+msgstr ""
+
+msgid "National ID Card Number consists of 3 letters and 6 digits."
+msgstr ""
+
+msgid "Wrong checksum for the National ID Card Number."
+msgstr ""
+
+msgid ""
+"Enter a tax number field (NIP) in the format XXX-XXX-XX-XX, XXX-XX-XX-XXX or "
+"XXXXXXXXXX."
+msgstr ""
+"납세자 번호(NIP)를 XXX-XXX-XX-XX, XXX-XX-XX-XXX 또는 XXXXXXXXXX 형식으로 입력"
+"하세요."
+
+msgid "Wrong checksum for the Tax Number (NIP)."
+msgstr "Tax 번호(NIP)의 체크섬이 올바르지 않습니다."
+
+msgid "National Business Register Number (REGON) consists of 9 or 14 digits."
+msgstr "사업자 등록번호(REGON)은 9자리 또는 14자리의 숫자로 구성됩니다."
+
+msgid "Wrong checksum for the National Business Register Number (REGON)."
+msgstr "사업자 등록번호(REGON)의 체크섬이 올바르지 않습니다."
+
+msgid "Enter a postal code in the format XX-XXX."
+msgstr "우편번호를 입력하세요. (XX-XXX 형식)"
+
+msgid "Lower Silesian"
+msgstr ""
+
+msgid "Kuyavian-Pomeranian"
+msgstr ""
+
+msgid "Lublin"
+msgstr ""
+
+msgid "Lubusz"
+msgstr ""
+
+msgid "Lodz"
+msgstr ""
+
+msgid "Lesser Poland"
+msgstr ""
+
+msgid "Masovian"
+msgstr ""
+
+msgid "Opole"
+msgstr ""
+
+msgid "Subcarpathian"
+msgstr ""
+
+msgid "Podlasie"
+msgstr ""
+
+msgid "Pomeranian"
+msgstr ""
+
+msgid "Silesian"
+msgstr ""
+
+msgid "Swietokrzyskie"
+msgstr ""
+
+msgid "Warmian-Masurian"
+msgstr ""
+
+msgid "Greater Poland"
+msgstr ""
+
+msgid "West Pomeranian"
+msgstr ""
+
+msgid "The specified value is not a valid Citizen Card number."
+msgstr ""
+
+msgid ""
+"Citizen Card numbers have the format XXXXXXXXXYYX or XXXXXXXX-XYYX (where X "
+"is a digit and Y is an alphanumeric character)."
+msgstr ""
+
+msgid "The specified number is not a valid Social Security number."
+msgstr ""
+
+msgid ""
+"Social Security numbers must be in the format XYYYYYYYYYY (where X is either "
+"1 or 2 and Y is any other digit)."
+msgstr ""
+
+msgid ""
+"Zip codes must be in the format XYYY-YYY (where X is a digit between 1 and 9 "
+"and Y is any other digit)."
+msgstr ""
+"우편번호는 반드시 XYYY-YYY (X는 0이 아닌 숫자, Y는 모든 숫자) 형식이어야 합니"
+"다."
+
+msgid "Aveiro"
+msgstr ""
+
+msgid "Beja"
+msgstr ""
+
+msgid "Braga"
+msgstr ""
+
+msgid "Bragança"
+msgstr ""
+
+msgid "Castelo Branco"
+msgstr ""
+
+msgid "Coimbra"
+msgstr ""
+
+msgid "Évora"
+msgstr ""
+
+msgid "Faro"
+msgstr ""
+
+msgid "Guarda"
+msgstr ""
+
+msgid "Leiria"
+msgstr ""
+
+msgid "Lisboa"
+msgstr ""
+
+msgid "Portalegre"
+msgstr ""
+
+msgid "Porto"
+msgstr ""
+
+msgid "Santarém"
+msgstr ""
+
+msgid "Setúbal"
+msgstr ""
+
+msgid "Viana do Castelo"
+msgstr ""
+
+msgid "Vila Real"
+msgstr ""
+
+msgid "Viseu"
+msgstr ""
+
+msgid "Região Autónoma da Madeira"
+msgstr ""
+
+msgid "Região Autónoma dos Açores"
+msgstr ""
+
+msgid "Enter a valid Qatari National ID number"
+msgstr ""
+
+msgid "Qatari National ID number"
+msgstr ""
+
+msgid "Qatar municipality"
+msgstr ""
+
+msgid "Al Khor and Al Dakhira"
+msgstr ""
+
+msgid "Al Rayyan"
+msgstr ""
+
+msgid "Al Shamal"
+msgstr ""
+
+msgid "Al Sheehaniya"
+msgstr ""
+
+msgid "Al Wakrah"
+msgstr ""
+
+msgid "Al Daayen"
+msgstr ""
+
+msgid "Umm Slal"
+msgstr ""
+
+msgid "Enter a valid CIF."
+msgstr "올바른 CIF를 입력하세요."
+
+msgid "Enter a valid CNP."
+msgstr "올바른 CNP를 입력하세요."
+
+msgid "Enter a valid postal code in the format XXXXXX"
+msgstr "올바른 우편번호를 입력하세요. (XXXXXX 형식)"
+
+msgid "Enter a postal code in the format XXXXXX."
+msgstr "우편 번호를 XXXXXX 형식으로 입력하세요."
+
+msgid "Enter a passport number in the format XXXX XXXXXX."
+msgstr "여권번호를 XXXX XXXXXX 형식으로 입력하세요."
+
+msgid "Enter a passport number in the format XX XXXXXXX."
+msgstr "여권번호를 XX XXXXXXX 형식으로 입력하세요."
+
+msgid "Central Federal County"
+msgstr ""
+
+msgid "South Federal County"
+msgstr ""
+
+msgid "North-West Federal County"
+msgstr ""
+
+msgid "Far-East Federal County"
+msgstr ""
+
+msgid "Siberian Federal County"
+msgstr ""
+
+msgid "Ural Federal County"
+msgstr ""
+
+msgid "Privolzhsky Federal County"
+msgstr ""
+
+msgid "North-Caucasian Federal County"
+msgstr ""
+
+msgid "Moskva"
+msgstr ""
+
+msgid "Saint-Peterburg"
+msgstr ""
+
+msgid "Moskovskaya oblast'"
+msgstr ""
+
+msgid "Adygeya, Respublika"
+msgstr ""
+
+msgid "Bashkortostan, Respublika"
+msgstr ""
+
+msgid "Buryatia, Respublika"
+msgstr ""
+
+msgid "Altay, Respublika"
+msgstr ""
+
+msgid "Dagestan, Respublika"
+msgstr ""
+
+msgid "Ingushskaya Respublika"
+msgstr ""
+
+msgid "Kabardino-Balkarskaya Respublika"
+msgstr ""
+
+msgid "Kalmykia, Respublika"
+msgstr ""
+
+msgid "Karachaevo-Cherkesskaya Respublika"
+msgstr ""
+
+msgid "Karelia, Respublika"
+msgstr ""
+
+msgid "Komi, Respublika"
+msgstr ""
+
+msgid "Mariy Ehl, Respublika"
+msgstr ""
+
+msgid "Mordovia, Respublika"
+msgstr ""
+
+msgid "Sakha, Respublika (Yakutiya)"
+msgstr ""
+
+msgid "Severnaya Osetia, Respublika (Alania)"
+msgstr ""
+
+msgid "Tatarstan, Respublika"
+msgstr ""
+
+msgid "Tyva, Respublika (Tuva)"
+msgstr ""
+
+msgid "Udmurtskaya Respublika"
+msgstr ""
+
+msgid "Khakassiya, Respublika"
+msgstr ""
+
+msgid "Chechenskaya Respublika"
+msgstr ""
+
+msgid "Chuvashskaya Respublika"
+msgstr ""
+
+msgid "Altayskiy Kray"
+msgstr ""
+
+msgid "Zabaykalskiy Kray"
+msgstr ""
+
+msgid "Kamchatskiy Kray"
+msgstr ""
+
+msgid "Krasnodarskiy Kray"
+msgstr ""
+
+msgid "Krasnoyarskiy Kray"
+msgstr ""
+
+msgid "Permskiy Kray"
+msgstr ""
+
+msgid "Primorskiy Kray"
+msgstr ""
+
+msgid "Stavropol'siyy Kray"
+msgstr ""
+
+msgid "Khabarovskiy Kray"
+msgstr ""
+
+msgid "Amurskaya oblast'"
+msgstr ""
+
+msgid "Arkhangel'skaya oblast'"
+msgstr ""
+
+msgid "Astrakhanskaya oblast'"
+msgstr ""
+
+msgid "Belgorodskaya oblast'"
+msgstr ""
+
+msgid "Bryanskaya oblast'"
+msgstr ""
+
+msgid "Vladimirskaya oblast'"
+msgstr ""
+
+msgid "Volgogradskaya oblast'"
+msgstr ""
+
+msgid "Vologodskaya oblast'"
+msgstr ""
+
+msgid "Voronezhskaya oblast'"
+msgstr ""
+
+msgid "Ivanovskaya oblast'"
+msgstr ""
+
+msgid "Irkutskaya oblast'"
+msgstr ""
+
+msgid "Kaliningradskaya oblast'"
+msgstr ""
+
+msgid "Kaluzhskaya oblast'"
+msgstr ""
+
+msgid "Kemerovskaya oblast'"
+msgstr ""
+
+msgid "Kirovskaya oblast'"
+msgstr ""
+
+msgid "Kostromskaya oblast'"
+msgstr ""
+
+msgid "Kurganskaya oblast'"
+msgstr ""
+
+msgid "Kurskaya oblast'"
+msgstr ""
+
+msgid "Leningradskaya oblast'"
+msgstr ""
+
+msgid "Lipeckaya oblast'"
+msgstr ""
+
+msgid "Magadanskaya oblast'"
+msgstr ""
+
+msgid "Murmanskaya oblast'"
+msgstr ""
+
+msgid "Nizhegorodskaja oblast'"
+msgstr ""
+
+msgid "Novgorodskaya oblast'"
+msgstr ""
+
+msgid "Novosibirskaya oblast'"
+msgstr ""
+
+msgid "Omskaya oblast'"
+msgstr ""
+
+msgid "Orenburgskaya oblast'"
+msgstr ""
+
+msgid "Orlovskaya oblast'"
+msgstr ""
+
+msgid "Penzenskaya oblast'"
+msgstr ""
+
+msgid "Pskovskaya oblast'"
+msgstr ""
+
+msgid "Rostovskaya oblast'"
+msgstr ""
+
+msgid "Rjazanskaya oblast'"
+msgstr ""
+
+msgid "Samarskaya oblast'"
+msgstr ""
+
+msgid "Saratovskaya oblast'"
+msgstr ""
+
+msgid "Sakhalinskaya oblast'"
+msgstr ""
+
+msgid "Sverdlovskaya oblast'"
+msgstr ""
+
+msgid "Smolenskaya oblast'"
+msgstr ""
+
+msgid "Tambovskaya oblast'"
+msgstr ""
+
+msgid "Tverskaya oblast'"
+msgstr ""
+
+msgid "Tomskaya oblast'"
+msgstr ""
+
+msgid "Tul'skaya oblast'"
+msgstr ""
+
+msgid "Tyumenskaya oblast'"
+msgstr ""
+
+msgid "Ul'ianovskaya oblast'"
+msgstr ""
+
+msgid "Chelyabinskaya oblast'"
+msgstr ""
+
+msgid "Yaroslavskaya oblast'"
+msgstr ""
+
+msgid "Evreyskaya avtonomnaja oblast'"
+msgstr ""
+
+msgid "Neneckiy autonomnyy okrug"
+msgstr ""
+
+msgid "Khanty-Mansiyskiy avtonomnyy okrug - Yugra"
+msgstr ""
+
+msgid "Chukotskiy avtonomnyy okrug"
+msgstr ""
+
+msgid "Yamalo-Neneckiy avtonomnyy okrug"
+msgstr ""
+
+msgid "Enter a valid Swedish organisation number."
+msgstr "올바른 스웨덴 기관 번호를 입력하세요."
+
+msgid "Enter a valid Swedish personal identity number."
+msgstr "올바른 스웨덴 주민번호를 입력하세요."
+
+msgid "Co-ordination numbers are not allowed."
+msgstr "조율 번호는 사용할 수 없습니다."
+
+msgid "Enter a Swedish postal code in the format XXXXX."
+msgstr "올바른 스웨덴 우편번호를 입력하세요. (XXXXX 형식)"
+
+msgid "Stockholm"
+msgstr "스톡홀름"
+
+msgid "Västerbotten"
+msgstr ""
+
+msgid "Norrbotten"
+msgstr "노르보텐"
+
+msgid "Uppsala"
+msgstr "웁살라"
+
+msgid "Södermanland"
+msgstr ""
+
+msgid "Östergötland"
+msgstr ""
+
+msgid "Jönköping"
+msgstr ""
+
+msgid "Kronoberg"
+msgstr ""
+
+msgid "Kalmar"
+msgstr "칼마르"
+
+msgid "Gotland"
+msgstr "고틀랜드"
+
+msgid "Blekinge"
+msgstr "블레킹예"
+
+msgid "Skåne"
+msgstr "스코네"
+
+msgid "Halland"
+msgstr ""
+
+msgid "Västra Götaland"
+msgstr "베스 Götaland"
+
+msgid "Värmland"
+msgstr ""
+
+msgid "Örebro"
+msgstr "외레브로"
+
+msgid "Västmanland"
+msgstr ""
+
+msgid "Dalarna"
+msgstr "달라르나"
+
+msgid "Gävleborg"
+msgstr ""
+
+msgid "Västernorrland"
+msgstr ""
+
+msgid "Jämtland"
+msgstr ""
+
+msgid "Enter a 6-digit postal code."
+msgstr "6자리의 우편번호를 입력하세요."
+
+msgid "Invalid NRIC/FIN."
+msgstr ""
+
+msgid "The first 7 digits of the EMSO must represent a valid past date."
+msgstr ""
+
+msgid "The EMSO is not valid."
+msgstr ""
+
+msgid "Enter a valid tax number in form SIXXXXXXXX"
+msgstr "유효한 납세 번호를 SIXXXXXXXX 형식으로 입력하세요."
+
+msgid "Banska Bystrica"
+msgstr ""
+
+msgid "Banska Stiavnica"
+msgstr ""
+
+msgid "Bardejov"
+msgstr ""
+
+msgid "Banovce nad Bebravou"
+msgstr ""
+
+msgid "Brezno"
+msgstr ""
+
+msgid "Bratislava I"
+msgstr ""
+
+msgid "Bratislava II"
+msgstr ""
+
+msgid "Bratislava III"
+msgstr ""
+
+msgid "Bratislava IV"
+msgstr ""
+
+msgid "Bratislava V"
+msgstr ""
+
+msgid "Bytca"
+msgstr ""
+
+msgid "Cadca"
+msgstr ""
+
+msgid "Detva"
+msgstr ""
+
+msgid "Dolny Kubin"
+msgstr ""
+
+msgid "Dunajska Streda"
+msgstr ""
+
+msgid "Galanta"
+msgstr ""
+
+msgid "Gelnica"
+msgstr ""
+
+msgid "Hlohovec"
+msgstr ""
+
+msgid "Humenne"
+msgstr ""
+
+msgid "Ilava"
+msgstr ""
+
+msgid "Kezmarok"
+msgstr ""
+
+msgid "Komarno"
+msgstr ""
+
+msgid "Kosice I"
+msgstr ""
+
+msgid "Kosice II"
+msgstr ""
+
+msgid "Kosice III"
+msgstr ""
+
+msgid "Kosice IV"
+msgstr ""
+
+msgid "Kosice - okolie"
+msgstr ""
+
+msgid "Krupina"
+msgstr ""
+
+msgid "Kysucke Nove Mesto"
+msgstr ""
+
+msgid "Levice"
+msgstr ""
+
+msgid "Levoca"
+msgstr ""
+
+msgid "Liptovsky Mikulas"
+msgstr ""
+
+msgid "Lucenec"
+msgstr ""
+
+msgid "Malacky"
+msgstr ""
+
+msgid "Martin"
+msgstr ""
+
+msgid "Medzilaborce"
+msgstr ""
+
+msgid "Michalovce"
+msgstr ""
+
+msgid "Myjava"
+msgstr ""
+
+msgid "Namestovo"
+msgstr ""
+
+msgid "Nitra"
+msgstr ""
+
+msgid "Nove Mesto nad Vahom"
+msgstr ""
+
+msgid "Nove Zamky"
+msgstr ""
+
+msgid "Partizanske"
+msgstr ""
+
+msgid "Pezinok"
+msgstr ""
+
+msgid "Piestany"
+msgstr ""
+
+msgid "Poltar"
+msgstr ""
+
+msgid "Poprad"
+msgstr ""
+
+msgid "Povazska Bystrica"
+msgstr ""
+
+msgid "Presov"
+msgstr ""
+
+msgid "Prievidza"
+msgstr ""
+
+msgid "Puchov"
+msgstr ""
+
+msgid "Revuca"
+msgstr ""
+
+msgid "Rimavska Sobota"
+msgstr ""
+
+msgid "Roznava"
+msgstr ""
+
+msgid "Ruzomberok"
+msgstr ""
+
+msgid "Sabinov"
+msgstr ""
+
+msgid "Senec"
+msgstr ""
+
+msgid "Senica"
+msgstr ""
+
+msgid "Skalica"
+msgstr ""
+
+msgid "Snina"
+msgstr "Shina"
+
+msgid "Sobrance"
+msgstr ""
+
+msgid "Spisska Nova Ves"
+msgstr ""
+
+msgid "Stara Lubovna"
+msgstr ""
+
+msgid "Stropkov"
+msgstr ""
+
+msgid "Svidnik"
+msgstr ""
+
+msgid "Sala"
+msgstr ""
+
+msgid "Topolcany"
+msgstr ""
+
+msgid "Trebisov"
+msgstr ""
+
+msgid "Trencin"
+msgstr ""
+
+msgid "Trnava"
+msgstr ""
+
+msgid "Turcianske Teplice"
+msgstr ""
+
+msgid "Tvrdosin"
+msgstr ""
+
+msgid "Velky Krtis"
+msgstr ""
+
+msgid "Vranov nad Toplou"
+msgstr ""
+
+msgid "Zlate Moravce"
+msgstr ""
+
+msgid "Zvolen"
+msgstr ""
+
+msgid "Zarnovica"
+msgstr ""
+
+msgid "Ziar nad Hronom"
+msgstr ""
+
+msgid "Zilina"
+msgstr ""
+
+msgid "Banska Bystrica region"
+msgstr ""
+
+msgid "Bratislava region"
+msgstr ""
+
+msgid "Kosice region"
+msgstr ""
+
+msgid "Nitra region"
+msgstr ""
+
+msgid "Presov region"
+msgstr ""
+
+msgid "Trencin region"
+msgstr ""
+
+msgid "Trnava region"
+msgstr ""
+
+msgid "Zilina region"
+msgstr ""
+
+msgid "Ariana"
+msgstr ""
+
+msgid "Ben Arous"
+msgstr ""
+
+msgid "Bizert"
+msgstr ""
+
+msgid "Gabes"
+msgstr ""
+
+msgid "Gafsa"
+msgstr ""
+
+msgid "Jendouba"
+msgstr ""
+
+msgid "Kairouan"
+msgstr ""
+
+msgid "Kasserine"
+msgstr ""
+
+msgid "Kebili"
+msgstr ""
+
+msgid "Kef"
+msgstr ""
+
+msgid "Mahdia"
+msgstr ""
+
+msgid "Manouba"
+msgstr ""
+
+msgid "Medenine"
+msgstr ""
+
+msgid "Monastir"
+msgstr ""
+
+msgid "Nabeul"
+msgstr ""
+
+msgid "Sfax"
+msgstr ""
+
+msgid "Sidi Bouzid"
+msgstr ""
+
+msgid "Siliana"
+msgstr ""
+
+msgid "Sousse"
+msgstr ""
+
+msgid "Tataouine"
+msgstr ""
+
+msgid "Tozeur"
+msgstr ""
+
+msgid "Tunis"
+msgstr ""
+
+msgid "Zaghouan"
+msgstr ""
+
+msgid "Enter a valid Turkish Identification number."
+msgstr "올바른 터키계 ID 번호를 입력하세요."
+
+msgid "Turkish Identification number must be 11 digits."
+msgstr "터키계 식별 번호는 11 자리 숫자입니다."
+
+msgid "Changhua County"
+msgstr ""
+
+msgid "Chiayi City"
+msgstr ""
+
+msgid "Chiayi County"
+msgstr ""
+
+msgid "Hsinchu City"
+msgstr ""
+
+msgid "Hsinchu County"
+msgstr ""
+
+msgid "Hualien County"
+msgstr ""
+
+msgid "Kaohsiung City"
+msgstr ""
+
+msgid "Keelung City"
+msgstr ""
+
+msgid "Kinmen County"
+msgstr ""
+
+msgid "Lienchiang County"
+msgstr ""
+
+msgid "Miaoli County"
+msgstr ""
+
+msgid "Nantou County"
+msgstr ""
+
+msgid "New Taipei City"
+msgstr ""
+
+msgid "Penghu County"
+msgstr ""
+
+msgid "Pingtung County"
+msgstr ""
+
+msgid "Taichung City"
+msgstr ""
+
+msgid "Tainan City"
+msgstr ""
+
+msgid "Taipei City"
+msgstr ""
+
+msgid "Taitung County"
+msgstr ""
+
+msgid "Taoyuan City"
+msgstr ""
+
+msgid "Yilan County"
+msgstr ""
+
+msgid "Yunlin County"
+msgstr ""
+
+msgid "Enter a valid postal code."
+msgstr "유효한 우편번호를 입력하세요."
+
+msgid "Ukrainian region"
+msgstr ""
+
+msgid "Ukrainian VAT number"
+msgstr ""
+
+msgid "Ukrainian postal code"
+msgstr "우크라이나 우편번호"
+
+msgid "Cherkasy Oblast"
+msgstr ""
+
+msgid "Chernihiv Oblast"
+msgstr ""
+
+msgid "Chernivtsi Oblast"
+msgstr ""
+
+msgid "Dnipropetrovsk Oblast"
+msgstr ""
+
+msgid "Donetsk Oblast"
+msgstr ""
+
+msgid "Ivano-Frankivsk Oblast"
+msgstr ""
+
+msgid "Kharkiv Oblast"
+msgstr ""
+
+msgid "Kherson Oblast"
+msgstr ""
+
+msgid "Khmelnytskyi Oblast"
+msgstr ""
+
+msgid "Kirovohrad Oblast"
+msgstr ""
+
+msgid "Kyiv Oblast"
+msgstr ""
+
+msgid "Luhansk Oblast"
+msgstr ""
+
+msgid "Lviv Oblast"
+msgstr ""
+
+msgid "Mykolaiv Oblast"
+msgstr ""
+
+msgid "Odessa Oblast"
+msgstr ""
+
+msgid "Poltava Oblast"
+msgstr ""
+
+msgid "Rivne Oblast"
+msgstr ""
+
+msgid "Sumy Oblast"
+msgstr ""
+
+msgid "Ternopil Oblast"
+msgstr ""
+
+msgid "Vinnytsia Oblast"
+msgstr ""
+
+msgid "Volyn Oblast"
+msgstr ""
+
+msgid "Zakarpattia Oblast"
+msgstr ""
+
+msgid "Zaporizhia Oblast"
+msgstr ""
+
+msgid "Zhytomyr Oblast"
+msgstr ""
+
+msgid "Autonomous Republic of Crimea"
+msgstr ""
+
+msgid "Kyiv"
+msgstr ""
+
+msgid "Sevastopol"
+msgstr ""
+
+msgid "Enter a zip code in the format XXXXX or XXXXX-XXXX."
+msgstr "우편번호를 입력하세요. (XXXXX 또는 XXXXX-XXXX 형식)"
+
+msgid "Enter a valid U.S. Social Security number in XXX-XX-XXXX format."
+msgstr "올바른 미국 사회보장번호를 입력하세요. (XXX-XX-XXXX 형식)"
+
+msgid ""
+"Enter a valid U.S. Individual Taxpayer Identification Number in XXX-XX-XXXX "
+"format."
+msgstr ""
+
+msgid ""
+"Enter a valid U.S. Adoption Taxpayer Identification Number in XXX-XX-XXXX "
+"format."
+msgstr ""
+
+msgid ""
+"Enter a valid U.S. taxpayer identification number in XXX-XX-XXXX format."
+msgstr ""
+
+msgid "Enter a U.S. state or territory."
+msgstr "미국 주나 지역을 입력하세요."
+
+msgid "U.S. state (two uppercase letters)"
+msgstr "미국의 주 (두개의 대문자로)"
+
+msgid "U.S. postal code (two uppercase letters)"
+msgstr "미국 우편번호 (대문자 약어 2자)"
+
+msgid "U.S. ZIP code"
+msgstr "미국 우편번호"
+
+msgid "Social security number"
+msgstr ""
+
+msgid "Individual Taxpayer Identification Number"
+msgstr ""
+
+msgid "Adoption Taxpayer Identification Number"
+msgstr ""
+
+msgid "Taxpayer Identification Number"
+msgstr ""
+
+msgid "Alabama"
+msgstr ""
+
+msgid "Arizona"
+msgstr ""
+
+msgid "Arkansas"
+msgstr ""
+
+msgid "California"
+msgstr ""
+
+msgid "Colorado"
+msgstr ""
+
+msgid "Connecticut"
+msgstr ""
+
+msgid "Delaware"
+msgstr ""
+
+msgid "District of Columbia"
+msgstr ""
+
+msgid "Florida"
+msgstr ""
+
+msgctxt "US state"
+msgid "Georgia"
+msgstr ""
+
+msgid "Idaho"
+msgstr ""
+
+msgid "Illinois"
+msgstr ""
+
+msgid "Indiana"
+msgstr ""
+
+msgid "Iowa"
+msgstr ""
+
+msgid "Kansas"
+msgstr ""
+
+msgid "Kentucky"
+msgstr ""
+
+msgid "Louisiana"
+msgstr ""
+
+msgid "Maine"
+msgstr ""
+
+msgid "Maryland"
+msgstr ""
+
+msgid "Massachusetts"
+msgstr ""
+
+msgid "Michigan"
+msgstr ""
+
+msgid "Minnesota"
+msgstr ""
+
+msgid "Mississippi"
+msgstr ""
+
+msgid "Missouri"
+msgstr ""
+
+msgid "Montana"
+msgstr ""
+
+msgid "Nebraska"
+msgstr ""
+
+msgid "Nevada"
+msgstr ""
+
+msgid "New Hampshire"
+msgstr ""
+
+msgid "New Jersey"
+msgstr ""
+
+msgid "New Mexico"
+msgstr ""
+
+msgid "New York"
+msgstr ""
+
+msgid "North Carolina"
+msgstr ""
+
+msgid "North Dakota"
+msgstr ""
+
+msgid "Ohio"
+msgstr ""
+
+msgid "Oklahoma"
+msgstr ""
+
+msgid "Oregon"
+msgstr ""
+
+msgid "Pennsylvania"
+msgstr ""
+
+msgid "Rhode Island"
+msgstr ""
+
+msgid "South Carolina"
+msgstr ""
+
+msgid "South Dakota"
+msgstr ""
+
+msgid "Tennessee"
+msgstr ""
+
+msgid "Texas"
+msgstr ""
+
+msgid "Utah"
+msgstr ""
+
+msgid "Vermont"
+msgstr ""
+
+msgid "Virginia"
+msgstr "버지니아"
+
+msgid "Washington"
+msgstr "워싱턴"
+
+msgid "West Virginia"
+msgstr ""
+
+msgid "Wisconsin"
+msgstr "위스콘신"
+
+msgid "Wyoming"
+msgstr "와이오밍"
+
+msgid "Alaska"
+msgstr "알래스카"
+
+msgid "Hawaii"
+msgstr "하와이"
+
+msgid "American Samoa"
+msgstr "미국령 사모아"
+
+msgid "Guam"
+msgstr "괌"
+
+msgid "Northern Mariana Islands"
+msgstr ""
+
+msgid "Puerto Rico"
+msgstr "푸에르토리코"
+
+msgid "Virgin Islands"
+msgstr ""
+
+msgid "Armed Forces Americas"
+msgstr ""
+
+msgid "Armed Forces Europe"
+msgstr ""
+
+msgid "Armed Forces Pacific"
+msgstr ""
+
+msgid "Federated States of Micronesia"
+msgstr ""
+
+msgid "Marshall Islands"
+msgstr ""
+
+msgid "Palau"
+msgstr "팔라우"
+
+msgid "Commonwealth of the Northern Mariana Islands"
+msgstr ""
+
+msgid "Panama Canal Zone"
+msgstr ""
+
+msgid "Philippine Islands"
+msgstr ""
+
+msgid "Trust Territory of the Pacific Islands"
+msgstr ""
+
+msgid "Enter a valid CI number in X.XXX.XXX-X,XXXXXXX-X or XXXXXXXX format."
+msgstr ""
+"올바른 CI 번호를 입력하세요. (X.XXX.XXX-X, XXXXXXX-X 또는 XXXXXXXX 형식)"
+
+msgid "Enter a valid CI number."
+msgstr "올바른 CI 번호를 입력하세요."
+
+msgid "Región Capital"
+msgstr ""
+
+msgid "Región Central"
+msgstr ""
+
+msgid "Región de los Llanos"
+msgstr ""
+
+msgid "Región Centro Occidental"
+msgstr ""
+
+msgid "Región Zuliana"
+msgstr ""
+
+msgid "Región de los Andes"
+msgstr ""
+
+msgid "Región Nor-Oriental"
+msgstr ""
+
+msgid "Región Insular"
+msgstr ""
+
+msgid "Región Guayana"
+msgstr ""
+
+msgid "Región Sur Occidental"
+msgstr ""
+
+msgid "Amazonas"
+msgstr ""
+
+msgid "Anzoátegui"
+msgstr ""
+
+msgid "Apure"
+msgstr ""
+
+msgid "Aragua"
+msgstr ""
+
+msgid "Barinas"
+msgstr ""
+
+msgid "Bolívar"
+msgstr ""
+
+msgid "Carabobo"
+msgstr ""
+
+msgid "Cojedes"
+msgstr ""
+
+msgid "Delta Amacuro"
+msgstr ""
+
+msgid "Dependencias Federales"
+msgstr ""
+
+msgid "Distrito Capital"
+msgstr ""
+
+msgid "Falcón"
+msgstr ""
+
+msgid "Guárico"
+msgstr ""
+
+msgid "Lara"
+msgstr ""
+
+msgid "Mérida"
+msgstr ""
+
+msgid "Miranda"
+msgstr ""
+
+msgid "Monagas"
+msgstr ""
+
+msgid "Nueva Esparta"
+msgstr ""
+
+msgid "Portuguesa"
+msgstr ""
+
+msgid "Sucre"
+msgstr ""
+
+msgid "Táchira"
+msgstr ""
+
+msgid "Trujillo"
+msgstr ""
+
+msgid "Vargas"
+msgstr ""
+
+msgid "Yaracuy"
+msgstr ""
+
+msgid "Zulia"
+msgstr ""
+
+msgid "Enter a valid South African ID number"
+msgstr "올바른 남아프리카 주민번호를 입력하세요."
+
+msgid "Enter a valid South African postal code"
+msgstr "올바른 남아프리카 우편번호를 입력하세요."
+
+msgid "Eastern Cape"
+msgstr "Eastern Cape"
+
+msgid "Free State"
+msgstr "Free State"
+
+msgid "Gauteng"
+msgstr "Gauteng"
+
+msgid "KwaZulu-Natal"
+msgstr "KwaZulu-Natal"
+
+msgid "Limpopo"
+msgstr "Limpopo"
+
+msgid "Mpumalanga"
+msgstr "Mpumalanga"
+
+msgid "Northern Cape"
+msgstr "Northern Cape"
+
+msgid "North West"
+msgstr "North West"
+
+msgid "Western Cape"
+msgstr "Western Cape"
