@@ -73,6 +73,21 @@ module I18n
           throw(:exception, I18n::MissingTranslation.new(locale, key, options))
         end
 
+        def translation_entry(locale, key, options = EMPTY_HASH)
+          backends.each do |backend|
+            entry = if backend.respond_to?(:translation_entry)
+              backend.translation_entry(locale, key, options)
+            else
+              raw_entry = backend.send(:lookup, locale, key, options[:scope], options)
+              raw_entry.nil? ? I18n::Backend::Base::MISSING_TRANSLATION_ENTRY : raw_entry
+            end
+
+            return entry unless entry.equal?(I18n::Backend::Base::MISSING_TRANSLATION_ENTRY)
+          end
+
+          I18n::Backend::Base::MISSING_TRANSLATION_ENTRY
+        end
+
         def exists?(locale, key, options = EMPTY_HASH)
           backends.any? do |backend|
             backend.exists?(locale, key, options)

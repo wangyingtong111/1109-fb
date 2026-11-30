@@ -66,6 +66,28 @@ I18n.config.with(locale: :ja).set!
 `set!` stores a frozen config in the current execution context.
 This keeps inherited state safe and lets updates happen by replacing config objects.
 
+### Checking translations
+
+Use `I18n.translate_checked` when a preview or review screen needs to render
+several translations independently. It preserves request order and reports
+expected translation problems instead of stopping at the first one:
+
+```ruby
+results = I18n.translate_checked([
+  { key: :title, locale: :en, scope: :checkout },
+  { key: :price, locale: :en, amount: 12.5 },
+  { key: :missing, locale: :en }
+])
+
+results.map(&:status)
+# => [:ok, :ok, :missing_translation]
+```
+
+Each result exposes `key`, `status`, `translation`, and `error`. Statuses are
+`:ok`, `:missing_translation`, `:empty_translation`, and
+`:missing_interpolation_argument`. Unexpected backend errors are not converted
+to results and continue to propagate to the caller.
+
 ## Features
 
 * Translation and localization
@@ -74,6 +96,7 @@ This keeps inherited state safe and lets updates happen by replacing config obje
 * Customizable transliteration to ASCII
 * Flexible defaults
 * Bulk lookup
+* Ordered, per-request translation checks (`I18n.translate_checked`)
 * Lambdas as translation data
 * Custom key/scope separator
 * Custom exception handlers

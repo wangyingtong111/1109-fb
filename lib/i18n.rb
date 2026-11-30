@@ -6,6 +6,7 @@ require 'concurrent/hash'
 require 'i18n/version'
 require 'i18n/utils'
 require 'i18n/exceptions'
+require 'i18n/checked_translation'
 require 'i18n/interpolate/ruby'
 
 module I18n
@@ -262,6 +263,41 @@ module I18n
     end
     alias :t! :translate!
 
+    # Checks a sequence of translation requests independently and returns one
+    # I18n::CheckedTranslation for each request, in the order given.
+    #
+    # Each request can be a key or a Hash with a +:key+ and its own +:locale+,
+    # +:scope+ and interpolation values:
+    #
+    #   I18n.translate_checked([
+    #     { key: :title, locale: :en, scope: :checkout },
+    #     { key: :price, locale: :en, amount: 12.5 }
+    #   ])
+    #
+    # The key-only form and shared options remain supported:
+    #
+    #   I18n.translate_checked([:title, :price], locale: :en, amount: 12.5)
+    #
+    # Expected translation failures are represented by result statuses instead
+    # of aborting the sequence. Unexpected backend exceptions are not rescued.
+    def translate_checked(requests, locale: nil, **options)
+      locale = config.locale if locale.nil?
+      raise Disabled.new('translate_checked') if locale == false
+
+      backend = config.backend
+      requests = [requests] unless requests.is_a?(Array)
+
+      requests.map do |request|
+        key, request_options = normalize_checked_request(request, options)
+        request_locale = request_options.delete(:locale)
+        request_locale = locale if request_locale.nil?
+        raise Disabled.new('translate_checked') if request_locale == false
+
+        enforce_available_locales!(request_locale)
+        check_translation(key, request_locale, backend, request_options)
+      end
+    end
+
     # Returns an array of interpolation keys for the given translation key
     #
     # *Examples*
@@ -431,6 +467,97 @@ module I18n
       end
     end
 
+    def normalize_checked_request(request, default_options)
+      case request
+      when Hash
+        normalized = symbolize_checked_options(request)
+
+        unless normalized.key?(:key)
+          raise I18n::ArgumentError, 'checked translation requests must include a :key'
+        end
+
+        key = normalized.delete(:key)
+        nested_options = normalized.delete(:options)
+        if nested_options.is_a?(Hash)
+          normalized = symbolize_checked_options(nested_options).merge(normalized)
+        end
+
+        nested_values = normalized.delete(:values)
+        if nested_values.is_a?(Hash)
+          normalized = symbolize_checked_options(nested_values).merge(normalized)
+        end
+
+        [key, default_options.merge(normalized)]
+      when Array
+        if request.length == 2 && request.last.is_a?(Hash)
+          [request.first, default_options.merge(symbolize_checked_options(request.last))]
+        elsif request.length == 1
+          [request.first, default_options.dup]
+        else
+          [request, default_options.dup]
+        end
+      else
+        [request, default_options.dup]
+      end
+    end
+
+    def symbolize_checked_options(options)
+      options.each_with_object({}) do |(key, value), result|
+        result[key.respond_to?(:to_sym) ? key.to_sym : key] = value
+      end
+    end
+
+    def check_translation(key, locale, backend, options)
+      entry = catch(:exception) do
+        backend.translate(locale, key, options.merge(:skip_interpolation => true))
+      end
+
+      if entry.is_a?(Exception) && !entry.is_a?(MissingTranslation)
+        raise entry
+      end
+
+      raw_entry = backend.translation_entry(locale, key, options)
+
+      if raw_entry.equal?(Backend::Base::MISSING_TRANSLATION_ENTRY)
+        error = entry.is_a?(MissingTranslation) ? entry : MissingTranslation.new(locale, key, options)
+        return CheckedTranslation.new(key, :missing_translation, :error => error)
+      end
+
+      return CheckedTranslation.new(key, :empty_translation, :translation => nil) if raw_entry.nil?
+
+      if entry.is_a?(MissingTranslation)
+        return CheckedTranslation.new(key, :missing_translation, :error => entry)
+      end
+
+      return CheckedTranslation.new(key, :empty_translation, :translation => entry) if entry.nil?
+
+      if entry.is_a?(String) && entry.empty?
+        return CheckedTranslation.new(key, :empty_translation, :translation => entry)
+      end
+
+      values = Utils.except(options, *RESERVED_KEYS)
+      missing_key = interpolation_keys_from_translation(entry).find do |name|
+        !values.key?(name.to_sym)
+      end
+
+      if missing_key
+        error = MissingInterpolationArgument.new(missing_key.to_sym, values, entry)
+        return CheckedTranslation.new(key, :missing_interpolation_argument, :error => error)
+      end
+
+      begin
+        entry = if options[:deep_interpolation]
+          backend.send(:deep_interpolate, locale, entry, values)
+        else
+          backend.send(:interpolate, locale, entry, values)
+        end
+      rescue MissingInterpolationArgument => error
+        return CheckedTranslation.new(key, :missing_interpolation_argument, :error => error)
+      end
+
+      CheckedTranslation.new(key, :ok, :translation => entry)
+    end
+
     # Any exceptions thrown in translate will be sent to the @@exception_handler
     # which can be a Symbol, a Proc or any other Object unless they're forced to
     # be raised or thrown (MissingTranslation).
@@ -494,9 +621,22 @@ module I18n
     def interpolation_keys_from_translation(translation)
       case translation
       when ::String
-        translation.scan(Regexp.union(I18n.config.interpolation_patterns))
+        pattern = Regexp.union(I18n.config.interpolation_patterns)
+        keys = []
+        offset = 0
+
+        while (match = pattern.match(translation, offset))
+          key = match.captures.compact.first
+          keys << key if key
+          next_offset = match.end(0)
+          break if next_offset == offset
+
+          offset = next_offset
+        end
+
+        keys
       when ::Array
-        translation.map { |element| interpolation_keys_from_translation(element) }
+        translation.flat_map { |element| interpolation_keys_from_translation(element) }
       else
         []
       end

@@ -8,6 +8,10 @@ module I18n
     module Base
       include I18n::Backend::Transliterator
 
+      # Sentinel used by #translation_entry so that a translation explicitly
+      # configured as nil can be distinguished from a key that is absent.
+      MISSING_TRANSLATION_ENTRY = Object.new.freeze
+
       # Accepts a list of paths to translation files. Loads translations from
       # plain Ruby (*.rb), YAML files (*.yml), or JSON files (*.json). See #load_rb, #load_yml, and #load_json
       # for details.
@@ -66,6 +70,14 @@ module I18n
           raise ReservedInterpolationKey.new($1.to_sym, entry)
         end
         entry
+      end
+
+      # Returns the raw translation entry for a key without resolving procs or
+      # interpolating it. Backends that can distinguish a configured nil value
+      # from a missing key should override this method.
+      def translation_entry(locale, key, options = EMPTY_HASH)
+        entry = lookup(locale, key, options[:scope], options)
+        entry.nil? ? MISSING_TRANSLATION_ENTRY : entry
       end
 
       def exists?(locale, key, options = EMPTY_HASH)

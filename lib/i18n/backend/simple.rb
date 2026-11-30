@@ -78,6 +78,33 @@ module I18n
           end
         end
 
+        def translation_entry(locale, key, options = EMPTY_HASH)
+          init_translations unless initialized?
+          keys = I18n.normalize_keys(locale, key, options[:scope], options[:separator])
+          result = translations
+
+          keys.each_with_index do |normalized_key, index|
+            return MISSING_TRANSLATION_ENTRY unless result.is_a?(Hash)
+
+            unless result.has_key?(normalized_key)
+              normalized_key = normalized_key.to_s.to_sym
+              return MISSING_TRANSLATION_ENTRY unless result.has_key?(normalized_key)
+            end
+
+            result = result[normalized_key]
+            if result.is_a?(Symbol) && index < keys.length - 1
+              result = resolve_entry(
+                locale,
+                normalized_key,
+                result,
+                Utils.except(options.merge(:scope => nil), :count)
+              )
+            end
+          end
+
+          result
+        end
+
       protected
 
         def init_translations
