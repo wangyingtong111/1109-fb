@@ -1,0 +1,172 @@
+ci:
+  autoupdate_commit_msg: "chore(deps): update pre-commit hooks"
+  autofix_commit_msg: "style: pre-commit fixes"
+  autoupdate_schedule: monthly
+
+exclude: ^src/scikit_build_core/_vendor
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-case-conflict
+      - id: check-merge-conflict
+      - id: check-symlinks
+      - id: check-yaml
+      - id: debug-statements
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+      - id: name-tests-test
+        args: ["--pytest-test-first"]
+        exclude: "^tests/packages/|^tests/utils"
+      - id: trailing-whitespace
+        exclude: "^tests"
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 25bcf95026b96e2dd3c0aec3090c3d6ef6ca2e6c # frozen: v0.17.3
+    hooks:
+      - id: ruff-check
+        args: ["--fix"]
+      - id: ruff-format
+
+  - repo: https://github.com/henryiii/flake8-lazy
+    rev: 2db69f40494cc912ede966160695ede82eb6ebac # frozen: v0.10.1
+    hooks:
+      - id: flake8-lazy
+        files: ^src/
+        args: [--apply=set, --strict-typing]
+
+  - repo: https://github.com/pre-commit/pygrep-hooks
+    rev: 3a6eb0fadf60b3cccfd80bad9dbb6fae7e47b316 # frozen: v1.10.0
+    hooks:
+      - id: rst-backticks
+      - id: rst-directive-colons
+      - id: rst-inline-touching-normal
+
+  - repo: https://github.com/adamchainz/blacken-docs
+    rev: dda8db18cfc68df532abf33b185ecd12d5b7b326 # frozen: 1.20.0
+    hooks:
+      - id: blacken-docs
+        additional_dependencies: [black==25.*]
+
+  - repo: https://github.com/cheshirekow/cmake-format-precommit
+    rev: e2c2116d86a80e72e7146a06e68b7c228afc6319 # frozen: v0.6.13
+    hooks:
+      - id: cmake-format
+        exclude: ^src/scikit_build_core/resources/find_python
+
+  - repo: https://github.com/rbubley/mirrors-prettier
+    rev: "331f33fa4dfbcbca7c3da3620c137fde0faab273" # frozen: v3.9.10
+    hooks:
+      - id: prettier
+        types_or: [yaml, markdown, html, css, scss, javascript, json]
+        args: [--prose-wrap=always]
+        exclude: "^tests|src/scikit_build_core/resources/scikit-build.schema.json|^docs/projects.md|^docs/_templates/"
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: ad26ebfa797fcb9b8f83275937c1c1d6e126719c # frozen: v2.4.1
+    hooks:
+      - id: mypy
+        exclude: |
+          (?x)^(
+            tests/packages/simplest_c/src/simplest/__init__.py|
+            tests/packages/dynamic_metadata/src/dynamic/__init__.py|
+            tests/packages/.*/setup.py
+          )
+        files: ^(src|tests|noxfile.py)
+        args: ["--python-version=3.10"]
+        additional_dependencies:
+          - build<1.5 # Requires Python 3.10+
+          - cattrs<26.1 # Requires Python 3.10+
+          - cmake
+          - exceptiongroup
+          - hatch-fancy-pypi-readme>=23.2
+          - ninja
+          - nox
+          - packaging>=24.2
+          - pathspec>=1.1
+          - pytest<9 # pytest 9 requires Python 3.10+
+          - pytest-subprocess
+          - rich
+          - setuptools-scm>=10.1 # 10.1 pulls in typed vcs-versioning>=2.0
+          - tomli
+          - types-setuptools>=80.9
+
+  - repo: https://github.com/henryiii/check-sdist
+    rev: "5230295f53448dcfc8cc4a9eb00cc776ca92f964" # frozen: v1.6.0
+    hooks:
+      - id: check-sdist
+        args: [--inject-junk]
+        additional_dependencies:
+          - hatchling
+          - hatch-vcs
+
+  - repo: https://github.com/crate-ci/typos
+    rev: dd369349b73c245acd4dd4154a4bdf771d052150 # frozen: typos-dict-v0.14.2
+    hooks:
+      - id: typos
+        args: []
+        exclude: ^(LICENSE$|src/scikit_build_core/resources/find_python|tests/test_skbuild_settings.py$)
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: a6564f5d57444e123433a5c9af733e3975c77229 # frozen: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+
+  - repo: local
+    hooks:
+      - id: disallow-caps
+        name: Disallow improper capitalization
+        language: pygrep
+        entry: PyBind|Numpy|Cmake|CCache|Github|PyTest
+        exclude: .pre-commit-config.yaml
+      - id: disallow-emdash
+        name: Use multiple dashes instead of emdash
+        language: pygrep
+        entry: —
+        files: ^(docs|src|tests|README.md)
+      - id: disallow-expressions
+        name: Disallow expressions
+        language: pygrep
+        entry: tool\.cmake
+        exclude: .pre-commit-config.yaml
+      - id: cog
+        name: Cog the documentation
+        files: docs/.*/projects\.
+        entry: cog -r -c
+        args: [docs/about/projects.md]
+        pass_filenames: false
+        language: python
+        additional_dependencies: ["cogapp>=3.5"]
+
+  - repo: https://github.com/henryiii/validate-pyproject-schema-store
+    rev: 1f2b6ab5a6189525ce4ac4db58c2c1cb5c7ca48c # frozen: 2026.10.30
+    hooks:
+      - id: validate-pyproject
+
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: 39478bf2c099a58683d3f1aedf675105318b078d # frozen: 0.39.0
+    hooks:
+      - id: check-dependabot
+      - id: check-github-workflows
+      - id: check-readthedocs
+      - id: check-metaschema
+        files: \.schema\.json
+
+  - repo: https://github.com/citation-file-format/cffconvert
+    rev: b6045d78aac9e02b039703b030588d54d53262ac
+    hooks:
+      - id: validate-cff
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c92afdf2c6ca336aaa8f39e2bd8d48f62dbd8e1f # frozen: v1.31.1
+    hooks:
+      - id: zizmor
+        files: "^\\.github"
+        args: [--persona=pedantic]
+
+  - repo: https://github.com/scientific-python/cookie
+    rev: 1589a99867d6cac494ac7545fe6a83108580a3ee # frozen: 2026.08.14
+    hooks:
+      - id: sp-repo-review

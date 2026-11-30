@@ -1,0 +1,9 @@
+tag: examples
+require:
+  - python3-devel
+  - python3-pip
+  - python3-virtualenv
+  - cmake
+  - gcc
+path: /
+test: ./docs/examples/test.py

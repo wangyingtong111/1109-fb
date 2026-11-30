@@ -1,0 +1,3 @@
+summary: Downstream example
+require+:
+  - python3-pytest
