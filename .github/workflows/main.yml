@@ -1,0 +1,276 @@
+---
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: [v*]
+  pull_request:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  PYTHON_LATEST: 3.13
+
+jobs:
+  build:
+    name: Build package
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: ${{ env.PYTHON_LATEST }}
+    - name: Set up the latest version of uv
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      with:
+        enable-cache: false
+    - name: Install tox
+      run: uv tool install tox --with tox-uv
+    - name: Build package and check distributions
+      run: tox run -e build
+    - name: List result
+      run: ls -l dist
+    - name: Install pytest-asyncio
+      run: pip install .
+    - name: Get version info
+      id: version
+      run: python ./tools/get-version.py >> $GITHUB_OUTPUT
+    - name: Upload artifacts
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: dist
+        path: dist
+
+  lint:
+    name: Run linters
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: ${{ env.PYTHON_LATEST }}
+    - name: Install GitHub matcher for ActionLint checker
+      run: |
+        echo "::add-matcher::.github/actionlint-matcher.json"
+    - name: Install pre-commit
+      run: python -m pip install pre-commit
+    - name: Run pre-commit checks
+      run: pre-commit run --all-files --show-diff-on-failure
+
+  test:
+    name: ${{ matrix.os }} - Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}-latest
+    continue-on-error: ${{ !matrix.required }}
+    strategy:
+      matrix:
+        os: [ubuntu, windows]
+        python-version: ['3.11', '3.12', '3.13', '3.14', 3.14t, '3.15', 3.15t, '3.16', 3.16t]
+        required: [true]
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: ${{ matrix.python-version }}
+        allow-prereleases: true
+    - name: Set up the latest version of uv
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      with:
+        enable-cache: false
+    - name: Install tox
+      run: uv tool install tox --with tox-uv --with tox-gh-actions
+    - name: Run tox targets for ${{ matrix.python-version }}
+      run: tox
+
+    - name: Store coverage data
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: "!endsWith(matrix.os, 'windows')"
+      with:
+        name: coverage-python-${{ matrix.python-version }}
+        path: coverage/coverage.*
+        if-no-files-found: error
+
+  test-pytest-dev:
+    name: ubuntu - Python latest - pytest main
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: ${{ env.PYTHON_LATEST }}
+    - name: Set up the latest version of uv
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      with:
+        enable-cache: false
+    - name: Install tox
+      run: uv tool install tox --with tox-uv
+    - name: Run tests against pytest main
+      run: tox run -e pytest-dev
+
+  lint-github-actions:
+    name: Lint GitHub Actions
+    permissions:
+      security-events: write
+    uses: zizmorcore/workflow/.github/workflows/reusable-zizmor.yml@3bb5e95068d0f44b6d2f3f7e91379bed1d2f96a8
+
+  check:
+    name: Check
+    if: always()
+    needs: [build, lint, test]
+    runs-on: ubuntu-latest
+    steps:
+    - name: Decide whether the needed jobs succeeded or failed
+      uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35  # v1.3.0
+      with:
+        jobs: ${{ toJSON(needs) }}
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: ${{ env.PYTHON_LATEST }}
+    - name: Install Coverage.py
+      run: |
+        set -xe
+        python -m pip install --upgrade coverage[toml]
+    - name: Download coverage data for all test runs
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        pattern: coverage-*
+        path: coverage
+        merge-multiple: true
+    - name: Combine coverage data and create report
+      run: |
+        coverage combine
+        coverage xml
+    - name: Upload coverage report
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+      with:
+        files: coverage.xml
+        fail_ci_if_error: true
+        token: ${{ secrets.CODECOV_TOKEN }}
+
+  create-github-release:
+    name: Create GitHub release
+    needs: [check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Install Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+    - name: Install towncrier
+      run: pip install towncrier==24.8.0
+    - name: Install pandoc
+      run: |
+        sudo apt-get install -y pandoc
+    - name: Install pytest-asyncio
+      run: pip install .
+    - name: Compile Release Notes Draft
+      if: ${{ !contains(github.ref, 'refs/tags/') }}
+      run: towncrier build --draft --version "${version}" > release-notes.rst
+      env:
+        version: ${{ needs.build.outputs.version }}
+    - name: Extract release notes from Git tag
+      if: github.event_name == 'push' && contains(github.ref, 'refs/tags/')
+      run: |
+        set -e
+        git fetch --tags --force  # see https://github.com/actions/checkout/issues/290
+        git for-each-ref "${GITHUB_REF}" --format='%(contents)' > release-notes.rst
+        # Strip signature from signed tags
+        sed -i -e "/-----BEGIN PGP SIGNATURE-----/,/-----END PGP SIGNATURE-----\n/d" \
+          -e "/-----BEGIN SSH SIGNATURE-----/,/-----END SSH SIGNATURE-----\n/d" release-notes.rst
+    - name: Convert Release Notes to Markdown
+      run: |
+        pandoc --wrap=preserve -o release-notes.md release-notes.rst
+    - name: Upload artifacts
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: release-notes.md
+        path: release-notes.md
+    - name: Download distributions
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: dist
+        path: dist
+    - name: Create GitHub Release
+      if: github.event_name == 'push' && contains(github.ref, 'refs/tags/')
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        PRERELEASE: ${{ needs.build.outputs.prerelease }}
+      run: |
+        set +e
+        TAG_NAME="${GITHUB_REF#refs/tags/}"
+        gh release view "${TAG_NAME}" >/dev/null && echo "Release already exists. Exiting." && exit 0
+        gh release create "${TAG_NAME}" \
+          --title "pytest-asyncio ${TAG_NAME}" \
+          --notes-file release-notes.md \
+          --draft \
+          $( [ "${PRERELEASE}" = "true" ] && echo "--prerelease" ) \
+          dist/*
+
+  publish-test-pypi:
+    name: Publish packages to test.pypi.org
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [create-github-release]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+    - name: Download distributions
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: dist
+        path: dist
+    - name: Upload to test.pypi.org
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+      with:
+        repository-url: https://test.pypi.org/legacy/
+
+  publish-pypi:
+    name: Publish packages to pypi.org
+    environment: release
+    if: github.event_name == 'push' && contains(github.ref, 'refs/tags/')
+    needs: [create-github-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+    - name: Download distributions
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: dist
+        path: dist
+    - name: PyPI upload
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+    - name: Publish GitHub Release
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set +e
+        TAG_NAME="${GITHUB_REF#refs/tags/}"
+        gh release edit --repo "${GITHUB_REPOSITORY}" "${TAG_NAME}" --draft=false
