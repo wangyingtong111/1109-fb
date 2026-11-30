@@ -79,6 +79,8 @@ _ProcessorT = typing.TypeVar(
 class _BaseFieldKwargs(typing.TypedDict, total=False):
     load_default: typing.Any
     dump_default: typing.Any
+    validate_default: bool
+    validate_load_default: bool | None
     data_key: str | None
     attribute: str | None
     validate: types.Validator | typing.Iterable[types.Validator] | None
@@ -115,6 +117,10 @@ class Field(typing.Generic[_InternalT]):
         serialized output if the input value is missing. May be a value or a callable.
     :param load_default: Default deserialization value for the field if the field is not
         found in the input data. May be a value or a callable.
+    :param validate_default: Whether to run a field's ``load_default`` through the
+        normal deserialization and validation pipeline. Disabled by default so that
+        existing trusted defaults retain their previous behavior.
+    :param validate_load_default: Alias for ``validate_default``.
     :param data_key: The name of the dict key in the external representation, i.e.
         the input of `load` and the output of `dump`.
         If `None`, the key will match the name of the field.
@@ -182,6 +188,8 @@ class Field(typing.Generic[_InternalT]):
         *,
         load_default: typing.Any = missing_,
         dump_default: typing.Any = missing_,
+        validate_default: bool = False,
+        validate_load_default: bool | None = None,
         data_key: str | None = None,
         attribute: str | None = None,
         validate: types.Validator | typing.Iterable[types.Validator] | None = None,
@@ -200,6 +208,9 @@ class Field(typing.Generic[_InternalT]):
     ) -> None:
         self.dump_default = dump_default
         self.load_default = load_default
+        if validate_load_default is not None:
+            validate_default = validate_load_default
+        self.validate_default = validate_default
 
         self.attribute = attribute
         self.data_key = data_key
@@ -366,9 +377,15 @@ class Field(typing.Generic[_InternalT]):
         # Validate required fields, deserialize, then validate
         # deserialized value
         self._validate_missing(value)
+        is_default = value is missing_
         if value is missing_:
             _miss = self.load_default
-            return _miss() if callable(_miss) else _miss
+            if not self.validate_default:
+                return _miss() if callable(_miss) else _miss
+            value = _miss() if callable(_miss) else _miss
+            if value is missing_:
+                return value
+            self._validate_missing(value)
 
         # Apply pre_load functions
         for func in self.pre_load:
@@ -377,6 +394,11 @@ class Field(typing.Generic[_InternalT]):
         if self.allow_none and value is None:
             return None
 
+        if self.validate_default:
+            # Field-specific deserialization may use this to distinguish a
+            # generated default from an explicitly supplied value.
+            kwargs.setdefault("is_default", is_default)
+            kwargs.setdefault("default", is_default)
         output = self._deserialize(value, attr, data, **kwargs)
         # Apply validators
         self._validate(output)

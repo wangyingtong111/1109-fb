@@ -148,4 +148,4 @@ check_untyped_defs = true
 disable_error_code = ["call-overload", "index"]
 
 [tool.pytest.ini_options]
-norecursedirs = ".git .ropeproject .tox docs env venv tests/mypy_test_cases"
+norecursedirs = ".git .ropeproject .tox docs env venv tests/mypy_test_cases pytest-cache-files-*"

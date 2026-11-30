@@ -413,6 +413,27 @@ Likewise, `dump_default` specifies the default serialization value.
     UserSchema().dump({})
     # {'birthdate': '2017-09-29T00:00:00+00:00'}
 
+By default, ``load_default`` values are trusted and returned as-is. Pass
+``validate_default=True`` to deserialize and validate a generated default in the
+same way as explicit input:
+
+.. code-block:: python
+
+    class OrderSchema(Schema):
+        quantity = fields.Int(
+            load_default=lambda: "1",
+            validate_default=True,
+            validate=validate.Range(min=1),
+        )
+
+
+    OrderSchema().load({})
+    # {'quantity': 1}
+
+Defaults are not generated for fields skipped by ``partial`` loading. When a
+validated default reaches field-specific deserialization, ``kwargs["is_default"]``
+is ``True`` so custom fields can distinguish it from explicit input.
+
 .. _unknown:
 
 Handling unknown fields
