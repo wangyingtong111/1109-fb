@@ -31,6 +31,184 @@ T_url_value_preprocessor = t.TypeVar(
 )
 
 
+def _copy_request_funcs(
+    values: dict[ft.AppOrBlueprintKey, list[t.Any]],
+) -> dict[ft.AppOrBlueprintKey, list[t.Any]]:
+    return defaultdict(list, {key: list(funcs) for key, funcs in values.items()})
+
+
+def _copy_error_handler_spec(
+    values: dict[
+        ft.AppOrBlueprintKey,
+        dict[int | None, dict[type[Exception], ft.ErrorHandlerCallable]],
+    ],
+) -> dict[
+    ft.AppOrBlueprintKey,
+    dict[int | None, dict[type[Exception], ft.ErrorHandlerCallable]],
+]:
+    result: dict[
+        ft.AppOrBlueprintKey,
+        dict[int | None, dict[type[Exception], ft.ErrorHandlerCallable]],
+    ] = defaultdict(
+        lambda: defaultdict(dict),
+        {
+            key: defaultdict(
+                dict,
+                {
+                    code: dict(handlers)
+                    for code, handlers in code_handlers.items()
+                },
+            )
+            for key, code_handlers in values.items()
+        },
+    )
+    return result
+
+
+class _BlueprintRegistrationTransaction:
+    """Snapshot application registration state for one blueprint mount.
+
+    Blueprint registration is recursive. The outermost registration owns a
+    transaction so a failure while registering a nested blueprint leaves the
+    application as it was before the whole mount was attempted.
+    """
+
+    def __init__(self, app: App) -> None:
+        self.app = app
+        self.blueprints = dict(app.blueprints)
+        self.view_functions = dict(app.view_functions)
+        self.extensions = dict(app.extensions)
+        self.config = dict(app.config)
+        self.url_build_error_handlers = list(app.url_build_error_handlers)
+        self.teardown_appcontext_funcs = list(app.teardown_appcontext_funcs)
+        self.shell_context_processors = list(app.shell_context_processors)
+        self.error_handler_spec = _copy_error_handler_spec(app.error_handler_spec)
+        self.before_request_funcs = _copy_request_funcs(app.before_request_funcs)
+        self.after_request_funcs = _copy_request_funcs(app.after_request_funcs)
+        self.teardown_request_funcs = _copy_request_funcs(
+            app.teardown_request_funcs
+        )
+        self.template_context_processors = _copy_request_funcs(
+            app.template_context_processors
+        )
+        self.url_value_preprocessors = _copy_request_funcs(
+            app.url_value_preprocessors
+        )
+        self.url_default_functions = _copy_request_funcs(
+            app.url_default_functions
+        )
+
+        url_map = app.url_map
+        self.url_map_merge_slashes = url_map.merge_slashes
+        self.url_rules = list(url_map.iter_rules())
+        self.url_rules_by_endpoint = {
+            endpoint: list(rules)
+            for endpoint, rules in url_map._rules_by_endpoint.items()
+        }
+        self.url_map_remap = url_map._remap
+        self.url_map_converters = dict(url_map.converters)
+
+        matcher_class = type(url_map._matcher)
+        self.url_matcher = matcher_class(self.url_map_merge_slashes)
+
+        for rule in self.url_rules:
+            if not rule.build_only:
+                self.url_matcher.add(rule)
+
+        self.url_matcher.update()
+        self.jinja_env = app.__dict__.get("jinja_env")
+
+        if self.jinja_env is not None:
+            self.jinja_filters = dict(self.jinja_env.filters)
+            self.jinja_tests = dict(self.jinja_env.tests)
+            self.jinja_globals = dict(self.jinja_env.globals)
+
+        cli = getattr(app, "cli", None)
+        self.cli = cli
+        self.cli_commands = dict(cli.commands) if cli is not None else None
+        self.blueprint_states: dict[
+            int,
+            tuple[Blueprint, bool, t.Any, bool, t.Any],
+        ] = {}
+
+    def record_blueprint_state(self, blueprint: Blueprint) -> None:
+        key = id(blueprint)
+
+        if key in self.blueprint_states:
+            return
+
+        cli = getattr(blueprint, "cli", None)
+        has_cli_name = cli is not None and hasattr(cli, "name")
+        cli_name = getattr(cli, "name", None) if has_cli_name else None
+        self.blueprint_states[key] = (
+            blueprint,
+            blueprint._got_registered_once,
+            cli,
+            has_cli_name,
+            cli_name,
+        )
+
+    def restore(self) -> None:
+        app = self.app
+        app.blueprints.clear()
+        app.blueprints.update(self.blueprints)
+        app.view_functions.clear()
+        app.view_functions.update(self.view_functions)
+        app.extensions.clear()
+        app.extensions.update(self.extensions)
+        app.config.clear()
+        app.config.update(self.config)
+        app.url_build_error_handlers[:] = self.url_build_error_handlers
+        app.teardown_appcontext_funcs[:] = self.teardown_appcontext_funcs
+        app.shell_context_processors[:] = self.shell_context_processors
+        app.error_handler_spec.clear()
+        app.error_handler_spec.update(self.error_handler_spec)
+        app.before_request_funcs.clear()
+        app.before_request_funcs.update(self.before_request_funcs)
+        app.after_request_funcs.clear()
+        app.after_request_funcs.update(self.after_request_funcs)
+        app.teardown_request_funcs.clear()
+        app.teardown_request_funcs.update(self.teardown_request_funcs)
+        app.template_context_processors.clear()
+        app.template_context_processors.update(self.template_context_processors)
+        app.url_value_preprocessors.clear()
+        app.url_value_preprocessors.update(self.url_value_preprocessors)
+        app.url_default_functions.clear()
+        app.url_default_functions.update(self.url_default_functions)
+
+        url_map = app.url_map
+        url_map._matcher = self.url_matcher
+        url_map._rules_by_endpoint = {
+            endpoint: list(rules)
+            for endpoint, rules in self.url_rules_by_endpoint.items()
+        }
+        url_map._remap = self.url_map_remap
+        url_map.converters.clear()
+        url_map.converters.update(self.url_map_converters)
+
+        if self.jinja_env is None:
+            app.__dict__.pop("jinja_env", None)
+        else:
+            self.jinja_env.filters.clear()
+            self.jinja_env.filters.update(self.jinja_filters)
+            self.jinja_env.tests.clear()
+            self.jinja_env.tests.update(self.jinja_tests)
+            self.jinja_env.globals.clear()
+            self.jinja_env.globals.update(self.jinja_globals)
+
+        if self.cli is not None and self.cli_commands is not None:
+            self.cli.commands.clear()
+            self.cli.commands.update(self.cli_commands)
+
+        for blueprint, registered, cli, has_cli_name, cli_name in (
+            self.blueprint_states.values()
+        ):
+            blueprint._got_registered_once = registered
+
+            if has_cli_name:
+                cli.name = cli_name
+
+
 class BlueprintSetupState:
     """Temporary holder object for registering a blueprint with the
     application.  An instance of this class is created by the
@@ -222,19 +400,32 @@ class Blueprint(Scaffold):
 
     @setupmethod
     def record(self, func: DeferredSetupFunction) -> None:
-        """Registers a function that is called when the blueprint is
-        registered on the application.  This function is called with the
-        state as argument as returned by the :meth:`make_setup_state`
-        method.
+        """Registers a function that is called every time the blueprint is
+        registered on an application. This function is called with the state
+        as argument as returned by the :meth:`make_setup_state` method.
+
+        Use this for things that must be set up for each mount, such as URL
+        defaults or views that depend on the current ``state.url_prefix``.
+
+        :meth:`record_once` is the corresponding method for application-wide
+        setup that should only happen on the first registration with an
+        application.
         """
         self.deferred_functions.append(func)
 
     @setupmethod
     def record_once(self, func: DeferredSetupFunction) -> None:
-        """Works like :meth:`record` but wraps the function in another
-        function that will ensure the function is only called once.  If the
-        blueprint is registered a second time on the application, the
-        function passed is not called.
+        """Works like :meth:`record`, but the function is only called on the
+        first registration of this blueprint with an application.
+
+        The registration is tracked per application, not globally. If the
+        blueprint is registered a second time with the same application, or
+        mounted under another name, the function is not called again. It is
+        called again for a different application.
+
+        Use this for application-wide setup such as registering a shared
+        provider. Use :meth:`record` for setup that belongs to each individual
+        mount.
         """
 
         def wrapper(state: BlueprintSetupState) -> None:
@@ -270,6 +461,87 @@ class Blueprint(Scaffold):
             raise ValueError("Cannot register a blueprint on itself")
         self._blueprints.append((blueprint, options))
 
+    def _preflight_register(
+        self, app: App, options: dict[str, t.Any]
+    ) -> None:
+        """Check names and endpoint mappings for the whole blueprint tree
+        before changing the application.
+
+        This lets a duplicate nested name fail before any setup callback runs,
+        rather than leaving the first child registered and its side effects
+        applied.
+        """
+        registered_names: dict[str, Blueprint] = {}
+        view_functions = dict(app.view_functions)
+
+        def visit(
+            blueprint: Blueprint,
+            options: dict[str, t.Any],
+        ) -> None:
+            name_prefix = options.get("name_prefix", "")
+            self_name = options.get("name", blueprint.name)
+            name = f"{name_prefix}.{self_name}".lstrip(".")
+
+            if name in app.blueprints or name in registered_names:
+                existing = app.blueprints.get(name, registered_names.get(name))
+                bp_desc = "this" if existing is blueprint else "a different"
+                existing_at = f" '{name}'" if self_name != name else ""
+
+                raise ValueError(
+                    f"The name '{self_name}' is already registered for"
+                    f" {bp_desc} blueprint{existing_at}. Use 'name=' to"
+                    f" provide a unique name."
+                )
+
+            registered_names[name] = blueprint
+
+            if blueprint.has_static_folder:
+                endpoint = f"{name}.static".lstrip(".")
+                old_func = view_functions.get(endpoint)
+                static_view = getattr(blueprint, "send_static_file")
+
+                if old_func is not None and old_func != static_view:
+                    raise AssertionError(
+                        "View function mapping is overwriting an existing"
+                        f" endpoint function: {endpoint}"
+                    )
+
+                view_functions[endpoint] = static_view
+
+            for deferred in blueprint.deferred_functions:
+                route = getattr(deferred, "_blueprint_route", None)
+
+                if route is None:
+                    continue
+
+                _rule, endpoint, view_func, _, _ = route
+
+                if endpoint is None:
+                    if view_func is None:
+                        continue
+
+                    endpoint = _endpoint_from_view_func(view_func)
+
+                full_endpoint = f"{name}.{endpoint}".lstrip(".")
+
+                if view_func is not None:
+                    old_func = view_functions.get(full_endpoint)
+
+                    if old_func is not None and old_func != view_func:
+                        raise AssertionError(
+                            "View function mapping is overwriting an existing"
+                            f" endpoint function: {full_endpoint}"
+                        )
+
+                    view_functions[full_endpoint] = view_func
+
+            for child, child_options in blueprint._blueprints:
+                child_options = child_options.copy()
+                child_options["name_prefix"] = name
+                visit(child, child_options)
+
+        visit(self, options)
+
     def register(self, app: App, options: dict[str, t.Any]) -> None:
         """Called by :meth:`Flask.register_blueprint` to register all
         views and callbacks registered on the blueprint with the
@@ -280,6 +552,11 @@ class Blueprint(Scaffold):
             with.
         :param options: Keyword arguments forwarded from
             :meth:`~Flask.register_blueprint`.
+
+        .. versionchanged:: 3.2
+            Registering a blueprint is atomic. If a nested blueprint or URL
+            rule fails, the application is restored to its state before the
+            registration was attempted.
 
         .. versionchanged:: 2.3
             Nested blueprints now correctly apply subdomains.
@@ -299,6 +576,27 @@ class Blueprint(Scaffold):
             blueprint to be registered multiple times with unique names
             for ``url_for``.
         """
+        transaction = getattr(app, "_blueprint_registration_transaction", None)
+
+        if transaction is not None:
+            transaction.record_blueprint_state(self)
+            self._register(app, options)
+            return
+
+        self._preflight_register(app, options)
+        transaction = _BlueprintRegistrationTransaction(app)
+        setattr(app, "_blueprint_registration_transaction", transaction)
+
+        try:
+            transaction.record_blueprint_state(self)
+            self._register(app, options)
+        except BaseException:
+            transaction.restore()
+            raise
+        finally:
+            setattr(app, "_blueprint_registration_transaction", None)
+
+    def _register(self, app: App, options: dict[str, t.Any]) -> None:
         name_prefix = options.get("name_prefix", "")
         self_name = options.get("name", self.name)
         name = f"{name_prefix}.{self_name}".lstrip(".")
@@ -430,15 +728,25 @@ class Blueprint(Scaffold):
         if view_func and hasattr(view_func, "__name__") and "." in view_func.__name__:
             raise ValueError("'view_func' name may not contain a dot '.' character.")
 
-        self.record(
-            lambda s: s.add_url_rule(
+        def register_route(state: BlueprintSetupState) -> None:
+            state.add_url_rule(
                 rule,
                 endpoint,
                 view_func,
                 provide_automatic_options=provide_automatic_options,
                 **options,
             )
+
+        # Keep the declared values available for the preflight check. This
+        # avoids running setup callbacks before an endpoint conflict is known.
+        register_route._blueprint_route = (  # type: ignore[attr-defined]
+            rule,
+            endpoint,
+            view_func,
+            provide_automatic_options,
+            options,
         )
+        self.record(register_route)
 
     @t.overload
     def app_template_filter(self, name: T_template_filter) -> T_template_filter: ...

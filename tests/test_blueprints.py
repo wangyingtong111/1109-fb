@@ -1077,6 +1077,77 @@ def test_unique_blueprint_names(app, client) -> None:
     app.register_blueprint(bp2, name="alt")  # different bp, different name, ok
 
 
+def test_blueprint_record_scopes_per_app_and_mount() -> None:
+    app = flask.Flask("first")
+    other = flask.Flask("second")
+    bp = flask.Blueprint("bp", __name__)
+    events = []
+
+    bp.record_once(lambda state: events.append(("once", state.app.name)))
+    bp.record(lambda state: events.append(("mount", state.url_prefix)))
+
+    @bp.get("/")
+    def index():
+        return "ok"
+
+    app.register_blueprint(bp, url_prefix="/file")
+    app.register_blueprint(bp, name="proof", url_prefix="/proof")
+    other.register_blueprint(bp, url_prefix="/other")
+
+    assert events == [
+        ("once", "first"),
+        ("mount", "/file"),
+        ("mount", "/proof"),
+        ("once", "second"),
+        ("mount", "/other"),
+    ]
+    assert app.test_client().get("/file/").data == b"ok"
+    assert app.test_client().get("/proof/").data == b"ok"
+    assert other.test_client().get("/other/").data == b"ok"
+
+
+def test_failed_nested_registration_is_atomic() -> None:
+    app = flask.Flask(__name__)
+    parent = flask.Blueprint("parent", __name__)
+    first = flask.Blueprint("same", __name__)
+    second = flask.Blueprint("same", __name__)
+    events = []
+
+    parent.record_once(lambda state: events.append("shared"))
+    parent.record(lambda state: events.append(state.url_prefix))
+    first.record(lambda state: events.append("first"))
+    second.record(lambda state: events.append("second"))
+
+    @first.get("/first")
+    def first_view():
+        return "first"
+
+    @second.get("/second")
+    def second_view():
+        return "second"
+
+    parent.register_blueprint(first)
+    parent.register_blueprint(second)
+
+    with pytest.raises(ValueError, match="same"):
+        app.register_blueprint(parent, url_prefix="/proof")
+
+    assert app.blueprints == {}
+    assert events == []
+    assert not parent._got_registered_once
+    assert not first._got_registered_once
+    assert not second._got_registered_once
+
+    second.name = "fixed"
+    app.register_blueprint(parent, url_prefix="/proof")
+
+    assert events == ["shared", "/proof", "first", "second"]
+    assert set(app.blueprints) == {"parent", "parent.same", "parent.fixed"}
+    client = app.test_client()
+    assert client.get("/proof/first").data == b"first"
+    assert client.get("/proof/second").data == b"second"
+
+
 def test_self_registration(app, client) -> None:
     bp = flask.Blueprint("bp", __name__)
     with pytest.raises(ValueError):

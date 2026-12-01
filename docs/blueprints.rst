@@ -120,6 +120,15 @@ On top of that you can register blueprints multiple times though not every
 blueprint might respond properly to that.  In fact it depends on how the
 blueprint is implemented if it can be mounted more than once.
 
+Setup callbacks registered with :meth:`~flask.Blueprint.record` run for every
+mount, so they can use the current registration's ``state.name`` and
+``state.url_prefix``. Callbacks registered with
+:meth:`~flask.Blueprint.record_once` run only on the first registration of the
+blueprint with a given application. That scope is tracked per application, so
+it does not require a global counter and is independent for another
+application. Use ``record`` for per-mount views and defaults, and
+``record_once`` for shared application-level providers.
+
 Nesting Blueprints
 ------------------
 
