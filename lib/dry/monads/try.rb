@@ -162,7 +162,7 @@ module Dry
         # @param _errors [Class] List of Exception subclasses
         #
         # @return [Try::Value]
-        def recover(*_errors, &) = self
+        def recover(*_errors, **_options, &) = self
       end
 
       # Represents a result of a failed execution.
@@ -213,12 +213,18 @@ module Dry
         # @param errors [Class] List of Exception subclasses
         #
         # @return [Try::Value]
-        def recover(*errors)
-          if errors.empty?
-            classes = DEFAULT_EXCEPTIONS
-          else
-            classes = errors
+        def recover(*errors, segmented: false, stage: nil, primary_stage: :check,
+                   recovery_stage: nil, &block)
+          if segmented
+            return recover_segmented(
+              *errors,
+              primary_stage: primary_stage,
+              recovery_stage: recovery_stage || stage || :remedy,
+              &block
+            )
           end
+
+          classes = errors.empty? ? DEFAULT_EXCEPTIONS : errors
 
           if classes.any? { _1 === exception }
             Value.new([exception.class], yield(exception))
@@ -304,3 +310,5 @@ module Dry
     register_mixin(:try, Try::Mixin)
   end
 end
+
+require_relative "try/segmented_recovery"

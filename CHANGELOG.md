@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `Dry::Monads::Try::Error#recover_segmented` and `Try::Error#recover(segmented: true)` return an optional `Try::SegmentedRecovery` receipt. The receipt keeps the original stage failure and the recovery-stage failure separately bound by stage, retains intermediate credentials and run history, identifies the next stage to retry, supports stage-scoped retries and checkpoint-aware resume plans, distinguishes recovered success from manual review, and converts to `Result` while preserving both causes. Existing `Try` construction, ordinary result objects, and single `Try::Error#recover` behavior remain unchanged.
+
 ### Changed
 
 ### Deprecated
