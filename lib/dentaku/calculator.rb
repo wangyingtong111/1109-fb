@@ -104,6 +104,16 @@ module Dentaku
       BulkExpressionSolver.new(expression_hash, self).solve(&block)
     end
 
+    def solve_with_reasons(expression_hash, &block)
+      BulkExpressionSolver.new(expression_hash, self).solve_with_reasons(&block)
+    end
+    alias solve_with_status solve_with_reasons
+    alias solve_with_statuses solve_with_reasons
+    alias solve_with_details solve_with_reasons
+    alias solve_detailed solve_with_reasons
+    alias solve_report solve_with_reasons
+    alias solve_with_result_reasons solve_with_reasons
+
     def dependencies(expression, context = {})
       # dup inside the block: `store` now restores in place, so the caller
       # needs its own copy of the merged context rather than the live memory

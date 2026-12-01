@@ -447,6 +447,39 @@ be evaluated (e.g. raise `ZeroDivisionError`).  The non-bang `solve` method will
 find as many solutions as possible and return the symbol `:undefined` for the
 problem formulas.
 
+#### Calculator.solve_with_reasons
+
+`solve_with_reasons` keeps the same dependency resolution as `solve`, but
+returns a result entry for every key.  This is useful when a partial result is
+shown and each amount must retain its provenance:
+
+```ruby
+calc = Dentaku::Calculator.new
+calc.store(base: 10, fee: 4)
+
+results = calc.solve_with_reasons(
+  cost:        "base / units",
+  tax:         "cost * 2",
+  grand:       "tax + fee",
+  independent: "3",
+  units:       0
+) { 0 }
+
+results[:cost][:status]   #=> :failure
+results[:cost][:value]    #=> 0 (the callback replacement)
+results[:tax][:status]    #=> :blocked
+results[:tax][:value]     #=> :undefined
+results[:grand][:status]  #=> :blocked
+results[:grand][:blocked_by] #=> [:cost]
+```
+
+Each entry has `value`, `status` (`:success`, `:failure`, or `:blocked`),
+`reason`/`reasons`, and `causes`.  A blocked entry never evaluates with a
+failure callback's replacement value; its causes include the original failing
+business key and a `path` through the dependency chain.  Entries can also be
+looked up by their flattened business key, e.g. `results[:"rows.total"]`.
+`solve` and `solve!` keep their existing behavior unchanged.
+
 INLINE COMMENTS
 ---------------------------------
 

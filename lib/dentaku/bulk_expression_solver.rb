@@ -2,6 +2,7 @@ require 'dentaku/dependency_resolver'
 require 'dentaku/exceptions'
 require 'dentaku/flat_hash'
 require 'dentaku/parser'
+require 'dentaku/reasoned_expression_solver'
 require 'dentaku/tokenizer'
 
 module Dentaku
@@ -50,6 +51,16 @@ module Dentaku
         end
       )
     end
+
+    def solve_with_reasons(&block)
+      ReasonedExpressionSolver.new(expression_hash, calculator).solve(&block)
+    end
+    alias solve_with_status solve_with_reasons
+    alias solve_with_statuses solve_with_reasons
+    alias solve_with_details solve_with_reasons
+    alias solve_detailed solve_with_reasons
+    alias solve_report solve_with_reasons
+    alias solve_with_result_reasons solve_with_reasons
 
     def dependencies
       Hash[expression_deps].tap do |d|
