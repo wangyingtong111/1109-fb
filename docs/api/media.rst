@@ -215,6 +215,39 @@ Alternatively, you can simply update the existing
 The ``falcon`` module provides a number of constants for common media types.
 See also: :ref:`media_type_constants`.
 
+
+Versioned Media Types
+---------------------
+
+Applications may register more than one handler for the same base media type
+by including a ``version`` parameter in the mapping key. Falcon matches only
+the declared version when selecting the handler, while other parameters, such
+as ``charset``, do not affect the decision:
+
+.. code-block:: python
+
+    app.req_options.media_handlers.update(
+        {
+            falcon.MEDIA_JSON: legacy_handler,
+            'application/json; version=1': legacy_handler,
+            'application/json; version=2': current_handler,
+        }
+    )
+
+Unversioned requests continue to use the handler registered without a
+``version`` parameter. An unrecognized explicit version is rejected with
+:class:`falcon.HTTPUnsupportedMediaType`; it will not fall back to the
+unversioned handler. Repeated identical version parameters are coalesced, while
+conflicting declarations are rejected.
+
+The configured default media type may itself include a version. This provides
+a per-application default for unversioned requests, without affecting other
+applications in the same process. Request and response handlers are configured
+independently, so an application can read one version while returning another.
+
+.. versionadded:: 4.5
+
+
 .. _note_json_handler:
 
 .. note::

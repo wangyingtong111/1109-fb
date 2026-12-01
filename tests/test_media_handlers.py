@@ -6,6 +6,7 @@ import platform
 import pytest
 
 import falcon
+from falcon import errors
 from falcon import media
 from falcon import testing
 import falcon.asgi
@@ -483,6 +484,252 @@ def test_handlers_include_new_media_handlers_in_resolving() -> None:
     handlers[MEDIA_YAML] = js_handler
     resolved = handlers._resolve(MEDIA_YAML, MEDIA_JSON, raise_not_found=False)[0]
     assert resolved is js_handler
+
+
+def test_versioned_media_handlers() -> None:
+    default = media.JSONHandler()
+    version_one = media.JSONHandler()
+    version_two = media.JSONHandler()
+
+    handlers = media.Handlers(
+        {
+            falcon.MEDIA_JSON: default,
+            'application/json; version=1': version_one,
+            'application/json; version=2': version_two,
+        }
+    )
+
+    assert handlers._resolve(falcon.MEDIA_JSON, falcon.MEDIA_JSON)[0] is default
+    assert (
+        handlers._resolve(
+            'application/json; version=2; charset=utf-8', falcon.MEDIA_JSON
+        )[0]
+        is version_two
+    )
+    assert (
+        handlers._resolve(
+            'application/json; version=1', 'application/json; version=2'
+        )[0]
+        is version_one
+    )
+    assert (
+        handlers._resolve(falcon.MEDIA_JSON, 'application/json; version=2')[0]
+        is version_two
+    )
+
+
+def test_versioned_media_handler_not_found() -> None:
+    handlers = media.Handlers(
+        {
+            falcon.MEDIA_JSON: media.JSONHandler(),
+            'application/json; version=2': media.JSONHandler(),
+        }
+    )
+
+    assert (
+        handlers._resolve(
+            'application/json; version=3', falcon.MEDIA_JSON, raise_not_found=False
+        )[0]
+        is None
+    )
+
+    with pytest.raises(errors.HTTPUnsupportedMediaType):
+        handlers._resolve('application/json; version=3', falcon.MEDIA_JSON)
+
+
+def test_version_parameter_merging_and_conflicts() -> None:
+    version_two = media.JSONHandler()
+    handlers = media.Handlers({'application/json; version=2': version_two})
+
+    assert (
+        handlers._resolve(
+            'application/json; version=2; version="2"', falcon.MEDIA_JSON
+        )[0]
+        is version_two
+    )
+
+    with pytest.raises(errors.HTTPUnsupportedMediaType):
+        handlers._resolve(
+            'application/json; version=2; version=3', falcon.MEDIA_JSON
+        )
+    assert (
+        handlers._resolve(
+            'application/json; version=2; version=3',
+            falcon.MEDIA_JSON,
+            raise_not_found=False,
+        )[0]
+        is None
+    )
+
+    handlers['invalid'] = media.JSONHandler()
+    assert (
+        handlers._resolve('application/json; version=2', falcon.MEDIA_JSON)[0]
+        is version_two
+    )
+
+
+class _TaggedJSONHandler(media.JSONHandler):
+    def __init__(self, tag):
+        self.tag = tag
+        self.deserialize_calls = 0
+        super().__init__(dumps=self._dump)
+
+    def _dump(self, media, **kwargs):
+        return json.dumps({'contract': self.tag, 'media': media})
+
+    def deserialize(self, stream, content_type, content_length):
+        self.deserialize_calls += 1
+        return {'contract': self.tag, 'body': stream.read().decode()}
+
+    async def deserialize_async(self, stream, content_type, content_length):
+        self.deserialize_calls += 1
+        return {'contract': self.tag, 'body': (await stream.read()).decode()}
+
+
+@pytest.mark.parametrize('version', ('1', '2'))
+def test_versioned_request_and_response_handlers(asgi, util, version):
+    default_req = _TaggedJSONHandler('default')
+    req_handlers = {
+        falcon.MEDIA_JSON: default_req,
+        'application/json; version=1': _TaggedJSONHandler('request-1'),
+        'application/json; version=2': _TaggedJSONHandler('request-2'),
+    }
+    default_resp = _TaggedJSONHandler('default')
+    resp_handlers = {
+        falcon.MEDIA_JSON: default_resp,
+        'application/json; version=1': _TaggedJSONHandler('response-1'),
+        'application/json; version=2': _TaggedJSONHandler('response-2'),
+    }
+
+    app = util.create_app(asgi)
+    app.req_options.media_handlers.update(req_handlers)
+    app.resp_options.media_handlers.update(resp_handlers)
+
+    class Resource:
+        def on_post(self, req, resp):
+            resp.content_type = f'application/json; version={version}'
+            resp.media = req.get_media()
+
+        async def on_post_async(self, req, resp):
+            resp.content_type = f'application/json; version={version}'
+            resp.media = await req.get_media()
+
+    app.add_route('/', Resource(), suffix=('async' if asgi else None))
+
+    result = testing.simulate_post(
+        app,
+        '/',
+        body='{}',
+        headers={
+            'Content-Type': f'application/json; version={version}; charset=utf-8'
+        },
+    )
+
+    assert result.status_code == 200
+    assert result.json == {
+        'contract': f'response-{version}',
+        'media': {'contract': f'request-{version}', 'body': '{}'},
+    }
+    assert default_req.deserialize_calls == 0
+    assert default_resp.deserialize_calls == 0
+
+
+def test_unknown_version_does_not_invoke_default_handler(asgi, util):
+    default = _TaggedJSONHandler('default')
+
+    app = util.create_app(asgi)
+    app.req_options.media_handlers[falcon.MEDIA_JSON] = default
+
+    class Resource:
+        def on_post(self, req, resp):
+            req.get_media()
+
+        async def on_post_async(self, req, resp):
+            await req.get_media()
+
+    app.add_route('/', Resource(), suffix=('async' if asgi else None))
+
+    result = testing.simulate_post(
+        app,
+        '/',
+        body='{}',
+        content_type='application/json; version=3',
+    )
+
+    assert result.status_code == 415
+    assert default.deserialize_calls == 0
+
+
+def test_version_default_is_scoped_to_each_app(asgi, util):
+    apps = []
+    for default_media_type in (
+        falcon.MEDIA_JSON,
+        'application/json; version=2',
+    ):
+        app = util.create_app(asgi)
+        app.req_options.default_media_type = default_media_type
+        app.req_options.media_handlers.update(
+            {
+                falcon.MEDIA_JSON: _TaggedJSONHandler('default'),
+                'application/json; version=1': _TaggedJSONHandler('request-1'),
+                'application/json; version=2': _TaggedJSONHandler('request-2'),
+            }
+        )
+
+        class Resource:
+            def on_post(self, req, resp):
+                resp.media = req.get_media()
+
+            async def on_post_async(self, req, resp):
+                resp.media = await req.get_media()
+
+        app.add_route('/', Resource(), suffix=('async' if asgi else None))
+        apps.append(app)
+
+    default_result = testing.simulate_post(
+        apps[0], '/', body='{}', content_type=falcon.MEDIA_JSON
+    )
+    versioned_result = testing.simulate_post(
+        apps[1], '/', body='{}', content_type=falcon.MEDIA_JSON
+    )
+
+    assert default_result.json['contract'] == 'default'
+    assert versioned_result.json['contract'] == 'request-2'
+
+
+def test_repeated_media_read_keeps_first_handler(asgi, util):
+    app = util.create_app(asgi)
+    app.req_options.media_handlers.update(
+        {
+            'application/json; version=2': _TaggedJSONHandler('request-2'),
+        }
+    )
+
+    class Resource:
+        def on_post(self, req, resp):
+            first = req.get_media()
+            req.content_type = 'application/json; version=3'
+            resp.media = [first, req.get_media()]
+
+        async def on_post_async(self, req, resp):
+            first = await req.get_media()
+            req.content_type = 'application/json; version=3'
+            resp.media = [first, await req.get_media()]
+
+    app.add_route('/', Resource(), suffix=('async' if asgi else None))
+
+    result = testing.simulate_post(
+        app,
+        '/',
+        body='{}',
+        content_type='application/json; version=2',
+    )
+
+    assert result.status_code == 200
+    assert result.json == [
+        {'contract': 'request-2', 'body': '{}'},
+        {'contract': 'request-2', 'body': '{}'},
+    ]
 
 
 class TestBaseHandler:

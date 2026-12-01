@@ -75,7 +75,13 @@ class ResolverMethod(Protocol):
 
 
 class Handlers(UserDict[str, BaseHandler]):
-    """A :class:`dict`-like object that manages Internet media type handlers."""
+    """A :class:`dict`-like object that manages Internet media type handlers.
+
+    Handler keys may include a ``version`` parameter to register separate
+    handlers for multiple versions of the same base media type. When an
+    explicit version is present in the request or response Content-Type, only
+    handlers registered for that version are considered.
+    """
 
     data: dict[str, BaseHandler]
 
@@ -124,33 +130,43 @@ class Handlers(UserDict[str, BaseHandler]):
             if media_type == '*/*' or not media_type:
                 media_type = default
 
-            # PERF(kgriffs): Under CPython we do not need this shortcut to
-            #   improve performance since most calls will be resolved by the
-            #   LRU cache on resolve(). On the other hand, it doesn't hurt,
-            #   and it certainly makes a difference under PyPy.
             try:
-                handler = self.data[media_type]
-            except KeyError:
-                handler = None
+                version = _parse_version(media_type)
+            except errors.HTTPUnsupportedMediaType:
+                if raise_not_found:
+                    raise
 
-            if not handler:
-                # PERF(kgriffs): We just do this slower check every time, rather
-                #   than trying to first check the dict directly, since the result
-                #   will almost always be cached anyway.
-                # NOTE(kgriffs): Wrap keys in a tuple to make them hashable.
-                matched_type = _best_match(media_type, tuple(self.data.keys()))
+                return None, None, None
 
-                if not matched_type:
-                    if raise_not_found:
-                        raise errors.HTTPUnsupportedMediaType(
-                            description='{0} is an unsupported media type.'.format(
-                                media_type
-                            )
+            if version is None:
+                default_version = _parse_version(default)
+                if (
+                    default_version is not None
+                    and _media_type_base(media_type) == _media_type_base(default)
+                ):
+                    version = default_version
+
+            # NOTE(kgriffs): Wrap keys in a tuple to make them hashable.
+            matched_type = _best_match(media_type, tuple(self.data.keys()), version)
+
+            if not matched_type:
+                if raise_not_found:
+                    if version is None:
+                        description = (
+                            '{0} is an unsupported media type.'.format(media_type)
+                        )
+                    else:
+                        description = (
+                            '{0} uses an unsupported version.'.format(media_type)
                         )
 
-                    return None, None, None
+                    raise errors.HTTPUnsupportedMediaType(
+                        description=description
+                    )
 
-                handler = self.data[matched_type]
+                return None, None, None
+
+            handler = self.data[matched_type]
 
             return (
                 handler,
@@ -177,17 +193,71 @@ class Handlers(UserDict[str, BaseHandler]):
         return handlers_cls(self.data)
 
 
-def _best_match(media_type: str, all_media_types: Sequence[str]) -> str | None:
+def _best_match(
+    media_type: str, all_media_types: Sequence[str], version: str | None = None
+) -> str | None:
     result = None
+    best_score = None
 
     try:
-        # NOTE(jmvrbanac): Mimeparse will return an empty string if it can
-        # parse the media type, but cannot find a suitable type.
-        result = mediatypes.best_match(all_media_types, media_type)
+        media_range = mediatypes._parse_media_ranges(media_type)[0]
     except ValueError:
-        pass
+        return None
+
+    for registered_type in all_media_types:
+        try:
+            _, params = mediatypes.parse_header(registered_type)
+            if params.get('version') != version:
+                continue
+
+            candidate = mediatypes._parse_media_type(registered_type)
+            score = media_range.match_score(candidate)
+        except ValueError:
+            continue
+
+        specificity = score[:4]
+        if score[4] > 0.0 and (best_score is None or specificity > best_score):
+            result = registered_type
+            best_score = specificity
 
     return result
+
+
+def _parse_version(media_type: str | None) -> str | None:
+    if not media_type:
+        return None
+
+    parts = mediatypes._parse_param_old_stdlib(';' + media_type)
+    next(parts)
+
+    versions = []
+    for part in parts:
+        name, separator, value = part.partition('=')
+        if separator and name.strip().lower() == 'version':
+            versions.append(_unquote_header_value(value.strip()))
+
+    if not versions:
+        return None
+
+    version = versions[0]
+    if any(candidate != version for candidate in versions[1:]):
+        raise errors.HTTPUnsupportedMediaType(
+            description='Conflicting version parameters are not supported.'
+        )
+
+    return version
+
+
+def _media_type_base(media_type: str) -> str:
+    return mediatypes.parse_header(media_type)[0].lower()
+
+
+def _unquote_header_value(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        value = value[1:-1]
+        value = value.replace('\\\\', '\\').replace('\\"', '"')
+
+    return value
 
 
 if PYPY:
