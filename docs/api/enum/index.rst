@@ -14,6 +14,7 @@ can be found here:
    WdBuiltinStyle
    WdCellVerticalAlignment
    WdColorIndex
+   WdListAssociation
    WdLineSpacing
    WdOrientation
    WdRowAlignment

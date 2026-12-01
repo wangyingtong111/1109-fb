@@ -100,8 +100,9 @@ from .document import CT_Body, CT_Document
 register_element_cls("w:body", CT_Body)
 register_element_cls("w:document", CT_Document)
 
-from .numbering import CT_Num, CT_Numbering, CT_NumLvl, CT_NumPr
+from .numbering import CT_AbstractNum, CT_Num, CT_Numbering, CT_NumLvl, CT_NumPr
 
+register_element_cls("w:abstractNum", CT_AbstractNum)
 register_element_cls("w:abstractNumId", CT_DecimalNumber)
 register_element_cls("w:ilvl", CT_DecimalNumber)
 register_element_cls("w:lvlOverride", CT_NumLvl)

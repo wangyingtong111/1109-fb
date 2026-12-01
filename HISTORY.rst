@@ -3,6 +3,21 @@
 Release History
 ---------------
 
+Unreleased
+++++++++++++++++++
+
+- Add ``NumberingPart.import_list()`` for binding lists imported from another
+  document to either a new independent numbering instance (``RESTART``) or an
+  existing one (``CONTINUE``), preserving levels and local start values without
+  modifying shared abstract numbering definitions
+- Add ``NumberingPart.associations`` with ``export_associations()`` and
+  ``load_associations()`` to record, persist, and restore applied list-association
+  decisions
+- Add read access to numbering definitions by ``numId`` including effective level
+  and start-value resolution
+- Implement ``NumberingPart.new()`` for documents having no numbering part
+
+
 1.2.0 (2025-06-16)
 ++++++++++++++++++
 

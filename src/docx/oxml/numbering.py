@@ -42,12 +42,29 @@ class CT_NumLvl(BaseOxmlElement):
     override with settings it contains."""
 
     startOverride = ZeroOrOne("w:startOverride", successors=("w:lvl",))
+    lvl = ZeroOrOne("w:lvl")
     ilvl = RequiredAttribute("w:ilvl", ST_DecimalNumber)
 
     def add_startOverride(self, val):
         """Return a newly added CT_DecimalNumber element having tagname
         ``w:startOverride`` and ``val`` attribute set to `val`."""
         return self._add_startOverride(val=val)
+
+
+class CT_AbstractNum(BaseOxmlElement):
+    """``<w:abstractNum>`` element, which defines the formatting shared by one or more
+    concrete list definition instances (``<w:num>`` elements)."""
+
+    lvl = ZeroOrMore("w:lvl")
+    abstractNumId = RequiredAttribute("w:abstractNumId", ST_DecimalNumber)
+
+    @classmethod
+    def new(cls, abstractNum_id):
+        """Return a new ``<w:abstractNum>`` element having ``abstractNumId`` attribute
+        set to `abstractNum_id`."""
+        abstractNum = OxmlElement("w:abstractNum")
+        abstractNum.abstractNumId = abstractNum_id
+        return abstractNum
 
 
 class CT_NumPr(BaseOxmlElement):
@@ -79,7 +96,14 @@ class CT_Numbering(BaseOxmlElement):
     """``<w:numbering>`` element, the root element of a numbering part, i.e.
     numbering.xml."""
 
+    abstractNum = ZeroOrMore("w:abstractNum", successors=("w:num", "w:numIdMacAtCleanup"))
     num = ZeroOrMore("w:num", successors=("w:numIdMacAtCleanup",))
+
+    def add_abstractNum(self, abstractNum):
+        """Return `abstractNum` after assigning it the next available abstractNumId
+        and inserting it in sequence before any ``<w:num>`` elements."""
+        abstractNum.abstractNumId = self._next_abstractNumId
+        return self._insert_abstractNum(abstractNum)
 
     def add_num(self, abstractNum_id):
         """Return a newly added CT_Num (<w:num>) element referencing the abstract
@@ -87,6 +111,15 @@ class CT_Numbering(BaseOxmlElement):
         next_num_id = self._next_numId
         num = CT_Num.new(next_num_id, abstractNum_id)
         return self._insert_num(num)
+
+    def abstractNum_having_abstractNumId(self, abstractNumId):
+        """Return the ``<w:abstractNum>`` child element having ``abstractNumId``
+        attribute matching `abstractNumId`."""
+        xpath = './w:abstractNum[@w:abstractNumId="%d"]' % abstractNumId
+        try:
+            return self.xpath(xpath)[0]
+        except IndexError:
+            raise KeyError("no <w:abstractNum> element with abstractNumId %d" % abstractNumId)
 
     def num_having_numId(self, numId):
         """Return the ``<w:num>`` child element having ``numId`` attribute matching
@@ -96,6 +129,18 @@ class CT_Numbering(BaseOxmlElement):
             return self.xpath(xpath)[0]
         except IndexError:
             raise KeyError("no <w:num> element with numId %d" % numId)
+
+    @property
+    def _next_abstractNumId(self):
+        """The first ``abstractNumId`` unused by a ``<w:abstractNum>`` element,
+        starting at 0 and filling any gaps in numbering between existing
+        ``<w:abstractNum>`` elements."""
+        abstractNumId_strs = self.xpath("./w:abstractNum/@w:abstractNumId")
+        abstractNum_ids = [int(abstractNumId_str) for abstractNumId_str in abstractNumId_strs]
+        for abstractNum_id in range(0, len(abstractNum_ids) + 1):
+            if abstractNum_id not in abstractNum_ids:
+                break
+        return abstractNum_id
 
     @property
     def _next_numId(self):
