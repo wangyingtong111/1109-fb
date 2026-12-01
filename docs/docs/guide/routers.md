@@ -135,6 +135,54 @@ than merging with them. Tags set on the `Router` itself, on the other hand,
 accumulate with tags inherited from a parent router when the router is nested. An
 operation's own `tags=` argument always wins over both.
 
+## Mount-level response contract
+
+The serialization options accepted by the `Router` constructor and by each
+operation can also be supplied when mounting a router, so the same router
+template can serve different API versions without being copied or mutated:
+
+```python
+api.add_router("/v1/", cases_router, url_name_prefix="cases_v1")
+api.add_router(
+    "/v2/",
+    cases_router,
+    url_name_prefix="cases_v2",
+    by_alias=True,
+)
+```
+
+Each mount clones the router's operations, so the options only affect that mount.
+For the serialization kwargs (`by_alias`, `exclude_unset`, `exclude_defaults` and
+`exclude_none`) the effective value follows the usual override priority: the
+operation's own argument wins, then the value passed to `add_router()`, then the
+`Router`'s own default, and finally a value inherited from a parent router. Like
+`auth` and `throttle`, these kwargs flow down to nested routers on the same mount.
+
+You can also extend the response contract of a mount with `response=`. It accepts
+the same value as an operation's `response=` argument - a schema, or a mapping of
+status codes to schemas - and is **merged per status code**: status codes declared
+on the mount are added (or replace that one code), while every other status keeps
+the operation's published definition:
+
+```python
+@router.get("/case", response=CaseModel)
+def case(request):
+    ...
+
+api.add_router(
+    "/v2/",
+    router,
+    url_name_prefix="cases_v2",
+    response={202: RefModel, 400: ErrorModel},
+)
+```
+
+Here the mount documents and validates `202` and `400` in addition to the
+operation's own `200`. Both the runtime responses and the OpenAPI schema reflect
+the mount's contract; mounting the same router elsewhere (or remounting it without
+the override) restores the router's original contract, since the template itself
+is never modified.
+
 ## Nested routers
 
 A `Router` can mount another `Router`, exactly like an API does, letting you split

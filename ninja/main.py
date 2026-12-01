@@ -106,11 +106,9 @@ class NinjaAPI:
 
         self.throttle = throttle
 
-        # Top-level router registrations (new architecture)
-        # Stores (prefix, router, auth, throttle, tags, url_name_prefix) for each add_router call
-        self._router_registrations: list[
-            tuple[str, Router, Any, Any, Optional[list[str]], Optional[str]]
-        ] = []
+        # Top-level router registrations (new architecture).
+        # Each item stores the full mount-time contract of an add_router call.
+        self._router_registrations: list[DictStrAny] = []
         self._bound_routers_cache: Optional[list[BoundRouter]] = None
 
         # Backward compat: keep _routers list populated
@@ -452,6 +450,11 @@ class NinjaAPI:
         auth: Any = NOT_SET,
         throttle: Union[BaseThrottle, list[BaseThrottle], NOT_SET_TYPE] = NOT_SET,
         tags: Optional[list[str]] = None,
+        response: Any = NOT_SET,
+        by_alias: Optional[bool] = None,
+        exclude_unset: Optional[bool] = None,
+        exclude_defaults: Optional[bool] = None,
+        exclude_none: Optional[bool] = None,
         url_name_prefix: Optional[str] = None,
         parent_router: Optional[Router] = None,
     ) -> None:
@@ -464,6 +467,11 @@ class NinjaAPI:
             auth: Authentication override for this router
             throttle: Throttle override for this router
             tags: Tags override for this router
+            response: Response contract override for this router (merged per status code)
+            by_alias: Response serialization override for this router
+            exclude_unset: Response serialization override for this router
+            exclude_defaults: Response serialization override for this router
+            exclude_none: Response serialization override for this router
             url_name_prefix: Prefix for URL names (required when mounting same router multiple times)
             parent_router: Internal use - parent router for nested routers
         """
@@ -479,7 +487,7 @@ class NinjaAPI:
             assert isinstance(router, Router)
 
         # Check for duplicate router template - require url_name_prefix
-        existing_templates = {reg[1] for reg in self._router_registrations}
+        existing_templates = {reg["router"] for reg in self._router_registrations}
         if router in existing_templates and url_name_prefix is None:
             raise ConfigError(
                 "Router is already mounted to this API. When mounting the same router "
@@ -488,14 +496,19 @@ class NinjaAPI:
 
         # Store registration for later processing during URL generation
         # This allows child routers to be added after add_router() is called
-        self._router_registrations.append((
-            prefix,
-            router,
-            auth,
-            throttle,
-            tags,
-            url_name_prefix,
-        ))
+        self._router_registrations.append({
+            "prefix": prefix,
+            "router": router,
+            "auth": auth,
+            "throttle": throttle,
+            "tags": tags,
+            "response": response,
+            "by_alias": by_alias,
+            "exclude_unset": exclude_unset,
+            "exclude_defaults": exclude_defaults,
+            "exclude_none": exclude_none,
+            "url_name_prefix": url_name_prefix,
+        })
 
         # Backward compat: keep _routers list updated (just the top-level router)
         self._routers.append((prefix, router))
@@ -523,14 +536,14 @@ class NinjaAPI:
             # Build mounts from registrations (delayed to capture all child routers)
             all_mounts: list[RouterMount] = []
 
-            for (
-                prefix,
-                router,
-                auth,
-                throttle,
-                tags,
-                url_name_prefix,
-            ) in self._router_registrations:
+            for registration in self._router_registrations:
+                prefix = registration["prefix"]
+                router = registration["router"]
+                auth = registration["auth"]
+                throttle = registration["throttle"]
+                tags = registration["tags"]
+                url_name_prefix = registration["url_name_prefix"]
+
                 # Get API-level decorators from default router
                 api_decorators = (
                     self.default_router._decorators
@@ -546,8 +559,17 @@ class NinjaAPI:
                     inherited_auth=auth,
                     inherited_throttle=throttle,
                     inherited_tags=tags,
+                    inherited_by_alias=registration["by_alias"],
+                    inherited_exclude_unset=registration["exclude_unset"],
+                    inherited_exclude_defaults=registration["exclude_defaults"],
+                    inherited_exclude_none=registration["exclude_none"],
                     mount_auth=auth,
                     mount_throttle=throttle,
+                    mount_response=registration["response"],
+                    mount_by_alias=registration["by_alias"],
+                    mount_exclude_unset=registration["exclude_unset"],
+                    mount_exclude_defaults=registration["exclude_defaults"],
+                    mount_exclude_none=registration["exclude_none"],
                 )
 
                 # Apply mount-level overrides to the first (parent) mount

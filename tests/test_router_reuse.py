@@ -430,6 +430,7 @@ class TestCloneCompleteness:
             "exclude_unset",
             "exclude_defaults",
             "exclude_none",
+            "explicit_serialization_kwargs",
         }
 
         # Attributes that are intentionally not cloned (internal/runtime state)

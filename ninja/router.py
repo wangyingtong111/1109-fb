@@ -29,6 +29,13 @@ if TYPE_CHECKING:
 
 __all__ = ["Router", "RouterMount", "BoundRouter"]
 
+SERIALIZATION_KWARGS = (
+    "by_alias",
+    "exclude_unset",
+    "exclude_defaults",
+    "exclude_none",
+)
+
 
 @dataclass
 class RouterMount:
@@ -46,6 +53,13 @@ class RouterMount:
     auth: Any = NOT_SET
     throttle: Any = NOT_SET
     tags: Optional[list[str]] = None
+    # Response contract override for this specific mount (not inherited by children)
+    response: Any = NOT_SET
+    # Serialization kwargs in effect for this mount: mount override, then template
+    by_alias: Optional[bool] = None
+    exclude_unset: Optional[bool] = None
+    exclude_defaults: Optional[bool] = None
+    exclude_none: Optional[bool] = None
     inherited_decorators: list[tuple[Callable, DecoratorMode]] = field(
         default_factory=list
     )
@@ -53,6 +67,11 @@ class RouterMount:
     inherited_auth: Any = NOT_SET
     inherited_throttle: Any = NOT_SET
     inherited_tags: Optional[list[str]] = None
+    # Inherited serialization kwargs from parent routers
+    inherited_by_alias: Optional[bool] = None
+    inherited_exclude_unset: Optional[bool] = None
+    inherited_exclude_defaults: Optional[bool] = None
+    inherited_exclude_none: Optional[bool] = None
 
 
 class BoundRouter:
@@ -108,6 +127,22 @@ class BoundRouter:
                 accumulated_tags.extend(mount.template.tags)
             self.tags = accumulated_tags or None
 
+        # Serialization kwargs: explicit mount override beats the template's own
+        # defaults, which beat what was inherited from a parent router.
+        for name in SERIALIZATION_KWARGS:
+            mount_value = getattr(mount, name)
+            if mount_value is not None:
+                effective_value = mount_value
+            else:
+                template_value = getattr(mount.template, name)
+                if template_value is not None:
+                    effective_value = template_value
+                else:
+                    effective_value = getattr(
+                        mount, f"inherited_{name}", None
+                    )
+            setattr(self, name, effective_value)
+
         # Clone operations and apply decorators
         self.path_operations: dict[str, PathView] = {}
         self._bind_operations()
@@ -124,6 +159,20 @@ class BoundRouter:
             for operation in cloned_view.operations:
                 # Bind to API
                 operation.api = self.api
+
+                # Apply the mount-level response contract (status code -> schema).
+                # Only affects this mount's clone; the router template is untouched.
+                if self.mount.response is not NOT_SET:
+                    operation.apply_mount_response(self.mount.response)
+
+                # Apply mount-level serialization defaults (operation's own win)
+                operation.apply_mount_serialization_kwargs(
+                    {
+                        name: getattr(self, name)
+                        for name in SERIALIZATION_KWARGS
+                        if getattr(self, name) is not None
+                    }
+                )
 
                 # Apply auth inheritance
                 if operation.auth_param == NOT_SET:
@@ -212,8 +261,10 @@ class Router:
         self.path_operations: dict[str, PathView] = {}
         self.webhooks: dict[str, Webhook] = {}
         self._routers: list[tuple[str, Router, Optional[list[str]]]] = []
-        # (auth, throttle) passed to add_router(), aligned with self._routers
-        self._router_overrides: list[tuple[Any, Any]] = []
+        # Mount-time overrides passed to add_router(), aligned with self._routers.
+        # Kept per mount (never written to the child template) so a reused child
+        # stays isolated between mounts.
+        self._router_overrides: list[DictStrAny] = []
         self._decorators: list[tuple[Callable, DecoratorMode]] = []
 
     def _freeze(self) -> None:
@@ -649,6 +700,11 @@ class Router:
         auth: Any = NOT_SET,
         throttle: Union[BaseThrottle, list[BaseThrottle], NOT_SET_TYPE] = NOT_SET,
         tags: Optional[list[str]] = None,
+        response: Any = NOT_SET,
+        by_alias: Optional[bool] = None,
+        exclude_unset: Optional[bool] = None,
+        exclude_defaults: Optional[bool] = None,
+        exclude_none: Optional[bool] = None,
     ) -> None:
         self._check_not_frozen()
 
@@ -656,11 +712,19 @@ class Router:
             router = import_string(router)
             assert isinstance(router, Router)
 
-        # Store child router with its mount-time configuration.
-        # Auth/throttle/tags overrides are kept per mount (not written to the child
-        # template), so a child reused under several parents stays isolated.
+        # Store child router with its mount-time configuration. Overrides are kept
+        # per mount (not written to the child template), so a child reused under
+        # several parents stays isolated.
         self._routers.append((prefix, router, tags))
-        self._router_overrides.append((auth, throttle))
+        self._router_overrides.append({
+            "auth": auth,
+            "throttle": throttle,
+            "response": response,
+            "by_alias": by_alias,
+            "exclude_unset": exclude_unset,
+            "exclude_defaults": exclude_defaults,
+            "exclude_none": exclude_none,
+        })
 
     def add_decorator(
         self,
@@ -687,8 +751,17 @@ class Router:
         inherited_auth: Any = NOT_SET,
         inherited_throttle: Any = NOT_SET,
         inherited_tags: Optional[list[str]] = None,
+        inherited_by_alias: Optional[bool] = None,
+        inherited_exclude_unset: Optional[bool] = None,
+        inherited_exclude_defaults: Optional[bool] = None,
+        inherited_exclude_none: Optional[bool] = None,
         mount_auth: Any = NOT_SET,
         mount_throttle: Any = NOT_SET,
+        mount_response: Any = NOT_SET,
+        mount_by_alias: Optional[bool] = None,
+        mount_exclude_unset: Optional[bool] = None,
+        mount_exclude_defaults: Optional[bool] = None,
+        mount_exclude_none: Optional[bool] = None,
     ) -> list[RouterMount]:
         """
         Build mount configurations for this router and all child routers.
@@ -702,8 +775,12 @@ class Router:
             inherited_auth: Auth inherited from parent routers
             inherited_throttle: Throttle inherited from parent routers
             inherited_tags: Tags inherited from parent routers
+            inherited_by_alias / inherited_exclude_*: Serialization kwargs inherited
+                from parent routers
             mount_auth: Auth override from add_router() for this mount; beats self.auth
             mount_throttle: Throttle override from add_router() for this mount
+            mount_response: Response contract override from add_router()
+            mount_by_alias / mount_exclude_*: Serialization overrides from add_router()
 
         Returns:
             List of RouterMount configurations for this router and all descendants
@@ -719,6 +796,15 @@ class Router:
             inherited_auth=inherited_auth,
             inherited_throttle=inherited_throttle,
             inherited_tags=inherited_tags,
+            response=mount_response,
+            by_alias=mount_by_alias,
+            exclude_unset=mount_exclude_unset,
+            exclude_defaults=mount_exclude_defaults,
+            exclude_none=mount_exclude_none,
+            inherited_by_alias=inherited_by_alias,
+            inherited_exclude_unset=inherited_exclude_unset,
+            inherited_exclude_defaults=inherited_exclude_defaults,
+            inherited_exclude_none=inherited_exclude_none,
         )
 
         # Calculate values to pass to children
@@ -735,12 +821,39 @@ class Router:
         )
         child_tags = self.tags if self.tags is not None else inherited_tags
 
+        # Effective serialization kwargs for descendants: mount override beats this
+        # router's own defaults, which beat the value inherited from the parent.
+        child_serialization: DictStrAny = {}
+        inherited_serialization = {
+            "by_alias": inherited_by_alias,
+            "exclude_unset": inherited_exclude_unset,
+            "exclude_defaults": inherited_exclude_defaults,
+            "exclude_none": inherited_exclude_none,
+        }
+        mount_serialization = {
+            "by_alias": mount_by_alias,
+            "exclude_unset": mount_exclude_unset,
+            "exclude_defaults": mount_exclude_defaults,
+            "exclude_none": mount_exclude_none,
+        }
+        for name in SERIALIZATION_KWARGS:
+            child_serialization[name] = next(
+                (
+                    value
+                    for value in (
+                        mount_serialization[name],
+                        getattr(self, name),
+                    )
+                    if value is not None
+                ),
+                inherited_serialization[name],
+            )
+
         # Build mounts for child routers
         child_mounts: list[RouterMount] = []
-        for (child_prefix, child_router, child_mount_tags), (
-            child_mount_auth,
-            child_mount_throttle,
-        ) in zip(self._routers, self._router_overrides):
+        for (child_prefix, child_router, child_mount_tags), child_override in zip(
+            self._routers, self._router_overrides
+        ):
             child_path = normalize_path("/".join((prefix, child_prefix))).lstrip("/")
             mounts = child_router.build_routers(
                 child_path,
@@ -748,14 +861,23 @@ class Router:
                 child_auth,
                 child_throttle,
                 child_tags,
-                mount_auth=child_mount_auth,
-                mount_throttle=child_mount_throttle,
+                inherited_by_alias=child_serialization["by_alias"],
+                inherited_exclude_unset=child_serialization["exclude_unset"],
+                inherited_exclude_defaults=child_serialization["exclude_defaults"],
+                inherited_exclude_none=child_serialization["exclude_none"],
+                mount_auth=child_override["auth"],
+                mount_throttle=child_override["throttle"],
+                mount_response=child_override["response"],
+                mount_by_alias=child_override["by_alias"],
+                mount_exclude_unset=child_override["exclude_unset"],
+                mount_exclude_defaults=child_override["exclude_defaults"],
+                mount_exclude_none=child_override["exclude_none"],
             )
             # Apply mount-level overrides to the first mount (the child router itself)
-            if child_mount_auth is not NOT_SET:
-                mounts[0].auth = child_mount_auth
-            if child_mount_throttle is not NOT_SET:
-                mounts[0].throttle = child_mount_throttle
+            if child_override["auth"] is not NOT_SET:
+                mounts[0].auth = child_override["auth"]
+            if child_override["throttle"] is not NOT_SET:
+                mounts[0].throttle = child_override["throttle"]
             if child_mount_tags is not None:
                 mounts[0].tags = child_mount_tags
             child_mounts.extend(mounts)

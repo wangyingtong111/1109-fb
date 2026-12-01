@@ -145,6 +145,18 @@ class Operation:
         self.exclude_unset = exclude_unset or False
         self.exclude_defaults = exclude_defaults or False
         self.exclude_none = exclude_none or False
+        # Serialization kwargs explicitly declared on this operation, so mount-level
+        # overrides never replace an operation's own choice
+        self.explicit_serialization_kwargs: set[str] = {
+            name
+            for name, value in (
+                ("by_alias", by_alias),
+                ("exclude_unset", exclude_unset),
+                ("exclude_defaults", exclude_defaults),
+                ("exclude_none", exclude_none),
+            )
+            if value is not None
+        }
 
         if hasattr(view_func, "_ninja_contribute_to_operation"):
             # Allow 3rd party code to contribute to the operation behavior
@@ -209,6 +221,7 @@ class Operation:
         cloned.exclude_unset = self.exclude_unset
         cloned.exclude_defaults = self.exclude_defaults
         cloned.exclude_none = self.exclude_none
+        cloned.explicit_serialization_kwargs = set(self.explicit_serialization_kwargs)
 
         # Re-apply run decorators (from decorate_view) to the clone's run method
         # We can't just copy the decorated run because it's bound to the original instance
@@ -219,6 +232,36 @@ class Operation:
                 cloned._run_decorators.append(deco)  # type: ignore[attr-defined]
 
         return cloned
+
+    def apply_mount_response(self, response: Any) -> None:
+        """
+        Apply a response contract provided at mount time (``add_router(response=...)``).
+
+        The mount contract is merged into the operation's own response models:
+        status codes declared on the mount replace/add only those entries, while
+        every other status keeps the operation's published definition.
+        """
+        if isinstance(response, _StreamAlias):
+            self.stream_format = response.format_cls
+            self.stream_item_model = self._create_response_model(response.item_type)
+            self.response_models = {200: self.stream_item_model}
+        elif isinstance(response, dict):
+            self.response_models.update(
+                self._create_response_model_multiple(response)
+            )
+        else:
+            self.response_models = {200: self._create_response_model(response)}
+
+    def apply_mount_serialization_kwargs(self, overrides: DictStrAny) -> None:
+        """
+        Apply mount-level serialization defaults (e.g. ``by_alias=True``).
+
+        Only kwargs not explicitly declared on the operation itself are touched,
+        so an operation's own argument always wins.
+        """
+        for name, value in overrides.items():
+            if name not in self.explicit_serialization_kwargs:
+                setattr(self, name, bool(value))
 
     def run(self, request: HttpRequest, **kw: Any) -> HttpResponseBase:
         error = self._run_checks(request)
