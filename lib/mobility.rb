@@ -86,6 +86,7 @@ module Mobility
   require "mobility/plugin"
   require "mobility/plugins"
   require "mobility/translations"
+  require "mobility/locale_groups"
 
   CALL_COMPILABLE_REGEXP = /\A[a-zA-Z_]\w*[!?]?\z/
   private_constant :CALL_COMPILABLE_REGEXP
