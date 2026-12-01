@@ -140,6 +140,9 @@ def explain_template_loading_attempts(
     if (ctx := _cv_app.get(None)) is not None and ctx.has_request:
         blueprint = ctx.request.blueprint
 
+        if ctx.request.blueprints:
+            info.append(f"  Template scope: {tuple(ctx.request.blueprints)!r}")
+
     for idx, (loader, srcobj, triple) in enumerate(attempts):
         if isinstance(srcobj, App):
             src_info = f"application {srcobj.import_name!r}"

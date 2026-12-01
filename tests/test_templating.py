@@ -2,6 +2,7 @@ import logging
 
 import pytest
 import werkzeug.serving
+from jinja2 import DictLoader
 from jinja2 import TemplateNotFound
 from markupsafe import Markup
 
@@ -438,6 +439,59 @@ def test_iterable_loader(app, client):
 
     rv = client.get("/")
     assert rv.data == b"<h1>Jameson</h1>"
+
+
+def test_blueprint_template_scope_uses_active_mount(app):
+    app.jinja_loader = DictLoader({"receipt": "app", "footer": "shared"})
+
+    first = flask.Blueprint("first", __name__)
+    second = flask.Blueprint("second", __name__)
+    first.jinja_loader = DictLoader(
+        {"receipt": "warm|{% include 'footer' %}", "first": "first"}
+    )
+    second.jinja_loader = DictLoader(
+        {"receipt": "cold|{% include 'footer' %}", "sibling": "sibling"}
+    )
+
+    @first.route("/show")
+    def first_show():
+        return flask.render_template("receipt")
+
+    @first.route("/missing")
+    def first_missing():
+        with pytest.raises(TemplateNotFound):
+            flask.render_template("sibling")
+
+        return "missing"
+
+    @first.route("/shared")
+    def first_shared():
+        return flask.render_template("receipt", _template_scope="second")
+
+    @first.route("/global")
+    def first_global():
+        return flask.render_template("receipt", _template_scope=True)
+
+    @second.route("/show")
+    def second_show():
+        return flask.render_template("receipt")
+
+    @app.route("/app")
+    def app_show():
+        return flask.render_template("receipt")
+
+    app.register_blueprint(first, url_prefix="/first")
+    app.register_blueprint(second, url_prefix="/second")
+
+    client = app.test_client()
+    assert [
+        client.get(path).text
+        for path in ("/first/show", "/second/show", "/first/show")
+    ] == ["warm|shared", "cold|shared", "warm|shared"]
+    assert client.get("/first/missing").text == "missing"
+    assert client.get("/first/shared").text == "cold|shared"
+    assert client.get("/first/global").text == "app"
+    assert client.get("/app").text == "app"
 
 
 def test_templates_auto_reload(app):

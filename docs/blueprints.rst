@@ -227,22 +227,39 @@ the `template_folder` parameter to the :class:`Blueprint` constructor::
 For static files, the path can be absolute or relative to the blueprint
 resource folder.
 
-The template folder is added to the search path of templates but with a lower
-priority than the actual application's template folder. That way you can
-easily override templates that a blueprint provides in the actual application.
-This also means that if you don't want a blueprint template to be accidentally
-overridden, make sure that no other blueprint or actual application template
-has the same relative path. When multiple blueprints provide the same relative
-template path the first blueprint registered takes precedence over the others.
+When a view in a blueprint renders a template, Flask first searches that
+blueprint's template folder, then its parent blueprints, and finally the
+application's template folder. Blueprints that are not part of the current
+request's mount chain are not searched. This allows separate mounts to use the
+same template name, such as ``receipt.txt``, while keeping each render tied to
+the mount that handled the request. Includes and extends use the same scope.
+If the active mount does not provide a template, it can still use a shared
+template from the application; it will not borrow the same-named template from
+a sibling blueprint.
+
+Rendering outside a blueprint view keeps the global search order: the
+application's template folder first, then blueprints in registration order.
+When multiple blueprints provide the same relative template path, the first
+blueprint registered takes precedence in that global order.
+
+The ``_template_scope`` parameter to :func:`render_template` can select a
+different scope. Use a registered mount name or an iterable of names to
+explicitly share those mounts' templates, ``False`` to search only the
+application, or ``True`` to restore the global order::
+
+    render_template('receipt.txt')
+    render_template('receipt.txt', _template_scope='partner_b')
+    render_template('receipt.txt', _template_scope=['partner_a', 'partner_b'])
+    render_template('receipt.txt', _template_scope=True)
 
 
-So if you have a blueprint in the folder ``yourapplication/admin`` and you
-want to render the template ``'admin/index.html'`` and you have provided
-``templates`` as a `template_folder` you will have to create a file like
-this: :file:`yourapplication/admin/templates/admin/index.html`. The reason
-for the extra ``admin`` folder is to avoid getting our template overridden
-by a template named ``index.html`` in the actual application template
-folder.
+For example, if you have a blueprint in the folder
+``yourapplication/admin`` and you want to render the template
+``'admin/index.html'`` and you have provided ``templates`` as a
+`template_folder` you will have to create a file like this:
+:file:`yourapplication/admin/templates/admin/index.html`. The extra
+``admin`` folder keeps the name distinct when the template is rendered in
+the global order, such as from an application view.
 
 To further reiterate this: if you have a blueprint named ``admin`` and you
 want to render a template called :file:`index.html` which is specific to this
