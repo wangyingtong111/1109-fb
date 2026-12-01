@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Iterator, List, cast
 
 from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml.text.run import CT_R
+from docx.picture_markers import MARKER_POLICY_PRESERVE_SOURCE, copy_paragraph_after
 from docx.shared import StoryChild
 from docx.styles.style import ParagraphStyle
 from docx.text.hyperlink import Hyperlink
@@ -90,6 +91,37 @@ class Paragraph(StoryChild):
         if style is not None:
             paragraph.style = style
         return paragraph
+
+    def copy(
+        self,
+        *,
+        marker_policy: str = MARKER_POLICY_PRESERVE_SOURCE,
+        source: str | None = None,
+        material_index: int | None = None,
+    ) -> Paragraph:
+        """Return a deep copy of this paragraph inserted immediately after it.
+
+        Picture relationships stay valid because the copy remains in the same package.
+        Business markers on embedded pictures are re-homed per `marker_policy`:
+
+        * ``"preserve_source"`` (default) keeps the business marker/source lineage and
+          the per-occurrence description, but assigns the new picture instance a fresh
+          stable instance id, drawing id and material index, so the copy is an
+          independent occurrence that can be updated and located separately. Pass
+          `source` to re-label the provenance of the copied instances.
+        * ``"strip"`` removes the business marker metadata, producing an ordinary
+          unmarked picture copy.
+
+        Pass `material_index` to assign a specific business sequence number (the first
+        copied picture uses it; additional copied pictures increment from there).
+        """
+        new_p = copy_paragraph_after(
+            self,
+            marker_policy=marker_policy,
+            source=source,
+            material_index=material_index,
+        )
+        return Paragraph(new_p, self._parent)
 
     def iter_inner_content(self) -> Iterator[Run | Hyperlink]:
         """Generate the runs and hyperlinks in this paragraph, in the order they appear.

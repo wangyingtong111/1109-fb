@@ -9,6 +9,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Type
 
 from docx.api import Document
+from docx.picture_markers import (
+    MARKER_POLICY_PRESERVE_SOURCE,
+    MARKER_POLICY_STRIP,
+    PictureMarkerRecord,
+    PictureMarkers,
+)
 
 if TYPE_CHECKING:
     from docx.opc.part import Part
@@ -16,7 +22,13 @@ if TYPE_CHECKING:
 __version__ = "1.2.0"
 
 
-__all__ = ["Document"]
+__all__ = [
+    "Document",
+    "PictureMarkers",
+    "PictureMarkerRecord",
+    "MARKER_POLICY_PRESERVE_SOURCE",
+    "MARKER_POLICY_STRIP",
+]
 
 
 # -- register custom Part classes with opc package reader --

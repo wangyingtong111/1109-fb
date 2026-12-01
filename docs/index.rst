@@ -99,6 +99,7 @@ API Documentation
    api/section
    api/comments
    api/shape
+   api/picture_markers
    api/dml
    api/shared
    api/enum/index

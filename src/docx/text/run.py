@@ -9,6 +9,7 @@ from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_BREAK
 from docx.oxml.drawing import CT_Drawing
 from docx.oxml.text.pagebreak import CT_LastRenderedPageBreak
+from docx.picture_markers import register_shape_marker
 from docx.shape import InlineShape
 from docx.shared import StoryChild
 from docx.styles.style import CharacterStyle
@@ -61,6 +62,13 @@ class Run(StoryChild):
         image_path_or_stream: str | IO[bytes],
         width: int | Length | None = None,
         height: int | Length | None = None,
+        *,
+        marker: str | None = None,
+        business_marker: str | None = None,
+        note: str | None = None,
+        description: str | None = None,
+        material_index: int | None = None,
+        source: str | None = None,
     ) -> InlineShape:
         """Return |InlineShape| containing image identified by `image_path_or_stream`.
 
@@ -75,10 +83,28 @@ class Run(StoryChild):
         ratio of the image. The native size of the picture is calculated using the dots-
         per-inch (dpi) value specified in the image file, defaulting to 72 dpi if no
         value is specified, as is often the case.
+
+        The keyword-only `marker` registers a business marker on this exact picture
+        occurrence (stored on its ``wp:docPr`` element), together with the per-occurrence
+        `note`/`description` (说明), business `material_index` (附件序号) and `source`
+        provenance. When `marker` is |None| the insertion is unchanged from the
+        historical behavior and no marker metadata is written.
         """
+        effective_marker = marker if marker is not None else business_marker
         inline = self.part.new_pic_inline(image_path_or_stream, width, height)
         self._r.add_drawing(inline)
-        return InlineShape(inline)
+        shape = InlineShape(inline)
+        if effective_marker is not None:
+            register_shape_marker(
+                shape,
+                effective_marker,
+                note=note,
+                description=description,
+                material_index=material_index,
+                source=source,
+                root=self.part.element,
+            )
+        return shape
 
     def add_tab(self) -> None:
         """Add a ``<w:tab/>`` element at the end of the run, which Word interprets as a

@@ -126,6 +126,21 @@ class CT_NonVisualDrawingProps(BaseOxmlElement):
 
     id = RequiredAttribute("id", ST_DrawingElementId)
     name = RequiredAttribute("name", XsdString)
+    descr: str | None = OptionalAttribute(  # pyright: ignore[reportAssignmentType]
+        "descr", XsdString
+    )
+    gsb_marker: str | None = OptionalAttribute(  # pyright: ignore[reportAssignmentType]
+        "gsb:marker", XsdString
+    )
+    gsb_uid: str | None = OptionalAttribute(  # pyright: ignore[reportAssignmentType]
+        "gsb:uid", XsdString
+    )
+    gsb_source: str | None = OptionalAttribute(  # pyright: ignore[reportAssignmentType]
+        "gsb:source", XsdString
+    )
+    gsb_material_index: str | None = OptionalAttribute(  # pyright: ignore[reportAssignmentType]
+        "gsb:material-index", XsdString
+    )
 
 
 class CT_NonVisualPictureProperties(BaseOxmlElement):

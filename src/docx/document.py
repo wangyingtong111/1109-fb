@@ -10,6 +10,12 @@ from typing import IO, TYPE_CHECKING, Iterator, List, Sequence
 from docx.blkcntnr import BlockItemContainer
 from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_BREAK
+from docx.picture_markers import (
+    DEFAULT_SOURCE,
+    MARKER_POLICY_PRESERVE_SOURCE,
+    PictureMarkers,
+    append_paragraph_to_document,
+)
 from docx.section import Section, Sections
 from docx.shared import ElementProxy, Emu, Inches, Length
 from docx.text.run import Run
@@ -37,6 +43,7 @@ class Document(ElementProxy):
         self._element = element
         self._part = part
         self.__body = None
+        self._business_source = DEFAULT_SOURCE
 
     def add_comment(
         self,
@@ -123,6 +130,13 @@ class Document(ElementProxy):
         image_path_or_stream: str | IO[bytes],
         width: int | Length | None = None,
         height: int | Length | None = None,
+        *,
+        marker: str | None = None,
+        business_marker: str | None = None,
+        note: str | None = None,
+        description: str | None = None,
+        material_index: int | None = None,
+        source: str | None = None,
     ):
         """Return new picture shape added in its own paragraph at end of the document.
 
@@ -133,9 +147,27 @@ class Document(ElementProxy):
         aspect ratio of the image. The native size of the picture is calculated using
         the dots-per-inch (dpi) value specified in the image file, defaulting to 72 dpi
         if no value is specified, as is often the case.
+
+        The keyword-only `marker` registers a business marker on this picture *instance*
+        (the specific drawing occurrence), independent of the shared image part that
+        identical bytes continue to reuse. `note`/`description` is the per-occurrence
+        说明 written to ``wp:docPr/@descr``; `material_index` is the business attachment
+        sequence number (附件序号/材料索引); `source` labels the provenance of the
+        insertion. When `marker` is |None| the result is identical to the historical
+        ``add_picture`` call and no marker metadata is written.
         """
         run = self.add_paragraph().add_run()
-        return run.add_picture(image_path_or_stream, width, height)
+        return run.add_picture(
+            image_path_or_stream,
+            width,
+            height,
+            marker=marker,
+            business_marker=business_marker,
+            note=note,
+            description=description,
+            material_index=material_index,
+            source=source,
+        )
 
     def add_section(self, start_type: WD_SECTION = WD_SECTION.NEW_PAGE):
         """Return a |Section| object newly added at the end of the document.
@@ -176,6 +208,75 @@ class Document(ElementProxy):
         paragraph.
         """
         return self._part.inline_shapes
+
+    @property
+    def picture_markers(self) -> PictureMarkers:
+        """The |PictureMarkers| registry of business-registered picture instances.
+
+        Each registered marker is bound to the actual drawing occurrence (its
+        ``wp:docPr`` node), not to the shared image part. Use
+        ``document.picture_markers.get("B")`` to locate an instance by marker name,
+        ``.by_material_index(n)`` for the saved material/attachment sequence number or
+        ``.records`` for read-only snapshots used by preview and formal illustration
+        flows alike. A marker that cannot be located resolves to |None|.
+        """
+        return PictureMarkers(self)
+
+    @property
+    def business_source(self) -> str:
+        """Default provenance label applied to newly registered picture markers."""
+        return self._business_source
+
+    @business_source.setter
+    def business_source(self, source: str) -> None:
+        self._business_source = str(source)
+
+    def get_picture_marker(
+        self,
+        marker: str | None = None,
+        *,
+        source: str | None = None,
+        instance_id: str | None = None,
+        material_index: int | str | None = None,
+    ):
+        """Return the registered picture instance for the given locators, or |None|.
+
+        Convenience shortcut for ``self.picture_markers.get(...)``; see
+        :class:`~docx.picture_markers.PictureMarkers` for lookup semantics.
+        """
+        return self.picture_markers.get(
+            marker,
+            source=source,
+            instance_id=instance_id,
+            material_index=material_index,
+        )
+
+    def append_paragraph_from(
+        self,
+        paragraph: Paragraph,
+        *,
+        marker_policy: str = MARKER_POLICY_PRESERVE_SOURCE,
+        source: str | None = None,
+        material_index: int | None = None,
+    ) -> Paragraph:
+        """Append a copy of `paragraph` (from this or another document) to this body.
+
+        Image relationships are rebound into this package through the normal image
+        reuse path, so identical image bytes continue to share one image part. Marked
+        pictures are re-homed per `marker_policy`; pass `source` to record the
+        provenance of an appended document flow and `material_index` to assign its
+        business sequence. Returns the new |Paragraph| in this document.
+        """
+        from docx.text.paragraph import Paragraph as _Paragraph
+
+        new_p = append_paragraph_to_document(
+            self,
+            paragraph,
+            marker_policy=marker_policy,
+            source=source,
+            material_index=material_index,
+        )
+        return _Paragraph(new_p, self)
 
     def iter_inner_content(self) -> Iterator[Paragraph | Table]:
         """Generate each `Paragraph` or `Table` in this document in document order."""
