@@ -1,0 +1,46 @@
+
+{% extends 'actstream/base.html' %}
+{% load i18n activity_tags %}
+
+{% block title %}{% trans "Notification receipt" %}{% endblock %}
+{% block content_title %}{% trans "Notification receipt" %}{% endblock %}
+
+{% block content %}
+<h2>{% include 'actstream/action.html' with action=notification.action %}</h2>
+<p>
+  {% blocktrans with delivered=notification.delivered_at %}
+    Delivered at {{ delivered }}
+  {% endblocktrans %}
+</p>
+<p>
+  {% blocktrans with happened=notification.action_timestamp %}
+    Action happened at {{ happened }}
+  {% endblocktrans %}
+</p>
+
+<h3>{% trans "Matched subscription intervals" %}</h3>
+<table border="1" cellpadding="4" cellspacing="0">
+  <thead>
+    <tr>
+      <th>{% trans "Subscription" %}</th>
+      <th>{% trans "Flag" %}</th>
+      <th>{% trans "Started at" %}</th>
+      <th>{% trans "Ended at" %}</th>
+      <th>{% trans "Recorded at" %}</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for source in notification.sources %}
+    <tr>
+      <td>#{{ source.subscription_id }}</td>
+      <td>{{ source.flag|default_if_none:"" }}</td>
+      <td>{{ source.started_at }}</td>
+      <td>{{ source.ended_at|default_if_none:"—" }}</td>
+      <td>{{ source.recorded_at }}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="5">{% trans "No source intervals recorded" %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

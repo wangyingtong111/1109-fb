@@ -25,5 +25,21 @@ class FollowAdmin(ModelAdmin):
     raw_id_fields = ('user', 'content_type')
 
 
+class SubscriptionAdmin(ModelAdmin):
+    list_display = ('__str__', 'user', 'follow_object', 'flag',
+                    'started_at', 'ended_at', 'recorded_at')
+    list_filter = ('user', 'flag', 'started_at', 'ended_at')
+    raw_id_fields = ('user', 'content_type')
+
+
+class NotificationAdmin(ModelAdmin):
+    list_display = ('__str__', 'user', 'action',
+                    'action_timestamp', 'delivered_at')
+    list_filter = ('delivered_at', 'action_timestamp')
+    raw_id_fields = ('user', 'action')
+
+
 admin.site.register(models.Action, ActionAdmin)
 admin.site.register(models.Follow, FollowAdmin)
+admin.site.register(models.Subscription, SubscriptionAdmin)
+admin.site.register(models.Notification, NotificationAdmin)

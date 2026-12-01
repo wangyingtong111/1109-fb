@@ -50,6 +50,7 @@ Contents:
    actions
    data
    follow
+   subscriptions
    streams
    drf
    templatetags

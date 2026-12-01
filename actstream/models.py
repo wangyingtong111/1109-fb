@@ -11,6 +11,7 @@ from django.utils.timezone import now
 
 from actstream import settings as actstream_settings
 from actstream.managers import FollowManager
+from actstream.subscription_models import Notification, Subscription
 
 
 class Follow(models.Model):
@@ -174,3 +175,12 @@ model_stream = Action.objects.model_actions
 any_stream = Action.objects.any
 followers = Follow.objects.followers
 following = Follow.objects.following
+
+# Interval-aware subscription accessors (see actstream.subscriptions)
+notifications = Notification.objects.all
+
+__all__ = [
+    'Follow', 'Action', 'Notification', 'Subscription', 'notifications',
+    'actor_stream', 'action_object_stream', 'target_stream', 'user_stream',
+    'model_stream', 'any_stream', 'followers', 'following',
+]

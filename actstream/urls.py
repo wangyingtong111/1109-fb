@@ -1,6 +1,7 @@
 from django.urls import re_path, include, path
 
 from actstream import feeds, views
+from actstream import subscription_views
 from actstream.settings import USE_DRF
 
 urlpatterns = []
@@ -13,6 +14,17 @@ if USE_DRF:
     ]
 
 urlpatterns += [
+    # Interval-aware subscription feeds (read-only)
+    re_path(r'^subscriptions/feed/$',
+            subscription_views.personal_feed,
+            name='actstream_subscription_feed'),
+    re_path(r'^subscriptions/history/$',
+            subscription_views.full_history,
+            name='actstream_subscription_history'),
+    re_path(r'^subscriptions/receipt/(?P<notification_id>[^/]+)/$',
+            subscription_views.receipt,
+            name='actstream_subscription_receipt'),
+
     # User feeds
     re_path(r'^feed/$', feeds.UserActivityFeed(), name='actstream_feed'),
     re_path(r'^feed/atom/$', feeds.AtomUserActivityFeed(),
