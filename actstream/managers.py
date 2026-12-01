@@ -8,6 +8,14 @@ from django.contrib.auth import get_user_model
 from actstream.gfk import GFKManager
 from actstream.decorators import stream
 from actstream.registry import check
+from actstream.subscriptions import (
+    SourcedStreamPage,
+    attribute_sources,
+    decode_version,
+    encode_version,
+    follows_to_q,
+    snapshot_follows,
+)
 
 
 class ActionManager(GFKManager):
@@ -126,6 +134,70 @@ class ActionManager(GFKManager):
             )
 
         return qs.filter(q, **kwargs)
+
+    def user_with_sources(self, obj, with_user_activity=False,
+                          follow_flag=None, version=None,
+                          _offset=None, _limit=None, **kwargs):
+        """
+        Subscription-aware variant of the user stream.
+
+        Returns a ``SourcedStreamPage`` whose actions each carry a
+        ``subscription_sources`` tuple explaining which of the user's
+        follows (and in which role) caused the action to be included.
+        Actions matching several subscriptions are returned only once.
+
+        Accepts the same ``with_user_activity``, ``follow_flag`` and filter
+        keyword arguments as ``user``. ``_offset`` and ``_limit`` slice the
+        page. The page's ``version`` token can be passed back as ``version``
+        to fetch continuation pages interpreted with the exact same
+        subscription snapshot as the first page; omitting ``version``
+        always uses the currently committed follow set. Reading a stream
+        never creates actions or otherwise writes to the database.
+        """
+        if not obj:
+            return SourcedStreamPage(version=None, actions=[])
+
+        check(obj)
+
+        if version is not None:
+            snapshot = decode_version(version)
+            with_user_activity = snapshot.with_user_activity
+            follow_flag = snapshot.follow_flag
+            follows = snapshot.follows
+        else:
+            follows = snapshot_follows(obj, follow_flag=follow_flag)
+
+        token = encode_version(
+            follows,
+            with_user_activity=with_user_activity,
+            follow_flag=follow_flag,
+        )
+
+        if not (follows or with_user_activity):
+            return SourcedStreamPage(version=token, actions=[])
+
+        q = follows_to_q(
+            follows, with_user_activity=with_user_activity, user=obj)
+        queryset = self.public().filter(q, **kwargs)
+        queryset = queryset.order_by('-timestamp', '-pk')
+        if _offset or _limit:
+            queryset = queryset[_offset:_limit]
+        queryset = queryset.fetch_generic_relations()
+
+        user_content_type_id = None
+        if with_user_activity:
+            user_content_type_id = ContentType.objects.get_for_model(obj).pk
+
+        actions = list(queryset)
+        for action in actions:
+            action.subscription_sources = attribute_sources(
+                action,
+                follows,
+                with_user_activity=with_user_activity,
+                user_content_type_id=user_content_type_id,
+                user_object_id=obj.pk,
+            )
+        return SourcedStreamPage(version=token, actions=actions)
 
 
 class FollowManager(GFKManager):

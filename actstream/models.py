@@ -170,6 +170,7 @@ actor_stream = Action.objects.actor
 action_object_stream = Action.objects.action_object
 target_stream = Action.objects.target
 user_stream = Action.objects.user
+user_stream_with_sources = Action.objects.user_with_sources
 model_stream = Action.objects.model_actions
 any_stream = Action.objects.any
 followers = Follow.objects.followers

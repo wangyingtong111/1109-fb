@@ -31,6 +31,51 @@ If optional parameter ``with_user_activity`` is passed as ``True``, the stream w
 
 Generates a stream of ``Actions`` from objects that ``request.user`` follows
 
+.. _user-stream-with-sources:
+
+User Streams With Subscription Sources
+--------------------------------------
+
+When a user follows several objects, the plain user stream merges every
+matching path with ``OR`` and cannot explain *why* a given action was
+included. ``user_stream_with_sources`` is a separate read path that applies
+the same filter conditions (including ``with_user_activity`` and
+``follow_flag``) but returns each action only once together with the set of
+subscription sources that matched it. The plain user stream is unchanged.
+
+.. code-block:: python
+
+    from actstream.models import user_stream_with_sources
+
+    page = user_stream_with_sources(request.user, follow_flag='watching')
+    for action in page:
+        for source in action.subscription_sources:
+            print(source.role, source.content_type_id, source.object_id,
+                  source.flag)
+
+Each source names the ``role`` (``actor``, ``target`` or
+``action_object``) and the followed object by content type and object id,
+so sources stay correct even when different models share the same primary
+key. Sources of one action are ordered by role (actor, target,
+action_object), never by database query order. Objects the user does not
+follow never appear as sources.
+
+The page's ``version`` token captures the exact subscription snapshot used
+for the query. Pass it back as ``version`` together with ``_offset`` and
+``_limit`` to paginate: continuation pages are interpreted with the same
+subscription set as the first page, even if follows were changed in the
+meantime. Omitting ``version`` always uses the currently committed follows.
+A saved token can be decoded later with
+``actstream.subscriptions.decode_version`` to verify which subscriptions
+produced older hits. Reading a stream never creates actions or writes to
+the database.
+
+.. code-block:: python
+
+    first = user_stream_with_sources(request.user, _limit=20)
+    second = user_stream_with_sources(request.user, version=first.version,
+                                      _offset=20, _limit=40)
+
 .. _actor-stream:
 
 Actor Streams

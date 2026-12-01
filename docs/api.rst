@@ -11,7 +11,7 @@ Action Manager
 --------------
 
 .. autoclass:: actstream.managers.ActionManager
-    :members: public, actor, target, model_actions, action_object, any, user
+    :members: public, actor, target, model_actions, action_object, any, user, user_with_sources
 
 Follow Manager
 --------------
