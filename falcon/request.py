@@ -15,10 +15,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from collections.abc import Iterator
 from collections.abc import Mapping
 from datetime import date as py_date
 from datetime import datetime
 from io import BytesIO
+import json
 from typing import (
     Any,
     Callable,
@@ -75,6 +77,108 @@ now = datetime.now
 _T = TypeVar('_T')
 
 
+def _normalize_query_condition_value(value: str | list[str]) -> Any:
+    """Normalize a plain query parameter value for condition comparison."""
+    if isinstance(value, list):
+        return [_normalize_query_condition_scalar(item) for item in value]
+    return _normalize_query_condition_scalar(value)
+
+
+def _normalize_query_condition_scalar(text: str) -> Any:
+    """Normalize a single plain query parameter value."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+def _normalized_values_equal(first: Any, second: Any) -> bool:
+    """Check two normalized condition values for real equality."""
+    if isinstance(first, bool) != isinstance(second, bool):
+        return False
+    if isinstance(first, (int, float)) and isinstance(second, (int, float)):
+        return first == second
+    return type(first) is type(second) and first == second
+
+
+def _conflicting_query_condition_error(
+    wrapper: str, name: str, media_value: Any, plain_value: Any
+) -> errors.HTTPBadRequest:
+    """Build the error raised when two sources carry conflicting values."""
+    return errors.HTTPBadRequest(
+        title='Conflicting query conditions',
+        description=(
+            f'The {name!r} condition was provided with conflicting values: '
+            f'the structured {wrapper!r} parameter provides {media_value!r}, '
+            f'while the plain query parameter provides {plain_value!r}. '
+            'Neither condition was dropped; resolve the conflict by '
+            'removing one of the two sources. Note that arrays and '
+            'explicitly empty values from the structured parameter are '
+            'never implicitly backfilled from plain query parameters.'
+        ),
+    )
+
+
+class QueryConditions(Mapping):
+    """Resolved query conditions merged from multiple query string sources.
+
+    An instance of this class is returned by
+    :meth:`~falcon.Request.get_query_conditions`. It maps each condition
+    name to its normalized value, and tracks which source(s) each
+    condition was read from.
+
+    Note:
+        The structures exposed by this class should be treated as
+        read-only.
+    """
+
+    __slots__ = ('_form', '_sources', '_values')
+
+    def __init__(
+        self,
+        values: dict[str, Any],
+        sources: dict[str, tuple[str, ...]],
+        form: str,
+    ) -> None:
+        self._values = values
+        self._sources = sources
+        self._form = form
+
+    @property
+    def form(self) -> str:
+        """The query string form protocol that produced these conditions.
+
+        See :attr:`~falcon.Request.query_string_form` for the possible
+        values.
+        """
+        return self._form
+
+    @property
+    def sources(self) -> dict[str, tuple[str, ...]]:
+        """Map of condition names to the sources they were read from.
+
+        Each entry is a tuple containing ``'media'`` and/or ``'params'``.
+        A condition carried by both sources is only merged into a single
+        entry when the two sides normalize to the same value; conflicting
+        values raise an error instead of being silently dropped.
+        """
+        return self._sources
+
+    def __getitem__(self, name: str) -> Any:
+        return self._values[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+    def __repr__(self) -> str:
+        return (
+            f'{self.__class__.__name__}({self._values!r}, form={self._form!r})'
+        )
+
+
 class Request:
     """Represents a client's HTTP request.
 
@@ -118,6 +222,10 @@ class Request:
     )
     _cookies: dict[str, list[str]] | None = None
     _cookies_collapsed: dict[str, str] | None = None
+    _query_conditions_cache: QueryConditions | Exception | None = None
+    _query_param_media: dict[tuple[str, str], Any] | None = None
+    _query_param_media_errors: dict[tuple[str, str], Exception] | None = None
+    _query_string_form: str | None = None
     _cached_if_match: UnsetOr[list[ETag | Literal['*']] | None] = _UNSET
     _cached_if_none_match: UnsetOr[list[ETag | Literal['*']] | None] = _UNSET
 
@@ -930,6 +1038,44 @@ class Request:
         return self._params
 
     @property
+    def query_string_form(self) -> str:
+        """The query string form protocol selected for this request.
+
+        This read-back value reflects how the query string conditions
+        were (or will be) resolved. It is one of:
+
+        ``'empty'``
+            The request has no query string.
+        ``'params'``
+            Plain key/value query parameters only (see :attr:`params`).
+        ``'media'``
+            The entire query string is deserialized as a single media
+            object via :meth:`get_query_string_as_media`.
+        ``'mixed'``
+            A dedicated wrapper parameter (see
+            :attr:`RequestOptions.query_media_param`) carries the
+            structured conditions alongside plain query parameters.
+
+        The form is classified lazily from the query string, and is
+        pinned explicitly to ``'media'`` or ``'mixed'`` when the
+        corresponding accessor is used. Once determined, the value is
+        cached and does not change for the lifetime of the request, so
+        all handlers observe the same selected protocol.
+        """
+        if self._query_string_form is None:
+            if not self.query_string:
+                self._query_string_form = 'empty'
+            elif (
+                self.options.query_media_param is not None
+                and self.options.query_media_param in self._params
+            ):
+                self._query_string_form = 'mixed'
+            else:
+                self._query_string_form = 'params'
+
+        return self._query_string_form
+
+    @property
     def cookies(self) -> Mapping[str, str]:
         """A dict of name/value cookie pairs.
 
@@ -1221,6 +1367,10 @@ class Request:
         .. _querystring parameter location:
             https://spec.openapis.org/oas/v3.2.0.html#parameter-locations
         """
+        # Pin the selected form protocol for read-back via
+        #   Request.query_string_form.
+        self._query_string_form = 'media'
+
         if media_type is None:
             media_type = self.options.default_media_type
 
@@ -1248,6 +1398,289 @@ class Request:
             if default_when_empty is not _UNSET:
                 return default_when_empty
             raise
+
+    def get_query_param_as_media(
+        self,
+        name: str,
+        media_type: str | None = None,
+        default_when_empty: UnsetOr[Any] = _UNSET,
+    ) -> Any:
+        """Deserialize a single query parameter's value as a media object.
+
+        This method URL-decodes the value of the query parameter `name`
+        and deserializes it using the specified media type handler. This
+        is useful for a mixed query string contract in which a dedicated
+        wrapper parameter carries a structured business object (typically
+        JSON), while the remaining plain query parameters stay available
+        via :attr:`params` (see also
+        :attr:`RequestOptions.query_media_param`).
+
+        For example, if the query string is
+        ``filter=%7B%22x%22%3A7%7D&flag=true``, calling
+        ``req.get_query_param_as_media('filter')`` will deserialize only
+        the ``filter`` value into ``{'x': 7}``, leaving ``flag`` to the
+        regular query parameter accessors.
+
+        Note:
+            The deserialized result (or the raised error) is cached, so
+            subsequent readers of the same request always observe the
+            outcome that was determined first.
+
+        Args:
+            name: Name of the query parameter holding the serialized
+                media value (for example, ``'filter'``).
+            media_type: Media type to use for deserialization (e.g.,
+                ``'application/json'``). If ``None``, falls back to the
+                value of :attr:`~falcon.RequestOptions.default_media_type`.
+
+        Keyword Args:
+            default_when_empty: Fallback value to return when the
+                parameter is missing, or when its value is empty and the
+                media handler raises an error. By default, a missing
+                parameter yields ``None``, and an error raised by the
+                media handler for an empty value is propagated.
+
+        Returns:
+            object: The deserialized media representation of the
+            parameter value, or ``None`` if the parameter is absent and
+            no `default_when_empty` was given.
+
+        Raises:
+            HTTPBadRequest: The parameter occurred multiple times (the
+                error lists the offending positions), or its value could
+                not be deserialized (the error names the parameter).
+            ValueError: No media handler is configured for `media_type`.
+        """
+        if media_type is None:
+            media_type = self.options.default_media_type
+
+        if name == self.options.query_media_param:
+            self._query_string_form = 'mixed'
+
+        cache_key = (name, media_type)
+        media_cache = self._query_param_media
+        if media_cache is not None and cache_key in media_cache:
+            return media_cache[cache_key]
+        error_cache = self._query_param_media_errors
+        if error_cache is not None and cache_key in error_cache:
+            cached_error = error_cache[cache_key]
+            if default_when_empty is not _UNSET and isinstance(
+                cached_error, errors.MediaNotFoundError
+            ):
+                return default_when_empty
+            raise cached_error
+
+        handler, _, _ = self.options.media_handlers._resolve(
+            media_type, self.options.default_media_type, raise_not_found=False
+        )
+        if handler is None:
+            raise ValueError(
+                f'No media handler is configured for {media_type!r}. '
+                'Please ensure the media type is registered in '
+                'RequestOptions.media_handlers.'
+            )
+
+        occurrences = []
+        if self.query_string:
+            for pair in self.query_string.split('&'):
+                encoded_name, _, encoded_value = pair.partition('=')
+                if util.uri.decode(encoded_name) == name:
+                    occurrences.append(encoded_value)
+
+        if not occurrences:
+            if default_when_empty is not _UNSET:
+                return default_when_empty
+            return None
+
+        if len(occurrences) > 1:
+            positions = ', '.join(str(pos) for pos in range(1, len(occurrences) + 1))
+            error: Exception = errors.HTTPBadRequest(
+                title='Ambiguous query parameter',
+                description=(
+                    f'The {name!r} query parameter must appear at most '
+                    f'once, but {len(occurrences)} occurrences were found '
+                    f'(positions {positions}).'
+                ),
+            )
+            self._cache_query_param_media_error(cache_key, error)
+            raise error
+
+        decoded_value = util.uri.decode(occurrences[0])
+        value_bytes = decoded_value.encode('utf-8')
+        try:
+            result = handler.deserialize(
+                BytesIO(value_bytes), media_type, len(value_bytes)
+            )
+        except errors.MediaNotFoundError as err:
+            self._cache_query_param_media_error(cache_key, err)
+            if default_when_empty is not _UNSET:
+                return default_when_empty
+            raise
+        except Exception as ex:
+            error = errors.HTTPBadRequest(
+                title='Invalid query parameter',
+                description=(
+                    f'The {name!r} query parameter could not be '
+                    f'deserialized as {media_type}: {ex}'
+                ),
+            )
+            self._cache_query_param_media_error(cache_key, error)
+            raise error from ex
+
+        if self._query_param_media is None:
+            self._query_param_media = {}
+        self._query_param_media[cache_key] = result
+
+        return result
+
+    def get_query_conditions(self, media_type: str | None = None) -> QueryConditions:
+        """Resolve the request's query conditions from all allowed sources.
+
+        In the explicitly enabled mixed mode (see
+        :attr:`RequestOptions.query_media_param`), the structured
+        conditions are read from a dedicated wrapper query parameter,
+        while the remaining plain query parameters continue to be
+        available via :attr:`params` and are merged into the result.
+
+        A condition carried by both sources is merged into a single
+        condition (keeping both sources) only when the two sides
+        normalize to the same value; otherwise an error is raised
+        instead of silently dropping one of the conflicting conditions.
+        Values that are arrays or explicitly empty (``null``) in the
+        structured source are never implicitly backfilled from plain
+        query parameters.
+
+        Note:
+            The outcome (including any error) is cached, so subsequent
+            readers of the same request always observe the sources that
+            were determined first.
+
+        Args:
+            media_type: Media type to use for deserializing the wrapper
+                parameter (e.g., ``'application/json'``). If ``None``,
+                falls back to the value of
+                :attr:`~falcon.RequestOptions.default_media_type`.
+
+        Returns:
+            QueryConditions: The merged conditions along with the
+            sources each condition was read from.
+
+        Raises:
+            HTTPBadRequest: The structured source was ambiguous or
+                malformed, or a condition was provided with conflicting
+                values by the two sources. When the structured source is
+                broken, the error also reports which independent
+                conditions were read from plain query parameters and
+                which conditions could not be established.
+            ValueError: :attr:`RequestOptions.query_media_param` is not
+                configured, or no media handler is configured for
+                `media_type`.
+        """
+        wrapper = self.options.query_media_param
+        if wrapper is None:
+            raise ValueError(
+                'get_query_conditions() requires the '
+                'RequestOptions.query_media_param option to be set to '
+                'the name of the query parameter carrying the '
+                'structured conditions.'
+            )
+
+        cached = self._query_conditions_cache
+        if cached is not None:
+            if isinstance(cached, QueryConditions):
+                return cached
+            raise cached
+
+        self._query_string_form = 'mixed'
+
+        try:
+            conditions = self._resolve_query_conditions(wrapper, media_type)
+        except Exception as ex:
+            self._query_conditions_cache = ex
+            raise
+        self._query_conditions_cache = conditions
+        return conditions
+
+    def _resolve_query_conditions(
+        self, wrapper: str, media_type: str | None
+    ) -> QueryConditions:
+        """Merge the wrapper structure with the plain query parameters."""
+        plain = {
+            key: value for key, value in self._params.items() if key != wrapper
+        }
+
+        try:
+            structure = self.get_query_param_as_media(wrapper, media_type)
+        except errors.MediaNotFoundError:
+            structure = None
+        except errors.HTTPBadRequest as ex:
+            if plain:
+                established = (
+                    'Independent conditions read from plain query '
+                    'parameters: %s.' % ', '.join(sorted(plain))
+                )
+            else:
+                established = (
+                    'No independent conditions were read from plain query '
+                    'parameters.'
+                )
+            raise errors.HTTPBadRequest(
+                title=ex.title,
+                description=(
+                    '%s %s Conditions depending on the %r query parameter '
+                    'could not be established.'
+                    % (ex.description, established, wrapper)
+                ),
+            ) from ex
+
+        values: dict[str, Any] = {}
+        sources: dict[str, tuple[str, ...]] = {}
+
+        if structure is not None:
+            if not isinstance(structure, dict):
+                raise errors.HTTPBadRequest(
+                    title='Invalid query parameter',
+                    description=(
+                        f'The {wrapper!r} query parameter must deserialize '
+                        f'to an object, but got '
+                        f'{type(structure).__name__!r}.'
+                    ),
+                )
+            for key, value in structure.items():
+                values[key] = value
+                sources[key] = ('media',)
+
+        for key, raw_value in plain.items():
+            if key not in values:
+                values[key] = _normalize_query_condition_value(raw_value)
+                sources[key] = ('params',)
+                continue
+
+            media_value = values[key]
+            if media_value is None or isinstance(media_value, (dict, list)):
+                raise _conflicting_query_condition_error(
+                    wrapper, key, media_value, raw_value
+                )
+
+            plain_value = _normalize_query_condition_value(raw_value)
+            if not isinstance(plain_value, (dict, list)) and (
+                _normalized_values_equal(plain_value, media_value)
+            ):
+                sources[key] = ('media', 'params')
+            else:
+                raise _conflicting_query_condition_error(
+                    wrapper, key, media_value, raw_value
+                )
+
+        return QueryConditions(values, sources, 'mixed')
+
+    def _cache_query_param_media_error(
+        self, cache_key: tuple[str, str], error: Exception
+    ) -> None:
+        """Cache a query parameter media error for stable re-reads."""
+        if self._query_param_media_errors is None:
+            self._query_param_media_errors = {}
+        self._query_param_media_errors[cache_key] = error
 
     # ------------------------------------------------------------------------
     # Methods
@@ -3030,6 +3463,20 @@ class RequestOptions:
     By default, handlers are provided for the ``application/json``,
     ``application/x-www-form-urlencoded`` and ``multipart/form-data`` media types.
     """
+    query_media_param: str | None
+    """Name of the query parameter carrying structured conditions in mixed
+    mode (default ``None``).
+
+    When set, :meth:`~falcon.Request.get_query_conditions` reads the
+    structured business conditions from this dedicated query parameter
+    (deserialized as a media object, see
+    :meth:`~falcon.Request.get_query_param_as_media`), while the
+    remaining plain query parameters stay available via
+    :attr:`~falcon.Request.params` and are merged into the resolved
+    conditions. When ``None`` (the default), the mixed mode is disabled
+    and :meth:`~falcon.Request.get_query_conditions` raises
+    ``ValueError``.
+    """
 
     __slots__ = (
         'keep_blank_qs_values',
@@ -3038,6 +3485,7 @@ class RequestOptions:
         'strip_url_path_trailing_slash',
         'default_media_type',
         'media_handlers',
+        'query_media_param',
     )
 
     def __init__(self) -> None:
@@ -3047,3 +3495,4 @@ class RequestOptions:
         self.strip_url_path_trailing_slash = False
         self.default_media_type = DEFAULT_MEDIA_TYPE
         self.media_handlers = Handlers()
+        self.query_media_param = None

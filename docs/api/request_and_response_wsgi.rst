@@ -33,6 +33,10 @@ Request
     :members:
 
 
+.. autoclass:: falcon.QueryConditions
+    :members:
+
+
 .. autoclass:: falcon.Forwarded
     :members:
 

@@ -41,6 +41,7 @@ __all__ = (
     'HTTPSeeOther',
     'HTTPTemporaryRedirect',
     'Forwarded',
+    'QueryConditions',
     'Request',
     'RequestOptions',
     'Response',
@@ -420,6 +421,7 @@ from falcon.redirects import HTTPPermanentRedirect
 from falcon.redirects import HTTPSeeOther
 from falcon.redirects import HTTPTemporaryRedirect
 from falcon.request import Forwarded
+from falcon.request import QueryConditions
 from falcon.request import Request
 from falcon.request import RequestOptions
 from falcon.response import Response
