@@ -249,7 +249,7 @@ class PerformanceTest(BpmnWorkflowTestCase):
 
         # Measure execution time with periodic serialization
         start_execution = time.time()
-        workflow.do_engine_steps(did_complete_task=did_complete_task)
+        workflow.do_engine_steps(did_complete_task=did_complete_task, single_step=False)
         end_execution = time.time()
         execution_time = end_execution - start_execution
 

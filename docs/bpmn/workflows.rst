@@ -58,6 +58,33 @@ if the conditions for doing so have been met.
 
 We'll cover using the :code:`workflow.get_next_task` method and handling Human tasks later in this document.
 
+Stepping Through Engine Tasks
+-----------------------------
+
+Calling :code:`workflow.do_engine_steps()` without callbacks runs all currently
+runnable automatic tasks to stability, as before.  To let an operator inspect
+the result of each business action, supply a completion callback (or set
+:code:`single_step=True`):
+
+.. code-block:: python
+
+    receipt = workflow.do_engine_steps(did_complete_task=observe_task)
+    if receipt == 'paused':
+        workflow.serialize(serializer)
+
+The run stops after the first non-manual action rather than raising an
+exception.  Process start bookkeeping is advanced automatically.  The returned
+:code:`ExecutionReceipt` identifies the completed task, the full workflow path
+for that task (including containing subprocesses), and the remaining tasks.
+The normal :code:`last_task`, task states, and workflow data are already at the
+durable pause point, so the workflow can be serialized and resumed later.
+:code:`last_completed_task` reports the latest completion across the top-level
+workflow and active subprocesses.
+
+If callbacks are needed while retaining run-to-stability behaviour, pass
+:code:`single_step=False`.  Timer refreshes are deferred while paused so a
+timer beyond the checkpoint cannot make business results available early.
+
 .. note::
 
     The :code:`Instance` class also has a task filter attribute and a list of filtered tasks, which are used

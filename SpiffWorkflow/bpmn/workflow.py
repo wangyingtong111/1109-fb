@@ -23,8 +23,9 @@ from SpiffWorkflow.task import Task
 from SpiffWorkflow.util.task import TaskState
 from SpiffWorkflow.exceptions import WorkflowException
 
-from SpiffWorkflow.bpmn.specs.control import BoundaryEventSplit
+from SpiffWorkflow.bpmn.specs.control import BpmnStartTask, BoundaryEventSplit
 from SpiffWorkflow.bpmn.specs.mixins.multiinstance_task import LoopTask
+from SpiffWorkflow.bpmn.specs.mixins.events.start_event import StartEvent
 from SpiffWorkflow.bpmn.specs.event_definitions.timer import TimerEventDefinition
 from SpiffWorkflow.bpmn.specs.event_definitions.multiple import MultipleEventDefinition
 
@@ -32,6 +33,53 @@ from SpiffWorkflow.bpmn.util.subworkflow import BpmnBaseWorkflow, BpmnSubWorkflo
 from SpiffWorkflow.bpmn.util.event import EventManager
 
 from .script_engine.python_engine import PythonScriptEngine
+
+
+class ExecutionReceipt(str):
+    """A string-compatible description of a stopped engine-step run.
+
+    The string value is the public result (for example ``"paused"``), while
+    the attributes identify the task that was completed last and the tasks
+    that are still outstanding.  Subclassing ``str`` keeps the return value
+    compatible with callers that only compare the execution result.
+    """
+
+    def __new__(cls, status, task=None, pending_tasks=()):
+        receipt = super().__new__(cls, status)
+        receipt.status = status
+        receipt.task = task
+        receipt.workflow = task.workflow if task is not None else None
+        receipt.source = cls._get_source(task)
+        receipt.pending_tasks = list(pending_tasks)
+        return receipt
+
+    @staticmethod
+    def _get_source(task):
+        if task is None:
+            return None
+
+        path = []
+        workflow = task.workflow
+        while workflow is not None:
+            entry = {
+                'workflow_spec': workflow.spec.name,
+                'root_task_id': str(workflow.task_tree.id),
+            }
+            parent_task_id = getattr(workflow, 'parent_task_id', None)
+            if parent_task_id is not None:
+                entry['parent_task_id'] = str(parent_task_id)
+                parent_task = workflow.top_workflow.get_task_from_id(parent_task_id)
+                if parent_task is not None:
+                    entry['parent_task_spec'] = parent_task.task_spec.name
+            path.append(entry)
+            workflow = getattr(workflow, 'parent_workflow', None)
+
+        return {
+            'task_id': str(task.id),
+            'task_spec': task.task_spec.name,
+            'workflow_spec': task.workflow.spec.name,
+            'instance_path': path,
+        }
 
 
 class BpmnWorkflow(BpmnBaseWorkflow):
@@ -83,6 +131,18 @@ class BpmnWorkflow(BpmnBaseWorkflow):
     def depth(self):
         return 0
 
+    @property
+    def last_completed_task(self):
+        """Return the most recently completed task in this instance.
+
+        Unlike ``last_task``, this includes tasks in active subprocesses.  The
+        result is derived from state already stored on each workflow, so it
+        remains available after serialization and deserialization.
+        """
+        workflows = [self] + list(self.subprocesses.values())
+        tasks = [workflow.last_task for workflow in workflows if workflow.last_task is not None]
+        return max(tasks, key=lambda task: (task.last_state_change, task.depth), default=None)
+
     def create_subprocess(self, my_task, spec_name):
         # This creates a subprocess for an existing task
         subprocess = BpmnSubWorkflow(
@@ -124,7 +184,7 @@ class BpmnWorkflow(BpmnBaseWorkflow):
     def waiting_events(self):
         return self.event_manager.get_waiting_tasks()
 
-    def do_engine_steps(self, will_complete_task=None, did_complete_task=None):
+    def do_engine_steps(self, will_complete_task=None, did_complete_task=None, single_step=None):
         """
         Execute any READY tasks that are engine specific (for example, gateways
         or script tasks). This is done in a loop, so it will keep completing
@@ -133,11 +193,76 @@ class BpmnWorkflow(BpmnBaseWorkflow):
 
         :param will_complete_task: Callback that will be called prior to completing a task
         :param did_complete_task: Callback that will be called after completing a task
+        :param single_step: Stop after at most one operator-visible automatic
+            task (start-event bookkeeping still advances).  If this is not
+            provided, supplying ``did_complete_task`` selects single-step mode,
+            since that callback is also the normal checkpoint hook for
+            maintenance tools.  Call ``do_engine_steps()`` without callbacks
+            to retain the original run-to-stability behaviour.
+
+        :returns: ``None`` after a normal run to stability.  In single-step
+            mode, an ``ExecutionReceipt`` whose string value is ``"paused"``
+            when tasks remain or ``"finished"`` when the workflow completed.
         """
+        if single_step is None:
+            single_step = did_complete_task is not None
+
+        if single_step:
+            return self._do_engine_step(will_complete_task, did_complete_task)
+
         count = self._do_engine_steps(will_complete_task, did_complete_task)
         while count > 0:
             count = self._do_engine_steps(will_complete_task, did_complete_task)
         self.refresh_timers()
+
+    def _do_engine_step(self, will_complete_task=None, did_complete_task=None):
+        """Run one non-manual task and stop at a serializable boundary.
+
+        Timer updates are deliberately not performed here.  Refreshing timers
+        can make timer events READY beyond the checkpoint, which would announce
+        business results before the operator has released the pause.
+        """
+        while True:
+            task = self._next_engine_task()
+            if task is None:
+                return None
+
+            if will_complete_task is not None:
+                will_complete_task(task)
+            task.run()
+            if did_complete_task is not None:
+                did_complete_task(task)
+
+            if self.is_completed():
+                status = 'finished'
+            elif isinstance(task.task_spec, (BpmnStartTask, StartEvent)):
+                # Process start bookkeeping is not an operator-visible action.
+                continue
+            else:
+                status = 'paused'
+
+            if status == 'finished':
+                pending_tasks = []
+            else:
+                pending_tasks = self.get_tasks(state=TaskState.NOT_FINISHED_MASK)
+            return ExecutionReceipt(status, task, pending_tasks)
+
+    def _next_engine_task(self):
+        """Return the next READY automatic task in normal engine order."""
+        active_subprocesses = self.get_active_subprocesses()
+        for subprocess in sorted(active_subprocesses, key=lambda v: v.depth, reverse=True):
+            task = subprocess.get_next_task(state=TaskState.READY, manual=False)
+            if task is not None:
+                return task
+
+            # A subprocess may have finished its automatic work without its
+            # parent task having been notified yet.  Settle that bookkeeping
+            # before looking at the containing workflow.
+            if subprocess.parent_task_id is not None:
+                parent_task = self.get_task_from_id(subprocess.parent_task_id)
+                parent_task.task_spec._update(parent_task)
+
+        return self.get_next_task(state=TaskState.READY, manual=False)
 
     def _do_engine_steps(self, will_complete_task=None, did_complete_task=None):
 
