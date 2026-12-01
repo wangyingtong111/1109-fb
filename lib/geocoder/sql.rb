@@ -13,11 +13,12 @@ module Geocoder
     def full_distance(latitude, longitude, lat_attr, lon_attr, options = {})
       units = options[:units] || Geocoder.config.units
       earth = Geocoder::Calculations.earth_radius(units)
+      dlon = longitude_delta_sql(longitude, lon_attr)
 
       "#{earth} * 2 * ASIN(SQRT(" +
         "POWER(SIN((#{latitude.to_f} - #{lat_attr}) * PI() / 180 / 2), 2) + " +
         "COS(#{latitude.to_f} * PI() / 180) * COS(#{lat_attr} * PI() / 180) * " +
-        "POWER(SIN((#{longitude.to_f} - #{lon_attr}) * PI() / 180 / 2), 2)" +
+        "POWER(SIN(#{dlon} * PI() / 180 / 2), 2)" +
       "))"
     end
 
@@ -35,12 +36,25 @@ module Geocoder
       units = options[:units] || Geocoder.config.units
       dx = Geocoder::Calculations.longitude_degree_distance(30, units)
       dy = Geocoder::Calculations.latitude_degree_distance(units)
+      dlon = longitude_delta_sql(longitude, lon_attr)
 
       # sin of 45 degrees = average x or y component of vector
       factor = Math.sin(Math::PI / 4)
 
       "(#{dy} * ABS(#{lat_attr} - #{latitude.to_f}) * #{factor}) + " +
-        "(#{dx} * ABS(#{lon_attr} - #{longitude.to_f}) * #{factor})"
+        "(#{dx} * ABS(#{dlon}) * #{factor})"
+    end
+
+    ##
+    # SQL expression for the shortest signed longitude difference. Keeping
+    # the expression within [-180, 180) makes a query across the 180th
+    # meridian use one continuous distance even when the two stored values
+    # happen to use opposite signs.
+    #
+    def longitude_delta_sql(longitude, lon_attr)
+      raw = "(#{lon_attr} - #{longitude.to_f})"
+      "CASE WHEN #{raw} > 180 THEN #{raw} - 360 " +
+        "WHEN #{raw} < -180 THEN #{raw} + 360 ELSE #{raw} END"
     end
 
     def within_bounding_box(sw_lat, sw_lng, ne_lat, ne_lng, lat_attr, lon_attr)
@@ -49,6 +63,13 @@ module Geocoder
       if sw_lng.to_f > ne_lng.to_f
         spans + "(#{lon_attr} BETWEEN #{sw_lng.to_f} AND 180 OR " +
         "#{lon_attr} BETWEEN -180 AND #{ne_lng.to_f})"
+      elsif sw_lng.to_f.abs == 180.0 && ne_lng.to_f == sw_lng.to_f
+        spans + "#{lon_attr} IN (180, -180)"
+      elsif sw_lng.to_f < -180.0 || ne_lng.to_f > 180.0
+        ranges = Geocoder::Calculations.longitude_ranges(sw_lng, ne_lng)
+        spans + "(" + ranges.map { |west, east|
+          "#{lon_attr} BETWEEN #{west.to_f} AND #{east.to_f}"
+        }.join(" OR ") + ")"
       else
         spans + "#{lon_attr} BETWEEN #{sw_lng.to_f} AND #{ne_lng.to_f}"
       end

@@ -113,14 +113,16 @@ module Geocoder::Store
       # * +:min_radius+      - the value to use as the minimum radius.
       #                        ignored if database is sqlite.
       #                        default is 0.0
+      # * +:tie_breaker+     - column to use after distance for equal-distance
+      #                        rows (for example +:id+ or +:business_id+)
       #
       def near_scope_options(latitude, longitude, radius = 20, options = {})
-        if options[:units]
-          options[:units] = options[:units].to_sym
-        end
+        options = options.dup
+        options[:units] = (options[:units] ||
+          geocoder_options[:units] ||
+          Geocoder.config.units).to_sym
         latitude_attribute = options[:latitude] || geocoder_options[:latitude]
         longitude_attribute = options[:longitude] || geocoder_options[:longitude]
-        options[:units] ||= (geocoder_options[:units] || Geocoder.config.units)
         select_distance = options.fetch(:select_distance)  { true }
         options[:order] = "" if !select_distance && !options.include?(:order)
         select_bearing = options.fetch(:select_bearing) { true }
@@ -156,6 +158,12 @@ module Geocoder::Store
           end
           conditions = [bounding_box_conditions + " AND (#{distance}) " + c] + a
         end
+        order = if options.include?(:order)
+          options[:order]
+        else
+          distance_order(distance_column, options)
+        end
+
         {
           :select => select_clause(options[:select],
                                    select_distance ? distance : nil,
@@ -163,8 +171,23 @@ module Geocoder::Store
                                    distance_column,
                                    bearing_column),
           :conditions => add_exclude_condition(conditions, options[:exclude]),
-          :order => options.include?(:order) ? options[:order] : "#{distance_column} ASC"
+          :order => order
         }
+      end
+
+      ##
+      # Build a deterministic distance order. A business may request a
+      # fixed-number tie breaker (for example :tie_breaker => :business_id)
+      # without changing the primary closest-first ordering.
+      #
+      def distance_order(distance_column, options = {})
+        order = "#{distance_column} ASC"
+        tie_breaker = options[:tie_breaker]
+        if tie_breaker
+          column = (tie_breaker == true || tie_breaker == :distance) ? primary_key : tie_breaker
+          order += ", #{column.to_s.include?('.') ? column : full_column_name(column)} ASC"
+        end
+        order
       end
 
       ##

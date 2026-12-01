@@ -830,7 +830,27 @@ If anyone has a more elegant solution to this problem I am very interested in se
 
 ### Using `near` with objects close to the 180th meridian
 
-The `near` method will not look across the 180th meridian to find objects close to a given point. In practice this is rarely an issue outside of New Zealand and certain surrounding islands. This problem does not exist with the zero-meridian. The problem is due to a shortcoming of the Haversine formula which Geocoder uses to calculate distances.
+`near` treats longitudes as one continuous interval across the 180th meridian.
+The bounding box keeps the usual `[south, west, north, east]` shape; when it
+crosses the date line, `west` is greater than `east` and the SQL condition
+uses two longitude ranges (`west..180` and `-180..east`) before applying the
+exact distance filter.
+
+The bounding box is only a fast candidate step. Inclusion and ordering always
+use the actual distance in the units fixed for that query. A longitude of
+`+180` and `-180` identifies the same meridian, but records are merged only
+when they also have the same business identity. For a deterministic order when
+distances are equal, pass a fixed tie breaker:
+
+```ruby
+Venue.near([0, 179.9], 40, units: :km, tie_breaker: :id)
+```
+
+For in-memory collections, `Geocoder::Calculations.nearest` performs the same
+two-stage filter and can return distance/candidate metadata. Use
+`Geocoder::Calculations.nearest_page` when exact filtering must happen before
+pagination; its cursor keeps the original center, radius, and units until the
+caller explicitly refreshes the range.
 
 
 Copyright :copyright: 2009-2021 Alex Reisner, released under the MIT license.
