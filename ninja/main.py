@@ -66,6 +66,7 @@ class NinjaAPI:
         parser: Optional[Parser] = None,
         default_router: Optional[Router] = None,
         openapi_extra: Optional[dict[str, Any]] = None,
+        resolver_reuse: Optional[Union[bool, str, Callable[[], Any]]] = None,
     ):
         """
         Args:
@@ -80,6 +81,14 @@ class NinjaAPI:
             auth (Callable[..., Any] | Sequence[Callable[..., Any]] | NOT_SET | None): Authentication class
             renderer: Default response renderer
             parser: Default request parser
+            resolver_reuse: Application-configurable response-internal reuse
+                convention for Schema resolvers.  ``False``/``"off"`` (default)
+                keeps the legacy no-cache behaviour; ``True``/``"response"``
+                shares identical resolver reads within each response round; a
+                zero-argument factory may return a :class:`ninja.schema.ResolverReuse`
+                store.  Per-request stores are created, so cached values never
+                cross independent requests.  The ``NINJA_RESOLVER_REUSE``
+                Django setting is used when this argument is not provided.
         """
         self.title = title
         self.version = version
@@ -93,6 +102,7 @@ class NinjaAPI:
         self.renderer = renderer or JSONRenderer()
         self.parser = parser or Parser()
         self.openapi_extra = openapi_extra or {}
+        self.resolver_reuse = resolver_reuse
 
         self._exception_handlers: dict[Exc, ExcHandler] = {}
         self.set_default_exception_handlers()

@@ -22,6 +22,8 @@ import warnings
 from typing import (
     Any,
     Callable,
+    ClassVar,
+    Optional,
     TypeVar,
     Union,
     no_type_check,
@@ -37,13 +39,32 @@ from pydantic.functional_validators import ModelWrapValidatorHandler
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
 from typing_extensions import dataclass_transform
 
+from ninja.resolver_reuse import (
+    REUSE_CONTEXT_KEY,
+    ResolverOptions,
+    ResolverReuse,
+    current_round_store,
+    ensure_reuse_store,
+    resolver,
+    reuse_enabled,
+    round_reuse_store,
+    store_for_context,
+)
 from ninja.signature.utils import get_args_names, has_kwargs
 from ninja.types import DictStrAny
 
 pydantic_version = list(map(int, pydantic.VERSION.split(".")[:2]))
 assert pydantic_version >= [2, 0], "Pydantic 2.0+ required"
 
-__all__ = ["BaseModel", "Field", "DjangoGetter", "Schema"]
+__all__ = [
+    "BaseModel",
+    "Field",
+    "DjangoGetter",
+    "Schema",
+    "ResolverReuse",
+    "ResolverOptions",
+    "resolver",
+]
 
 S = TypeVar("S", bound="Schema")
 
@@ -62,7 +83,7 @@ class DjangoGetter:
 
         resolver = self._schema_cls._ninja_resolvers.get(key)
         if resolver:
-            value = resolver(getter=self)
+            value = self._resolve_resolver(resolver, key)
         else:
             if isinstance(self._obj, dict):
                 if key not in self._obj:
@@ -92,6 +113,48 @@ class DjangoGetter:
                         raise AttributeError(key) from e
         return self._convert_result(value)
 
+    def _resolve_resolver(self, resolver: "Resolver", key: str) -> Any:
+        options = resolver.options
+        store = self._reuse_store(options)
+        if store is None:
+            # Legacy path: every field access invokes the resolver.
+            return resolver(getter=self)
+        cache_key = store.build_key(
+            schema_cls=self._schema_cls,
+            field_name=key,
+            getter=self,
+            options=options,
+            resolver=resolver,
+        )
+        return store.resolve(
+            resolver=resolver,
+            getter=self,
+            key=cache_key,
+            schema_cls=self._schema_cls,
+            field_name=key,
+            options=options,
+        )
+
+    def _reuse_store(self, options: ResolverOptions) -> Optional[ResolverReuse]:
+        if options.reuse is False:
+            # The custom resolver selected its own boundary and manages its
+            # own caching; the framework must not memoize its calls.
+            return None
+        store = store_for_context(self._context)
+        if store is not None:
+            return store
+        round_store = current_round_store()
+        if round_store is not None:
+            return round_store
+        if options.forces_reuse and isinstance(self._context, dict):
+            # A resolver-declared scope/key or reuse=True activates a round
+            # store lazily inside the shared validation context, so sibling
+            # fields and nested schemas of the same round share it.
+            store = ResolverReuse()
+            self._context[REUSE_CONTEXT_KEY] = store
+            return store
+        return None
+
     # def get(self, key: Any, default: Any = None) -> Any:
     #     try:
     #         return self[key]
@@ -120,10 +183,11 @@ class DjangoGetter:
 
 
 class Resolver:
-    __slots__ = ("_func", "_static", "_takes_context")
+    __slots__ = ("_func", "_static", "_takes_context", "_options")
     _static: bool
     _func: Any
     _takes_context: bool
+    _options: ResolverOptions
 
     def __init__(self, func: Union[Callable, staticmethod]):
         if isinstance(func, staticmethod):
@@ -135,6 +199,13 @@ class Resolver:
 
         arg_names = get_args_names(self._func)
         self._takes_context = has_kwargs(self._func) or "context" in arg_names
+        self._options = getattr(
+            self._func, "_ninja_resolver_options", None
+        ) or ResolverOptions()
+
+    @property
+    def options(self) -> ResolverOptions:
+        return self._options
 
     def __call__(self, getter: DjangoGetter) -> Any:
         kwargs = {}
@@ -218,6 +289,13 @@ class NinjaGenerateJsonSchema(GenerateJsonSchema):
 class Schema(BaseModel, metaclass=ResolverMetaclass):
     model_config = ConfigDict(from_attributes=True)
 
+    #: Schema-level default for the response-scoped resolver reuse convention:
+    #: ``None``/``False``/``"off"`` keeps the legacy no-cache behaviour;
+    #: ``True``/``"response"`` shares identical resolver reads within one
+    #: validation/response round.  The NinjaAPI option and the
+    #: ``NINJA_RESOLVER_REUSE`` setting feed the same resolution.
+    resolver_reuse: ClassVar[Union[bool, str, None]] = None
+
     @model_validator(mode="wrap")
     @classmethod
     def _run_root_validator(
@@ -243,7 +321,35 @@ class Schema(BaseModel, metaclass=ResolverMetaclass):
         if isinstance(values, cls):
             fields_set = values.model_fields_set & cls.model_fields.keys()
 
-        result = handler(DjangoGetter(values, cls, info.context))
+        context = info.context
+        ensure_reuse_store(context, cls)
+
+        round_cm = None
+        if store_for_context(context) is None and current_round_store() is None:
+            policy = getattr(cls, "resolver_reuse", None)
+            if policy is None and isinstance(context, dict):
+                policy = cls.model_config.get("resolver_reuse")
+            if policy is None:
+                try:
+                    from ninja.conf import settings as ninja_settings
+
+                    policy = getattr(ninja_settings, "RESOLVER_REUSE", None)
+                except Exception:  # pragma: no cover - settings unavailable
+                    policy = None
+            has_forced_resolver = any(
+                resolver.options.forces_reuse
+                for resolver in cls._ninja_resolvers.values()
+            )
+            if reuse_enabled(policy) or has_forced_resolver:
+                # Context-less validation (e.g. Schema.model_validate(obj) with
+                # a schema-level opt-in) still gets one tree-wide round store.
+                round_cm = round_reuse_store(ResolverReuse())
+
+        if round_cm is not None:
+            with round_cm:
+                result = handler(DjangoGetter(values, cls, context))
+        else:
+            result = handler(DjangoGetter(values, cls, context))
         if fields_set is not None:
             object.__setattr__(result, "__pydantic_fields_set__", fields_set)
         return result

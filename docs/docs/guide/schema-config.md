@@ -141,6 +141,91 @@ task.title = 123  # raises pydantic.ValidationError
 This is most useful for a schema you build up or mutate after construction — for example one
 you pass through a chain of helper functions before returning it as a `response=`.
 
+## Response-scoped resolver reuse
+
+`resolve_<field>` methods run lazily while a response is validated. By default every field
+access calls the resolver exactly once per occurrence — the historical, no-cache behaviour —
+and resolvers that take `context` still receive the validation context (for example the request
+or a language/role value), so context-dependent output is unaffected.
+
+When the same underlying relationship is read through several places in one response — a
+contractor contact used by both a detail line and the current row summary, or the same
+association reached from a side summary and the detail — you can opt into a **response-internal
+reuse convention**. A `ResolverReuse` store is created per response/validation round and memoizes
+resolver outcomes. The cache key binds the resolver, the real source object identity and the
+context/scope selected by the resolver, so two companies that both expose a field named
+`contact` never share a value, while a genuinely identical read is resolved only once. The
+store is discarded with the response: the next independent request reads current source data.
+
+Enable it application-wide with the `resolver_reuse` argument of `NinjaAPI` (or the
+`NINJA_RESOLVER_REUSE` Django setting; `True`/`"response"` turns it on, `"off"` keeps the
+default):
+
+```python
+from ninja import NinjaAPI
+
+api = NinjaAPI(resolver_reuse=True)
+```
+
+Or per schema tree with a class attribute (useful when validating schemas directly):
+
+```python
+from ninja import Schema
+
+class DocumentSchema(Schema):
+    resolver_reuse = True
+    contact: str
+
+    @staticmethod
+    def resolve_contact(obj):
+        return contact_provider(obj.contractor_id)  # counted provider call
+```
+
+For a standalone test or several `model_validate` calls that belong to one round, pass the same
+store through the validation context:
+
+```python
+from ninja import ResolverReuse
+
+reuse = ResolverReuse()
+page = PageSchema.model_validate(payload, context={"resolver_reuse": reuse})
+reuse.call_count      # resolver invocations actually executed this round
+reuse.provenance()    # every field use with the real source relationship it came from
+```
+
+A custom resolver can choose its own reuse boundary with the `resolver` decorator:
+
+- `scope` adds a resolver-selected dimension — a hashable value or `callable(getter)` — to the
+  shared dependency identity, which lets two different schema positions reading the same
+  relationship share one read even when they wrap different source objects;
+- `key` replaces the whole cache key with a `callable(getter)` result;
+- `reuse=False` bypasses framework memoization so the resolver can keep its own cache/scope
+  (the legacy every-access call is preserved);
+- `relation` labels the real relationship in the provenance trace.
+
+```python
+from ninja import Schema, resolver
+
+def association_scope(getter):
+    return ("contractor-association", getter._obj.company_id)
+
+class SummarySchema(Schema):
+    association: str
+
+    @staticmethod
+    @resolver(scope=association_scope, relation="contractor.association")
+    def resolve_association(obj):
+        return load_association(obj.company_id)
+```
+
+Failures are memoized for the round as well: when the shared read fails, the same error is
+reported at every field that depends on it (pydantic lists each location), the provider runs
+only once, and unrelated fields still validate/output. A failure bound to one source object or
+condition never overwrites or is reused by another company's successful read; a different
+context/condition produces a different key and triggers a fresh read. The runnable entry points
+`tests/test_resolver_reuse.py` and `tests/resolver_reuse_probe.py` encode the Ana/Bo/Ana
+provider-count and error-fan-out scenarios.
+
 ## Other Pydantic config
 
 Everything else in Pydantic's [`ConfigDict`](https://docs.pydantic.dev/latest/api/config/) —

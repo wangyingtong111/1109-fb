@@ -27,6 +27,7 @@ from ninja.params import (
     QueryEx,
 )
 from ninja.patch_dict import PatchDict
+from ninja.resolver_reuse import ResolverReuse, build_resolver_reuse, resolver
 from ninja.responses import Status
 from ninja.router import Router
 from ninja.schema import Schema
@@ -53,6 +54,9 @@ __all__ = [
     "Router",
     "P",
     "Schema",
+    "ResolverReuse",
+    "build_resolver_reuse",
+    "resolver",
     "ModelSchema",
     "FilterSchema",
     "FilterLookup",

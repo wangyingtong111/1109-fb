@@ -32,6 +32,7 @@ from ninja.errors import (
     ValidationErrorContext,
 )
 from ninja.params.models import TModels
+from ninja.resolver_reuse import ResolverReuse, build_resolver_reuse
 from ninja.responses import Status
 from ninja.schema import Schema, pydantic_version
 from ninja.signature import ViewSignature, is_async
@@ -366,6 +367,23 @@ class Operation:
             kwargs["context"] = {"request": request, "response_status": status}
         return kwargs
 
+    def _new_resolver_reuse_store(self) -> Optional[ResolverReuse]:
+        """Create the per-response resolver reuse store when configured.
+
+        The API-level ``resolver_reuse`` option wins; otherwise the
+        ``NINJA_RESOLVER_REUSE`` setting (default ``"off"``) decides.  A fresh
+        store is returned for every response so reuse never crosses requests.
+        """
+        option: Any = getattr(self.api, "resolver_reuse", None)
+        if option is None:
+            try:
+                from ninja.conf import settings as ninja_settings
+
+                option = getattr(ninja_settings, "RESOLVER_REUSE", None)
+            except Exception:  # pragma: no cover - settings unavailable
+                option = None
+        return build_resolver_reuse(option)
+
     def _result_to_response(
         self, request: HttpRequest, result: Any, temporal_response: HttpResponse
     ) -> HttpResponseBase:
@@ -446,8 +464,15 @@ class Operation:
 
         resp_object = ResponseObject(result)
         # ^ we need object because getter_dict seems work only with model_validate
+        validation_context: DictStrAny = {
+            "request": request,
+            "response_status": status,
+        }
+        reuse_store = self._new_resolver_reuse_store()
+        if reuse_store is not None:
+            validation_context["resolver_reuse"] = reuse_store
         validated_object = response_model.model_validate(
-            resp_object, context={"request": request, "response_status": status}
+            resp_object, context=validation_context
         )
 
         result = validated_object.model_dump(

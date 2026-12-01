@@ -1,5 +1,5 @@
 from math import inf
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from django.conf import settings as django_settings
 from django.dispatch import receiver
@@ -33,6 +33,16 @@ class Settings(BaseModel):
 
     FIX_REQUEST_FILES_METHODS: set[str] = Field(
         {"PUT", "PATCH", "DELETE"}, alias="NINJA_FIX_REQUEST_FILES_METHODS"
+    )
+
+    # Resolver response-internal reuse convention.
+    # "off" (default) keeps the historical behaviour: every resolve_* access
+    # runs the resolver.  "response" (or True) memoizes truly identical
+    # resolver reads within one response/validation round, keyed by the real
+    # source object, resolver and context/scope so different companies and
+    # different language/role contexts are never merged.
+    RESOLVER_REUSE: Union[bool, str] = Field(
+        "off", alias="NINJA_RESOLVER_REUSE"
     )
 
 
