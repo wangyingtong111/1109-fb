@@ -5,6 +5,8 @@ suggestions, ideas and improvements to FriendlyId.
 
 ## Unreleased
 
+* Add: `:draft` add-on to propose candidate slugs for unpublished records without generating a slug or writing history. Candidates are stored separately in `friendly_id_slug_proposals` and re-evaluated against the current rules on `publish!`.
+* Add: `:reservation` add-on for explicitly holding a slug before publication via `reserve_friendly_id!`/`release_friendly_id!`, stored in `friendly_id_slug_reservations`. Ordinary draft proposals never reserve slugs.
 * Add: `FriendlyId.friendly_id?` and `FriendlyId.unfriendly_id?`. ([#1051](https://github.com/norman/friendly_id/pull/1051))
 * Require Ruby >= 2.7.0. ([#1054](https://github.com/norman/friendly_id/pull/1054))
 * Fix: Correct the Babosa transliteration example; the option is `:transliterate`. ([#1027](https://github.com/norman/friendly_id/pull/1027))

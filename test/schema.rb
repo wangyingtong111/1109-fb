@@ -1,4 +1,6 @@
 require "friendly_id/migration"
+require "friendly_id/slug_proposal_migration"
+require "friendly_id/slug_reservation_migration"
 
 module FriendlyId
   module Test
@@ -13,6 +15,8 @@ module FriendlyId
       class << self
         def down
           CreateFriendlyIdSlugs.down
+          CreateFriendlyIdSlugProposals.down
+          CreateFriendlyIdSlugReservations.down
           tables.each do |name|
             drop_table name
           end
@@ -22,6 +26,8 @@ module FriendlyId
           # TODO: use schema version to avoid ugly hacks like this
           return if @done
           CreateFriendlyIdSlugs.migrate :up
+          CreateFriendlyIdSlugProposals.migrate :up
+          CreateFriendlyIdSlugReservations.migrate :up
 
           tables.each do |table_name|
             create_table table_name do |t|
@@ -79,6 +85,9 @@ module FriendlyId
 
           # Used to test candidates
           add_column :cities, :code, :string, limit: 3
+
+          # Used to test draft slug candidates
+          add_column :manuals, :code, :string
 
           # Used as a non-default slug_column
           add_column :authors, :subdomain, :string

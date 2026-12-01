@@ -22,6 +22,29 @@ class FriendlyIdGeneratorTest < Rails::Generators::TestCase
     FileUtils.rm_rf destination_root
   end
 
+  test "should generate a slug proposals migration with the draft option" do
+    run_generator ["--draft"]
+    assert_migration "db/migrate/create_friendly_id_slugs"
+    assert_migration "db/migrate/create_friendly_id_slug_proposals"
+  ensure
+    FileUtils.rm_rf destination_root
+  end
+
+  test "should generate a slug reservations migration with the reservation option" do
+    run_generator ["--reservation"]
+    assert_migration "db/migrate/create_friendly_id_slug_reservations"
+  ensure
+    FileUtils.rm_rf destination_root
+  end
+
+  test "should not generate draft or reservation migrations by default" do
+    run_generator
+    assert_no_migration "db/migrate/create_friendly_id_slug_proposals"
+    assert_no_migration "db/migrate/create_friendly_id_slug_reservations"
+  ensure
+    FileUtils.rm_rf destination_root
+  end
+
   test "should generate an initializer" do
     run_generator
     assert_file "config/initializers/friendly_id.rb"

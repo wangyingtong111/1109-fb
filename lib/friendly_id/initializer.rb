@@ -122,4 +122,21 @@ FriendlyId.defaults do |config|
   # - :restrict_with_error
   #
   # config.dependent = :destroy
+  #
+  #  ## Drafts and Reservations
+  #
+  # The :draft add-on lets a record propose candidate slugs before it is
+  # published. Saving a draft never assigns a slug and never writes history;
+  # the slug is only decided when `publish!` runs against the current rules.
+  # Generate the supporting table with `rails generate friendly_id --draft`.
+  #
+  # class Document < ApplicationRecord
+  #   extend FriendlyId
+  #   friendly_id :slug_candidates, use: [:slugged, :history, :draft]
+  # end
+  #
+  # A draft proposal does not hold a name. When a slug must be held in advance,
+  # opt in explicitly with the :reservation add-on and call
+  # `reserve_friendly_id!`. Generate its table with
+  # `rails generate friendly_id --reservation`.
 end

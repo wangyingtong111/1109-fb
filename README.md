@@ -32,6 +32,7 @@ FriendlyId offers many advanced features, including:
  * i18n
  * scoped slugs
  * reserved words
+ * draft slug proposals and explicit slug reservations
  * custom slug generators
 
 ## Usage

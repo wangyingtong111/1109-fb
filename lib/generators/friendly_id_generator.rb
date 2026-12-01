@@ -10,6 +10,8 @@ class FriendlyIdGenerator < ActiveRecord::Generators::Base
 
   class_option :'skip-migration', type: :boolean, desc: "Don't generate a migration for the slugs table"
   class_option :'skip-initializer', type: :boolean, desc: "Don't generate an initializer"
+  class_option :'draft', type: :boolean, desc: "Generate a migration for the slug proposals (drafts) table"
+  class_option :'reservation', type: :boolean, desc: "Generate a migration for the slug reservations table"
 
   source_root File.expand_path("../../friendly_id", __FILE__)
 
@@ -17,6 +19,16 @@ class FriendlyIdGenerator < ActiveRecord::Generators::Base
   def copy_files
     return if options["skip-migration"]
     migration_template "migration.rb", "db/migrate/create_friendly_id_slugs.rb"
+  end
+
+  def copy_draft_migration
+    return unless options["draft"]
+    migration_template "slug_proposal_migration.rb", "db/migrate/create_friendly_id_slug_proposals.rb"
+  end
+
+  def copy_reservation_migration
+    return unless options["reservation"]
+    migration_template "slug_reservation_migration.rb", "db/migrate/create_friendly_id_slug_reservations.rb"
   end
 
   def create_initializer
