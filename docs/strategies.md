@@ -53,6 +53,31 @@ They may be anything that cattrs can un/structure from/to a dictionary, for exam
 A default member can be specified to be used if the tag is missing or is unknown.
 This is useful for evolving APIs in a backwards-compatible way; an endpoint taking class `A` can be changed to take `A | B` with `A` as the default (for old clients which do not send the tag).
 
+If unknown tags need to be preserved, an `unknown` policy can be specified.
+With `unknown=True`, unrecognized tags are structured into a `TaggedUnionUnknown`,
+which retains the complete original payload and exposes the tag through its `tag`
+attribute and the remaining fields through `payload`.
+The value is unstructured back into the original dictionary unchanged.
+
+Missing tags still use the default member, while known tags continue to use their
+regular member hooks and field validation.
+A callable can be supplied instead of `True`; it receives the unknown tag and the
+payload without the tag field, and its result is used as the structured value.
+This allows each converter to choose its own staging representation.
+Passing `dict` preserves the unknown value as a plain dictionary when that is more
+convenient.
+
+```{doctest} tagged_unions
+
+>>> configure_tagged_union(A | B, converter, default=A, unknown=True)
+
+>>> converter.structure({'a': 4}, A | B)
+A(a=4)
+
+>>> converter.structure({'a': 4, '_type': 'C', 'b': 'new'}, A | B)
+{'a': 4, '_type': 'C', 'b': 'new'}
+```
+
 This strategy only applies in the context of the union; the normal un/structuring hooks are left untouched.
 This also means union members can be reused in multiple unions easily.
 
