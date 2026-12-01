@@ -121,7 +121,9 @@ other backends on model (otherwise one will overwrite the other).
 
       module Cache
         def translation_for(locale, **options)
-          return super(locale, options) if options.delete(:cache) == false
+          if options.delete(:cache) == false || cache_fallbacks_active?(options)
+            return super(locale, options)
+          end
           if cache.has_key?(locale)
             cache[locale]
           else
@@ -134,6 +136,13 @@ other backends on model (otherwise one will overwrite the other).
         end
 
         private
+
+        def cache_fallbacks_active?(options)
+          return false if options[:locale]
+          return options[:fallback] != false if options.key?(:fallback)
+
+          self.class.respond_to?(:fallbacks) && Mobility.fallback != false
+        end
 
         def cache
           @cache ||= {}

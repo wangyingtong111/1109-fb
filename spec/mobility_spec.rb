@@ -83,6 +83,98 @@ describe Mobility, orm: :none do
         expect(described_class.locale).to eq(:en)
       end
     end
+
+    context "with a fallback read policy" do
+      after { described_class.fallback = true }
+
+      it "passes the policy into the block and restores it on exit" do
+        inside = nil
+        described_class.with_locale(:fr, fallback: false) do
+          inside = described_class.fallback
+        end
+        expect(inside).to eq(false)
+        expect(described_class.fallback).to eq(true)
+      end
+
+      it "restores the policy in effect on entry, not just the default" do
+        described_class.with_fallback(:de) do
+          described_class.with_locale(:fr, fallback: false) do
+            expect(described_class.fallback).to eq(false)
+          end
+          expect(described_class.fallback).to eq(:de)
+        end
+      end
+
+      it "restores the policy even when the block raises" do
+        described_class.with_locale(:fr, fallback: false) { raise StandardError } rescue StandardError
+        expect(described_class.fallback).to eq(true)
+      end
+
+      it "leaves the policy untouched when no fallback option is given" do
+        described_class.with_fallback(false) do
+          described_class.with_locale(:de) do
+            expect(described_class.fallback).to eq(false)
+          end
+          expect(described_class.fallback).to eq(false)
+        end
+      end
+    end
+  end
+
+  describe ".fallback" do
+    after { described_class.fallback = true }
+
+    it "defaults to true" do
+      expect(described_class.fallback).to eq(true)
+    end
+
+    it "can be set and read back" do
+      described_class.fallback = false
+      expect(described_class.fallback).to eq(false)
+      described_class.fallback = [:de, :fr]
+      expect(described_class.fallback).to eq([:de, :fr])
+    end
+  end
+
+  describe ".with_fallback" do
+    after { described_class.fallback = true }
+
+    it "sets the policy around the block without changing the locale" do
+      described_class.with_locale(:fr) do
+        described_class.with_fallback(false) do
+          expect(described_class.fallback).to eq(false)
+          expect(described_class.locale).to eq(:fr)
+        end
+        expect(described_class.fallback).to eq(true)
+        expect(described_class.locale).to eq(:fr)
+      end
+    end
+
+    it "restores the policy in effect on entry" do
+      described_class.with_fallback(:de) do
+        described_class.with_fallback(false) do
+          expect(described_class.fallback).to eq(false)
+        end
+        expect(described_class.fallback).to eq(:de)
+      end
+    end
+
+    it "restores the policy when the block raises" do
+      described_class.with_fallback(false) { raise StandardError } rescue StandardError
+      expect(described_class.fallback).to eq(true)
+    end
+
+    it "returns the block result" do
+      expect(described_class.with_fallback(false) { "result" }).to eq("result")
+    end
+
+    it "keeps the policy scoped to the current thread" do
+      observed = nil
+      described_class.with_fallback(false) do
+        observed = Thread.new { described_class.fallback }.value
+      end
+      expect(observed).to eq(true)
+    end
   end
 
   describe ".locale" do

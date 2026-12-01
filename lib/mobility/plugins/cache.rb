@@ -62,7 +62,9 @@ Values are added to the cache in two ways:
         # @!method read(locale, value, options = {})
         #   @option options [Boolean] cache *false* to disable cache.
         def read(locale, **options)
-          return super(locale, **options) if options.delete(:cache) == false
+          if bypass_cache?(options)
+            return super(locale, **options)
+          end
           if cache.has_key?(locale)
             cache[locale]
           else
@@ -84,6 +86,25 @@ Values are added to the cache in two ways:
         end
 
         private
+
+        # Caching is keyed by locale, so it is only sound for reads of a single
+        # locale. Reads that may resolve a value through a fallback chain
+        # bypass the cache so a value fetched for another locale cannot be
+        # stored or returned for the requested locale. Fallbacks are active when
+        # a +fallback+ option is given, or (with the fallbacks plugin) when the
+        # request-scoped read policy allows them.
+        def bypass_cache?(options)
+          return true if options.delete(:cache) == false
+          return false if options[:locale]
+
+          fallbacks_active?(options)
+        end
+
+        def fallbacks_active?(options)
+          return options[:fallback] != false if options.key?(:fallback)
+
+          self.class.respond_to?(:fallbacks) && Mobility.fallback != false
+        end
 
         def cache
           @cache ||= {}

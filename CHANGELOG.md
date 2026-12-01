@@ -2,6 +2,15 @@
 
 ## 1.3
 
+### Unreleased
+
+- Add request-scoped read policy to disable locale fallbacks within a block via
+  `Mobility.with_fallback(false)` and the `fallback:` option of
+  `Mobility.with_locale`. The policy is request-local, stacks with nested
+  scopes, and is restored on exit (including when the block raises). Explicit
+  `fallback` and `locale` options on individual accessors keep their original
+  semantics and take precedence over the surrounding policy.
+
 ### 1.3.2
 
 - Handle `nil` assignment for PgHash

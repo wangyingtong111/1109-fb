@@ -554,6 +554,54 @@ Mobility.with_locale(:de) { word.meaning }
 #=> "(名詞):動きやすさ、可動性"
 ```
 
+#### Scoped read policies
+
+Sometimes fallbacks should be switched off for a whole unit of work (a review
+screen, an internal check) rather than for a single accessor call. Mobility
+lets you set a request-scoped read policy that follows the same block semantics
+as `Mobility.with_locale`:
+
+```ruby
+# normal preview: a missing French title falls back to the English default
+Mobility.with_locale(:fr) { article.title }
+#=> "English title"
+
+# strict review scope: no fallback to any other locale
+Mobility.with_locale(:fr, fallback: false) { article.title }
+#=> nil
+
+# or switch the policy without touching the locale
+Mobility.with_fallback(false) { article.title }
+#=> nil
+```
+
+The policy is stored per request (via
+[RequestStore](https://github.com/steveklabnik/request_store)), so a parallel
+request is never affected, and the policy in effect on entry is always
+restored when the block exits — even if the block raises. Nested scopes stack
+and unwind independently:
+
+```ruby
+Mobility.with_locale(:fr) do
+  Mobility.with_locale(:fr, fallback: false) do
+    Mobility.with_locale(:de) { raise "boom" } rescue nil
+  end
+  article.title #=> "English title" (back to the normal fallback chain)
+end
+```
+
+An explicit `fallback` option on an individual accessor keeps its original
+semantics and wins over the surrounding policy, so legacy fields do not need
+to be migrated to a shared configuration:
+
+```ruby
+Mobility.with_locale(:fr, fallback: false) do
+  article.title                 #=> nil  (strict scope)
+  article.title(fallback: :en)  #=> "English title" (explicit per-field)
+  article.title(locale: :de)    #=> nil  (explicit locale never falls back)
+end
+```
+
 For more details, see the [API documentation on
 fallbacks](http://www.rubydoc.info/gems/mobility/Mobility/Plugins/Fallbacks)
 and [this article on I18n

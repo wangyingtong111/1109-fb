@@ -26,6 +26,12 @@ The other situation where fallbacks are disabled is when the locale is
 specified explicitly, either by passing a `locale` option to the accessor or by
 using locale or fallthrough accessors. (See example below.)
 
+Fallbacks can also be disabled for a whole request scope with the read policy,
+using {Mobility.with_fallback} or the +fallback+ option of
+{Mobility.with_locale}. A strict scope (+fallback: false+) skips the fallback
+chain for every read inside it, while an explicit +fallback+ option passed to
+a single accessor still takes precedence and keeps its original semantics.
+
 You can also pass a locale or array of locales to the +fallback+ option to use
 that locale or locales that read, e.g. <tt>fallback: :fr</tt> would fetch the
 French translation if the value in the current locale was +nil+, whereas
@@ -148,7 +154,8 @@ the current locale was +nil+.
       end
 
       module BackendInstanceMethods
-        def read(locale, fallback: true, **kwargs)
+        def read(locale, fallback: Mobility::UNDEFINED, **kwargs)
+          fallback = Mobility.fallback if Mobility::UNDEFINED == fallback
           return super(locale, **kwargs) if !fallback || kwargs[:locale]
 
           locales = fallback == true ? self.class.fallbacks[locale] : [locale, *fallback]

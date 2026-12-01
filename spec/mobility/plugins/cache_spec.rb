@@ -27,6 +27,34 @@ describe Mobility::Plugins::Cache, type: :plugin do
         backend.read(locale, **options)
         expect(options).to eq({ cache: false })
       end
+
+      context "with the fallbacks plugin" do
+        plugins :cache, :fallbacks
+
+        after { Mobility.fallback = true }
+
+        it "caches a strict read governed by the request-scoped read policy" do
+          Mobility.fallback = false
+          expect(listener).to receive(:read).once.with(:fr, any_args).and_return(nil)
+          2.times { expect(backend.read(:fr)).to be_nil }
+        end
+
+        it "bypasses the cache for fallback-chain reads so values do not leak" do
+          expect(listener).to receive(:read).twice.with(:de, any_args).and_return("foo")
+          2.times { expect(backend.read(:de)).to eq("foo") }
+        end
+
+        it "caches explicit-locale reads even while fallbacks are enabled" do
+          expect(listener).to receive(:read).once.
+            with(:ja, hash_including(locale: true)).and_return("foo")
+          2.times { expect(backend.read(:ja, locale: true)).to eq("foo") }
+        end
+
+        it "bypasses the cache when an explicit fallback option is given" do
+          expect(listener).to receive(:read).twice.with(:pl, any_args).and_return("foo")
+          2.times { expect(backend.read(:pl, fallback: :en)).to eq("foo") }
+        end
+      end
     end
 
     describe "#write" do

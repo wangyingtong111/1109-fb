@@ -72,6 +72,52 @@ describe Mobility::Plugins::Fallbacks, type: :plugin do
       backend.read(:'en-US', **options)
       expect(options).to eq({ fallback: false })
     end
+
+    context "request-scoped read policy" do
+      after { Mobility.fallback = true }
+
+      it "skips the fallback chain when Mobility.fallback is false" do
+        Mobility.fallback = false
+        expect(listener).to receive(:read).once.with(:'en-US', any_args).and_return(nil)
+        expect(backend.read(:'en-US')).to eq(nil)
+      end
+
+      it "uses the fallback chain when Mobility.fallback is true" do
+        Mobility.fallback = true
+        expect(listener).to receive(:read).exactly(2).times do |locale|
+          { :'en-US' => nil, :'de-DE' => 'de val' }.fetch(locale)
+        end
+        expect(backend.read(:'en-US')).to eq('de val')
+      end
+
+      it "uses locales from a Mobility.fallback array" do
+        Mobility.fallback = :ja
+        expect(listener).to receive(:read).exactly(2).times do |locale|
+          { :'en-US' => nil, :ja => 'ja val' }.fetch(locale)
+        end
+        expect(backend.read(:'en-US')).to eq('ja val')
+      end
+
+      it "lets an explicit fallback option override a strict policy" do
+        Mobility.fallback = false
+        expect(listener).to receive(:read).exactly(2).times do |locale|
+          { :'en-US' => nil, :ja => 'ja val' }.fetch(locale)
+        end
+        expect(backend.read(:'en-US', fallback: :ja)).to eq('ja val')
+      end
+
+      it "lets an explicit fallback: false override a permissive policy" do
+        Mobility.fallback = true
+        expect(listener).to receive(:read).once.with(:'en-US', any_args).and_return(nil)
+        expect(backend.read(:'en-US', fallback: false)).to eq(nil)
+      end
+
+      it "still disables fallbacks when an explicit locale option is passed" do
+        Mobility.fallback = true
+        expect(listener).to receive(:read).once.with(:'en-US', any_args).and_return(nil)
+        expect(backend.read(:'en-US', locale: :'en-US')).to eq(nil)
+      end
+    end
   end
 
   if ENV['FEATURE'] == 'i18n_fallbacks'

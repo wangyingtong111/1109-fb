@@ -90,6 +90,10 @@ module Mobility
   CALL_COMPILABLE_REGEXP = /\A[a-zA-Z_]\w*[!?]?\z/
   private_constant :CALL_COMPILABLE_REGEXP
 
+  # Sentinel marking an option that was not explicitly passed by the caller,
+  # so it can be distinguished from an explicit +nil+ or +false+.
+  UNDEFINED = Object.new.freeze
+
   require "rails/generators/mobility/generators" if defined?(Rails) && defined?(ActiveRecord)
 
   class << self
@@ -155,15 +159,56 @@ module Mobility
 
     # Sets Mobility locale around block
     # @param [Symbol] locale Locale to set in block
+    # @option kwargs [Boolean,Symbol,Array<Symbol>] fallback read policy to
+    #   apply inside the block. When omitted, the read policy in effect on
+    #   entry is left unchanged. Pass +false+ to open a strict read scope where
+    #   missing values are not filled in from other locales. Both the locale
+    #   and the read policy are restored when the block exits, even if the
+    #   block raises.
     # @yield [Symbol] Locale
-    def with_locale(locale)
+    def with_locale(locale, fallback: UNDEFINED)
       previous_locale = read_locale
+      previous_fallback = read_fallback
       begin
         set_locale(locale)
+        set_fallback(fallback) unless UNDEFINED == fallback
         yield(locale)
       ensure
         set_locale(previous_locale)
+        set_fallback(previous_fallback)
       end
+    end
+
+    # Sets the read policy around a block without changing the current locale.
+    # Pass +false+ to enter a strict read scope in which reads never fall back
+    # to other locales. The read policy in effect on entry is restored when the
+    # block exits, even if the block raises.
+    # @param [Boolean,Symbol,Array<Symbol>] fallback
+    # @yield block evaluated with the read policy applied
+    def with_fallback(fallback)
+      previous_fallback = read_fallback
+      begin
+        set_fallback(fallback)
+        yield
+      ensure
+        set_fallback(previous_fallback)
+      end
+    end
+    # @!endgroup
+
+    # @!group Read Policy Accessors
+    # Read policy controlling whether reads fall back to other locales when a
+    # value is missing. Defaults to +true+ (fallbacks allowed).
+    # @return [Boolean,Symbol,Array<Symbol>]
+    def fallback
+      UNDEFINED == (value = read_fallback) ? true : value
+    end
+
+    # Sets the read policy. Prefer {with_fallback} or {with_locale} so the
+    # policy in effect on entry is restored automatically.
+    # @param [Boolean,Symbol,Array<Symbol>] fallback
+    def fallback=(fallback)
+      set_fallback(fallback)
     end
     # @!endgroup
 
@@ -244,6 +289,18 @@ module Mobility
       locale = locale.to_sym if String === locale
       validate_locale!(locale) if locale
       storage[:mobility_locale] = locale
+    end
+
+    def read_fallback
+      storage.key?(:mobility_fallback) ? storage[:mobility_fallback] : UNDEFINED
+    end
+
+    def set_fallback(fallback)
+      if UNDEFINED == fallback
+        storage.delete(:mobility_fallback)
+      else
+        storage[:mobility_fallback] = fallback
+      end
     end
   end
 
