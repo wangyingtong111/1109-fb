@@ -256,6 +256,47 @@ The parameter to {meth}`make_dict_unstructure_fn` is named ``_cattrs_omit_if_def
 
 This override has no effect when generating structuring functions.
 
+#### Context-dependent defaults and provenance
+
+An `attrs.Factory` with `takes_self=True` can derive a field's value from the rest of the same record -- for example a `label` built from the record's own `lang`.
+When `omit_if_default` is enabled, a value produced by such a context-dependent provider is treated as reconstructable from the sibling fields: it is omitted from the concise export, and structuring the concise payload rebuilds it in the same context.
+
+Two records can compare equal while a field has different sources: one `label` was produced by the context provider, while the other was explicitly submitted with the same literal.
+Generated structure hooks record the external keys explicitly present in the input mapping, so the matching unstructure hook keeps an explicit declaration even when its value equals the derived default, and it does not re-invoke a side-effecting context factory while producing output.
+Fields with a custom unstructure hook or an _attrs_ converter keep their usual call conventions, and `override(omit_if_default=False)` still forces a field to always be emitted.
+Applications that do not enable sparse omission keep receiving the full result.
+
+The mapping returned by unstructuring a concise record is a {class}`~cattrs.gen.ProvenanceDict` carrying a {class}`~cattrs.gen.ProvenanceReport` with the captured omitted values and their source descriptions.
+For a serialized export (such as JSON), {func}`cattrs.gen.provenance_wire` embeds the report under the reserved `_cattrs_provenance` key; the generated structure hooks consume that envelope automatically.
+This lets an old concise payload replay its export-time value even after the provider's context mapping has changed:
+
+```{doctest}
+
+>>> from cattrs.gen import provenance_wire, provenance_explain
+>>> translations = {"fr": "fr-name"}
+>>> @define
+... class Receipt:
+...     lang: str = "en"
+...     label: str = Factory(lambda self: translations[self.lang], takes_self=True)
+
+>>> c = Converter(omit_if_default=True)
+>>> payload = c.unstructure(c.structure({"lang": "fr"}, Receipt))
+>>> payload == {"lang": "fr"}
+True
+>>> wire = provenance_wire(payload)
+>>> wire["_cattrs_provenance"]["entries"][0]["value"]
+'fr-name'
+>>> translations["fr"] = "fr-new"
+>>> c.structure(wire, Receipt).label
+'fr-name'
+>>> c.structure({"lang": "fr"}, Receipt).label
+'fr-new'
+>>> provenance_explain(wire)[0]  # doctest: +ELLIPSIS
+...label...fr-name...
+```
+
+Use {func}`cattrs.gen.provenance_report` to inspect the report on an in-memory payload and {func}`cattrs.gen.provenance_explain` for source explanations.
+
 ### `forbid_extra_keys`
 
 By default _cattrs_ is lenient in accepting unstructured input.

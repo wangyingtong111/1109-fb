@@ -34,11 +34,29 @@ from ._consts import AttributeOverride, already_generating, neutral
 from ._generics import generate_mapping
 from ._lc import generate_unique_filename
 from ._shared import _annotated_override_or_default, find_structure_handler
+from .provenance import (
+    PROVENANCE_KEY,
+    ProvenanceDict,
+    ProvenanceEntry,
+    ProvenanceReport,
+    attach_provenance,
+    capture_context,
+    contextual_field_kept,
+    make_entry,
+    provenance_explain,
+    provenance_report,
+    provenance_wire,
+    wrap_structure_hook,
+)
 
 if TYPE_CHECKING:
     from ..converters import BaseConverter
 
 __all__ = [
+    "PROVENANCE_KEY",
+    "ProvenanceDict",
+    "ProvenanceEntry",
+    "ProvenanceReport",
     "make_dict_structure_fn",
     "make_dict_structure_fn_from_attrs",
     "make_dict_unstructure_fn",
@@ -48,6 +66,9 @@ __all__ = [
     "make_iterable_unstructure_fn",
     "make_mapping_structure_fn",
     "make_mapping_unstructure_fn",
+    "provenance_explain",
+    "provenance_report",
+    "provenance_wire",
 ]
 
 
@@ -115,6 +136,7 @@ def make_dict_unstructure_fn_from_attrs(
     lines = []
     invocation_lines = []
     internal_arg_parts = {}
+    has_contextual_provenance = False
 
     if _cattrs_omit_if_default == "from_converter":
         # BaseConverter doesn't have it so we're careful.
@@ -195,6 +217,55 @@ def make_dict_unstructure_fn_from_attrs(
         ):
             def_name = f"__c_def_{attr_name}"
 
+            if isinstance(d, Factory) and d.takes_self and a.converter is None:
+                # A provider deriving its value from the record itself (for
+                # example a title built from the record's language) is
+                # reconstructable from sibling fields. The source recorded
+                # while structuring decides omission: a provider-derived value
+                # is omitted without evaluating the provider again, while an
+                # explicit declaration is always emitted, even when its literal
+                # value equals the derived default. The omitted value is kept
+                # as provenance so the concise payload can be replayed after the
+                # provider's context mapping changes and its source explained.
+                keep_name = f"__c_ctx_keep_{attr_name}"
+                entry_name = f"__c_ctx_entry_{attr_name}"
+                context_name = f"__c_ctx_context_{attr_name}"
+                globs[keep_name] = contextual_field_kept
+                internal_arg_parts[keep_name] = contextual_field_kept
+                globs[entry_name] = make_entry
+                internal_arg_parts[entry_name] = make_entry
+                globs[context_name] = capture_context
+                internal_arg_parts[context_name] = capture_context
+                globs[def_name] = d.factory
+                internal_arg_parts[def_name] = d.factory
+                globs["__c_ctx_attach"] = attach_provenance
+                internal_arg_parts["__c_ctx_attach"] = attach_provenance
+                has_contextual_provenance = True
+
+                factory_source = getattr(d.factory, "__qualname__", None) or repr(
+                    d.factory
+                )
+                source = (
+                    f"{cl.__module__}.{cl.__qualname__}.{attr_name} "
+                    f"context factory {factory_source} (takes_self=True)"
+                )
+                sibling_names = tuple(
+                    attribute.name for attribute in attrs if attribute.name != attr_name
+                )
+
+                lines.append(
+                    f"  if {keep_name}(instance, {attr_name!r}, "
+                    f"instance.{attr_name}, {def_name}):"
+                )
+                lines.append(f"    res[{kn!r}] = {invoke}")
+                lines.append("  else:")
+                lines.append(
+                    f"    __c_prov.append({entry_name}("
+                    f"{attr_name!r}, {kn!r}, instance.{attr_name}, "
+                    f"{source!r}, {context_name}(instance, {sibling_names!r})))"
+                )
+                continue
+
             if isinstance(d, Factory):
                 globs[def_name] = d.factory
                 internal_arg_parts[def_name] = d.factory
@@ -235,13 +306,24 @@ def make_dict_unstructure_fn_from_attrs(
     for k, v in internal_arg_parts.items():
         globs[k] = v
 
+    prelude = ["  __c_prov = []"] if has_contextual_provenance else []
+    if has_contextual_provenance:
+        epilogue = [
+            "  if __c_prov:",
+            "    return __c_ctx_attach(res, __c_prov)",
+            "  return res",
+        ]
+    else:
+        epilogue = ["  return res"]
+
     total_lines = (
         [f"def {fn_name}(instance{internal_arg_line}):"]
+        + prelude
         + ["  res = {"]
         + [f"    {line}" for line in invocation_lines]
         + ["  }"]
         + lines
-        + ["  return res"]
+        + epilogue
     )
     script = "\n".join(total_lines)
     fname = generate_unique_filename(
@@ -755,6 +837,11 @@ def make_dict_structure_fn_from_attrs(
     res = globs[fn_name]
     res.overrides = kwargs
 
+    if any(
+        isinstance(a.default, Factory) and a.default.takes_self and a.converter is None
+        for a in attrs
+    ):
+        return wrap_structure_hook(res, attrs, kwargs, _cattrs_use_alias)
     return res
 
 

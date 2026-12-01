@@ -13,6 +13,10 @@ Our backwards-compatibility policy can be found [here](https://github.com/python
 
 ## NEXT
 
+- `omit_if_default` now distinguishes values produced by a context-dependent default provider (`attrs.Factory` with `takes_self=True`, for example a title derived from the record's language) from explicit declarations that happen to share the same literal.
+  Provider-derived values are omitted from concise exports and rebuilt in the same context on structuring without re-evaluating a side-effecting provider during output; explicitly supplied equal values are always retained.
+  Concise payloads carry a `ProvenanceReport` (via `cattrs.gen.ProvenanceDict` and the `cattrs.gen.provenance_wire` envelope) so an export can be replayed with its export-time value and source after the provider's context mapping changes.
+  Field renames and aliases, `@attrs.frozen` classes, custom field hooks, attrs converters and `override(omit_if_default=False)` keep their existing call conventions; converters not using sparse omission still produce full results.
 - Fix the msgspec converter passing typed deques directly to the encoder, which cannot serialize them. Deques are now unstructured into lists, including when nested in attrs classes or dataclasses.
   ([#818](https://github.com/python-attrs/cattrs/issues/818) [#819](https://github.com/python-attrs/cattrs/pull/819))
 

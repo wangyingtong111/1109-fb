@@ -16,3 +16,11 @@ cattrs.gen.typeddicts module
    :members:
    :undoc-members:
    :show-inheritance:
+
+cattrs.gen.provenance module
+----------------------------
+
+.. automodule:: cattrs.gen.provenance
+   :members:
+   :undoc-members:
+   :show-inheritance:
