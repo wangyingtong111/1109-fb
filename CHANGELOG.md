@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Optional versioned, cursor-based pagination for `acts_as_list` queues under `ActiveRecord::Acts::List::Pagination`. Orderings are frozen as immutable sort versions; cursors pin a version plus a snapshot entry id instead of an integer position. Two distinguishable read modes are provided: `paginate_list_version` continues an existing version while `paginate_list_current` restarts from the present ordering and reports `switched_version?`. Snapshots are written with a set-based `INSERT ... SELECT` window query and pages instantiate only their own records.
+
 ## v1.2.7 - 2026-11-25
 
 ### Changed

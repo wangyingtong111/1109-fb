@@ -295,6 +295,81 @@ We often hear complaints that `position` values are repeated, incorrect etc. For
 
 As a library, `acts_as_list` may not always have all the context needed to apply these tools. They are much better suited at the application level.
 
+## Versioned, cursor-based pagination
+
+Pulling a queue page by page needs anchors that survive reorders. An item's integer `position` is rewritten on every shuffle, so it cannot be used as a long-lived cursor. `acts_as_list` ships an optional pagination subsystem (`ActiveRecord::Acts::List::Pagination`) that freezes each ordering as an immutable **sort version**. Cursors reference a sort version and a snapshot entry id — never an integer position.
+
+Two read modes are intentionally distinguishable at the API boundary:
+
+- `:version` continues the exact sort version named by the cursor until it is exhausted. Reorders made while the client is paging cannot change or duplicate what it sees.
+- `:current` always restarts from the queue's present ordering. When that ordering is newer than the cursor's, the returned page reports `switched_version?` as `true` and names both `previous_sort_version_id` and the new `sort_version_id`.
+
+### Migration
+
+The subsystem needs two backing tables. Create them from a host migration (schema ownership stays with your application):
+
+```ruby
+require "acts_as_list/pagination"
+
+class AddListSortVersionTables < ActiveRecord::Migration[7.0]
+  def change
+    ActiveRecord::Acts::List::Pagination::Schema.create_version_tables
+  end
+end
+```
+
+### Setup
+
+Mix the entry points into any model that calls `acts_as_list`. Both entry points accept the same `scope` and `filter`, so an existing list-filtering habit is shared by the two modes.
+
+```ruby
+class QueuedItem < ActiveRecord::Base
+  acts_as_list scope: :queue_id
+  extend ActiveRecord::Acts::List::Pagination::ListPaginator
+end
+```
+
+### Freezing an ordering
+
+Publish a sort version inside the same transaction that performs a reorder so the frozen ordering matches the committed positions. Identical orderings reuse the same version rather than creating duplicates.
+
+```ruby
+QueuedItem.transaction do
+  QueuedItem.find_by(name: "D").move_to_top
+  QueuedItem.publish_list_version!
+end
+```
+
+### Reading pages
+
+```ruby
+# First page opens (or continues) an immutable version.
+page = QueuedItem.paginate_list_version(per_page: 2)
+page.records.map(&:name)      # => ["A", "B"]
+page.sort_version_id          # => 1
+page.next_cursor              # opaque, position-free token
+
+# Continue the SAME version after D moved to the top.
+next_page = QueuedItem.paginate_list_version(cursor_token: page.next_cursor, per_page: 2)
+next_page.records.map(&:name) # => ["C", "D"]  (the original ordering)
+next_page.sort_version_id     # => 1 (unchanged)
+
+# Or jump to the present ordering. The receipt declares the switch.
+fresh = QueuedItem.paginate_list_current(cursor_token: page.next_cursor, per_page: 2)
+fresh.switched_version?       # => true
+fresh.previous_sort_version_id # => 1
+fresh.sort_version_id         # => 2
+fresh.records.map(&:name)     # => ["D", "A"]
+```
+
+### Filters and history
+
+Pass a relation as `filter` to both entry points; the cursor embeds a fingerprint of that filter and cannot be borrowed against a different range. Items that leave the queue stay recorded in the historical version (so an old page still explains why the item appeared), while a current read restarts from the live membership. A cursor for another queue or filter raises `CursorScopeMismatchError`, and a cursor whose version was removed raises `StaleCursorError`.
+
+### Efficiency
+
+Freezing an ordering is a single set-based `INSERT ... SELECT` with a window function, and reading a page instantiates only that page's business objects. Large queues are never fully loaded into the process.
+
 
 ## Roadmap
 
