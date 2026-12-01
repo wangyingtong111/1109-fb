@@ -198,6 +198,10 @@ module Mail
     # method.
     attr_accessor :delivery_handler
 
+    # When the TestMailer is used with local delivery observers, this points at
+    # the recoverable record for the most recent delivery of this message.
+    attr_accessor :delivery_record
+
     # If set to false, mail will go through the motions of doing a delivery,
     # but not actually call the delivery method or append the mail object to
     # the Mail.deliveries collection.  Useful for testing.
@@ -270,6 +274,60 @@ module Mail
       inform_observers
       delivery_method.settings[:return_response] ? response : self
     end
+
+    # Opt-in counterpart to #deliver for delivery methods that support
+    # recoverable post-delivery observers, such as Mail::TestMailer.
+    #
+    # The regular #deliver path is intentionally left unchanged.
+    def deliver_recoverable(options = {})
+      inform_interceptors
+      if perform_deliveries
+        if delivery_method.respond_to?(:deliver_recoverable!)
+          delivery_method.deliver_recoverable!(self, options)
+        else
+          raise NoMethodError, "#{delivery_method.class} does not support recoverable delivery"
+        end
+      end
+      inform_observers
+      self
+    end
+    alias deliver_with_recovery deliver_recoverable
+    alias deliver_with_observers deliver_recoverable
+
+    def delivery_status
+      delivery_record && delivery_record.status
+    end
+
+    def delivery_history
+      delivery_record && delivery_record.history
+    end
+
+    def notification_id
+      (delivery_record && delivery_record.notification_id) || @notification_id
+    end
+    def notification_id=(value)
+      @notification_id = value
+    end
+    alias delivery_id notification_id
+    alias delivery_id= notification_id=
+
+    def delivery_observers
+      delivery_record ? delivery_record.observers : []
+    end
+
+    def observer_statuses
+      delivery_record ? delivery_record.statuses : {}
+    end
+    alias delivery_observer_statuses observer_statuses
+
+    def delivery_failures
+      delivery_record ? delivery_record.failures : []
+    end
+
+    def retry_failed_observers
+      delivery_record && delivery_record.retry_failed_observers
+    end
+    alias retry_delivery_observers retry_failed_observers
 
     def delivery_method(method = nil, settings = {})
       unless method

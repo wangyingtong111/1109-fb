@@ -654,6 +654,30 @@ Mail::TestMailer.deliveries.clear
 => []
 ```
 
+Local observers can opt in to recoverable delivery records. The normal
+`deliver` path and `Mail.register_observer` behaviour are unchanged when no
+local observers are configured.
+
+```ruby
+Mail.defaults do
+  delivery_method :test, observers: [accepted_at_observer, index_observer]
+end
+
+mail.deliver
+
+record = Mail::TestMailer.delivery_records.last
+record.delivered? #=> true
+record.failed?    #=> true while index_observer needs attention
+
+# Re-runs only observers whose latest attempt failed. It does not deliver the
+# message again or rerun observers that already completed.
+record.retry_failed_observers
+
+# If the message has an independent notification id (for example an
+# X-Notification-Id header), the record can be read back by that id.
+Mail::TestMailer.find(mail.notification_id)
+```
+
 There is also a set of RSpec matchers stolen/inspired by Shoulda's ActionMailer matchers (you'll want to set <code>delivery_method</code> as above too):
 
 ```ruby
