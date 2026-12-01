@@ -47,6 +47,36 @@ module ActiveRecord
           include ActiveRecord::Acts::List::NoUpdate
         end
 
+        # Pause several adjacent or related list items as one recoverable group.
+        # The returned plan receipt contains one credential per item and the
+        # ordering edges captured before the group left the active list.
+        def pause_recovery_group!(items, options = {})
+          ActiveRecord::Acts::List::Recovery::PlanService.pause_group(self, items, options)
+        end
+
+        # Restore a previously staged recovery plan.  Credentials already
+        # restored are skipped (reported idempotently), so a failed plan can be
+        # retried without re-submitting restored events.
+        def restore_recovery_plan(plan_token, options = {})
+          ActiveRecord::Acts::List::Recovery::PlanService.restore_plan(self, plan_token, options)
+        end
+
+        def restore_recovery_plan!(plan_token, options = {})
+          ActiveRecord::Acts::List::Recovery::PlanService.restore_plan!(self, plan_token, options)
+        end
+
+        # Fetch one recovery credential by token (memory or configured store).
+        def recovery_credential(token)
+          ActiveRecord::Acts::List::Recovery.find_credential(token, self)
+        end
+
+        # Fetch one recovery plan by token.
+        def recovery_plan(token)
+          store = ActiveRecord::Acts::List::Recovery.store_for(self)
+          store.find_plan(token) ||
+            ActiveRecord::Acts::List::Recovery::MemoryStore.instance.find_plan(token)
+        end
+
         # This +acts_as+ extension provides the capabilities for sorting and reordering a number of objects in a list.
         # The class that has this specified needs to have a +position+ column defined as an integer on
         # the mapped database table.
@@ -130,12 +160,73 @@ module ActiveRecord
         end
 
         # Removes the item from the list.
-        def remove_from_list
+        #
+        # The historical behaviour is unchanged for lists that do not need
+        # recovery: lower positions are compacted and the position column is set
+        # to +nil+.  A process-local neighbour credential is also remembered so
+        # that the same record can later be re-inserted through the classic
+        # +insert_at+ entry point using current neighbour identities; pass
+        # +record_recovery: false+ to opt out of that compatibility memory.
+        # For durable, explainable recovery credentials use +pause_from_list!+.
+        def remove_from_list(record_recovery: true)
           if in_list?
+            ActiveRecord::Acts::List::Recovery::Legacy.remember(self) if record_recovery
             decrement_positions_on_lower_items
             set_list_position(nil)
           end
         end
+
+        # Pauses an active item and leaves an explainable recovery credential
+        # (neighbour identities, scope and pre-pause position).  Returns the
+        # pause receipt whose +credential_token+ is used with
+        # +restore_from_recovery+.
+        def pause_from_list!(options = {})
+          ActiveRecord::Acts::List::Recovery::PauseService.pause(self, options)
+        end
+        alias pause_for_recovery! pause_from_list!
+        alias pause_with_recovery! pause_from_list!
+
+        # Receipt produced by the most recent neighbour-aware insertion on this
+        # loaded instance, if any (for example via the legacy remove/insert
+        # compatibility path).
+        def recovery_receipt
+          @acts_as_list_recovery_receipt
+        end
+
+        # Every pause credential recorded for this record, oldest first.  Two
+        # consecutive pauses each keep the true position and neighbours of their
+        # own moment; earlier holding states stay queryable by token via
+        # +acts_as_list_class.recovery_credential(token)+.
+        def recovery_pause_history
+          store = ActiveRecord::Acts::List::Recovery.store_for(acts_as_list_class)
+          store.credentials_for_item(
+            acts_as_list_class.name,
+            ActiveRecord::Acts::List::Recovery.identity_key(self)
+          )
+        end
+
+        # Status of the most recent pause credential for this record.
+        def recovery_pause_status
+          credential = recovery_pause_history.last
+          credential ? credential["status"] : (in_list? ? "active" : "removed_without_credential")
+        end
+
+        # Restores this record from a credential token, a credential hash, or
+        # the latest held credential for the record.  Expected review, scope
+        # and reference outcomes are returned as receipts rather than raised.
+        def restore_from_recovery(credential = nil, options = {})
+          ActiveRecord::Acts::List::Recovery::RestoreService.restore(self, credential, options)
+        end
+
+        # Like +restore_from_recovery+, but raises
+        # +Recovery::ReviewRequiredError+ / +Recovery::ScopeMismatchError+
+        # (each carrying the receipt) or +Recovery::Error+ when the item was
+        # not restored.
+        def restore_from_recovery!(credential = nil, options = {})
+          ActiveRecord::Acts::List::Recovery::RestoreService.restore!(self, credential, options)
+        end
+        alias restore_recovery restore_from_recovery
+        alias restore_recovery! restore_from_recovery!
 
         # Move the item within scope. If a position within the new scope isn't supplied, the item will
         # be appended to the end of the list.
@@ -386,7 +477,13 @@ module ActiveRecord
           end
         end
 
-        def insert_at_position(position, raise_exception_if_save_fails=false)
+        def insert_at_position(position, raise_exception_if_save_fails = false)
+          ActiveRecord::Acts::List::Recovery::Legacy.wrap_insert(self, position) do |resolved_position|
+            insert_at_position_raw(resolved_position, raise_exception_if_save_fails)
+          end
+        end
+
+        def insert_at_position_raw(position, raise_exception_if_save_fails = false)
           raise ArgumentError.new("position cannot be lower than top") if position < acts_as_list_top
           return set_list_position(position, raise_exception_if_save_fails) if new_record?
           with_lock do

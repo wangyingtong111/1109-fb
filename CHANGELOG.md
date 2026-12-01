@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Add neighbour-identity recovery credentials, explainable restore receipts, queryable pause history, and resumable group recovery plans for paused list items. The classic `remove_from_list`/`insert_at` sequence also resolves drifted positions using current neighbour identities while retaining its original compaction behavior.
+
 ## v1.2.7 - 2026-11-25
 
 ### Changed

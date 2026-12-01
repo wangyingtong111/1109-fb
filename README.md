@@ -86,6 +86,83 @@ In `acts_as_list`, "higher" means further up the list (a lower `position`), and 
 - `list_item.lower_item`
 - `list_item.lower_items` will return all the items below `list_item` in the list (ordered by the position, ascending)
 
+## Pausing Items And Recovering Their Place
+
+Integer positions drift while an item is paused: new entries can be inserted
+around it and the slot it used to occupy may belong to another record.  Besides
+the classic `remove_from_list`, the gem provides neighbour-identity recovery.
+Pausing records a *recovery credential* that stores the item identity, the list
+scope and the identities (not just the integers) of the neighbours that were
+active at pause time.  Restoring re-checks those identities against the current
+active list and returns a receipt describing the adjacency that was actually
+used.
+
+```ruby
+# A, B, C are active in the same scope.
+receipt = todo_item_b.pause_from_list!
+token   = receipt["credential_token"]
+
+# While B is paused the active list is compacted (A, C).  New items may arrive.
+TodoItem.create!(label: "X", todo_list: list).insert_at(1) # X, A, C
+
+# Restore by credential: the original neighbours A and C are still active,
+# so B is placed between them -> X, A, B, C.
+result = todo_item_b.restore_from_recovery!(token)
+result["resolution"]["strategy"]      # => "between_original_neighbors"
+result["actual_adjacency"]["higher"]["label"] # => "A"
+result["actual_adjacency"]["lower"]["label"]  # => "C"
+```
+
+Receipts are plain JSON-safe hashes.  When only one original neighbour remains
+the item is placed on the surviving side (or the side chosen with
+`direction: :after_left`, `:before_left`, `:after_right` or `:before_right`).
+If both original neighbours survive but have swapped relative order, or a
+requested direction no longer has its reference active, the call returns (or the
+bang variant raises `ActiveRecord::Acts::List::Recovery::ReviewRequiredError`
+carrying) a `review_required` / `reference_unavailable` receipt and the list is
+not changed.  A credential used from a different scope/queue yields a
+`scope_mismatch` receipt and never touches that queue's members.
+
+Every pause is its own credential, so two consecutive pauses each keep the true
+position and neighbours of their own moment:
+
+```ruby
+todo_item_b.recovery_pause_history          # => [old_credential, latest_credential]
+todo_item_b.recovery_pause_status          # => "held" (or the latest status)
+TodoItem.recovery_credential(old_token)    # earlier holding state, queryable on its own
+```
+
+Adjacent items can be paused as one group.  The plan stores the pre-pause order
+edges (for example `B -> C`, where B's old right reference was C).  Restoring
+the plan is resumable: already restored credentials are reported idempotently
+and are not submitted again, so a failed plan can be retried from the staged
+relations:
+
+```ruby
+plan = TodoItem.pause_recovery_group!([b, c])
+receipt = TodoItem.restore_recovery_plan(plan["plan_token"])
+# receipt["status"] => "completed" | "review_required" | "partial" | "failed"
+```
+
+If a staged anchor has since been accepted by another queue, the restore receipt
+and the plan receipt list it under `unusable_references` with its reason (for
+example `in_other_queue`) instead of guessing an order from a shared position.
+
+Credentials are kept in a process-local store by default (enough for a single
+process and for the historical `remove_from_list` -> `insert_at` sequence,
+which also resolves drifted neighbours).  For durable cross-process recovery,
+opt into the database store and let it create the ledger tables:
+
+```ruby
+class TodoItem < ActiveRecord::Base
+  acts_as_list scope: :todo_list, recovery: { store: :database }
+end
+```
+
+`remove_from_list` keeps its original compaction behaviour for lists that do not
+need recovery; the neighbour-aware path is an opt-in credential workflow (and a
+compatibility memory for the classic remove/insert sequence).
+
 ## Adding `acts_as_list` To An Existing Model
 As it stands `acts_as_list` requires position values to be set on the model before the instance methods above will work. Adding something like the below to your migration will set the default position. Change the parameters to order if you want a different initial ordering.
 
