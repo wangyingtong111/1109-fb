@@ -623,6 +623,33 @@ end
 @round_tripped_mail.attachments.length #=> 1
 @round_tripped_mail.attachments.first.filename #=> 'myfile.pdf'
 ```
+
+### Locating Attachments in Forwarded Messages
+
+`attachments` remains a flat list, and looking up by filename still returns
+the first match.  To distinguish an attachment on the current message from one
+inside a forwarded `message/rfc822` part, use the attachment index.  Flat
+attachment parts also expose `attachment_path`, with outer attachments listed
+before attachments from forwarded messages.
+
+```ruby
+references = @mail.attachment_references
+forwarded = references.find do |reference|
+  reference.filename == 'brief.txt' && reference.embedded?
+end
+
+forwarded.mime_path #=> "2.1"
+forwarded.preview   #=> contents of the forwarded attachment
+
+@mail.attachments.update(forwarded, 'revised contents')
+```
+
+References retain the real MIME path, the containing message identity, and the
+content version that was selected.  If the target is no longer present, or no
+longer has that version, `Mail::StaleAttachmentReference` is raised instead of
+falling back to another attachment with the same filename.  Use
+`reference.stale?` to check without raising.
+
 See "Testing and extracting attachments" above for more details.
 
 ## Using Mail with Testing or Spec'ing Libraries

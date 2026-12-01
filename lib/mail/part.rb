@@ -2,9 +2,28 @@
 # frozen_string_literal: true
 require 'mail/constants'
 require 'mail/utilities'
+require 'mail/attachment_reference'
 
 module Mail
   class Part < Message
+    attr_accessor :attachment_reference
+
+    def attachment_path
+      @attachment_path
+    end
+
+    def attachment_path=(value)
+      if value.is_a?(Mail::AttachmentPath)
+        @attachment_path = value
+      else
+        @attachment_path = value && Mail::AttachmentPath.new(value)
+      end
+    end
+
+    def attachment_mime_path
+      attachment_path && attachment_path.to_s
+    end
+
     # Creates a new empty Content-ID field and inserts it in the correct order
     # into the Header.  The ContentIdField object will automatically generate
     # a unique content ID if you try and encode it or output it to_s without

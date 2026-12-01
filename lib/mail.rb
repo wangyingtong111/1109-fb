@@ -44,6 +44,8 @@ module Mail # :doc:
   require 'mail/header'
   require 'mail/parts_list'
   require 'mail/attachments_list'
+  require 'mail/attachment_reference'
+  require 'mail/attachment_index'
   require 'mail/body'
   require 'mail/field'
   require 'mail/field_list'

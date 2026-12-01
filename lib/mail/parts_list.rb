@@ -21,8 +21,8 @@ module Mail
       @parts.to_yaml(options)
     end
 
-    def attachments
-      Mail::AttachmentsList.new(@parts)
+    def attachments(message = nil)
+      Mail::AttachmentsList.new(@parts, message)
     end
 
     def collect

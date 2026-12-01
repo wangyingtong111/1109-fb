@@ -1,21 +1,31 @@
 # frozen_string_literal: true
+require 'mail/attachment_reference'
+require 'mail/attachment_index'
+
 module Mail
   class AttachmentsList < Array
 
-    def initialize(parts_list)
+    def initialize(parts_list, message = nil)
       @parts_list = parts_list
+      @message = message
       @content_disposition_type = 'attachment'
-      parts_list.map { |p|
-        if p.mime_type == 'message/rfc822'
-          parts = []
-          parts << p if p.attachment?
-          parts.concat Mail.new(p.body.encoded).attachments
-        elsif p.parts.empty?
-          p if p.attachment?
-        else
-          p.attachments
+      if @message
+        Mail::AttachmentIndex.new(@message).entries.each do |reference|
+          self << reference.segments.last[:part]
         end
-      }.flatten.compact.each { |a| self << a }
+      else
+        parts_list.map { |p|
+          if p.mime_type == 'message/rfc822'
+            parts = []
+            parts << p if p.attachment?
+            parts.concat Mail.new(p.body.encoded).attachments
+          elsif p.parts.empty?
+            p if p.attachment?
+          else
+            p.attachments
+          end
+        }.flatten.compact.each { |a| self << a }
+      end
       self
     end
 
@@ -34,12 +44,23 @@ module Mail
     def [](index_value)
       if index_value.is_a?(Integer)
         self.fetch(index_value)
+      elsif index_value.is_a?(AttachmentReference)
+        fetch_reference(index_value)
+      elsif index_value.is_a?(AttachmentPath) || index_value.is_a?(Array)
+        find_by_path(index_value)
       else
         self.select { |a| a.filename == index_value }.first
       end
     end
 
     def []=(name, value)
+      if name.is_a?(AttachmentReference)
+        return update(name, value)
+      end
+      if name.is_a?(AttachmentPath) || name.is_a?(Array)
+        return update(name, value)
+      end
+
       encoded_name = Mail::Encodings.decode_encode name, :encode
       default_values = { :content_type => "#{set_mime_type(name)}; filename=\"#{encoded_name}\"",
                          :content_transfer_encoding => "#{guess_encoding}",
@@ -86,6 +107,73 @@ module Mail
       attachment.add_content_id(hash[:content_id])
 
       @parts_list << attachment
+    end
+
+    # Returns stable references for every attachment, including attachments
+    # inside forwarded message/rfc822 parts.
+    def references
+      attachment_index.entries
+    end
+    alias_method :attachment_references, :references
+    alias_method :attachment_entries, :references
+
+    def each_reference(&block)
+      references.each(&block)
+    end
+
+    def attachment_index
+      unless @message
+        raise ArgumentError, 'Attachment references require a message context'
+      end
+      Mail::AttachmentIndex.new(@message)
+    end
+
+    def find_by_path(path)
+      attachment_index.find_by_path(path)
+    end
+    alias_method :fetch_by_path, :find_by_path
+    alias_method :at_path, :find_by_path
+
+    def find_reference_by_path(path)
+      attachment_index.find_reference_by_path(path)
+    end
+    alias_method :reference_at_path, :find_reference_by_path
+
+    def resolve(reference)
+      attachment_index.resolve(reference)
+    end
+    alias_method :locate, :resolve
+
+    def fetch_reference(reference)
+      attachment_index.fetch(reference)
+    end
+    alias_method :resolve!, :fetch_reference
+    alias_method :fetch_reference!, :fetch_reference
+
+    def preview(reference)
+      attachment_index.preview(reference)
+    end
+    alias_method :read_reference, :preview
+
+    def update(reference, value)
+      attachment_index.update(reference, value)
+    end
+    alias_method :write, :update
+
+    def replace(reference, value = nil)
+      if reference.is_a?(AttachmentReference)
+        update(reference, value)
+      else
+        super(reference)
+      end
+    end
+
+    def store(index, value)
+      if index.is_a?(AttachmentReference)
+        update(index, value)
+      else
+        super
+      end
     end
 
     # Uses the mime type to try and guess the encoding, if it is a binary type, or unknown, then we

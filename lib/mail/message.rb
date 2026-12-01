@@ -1631,7 +1631,23 @@ module Mail
     #  mail.attachments[0]                #=> Mail::Part (first attachment)
     #
     def attachments
-      parts.attachments
+      parts.attachments(self)
+    end
+
+    # Returns a structural index of attachments.  Each entry is an
+    # AttachmentReference that retains the MIME path and message identity.
+    def attachment_index
+      Mail::AttachmentIndex.new(self)
+    end
+    alias_method :attachments_index, :attachment_index
+
+    def attachment_references
+      attachment_index.entries
+    end
+    alias_method :attachment_entries, :attachment_references
+
+    def each_attachment_reference(&block)
+      attachment_references.each(&block)
     end
 
     def has_attachments?
