@@ -1,5 +1,6 @@
 from django import forms
 
+from .postal import PostalCodeField, RegionalPostalCodeField
 from .validators import IBAN_COUNTRY_CODE_LENGTH, BICValidator, IBANValidator
 
 DEFAULT_DATE_INPUT_FORMATS = (
