@@ -8,7 +8,7 @@ from typing import cast
 
 import pytest
 
-from docx.exceptions import InvalidSpanError
+from docx.exceptions import AmbiguousInsertionError, InvalidSpanError
 from docx.oxml.parser import parse_xml
 from docx.oxml.table import CT_Row, CT_Tbl, CT_Tc
 from docx.oxml.text.paragraph import CT_P
@@ -38,6 +38,210 @@ class DescribeCT_Row:
         tr = cast(CT_Tbl, parse_xml(snippet_seq("tbl-cells")[snippet_idx])).tr_lst[row_idx]
         with pytest.raises(ValueError, match=f"no `tc` element at grid_offset={col_idx}"):
             tr.tc_at_grid_offset(col_idx)
+
+
+class DescribeCT_Tbl:
+    """Unit-test suite for `docx.oxml.table.CT_Tbl` row-insertion behavior."""
+
+    def it_inserts_a_blank_row_that_joins_an_existing_vertical_span(self):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                'w:tr/(w:tc/(w:tcPr/w:vMerge{w:val=restart},w:p/w:r/w:t"Group"),'
+                'w:tc/w:p/w:r/w:t"A"),'
+                'w:tr/(w:tc/(w:tcPr/w:vMerge,w:p),w:tc/w:p/w:r/w:t"B"))'
+            ),
+        )
+        root_tc = tbl.tr_lst[0].tc_lst[0]
+
+        new_tr = tbl.insert_row_at_idx(1)
+
+        assert len(tbl.tr_lst) == 3
+        assert new_tr.xml == tbl.tr_lst[1].xml
+        # -- the new row joins the span: its left cell is a continuation of the same
+        # -- root element, which still owns the original "Group" content --
+        new_left_tc = tbl.tr_lst[1].tc_lst[0]
+        assert new_left_tc.vMerge == "continue"
+        assert new_left_tc._vmerge_root is root_tc
+        assert root_tc.p_lst[0].r_lst[0].text == "Group"
+        # -- the right column stays independent, with A above, blank new cell, then B --
+        assert tbl.tr_lst[0].tc_lst[1].p_lst[0].r_lst[0].text == "A"
+        assert tbl.tr_lst[1].tc_lst[1].vMerge is None
+        assert tbl.tr_lst[2].tc_lst[1].p_lst[0].r_lst[0].text == "B"
+        # -- the inserted cell is blank but still contains the required paragraph --
+        assert len(new_left_tc.p_lst) == 1
+        assert len(new_left_tc.p_lst[0].r_lst) == 0
+
+    def it_extends_a_span_when_a_row_is_inserted_above_its_continuation(self):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                'w:tr/(w:tc/(w:tcPr/w:vMerge{w:val=restart},w:p/w:r/w:t"Group"),'
+                "w:tc/w:p),"
+                "w:tr/(w:tc/(w:tcPr/w:vMerge,w:p),w:tc/w:p),"
+                'w:tr/(w:tc/(w:tcPr/w:vMerge,w:p),w:tc/w:p/w:r/w:t"C"))'
+            ),
+        )
+
+        tbl.insert_row_at_idx(2)
+
+        assert len(tbl.tr_lst) == 4
+        assert [tr.tc_lst[0].vMerge for tr in tbl.tr_lst] == [
+            "restart",
+            "continue",
+            "continue",
+            "continue",
+        ]
+        # -- "C" has shifted down one row but its underlying cell is untouched --
+        assert tbl.tr_lst[3].tc_lst[1].p_lst[0].r_lst[0].text == "C"
+
+    def it_splits_a_vertical_span_keeping_original_content_in_place(self):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                'w:tr/(w:tc/(w:tcPr/w:vMerge{w:val=restart},w:p/w:r/w:t"Group"),'
+                'w:tc/w:p/w:r/w:t"A"),'
+                'w:tr/(w:tc/(w:tcPr/w:vMerge,w:p),w:tc/w:p/w:r/w:t"B"))'
+            ),
+        )
+        root_tc = tbl.tr_lst[0].tc_lst[0]
+
+        tbl.insert_row_at_idx(1, split_spans=True)
+
+        assert len(tbl.tr_lst) == 3
+        # -- original root is untouched and still holds the content --
+        assert tbl.tr_lst[0].tc_lst[0] is root_tc
+        assert tbl.tr_lst[0].tc_lst[0].vMerge == "restart"
+        assert tbl.tr_lst[0].tc_lst[0].p_lst[0].r_lst[0].text == "Group"
+        # -- new row is a fresh root, old continuation now continues the new root --
+        new_left_tc = tbl.tr_lst[1].tc_lst[0]
+        assert new_left_tc.vMerge == "restart"
+        assert tbl.tr_lst[2].tc_lst[0].vMerge == "continue"
+        assert tbl.tr_lst[2].tc_lst[0]._vmerge_root is new_left_tc
+        # -- right column remains independent A, blank, B --
+        assert [tr.tc_lst[1].vMerge for tr in tbl.tr_lst] == [None, None, None]
+
+    def it_rebuilds_only_the_selected_region_on_split_of_a_combined_span(self):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol,w:gridCol),"
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge{w:val=restart}),"
+                'w:p/w:r/w:t"G"),w:tc/w:p),'
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge),w:p),w:tc/w:p),"
+                "w:tr/(w:tc/w:p,w:tc/w:p,w:tc/w:p))"
+            ),
+        )
+        untouched_tc = tbl.tr_lst[0].tc_lst[1]
+
+        tbl.insert_row_at_idx(1, split_spans=True)
+
+        assert len(tbl.tr_lst) == 4
+        assert [
+            (tc.grid_offset, tc.grid_span, tc.vMerge)
+            for tc in tbl.tr_lst[1].tc_lst
+        ] == [(0, 2, "restart"), (2, 1, None)]
+        assert [
+            (tc.grid_offset, tc.grid_span, tc.vMerge)
+            for tc in tbl.tr_lst[2].tc_lst
+        ] == [(0, 2, "continue"), (2, 1, None)]
+        # -- the original span root and unrelated cells are left exactly as they were --
+        assert tbl.tr_lst[0].tc_lst[0].p_lst[0].r_lst[0].text == "G"
+        assert tbl.tr_lst[0].tc_lst[1] is untouched_tc
+
+    def it_raises_with_coordinates_when_a_combined_span_is_ambiguous(self):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge{w:val=restart}),"
+                "w:p)),"
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge),w:p)))"
+            ),
+        )
+
+        with pytest.raises(AmbiguousInsertionError) as exc_info:
+            tbl.insert_row_at_idx(1)
+
+        message = str(exc_info.value)
+        assert "grid rows 0..1" in message
+        assert "columns 0..1" in message
+
+    def it_allows_a_combined_span_to_be_extended_when_requested_explicitly(self):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge{w:val=restart}),"
+                'w:p/w:r/w:t"G")),'
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge),w:p)))"
+            ),
+        )
+
+        new_tr = tbl.insert_row_at_idx(1, split_spans=False, raise_on_ambiguous=False)
+
+        assert new_tr.tc_lst[0].grid_span == 2
+        assert new_tr.tc_lst[0].vMerge == "continue"
+        assert new_tr.tc_lst[0]._vmerge_root is tbl.tr_lst[0].tc_lst[0]
+
+    def it_can_insert_a_row_at_the_top_without_touching_existing_cells(self):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                'w:tr/(w:tc/w:p/w:r/w:t"A",w:tc/w:p/w:r/w:t"B"),'
+                'w:tr/(w:tc/w:p/w:r/w:t"C",w:tc/w:p/w:r/w:t"D"))'
+            ),
+        )
+        original_first_tcs = list(tbl.tr_lst[0].tc_lst)
+
+        new_tr = tbl.insert_row_at_idx(0)
+
+        assert new_tr.xml == tbl.tr_lst[0].xml
+        assert all(tc.vMerge is None for tc in new_tr.tc_lst)
+        assert list(tbl.tr_lst[1].tc_lst) == original_first_tcs
+        assert tbl.tr_lst[1].tc_lst[0].p_lst[0].r_lst[0].text == "A"
+
+    def it_can_append_a_row_at_the_end_cloning_the_last_row_layout(self):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol,w:gridCol),"
+                "w:tr/(w:tc/(w:tcPr/w:gridSpan{w:val=2},w:p),w:tc/w:p),"
+                "w:tr/(w:tc/w:p,w:tc/w:p,w:tc/w:p))"
+            ),
+        )
+
+        new_tr = tbl.insert_row_at_idx(2)
+
+        assert len(tbl.tr_lst) == 3
+        assert new_tr.xml == tbl.tr_lst[2].xml
+        assert [tc.grid_span for tc in new_tr.tc_lst] == [1, 1, 1]
+        assert all(tc.vMerge is None for tc in new_tr.tc_lst)
+
+    @pytest.mark.parametrize("bad_idx", [-1, 3])
+    def it_raises_on_an_out_of_range_insertion_index(self, bad_idx: int):
+        tbl = cast(CT_Tbl, element("w:tbl/(w:tblGrid/w:gridCol,w:tr/w:tc/w:p)"))
+
+        with pytest.raises(IndexError, match="row index"):
+            tbl.insert_row_at_idx(bad_idx)
+
+    def it_raises_when_inserting_into_a_table_without_rows(self):
+        tbl = cast(CT_Tbl, element("w:tbl/w:tblGrid/w:gridCol"))
+
+        with pytest.raises(IndexError, match="no rows"):
+            tbl.insert_row_at_idx(0)
 
 
 class DescribeCT_Tc:

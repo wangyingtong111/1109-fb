@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import cast
 
 import pytest
@@ -12,10 +13,12 @@ from docx.document import Document
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import (
     WD_ALIGN_VERTICAL,
+    WD_INSERT_ROW_SPAN,
     WD_ROW_HEIGHT,
     WD_TABLE_ALIGNMENT,
     WD_TABLE_DIRECTION,
 )
+from docx.exceptions import AmbiguousInsertionError
 from docx.oxml.parser import parse_xml
 from docx.oxml.table import CT_Row, CT_Tbl, CT_TblGridCol, CT_Tc
 from docx.parts.document import DocumentPart
@@ -912,6 +915,126 @@ class Describe_Rows:
         rows = _Rows(tbl, table)
 
         assert rows.table is table
+
+    def it_inserts_a_row_and_returns_a_Row_proxy_for_it(self, parent_: Mock):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                "w:tr/(w:tc/w:p,w:tc/w:p),"
+                "w:tr/(w:tc/w:p,w:tc/w:p))"
+            ),
+        )
+        rows = _Rows(tbl, parent_)
+
+        row = rows.insert_row(1)
+
+        assert isinstance(row, _Row)
+        assert row._tr.xml == tbl.tr_lst[1].xml
+        assert len(tbl.tr_lst) == 3
+
+    def it_defaults_to_joining_an_existing_vertical_span(self, parent_: Mock):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                'w:tr/(w:tc/(w:tcPr/w:vMerge{w:val=restart},w:p/w:r/w:t"Group"),'
+                'w:tc/w:p/w:r/w:t"A"),'
+                'w:tr/(w:tc/(w:tcPr/w:vMerge,w:p),w:tc/w:p/w:r/w:t"B"))'
+            ),
+        )
+        table = Table(tbl, parent_)
+        group_tc = table.cell(0, 0)._tc
+        b_tc = table.cell(1, 1)._tc
+
+        table.rows.insert_row(1)
+
+        # -- the new row joined the span, so the original root cell is unchanged and
+        # -- every grid cell in column 0 still resolves to that same material --
+        assert all(table.cell(r, 0)._tc is group_tc for r in range(3))
+        assert table.cell(0, 0).text == "Group"
+        # -- the two independent items remain distinct and keep their own cells --
+        assert [table.cell(r, 1).text for r in range(3)] == ["A", "", "B"]
+        assert table.cell(2, 1)._tc is b_tc
+
+    def it_can_split_a_vertical_span_while_preserving_original_content(self, parent_: Mock):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                'w:tr/(w:tc/(w:tcPr/w:vMerge{w:val=restart},w:p/w:r/w:t"Group"),'
+                'w:tc/w:p/w:r/w:t"A"),'
+                'w:tr/(w:tc/(w:tcPr/w:vMerge,w:p),w:tc/w:p/w:r/w:t"B"))'
+            ),
+        )
+        table = Table(tbl, parent_)
+        group_tc = table.cell(0, 0)._tc
+
+        table.rows.insert_row(1, span=WD_INSERT_ROW_SPAN.SPLIT)
+
+        # -- original root keeps its content and covers only the first row --
+        assert table.cell(0, 0)._tc is group_tc
+        assert table.cell(0, 0).text == "Group"
+        assert table.cell(1, 0)._tc is not group_tc
+        assert table.cell(1, 0)._tc.vMerge == "restart"
+        # -- the raw element in row 2 is a continuation; the proxy resolves it to the
+        # -- new span root, which is now the governing material for that region --
+        continuation_tc = tbl.tr_lst[2].tc_lst[0]
+        assert continuation_tc.vMerge == "continue"
+        assert continuation_tc._vmerge_root is table.cell(1, 0)._tc
+        assert table.cell(2, 0)._tc is table.cell(1, 0)._tc
+
+    def it_raises_with_coordinates_on_an_ambiguous_combined_span(self, parent_: Mock):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge{w:val=restart}),"
+                "w:p)),"
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge),w:p)))"
+            ),
+        )
+        rows = _Rows(tbl, parent_)
+
+        with pytest.raises(AmbiguousInsertionError, match="grid rows 0..1, columns 0..1"):
+            rows.insert_row(1)
+
+    def it_honors_an_explicit_span_choice_on_a_combined_span(self, parent_: Mock):
+        tbl = cast(
+            CT_Tbl,
+            element(
+                "w:tbl/("
+                "w:tblGrid/(w:gridCol,w:gridCol),"
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge{w:val=restart}),"
+                "w:p)),"
+                "w:tr/(w:tc/(w:tcPr/(w:gridSpan{w:val=2},w:vMerge),w:p)))"
+            ),
+        )
+        joined = Table(cast(CT_Tbl, deepcopy(tbl)), parent_)
+        joined.rows.insert_row(1, span=WD_INSERT_ROW_SPAN.JOIN)
+        assert joined._tbl.tr_lst[1].tc_lst[0].vMerge == "continue"
+        # -- the proxy still resolves the continuation to the original span root --
+        assert joined.rows[1].cells[0]._tc is joined._tbl.tr_lst[0].tc_lst[0]
+
+        split = Table(cast(CT_Tbl, deepcopy(tbl)), parent_)
+        split.rows.insert_row(1, span=WD_INSERT_ROW_SPAN.SPLIT)
+        assert split._tbl.tr_lst[1].tc_lst[0].vMerge == "restart"
+
+    def it_rejects_a_span_value_that_is_not_an_enum_member(self, parent_: Mock):
+        rows = _Rows(cast(CT_Tbl, element("w:tbl/w:tr/w:tc/w:p")), parent_)
+
+        with pytest.raises(TypeError, match="WD_INSERT_ROW_SPAN"):
+            rows.insert_row(0, span="join")  # type: ignore[arg-type]
+
+    def it_propagates_an_out_of_range_index_error(self, parent_: Mock):
+        rows = _Rows(cast(CT_Tbl, element("w:tbl/w:tr/w:tc/w:p")), parent_)
+
+        with pytest.raises(IndexError, match="row index"):
+            rows.insert_row(2)
 
     # fixtures -------------------------------------------------------
 

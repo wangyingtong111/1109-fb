@@ -200,3 +200,43 @@ can itself include one or more tables.
 
 These can be detected using ``_Cell.tables`` or ``_Cell.iter_inner_content()``. The latter preserves
 the document order of the table with respect to paragraphs also in the cell.
+
+
+Inserting a row
+---------------
+
+Use :meth:`_Rows.insert_row` to add a row at a specific position rather than only at the end::
+
+    new_row = table.rows.insert_row(idx)
+
+The new row is inserted *before* the row currently at `idx`; passing the current row count appends
+a row at the end, in the same position as :meth:`Table.add_row`. The new row is a blank structural
+clone of the row that previously occupied that position, so merged headers and horizontally
+spanned cells keep their shape.
+
+A detail table often has a "description" cell merged vertically across several rows next to a
+column of independent items. Inserting a new item raises the question whether the new row belongs
+to that merged description. The `span` argument makes the choice explicit using
+``WD_INSERT_ROW_SPAN``::
+
+    from docx.enum.table import WD_INSERT_ROW_SPAN
+
+    # default: the new row joins the surrounding vertical span
+    table.rows.insert_row(idx)
+    table.rows.insert_row(idx, span=WD_INSERT_ROW_SPAN.JOIN)
+
+    # alternative: break the span at the insertion point
+    table.rows.insert_row(idx, span=WD_INSERT_ROW_SPAN.SPLIT)
+
+With ``JOIN`` (the default), a merged cell grows to cover the new row while keeping its single
+root element and content. Existing cell references, and any external references to the original
+rows, continue to resolve to the same underlying material; the independent items stay distinct.
+
+With ``SPLIT``, the original cell keeps its content and the rows above the insertion; only the
+selected span region is rebuilt, with the new row becoming a fresh span root and the rows below
+continuing it.
+
+When the insertion point lies within a cell that spans both multiple rows *and* multiple columns,
+the join/split outcome cannot be decided automatically. Calling ``insert_row()`` without an
+explicit choice raises |AmbiguousInsertionError| whose message gives the 0-based grid coordinates
+of the ambiguous cell so the caller can choose ``JOIN`` or ``SPLIT`` deliberately.

@@ -3,6 +3,14 @@
 Release History
 ---------------
 
+unreleased
+++++++++++
+
+- Add `_Rows.insert_row()` to insert a row at a given position, with `WD_INSERT_ROW_SPAN`
+  to choose whether the new row joins or splits a surrounding vertical merge; raise
+  `AmbiguousInsertionError` with grid coordinates when a cell spanning both rows and columns
+  makes the outcome ambiguous
+
 1.2.0 (2025-06-16)
 ++++++++++++++++++
 

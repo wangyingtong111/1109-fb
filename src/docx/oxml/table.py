@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING, Callable, cast
 
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_ROW_HEIGHT_RULE, WD_TABLE_DIRECTION
-from docx.exceptions import InvalidSpanError
+from docx.exceptions import AmbiguousInsertionError, InvalidSpanError
 from docx.oxml.ns import nsdecls, qn
 from docx.oxml.parser import parse_xml
 from docx.oxml.shared import CT_DecimalNumber
@@ -187,6 +188,113 @@ class CT_Tbl(BaseOxmlElement):
         for tr in self.tr_lst:
             for tc in tr.tc_lst:
                 yield tc
+
+    def insert_row_at_idx(
+        self, idx: int, split_spans: bool = False, raise_on_ambiguous: bool = True
+    ) -> CT_Row:
+        """Return a new `w:tr` inserted at position `idx` in this table.
+
+        The new row is built as a blank clone of the row that previously occupied
+        position `idx` (or the last row when `idx` equals the current row count), so
+        the layout-grid structure of the table is preserved. The vertical-merge
+        behavior of the cells in the new row is then adjusted to reflect the requested
+        relationship with the spans it is inserted through:
+
+        * A cell that continues an existing vertical span joins that span by default
+          (`split_spans=False`); the span grows to cover the new row while keeping its
+          single root cell and content.
+        * With `split_spans=True`, a span straddling the insertion point is rebuilt
+          only within the grid region of that span. The original root cell keeps its
+          content and the rows above the insertion; the cell in the new row becomes a
+          fresh span root and the rows below continue it. Cells outside the selected
+          region are not touched.
+
+        When `raise_on_ambiguous` is |True| (the default), raises
+          |AmbiguousInsertionError| when the insertion point lies within a cell
+          spanning both multiple rows and multiple columns and `split_spans` is
+          |False|, because joining versus splitting cannot be decided automatically.
+          A caller that has made the decision explicitly passes
+          `raise_on_ambiguous=False` to extend the combined span. The error message
+          reports the grid coordinates of the ambiguous cell.
+        """
+        anchor_tr = self._anchor_tr_for_insertion(idx)
+        new_tr = deepcopy(anchor_tr)
+        anchor_tr.addprevious(new_tr)
+
+        # -- each new cell starts blank; it must still contain at least one paragraph --
+        for tc in new_tr.tc_lst:
+            tc.clear_content()
+
+        self._set_new_row_vmerge(new_tr, anchor_tr, split_spans, raise_on_ambiguous)
+
+        for tc in new_tr.tc_lst:
+            # -- assigning `vMerge` creates an empty `w:tcPr` when no other cell
+            # -- properties remain; remove such empty shells so a blank cell cloned
+            # -- from a cell without a `w:tcPr` matches a freshly built cell --
+            tcPr = tc.tcPr
+            if tcPr is not None and len(tcPr) == 0 and not tcPr.attrib:
+                tc._remove_tcPr()
+            tc.add_p()
+        return new_tr
+
+    def _anchor_tr_for_insertion(self, idx: int) -> CT_Row:
+        """The existing `w:tr` used as the layout template for an insertion at `idx`."""
+        tr_lst = self.tr_lst
+        if not tr_lst:
+            raise IndexError("cannot insert a row into a table that has no rows")
+        if idx < 0 or idx > len(tr_lst):
+            raise IndexError("row index [%d] is out of range" % idx)
+        # -- an insertion at the end clones the last row; any earlier insertion clones
+        # -- the row currently at the target position, which shifts down one row --
+        return tr_lst[min(idx, len(tr_lst) - 1)]
+
+    def _set_new_row_vmerge(
+        self,
+        new_tr: CT_Row,
+        anchor_tr: CT_Row,
+        split_spans: bool,
+        raise_on_ambiguous: bool,
+    ) -> None:
+        """Set the `w:vMerge` behavior of each cell in newly inserted `new_tr`.
+
+        `anchor_tr` is the row the new row was cloned from; it now sits directly below
+        the new row.
+        """
+        anchor_tcs = anchor_tr.tc_lst
+
+        # -- walk layout-grid offsets so a horizontally-spanned cell is handled once --
+        offset = anchor_tr.grid_before
+        for anchor_tc in anchor_tcs:
+            grid_offset = offset
+            offset += anchor_tc.grid_span
+            new_tc = new_tr.tc_at_grid_offset(grid_offset)
+
+            if anchor_tc.vMerge != ST_Merge.CONTINUE:
+                # -- an independent cell (or a span root) starts a fresh row; a clone of
+                # -- a root cell carries no continuation below it in the new layout --
+                new_tc.vMerge = None
+                continue
+
+            # -- the anchor cell continues a span that begins in a row above --
+            root_tc = anchor_tc._vmerge_root
+            if root_tc.grid_span > 1 and not split_spans and raise_on_ambiguous:
+                raise AmbiguousInsertionError(
+                    "cannot decide whether the inserted row belongs to the cell spanning "
+                    f"grid rows {root_tc.top}..{root_tc.bottom - 2}, columns "
+                    f"{root_tc.left}..{root_tc.right - 1} (0-based, inclusive grid "
+                    "coordinates); "
+                    "it spans both multiple rows and columns. Pass "
+                    "`span=WD_INSERT_ROW_SPAN.SPLIT` to break the span or "
+                    "`span=WD_INSERT_ROW_SPAN.JOIN` (the default) explicitly to extend it."
+                )
+
+            if split_spans:
+                # -- only this span region is rebuilt: the new cell becomes its own root,
+                # -- keeping the original root and its content entirely untouched --
+                new_tc.vMerge = ST_Merge.RESTART
+            else:
+                # -- the new row joins the existing span as another continuation row --
+                new_tc.vMerge = ST_Merge.CONTINUE
 
     @classmethod
     def new_tbl(cls, rows: int, cols: int, width: Length) -> CT_Tbl:
@@ -537,6 +645,18 @@ class CT_Tc(BaseOxmlElement):
         if self.vMerge is None or self.vMerge == ST_Merge.RESTART:
             return self._tr_idx
         return self._tc_above.top
+
+    @property
+    def _vmerge_root(self) -> CT_Tc:
+        """The root `w:tc` element of the vertical span this cell belongs to.
+
+        For a continuation cell this walks the continuation chain upward to the cell
+        carrying `w:vMerge="restart"` (or an unmerged cell, which is its own root).
+        """
+        tc = self
+        while tc.vMerge == ST_Merge.CONTINUE:
+            tc = tc._tc_above
+        return tc
 
     @property
     def vMerge(self) -> str | None:

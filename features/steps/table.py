@@ -2,16 +2,20 @@
 
 """Step implementations for table-related features."""
 
+import os
+
 from behave import given, then, when
 from behave.runner import Context
 
 from docx import Document
 from docx.enum.table import (
     WD_ALIGN_VERTICAL,
+    WD_INSERT_ROW_SPAN,
     WD_ROW_HEIGHT_RULE,
     WD_TABLE_ALIGNMENT,
     WD_TABLE_DIRECTION,
 )
+from docx.exceptions import AmbiguousInsertionError
 from docx.shared import Inches
 from docx.table import Table, _Cell, _Column, _Columns, _Row, _Rows
 
@@ -556,3 +560,180 @@ def then_the_width_of_each_column_is_inches(context: Context, inches: str):
     expected_width = Inches(float(inches))
     for column in table.columns:
         assert column.width == expected_width, "got %s" % column.width.inches
+
+
+# -- insert row ------------------------------------------------------------
+
+
+def _detail_table(context: Context):
+    """Build the Group/A/B detail table and remember references used by the steps."""
+    document = Document()
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Group"
+    table.cell(0, 1).text = "A"
+    table.cell(1, 1).text = "B"
+    table.cell(0, 0).merge(table.cell(1, 0))
+
+    b_cell = table.cell(1, 1)
+    b_cell.add_paragraph("second paragraph")
+    document.add_comment(
+        b_cell.paragraphs[0].runs[0], text="keep this comment", author="tester"
+    )
+
+    context.document = document
+    context.table_ = table
+    context.group_tc = table.cell(0, 0)._tc
+    context.b_tc = table.cell(1, 1)._tc
+    context.b_paragraphs = [p.text for p in b_cell.paragraphs]
+    return table
+
+
+@given(
+    "a detail table whose left column merges Group across two rows and whose right "
+    "column holds independent items A and B"
+)
+def given_a_detail_table_with_merged_group(context: Context):
+    _detail_table(context)
+
+
+@given("a separate summary table referencing the original rows")
+def given_a_separate_summary_table(context: Context):
+    summary = context.document.add_table(rows=1, cols=2)
+    summary.cell(0, 0).text = "ref-to-A"
+    summary.cell(0, 1).text = "ref-to-B"
+    context.summary = summary
+
+
+@given("a table with a cell spanning two rows and two columns")
+def given_a_table_with_a_combined_span(context: Context):
+    table = Document().add_table(rows=2, cols=2)
+    table.cell(0, 0).merge(table.cell(1, 1))
+    context.table_ = table
+
+
+@when("I insert a row at index {idx:d} joining the span and set its right cell text to X")
+def when_insert_row_joining_and_set_X(context: Context, idx: int):
+    new_row = context.table_.rows.insert_row(idx)
+    new_row.cells[1].text = "X"
+
+
+@when("I insert a row at index {idx:d} splitting the span")
+def when_insert_row_splitting(context: Context, idx: int):
+    context.table_.rows.insert_row(idx, span=WD_INSERT_ROW_SPAN.SPLIT)
+
+
+@when("I insert a row at index {idx:d} without choosing how to treat the span")
+def when_insert_row_without_span_choice(context: Context, idx: int):
+    context.ambiguous_error = None
+    try:
+        context.table_.rows.insert_row(idx)
+    except AmbiguousInsertionError as e:
+        context.ambiguous_error = e
+
+
+@when("I insert a row at index equal to the row count")
+def when_insert_row_at_row_count(context: Context):
+    table = context.table_
+    context.new_row = table.rows.insert_row(len(table.rows))
+
+
+@when(
+    "I insert a row at index 1 joining the span, set its right cell text to X, and "
+    "save and reopen the document"
+)
+def when_insert_save_and_reopen(context: Context):
+    from docx import Document as _Document
+
+    from helpers import saved_docx_path
+
+    context.table_.rows.insert_row(1).cells[1].text = "X"
+    if os.path.isfile(saved_docx_path):
+        os.remove(saved_docx_path)
+    context.document.save(saved_docx_path)
+    reopened = _Document(saved_docx_path)
+    context.table_ = reopened.tables[0]
+    context.summary = reopened.tables[1]
+
+
+@then("the Group cell still resolves to its original material in every row")
+def then_group_resolves_to_original_material(context: Context):
+    table = context.table_
+    assert all(table.cell(r, 0)._tc is context.group_tc for r in range(3))
+    assert table.cell(0, 0).text == "Group"
+
+
+@then("the right column cells read A, X, B as three independent cells")
+def then_right_column_is_independent_A_X_B(context: Context):
+    table = context.table_
+    # -- B carries an extra paragraph exercised by the comment/order check, compare the
+    # -- item name (first paragraph) so the two concerns stay independent --
+    assert [table.cell(r, 1).paragraphs[0].text for r in range(3)] == ["A", "X", "B"]
+    assert len({table.cell(r, 1)._tc for r in range(3)}) == 3
+
+
+@then("the original B cell still anchors its comment and keeps its paragraph order")
+def then_b_cell_keeps_comment_and_paragraph_order(context: Context):
+    table = context.table_
+    b_cell = table.cell(2, 1)
+    assert b_cell._tc is context.b_tc
+    assert [p.text for p in b_cell.paragraphs] == context.b_paragraphs
+    assert "commentRangeStart" in b_cell._tc.xml
+
+
+@then("the reopened Group cell is one material spanning all three rows")
+def then_reopened_group_is_one_material(context: Context):
+    table = context.table_
+    assert table.cell(0, 0)._tc is table.cell(1, 0)._tc is table.cell(2, 0)._tc
+
+
+@then("the reopened right column cells read A, X, B")
+def then_reopened_right_column_reads_A_X_B(context: Context):
+    table = context.table_
+    assert [table.cell(r, 1).paragraphs[0].text for r in range(3)] == ["A", "X", "B"]
+
+
+@then("the summary table still resolves its reference to the original row marker")
+def then_summary_reference_resolves(context: Context):
+    assert context.summary.cell(0, 1).text == "ref-to-B"
+
+
+@then("the original Group cell keeps its content and covers only the first row")
+def then_original_group_kept_on_first_row(context: Context):
+    table = context.table_
+    assert table.cell(0, 0)._tc is context.group_tc
+    assert table.cell(0, 0).text == "Group"
+    assert table.cell(1, 0)._tc is not context.group_tc
+
+
+@then("the inserted left cell is a fresh span root")
+def then_inserted_left_cell_is_fresh_root(context: Context):
+    table = context.table_
+    assert table._tbl.tr_lst[1].tc_lst[0].vMerge == "restart"
+
+
+@then("the original continuation cell now continues the fresh root")
+def then_continuation_points_to_fresh_root(context: Context):
+    table = context.table_
+    continuation_tc = table._tbl.tr_lst[2].tc_lst[0]
+    fresh_root_tc = table._tbl.tr_lst[1].tc_lst[0]
+    assert continuation_tc.vMerge == "continue"
+    assert continuation_tc._vmerge_root is fresh_root_tc
+
+
+@then("the right column cells remain independent")
+def then_right_column_remains_independent(context: Context):
+    table = context.table_
+    assert len({table.cell(r, 1)._tc for r in range(3)}) == 3
+
+
+@then("an AmbiguousInsertionError is raised naming the cell grid coordinates")
+def then_ambiguous_error_names_coordinates(context: Context):
+    assert isinstance(context.ambiguous_error, AmbiguousInsertionError)
+    message = str(context.ambiguous_error)
+    assert "grid rows 0..1" in message
+    assert "columns 0..1" in message
+
+
+@then("the new row has {count:d} cells")
+def then_new_row_has_count_cells(context: Context, count: int):
+    assert len(context.new_row.cells) == count

@@ -8,7 +8,7 @@ from typing_extensions import TypeAlias
 
 from docx.blkcntnr import BlockItemContainer
 from docx.enum.style import WD_STYLE_TYPE
-from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_INSERT_ROW_SPAN
 from docx.oxml.simpletypes import ST_Merge
 from docx.oxml.table import CT_TblGridCol
 from docx.shared import Inches, Parented, StoryChild, lazyproperty
@@ -24,6 +24,14 @@ if TYPE_CHECKING:
     )
 
 TableParent: TypeAlias = "Table | _Columns | _Rows"
+
+
+class _DefaultSpan:
+    """Sentinel marking that no explicit `span` decision was passed to
+    `_Rows.insert_row()`."""
+
+
+_DEFAULT_SPAN = _DefaultSpan()
 
 
 class Table(StoryChild):
@@ -167,12 +175,15 @@ class Table(StoryChild):
         If the table contains a span, one or more |_Cell| object references are
         repeated.
         """
-        col_count = self._column_count
         cells: list[_Cell] = []
         for tc in self._tbl.iter_tcs():
             for grid_span_idx in range(tc.grid_span):
                 if tc.vMerge == ST_Merge.CONTINUE:
-                    cells.append(cells[-col_count])
+                    # -- walk the continuation chain to the span root rather than
+                    # -- assuming the cell a fixed grid-offset back is that root; a
+                    # -- span may have been split, leaving a restart cell in between --
+                    root_tc = tc._vmerge_root
+                    cells.append(next(c for c in cells if c._tc is root_tc))
                 elif grid_span_idx > 0:
                     cells.append(cells[-1])
                 else:
@@ -414,14 +425,17 @@ class _Row(Parented):
             multiple times, one for each grid-cell being spanned. This approximates a row in a
             "uniform" table, where each row has a cell for each column in the table.
             """
-            # -- a cell comprising the second or later row of a vertical span is indicated by
-            # -- tc.vMerge="continue" (the default value of the `w:vMerge` attribute, when it is
-            # -- present in the XML). The `w:tc` element at the same grid-offset in the prior row
-            # -- is guaranteed to be the same width (gridSpan). So we can delegate content
-            # -- discovery to that prior-row `w:tc` element (recursively) until we arrive at the
-            # -- "root" cell -- for the vertical span.
+            # -- a cell comprising the second or later row of a vertical span is
+            # -- indicated by tc.vMerge="continue". Walk the continuation chain to the
+            # -- span's root cell, which holds the actual content. A span may have been
+            # -- split by an inserted row, so the cell directly above can itself be a
+            # -- "restart" root rather than a link to the original root; the chain gives
+            # -- the root that actually governs this continuation.
             if tc.vMerge == "continue":
-                yield from iter_tc_cells(tc._tc_above)  # pyright: ignore[reportPrivateUsage]
+                root_tc = tc._vmerge_root  # pyright: ignore[reportPrivateUsage]
+                cell = _Cell(root_tc, self.table)
+                for _ in range(tc.grid_span):
+                    yield cell
                 return
 
             # -- Otherwise, vMerge is either "restart" or None, meaning this `tc` holds the actual
@@ -530,6 +544,57 @@ class _Rows(Parented):
 
     def __len__(self):
         return len(self._tbl.tr_lst)
+
+    def insert_row(
+        self, idx: int, span: WD_INSERT_ROW_SPAN | _DefaultSpan = _DEFAULT_SPAN
+    ) -> _Row:
+        """Return a newly inserted |_Row| at position `idx` in this row sequence.
+
+        The new row is inserted *before* the row currently at `idx`, shifting that row
+        and every row below it down by one. An `idx` equal to the current row count
+        appends the new row at the end of the table, equivalent in position to
+        :meth:`Table.add_row` while preserving the grid layout of the last row.
+
+        The new row is a blank structural clone of the row that previously occupied
+        `idx` (or the last row when appending), so merged headers and horizontally
+        spanned cells keep their shape. `span` decides how the new row relates to a
+        vertically merged cell the insertion point falls within:
+
+        * :attr:`WD_INSERT_ROW_SPAN.JOIN` (the default behavior) makes the new row part
+          of that span. The merged cell's single root element, and therefore its
+          content, is left in place; existing cell references and external references
+          to the original rows continue to resolve to the same underlying cell.
+        * :attr:`WD_INSERT_ROW_SPAN.SPLIT` breaks the span at the insertion point. The
+          original cell keeps its content and the rows above it; only the selected
+          span region is rebuilt, with the new row becoming a fresh span root.
+
+        Raises |AmbiguousInsertionError| when no explicit `span` is given and the
+          insertion point lies within a cell spanning both multiple rows and columns,
+          since joining versus splitting cannot be decided automatically. Naming
+          either :attr:`WD_INSERT_ROW_SPAN.JOIN` or :attr:`WD_INSERT_ROW_SPAN.SPLIT`
+          resolves the ambiguity. The error message gives the grid coordinates of the
+          ambiguous cell.
+        """
+        if not isinstance(span, (WD_INSERT_ROW_SPAN, _DefaultSpan)):
+            raise TypeError(
+                "`span` must be a member of WD_INSERT_ROW_SPAN, got %r" % (span,)
+            )
+        split_spans = span == WD_INSERT_ROW_SPAN.SPLIT
+        # -- when no explicit choice is made, a combined horizontal+vertical span is
+        # -- ambiguous and the oxml layer raises with its coordinates; an explicitly
+        # -- named member means the caller has already made that decision --
+        raise_on_ambiguous = isinstance(span, _DefaultSpan)
+        tr = self._tbl.insert_row_at_idx(
+            idx,
+            split_spans=split_spans,
+            raise_on_ambiguous=raise_on_ambiguous,
+        )
+        # -- `Table._cells` is a lazily-cached projection of the layout grid; inserting
+        # -- a row shifts grid positions, so discard any cached projection on the table --
+        parent = self._parent
+        if isinstance(parent, Table) and "_cells" in parent.__dict__:
+            del parent.__dict__["_cells"]
+        return _Row(tr, self)
 
     @property
     def table(self) -> Table:
