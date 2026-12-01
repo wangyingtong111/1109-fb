@@ -3,6 +3,7 @@ require 'dentaku/dependency_resolver'
 require 'dentaku/exceptions'
 require 'dentaku/flat_hash'
 require 'dentaku/parser'
+require 'dentaku/preview_solver'
 require 'dentaku/string_casing'
 require 'dentaku/token'
 require 'dentaku/humanize_visitor'
@@ -102,6 +103,22 @@ module Dentaku
 
     def solve(expression_hash, &block)
       BulkExpressionSolver.new(expression_hash, self).solve(&block)
+    end
+
+    # Evaluate only the requested outputs of a formula set, before or
+    # instead of solving the whole table. Dependencies resolve lazily, so
+    # branch guards decide with the current inputs which formulas actually
+    # run and providers on untaken branches are never invoked. The result
+    # holds the computed targets, the path each target took, and (non-bang)
+    # per-target errors; unevaluated formulas are not filled in. Each call
+    # is self-contained: the value memo and error handler never leak into
+    # the next request.
+    def preview!(expressions, targets:, context: {})
+      PreviewSolver.new(expressions, targets, self, context).solve!
+    end
+
+    def preview(expressions, targets:, context: {}, &block)
+      PreviewSolver.new(expressions, targets, self, context).solve(&block)
     end
 
     def dependencies(expression, context = {})

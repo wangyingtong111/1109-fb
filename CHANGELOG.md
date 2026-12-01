@@ -1,5 +1,15 @@
 # Change Log
 
+## Unreleased
+- `Calculator#preview` / `#preview!` evaluate only the requested `targets:` of
+  a formula set, so a single output can be checked before the whole table is
+  solved. Dependencies resolve lazily against the given `context:`, so branch
+  guards decide which formulas run and providers on untaken branches are never
+  invoked; values shared by several targets are computed once per run. The
+  result reports the computed targets, the path each target took
+  (`result.trace`, `result.explain`), and per-target errors; unevaluated
+  formulas are not filled in, and no state carries over between runs
+
 ## [v4.2.1] 2026-11-23
 - `ROUNDUP` and `ROUNDDOWN` no longer hang on a very negative precision.
   Since 4.2.0, `ROUNDUP(7, -1000000000)` built a billion-digit power of ten

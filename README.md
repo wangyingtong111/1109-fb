@@ -447,6 +447,43 @@ be evaluated (e.g. raise `ZeroDivisionError`).  The non-bang `solve` method will
 find as many solutions as possible and return the symbol `:undefined` for the
 problem formulas.
 
+#### Calculator.preview! / Calculator.preview
+Preview one or a few outputs of a formula set before (or instead of) solving
+the whole table. Pass the same `{name: "expression"}` hash as `solve!`, plus
+the `targets:` you want to see and the current `context:` inputs.
+
+Dependencies resolve lazily, so branch guards decide with the current inputs
+which formulas actually run: providers on untaken branches are never invoked.
+Within one run, a value each target needs is computed only once, no matter how
+many targets ask for it.
+
+```ruby
+calc = Dentaku::Calculator.new
+calc.add_function(:lookup, :numeric, -> { expensive_external_call }, volatile: true)
+
+formulas = {
+  standard: 10,
+  manual:   "LOOKUP()",
+  total:    "IF(force, manual, standard)"
+}
+
+result = calc.preview(formulas, targets: [:total], context: { force: false })
+result.values     #=> {total: 10}   -- LOOKUP() never ran
+result.trace      #=> {total: [:standard]}
+result.explain(:total)  #=> "total = 10 (via standard)"
+
+# after the operator switches the guard, the next run takes the other branch
+calc.preview(formulas, targets: [:total], context: { force: true }).values
+#=> {total: ...}  -- now LOOKUP() runs, once
+```
+
+The result only contains the requested targets; formulas that were not
+evaluated are not filled in. `preview!` raises on the first failing target --
+an unknown guard raises `Dentaku::UnboundVariableError` naming the missing
+field -- while `preview` collects per-target errors into `result.errors` and
+yields them to an optional block. Every call is self-contained: the value memo
+and the error handler never carry over into the next request.
+
 INLINE COMMENTS
 ---------------------------------
 
