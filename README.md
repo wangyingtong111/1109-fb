@@ -447,6 +447,46 @@ be evaluated (e.g. raise `ZeroDivisionError`).  The non-bang `solve` method will
 find as many solutions as possible and return the symbol `:undefined` for the
 problem formulas.
 
+#### Manual overrides and reasoned batch results
+
+A batch can keep a separate manual overlay without replacing the formula.
+`Calculator#batch` returns a reusable solver, so an override can be removed
+later while the original formula and its dependencies remain available:
+
+```ruby
+calc = Dentaku::Calculator.new.store(base: 3)
+batch = calc.batch(area: "base * 2", total: "area + 1")
+
+first = batch.solve_with_reasons(
+  overrides: { area: 0 },
+  reasons: { area: "supervisor review" }
+)
+first[:area][:value]    #=> 0
+first[:area][:source]   #=> :manual
+first[:area][:formula]  #=> "base * 2"
+first[:total][:value]   #=> 1
+
+batch.clear_override(:area)
+second = batch.solve_with_reasons
+second[:area][:value]   #=> 6
+second[:area][:formula] #=> "base * 2"
+second[:total][:value]  #=> 7
+```
+
+Each result entry carries its `value`, `status` (`:success`, `:failure`, or
+`:blocked`), `source`, original `formula`, observed `dependencies`, and failure
+causes.  A removed override is retained in `override_removed`, `previous_override`,
+and `override_history`.  Removing an override recomputes the released row and
+only the rows whose static or observed dependencies can reach it; other cached
+facts are left untouched.  Guards are rechecked against the current inputs, so a
+branch that starts using the released row is refreshed even if the previous
+round skipped it.
+
+Use `batch.without_overrides` (or `batch.fork`) when a caller needs a second,
+independent trial from the same formulas.  Ordinary `solve`/`solve!` keep their
+existing behavior; both also accept an `overrides:` keyword or a positional
+override hash when a one-shot result is enough.
+
 INLINE COMMENTS
 ---------------------------------
 

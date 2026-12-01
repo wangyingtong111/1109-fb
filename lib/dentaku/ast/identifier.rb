@@ -13,6 +13,9 @@ module Dentaku
       end
 
       def value(context = {})
+        observed = context[Node::OBSERVED_DEPENDENCIES_KEY]
+        observed << identifier if observed.respond_to?(:<<)
+
         v = context.fetch(identifier) do
           raise UnboundVariableError.new([identifier]),
                 "no value provided for variables: #{identifier}"

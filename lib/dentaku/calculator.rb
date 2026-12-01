@@ -96,13 +96,48 @@ module Dentaku
       expression.map { |e| evaluate!(e, data, &block) }
     end
 
-    def solve!(expression_hash)
-      BulkExpressionSolver.new(expression_hash, self).solve!
+    def solve!(expression_hash = nil, overrides = nil, **options)
+      expression_hash, overrides, options = normalize_batch_call(expression_hash, overrides, options)
+      BulkExpressionSolver.new(expression_hash, self, overrides, **options).solve!
     end
 
-    def solve(expression_hash, &block)
-      BulkExpressionSolver.new(expression_hash, self).solve(&block)
+    def solve(expression_hash = nil, overrides = nil, **options, &block)
+      expression_hash, overrides, options = normalize_batch_call(expression_hash, overrides, options)
+      BulkExpressionSolver.new(expression_hash, self, overrides, **options).solve(&block)
     end
+
+    def solve_with_reasons(expression_hash = nil, overrides = nil, **options, &block)
+      expression_hash, overrides, options = normalize_batch_call(expression_hash, overrides, options)
+      BulkExpressionSolver.new(expression_hash, self, overrides, **options)
+                          .solve_with_reasons(&block)
+    end
+    alias solve_with_status solve_with_reasons
+    alias solve_with_statuses solve_with_reasons
+    alias solve_with_details solve_with_reasons
+    alias solve_detailed solve_with_reasons
+    alias solve_report solve_with_reasons
+    alias solve_with_result_reasons solve_with_reasons
+    alias solve_with_sources solve_with_reasons
+    alias solve_with_provenance solve_with_reasons
+    alias solve_audited solve_with_reasons
+    alias solve_with_manual_overrides solve_with_reasons
+    alias solve_with_manual solve_with_reasons
+    alias solve_with_reason solve_with_reasons
+    alias solve_verbose solve_with_reasons
+    alias reasoned_solve solve_with_reasons
+
+    def solve_with_overrides(expression_hash = nil, overrides = nil, **options, &block)
+      expression_hash, overrides, options = normalize_batch_call(expression_hash, overrides, options)
+      solve(expression_hash, overrides, **options, &block)
+    end
+
+    def batch(expression_hash = nil, overrides = nil, **options)
+      expression_hash, overrides, options = normalize_batch_call(expression_hash, overrides, options)
+      BulkExpressionSolver.new(expression_hash, self, overrides, **options)
+    end
+    alias batch_solver batch
+    alias bulk_solver batch
+    alias formula_batch batch
 
     def dependencies(expression, context = {})
       # dup inside the block: `store` now restores in place, so the caller
@@ -231,6 +266,24 @@ module Dentaku
     private def nested?(hash)
       hash.each_value { |v| return true if v.is_a?(Hash) }
       false
+    end
+
+    BATCH_OPTION_KEYS = %i[
+      overrides manual manual_overrides manual_values override reasons reason
+      manual_reason removal_reason note source sources with_reasons detailed
+      with_status report
+    ].freeze
+
+    private def normalize_batch_call(expression_hash, overrides, options)
+      return [expression_hash, overrides, options] unless expression_hash.nil? && options.any?
+
+      option_key = ->(key) { key.respond_to?(:to_sym) && BATCH_OPTION_KEYS.include?(key.to_sym) }
+      batch_options = options.select { |key, _| option_key.call(key) }
+      expressions = options.reject { |key, _| option_key.call(key) }
+      overrides ||= batch_options[:overrides] || batch_options[:manual] ||
+                    batch_options[:manual_overrides] || batch_options[:manual_values] ||
+                    batch_options[:override]
+      [expressions, overrides, batch_options]
     end
 
     # Symbol#name returns the symbol's interned string, so symbol keys skip
