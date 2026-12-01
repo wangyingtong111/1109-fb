@@ -10,7 +10,7 @@ module Geocoder
       # Set attribute names and include the Geocoder module.
       #
       def geocoded_by(address_attr, options = {}, &block)
-        geocoder_init(
+        geocoder_init(geocoder_location_options(options).merge(
           :geocode       => true,
           :user_address  => address_attr,
           :coordinates   => options[:coordinates] || :coordinates,
@@ -20,14 +20,14 @@ module Geocoder
           :skip_index    => options[:skip_index] || false,
           :lookup        => options[:lookup],
           :language      => options[:language]
-        )
+        ))
       end
 
       ##
       # Set attribute names and include the Geocoder module.
       #
       def reverse_geocoded_by(coordinates_attr, options = {}, &block)
-        geocoder_init(
+        geocoder_init(geocoder_location_options(options).merge(
           :reverse_geocode => true,
           :fetched_address => options[:address] || :address,
           :coordinates     => coordinates_attr,
@@ -37,7 +37,7 @@ module Geocoder
           :skip_index      => options[:skip_index] || false,
           :lookup          => options[:lookup],
           :language        => options[:language]
-        )
+        ))
       end
 
       private # ----------------------------------------------------------------

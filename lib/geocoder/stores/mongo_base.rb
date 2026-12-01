@@ -29,6 +29,7 @@ module Geocoder::Store
     # (or other as specified in +geocoded_by+). Returns coordinates (array).
     #
     def geocode
+      return geocode_on_change if geocoder_location_policy?
       do_lookup(false) do |o,rs|
         if r = rs.first
           unless r.coordinates.nil?

@@ -72,6 +72,38 @@ module Geocoder::Store
             select(select_clause(nil, null_value, null_value)).where(false_condition)
           end
         }
+
+        ##
+        # Records with a confirmed location (manual, legacy, or explicitly
+        # confirmed automatic coordinates).
+        scope :with_confirmed_location, lambda {
+          source_attribute = geocoder_options[:location_source] ||
+                             geocoder_options[:coordinates_source] ||
+                             geocoder_options[:geocode_source]
+          state_attribute = geocoder_options[:location_state] ||
+                            geocoder_options[:geocoder_state] ||
+                            geocoder_options[:location_state_attribute] ||
+                            geocoder_options[:state_column]
+
+          if source_attribute &&
+             column_names.map(&:to_s).include?(source_attribute.to_s)
+            where(source_attribute => %w[manual confirmed legacy])
+          elsif state_attribute &&
+                column_names.map(&:to_s).include?(state_attribute.to_s)
+            matching_ids = all.select(&:location_confirmed?).map do |record|
+              record.__send__(primary_key)
+            end
+            where(primary_key => matching_ids)
+          else
+            matching_ids = all.select(&:location_confirmed?).map do |record|
+              record.__send__(primary_key)
+            end
+            where(primary_key => matching_ids)
+          end
+        }
+
+        scope :confirmed_geocodes, lambda { with_confirmed_location }
+        scope :manually_located, lambda { with_confirmed_location }
       end
     end
 
@@ -296,6 +328,7 @@ module Geocoder::Store
     # (or other as specified in +geocoded_by+). Returns coordinates (array).
     #
     def geocode
+      return geocode_on_change if geocoder_location_policy?
       do_lookup(false) do |o,rs|
         if r = rs.first
           unless r.latitude.nil? or r.longitude.nil?

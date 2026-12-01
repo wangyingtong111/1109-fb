@@ -330,6 +330,68 @@ The exact code will vary depending on the method you use for your geocodable str
 after_validation :geocode, if: ->(obj){ obj.address.present? and obj.address_changed? }
 ```
 
+### Confirmed Locations, Previews, and Suggestions
+
+Applications that need to keep a manually confirmed handoff point separate
+from a newly computed suggestion can opt into the location state policy:
+
+```ruby
+geocoded_by :address,
+  location_policy: :address_identity,
+  location_directory: ->(address) { LocalDirectory.find(address) },
+  location_state: :geocoder_state
+```
+
+Add a serializable state column if the decision must survive a reload:
+
+```ruby
+add_column :places, :geocoder_state, :text
+```
+
+With this policy, `geocode` only reads the directory when the submitted
+address has a different normalized identity. Punctuation, case, line breaks,
+and surrounding whitespace do not create a new identity. A custom
+`:location_identity` proc, symbol, or array of attributes can exclude display
+descriptions that are not part of the address match.
+
+Known locations are recorded with their source:
+
+```ruby
+record.confirm_location([40.75, -73.99]) # source: :manual
+record.geocode                          # source: :automatic when adopted
+record.location_source                  # => :manual or :automatic
+```
+
+A preview never changes the confirmed coordinates or source:
+
+```ruby
+suggestion = record.geocode_preview
+suggestion.coordinates
+record.geocode_preview_receipt.status   # => :suggested, :empty, ...
+record.to_coordinates                   # unchanged
+
+record.accept_location_suggestion(suggestion)
+record.cancel_location_suggestion
+```
+
+For an asynchronous lookup, start it first and finish it when the directory
+returns. A newer manual decision invalidates the old request; its result is
+kept only as a stale suggestion:
+
+```ruby
+request = record.start_geocode_suggestion
+record.confirm_location([41.0, -73.0])
+record.finish_geocode_suggestion(request).status # => :stale
+```
+
+`geocode_receipt` returns the latest receipt and `geocode_receipts` retains
+history. Empty lookups, cancellations, stale results, and adopted results are
+distinguishable through `empty?`, `cancelled?`, `stale?`, and `adopted?`.
+ActiveRecord models also get a `with_confirmed_location` scope (aliased as
+`confirmed_geocodes` and `manually_located`) for batch jobs.
+Models that have not enabled a location policy keep the original behavior:
+every `geocode` call performs the configured lookup.
+
 ### Caching
 
 When relying on any external service, it's always a good idea to cache retrieved data. When implemented correctly, it improves your app's response time and stability. It's easy to cache geocoding results with Geocoder -- just configure a cache store:

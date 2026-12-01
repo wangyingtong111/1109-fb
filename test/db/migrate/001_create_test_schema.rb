@@ -16,6 +16,7 @@ class CreateTestSchema < superclass
         t.column :latitude, :decimal, :precision => 16, :scale => 6
         t.column :longitude, :decimal, :precision => 16, :scale => 6
         t.column :radius_column, :decimal, :precision => 16, :scale => 6
+        t.column :geocoder_state, :text
       end
     end
 
@@ -30,6 +31,7 @@ class CreateTestSchema < superclass
         t.column :latitude, :decimal, :precision => 16, :scale => 6
         t.column :longitude, :decimal, :precision => 16, :scale => 6
         t.column :result_class, :string
+        t.column :geocoder_state, :text
       end
     end
 
@@ -39,6 +41,7 @@ class CreateTestSchema < superclass
       t.column :lat, :decimal, :precision => 16, :scale => 6
       t.column :lon, :decimal, :precision => 16, :scale => 6
       t.column :address, :string
+      t.column :geocoder_state, :text
     end
 
     create_table :place_reverse_geocoded_with_custom_results_handlings do |t|
@@ -47,6 +50,7 @@ class CreateTestSchema < superclass
       t.column :latitude, :decimal, :precision => 16, :scale => 6
       t.column :longitude, :decimal, :precision => 16, :scale => 6
       t.column :country, :string
+      t.column :geocoder_state, :text
     end
 
     create_table :place_with_custom_results_handlings do |t|
@@ -55,6 +59,7 @@ class CreateTestSchema < superclass
       t.column :latitude, :decimal, :precision => 16, :scale => 6
       t.column :longitude, :decimal, :precision => 16, :scale => 6
       t.column :coords_string, :string
+      t.column :geocoder_state, :text
     end
   end
 end

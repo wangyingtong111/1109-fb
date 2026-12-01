@@ -1,3 +1,5 @@
+require "geocoder/address_identity"
+
 module Geocoder
   class Query
     attr_accessor :text, :options
@@ -26,6 +28,16 @@ module Geocoder
         text.to_s.strip
       end
     end
+
+    ##
+    # A presentation-independent address identity. This is useful for deciding
+    # whether a submitted address is a real business change; it does not alter
+    # the query text sent to a lookup service.
+    def address_identity
+      Geocoder::AddressIdentity.normalize(sanitized_text)
+    end
+
+    alias_method :normalized_text, :address_identity
 
     ##
     # Get a Lookup object (which communicates with the remote geocoding API)
