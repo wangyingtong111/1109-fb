@@ -59,11 +59,42 @@ module ActiveInteraction
     #
     # @raise [Interrupt]
     def compose(other, *args)
+      args = compose_arguments(other, args)
+
       outcome = other.run(*args)
 
       raise Interrupt, outcome.errors if outcome.invalid?
 
       outcome.result
+    end
+
+    # Normalizes composition arguments. When no explicit inputs (or only an
+    # empty hash) are passed, the parent's resolved values and provenance are
+    # handed to the child as a {ActiveInteraction::Inputs::Contract}. This
+    # keeps parent-only defaults available for computation while preserving
+    # whether the operator actually touched each field. Any non-empty Hash or
+    # explicit contract is passed through unchanged; plain hashes keep their
+    # historical "all passed keys are direct inputs" semantics.
+    #
+    # @param other [Class]
+    # @param args [Array<Object>]
+    #
+    # @return [Array<Object>]
+    #
+    # @private
+    def compose_arguments(other, args)
+      return [inputs.contract_for(other)] if inherit_contract?(other, args)
+
+      args
+    end
+
+    # @private
+    def inherit_contract?(other, args)
+      return false unless respond_to?(:inputs)
+      return false unless inputs.is_a?(Inputs)
+      return false unless other.respond_to?(:filters)
+
+      args.all? { |arg| arg.is_a?(Hash) && arg.empty? }
     end
 
     # @return (see #result=)

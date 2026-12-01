@@ -1127,6 +1127,68 @@ class AddAndDouble < ActiveInteraction::Base
 end
 ```
 
+When a parent interaction resolves defaults or renames fields before delegating,
+the child needs both the already converted values and the provenance of each
+value: whether the operator actually submitted the field or the parent supplied
+a default. Pass a contract to `#compose` for that purpose. A plain `Hash` keeps
+the historical behavior where every key passed is a direct input, so
+`inputs.given?(:field)` is true for it.
+
+With no explicit inputs (or an empty hash), `compose` builds a contract from
+the parent's processed inputs. Same-named fields carry over directly; a single
+uniquely matching pair of filters is renamed (for example a parent
+`quantity` integer and a child `units` integer). Parent defaults are included
+so the child can compute with them, but they are not marked as given:
+
+``` rb
+class AuditTrail < ActiveInteraction::Base
+  integer :units, default: 1
+
+  def execute
+    # true only when the operator explicitly changed the quantity
+    inputs.given?(:units)
+  end
+end
+
+class CorrectLabels < ActiveInteraction::Base
+  integer :quantity, default: 5
+
+  def execute
+    compose(AuditTrail) # quantity (default 5) maps to units
+  end
+end
+
+CorrectLabels.run!()          # => false (the default 5 was not typed)
+CorrectLabels.run!(quantity: 5) # => true  (an explicit submission)
+```
+
+Use `Inputs#remap` (or its alias `rename`) to describe an explicit rename, and
+`Inputs#contract` to pick a value out of a nested hash or array row and map it
+to the child's field name. The contract carries processed values together with
+the paths that were actually present, so a defaulted row value still computes
+but is not reported as an edit:
+
+``` rb
+class CorrectRow < ActiveInteraction::Base
+  array :rows do
+    hash do
+      integer :quantity, default: 5
+    end
+  end
+
+  def execute
+    compose(AuditTrail, inputs.contract(:rows, 0, mapping: { units: :quantity }))
+  end
+end
+
+CorrectRow.run!(rows: [{}])                    # => false (row default 5)
+CorrectRow.run!(rows: [{ quantity: 5 }])      # => true  (explicit row value)
+```
+
+Contracts are immutable descriptions: building one never changes the parent's
+inputs and never re-runs a lazy default. Fields the child does not receive are
+resolved by the child's own defaults and validations as usual.
+
 Note that errors in composed interactions have a few tricky cases. See [the
 errors section][] for more information about them.
 
