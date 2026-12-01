@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative './with_connection'
+require_relative './move_result'
 
 module ActiveRecord
   module Acts #:nodoc:
@@ -85,6 +86,28 @@ module ActiveRecord
 
         def insert_at!(position = acts_as_list_top)
           insert_at_position(position, true)
+        end
+
+        # Move the item to +position+ using a dedicated, failure-aware path.
+        #
+        # Unlike #insert_at, this method never persists attributes other than
+        # the list position, so unsaved edits (e.g. a draft description) stay
+        # in memory and are not swept into the move. The whole reordering runs
+        # in a single transaction: when any position write is rejected the
+        # database is rolled back, the in-memory position is restored to its
+        # real value and a MoveResult receipt describing the failure is
+        # returned. The record keeps its other unsaved attributes and remains
+        # editable, so the same move can be retried against the original
+        # ordering.
+        def move_to(position = acts_as_list_top)
+          move_to_position(position, raise_exception: false)
+        end
+
+        # Same as #move_to but raises ActiveRecord::Acts::List::MoveFailed when
+        # the move transaction cannot be completed. The carried MoveResult is
+        # available on the exception via +#result+.
+        def move_to!(position = acts_as_list_top)
+          move_to_position(position, raise_exception: true)
         end
 
         # Swap positions with the next lower item, if one exists.
@@ -403,6 +426,154 @@ module ActiveRecord
               increment_positions_on_lower_items(position)
             end
             set_list_position(position, raise_exception_if_save_fails)
+          end
+        end
+
+        # Failure-aware counterpart of #insert_at_position. See #move_to.
+        def move_to_position(position, raise_exception:)
+          raise ArgumentError.new("position cannot be lower than top") if position < acts_as_list_top
+          if new_record?
+            create_action = MoveAction.new(target: self, action: :create, from: nil, to: position)
+            begin
+              set_list_position(position, true)
+            rescue ActiveRecord::RecordInvalid => error
+              raise MoveFailed.new(MoveResult.new(
+                record: self,
+                target_position: position,
+                old_position: nil,
+                error: error,
+                failed_action: create_action,
+                actions: [create_action]
+              )) if raise_exception
+
+              return MoveResult.new(
+                record: self,
+                target_position: position,
+                old_position: nil,
+                error: error,
+                failed_action: create_action,
+                actions: [create_action]
+              )
+            end
+
+            return MoveResult.new(
+              record: self,
+              target_position: position,
+              old_position: nil,
+              actions: [create_action]
+            )
+          end
+
+          old_position = current_position
+          actions = []
+          noop = false
+
+          begin
+            acts_as_list_class.transaction do
+              lock_list_for_move
+
+              if in_list?
+                if position == old_position
+                  noop = true
+                else
+                  temporary_position = bottom_position_in_list + 2
+                  write_list_position(temporary_position, actions, :temporary)
+                  shuffle_for_move(old_position, position, actions)
+                end
+              else
+                shift_lower_for_move(position, actions)
+              end
+
+              write_list_position(position, actions, :final) unless noop
+            end
+          rescue StandardError => error
+            restore_position_after_failure(old_position)
+            result = MoveResult.new(
+              record: self,
+              target_position: position,
+              old_position: old_position,
+              error: error,
+              failed_action: actions.last,
+              actions: actions
+            )
+            raise MoveFailed.new(result) if raise_exception
+            return result
+          end
+
+          MoveResult.new(record: self, target_position: position, old_position: old_position, actions: actions)
+        end
+
+        # Locks the rows participating in the list without reloading this
+        # record, which would discard unsaved attribute edits.
+        def lock_list_for_move
+          return unless supports_pessimistic_locking?
+
+          acts_as_list_list.lock.pluck(acts_as_list_class.primary_key)
+        end
+
+        # Persists only the position column. The full validation set runs so a
+        # local rejection aborts the move, but the SQL write itself is scoped
+        # to the position column: unrelated, unsaved attributes cannot leak
+        # into the transaction and generic save callbacks cannot move other
+        # rows as a side effect.
+        def write_list_position(new_position, actions, action_name)
+          previous_position = current_position
+          action = MoveAction.new(target: self, action: action_name, from: previous_position, to: new_position)
+          actions << action
+          self[position_column] = new_position
+
+          unless valid?
+            raise ActiveRecord::RecordInvalid.new(self)
+          end
+
+          update_columns(position_column => new_position)
+        end
+
+        def supports_pessimistic_locking?
+          adapter = acts_as_list_class.connection.adapter_name
+          !adapter.match?(/sqlite/i)
+        end
+
+        def restore_position_after_failure(old_position)
+          self[position_column] = old_position
+          send(:clear_attribute_change, position_column)
+          errors.clear if respond_to?(:errors)
+        end
+
+        def shift_lower_for_move(position, actions)
+          scope = acts_as_list_list.where.not(primary_key_condition)
+          items = scope.where("#{quoted_position_column_with_table_name} >= ?", position)
+          move_items_one_by_one(items.reorder(acts_as_list_order_argument(:desc)), 1, actions)
+        end
+
+        def shuffle_for_move(old_position, new_position, actions)
+          scope = acts_as_list_list.where.not(primary_key_condition)
+
+          if old_position < new_position
+            items = scope.where(
+              "#{quoted_position_column_with_table_name} > ?", old_position
+            ).where(
+              "#{quoted_position_column_with_table_name} <= ?", new_position
+            )
+            move_items_one_by_one(items.reorder(acts_as_list_order_argument(:asc)), -1, actions)
+          else
+            items = scope.where(
+              "#{quoted_position_column_with_table_name} >= ?", new_position
+            ).where(
+              "#{quoted_position_column_with_table_name} < ?", old_position
+            )
+            move_items_one_by_one(items.reorder(acts_as_list_order_argument(:desc)), 1, actions)
+          end
+        end
+
+        # Moves each neighbor with its own validated, position-only write.
+        # Walking the rows in the same order as the sequential updates keeps
+        # unique position constraints satisfiable, and a rejection on any
+        # neighbor is recorded as the failing action before the exception
+        # bubbles up and rolls the whole transaction back.
+        def move_items_one_by_one(items, delta, actions)
+          items.each do |item|
+            item.send(:write_list_position, item.current_position + delta, actions, :shuffle)
           end
         end
 

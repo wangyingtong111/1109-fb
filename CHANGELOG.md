@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Failure-aware, transactional move path: `#move_to` returns an `ActiveRecord::Acts::List::MoveResult` receipt and `#move_to!` raises `ActiveRecord::Acts::List::MoveFailed`. Only the position column is persisted, so unrelated unsaved attributes are never swept into a move; rejected writes roll the whole reordering back (including neighbor moves), restore the in-memory position and remain retryable from the original ordering. The receipt reports the failing `MoveAction` and the affected records.
+
 ## v1.2.7 - 2026-11-25
 
 ### Changed

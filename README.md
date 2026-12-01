@@ -69,6 +69,35 @@ In `acts_as_list`, "higher" means further up the list (a lower `position`), and 
 - `list_item.move_to_top`
 - `list_item.remove_from_list`
 
+### Safe, Failure-Aware Moves (`move_to` / `move_to!`)
+
+`insert_at` saves the whole record, so an unsaved edit to another attribute can be swept into the move, and a rejected write can leave the list partially reordered. When you need the move to be atomic and retryable, use the dedicated safe path instead:
+
+- `list_item.move_to(2)` returns a receipt (never raises on a rejected write).
+- `list_item.move_to!(2)` behaves the same but raises `ActiveRecord::Acts::List::MoveFailed` when the move cannot complete.
+
+The whole reordering runs inside one transaction and only the position column is written, so unrelated, unsaved attributes stay in memory and are never persisted. On failure the database is rolled back, the in-memory position is restored to its real value and other attributes are left untouched; the record stays editable and the same move can be retried against the original ordering.
+
+The returned `ActiveRecord::Acts::List::MoveResult` answers:
+
+- `success?` / `failure?`
+- `old_position` and `target_position`
+- `failed_action` — the `MoveAction` that was rejected (including its `target`, `action`, `from` and `to`), which is especially useful when a neighbor's move is the one rejected
+- `actions` and `affected_records` — everything the transaction touched, i.e. the blast radius reported for the failure
+
+```ruby
+result = todo_item.move_to(2)
+
+if result.failure?
+  Rails.logger.warn(
+    "Move failed at #{result.failed_action.action} " \
+    "(#{result.error.message}); affected: #{result.affected_records.size} record(s)"
+  )
+  # Fix the rejection, then retry against the original ordering:
+  todo_item.move_to(2)
+end
+```
+
 ### Methods That Change Position Without Reordering List
 
 - `list_item.increment_position`
