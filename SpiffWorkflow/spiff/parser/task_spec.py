@@ -65,6 +65,11 @@ class SpiffTaskParser(TaskParser):
                 extensions['serviceTaskOperator'] = SpiffTaskParser._parse_servicetask_operator(node)
             elif name == 'taskMetadataValues':
                 extensions['taskMetadataValues'] = SpiffTaskParser._parse_task_metadata_values(node)
+            elif name in ('inputMappings', 'dataInputMappings', 'outputMappings', 'dataOutputMappings'):
+                extensions[name] = SpiffTaskParser._parse_data_mappings(
+                    node,
+                    output='output' in name.lower(),
+                )
             else:
                 extensions[name] = node.text
         return extensions
@@ -89,6 +94,48 @@ class SpiffTaskParser(TaskParser):
         for metadata_node in metadata_value_nodes:
             metadata_values[metadata_node.attrib['name']] = metadata_node.attrib.get('value', None)
         return metadata_values
+
+    @classmethod
+    def _parse_data_mappings(cls, node, output):
+        mappings = []
+        child_tags = ('dataOutputMapping', 'outputMapping') if output else ('dataInputMapping', 'inputMapping')
+        mapping_nodes = []
+        for child_tag in child_tags:
+            mapping_nodes.extend(cls._node_children_by_tag_name(node, child_tag))
+        for mapping_node in mapping_nodes:
+            mapping = {
+                'target': mapping_node.get('target') or mapping_node.get('name'),
+                'source': mapping_node.get('source') or mapping_node.get('alias'),
+            }
+            if output:
+                if mapping_node.get('clear') is not None:
+                    mapping['clear'] = mapping_node.get('clear').lower() == 'true'
+                if mapping_node.get('delete') is not None:
+                    mapping['clear'] = mapping_node.get('delete').lower() == 'true'
+                clear_on_none = mapping_node.get('clearOnNone') or mapping_node.get('clear_on_none')
+                if clear_on_none is not None:
+                    mapping['clear_on_none'] = clear_on_none.lower() == 'true'
+                mapping['on_conflict'] = (
+                    mapping_node.get('onConflict')
+                    or mapping_node.get('on_conflict')
+                    or mapping_node.get('conflict')
+                    or node.get('defaultConflictPolicy')
+                    or node.get('default_conflict_policy')
+                    or 'suspend'
+                )
+            elif mapping_node.get('required') is not None:
+                mapping['required'] = mapping_node.get('required').lower() == 'true'
+            mappings.append(mapping)
+        if output:
+            return {
+                'mappings': mappings,
+                'default_conflict_policy': (
+                    node.get('defaultConflictPolicy')
+                    or node.get('default_conflict_policy')
+                    or 'suspend'
+                ),
+            }
+        return mappings
 
     @staticmethod
     def _spiffworkflow_ready_xpath_for_node(node):
@@ -167,6 +214,8 @@ class SubWorkflowParser(SpiffTaskParser):
             subworkflow_spec=subworkflow_spec,
             prescript=prescript,
             postscript=postscript,
+            input_mappings=extensions.get('inputMappings') or extensions.get('dataInputMappings'),
+            output_contract=extensions.get('outputMappings') or extensions.get('dataOutputMappings'),
             **self.bpmn_attributes
         )
 
@@ -193,6 +242,8 @@ class CallActivityParser(SpiffTaskParser):
             subworkflow_spec=subworkflow_spec,
             prescript=prescript,
             postscript=postscript,
+            input_mappings=extensions.get('inputMappings') or extensions.get('dataInputMappings'),
+            output_contract=extensions.get('outputMappings') or extensions.get('dataOutputMappings'),
             **self.bpmn_attributes)
 
 class ServiceTaskParser(SpiffTaskParser):

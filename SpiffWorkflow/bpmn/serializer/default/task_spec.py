@@ -19,6 +19,12 @@
 
 
 from SpiffWorkflow.bpmn.specs.bpmn_task_spec import _BpmnCondition
+from SpiffWorkflow.bpmn.specs.data_mapping import (
+    DataInputMapping,
+    DataOutputMapping,
+    normalise_input_mappings,
+    normalise_output_contract,
+)
 from ..helpers.bpmn_converter import BpmnConverter
 from ..helpers.spec import TaskSpecConverter
 
@@ -142,10 +148,27 @@ class SubWorkflowConverter(BpmnTaskSpecConverter):
     def to_dict(self, spec):
         dct = super().to_dict(spec)
         dct.update(self.get_subworkflow_attributes(spec))
+        if getattr(spec, "input_mappings", None) is not None:
+            dct["input_mappings"] = [mapping.to_dict() for mapping in spec.input_mappings]
+        if getattr(spec, "output_mappings", None) is not None:
+            dct["output_mappings"] = [mapping.to_dict() for mapping in spec.output_mappings]
+            dct["default_conflict_policy"] = spec.default_conflict_policy
         return dct
 
     def from_dict(self, dct):
         dct['subworkflow_spec'] = dct.pop('spec')
+        if "input_mappings" in dct:
+            dct["input_mappings"] = normalise_input_mappings(
+                [DataInputMapping.from_dict(item) for item in dct["input_mappings"]]
+            )
+        if "output_mappings" in dct:
+            mappings = [DataOutputMapping.from_dict(item) for item in dct["output_mappings"]]
+            mappings, policy = normalise_output_contract(
+                mappings,
+                dct.get("default_conflict_policy", "suspend"),
+            )
+            dct["output_mappings"] = mappings
+            dct["default_conflict_policy"] = policy
         return self.task_spec_from_dict(dct)
 
 

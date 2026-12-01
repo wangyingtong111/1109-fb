@@ -19,4 +19,16 @@
 
 from .bpmn_task_spec import BpmnTaskSpec
 from .data_spec import BpmnDataSpecification, BpmnDataStoreSpecification
+from .data_mapping import (
+    CLEAR,
+    DELETE,
+    CallActivityOutputContract,
+    CallActivityOutputMapping,
+    DataInputMapping,
+    DataOutputContract,
+    DataOutputMapping,
+    InputMapping,
+    OutputContract,
+    OutputMapping,
+)
 from .bpmn_process_spec import BpmnProcessSpec, AdHocSubprocessSpec

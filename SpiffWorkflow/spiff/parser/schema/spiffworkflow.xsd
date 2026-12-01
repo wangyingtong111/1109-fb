@@ -7,6 +7,39 @@
   <xsd:element name="variableName" type="xsd:string"/>
   <xsd:element name="preScript" type="xsd:string"/>
   <xsd:element name="postScript" type="xsd:string"/>
+  <xsd:element name="inputMappings">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="dataInputMapping" maxOccurs="unbounded" minOccurs="0">
+          <xsd:complexType>
+            <xsd:attribute type="xsd:string" name="source" use="optional"/>
+            <xsd:attribute type="xsd:string" name="target" use="optional"/>
+            <xsd:attribute type="xsd:string" name="alias" use="optional"/>
+            <xsd:attribute type="xsd:boolean" name="required" use="optional"/>
+          </xsd:complexType>
+        </xsd:element>
+      </xsd:sequence>
+    </xsd:complexType>
+  </xsd:element>
+  <xsd:element name="outputMappings">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="dataOutputMapping" maxOccurs="unbounded" minOccurs="0">
+          <xsd:complexType>
+            <xsd:attribute type="xsd:string" name="source" use="optional"/>
+            <xsd:attribute type="xsd:string" name="target" use="optional"/>
+            <xsd:attribute type="xsd:string" name="alias" use="optional"/>
+            <xsd:attribute type="xsd:boolean" name="clear" use="optional"/>
+            <xsd:attribute type="xsd:boolean" name="delete" use="optional"/>
+            <xsd:attribute type="xsd:boolean" name="clearOnNone" use="optional"/>
+            <xsd:attribute type="xsd:string" name="onConflict" use="optional"/>
+            <xsd:attribute type="xsd:string" name="conflict" use="optional"/>
+          </xsd:complexType>
+        </xsd:element>
+      </xsd:sequence>
+      <xsd:attribute type="xsd:string" name="defaultConflictPolicy" use="optional"/>
+    </xsd:complexType>
+  </xsd:element>
   <xsd:element name="properties">
     <xsd:complexType>
       <xsd:sequence>

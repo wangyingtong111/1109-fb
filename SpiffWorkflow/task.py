@@ -174,6 +174,32 @@ class Task:
         """
         return self.data.get(name, default)
 
+    def get_data_conflicts(self):
+        """Return unresolved data conflicts for a call activity, if any."""
+
+        getter = getattr(self.task_spec, "get_data_conflicts", None)
+        return {} if getter is None else getter(self)
+
+    def get_pending_data(self):
+        """Return output values staged by a call activity."""
+
+        getter = getattr(self.task_spec, "get_pending_data", None)
+        return {} if getter is None else getter(self)
+
+    def get_data_review(self):
+        """Return the recorded data mapping audit for a call activity."""
+
+        getter = getattr(self.task_spec, "get_data_review", None)
+        return {} if getter is None else getter(self)
+
+    def resolve_data_conflicts(self, resolutions=None):
+        """Resolve data conflicts using this task's mapping contract."""
+
+        resolver = getattr(self.task_spec, "resolve_data_conflicts", None)
+        if resolver is None:
+            return {}
+        return resolver(self, resolutions)
+
     def reset_branch(self, data: Optional[dict]) -> list["Task"]:
         """Removes all descendants of this task and set this task to be runnable.
 

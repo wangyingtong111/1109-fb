@@ -22,6 +22,7 @@ from uuid import UUID
 from datetime import datetime, timedelta
 
 from .dictionary import DictionaryConverter
+from ...specs.data_mapping import CLEAR, _ExplicitClear
 
 class DefaultRegistry(DictionaryConverter):
     """This class forms the basis of serialization for BPMN workflows.
@@ -37,6 +38,7 @@ class DefaultRegistry(DictionaryConverter):
         self.register(UUID, lambda v: { 'value': str(v) }, lambda v: UUID(v['value']))
         self.register(datetime, lambda v:  { 'value': v.isoformat() }, lambda v: datetime.fromisoformat(v['value']))
         self.register(timedelta, lambda v: { 'days': v.days, 'seconds': v.seconds }, lambda v: timedelta(**v))
+        self.register(_ExplicitClear, lambda v: {}, lambda v: CLEAR, 'DataClearIntent')
 
     def convert(self, obj):
         """Convert an object to a dictionary, with preprocessing.

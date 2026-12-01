@@ -19,3 +19,13 @@
 
 from .workflow import BpmnWorkflow
 from .util import BpmnEvent
+from .specs import (
+    CLEAR,
+    DELETE,
+    DataInputMapping,
+    DataOutputContract,
+    DataOutputMapping,
+    InputMapping,
+    OutputContract,
+    OutputMapping,
+)

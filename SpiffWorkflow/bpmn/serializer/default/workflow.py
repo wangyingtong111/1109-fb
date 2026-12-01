@@ -33,12 +33,14 @@ class TaskConverter(BpmnConverter):
         # instead of the full materialized data when task has a parent
 
         if task.parent is None:
-            data = task.data
+            data = self.registry.convert(self.registry.clean(task.data))
             delta = {}
         else:
             data = {}
             delta = {
-                'updates': DeepMerge.get_updated_keys(task.parent.data, task.data),
+                'updates': self.registry.convert(
+                    self.registry.clean(DeepMerge.get_updated_keys(task.parent.data, task.data))
+                ),
                 'deletions': DeepMerge.get_deleted_keys(task.parent.data, task.data),
             }
 

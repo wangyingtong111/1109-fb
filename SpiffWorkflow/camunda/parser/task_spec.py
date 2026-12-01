@@ -34,9 +34,39 @@ class CamundaTaskParser(TaskParser):
 
     def parse_extensions(self, node=None):
         extensions = {}
+        if node is None:
+            node = self.node
         extension_nodes = self.xpath('.//bpmn:extensionElements/camunda:properties/camunda:property')
         for ex_node in extension_nodes:
             extensions[ex_node.get('name')] = ex_node.get('value')
+        if node is not None:
+            inputs = []
+            for item in node.xpath(
+                './bpmn:extensionElements/camunda:in',
+                namespaces=self.nsmap,
+            ):
+                if item.get('source') and item.get('target'):
+                    inputs.append({
+                        'source': item.get('source'),
+                        'target': item.get('target'),
+                    })
+            if inputs:
+                extensions['inputMappings'] = inputs
+            outputs = []
+            for item in node.xpath(
+                './bpmn:extensionElements/camunda:out',
+                namespaces=self.nsmap,
+            ):
+                if item.get('source') and item.get('target'):
+                    outputs.append({
+                        'source': item.get('source'),
+                        'target': item.get('target'),
+                    })
+            if outputs:
+                extensions['outputMappings'] = {
+                    'mappings': outputs,
+                    'default_conflict_policy': 'suspend',
+                }
         return extensions
 
     def _add_multiinstance_task(self, loop_characteristics):
@@ -149,16 +179,32 @@ class UserTaskParser(CamundaTaskParser):
 class SubWorkflowParser(CamundaTaskParser):
 
     def create_task(self):
+        extensions = self.parse_extensions()
         subworkflow_spec = SubprocessParser.get_subprocess_spec(self)
-        return self.spec_class(self.spec, self.bpmn_id, subworkflow_spec=subworkflow_spec, **self.bpmn_attributes)
+        return self.spec_class(
+            self.spec,
+            self.bpmn_id,
+            subworkflow_spec=subworkflow_spec,
+            input_mappings=extensions.get('inputMappings'),
+            output_contract=extensions.get('outputMappings'),
+            **self.bpmn_attributes,
+        )
 
 
 class CallActivityParser(CamundaTaskParser):
     """Parses a CallActivity node."""
 
     def create_task(self):
+        extensions = self.parse_extensions()
         subworkflow_spec = SubprocessParser.get_call_activity_spec(self)
-        return self.spec_class(self.spec, self.bpmn_id, subworkflow_spec=subworkflow_spec, **self.bpmn_attributes)
+        return self.spec_class(
+            self.spec,
+            self.bpmn_id,
+            subworkflow_spec=subworkflow_spec,
+            input_mappings=extensions.get('inputMappings'),
+            output_contract=extensions.get('outputMappings'),
+            **self.bpmn_attributes,
+        )
 
 
 class ScriptTaskParser(TaskParser):
