@@ -47,6 +47,37 @@ module Mail
       (main_type =~ /message/i && sub_type =~ /delivery-status/i) && body =~ /Status:/
     end
 
+    def delivery_status_mime_type?
+      !!(main_type =~ /message/i && sub_type =~ /delivery-status/i)
+    end
+
+    # Returns the ordered, lossless delivery-status report for this part.
+    # The legacy #delivery_status_data and scalar/array accessors remain
+    # unchanged for backwards compatibility.
+    def delivery_status_report
+      unless defined?(@delivery_status_report)
+        @delivery_status_report =
+          if delivery_status_mime_type?
+            Mail::DeliveryStatusReport.new(body.raw_source, part: self)
+          elsif multipart_report?
+            super
+          end
+      end
+
+      @delivery_status_report
+    end
+
+    def delivery_status_reports
+      delivery_status_report ? delivery_status_report.recipient_reports : []
+    end
+    alias_method :recipient_reports, :delivery_status_reports
+    alias_method :delivery_status_recipients, :delivery_status_reports
+
+    def build_delivery_status_part(*selectors)
+      delivery_status_report && delivery_status_report.build_part(*selectors)
+    end
+    alias_method :delivery_status_part_for, :build_delivery_status_part
+
     def delivery_status_data
       delivery_status_report_part? ? parse_delivery_status_report : {}
     end

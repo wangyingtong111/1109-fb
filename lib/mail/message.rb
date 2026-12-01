@@ -1550,7 +1550,9 @@ module Mail
     def delivery_status_part
       unless defined? @delivery_status_part
         @delivery_status_part =
-          if delivery_status_report?
+          if mime_type && /^message$/i.match?(main_type) && /^delivery-status$/i.match?(sub_type)
+            self
+          elsif delivery_status_report?
             parts.detect(&:delivery_status_report_part?)
           end
       end
@@ -1558,32 +1560,85 @@ module Mail
       @delivery_status_part
     end
 
+    # Returns the ordered, lossless delivery-status report.  This also finds a
+    # message/delivery-status part when the report has recipient blocks that
+    # are missing the (normally required) Status field.
+    def delivery_status_report
+      unless defined?(@delivery_status_report)
+        @delivery_status_report =
+          if mime_type && /^message$/i.match?(main_type) && /^delivery-status$/i.match?(sub_type)
+            Mail::DeliveryStatusReport.new(body.raw_source, message: self)
+          elsif delivery_status_report?
+            report_part =
+              delivery_status_part ||
+              parts.detect(&:delivery_status_mime_type?)
+            report_part && report_part.delivery_status_report
+          end
+      end
+
+      @delivery_status_report
+    end
+
+    def delivery_status_reports
+      delivery_status_report ? delivery_status_report.recipient_reports : []
+    end
+    alias_method :recipient_reports, :delivery_status_reports
+    alias_method :delivery_status_recipients, :delivery_status_reports
+    alias_method :delivery_status_recipient_reports, :delivery_status_reports
+
+    def build_delivery_status_part(*selectors)
+      delivery_status_report && delivery_status_report.build_part(*selectors)
+    end
+    alias_method :delivery_status_part_for, :build_delivery_status_part
+
     def bounced?
-      delivery_status_part and delivery_status_part.bounced?
+      part = delivery_status_part
+      return false unless part
+      if part.equal?(self)
+        Array(delivery_status_values(:action)).any? { |action| /failed/i.match?(action.to_s) }
+      else
+        part.bounced?
+      end
     end
 
     def action
-      delivery_status_part and delivery_status_part.action
+      part = delivery_status_part
+      return unless part
+      part.equal?(self) ? delivery_status_values(:action) : part.action
     end
 
     def final_recipient
-      delivery_status_part and delivery_status_part.final_recipient
+      part = delivery_status_part
+      return unless part
+      part.equal?(self) ? delivery_status_values(:final_recipient) : part.final_recipient
     end
 
     def error_status
-      delivery_status_part and delivery_status_part.error_status
+      part = delivery_status_part
+      return unless part
+      part.equal?(self) ? delivery_status_values(:error_status) : part.error_status
     end
 
     def diagnostic_code
-      delivery_status_part and delivery_status_part.diagnostic_code
+      part = delivery_status_part
+      return unless part
+      part.equal?(self) ? delivery_status_values(:diagnostic_code) : part.diagnostic_code
     end
 
     def remote_mta
-      delivery_status_part and delivery_status_part.remote_mta
+      part = delivery_status_part
+      return unless part
+      part.equal?(self) ? delivery_status_values(:remote_mta) : part.remote_mta
     end
 
     def retryable?
-      delivery_status_part and delivery_status_part.retryable?
+      part = delivery_status_part
+      return unless part
+      if part.equal?(self)
+        Array(delivery_status_values(:error_status)).all? { |status| !/^5/.match?(status.to_s) }
+      else
+        part.retryable?
+      end
     end
 
     # Returns the current boundary for this message part
@@ -1975,6 +2030,13 @@ module Mail
   private
 
     HEADER_SEPARATOR = /#{Constants::LAX_CRLF}#{Constants::LAX_CRLF}/
+
+    def delivery_status_values(method_name)
+      values = delivery_status_report.recipient_reports.map do |recipient|
+        recipient.public_send(method_name)
+      end.compact
+      values.size <= 1 ? values.first : values
+    end
 
     #  2.1. General Description
     #   A message consists of header fields (collectively called "the header

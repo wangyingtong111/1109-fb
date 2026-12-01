@@ -562,6 +562,28 @@ Results in the same email as done using the block form
 @mail.retryable?       #=> false
 ```
 
+For reports that contain several recipient blocks, use the ordered report API.
+It keeps the per-message fields separate and preserves each recipient block,
+including extension fields and field folding.
+
+```ruby
+report = @mail.delivery_status_report
+
+report.reporting_mta                 #=> dns; mx.example.net
+report.message_fields                # per-message fields, in source order
+report.recipients.map(&:action)      #=> ['delayed', 'failed']
+report.recipients[0].diagnostic_code_field.state #=> :missing
+
+selection = report.select(report.recipients[1])
+part = report.build_part(selection)
+part.content_type                    #=> 'message/delivery-status'
+```
+
+`Mail::DeliveryStatusReport::Field#state` is `:valid`, `:empty`, `:malformed`,
+or `:missing`.  A recipient's `id` identifies its block even when the same
+address occurs on more than one delivery path.  Selections are bound to the
+report they came from and cannot be used to build a part from another report.
+
 ### Attaching and Detaching Files
 
 You can just read the file off an absolute path, Mail will try

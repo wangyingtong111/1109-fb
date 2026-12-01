@@ -1,0 +1,71 @@
+Return-Path: <>
+From: Mail Delivery System <MAILER-DAEMON@mx.example.net>
+To: sender@example.com
+Subject: Delivery Status Notification
+Date: Wed, 02 Dec 2026 09:15:00 +0800
+Message-ID: <ordered-recipient-reports@example.net>
+MIME-Version: 1.0
+Content-Type: multipart/report;
+ report-type=delivery-status;
+ boundary="report-boundary-44373"
+
+This is a MIME-encapsulated message.
+
+--report-boundary-44373
+Content-Type: text/plain; charset=us-ascii
+Content-Description: Notification
+
+Your message could not be delivered to every recipient.
+The delivery report below has one entry for each delivery attempt.
+
+--report-boundary-44373
+Content-Type: message/delivery-status
+Content-Description: Delivery report
+
+Reporting-MTA: dns; mx.example.net
+Original-Envelope-Id: <original-envelope-44373>
+Arrival-Date: Wed, 02 Dec 2026 09:10:00 +0800
+X-Report-Trace: keep-message-level
+
+Final-Recipient: rfc822; shared@example.org
+Original-Recipient: rfc822; shared@example.org
+Action: delayed
+Status: 4.4.1
+Remote-MTA: dns; route-a.example.net
+X-Route: route-a
+X-Sensitive: unselected-secret-alpha
+
+Final-Recipient: rfc822; shared@example.org
+Original-Recipient: rfc822; shared@example.org
+Action: failed
+Status: 5.1.1
+Remote-MTA: dns; route-b.example.net
+X-Route: route-b
+X-Audit-Ticket: AUD-42
+Diagnostic-Code: smtp; 550 5.1.1 recipient rejected
+    by route-b; retry after policy update
+Last-Attempt-Date: Wed, 02 Dec 2026 09:12:00 +0800
+
+Final-Recipient: rfc822; third@example.org
+Original-Recipient: rfc822; third@example.org
+Action: failed
+Remote-MTA: dns; route-c.example.net
+X-Sensitive: unselected-secret-gamma
+
+--report-boundary-44373
+Content-Type: message/rfc822
+Content-Description: Undelivered Message
+Content-Disposition: attachment; filename="original-message.eml"
+
+Return-Path: <sender@example.com>
+From: Sender <sender@example.com>
+To: shared@example.org
+Subject: Original message for review
+Date: Wed, 02 Dec 2026 09:00:00 +0800
+Message-ID: <original-message-44373@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+
+This is the original message and must remain available for review.
+
+--report-boundary-44373--
