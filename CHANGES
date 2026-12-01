@@ -3,7 +3,9 @@ Pint Changelog
 
 0.26 (unreleased)
 -----------------
-Nothing changed yet.
+- Allow a context to be selected explicitly for a single conversion, including
+  through ``UnitRegistry.convert``. Context redefinition failures are now
+  isolated and parsed contexts can be pickled.
 
 
 0.25.2 (2025-11-06)

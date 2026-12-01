@@ -51,13 +51,27 @@ class Relation:
         """Return a transformation callable that uses the registry
         to parse the transformation equation.
         """
-        return lambda ureg, value, **kwargs: ureg.parse_expression(
-            self.equation, value=value, **kwargs
-        )
+        return _RelationTransformation(self.equation)
 
     @property
     def bidirectional(self) -> bool:
         raise NotImplementedError
+
+
+@dataclass(frozen=True)
+class _RelationTransformation:
+    """Picklable callable implementing a relation equation.
+
+    The parser used to construct a context stores this object in
+    ``Context.funcs``.  Keeping it as a module-level dataclass (instead of a
+    lambda) allows a parsed context to be passed to another registry or
+    process as part of a self-contained conversion record.
+    """
+
+    equation: str
+
+    def __call__(self, ureg, value, **kwargs) -> Quantity:
+        return ureg.parse_expression(self.equation, value=value, **kwargs)
 
 
 @dataclass(frozen=True)

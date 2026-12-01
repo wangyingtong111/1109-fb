@@ -286,6 +286,41 @@ Or with a definitions file::
     >>> q.to("J", "somecontract")
     1055.0 joule
 
+Selecting a context per record
+------------------------------
+
+A context can also be selected explicitly for one conversion without enabling
+it for the whole registry. This is useful when records from different
+customers, products, or effective periods use the same unit symbol with
+different definitions::
+
+    >>> product_a = pint.Context("product_a")
+    >>> product_a.redefine("pack = 6 page")
+    >>> product_b = pint.Context("product_b")
+    >>> product_b.redefine("pack = 12 page")
+    >>> ureg.define("page = [page]")
+    >>> ureg.define("pack = nan page")
+    >>> a = ureg.Quantity(2, "pack")
+    >>> b = ureg.Quantity(2, "pack")
+    >>> a.to("page", context=product_a)
+    <Quantity(12, 'page')>
+    >>> b.to("page", context=product_b)
+    <Quantity(24, 'page')>
+    >>> a.to("page", context=product_a) + b.to("page", context=product_b)
+    <Quantity(36, 'page')>
+
+The same selection is available from the registry conversion entry point::
+
+    >>> ureg.convert(2, "pack", "page", context=product_a)
+    12.0
+
+An explicit context is scoped to that call. A failure while applying its
+redefinitions does not change the active context, the registry cache, or
+conversions using another context. Parsed contexts are picklable, so a record
+can be sent together with its unit interpretation to a program that uses a
+compatible registry without relying on this process's global application
+registry.
+
 
 .. note::
    Redefinitions are transitive; if the registry defines B as a function of A

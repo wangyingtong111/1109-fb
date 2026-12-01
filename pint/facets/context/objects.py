@@ -121,6 +121,33 @@ class Context:
             weakref.WeakValueDictionary()
         )
 
+    def __getstate__(self) -> dict[str, Any]:
+        """Return a pickle-friendly state.
+
+        ``relation_to_context`` is only an index over ``funcs`` and contains a
+        weak reference to ``self``.  It therefore cannot be pickled and is
+        rebuilt when the context is restored.
+        """
+        return {
+            "name": self.name,
+            "aliases": self.aliases,
+            "funcs": self.funcs,
+            "defaults": self.defaults,
+            "redefinitions": self.redefinitions,
+            "checked": self.checked,
+        }
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.name = state["name"]
+        self.aliases = state["aliases"]
+        self.funcs = state["funcs"]
+        self.defaults = state["defaults"]
+        self.redefinitions = state["redefinitions"]
+        self.checked = state["checked"]
+        self.relation_to_context = weakref.WeakValueDictionary()
+        for edge in self.funcs:
+            self.relation_to_context[edge] = self
+
     @classmethod
     def from_context(cls, context: Context, **defaults: Any) -> Context:
         """Creates a new context that shares the funcs dictionary with the

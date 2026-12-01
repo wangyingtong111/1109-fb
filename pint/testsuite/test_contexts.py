@@ -3,8 +3,10 @@ from __future__ import annotations
 import itertools
 import logging
 import math
+import pickle
 import re
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -1024,3 +1026,149 @@ def test_err_new_unit():
     expected = "'bar' is not defined in the unit registry"
     with pytest.raises(UndefinedUnitError, match=expected):
         ureg.enable_contexts("c")
+
+
+def test_context_selected_per_record():
+    ureg = UnitRegistry(
+        """
+        page = [page]
+        pack = nan page
+        bundle = nan pack
+        """.splitlines()
+    )
+    product_a = Context("product_a")
+    product_a.redefine("pack = 6 page")
+    product_a.redefine("bundle = 3 pack")
+    product_b = Context("product_b")
+    product_b.redefine("pack = 12 page")
+    product_b.redefine("bundle = 2 pack")
+    ureg.add_context(product_a)
+    ureg.add_context(product_b)
+
+    record_a = ureg.Quantity(2, "pack")
+    record_b = ureg.Quantity(2, "pack")
+    pages_a = record_a.to("page", context=product_a)
+    pages_b = record_b.to("page", context=product_b)
+
+    assert pages_a == ureg.Quantity(12, "page")
+    assert pages_b == ureg.Quantity(24, "page")
+    assert pages_a + pages_b == ureg.Quantity(36, "page")
+    assert record_a == ureg.Quantity(2, "pack")
+    assert record_b == ureg.Quantity(2, "pack")
+
+    assert ureg.convert(2, "pack", "page", product_a) == 12
+    assert ureg.convert(2, "pack", "page", context=product_b) == 24
+    assert record_a.to("page", unit_context=product_a) == pages_a
+    assert record_a.to("page", contexts=(product_a,)) == pages_a
+    assert ureg.Quantity(1, "bundle").to(
+        "page", context=product_a
+    ) == ureg.Quantity(18, "page")
+    assert ureg.Quantity(1, "bundle").to(
+        "page", context=product_b
+    ) == ureg.Quantity(24, "page")
+
+
+def test_context_redefinition_failure_rolls_back():
+    ureg = UnitRegistry(
+        """
+        page = [page]
+        pack = nan page
+        bundle = nan pack
+        """.splitlines()
+    )
+    product_a = Context("product_a")
+    product_a.redefine("pack = 6 page")
+    product_a.redefine("bundle = 3 pack")
+    product_b = Context("product_b")
+    product_b.redefine("pack = 12 page")
+    product_b.redefine("bundle = 2 pack")
+    invalid = Context("invalid")
+    invalid.redefine("pack = 7 page")
+    invalid.redefine("bundle = 3 missing")
+    ureg.add_context(product_a)
+    ureg.add_context(product_b)
+    ureg.add_context(invalid)
+
+    record = ureg.Quantity(2, "pack")
+    assert record.to("page", context=product_a) == ureg.Quantity(12, "page")
+    with pytest.raises(UndefinedUnitError):
+        record.to("page", context=invalid)
+
+    assert record.to("page", context=product_b) == ureg.Quantity(24, "page")
+    assert record.to("page", context=product_a) == ureg.Quantity(12, "page")
+    assert math.isnan(record.to("page").magnitude)
+
+
+def test_replacing_registered_context_preserves_old_conversion_path():
+    ureg = UnitRegistry(
+        """
+        page = [page]
+        pack = nan page
+        """.splitlines()
+    )
+    old_version = Context("product_a", aliases=("a",))
+    old_version.redefine("pack = 6 page")
+    ureg.add_context(old_version)
+
+    record = ureg.Quantity(2, "pack")
+    assert record.to("page", context=old_version) == ureg.Quantity(12, "page")
+
+    new_version = Context("product_a")
+    new_version.redefine("pack = 7 page")
+    ureg.add_context(new_version)
+
+    assert record.to("page", context=old_version) == ureg.Quantity(12, "page")
+    assert record.to("page", context="product_a") == ureg.Quantity(14, "page")
+    with pytest.raises(KeyError):
+        with ureg.context("a"):
+            pass
+
+
+def test_pickled_context_definitions_are_reusable():
+    source = Context.from_lines(
+        [
+            "@context product_a",
+            "pack = 6 page",
+            "bundle = 3 pack",
+            "@end",
+        ],
+        lambda units: units,
+    )
+    restored = pickle.loads(pickle.dumps(source))
+
+    ureg = UnitRegistry(
+        """
+        page = [page]
+        pack = nan page
+        bundle = nan pack
+        """.splitlines()
+    )
+    ureg.add_context(restored)
+
+    assert ureg.Quantity(2, "pack").to("page", context=restored) == ureg.Quantity(
+        12, "page"
+    )
+    assert ureg.Quantity(1, "bundle").to("page", context=restored) == ureg.Quantity(
+        18, "page"
+    )
+
+
+def test_context_selection_is_isolated_between_threads():
+    ureg = UnitRegistry(
+        """
+        page = [page]
+        pack = nan page
+        """.splitlines()
+    )
+    product_a = Context("product_a")
+    product_a.redefine("pack = 6 page")
+    product_b = Context("product_b")
+    product_b.redefine("pack = 12 page")
+
+    def convert(context):
+        return ureg.Quantity(2, "pack").to("page", context=context).magnitude
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(convert, [product_a, product_b] * 20))
+
+    assert results == [12, 24] * 20
