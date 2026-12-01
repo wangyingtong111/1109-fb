@@ -654,6 +654,70 @@ Mail::TestMailer.deliveries.clear
 => []
 ```
 
+### Keeping an immutable view of each delivery
+
+The standard `:test` delivery method stores the live `Mail::Message` object in
+`Mail::TestMailer.deliveries`. If the same object is edited again (for example
+when a draft is reused) or an observer mutates it after delivery, the stored
+entry changes as well, so it no longer shows what was actually delivered.
+
+Enable frozen delivery to keep an immutable receipt for every delivery attempt
+instead. The normal `deliver` entry point is unchanged; only what is stored
+differs:
+
+```ruby
+Mail.defaults do
+  delivery_method :test, frozen: true
+end
+
+mail = Mail.new do
+  from 'you@you.com'
+  to 'mikel@me.com'
+  bcc 'hidden@example.com'
+  subject 'Ready'
+end
+mail.text_part { body 'Old' }
+mail.deliver
+
+receipt = Mail::TestMailer.last_delivery_record
+receipt.class                       #=> Mail::DeliveryRecord
+receipt.delivered?                  #=> true
+receipt.envelope_from               #=> 'you@you.com'
+receipt.envelope_to                 #=> ['mikel@me.com', 'hidden@example.com']
+receipt.delivery_method             #=> Mail::TestMailer
+receipt.interceptors_finished_at    #=> Time, captured before observers run
+receipt.delivered_at                #=> Time
+
+# The exact encoded MIME message is frozen and can be read back with Mail.
+archived = receipt.frozen_message
+archived.subject                    #=> 'Ready'
+archived.text_part.body.to_s        #=> 'Old'
+
+# Editing the draft afterwards never rewrites the already delivered version.
+mail.subject = 'Draft'
+mail.text_part.body = 'New'
+receipt.frozen_message.subject      #=> 'Ready'
+```
+
+Notes about the frozen receipts:
+
+* The validated SMTP envelope is stored on its own. Bcc recipients are part of
+  `envelope_to` but are intentionally absent from the encoded headers, so the
+  original recipient list cannot be reconstructed by reading the message.
+* Changes made by delivery interceptors are part of the delivered content and
+  are included in the frozen message; observer changes made after delivery are
+  not.
+* Reading a receipt parses the frozen encoded text and never runs the delivery
+  interceptors again or changes the MIME structure.
+* Reusing the same draft for another delivery creates a separate receipt with
+  its own envelope and encoded output.
+* If envelope validation fails, no receipt is created and the error is raised.
+  If a downstream failure happens after the envelope was validated, the receipt
+  stays in `Mail::TestMailer.delivery_records` marked
+  `envelope_only?` (status `:envelope_validated`) with `delivered_at` nil, so a
+  failed hand-off is never reported as delivered. Subclasses can override
+  `TestMailer#commit_delivery` to simulate such downstream failures.
+
 There is also a set of RSpec matchers stolen/inspired by Shoulda's ActionMailer matchers (you'll want to set <code>delivery_method</code> as above too):
 
 ```ruby
