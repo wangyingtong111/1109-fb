@@ -5,6 +5,13 @@ suggestions, ideas and improvements to FriendlyId.
 
 ## Unreleased
 
+* Add: `FriendlyId::Candidates` decision reports. Candidate resolution is now
+  lazy and observable: `SlugGenerator#generate_with_report` and
+  `Candidates#preview`/`#decide` return a report describing each candidate's
+  normalized slug, source, and state (`unevaluated`, `blank`, `reserved`,
+  `conflict`, or `available`). Providers for candidates that are never reached
+  stay uninvoked, a normalized value is queried at most once per scope, and a
+  shared collection can be previewed across scopes without re-running providers.
 * Add: `FriendlyId.friendly_id?` and `FriendlyId.unfriendly_id?`. ([#1051](https://github.com/norman/friendly_id/pull/1051))
 * Require Ruby >= 2.7.0. ([#1054](https://github.com/norman/friendly_id/pull/1054))
 * Fix: Correct the Babosa transliteration example; the option is `:transliterate`. ([#1027](https://github.com/norman/friendly_id/pull/1027))

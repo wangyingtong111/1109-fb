@@ -1,4 +1,5 @@
 require "friendly_id/slug_generator"
+require "friendly_id/candidate"
 require "friendly_id/candidates"
 
 module FriendlyId
@@ -147,6 +148,24 @@ module FriendlyId
   # used as the basis of the friendly id. If none of the candidates can generate a
   # unique slug, then FriendlyId will append a UUID to the first candidate as a
   # last resort.
+    #
+    # #### Inspecting The Decision
+    #
+    # Candidate evaluation stays lazy, and every decision is exposed as a report.
+    # After a slug is generated, `friendly_id_candidate_report` returns a
+    # {FriendlyId::Candidates::Report} describing the normalized slug, source, and
+    # state of each candidate. Candidates that were never reached keep the state
+    # `:unevaluated` and their procs are not called; a normalized value is checked
+    # for availability at most once. Reading the report a second time performs no
+    # extra work.
+    #
+    #     post.friendly_id_candidate_report.entries.map(&:state)
+    #     # => [:available, :unevaluated, :unevaluated]
+    #
+    # You can also preview the whole decision against any availability check
+    # without picking a winner through {FriendlyId::Candidates#preview}, and share
+    # one candidate collection across independent scopes: provider results and
+    # normalization are reused while each scope records its own conflicts.
   #
   # #### Sequence Separator
   #
@@ -372,11 +391,35 @@ module FriendlyId
     def set_slug(normalized_slug = nil)
       if should_generate_new_friendly_id?
         candidates = FriendlyId::Candidates.new(self, normalized_slug || send(friendly_id_config.base))
-        slug = slug_generator.generate(candidates) || resolve_friendly_id_conflict(candidates)
+        slug, report = slug_generator.generate_with_report(candidates)
+        @friendly_id_candidate_report = report
+        unless slug
+          slug = resolve_friendly_id_conflict(ConflictCandidates.new(candidates.conflict_base))
+        end
         send "#{friendly_id_config.slug_column}=", slug
       end
     end
     private :set_slug
+
+    # Minimal candidate collection handed to the conflict resolver. Only
+    # `first` is needed there, and blank bases have already been removed.
+    class ConflictCandidates
+      def initialize(base)
+        @base = base
+      end
+
+      attr_reader :base
+      alias_method :first, :base
+    end
+
+    # Public: The report describing how the most recent slug was chosen.
+    #
+    # Returns a FriendlyId::Candidates::Report or nil when no slug generation
+    # has run for this instance. Reading it never invokes another candidate
+    # provider or availability query.
+    def friendly_id_candidate_report
+      @friendly_id_candidate_report
+    end
 
     def scope_for_slug_generator
       scope = self.class.base_class.unscoped
