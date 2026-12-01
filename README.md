@@ -86,6 +86,40 @@ In `acts_as_list`, "higher" means further up the list (a lower `position`), and 
 - `list_item.lower_item`
 - `list_item.lower_items` will return all the items below `list_item` in the list (ordered by the position, ascending)
 
+### Batch Reorder Plans
+
+`insert_at` remains the immediate, single-item API.  When several drag
+instructions must be treated as one complete reordering, build a plan instead:
+
+```ruby
+receipt = TodoItem.apply_reorder_plan([
+  { item: d, before_position: 1 },
+  { item: c, before_position: 2 }
+])
+
+receipt.success?  # => true
+receipt.order     # => [d, a, c, b]
+receipt.commands.map { |command| [command.reference, command.original_position] }
+# => [[a, 1], [b, 2]]
+```
+
+Commands are applied in array order.  `before`/`after` take a record or id;
+`before_position`/`after_position` take the literal position the user saw when
+the page was opened.  A plan captures the queue order when it is built, or you
+can pass an explicit `snapshot:`/`version:`.  Every command is resolved against
+that original order, so anchors do not drift when an earlier command moves an
+adjacent item.
+
+Applying a plan is atomic.  If a reference was moved or deleted after the
+snapshot, or another proposal already changed the queue, `apply` returns a
+failed receipt with dependency conflicts that explain that the reference must
+be reselected.  `apply!`/`reorder!` raise
+`ActiveRecord::Acts::List::ReorderConflictError` instead.  The receipt includes
+the literal original positions, the final positions, and the resolved reference
+for each command.  On a database with a unique position constraint, all changed
+rows are first moved to temporary positions so two business rows never briefly
+share a final position; a failed submission rolls back completely.
+
 ## Adding `acts_as_list` To An Existing Model
 As it stands `acts_as_list` requires position values to be set on the model before the instance methods above will work. Adding something like the below to your migration will set the default position. Change the parameters to order if you want a different initial ordering.
 

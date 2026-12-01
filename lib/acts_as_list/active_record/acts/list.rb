@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative './with_connection'
+require_relative './reorder_plan'
 
 module ActiveRecord
   module Acts #:nodoc:
@@ -69,6 +70,93 @@ module ActiveRecord
         # by assuming the object to be the item in the list, so <tt>chapter.move_lower</tt> would move that chapter
         # lower in the list of all chapters. Likewise, <tt>chapter.first?</tt> would return +true+ if that chapter is
         # the first in the list of all chapters.
+
+        # Builds a reorder proposal without touching the database.  Positions in
+        # the commands refer to the order the caller saw when it read the queue;
+        # the plan captures that order (or uses an explicitly supplied
+        # <tt>snapshot:</tt>) and applies every command atomically.
+        #
+        #   plan = TodoItem.reorder_plan([
+        #     { item: d, before_position: 1 },
+        #     { item: c, before_position: 2 }
+        #   ])
+        #   receipt = plan.apply
+        def reorder_plan(commands = nil, **options)
+          unless respond_to?(:acts_as_list_options)
+            raise ArgumentError, "#{name} does not call acts_as_list"
+          end
+
+          ActiveRecord::Acts::List::ReorderPlan.new(self, commands, **options)
+        end
+
+        alias build_reorder_plan reorder_plan
+        alias reorder_proposal reorder_plan
+        alias reorder_plan_for reorder_plan
+
+        # Applies a proposal and returns its receipt.  This is the non-bang
+        # counterpart of +reorder!+ and reports conflicts instead of raising.
+        def apply_reorder_plan(commands = nil, **options)
+          reorder_plan(commands, **options).apply
+        end
+
+        alias apply_reorder apply_reorder_plan
+        alias perform_reorder apply_reorder_plan
+        alias reorder_items apply_reorder_plan
+        alias reorder_list apply_reorder_plan
+        alias batch_reorder apply_reorder_plan
+        alias reorder_with_receipt apply_reorder_plan
+        alias reorder_with_positions apply_reorder_plan
+        alias apply_reorder_proposal apply_reorder_plan
+        alias submit_reorder apply_reorder_plan
+        alias commit_reorder_plan apply_reorder_plan
+        alias reorder_many apply_reorder_plan
+        alias move_many apply_reorder_plan
+        alias arrange apply_reorder_plan
+
+        # Applies a proposal and raises ActiveRecord::Acts::List::ReorderConflictError
+        # when any reference is stale or the plan cannot be written.
+        def reorder!(commands = nil, **options)
+          reorder_plan(commands, **options).apply!
+        end
+
+        # Accepts the same proposal shape as +reorder_plan+ when it is clearly a
+        # batch request; otherwise behaves like ActiveRecord's regular
+        # <tt>reorder</tt> query method.
+        def reorder(*args, **options)
+          if reorder_plan_request?(args, options)
+            reorder_plan(args.first, **options).apply
+          else
+            all.reorder(*args, **options)
+          end
+        end
+
+        private
+
+        def reorder_plan_request?(args, options)
+          return false unless respond_to?(:acts_as_list_options)
+
+          plan_option_keys = [
+            :commands, :moves, :operations, :instructions, :plan, :proposal,
+            :snapshot, :original_snapshot, :base_snapshot, :original_order,
+            :original_positions, :base_positions, :base_version,
+            :expected_version, :scope, :queue
+          ]
+          return true if (options.keys.map(&:to_sym) & plan_option_keys).any?
+
+          first = args.first
+          return true if first.is_a?(Array)
+          return false unless first.is_a?(Hash)
+
+          keys = first.keys.map(&:to_sym)
+          command_keys = [
+            :item, :record, :mover, :moved, :move, :item_id, :record_id,
+            :moved_id, :mover_id, :before, :after, :before_id, :after_id,
+            :before_position, :after_position, :reference, :anchor,
+            :reference_id, :placement, :position, :at, :to, :insert_at,
+            :original_position
+          ]
+          (keys & command_keys).any? || (keys & plan_option_keys).any?
+        end
       end
 
       module InstanceMethods
@@ -85,6 +173,50 @@ module ActiveRecord
 
         def insert_at!(position = acts_as_list_top)
           insert_at_position(position, true)
+        end
+
+        # Builds a batch reorder proposal scoped to this item's list.
+        def reorder_plan(commands = nil, **options)
+          acts_as_list_class.reorder_plan(commands, **{ scope: self }.merge(options))
+        end
+
+        alias build_reorder_plan reorder_plan
+        alias reorder_proposal reorder_plan
+
+        def apply_reorder_plan(commands = nil, **options)
+          reorder_plan(commands, **options).apply
+        end
+
+        alias apply_reorder apply_reorder_plan
+        alias perform_reorder apply_reorder_plan
+        alias reorder_items apply_reorder_plan
+        alias reorder_list apply_reorder_plan
+        alias batch_reorder apply_reorder_plan
+        alias reorder_with_receipt apply_reorder_plan
+        alias reorder_with_positions apply_reorder_plan
+        alias apply_reorder_proposal apply_reorder_plan
+        alias submit_reorder apply_reorder_plan
+        alias commit_reorder_plan apply_reorder_plan
+        alias reorder_many apply_reorder_plan
+        alias move_many apply_reorder_plan
+        alias arrange apply_reorder_plan
+
+        def reorder!(commands = nil, **options)
+          reorder_plan(commands, **options).apply!
+        end
+
+        def reorder(commands = nil, **options)
+          apply_reorder_plan(commands, **options)
+        end
+
+        # Convenience wrappers for a single item.  They use the same snapshot
+        # semantics as the batch API and return a receipt.
+        def move_before(reference, **options)
+          apply_reorder_plan([{ item: self, before: reference }], **options)
+        end
+
+        def move_after(reference, **options)
+          apply_reorder_plan([{ item: self, after: reference }], **options)
         end
 
         # Swap positions with the next lower item, if one exists.
