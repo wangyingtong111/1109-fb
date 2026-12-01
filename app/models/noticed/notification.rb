@@ -2,6 +2,7 @@ module Noticed
   class Notification < ApplicationRecord
     include Rails.application.routes.url_helpers
     include Readable
+    include Stateful
     include Translation
 
     belongs_to :event, counter_cache: true

@@ -1,5 +1,7 @@
 ### Unreleased
 
+* Add a time-aware read/seen protocol. `submit_state_action` / `submit_state_actions` accept the device collection time (`observed_at`), the real `source`, an optional `idempotency_key` and `expected_version`. Each channel is an independent last-writer-wins register, so late events from a disconnected device are adopted or retained as `stale` history without resurrecting state revoked by an admin. Equal timestamps from different sources resolve deterministically by source. Every decision is appended to the new `Noticed::StateEvent` table with both `observed_at` and the actual `applied_at`, and batch results report per-item outcomes that can be retried without changing prior decisions. Existing `mark_as_*` methods are unchanged.
+
 ### 3.2.0
 
 * Add `--parent` option to `rails g noticed:notifier`. Set a default with `config.generators { |g| g.notifier parent: "BaseNotifier" }`

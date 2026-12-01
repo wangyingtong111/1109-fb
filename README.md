@@ -816,6 +816,81 @@ Check if read / unread:
 @notification.unread?
 ```
 
+#### Time-aware read / seen protocol
+
+The `mark_as_*` methods above stay exactly as they are: they update the current
+state immediately and remain the entry point used by the ordinary unread list
+(`user.notifications.unread`).
+
+Devices are sometimes offline and submit an action late, while an admin can
+explicitly revoke a stage in the meantime. A second, time-aware protocol lets a
+client submit the time the action was actually collected (`observed_at`) so the
+server can decide whether it still applies. Each entry point — `read` (我已处理)
+and `seen` (我看到过) — is an independent last-writer-wins register keyed by
+`observed_at`.
+
+```ruby
+# A "seen" collected at time 4, then revoked at time 6.
+@notification.submit_state_action(
+  channel: "seen", active: true, observed_at: time_4, source: "device-a"
+)
+@notification.submit_state_action(
+  channel: "seen", active: false, observed_at: time_6, source: "admin-1"
+)
+
+# A late "seen" collected at time 5 arrives after the revoke. It is kept as
+# history but cannot resurrect the state, so the notification stays unseen.
+outcome = @notification.submit_state_action(
+  channel: "seen", active: true, observed_at: time_5, source: "device-a"
+)
+outcome.decision # => "stale"
+outcome.reason   # => why the observation was retained without changing state
+```
+
+Every submission — including losing ones — is appended to
+`Noticed::StateEvent` with both the collection time (`observed_at`) and the
+actual effective time on the server (`applied_at`). Querying the history shows
+the real reception order and the collection time together:
+
+```ruby
+@notification.state_history            # ordered by reception sequence
+@notification.state_event_timeline     # sequence + observed_at + decision
+@notification.governing_state_event(:seen)
+```
+
+Decisions are deterministic so the same timestamp from conflicting sources
+never resolves randomly. When `observed_at` ties, the lexicographically smaller
+`source` wins regardless of which request arrived first; the losing row is
+stored with a `conflict` decision.
+
+A client may attach the previously confirmed channel version as
+`expected_version` for optimistic concurrency. An older batch credential cannot
+reset a newer state: it is rejected with `version_conflict`. An
+`idempotency_key` makes replays safe — replaying a successful action returns a
+`duplicate` outcome and creates no new event.
+
+Both entry points can be submitted at once and are reported independently, so a
+read can apply while a concurrent admin revoke makes the seen action stale:
+
+```ruby
+result = @notification.submit_state_actions(
+  [
+    {channel: "read", active: true, observed_at: t, source: "device-a", idempotency_key: "r"},
+    {channel: "seen", active: true, observed_at: t, source: "device-a", idempotency_key: "s"}
+  ]
+)
+result.results.map { |outcome| [outcome.channel, outcome.decision] }
+```
+
+Batches over a relation never rewrite an earlier per-item decision and can be
+retried; the result reports which items are still valid:
+
+```ruby
+batch = user.notifications.submit_state_action(action, batch_id: "batch-1")
+batch.results        # one Outcome per notification
+batch.still_valid_ids
+```
+
 #### Associating Notifications
 
 Adding notification associations to your models makes querying, rendering, and managing notifications easy (and is a pretty critical feature of most applications).
