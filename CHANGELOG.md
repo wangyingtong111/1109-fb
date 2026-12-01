@@ -1,5 +1,7 @@
 ### Unreleased
 
+* Add explicit `before_enqueue` and `delivery` phases for `if` / `unless` conditions, persist enqueue-phase decisions in delivery jobs, and record condition decisions in `Notification#delivery_receipt`
+
 ### 3.2.0
 
 * Add `--parent` option to `rails g noticed:notifier`. Set a default with `config.generators { |g| g.notifier parent: "BaseNotifier" }`

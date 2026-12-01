@@ -2,6 +2,15 @@
 
 Follow this guide to upgrade your Noticed implementation to the next version
 
+## Unreleased
+
+Run the new migration to add the delivery receipt used by phase-aware delivery conditions:
+
+```bash
+rails noticed:install:migrations
+rails db:migrate
+```
+
 ## Noticed 2.1
 
 We've added a counter cache to Noticed::Event to keep track of the associated notifications.

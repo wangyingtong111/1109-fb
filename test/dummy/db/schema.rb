@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2024_01_29_184740) do
+ActiveRecord::Schema.define(version: 2026_12_02_000000) do
   create_table "accounts", force: :cascade do |t|
     t.string "name"
     t.datetime "created_at", null: false
@@ -39,6 +39,7 @@ ActiveRecord::Schema.define(version: 2024_01_29_184740) do
     t.integer "recipient_id", null: false
     t.datetime "read_at"
     t.datetime "seen_at"
+    t.json "delivery_receipt"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["event_id"], name: "index_noticed_notifications_on_event_id"

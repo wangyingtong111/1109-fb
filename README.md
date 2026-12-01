@@ -404,6 +404,30 @@ class MessageNotifier < Noticed::Event
 end
 ```
 
+Conditions can also declare the phase where they must be evaluated. Use `:before_enqueue` for decisions that are fixed when the delivery jobs are prepared, and `:delivery` for decisions that must be checked against the latest state when the job runs:
+
+```ruby
+class ReviewNotifier < Noticed::Event
+  deliver_by :email do |config|
+    # The selected template is fixed when the delivery is prepared.
+    config.if = {
+      phase: :before_enqueue,
+      condition: -> { recipient.approved_template }
+    }
+
+    # A withdrawal can happen while the delivery is waiting, so check it at delivery time.
+    config.unless = {
+      phase: :delivery,
+      condition: :notification_withdrawn?
+    }
+  end
+end
+```
+
+The enqueue-phase result is stored with the delivery job, so changing the notifier after jobs have been prepared does not change those jobs. Delivery-phase conditions are always evaluated when the job runs. Conditions without a declared phase keep their original behavior: `before_enqueue` runs while preparing jobs and `if` / `unless` run at delivery time.
+
+Each notification record keeps a `delivery_receipt` describing the conditions and phases that were actually used. `delivery_status`, `rejected_phase`, `decision_phases`, and `delivery_conditions` expose the most useful parts of that receipt.
+
 The following are evaluated in the context of the Notification so it can be customize to the recipient:
 
 * `config.wait` — (Should yield an `ActiveSupport::Duration`) Delays the job that runs this delivery method for the given duration of time

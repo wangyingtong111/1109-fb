@@ -14,6 +14,7 @@ module Noticed
       include Noticed::Translation
       include Rails.application.routes.url_helpers
 
+      attr_accessor :delivery_receipt
       attribute :recipient
       attribute :event
 
@@ -24,6 +25,43 @@ module Noticed
         instance.event = module_parent.new(params: params)
         instance
       end
+
+      def receipt
+        delivery_receipt || {}
+      end
+
+      def delivery_conditions
+        receipt["conditions"]
+      end
+
+      def initial_decisions
+        receipt["initial_decisions"]
+      end
+
+      def delivery_decisions
+        receipt["delivery_decisions"]
+      end
+
+      def delivery_rejection
+        receipt["rejection"]
+      end
+
+      def decision_phases
+        receipt["decision_phases"]
+      end
+      alias_method :condition_phases, :decision_phases
+      alias_method :evaluation_phases, :decision_phases
+
+      def delivery_status
+        receipt["status"]
+      end
+      alias_method :delivery_receipt_status, :delivery_status
+
+      def rejected_phase
+        receipt["rejected_phase"]
+      end
+      alias_method :delivery_rejection_phase, :rejected_phase
+      alias_method :delivery_rejection_stage, :rejected_phase
     end
 
     # Dynamically define Notification on each Ephemeral Notifier, inheriting from the parent Notifier's Notification
@@ -43,15 +81,39 @@ module Noticed
 
       validate!
 
+      bulk_evaluator = Deliverable::DeliveryConditionEvaluator.new(self)
       bulk_delivery_methods.each_value do |deliver_by|
-        deliver_by.ephemeral_perform_later(self.class.name, recipients, params, options, context: self) if deliver_by.perform?(self)
+        plan = deliver_by.condition_plan
+        result = plan.evaluate_enqueue(self, evaluator: bulk_evaluator)
+        if result.allowed?
+          deliver_by.ephemeral_perform_later(
+            self.class.name,
+            recipients,
+            params,
+            options,
+            context: self,
+            condition_receipt: plan.snapshot_for(bulk_evaluator)
+          )
+        end
       end
 
       recipients.each do |recipient|
         notification = self.class::Notification.new(recipient: recipient, event: self)
+        plans = delivery_methods.values.map { |deliver_by| [deliver_by, deliver_by.condition_plan] }
+        evaluator = Deliverable::DeliveryConditionEvaluator.new(notification)
+        results = plans.map { |deliver_by, plan| [deliver_by, plan, plan.evaluate_enqueue(notification, evaluator: evaluator)] }
 
-        delivery_methods.each_value do |deliver_by|
-          deliver_by.ephemeral_perform_later(self.class.name, recipient, params, options, context: notification) if deliver_by.perform?(notification)
+        results.each do |deliver_by, plan, result|
+          next unless result.allowed?
+
+          deliver_by.ephemeral_perform_later(
+            self.class.name,
+            recipient,
+            params,
+            options,
+            context: notification,
+            condition_receipt: plan.snapshot_for(evaluator)
+          )
         end
       end
 

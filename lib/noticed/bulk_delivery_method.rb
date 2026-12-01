@@ -10,6 +10,9 @@ module Noticed
     class_attribute :logger, default: Rails.logger
 
     attr_reader :config, :event
+    attr_accessor :prepared_conditions
+    alias_method :condition_receipt, :prepared_conditions
+    alias_method :condition_receipt=, :prepared_conditions=
 
     def perform(delivery_method_name, event, recipient: nil, params: {}, overrides: {})
       # Ephemeral notifications
@@ -17,9 +20,20 @@ module Noticed
 
       # Look up config from Notifier and merge overrides
       @config = @event.bulk_delivery_methods.fetch(delivery_method_name).config.merge(overrides)
+      @condition_plan = Deliverable::DeliveryConditionPlan.new(@config, name: delivery_method_name)
 
-      return false if config.has_key?(:if) && !evaluate_option(:if)
-      return false if config.has_key?(:unless) && evaluate_option(:unless)
+      snapshot = prepared_conditions
+      snapshot = snapshot["conditions"] || snapshot[:conditions] if snapshot.is_a?(Hash)
+      prepared = Array(snapshot).map { |condition| condition.deep_stringify_keys }
+      if prepared.any?
+        return false if prepared.any? { |condition| condition["rejected"] }
+      else
+        return false unless @condition_plan.evaluate_enqueue(event, evaluator: Deliverable::DeliveryConditionEvaluator.new(event)).allowed?
+      end
+
+      exception_slots = prepared.map { |condition| condition["slot"] }
+      exception_keys = prepared.map { |condition| condition["key"] }
+      return false unless @condition_plan.evaluate_delivery(event, except_slots: exception_slots, except_keys: exception_keys).allowed?
 
       run_callbacks :deliver do
         deliver
@@ -50,6 +64,15 @@ module Noticed
       else
         option
       end
+    end
+
+    def serialize
+      super.merge("noticed_prepared_conditions" => prepared_conditions)
+    end
+
+    def deserialize(job_data)
+      super
+      self.prepared_conditions = job_data["noticed_prepared_conditions"]
     end
   end
 end

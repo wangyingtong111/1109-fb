@@ -19,19 +19,29 @@ module Noticed
       end
 
       # Builds the delivery job without enqueuing it, so jobs can be enqueued in bulk
-      def job(event_or_notification, options = {})
-        constant.new(name, event_or_notification).set(computed_options(options, event_or_notification))
+      def job(event_or_notification, options = {}, condition_receipt: nil)
+        plan = condition_plan
+        if condition_receipt.nil? && plan.enqueue_conditions.any?
+          evaluator = DeliveryConditionEvaluator.new(event_or_notification)
+          plan.evaluate_enqueue(event_or_notification, evaluator: evaluator)
+          condition_receipt = plan.snapshot_for(evaluator)
+        end
+
+        job = constant.new(name, event_or_notification).set(computed_options(options, event_or_notification))
+        job.prepared_conditions = condition_receipt if job.respond_to?(:prepared_conditions=) && condition_receipt
+        job
       end
 
-      def perform_later(event_or_notification, options = {})
-        job(event_or_notification, options).enqueue
+      def perform_later(event_or_notification, options = {}, condition_receipt: nil)
+        job(event_or_notification, options, condition_receipt: condition_receipt).enqueue
       end
 
       # Ephemeral notifiers aren't persisted, so the notifier name, recipient(s), and params are passed to the job instead.
       # Options like `wait` are evaluated against `context` (the ephemeral Event or Notification), matching the persisted path.
-      def ephemeral_perform_later(notifier, recipient, params, options, context:)
-        constant.set(computed_options(options, context))
-          .perform_later(name, "#{notifier}::Notification", recipient: recipient, params: params)
+      def ephemeral_perform_later(notifier, recipient, params, options, context:, condition_receipt: nil)
+        job = constant.set(computed_options(options, context))
+        job.prepared_conditions = condition_receipt if job.respond_to?(:prepared_conditions=) && condition_receipt
+        job.perform_later(name, "#{notifier}::Notification", recipient: recipient, params: params)
       end
 
       def evaluate_option(name, context)
@@ -46,15 +56,13 @@ module Noticed
         end
       end
 
-      def perform?(notification)
-        return true unless config.key?(:before_enqueue)
+      def perform?(notification, evaluator: nil)
+        evaluator ||= DeliveryConditionEvaluator.new(notification)
+        condition_plan.evaluate_enqueue(notification, evaluator: evaluator).allowed?
+      end
 
-        perform = false
-        catch(:abort) {
-          evaluate_option(:before_enqueue, notification)
-          perform = true
-        }
-        perform
+      def condition_plan
+        DeliveryConditionPlan.new(config, name: name)
       end
 
       private
