@@ -106,6 +106,10 @@ from .gen import (
 from .gen.typeddicts import make_dict_structure_fn as make_typeddict_dict_struct_fn
 from .gen.typeddicts import make_dict_unstructure_fn as make_typeddict_dict_unstruct_fn
 from .literals import is_literal_containing_enums
+from .metadata import (
+    MetadataStructureHookFactory,
+    MetadataUnstructureHookFactory,
+)
 from .sentinels import (
     is_sentinel,
     is_sentinel_union,
@@ -190,6 +194,8 @@ class BaseConverter:
 
     __slots__ = (
         "_dict_factory",
+        "_metadata_structure_hooks",
+        "_metadata_unstructure_hooks",
         "_prefer_attrib_converters",
         "_struct_copy_skip",
         "_structure_attrs",
@@ -231,6 +237,15 @@ class BaseConverter:
 
         self.detailed_validation = detailed_validation
         self._union_struct_registry: dict[Any, Callable[[Any, type[T]], T]] = {}
+
+        # Per-converter rules translating user-defined `Annotated` metadata into
+        # per-field un/structure hooks. Keyed by the metadata marker type.
+        self._metadata_unstructure_hooks: dict[
+            type, MetadataUnstructureHookFactory
+        ] = {}
+        self._metadata_structure_hooks: dict[
+            type, MetadataStructureHookFactory
+        ] = {}
 
         # Create a per-instance cache.
         if unstruct_strat is UnstructureStrategy.AS_DICT:
@@ -1057,6 +1072,69 @@ class BaseConverter:
     def __deepcopy__(self, _) -> BaseConverter:
         return self.copy()
 
+    def register_annotated_metadata_hook(
+        self,
+        metadata_type: type,
+        unstructure_hook_factory: (
+            MetadataUnstructureHookFactory | None
+        ) = None,
+        structure_hook_factory: MetadataStructureHookFactory | None = None,
+    ) -> None:
+        """Teach the converter a rule for a custom ``Annotated`` metadata type.
+
+        ``metadata_type`` is the marker class used in
+        ``Annotated[T, metadata_type(...)]`` (it should satisfy
+        :class:`~cattrs.metadata.AnnotatedMetadata`). Each factory receives the
+        concrete metadata instance and this converter, and returns the hook to
+        use for the annotated field.
+
+        Rules are converter-local: registering a rule here does not affect any
+        other converter, so two converters may apply different version rules to
+        the same annotation. Passing ``None`` for a factory (the default)
+        leaves that direction untouched.
+        """
+        if not isinstance(metadata_type, type):
+            raise TypeError(
+                "register_annotated_metadata_hook expects a metadata class, "
+                f"got {metadata_type!r}"
+            )
+        if unstructure_hook_factory is not None:
+            self._metadata_unstructure_hooks[metadata_type] = (
+                unstructure_hook_factory
+            )
+        if structure_hook_factory is not None:
+            self._metadata_structure_hooks[metadata_type] = structure_hook_factory
+
+    def _metadata_override(self, metadata, default: AttributeOverride) -> AttributeOverride:
+        """Build a per-field override from a registered metadata instance."""
+        unstruct_factory = None
+        struct_factory = None
+        for base in type(metadata).__mro__:
+            if base in self._metadata_unstructure_hooks:
+                unstruct_factory = self._metadata_unstructure_hooks[base]
+                break
+        for base in type(metadata).__mro__:
+            if base in self._metadata_structure_hooks:
+                struct_factory = self._metadata_structure_hooks[base]
+                break
+
+        if unstruct_factory is None and struct_factory is None:
+            return default
+
+        return AttributeOverride(
+            omit_if_default=default.omit_if_default,
+            rename=default.rename,
+            omit=default.omit,
+            struct_hook=(
+                struct_factory(metadata, self) if struct_factory is not None else None
+            ),
+            unstruct_hook=(
+                unstruct_factory(metadata, self)
+                if unstruct_factory is not None
+                else None
+            ),
+        )
+
     def copy(
         self,
         dict_factory: Callable[[], Any] | None = None,
@@ -1094,6 +1172,9 @@ class BaseConverter:
 
         self._unstructure_func.copy_to(res._unstructure_func, self._unstruct_copy_skip)
         self._structure_func.copy_to(res._structure_func, self._struct_copy_skip)
+
+        res._metadata_unstructure_hooks.update(self._metadata_unstructure_hooks)
+        res._metadata_structure_hooks.update(self._metadata_structure_hooks)
 
         return res
 
@@ -1529,6 +1610,9 @@ class Converter(BaseConverter):
             res._unstructure_func, skip=self._unstruct_copy_skip
         )
         self._structure_func.copy_to(res._structure_func, skip=self._struct_copy_skip)
+
+        res._metadata_unstructure_hooks.update(self._metadata_unstructure_hooks)
+        res._metadata_structure_hooks.update(self._metadata_structure_hooks)
 
         return res
 

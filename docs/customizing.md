@@ -454,6 +454,73 @@ One of the most important skills as a software engineer is knowing when the cost
 
 ```
 
+## Using custom `Annotated` metadata
+
+`Annotated[T, override(...)]` covers renaming, omitting and supplying a fixed hook, but sometimes the annotation itself should describe an *external convention* — such as a field stored in minutes internally but exchanged in ten-minute chunks over an older interface.
+
+Define a marker by subclassing {class}`~cattrs.AnnotatedMetadata` and use it in an annotation. The marker carries meaning but no behavior; each {class}`~cattrs.Converter` then registers how to translate the marker into per-field structure and unstructure hooks through {meth}`~cattrs.BaseConverter.register_annotated_metadata_hook`.
+
+```{doctest}
+>>> from typing import Annotated
+>>> from attrs import define, frozen
+>>> from cattrs import AnnotatedMetadata, Converter
+
+>>> @frozen
+... class Unit(AnnotatedMetadata):
+...     minutes_per_unit: int
+
+>>> TenMinutes = Unit(10)
+
+>>> @define
+... class Work:
+...     labor: Annotated[int, TenMinutes]  # exchanged in 10-minute units
+...     parts: int                          # a plain count, in pieces
+
+>>> converter = Converter()
+>>> converter.register_annotated_metadata_hook(
+...     Unit,
+...     unstructure_hook_factory=lambda meta, c: lambda v: v // meta.minutes_per_unit,
+...     structure_hook_factory=lambda meta, c: lambda v, _: v * meta.minutes_per_unit,
+... )
+
+>>> converter.structure({"labor": 3, "parts": 3}, Work)
+Work(labor=30, parts=3)
+>>> converter.unstructure(Work(labor=30, parts=3))
+{'labor': 3, 'parts': 3}
+```
+
+The same rules apply wherever the type appears: inside collections, generic derivations and unions.
+
+### Converter-local versions
+
+Rules live on the converter that generates the hooks, not on the model. Two converters can therefore attach different version rules to the very same annotation, and their prebuilt hooks never mix.
+
+```{doctest}
+>>> old = Converter()
+>>> old.register_annotated_metadata_hook(
+...     Unit,
+...     unstructure_hook_factory=lambda meta, c: lambda v: v // 10,
+...     structure_hook_factory=lambda meta, c: lambda v, _: v * 10,
+... )
+>>> new = Converter()
+>>> new.register_annotated_metadata_hook(
+...     Unit,
+...     unstructure_hook_factory=lambda meta, c: lambda v: v // 15,
+...     structure_hook_factory=lambda meta, c: lambda v, _: v * 15,
+... )
+
+>>> old.structure({"labor": 3, "parts": 3}, Work)
+Work(labor=30, parts=3)
+>>> new.structure({"labor": 3, "parts": 3}, Work)
+Work(labor=45, parts=3)
+```
+
+A marker without a registered rule is inert, so models that predate the convention keep their original behavior and the usual explicit-override ordering still applies. When an `override()` and custom metadata are present on the same field, the explicit override wins for the options it sets (such as `rename`), while the metadata still supplies any hook the override leaves unspecified.
+
+```{versionadded} NEXT
+
+```
+
 ## Customizing Collections
 
 ```{currentmodule} cattrs.cols

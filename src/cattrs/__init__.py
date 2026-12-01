@@ -11,6 +11,7 @@ from .errors import (
     StructureHandlerNotFoundError,
 )
 from .gen import override
+from .metadata import AnnotatedMetadata
 from .types import SimpleStructureHook
 from .v import transform_error
 
@@ -21,6 +22,7 @@ __all__ = [
     "ClassValidationError",
     "Converter",
     "ForbiddenExtraKeysError",
+    "AnnotatedMetadata",
     "GenConverter",
     "IterableValidationError",
     "IterableValidationNote",

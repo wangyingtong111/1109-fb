@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from attrs import NOTHING, Attribute, Factory
 
@@ -8,25 +8,99 @@ from .._compat import get_args, is_annotated, is_bare_final
 from ..dispatch import StructureHook
 from ..errors import StructureHandlerNotFoundError
 from ..fns import raise_error
-from ._consts import AttributeOverride
+from ._consts import AttributeOverride, neutral
 
 if TYPE_CHECKING:
     from ..converters import BaseConverter
 
 
-def _annotated_override_or_default(
-    type: Any, default: AttributeOverride
-) -> AttributeOverride:
-    """
-    If the type is Annotated containing an AttributeOverride, return it.
-    Otherwise, return the default.
-    """
-    if is_annotated(type):
-        for arg in get_args(type):
-            if isinstance(arg, AttributeOverride):
-                return arg
+#: Builds a structure hook from a piece of ``Annotated`` metadata.
+#:
+#: The returned hook has the usual ``(value, type) -> value`` shape of a cattrs
+#: structure hook.
+MetadataStructureHookFactory = Callable[
+    [Any, "BaseConverter"], Callable[[Any, Any], Any]
+]
 
-    return default
+#: Builds an unstructure hook from a piece of ``Annotated`` metadata.
+#:
+#: The returned hook has the usual ``(value) -> value`` shape of a cattrs
+#: unstructure hook.
+MetadataUnstructureHookFactory = Callable[
+    [Any, "BaseConverter"], Callable[[Any], Any]
+]
+
+
+class AnnotatedMetadata:
+    """Base class for user-defined ``typing.Annotated`` metadata.
+
+    Subclass it (directly, or with ``attrs``/``dataclass``) to create a marker
+    carrying the external measurement meaning of a field. The class itself has
+    no behavior; rules are supplied per converter through
+    :meth:`~cattrs.BaseConverter.register_annotated_metadata_hook`.
+    """
+
+
+def annotated_override(
+    type: Any, converter: "BaseConverter", default: AttributeOverride = neutral
+) -> AttributeOverride:
+    """Resolve the per-field override for an annotated field.
+
+    The converter translates any registered :class:`AnnotatedMetadata` it
+    finds into an override supplying the field hooks. An explicit
+    :class:`AttributeOverride` (the historical ``Annotated[T, override(...)]``
+    form) then takes priority for each knob it actually sets, while leaving
+    the metadata-derived hooks in place for everything it omits.
+
+    Annotations without a recognized meaning resolve to ``default``, so fields
+    without a declared measurement keep their original behavior.
+    """
+    if not is_annotated(type):
+        return default
+
+    explicit = None
+    metadata = None
+    for arg in get_args(type):
+        if isinstance(arg, AttributeOverride):
+            explicit = arg
+        elif isinstance(arg, AnnotatedMetadata) and metadata is None:
+            metadata = arg
+
+    if metadata is not None:
+        # Metadata contributes the un/structure hooks; an explicit override
+        # keeps priority for every knob it actually sets (rename, omit, ...).
+        metadata_override = converter._metadata_override(metadata, default)
+    else:
+        metadata_override = default
+
+    if explicit is None:
+        return metadata_override
+
+    # Explicit per-field overrides win, but fall back to the metadata-derived
+    # hooks for the directions the explicit override leaves untouched.
+    return AttributeOverride(
+        omit_if_default=(
+            explicit.omit_if_default
+            if explicit.omit_if_default is not None
+            else metadata_override.omit_if_default
+        ),
+        rename=(
+            explicit.rename
+            if explicit.rename is not None
+            else metadata_override.rename
+        ),
+        omit=explicit.omit if explicit.omit is not None else metadata_override.omit,
+        struct_hook=(
+            explicit.struct_hook
+            if explicit.struct_hook is not None
+            else metadata_override.struct_hook
+        ),
+        unstruct_hook=(
+            explicit.unstruct_hook
+            if explicit.unstruct_hook is not None
+            else metadata_override.unstruct_hook
+        ),
+    )
 
 
 def find_structure_handler(

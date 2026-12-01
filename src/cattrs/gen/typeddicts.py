@@ -29,7 +29,7 @@ from . import AttributeOverride
 from ._consts import already_generating, neutral
 from ._generics import generate_mapping
 from ._lc import generate_unique_filename
-from ._shared import _annotated_override_or_default, find_structure_handler
+from ._shared import annotated_override, find_structure_handler
 
 if TYPE_CHECKING:
     from ..converters import BaseConverter
@@ -110,7 +110,7 @@ def make_dict_unstructure_fn(
             if attr_name in kwargs:
                 override = kwargs[attr_name]
             else:
-                override = _annotated_override_or_default(t, neutral)
+                override = annotated_override(t, converter, neutral)
                 if override != neutral:
                     kwargs[attr_name] = override
             if override != neutral:
@@ -149,7 +149,7 @@ def make_dict_unstructure_fn(
             if attr_name in kwargs:
                 override = kwargs[attr_name]
             else:
-                override = _annotated_override_or_default(t, neutral)
+                override = annotated_override(t, converter, neutral)
                 if override != neutral:
                     kwargs[attr_name] = override
 
@@ -343,7 +343,7 @@ def make_dict_structure_fn(
             if an in kwargs:
                 override = kwargs[an]
             else:
-                override = _annotated_override_or_default(t, neutral)
+                override = annotated_override(t, converter, neutral)
                 if override != neutral:
                     kwargs[an] = override
             if override.omit:
@@ -418,7 +418,7 @@ def make_dict_structure_fn(
             if an in kwargs:
                 override = kwargs[an]
             else:
-                override = _annotated_override_or_default(a.type, neutral)
+                override = annotated_override(a.type, converter, neutral)
                 if override != neutral:
                     kwargs[an] = override
             if override.omit:
@@ -477,7 +477,7 @@ def make_dict_structure_fn(
                 if an in kwargs:
                     override = kwargs[an]
                 else:
-                    override = _annotated_override_or_default(t, neutral)
+                    override = annotated_override(t, converter, neutral)
                     if override != neutral:
                         kwargs[an] = override
 

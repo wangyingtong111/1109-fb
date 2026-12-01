@@ -146,7 +146,9 @@ def adapted_fields(cl: type) -> list[Attribute]:
         if any(isinstance(a.type, str) for a in attrs):
             # Do this conditionally in case `get_type_hints` fails, so
             # users can resolve on their own first.
-            type_hints = get_type_hints(cl)
+            # Keep `Annotated` metadata (e.g. overrides / measurement markers)
+            # which plain `get_type_hints` would strip.
+            type_hints = get_full_type_hints(cl)
         else:
             type_hints = {}
         return [

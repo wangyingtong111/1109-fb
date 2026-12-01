@@ -13,6 +13,8 @@ Our backwards-compatibility policy can be found [here](https://github.com/python
 
 ## NEXT
 
+- Custom, user-defined `typing.Annotated` metadata can now drive per-field un/structuring. Subclass {class}`cattrs.AnnotatedMetadata` to mark a field's external measurement convention, then teach each {class}`~cattrs.Converter` how to read it with {meth}`BaseConverter.register_annotated_metadata_hook`. Rules are converter-local, so two converters may apply different version rules to the same annotation; annotations without a registered rule keep their default behavior. Explicit `override()` metadata still takes precedence for the options it sets.
+- Resolving stringified (PEP 563) dataclass annotations now preserves `typing.Annotated` metadata, so `Annotated` overrides and custom metadata work on dataclasses using `from __future__ import annotations`.
 - Fix the msgspec converter passing typed deques directly to the encoder, which cannot serialize them. Deques are now unstructured into lists, including when nested in attrs classes or dataclasses.
   ([#818](https://github.com/python-attrs/cattrs/issues/818) [#819](https://github.com/python-attrs/cattrs/pull/819))
 
