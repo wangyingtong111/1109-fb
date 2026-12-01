@@ -5,6 +5,9 @@ fr:
         invalid: est invalide
         invalid_type: a un type invalide (%{type})
         missing: est obligatoire
+        ambiguous_candidates: is ambiguous between %{roles}
+        candidate_role_conflict: selected rule %{role} is not accepted by this group (expected %{roles})
+        invalid_candidates: no candidate rule accepts this value (%{rules})
     types:
       array: tableau
       boolean: booléen

@@ -18,6 +18,11 @@ module ActiveInteraction
     #   @return [Array<Input, ArrayInput, HashInput>]
     attr_reader :children
 
+    # The candidate batch review attached by a candidate array filter.
+    #
+    # @return [BatchReview, nil]
+    attr_accessor :review
+
     # Any errors that occurred during processing.
     #
     # @return [Filter::Error]
@@ -25,6 +30,8 @@ module ActiveInteraction
       return @errors if defined?(@errors)
 
       return @errors = super if @error
+
+      return @errors = build_review_errors.freeze if @review
 
       child_errors = get_errors_by_index(children)
 
@@ -34,7 +41,7 @@ module ActiveInteraction
         if @index_errors
           child_errors.map do |(error, i)|
             name = attach_child_name(:"#{@filter.name}[#{i}]", error)
-            Filter::Error.new(error.filter, error.type, name: name)
+            rewrap_error(error, name)
           end.freeze
         else
           error, = child_errors.first
@@ -43,6 +50,48 @@ module ActiveInteraction
     end
 
     private
+
+    def build_review_errors
+      bad = @review.decisions.each_with_index.reject { |decision, _| decision.selected? }
+
+      return [] if bad.empty?
+
+      if @index_errors
+        bad.map do |decision, _|
+          rewrap_error(decision_error(decision), :"#{@filter.name}[#{decision.index}]")
+        end.freeze
+      else
+        decision, = bad.first
+        [rewrap_error(decision_error(decision), @filter.name)].freeze
+      end
+    end
+
+    def decision_error(decision)
+      if decision.source_error
+        source_error = decision.source_error
+        options = source_error.options.dup
+        filter = source_error.filter
+        type = source_error.type
+      else
+        filter = @filter
+        type = decision.issue_type
+        options = decision.issue_options.dup
+      end
+
+      metadata = {
+        source: decision.source,
+        role: decision.role,
+        rule: decision.rule_name,
+        index: decision.index
+      }.compact
+      options.merge!(metadata)
+
+      Filter::Error.new(filter, type, **options)
+    end
+
+    def rewrap_error(error, name)
+      Filter::Error.new(error.filter, error.type, name: name, **error.options)
+    end
 
     def get_errors_by_index(children)
       children.flat_map.with_index do |child, i|

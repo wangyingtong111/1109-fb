@@ -5,6 +5,9 @@ pt-BR:
         invalid: é inválido
         invalid_type: não é um(a) %{type} válido(a)
         missing: é obrigatório
+        ambiguous_candidates: is ambiguous between %{roles}
+        candidate_role_conflict: selected rule %{role} is not accepted by this group (expected %{roles})
+        invalid_candidates: no candidate rule accepts this value (%{rules})
     types:
       array: array
       boolean: boolean

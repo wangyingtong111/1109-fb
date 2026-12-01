@@ -5,6 +5,9 @@ ja:
         invalid: は無効です
         invalid_type: は無効な %{type} です
         missing: が必要です
+        ambiguous_candidates: is ambiguous between %{roles}
+        candidate_role_conflict: selected rule %{role} is not accepted by this group (expected %{roles})
+        invalid_candidates: no candidate rule accepts this value (%{rules})
     types:
       array: 配列
       boolean: ブール

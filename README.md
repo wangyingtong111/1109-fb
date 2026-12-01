@@ -285,6 +285,87 @@ With `:index_errors` set to `false` the error would have been:
 {:favorite_numbers=>[{:error=>:invalid_type, :type=>"array"}]}
 ```
 
+##### Candidate dispatch
+
+An array element may admit more than one interpretation (for example an old
+zero-padded code that is text and a new numeric code that is an integer).
+Declare an ordered set of candidate rules with `candidate` inside the array
+block. Each row is resolved once, in definition order, and only the selected
+rule's converted value is passed to the action. The historical single-filter
+array form is unchanged.
+
+```ruby
+class SupplyOrder < ActiveInteraction::Base
+  array :refs, marker: :kind, value: :code do
+    candidate :numeric, tags: [:integer, :new] do
+      integer
+    end
+    candidate :text, tags: [:string, :old] do
+      string
+    end
+  end
+
+  def execute
+    refs
+  end
+end
+
+SupplyOrder.run(refs: [
+  { kind: :numeric, code: 7 },   # => Integer 7
+  { code: '007' },                # ambiguous: both rules accept '007'
+  { kind: :text, code: '007' }   # => String '007' (leading zero kept)
+]).errors.details
+# => {:"refs[1]"=>
+#      [{:error=>:ambiguous_candidates,
+#        :roles=>"numeric, text",
+#        :candidate_roles=>[:numeric, :text],
+#        :source=>:shape, :index=>1}]}
+```
+
+Resolution follows a fixed order:
+
+1. An explicit business marker (the `:marker` key in a row hash, a
+   `ActiveInteraction::CandidateTagged` value, or the `marker:` argument of
+   `CandidateSet#resolve`) selects that exact role. If the declared rule
+   rejects the content, the error is reported against that rule and row index;
+   other candidates are never tried as a fallback.
+2. Otherwise the array's `:default_role` applies. It is scoped to that array
+   (one local group), and a per-row marker always wins.
+3. Otherwise every candidate is trialed. Exactly one acceptance auto-selects it
+   (`source: :shape`); several acceptances produce an `:ambiguous_candidates`
+   error that lists every interpretation; none produces an indexed error on
+   the rule that failed.
+
+The processed array stays a plain `Array` for business code (it is an
+`ActiveInteraction::CandidateArray` that also carries the review). Use
+`outcome.refs.review` (or `ActiveInteraction::CandidateSet#review`) to inspect
+each item's selected `role`, `source` (`:explicit`, `:group_default` or
+`:shape`), status, per-candidate trials, and the contiguous confirmable runs
+and adjacent statuses for batch review. Re-running the same rows keeps the
+definition order and error positions.
+
+Candidate trials are pure conversions: they build fresh inputs and never run
+the action or mutate the outer interaction's validated values. A resolved row
+can be handed to a child action as a tagged value
+(`decision.tagged` / `ActiveInteraction::CandidateTagged.new(value, role)`);
+the child re-validates the same role. Passing the whole `CandidateArray` to a
+different child group preserves each row's selected role as well. A role the
+child's group does not accept is an explicit `:candidate_role_conflict`, and a
+typed object (for example an `Integer` reaching a text-only group) is an
+ordinary `:invalid_type` conflict instead of being stringified.
+
+The same engine is usable without an interaction:
+
+```ruby
+set = ActiveInteraction::CandidateSet.new([
+  ActiveInteraction::Candidate.new(:integer, filter: ActiveInteraction::IntegerFilter.new(:ref)),
+  ActiveInteraction::Candidate.new(:string, filter: ActiveInteraction::StringFilter.new(:ref))
+])
+set.resolve(7, marker: 'integer').value        # => 7
+set.resolve('007').status                        # => :ambiguous
+set.resolve('007', marker: 'string').value       # => "007"
+```
+
 #### Boolean
 
 Boolean filters convert the strings `"1"`, `"true"`, and `"on"`

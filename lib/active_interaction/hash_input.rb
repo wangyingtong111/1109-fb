@@ -30,7 +30,7 @@ module ActiveInteraction
 
       @errors ||=
         child_errors.map do |error|
-          Filter::Error.new(error.filter, error.type, name: :"#{@filter.name}.#{error.name}")
+          Filter::Error.new(error.filter, error.type, name: :"#{@filter.name}.#{error.name}", **error.options)
         end.freeze
     end
 

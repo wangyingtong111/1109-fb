@@ -5,6 +5,9 @@ en:
         invalid: is invalid
         invalid_type: is not a valid %{type}
         missing: is required
+        ambiguous_candidates: is ambiguous between %{roles}
+        candidate_role_conflict: selected rule %{role} is not accepted by this group (expected %{roles})
+        invalid_candidates: no candidate rule accepts this value (%{rules})
     types:
       array: array
       boolean: boolean
