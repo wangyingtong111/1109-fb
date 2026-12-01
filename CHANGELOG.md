@@ -7,6 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 * Anchor `postal_code_format` with `\z` instead of `\Z` so the generated regex no longer accepts a trailing newline (e.g. `"123456\n"` is now correctly rejected). Fixes #902
 * `ISO3166::Data.register` no longer mutates the `translations` hash passed by the caller (it was transforming the caller's keys to symbols in place)
+* Add `ISO3166::CustomDirectory` for importing hierarchical custom entries as a validated batch. A `#plan` preflight reviews parent relations, allowed levels and cycles without touching the live query surface; only a valid `#commit` publishes an immutable snapshot, while older snapshots keep already-issued entries interpretable. Local codes stay scoped to their country, so a matching short code in another country is never used as a default parent fallback.
 
 ## [8.1.0](https://github.com/countries/countries/releases/tag/v8.1.0') (2026/01/02 09:14 +00:00)
 

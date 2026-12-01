@@ -364,6 +364,29 @@ ISO3166::Data.register(
 ISO3166::Country.new('LOL').iso_short_name == 'Happy Country'
 ```
 
+## Importing Hierarchical Custom Directories
+
+When a whole region table is imported at once, use `ISO3166::CustomDirectory` to review the batch before any of it becomes queryable. `#plan` validates parent references, allowed levels and cycles against the current (or an explicitly given) snapshot and returns a plan that keeps the source file location for fixing failures. Nothing is published until `#commit` succeeds, so incomplete custom objects never reach the live lookup.
+
+```ruby
+directory = ISO3166::CustomDirectory.new(allowed_levels: %w[region city community])
+
+plan = directory.plan(
+  [
+    { code: 'R1', country: 'CN', name: 'North Region', type: 'region', level: 'region' },
+    { code: 'C1', country: 'CN', name: 'Lakeside', type: 'community', level: 'community', parent_code: 'R1' }
+  ],
+  source_file: 'imports/regions.xlsx'
+)
+
+plan.valid?      # => true
+snapshot = plan.commit
+
+directory.find('CN', 'C1').parent.code # => 'R1'
+```
+
+Each commit stores an immutable snapshot. Entries already handed out for an old receipt keep resolving their parents against the snapshot they came from, and `directory.snapshot(version)` reads any historical directory. Local codes are always scoped by country: the same short code in another country is ambiguous and is never used as a default parent fallback. A migration plan also reports children that move with a migrated parent (`plan.moves`) and references retained for historical attribution (`plan.historical_references`).
+
 ## Mongoid
 
 Mongoid support has been added. It is required automatically if Mongoid is defined in your project.

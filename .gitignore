@@ -22,4 +22,5 @@ tmp
 Gemfile.lock
 bin/rspec
 examples.txt
+smoke/
 /.rbenv-gemsets
