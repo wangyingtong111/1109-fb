@@ -121,6 +121,177 @@ RSpec.describe ActiveInteraction::DateFilter, :filter do
       end
     end
 
+    context 'with a DualInput' do
+      let(:whole) { '2025-03-02' }
+
+      context 'when the fragments agree with the whole value' do
+        let(:value) do
+          ActiveInteraction::DualInput.new(
+            whole,
+            ActiveInteraction::GroupedInput.new(
+              '1' => '2025',
+              '2' => '3',
+              '3' => '2'
+            )
+          )
+        end
+
+        it 'returns the shared Date' do
+          expect(result.value).to eql Date.new(2025, 3, 2)
+          expect(result.errors).to be_empty
+        end
+      end
+
+      context 'when a fragment contradicts the whole value' do
+        let(:value) do
+          ActiveInteraction::DualInput.new(
+            whole,
+            ActiveInteraction::GroupedInput.new(
+              '1' => '2025',
+              '2' => '3',
+              '3' => '3'
+            )
+          )
+        end
+
+        it 'reports a conflict naming the offending fragment' do
+          error = result.errors.first
+
+          expect(error).to be_an_instance_of ActiveInteraction::Filter::Error
+          expect(error.type).to be :conflict
+          expect(error.options[:fragments]).to contain_exactly(
+            an_object_having_attributes(name: :day, value: '3', source: :input)
+          )
+          expect(error.options[:whole]).to eql Date.new(2025, 3, 2).iso8601
+        end
+
+        it 'does not pick either value' do
+          expect(result.value).to eql value
+        end
+      end
+
+      context 'when the fragments are incomplete' do
+        let(:value) do
+          ActiveInteraction::DualInput.new(
+            whole,
+            ActiveInteraction::GroupedInput.new('3' => '9')
+          )
+        end
+
+        it 'reports the missing fragments while keeping the historical type' do
+          error = result.errors.first
+
+          expect(error.type).to be :invalid_type
+          expect(error.options[:fragments].map { |fragment| fragment[:name] })
+            .to contain_exactly(:year, :month)
+        end
+      end
+
+      context 'when the whole value is explicitly blank' do
+        let(:value) do
+          ActiveInteraction::DualInput.new(
+            '',
+            ActiveInteraction::GroupedInput.new(
+              '1' => '2025',
+              '2' => '3',
+              '3' => '2'
+            )
+          )
+        end
+
+        it 'defers to the fragments' do
+          expect(result.value).to eql Date.new(2025, 3, 2)
+          expect(result.errors).to be_empty
+        end
+      end
+    end
+
+    context 'with a partial (base-backed) GroupedInput' do
+      let(:base) { Date.new(2025, 1, 31) }
+
+      before do
+        options[:base] = -> { base }
+      end
+
+      context 'with only a changed month' do
+        let(:value) { ActiveInteraction::GroupedInput.new('2' => '3') }
+
+        it 'inherits the year and day from the base' do
+          expect(result.value).to eql Date.new(2025, 3, 31)
+        end
+      end
+
+      context 'when the inherited combination is invalid' do
+        let(:value) { ActiveInteraction::GroupedInput.new('2' => '2') }
+
+        it 'keeps inherited values in the validation and reports sources' do
+          error = result.errors.first
+
+          expect(error.type).to be :invalid_fragment
+          expect(error.options[:fragments]).to include(
+            an_object_having_attributes(name: :year, source: :base, value: 2025),
+            an_object_having_attributes(name: :month, source: :input, value: '2'),
+            an_object_having_attributes(name: :day, source: :base, value: 31)
+          )
+        end
+      end
+
+      context 'with an explicitly blank fragment' do
+        let(:value) do
+          ActiveInteraction::GroupedInput.new('2' => '2', '3' => '')
+        end
+
+        it 'reports the blank fragment instead of inheriting it' do
+          error = result.errors.first
+
+          expect(error.type).to be :missing_fragment
+          expect(error.options[:fragments]).to contain_exactly(
+            an_object_having_attributes(name: :day, value: '', source: :missing)
+          )
+        end
+      end
+
+      context 'with no fragments at all' do
+        let(:value) { ActiveInteraction::GroupedInput.new }
+
+        it 'returns the base value' do
+          expect(result.value).to eql base
+        end
+      end
+
+      context 'with a matching whole value' do
+        let(:value) do
+          ActiveInteraction::DualInput.new(
+            '2025-03-31',
+            ActiveInteraction::GroupedInput.new('2' => '3')
+          )
+        end
+
+        it 'merges when the whole value equals the composed value' do
+          expect(result.value).to eql Date.new(2025, 3, 31)
+          expect(result.errors).to be_empty
+        end
+      end
+
+      context 'with a contradictory whole value' do
+        let(:value) do
+          ActiveInteraction::DualInput.new(
+            '2025-03-30',
+            ActiveInteraction::GroupedInput.new('2' => '3')
+          )
+        end
+
+        it 'reports the inherited fragment that conflicts' do
+          error = result.errors.first
+
+          expect(error.type).to be :conflict
+          expect(error.options[:fragments]).to include(
+            an_object_having_attributes(name: :day, source: :base, value: 31)
+          )
+        end
+      end
+    end
+
     context 'with an invalid GroupedInput' do
       context 'empty' do
         let(:value) { ActiveInteraction::GroupedInput.new }

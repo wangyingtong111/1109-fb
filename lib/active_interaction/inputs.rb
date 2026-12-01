@@ -142,9 +142,11 @@ module ActiveInteraction
           filter_level = filter_level.filters[key]
 
           break false if filter_level.nil? || input_level.nil?
-          break false unless input_level.key?(key) || input_level.key?(key_to_s)
+          present = input_level.key?(key) || input_level.key?(key_to_s)
+          break false unless present
 
           input_level = input_level[key] || input_level[key_to_s]
+          input_level = input_level.grouped_input if input_level.is_a?(DualInput)
         else
           index = key_or_index
           filter_level = filter_level.filters.first.last
@@ -188,8 +190,26 @@ module ActiveInteraction
     def assign_to_grouped_input!(inputs, key, index, value)
       key = key.to_sym
 
-      inputs[key] = GroupedInput.new unless inputs[key].is_a?(GroupedInput)
-      inputs[key][index] = value
+      existing = inputs[key]
+
+      grouped_input =
+        case existing
+        when DualInput
+          existing.grouped_input
+        when GroupedInput
+          existing
+        else
+          GroupedInput.new.tap do |group|
+            inputs[key] =
+              if inputs.key?(key)
+                DualInput.new(existing, group)
+              else
+                group
+              end
+          end
+        end
+
+      grouped_input[index] = value
     end
   end
 end

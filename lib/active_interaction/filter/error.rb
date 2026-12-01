@@ -7,13 +7,16 @@ module ActiveInteraction
     # A validation error that occurs while processing the filter.
     class Error
       # @private
-      def initialize(filter, type, name: nil)
+      def initialize(filter, type, name: nil, **options)
         @filter = filter
         @name = name || filter.name
         @type = type
 
-        @options = {}
-        options[:type] = I18n.translate("#{Base.i18n_scope}.types.#{filter.class.slug}") if type == :invalid_type
+        @options = options
+        if type == :invalid_type
+          options[:type] =
+            I18n.translate("#{Base.i18n_scope}.types.#{filter.class.slug}")
+        end
       end
 
       # The filter the error occured on.

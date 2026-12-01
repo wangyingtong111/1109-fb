@@ -93,10 +93,11 @@ RSpec.describe ActiveInteraction::Inputs do
           )
         end
 
-        it 'groups the inputs into a GroupedInput' do
+        it 'keeps the simple input and the grouped input together' do
           expect(result).to eq(
-            key: ActiveInteraction::GroupedInput.new(
-              '1' => :value1
+            key: ActiveInteraction::DualInput.new(
+              :value2,
+              ActiveInteraction::GroupedInput.new('1' => :value1)
             )
           )
         end

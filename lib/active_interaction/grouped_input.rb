@@ -7,8 +7,8 @@ module ActiveInteraction
   class GroupedInput
     include Comparable
 
+    # @return [Hash{String => Object}] the fragments that were submitted.
     attr_reader :data
-    protected :data
 
     def initialize(**data)
       @data = data

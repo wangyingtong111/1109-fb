@@ -2,9 +2,13 @@ es:
   active_interaction:
     errors:
       messages:
+        conflict: "entra en conflicto con el/los fragmento(s) %{fragments} (valor completo: %{whole})"
         invalid: es inválido
+        invalid_base: no se puede usar como base para una fecha parcial
+        invalid_fragment: no forma una fecha válida (%{fragments})
         invalid_type: no es un %{type} válido
         missing: es requerido
+        missing_fragment: falta %{fragments}
     types:
       array: array
       boolean: boolean

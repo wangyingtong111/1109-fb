@@ -115,7 +115,9 @@ module ActiveInteraction
       raise NoDefaultError, name unless default?
 
       value = raw_default(context)
-      raise InvalidDefaultError, "#{name}: #{value.inspect}" if value.is_a?(GroupedInput)
+      if value.is_a?(GroupedInput) || value.is_a?(DualInput)
+        raise InvalidDefaultError, "#{name}: #{value.inspect}"
+      end
 
       if value.nil?
         nil

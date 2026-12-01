@@ -1,3 +1,16 @@
+# [Unreleased][]
+
+## Added
+
+- Date and time filters keep both a whole value and grouped (`1i`/`2i`/...)
+  fragments instead of letting one overwrite the other. Compatible duplicates
+  are accepted while contradictory inputs produce a `:conflict` error naming
+  the responsible fragment and its source.
+- A `base` option for date and time filters enables partial edits: omitted
+  fragments are inherited from the base, explicitly blank fragments are
+  reported, and invalid combinations describe which fragment came from the
+  input and which from the base.
+
 # [5.5.0][] (2025-02-02)
 
 ## Added

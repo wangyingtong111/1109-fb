@@ -2,9 +2,13 @@ pt-BR:
   active_interaction:
     errors:
       messages:
+        conflict: "entra em conflito com o(s) fragmento(s) %{fragments} (valor completo: %{whole})"
         invalid: é inválido
+        invalid_base: não pode ser usado como base para uma data parcial
+        invalid_fragment: não forma uma data válida (%{fragments})
         invalid_type: não é um(a) %{type} válido(a)
         missing: é obrigatório
+        missing_fragment: falta %{fragments}
     types:
       array: array
       boolean: boolean

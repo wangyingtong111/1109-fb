@@ -2,9 +2,13 @@ fr:
   active_interaction:
     errors:
       messages:
+        conflict: "est en conflit avec le(s) fragment(s) %{fragments} (valeur complète : %{whole})"
         invalid: est invalide
+        invalid_base: ne peut pas servir de base à une date partielle
+        invalid_fragment: ne forme pas une date valide (%{fragments})
         invalid_type: a un type invalide (%{type})
         missing: est obligatoire
+        missing_fragment: "%{fragments} est manquant"
     types:
       array: tableau
       boolean: booléen

@@ -2,9 +2,13 @@ ja:
   active_interaction:
     errors:
       messages:
+        conflict: "はフラグメント %{fragments} と競合しています（完全な値: %{whole}）"
         invalid: は無効です
+        invalid_base: を部分日付のベースとして使用できません
+        invalid_fragment: は有効な日付を構成できません（%{fragments}）
         invalid_type: は無効な %{type} です
         missing: が必要です
+        missing_fragment: に %{fragments} が不足しています
     types:
       array: 配列
       boolean: ブール

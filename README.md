@@ -460,6 +460,22 @@ date :birthday,
   format: '%Y-%m-%d'
 ```
 
+Rails style multiparameter inputs (`birthday(1i)`, `birthday(2i)`, ...) are
+grouped together. When both a whole value and grouped fragments are submitted,
+the filter keeps the value only when they agree; a contradiction adds a
+`:conflict` error that names the offending fragment instead of silently
+choosing one representation.
+
+Use the `base` option to opt in to partial edits. Omitted fragments are
+inherited from the base (a value or a Proc evaluated with the filter), while an
+explicitly blank fragment is reported rather than inherited. This makes it
+possible to change just one part of a date:
+
+``` rb
+date :birthday,
+  base: -> { current_user.birthday }
+```
+
 ##### DateTime
 
 ``` rb
