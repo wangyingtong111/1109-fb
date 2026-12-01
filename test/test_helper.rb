@@ -4,8 +4,17 @@ ENV["RAILS_ENV"] = "test"
 require_relative "../test/dummy/config/environment"
 ActiveRecord::Migrator.migrations_paths = [File.expand_path("../test/dummy/db/migrate", __dir__)]
 require "rails/test_help"
-require "minitest/mock"
-require "webmock/minitest"
+begin
+  require "minitest/mock"
+rescue LoadError
+  # minitest 6+ ships mocks in a separate gem; only needed by stubbing tests.
+end
+begin
+  require "webmock/minitest"
+rescue LoadError
+  # webmock is only needed by the webhook delivery method tests. Allow the rest
+  # of the suite to run in minimal gem environments (e.g. offline sandboxes).
+end
 
 # Load fixtures from the engine
 ActiveSupport::TestCase.fixture_paths = [File.expand_path("fixtures", __dir__)]

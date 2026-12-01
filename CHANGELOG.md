@@ -1,5 +1,8 @@
 ### Unreleased
 
+* Persist each enqueued channel as a `Noticed::Delivery` stage (`enqueued` -> `delivered`). `Noticed::EventJob` now reconciles existing stages before dispatching, so reprocessing an event only enqueues missing channels and keeps finished history intact. Direct batch enqueueing is still supported and reconciles against the same stages.
+* Add `Noticed::Event#retry_delivery` and `Noticed::Notification#retry_delivery` to re-enqueue a business channel or a single recipient's notification record without duplicating stages.
+
 ### 3.2.0
 
 * Add `--parent` option to `rails g noticed:notifier`. Set a default with `config.generators { |g| g.notifier parent: "BaseNotifier" }`

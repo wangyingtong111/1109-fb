@@ -348,6 +348,29 @@ class IosNotifier < Noticed::Event
 end
 ```
 
+#### Delivery stages and reprocessing
+
+Each enqueued channel is recorded as a `Noticed::Delivery` stage, keyed by the event, the recipient notification (nil for bulk deliveries), and the delivery method. A stage starts as `enqueued` when the `Noticed::EventJob` pre-checks the event and only becomes `delivered` once the corresponding delivery job actually finishes:
+
+```ruby
+event.deliveries.pluck(:delivery_method, :status)
+# => [["email", "delivered"], ["test", "enqueued"]]
+```
+
+Because the pre-check (provisioning stages) and the actual dispatch are separate steps, re-running the `Noticed::EventJob` for the same event is idempotent. It reconciles the existing `enqueued`/`delivered` stages first and only enqueues the channels that were never provisioned. Finished history is left untouched, and recipients never have to infer duplicates from the number of jobs in a queue.
+
+Jobs that are enqueued directly (for example with `deliver_by.job(notification).enqueue` or `ActiveJob.perform_all_later`) still reconcile against the same stages, so quick batch enqueueing keeps working.
+
+Retries are explicit and stay attached to the original stage, distinguishing a retry of the whole business channel from a retry of a single recipient's notification record:
+
+```ruby
+# Re-enqueue one channel across the whole event
+event.retry_delivery(:email, status: :delivered)
+
+# Re-enqueue the channels for one original notification record
+notification.retry_delivery(:email)
+```
+
 #### Tip: Extracting Delivery Method Configurations
 
 If you want to reuse delivery method configurations across multiple Notifiers, you can extract them into a module and include them in your Notifiers.

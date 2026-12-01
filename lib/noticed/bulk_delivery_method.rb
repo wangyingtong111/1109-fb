@@ -21,9 +21,13 @@ module Noticed
       return false if config.has_key?(:if) && !evaluate_option(:if)
       return false if config.has_key?(:unless) && evaluate_option(:unless)
 
-      run_callbacks :deliver do
+      result = run_callbacks :deliver do
         deliver
       end
+
+      Noticed::Delivery.mark_delivered!(@event, delivery_method_name)
+
+      result
     end
 
     def deliver
