@@ -188,6 +188,101 @@ def list_users(request):
 Note that the response's items key is `results`, not `items` - `CursorPagination`
 sets its own `items_attribute` (see [Output attribute](#output-attribute) below).
 
+### EligibilityPagination
+
+Some collections contain rows that are not valid business results yet.  For
+example, a work-list row can be hidden while it is not available to a
+downstream service, or it can be broken and need its own error path.
+`EligibilityPagination` keeps the regular `limit`/`cursor` shape, but its page
+size counts items accepted by a business resolver:
+
+```python hl_lines="1 5 18 19"
+from ninja.pagination import EligibilityDecision, EligibilityPagination, paginate
+
+
+def resolve_material(item, request):
+    if item.status == "not_ready":
+        return EligibilityDecision.excluded()
+    if item.payload is None:
+        return EligibilityDecision.invalid(
+            "material payload is missing",
+            path=["material", item.id, "payload"],
+        )
+    return EligibilityDecision.accepted(item)
+
+
+@api.get("/materials", response=list[MaterialSchema])
+@paginate(
+    EligibilityPagination,
+    resolver=resolve_material,
+    rule="material-readiness",
+    version="2026-12",
+)
+def materials(request):
+    return Material.objects.all()
+```
+
+The resolver may return:
+
+- a plain value or `EligibilityDecision.accepted(value)` - count the item;
+- `False`, `None`, or `EligibilityDecision.excluded()` - omit it silently;
+- `EligibilityDecision.invalid(error, path=...)` or raise
+  `EligibilityResolverError` - keep an error path for the source item.
+
+The response adds count provenance and continuation information:
+
+```json
+{
+  "items": ["A", "C"],
+  "count": 2,
+  "count_status": "exact",
+  "count_rule": {
+    "name": "material-readiness",
+    "version": "2026-12",
+    "basis": "eligible",
+    "status": "exact",
+    "accepted": 2,
+    "rejected": 1,
+    "invalid": 0,
+    "checked": 3,
+    "unchecked": 0
+  },
+  "next": null,
+  "errors": []
+}
+```
+
+`count` counts accepted business items only.  If the current page stops before
+the source is exhausted and no trusted count was supplied, `count` is `null`
+and `count_status` is `"unknown"`; the caller may continue with `next`.
+Continuation resumes by a stable candidate key and a snapshot id, not by a
+database offset, so the last delivered item is not returned again.  Decisions
+already checked in that snapshot are reused without calling the resolver
+again.
+
+Use `on_invalid` to choose how broken items affect the page:
+
+- `"collect"` (default) - keep the error in `errors`, omit the item, and
+  continue filling the page;
+- `"stop"` - stop at the first broken item and return no `next` token;
+- `"raise"` - raise `EligibilityPageError` with the issue attached.
+
+An existing continuation keeps the rule version and decisions captured when the
+snapshot was created.  Omitting the cursor starts a new snapshot, so a resolver
+version change or a corrected row is only re-evaluated by that new version.
+
+If the business layer already knows the totals, pass `count_provider`.  It can
+return an `EligibilityCounts` object (or an equivalent dictionary) with
+`accepted`, `rejected`, `invalid`, `rule`, and `version`.  The totals are used
+only when `rule` and `version` match the snapshot's eligibility rule; otherwise
+the page keeps `count_status="unknown"` and reports the mismatching
+`reported_version`.
+
+`EligibilityPagination` also works with async views and async resolvers.  The
+plain `LimitOffsetPagination` and `PageNumberPagination` contracts are
+unchanged - opt in to eligibility pagination explicitly when a collection needs
+it.
+
 ## Accessing pagination parameters in the view
 
 Pass `pass_parameter` to receive the paginator's parsed `Input` in your view,

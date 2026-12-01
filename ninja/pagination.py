@@ -1,8 +1,11 @@
 import binascii
 import inspect
+import json
+import threading
 from abc import ABC, abstractmethod
 from base64 import b64decode, b64encode
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
+from dataclasses import dataclass
 from functools import partial, wraps
 from math import inf
 from typing import (
@@ -15,6 +18,7 @@ from typing import (
     get_origin,
 )
 from urllib import parse
+from uuid import uuid4
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import QuerySet
@@ -576,6 +580,1032 @@ class CursorPagination(AsyncPaginationBase):
             "previous": self._add_cursor_to_URL(base_url, previous_cursor),
             self.items_attribute: results,
         }
+
+
+_MISSING = object()
+
+
+@dataclass(frozen=True)
+class EligibilityDecision:
+    """
+    Result returned by an eligibility resolver.
+
+    A resolver may return a plain value (accepted), ``True``/``False``
+    (accepted/excluded), or one of the constructors below when the distinction
+    between a hidden item and a broken item matters.
+    """
+
+    status: str
+    value: Any = _MISSING
+    error: Any = None
+    path: Optional[list[Any]] = None
+    details: Any = None
+
+    @classmethod
+    def accepted(cls, value: Any = _MISSING) -> "EligibilityDecision":
+        return cls("accepted", value=value)
+
+    @classmethod
+    def eligible(cls, value: Any = _MISSING) -> "EligibilityDecision":
+        return cls.accepted(value)
+
+    @classmethod
+    def excluded(cls) -> "EligibilityDecision":
+        return cls("excluded")
+
+    @classmethod
+    def hidden(cls) -> "EligibilityDecision":
+        return cls.excluded()
+
+    @classmethod
+    def invalid(
+        cls,
+        error: Any,
+        *,
+        path: Optional[list[Any]] = None,
+        details: Any = None,
+    ) -> "EligibilityDecision":
+        return cls("invalid", error=error, path=path, details=details)
+
+    @classmethod
+    def failed(
+        cls,
+        error: Any,
+        *,
+        path: Optional[list[Any]] = None,
+        details: Any = None,
+    ) -> "EligibilityDecision":
+        return cls.invalid(error, path=path, details=details)
+
+    @property
+    def is_accepted(self) -> bool:
+        return self.status == "accepted"
+
+    @property
+    def is_invalid(self) -> bool:
+        return self.status == "invalid"
+
+
+@dataclass(frozen=True)
+class EligibilityCounts:
+    """
+    Counts reported by the business layer for one eligibility rule version.
+
+    A count report is only used when its rule and version match the rule used
+    by the current continuation snapshot.
+    """
+
+    accepted: int
+    rejected: int = 0
+    invalid: int = 0
+    rule: Optional[str] = None
+    version: Optional[str] = None
+
+
+EligibilityReport = EligibilityCounts
+
+
+class EligibilityResolverError(Exception):
+    """
+    Resolver exception that carries an error path through pagination.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        path: Optional[list[Any]] = None,
+        details: Any = None,
+    ) -> None:
+        super().__init__(message)
+        self.path = path
+        self.details = details
+
+
+class EligibilityPageError(Exception):
+    """
+    Raised when ``on_invalid="raise"`` encounters an unusable item.
+    """
+
+    def __init__(self, issue: "EligibilityIssue") -> None:
+        self.issue = issue
+        super().__init__(issue.message)
+
+
+class EligibilityIssue(Schema):
+    source_index: int
+    source_key: Any
+    path: list[Any]
+    message: str
+    details: Any = None
+
+
+class CountRule(Schema):
+    """
+    Describes the basis and completeness of the current ``count`` value.
+    """
+
+    name: str
+    version: Optional[str] = None
+    basis: str = "eligible"
+    status: str = "unknown"
+    accepted: int = 0
+    rejected: int = 0
+    invalid: int = 0
+    checked: int = 0
+    unchecked: Optional[int] = None
+    reported_version: Optional[str] = None
+
+
+@dataclass
+class _EligibilitySnapshot:
+    id: str
+    rule_name: str
+    rule_version: Optional[str]
+    source_length: Optional[int]
+    resolved: dict[str, EligibilityDecision]
+    decisions: dict[tuple[str, int], EligibilityDecision]
+    issues: dict[tuple[str, int], EligibilityIssue]
+    accepted: int = 0
+    rejected: int = 0
+    invalid: int = 0
+    exhausted: bool = False
+    report: Optional[EligibilityCounts] = None
+    report_checked: bool = False
+    reported_version: Optional[str] = None
+
+    @property
+    def checked(self) -> int:
+        return len(self.decisions)
+
+
+class EligibilityRule:
+    """
+    Small helper for binding metadata to an eligibility resolver.
+    """
+
+    def __init__(
+        self,
+        resolver: Callable[..., Any],
+        *,
+        name: str = "eligibility",
+        version: Optional[str] = None,
+    ) -> None:
+        self.resolver = resolver
+        self.name = name
+        self.version = version
+
+    def __call__(self, item: Any, request: Any = None, **params: Any) -> Any:
+        return _invoke_resolver(self.resolver, item, request, params)
+
+
+class EligibilityPagination(AsyncPaginationBase):
+    """
+    Paginate by items that pass a business eligibility resolver.
+
+    The page size counts accepted business items, not raw queryset rows.
+    Continuation is based on an opaque snapshot token and a stable candidate
+    key; it never slices the source with a database offset.  ``count`` is
+    ``None`` with ``count_status="unknown"`` until the snapshot is exhausted or
+    the business supplies matching-version counts.
+    """
+
+    class Input(Schema):
+        limit: int = Field(
+            settings.PAGINATION_PER_PAGE,
+            ge=1,
+            le=(
+                settings.PAGINATION_MAX_LIMIT
+                if settings.PAGINATION_MAX_LIMIT != inf
+                else None
+            ),
+        )
+        page_size: Optional[int] = Field(None, ge=1)
+        cursor: Optional[str] = None
+        continuation: Optional[str] = None
+
+    class Output(Schema):
+        items: list[Any]
+        count: Optional[int] = None
+        count_status: str = "unknown"
+        count_rule: CountRule
+        next: Optional[str] = None
+        errors: list[EligibilityIssue] = Field(default_factory=list)
+
+    def __init__(
+        self,
+        resolver: Optional[Callable[..., Any]] = None,
+        *,
+        rule: Optional[str] = None,
+        version: Optional[str] = None,
+        count_provider: Optional[Callable[..., Any]] = None,
+        on_invalid: str = "collect",
+        on_error: Optional[str] = None,
+        max_limit: int = settings.PAGINATION_MAX_LIMIT,
+        max_scan: Optional[int] = None,
+        key: Optional[Callable[[Any], Any]] = None,
+        pass_parameter: Optional[str] = None,
+        **kwargs: Any,
+    ) -> None:
+        if resolver is None:
+            resolver = kwargs.pop("eligibility", None)
+        if resolver is None:
+            resolver = kwargs.pop("predicate", None)
+        if resolver is None:
+            raise ConfigError("EligibilityPagination requires a resolver")
+
+        if "error_mode" in kwargs:
+            on_invalid = kwargs.pop("error_mode")
+        if on_error is not None:
+            on_invalid = on_error
+        if on_invalid == "continue":
+            on_invalid = "collect"
+        if on_invalid not in {"collect", "stop", "raise"}:
+            raise ConfigError('on_invalid must be one of "collect", "stop", or "raise"')
+
+        resolver_source = resolver
+        rule_object: Optional[EligibilityRule] = None
+        if isinstance(resolver, EligibilityRule):
+            rule_object = resolver
+            resolver = resolver.resolver
+        self._rule_object = rule_object
+
+        if not callable(resolver):
+            resolve = getattr(resolver, "resolve", None)
+            if not callable(resolve):
+                raise ConfigError(
+                    "Eligibility resolver must be callable or expose resolve()"
+                )
+            resolver = resolve
+        self._resolver_source = resolver_source
+        self.resolver = resolver
+        self.rule_name = (
+            rule
+            or (
+                rule_object.name
+                if rule_object is not None
+                else getattr(resolver_source, "rule_name", None)
+            )
+            or getattr(resolver_source, "name", None)
+            or getattr(resolver, "__name__", "eligibility")
+        )
+        self._version_override = version
+        self.rule_version = self._current_rule_version()
+
+        if count_provider is None:
+            count_provider = getattr(resolver_source, "counts", None)
+        if count_provider is None and rule_object is not None:
+            count_provider = getattr(rule_object, "counts", None)
+        self.count_provider = count_provider
+        self.on_invalid = on_invalid
+        self.max_limit = max_limit
+        self.max_scan = max_scan
+        self.key = key
+        self._snapshots: dict[str, _EligibilitySnapshot] = {}
+        self._snapshots_lock = threading.Lock()
+        self.max_snapshots = 128
+        super().__init__(pass_parameter=pass_parameter, **kwargs)
+
+    def _current_rule_version(self) -> Optional[str]:
+        if self._version_override is not None:
+            return str(self._version_override)
+        for source in (self._rule_object, self._resolver_source):
+            if source is None:
+                continue
+            value = getattr(source, "version", None)
+            if value is None:
+                value = getattr(source, "rule_version", None)
+            if value is not None:
+                return str(value)
+        return None
+
+    def _get_page_size(self, pagination: Input) -> int:
+        requested = getattr(pagination, "page_size", None) or getattr(
+            pagination, "limit", settings.PAGINATION_PER_PAGE
+        )
+        return min(requested, self.max_limit)
+
+    def _source_iterator(self, source: Any) -> Any:
+        return iter(source)
+
+    def _source_length(self, source: Any) -> Optional[int]:
+        if isinstance(source, QuerySet):
+            return None
+        try:
+            return len(source)
+        except TypeError:
+            return None
+
+    def _candidate_key(self, item: Any, index: int) -> str:
+        if self.key is not None:
+            value = self.key(item)
+            return f"key:{_json_key(value)}"
+
+        if isinstance(item, Mapping):
+            for field in ("id", "pk", "key"):
+                if field in item:
+                    return f"{field}:{_json_key(item[field])}"
+
+        pk = getattr(item, "pk", None)
+        if pk is not None:
+            meta = getattr(item, "_meta", None)
+            label = getattr(meta, "label_lower", type(item).__name__)
+            return f"{label}:{_json_key(pk)}"
+
+        for field in ("id", "pk", "key"):
+            value = getattr(item, field, None)
+            if value is not None:
+                return f"{field}:{_json_key(value)}"
+
+        return f"index:{index}"
+
+    def _open_snapshot(
+        self,
+        encoded_cursor: Optional[str],
+        source: Any,
+    ) -> tuple[_EligibilitySnapshot, Optional[dict[str, Any]]]:
+        if not encoded_cursor:
+            snapshot = _EligibilitySnapshot(
+                id=uuid4().hex,
+                rule_name=self.rule_name,
+                rule_version=self._current_rule_version(),
+                source_length=self._source_length(source),
+                resolved={},
+                decisions={},
+                issues={},
+            )
+            with self._snapshots_lock:
+                self._snapshots[snapshot.id] = snapshot
+                while len(self._snapshots) > self.max_snapshots:
+                    self._snapshots.pop(next(iter(self._snapshots)))
+            return snapshot, None
+
+        cursor = self._decode_cursor(encoded_cursor)
+        with self._snapshots_lock:
+            snapshot = self._snapshots.get(cursor["s"])
+        if snapshot is None:
+            raise ValidationError([{"cursor": "Continuation expired"}])
+        return snapshot, cursor
+
+    def _decode_cursor(self, encoded_cursor: str) -> dict[str, Any]:
+        try:
+            raw = b64decode(encoded_cursor.encode("ascii"), validate=True)
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError
+            snapshot_id = data["s"]
+            key = data["k"]
+            position = data["p"]
+            occurrence = data["o"]
+            delivered = data["d"]
+            if not isinstance(snapshot_id, str) or not snapshot_id:
+                raise ValueError
+            if not isinstance(key, str):
+                raise ValueError
+            if not isinstance(position, int) or position < 0:
+                raise ValueError
+            if not isinstance(occurrence, int) or occurrence < 0:
+                raise ValueError
+            if not isinstance(delivered, int) or delivered < 0:
+                raise ValueError
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            UnicodeDecodeError,
+            binascii.Error,
+        ) as e:
+            raise ValidationError([{"cursor": "Invalid Cursor"}]) from e
+        return data
+
+    @staticmethod
+    def _encode_cursor(
+        snapshot: _EligibilitySnapshot,
+        key: str,
+        occurrence: int,
+        position: int,
+        delivered: int,
+    ) -> str:
+        data = {
+            "s": snapshot.id,
+            "k": key,
+            "o": occurrence,
+            # p is the original source position, kept for audit and error
+            # diagnosis.  Resuming uses k/o, never this candidate offset.
+            "p": position,
+            # d is how many items this snapshot has delivered locally.  It is
+            # deliberately separate from p.
+            "d": delivered,
+        }
+        raw = json.dumps(data, separators=(",", ":"), ensure_ascii=True)
+        return b64encode(raw.encode("utf-8")).decode("ascii")
+
+    @staticmethod
+    def _add_cursor_to_URL(url: str, cursor: Optional[str]) -> Optional[str]:
+        if cursor is None:
+            return None
+        (scheme, netloc, path, query, fragment) = parse.urlsplit(url)
+        query_dict = parse.parse_qs(query, keep_blank_values=True)
+        query_dict.pop("continuation", None)
+        query_dict["cursor"] = [cursor]
+        query = parse.urlencode(sorted(query_dict.items()), doseq=True)
+        return parse.urlunsplit((scheme, netloc, path, query, fragment))
+
+    def _get_reported_counts(
+        self,
+        snapshot: _EligibilitySnapshot,
+        source: Any,
+        request: HttpRequest,
+        params: dict[str, Any],
+    ) -> Optional[EligibilityCounts]:
+        if snapshot.report_checked:
+            return snapshot.report
+
+        snapshot.report_checked = True
+        if self.count_provider is None:
+            return None
+
+        try:
+            raw = _invoke_count_provider(self.count_provider, source, request, params)
+            if inspect.isawaitable(raw):
+                raise ConfigError("Async count providers require an async view")
+            report = _coerce_counts(raw)
+        except ConfigError:
+            raise
+        except Exception:
+            report = None
+
+        if report is None:
+            return None
+
+        if report.version is not None:
+            snapshot.reported_version = str(report.version)
+        if report.rule is not None and str(report.rule) != snapshot.rule_name:
+            return None
+        if report.version is not None and str(report.version) != snapshot.rule_version:
+            return None
+        if snapshot.rule_version is not None and report.version is None:
+            return None
+
+        if report.accepted < 0 or report.rejected < 0 or report.invalid < 0:
+            return None
+
+        snapshot.report = report
+        return report
+
+    async def _aget_reported_counts(
+        self,
+        snapshot: _EligibilitySnapshot,
+        source: Any,
+        request: HttpRequest,
+        params: dict[str, Any],
+    ) -> Optional[EligibilityCounts]:
+        if snapshot.report_checked:
+            return snapshot.report
+
+        snapshot.report_checked = True
+        if self.count_provider is None:
+            return None
+
+        try:
+            raw = _invoke_count_provider(self.count_provider, source, request, params)
+            if inspect.isawaitable(raw):
+                raw = await raw
+            report = _coerce_counts(raw)
+        except ConfigError:
+            raise
+        except Exception:
+            report = None
+
+        if report is None:
+            return None
+
+        if report.version is not None:
+            snapshot.reported_version = str(report.version)
+        if report.rule is not None and str(report.rule) != snapshot.rule_name:
+            return None
+        if report.version is not None and str(report.version) != snapshot.rule_version:
+            return None
+        if snapshot.rule_version is not None and report.version is None:
+            return None
+
+        if report.accepted < 0 or report.rejected < 0 or report.invalid < 0:
+            return None
+
+        snapshot.report = report
+        return report
+
+    def _resolve_sync(
+        self,
+        item: Any,
+        request: HttpRequest,
+        params: dict[str, Any],
+    ) -> EligibilityDecision:
+        try:
+            raw = _invoke_resolver(self.resolver, item, request, params)
+            if inspect.isawaitable(raw):
+                raise ConfigError("Async eligibility resolvers require an async view")
+            return _coerce_decision(raw, item)
+        except ConfigError:
+            raise
+        except EligibilityResolverError as e:
+            return EligibilityDecision.invalid(
+                str(e),
+                path=e.path or None,
+                details=e.details,
+            )
+        except PydanticValidationError as e:
+            errors = e.errors()
+            path = list(errors[0].get("loc", ())) if errors else None
+            return EligibilityDecision.invalid(errors, path=path)
+        except Exception as e:
+            return EligibilityDecision.invalid(e)
+
+    async def _resolve_async(
+        self,
+        item: Any,
+        request: HttpRequest,
+        params: dict[str, Any],
+    ) -> EligibilityDecision:
+        try:
+            raw = _invoke_resolver(self.resolver, item, request, params)
+            if inspect.isawaitable(raw):
+                raw = await raw
+            return _coerce_decision(raw, item)
+        except ConfigError:
+            raise
+        except EligibilityResolverError as e:
+            return EligibilityDecision.invalid(
+                str(e),
+                path=e.path or None,
+                details=e.details,
+            )
+        except PydanticValidationError as e:
+            errors = e.errors()
+            path = list(errors[0].get("loc", ())) if errors else None
+            return EligibilityDecision.invalid(errors, path=path)
+        except Exception as e:
+            return EligibilityDecision.invalid(e)
+
+    @staticmethod
+    def _issue_for(
+        decision: EligibilityDecision,
+        source_index: int,
+        source_key: str,
+    ) -> EligibilityIssue:
+        error = decision.error
+        details = None
+        if isinstance(error, list):
+            details = error
+            message = "Invalid candidate"
+        else:
+            message = str(error) if error is not None else "Invalid candidate"
+        if decision.details is not None:
+            details = decision.details
+        if decision.path is None:
+            path = ["source", source_index]
+        elif isinstance(decision.path, (list, tuple)):
+            path = list(decision.path)
+        else:
+            path = [decision.path]
+        return EligibilityIssue(
+            source_index=source_index,
+            source_key=source_key,
+            path=path,
+            message=message,
+            details=details,
+        )
+
+    def _store_decision(
+        self,
+        snapshot: _EligibilitySnapshot,
+        cache_key: tuple[str, int],
+        source_key: str,
+        source_index: int,
+        decision: EligibilityDecision,
+    ) -> Optional[EligibilityIssue]:
+        existing = snapshot.decisions.get(cache_key)
+        if existing is None:
+            snapshot.decisions[cache_key] = decision
+            if decision.is_accepted:
+                snapshot.accepted += 1
+            elif decision.is_invalid:
+                snapshot.invalid += 1
+            else:
+                snapshot.rejected += 1
+
+        if decision.is_invalid:
+            issue = snapshot.issues.get(cache_key)
+            if issue is None:
+                issue = self._issue_for(decision, source_index, source_key)
+                snapshot.issues[cache_key] = issue
+            return issue
+        return None
+
+    def _page_size(self, pagination: Input) -> int:
+        return self._get_page_size(pagination)
+
+    def _cursor_value(self, pagination: Input) -> Optional[str]:
+        return getattr(pagination, "cursor", None) or getattr(
+            pagination, "continuation", None
+        )
+
+    def _build_result(
+        self,
+        snapshot: _EligibilitySnapshot,
+        items: list[Any],
+        request: HttpRequest,
+        *,
+        last_examined: Optional[tuple[str, int, int]],
+        exhausted: bool,
+        stopped: bool,
+        report: Optional[EligibilityCounts],
+    ) -> dict[str, Any]:
+        count_exact = exhausted or report is not None
+        if report is not None:
+            accepted = report.accepted
+            rejected = report.rejected
+            invalid = report.invalid
+        else:
+            accepted = snapshot.accepted
+            rejected = snapshot.rejected
+            invalid = snapshot.invalid
+
+        if snapshot.source_length is not None:
+            unchecked = max(snapshot.source_length - snapshot.checked, 0)
+        elif exhausted:
+            unchecked = 0
+        else:
+            unchecked = None
+
+        next_url = None
+        if (
+            not exhausted
+            and not stopped
+            and last_examined is not None
+            and (len(items) > 0 or snapshot.checked > 0)
+        ):
+            key, occurrence, position = last_examined
+            cursor = self._encode_cursor(
+                snapshot,
+                key=key,
+                occurrence=occurrence,
+                position=position,
+                delivered=snapshot.accepted,
+            )
+            next_url = self._add_cursor_to_URL(request.build_absolute_uri(), cursor)
+
+        issues = sorted(snapshot.issues.values(), key=lambda issue: issue.source_index)
+        return {
+            self.items_attribute: items,
+            "count": accepted if count_exact else None,
+            "count_status": "exact" if count_exact else "unknown",
+            "count_rule": {
+                "name": snapshot.rule_name,
+                "version": snapshot.rule_version,
+                "basis": "eligible",
+                "status": "exact" if count_exact else "unknown",
+                "accepted": accepted,
+                "rejected": rejected,
+                "invalid": invalid,
+                "checked": snapshot.checked,
+                "unchecked": unchecked,
+                "reported_version": snapshot.reported_version,
+            },
+            "next": next_url,
+            "errors": [issue.model_dump() for issue in issues],
+        }
+
+    def paginate_queryset(
+        self,
+        queryset: QuerySet,
+        pagination: Input,
+        request: HttpRequest,
+        **params: Any,
+    ) -> Any:
+        page_size = self._page_size(pagination)
+        snapshot, cursor = self._open_snapshot(self._cursor_value(pagination), queryset)
+        report = self._get_reported_counts(snapshot, queryset, request, params)
+
+        items: list[Any] = []
+        seen: dict[str, int] = {}
+        last_examined: Optional[tuple[str, int, int]] = None
+        exhausted = False
+        stopped = False
+        resumed = cursor is None
+        scanned = 0
+        index = -1
+        iterator = self._source_iterator(queryset)
+
+        while True:
+            try:
+                item = next(iterator)
+            except StopIteration:
+                exhausted = True
+                break
+            index += 1
+
+            key = self._candidate_key(item, index)
+            occurrence = seen.get(key, 0)
+            seen[key] = occurrence + 1
+            cache_key = (key, occurrence)
+
+            if cursor is not None and not resumed:
+                if key == cursor["k"] and occurrence == cursor["o"]:
+                    resumed = True
+                continue
+
+            decision = snapshot.decisions.get(cache_key)
+            issue: Optional[EligibilityIssue] = None
+            if decision is None:
+                decision = snapshot.resolved.get(key)
+                if decision is None:
+                    decision = self._resolve_sync(item, request, params)
+                    snapshot.resolved[key] = decision
+                issue = self._store_decision(snapshot, cache_key, key, index, decision)
+            elif decision.is_invalid:
+                issue = snapshot.issues.get(cache_key)
+
+            if issue is not None:
+                if self.on_invalid == "raise":
+                    raise EligibilityPageError(issue)
+                if self.on_invalid == "stop":
+                    stopped = True
+                    last_examined = None
+                    break
+
+            last_examined = (key, occurrence, index)
+            scanned += 1
+
+            if decision.is_accepted:
+                value = item if decision.value is _MISSING else decision.value
+                items.append(value)
+
+            if len(items) >= page_size or (
+                self.max_scan is not None and scanned >= self.max_scan
+            ):
+                try:
+                    next(iterator)
+                except StopIteration:
+                    exhausted = True
+                break
+
+        if cursor is not None and not resumed and exhausted:
+            raise ValidationError([{"cursor": "Continuation position not found"}])
+
+        if exhausted:
+            snapshot.exhausted = True
+
+        return self._build_result(
+            snapshot,
+            items,
+            request,
+            last_examined=last_examined,
+            exhausted=exhausted or snapshot.exhausted,
+            stopped=stopped,
+            report=report,
+        )
+
+    async def apaginate_queryset(
+        self,
+        queryset: QuerySet,
+        pagination: Input,
+        request: HttpRequest,
+        **params: Any,
+    ) -> Any:
+        page_size = self._page_size(pagination)
+        snapshot, cursor = self._open_snapshot(self._cursor_value(pagination), queryset)
+        report = await self._aget_reported_counts(snapshot, queryset, request, params)
+
+        items: list[Any] = []
+        seen: dict[str, int] = {}
+        last_examined: Optional[tuple[str, int, int]] = None
+        exhausted = False
+        stopped = False
+        resumed = cursor is None
+        scanned = 0
+        index = -1
+
+        if isinstance(queryset, QuerySet) or hasattr(queryset, "__aiter__"):
+            iterator = queryset.__aiter__()
+            is_async_iterator = True
+        else:
+            iterator = iter(queryset)
+            is_async_iterator = False
+
+        while True:
+            try:
+                if is_async_iterator:
+                    item = await iterator.__anext__()
+                else:
+                    item = next(iterator)
+            except (StopIteration, StopAsyncIteration):
+                exhausted = True
+                break
+            index += 1
+
+            key = self._candidate_key(item, index)
+            occurrence = seen.get(key, 0)
+            seen[key] = occurrence + 1
+            cache_key = (key, occurrence)
+
+            if cursor is not None and not resumed:
+                if key == cursor["k"] and occurrence == cursor["o"]:
+                    resumed = True
+                continue
+
+            decision = snapshot.decisions.get(cache_key)
+            issue: Optional[EligibilityIssue] = None
+            if decision is None:
+                decision = snapshot.resolved.get(key)
+                if decision is None:
+                    decision = await self._resolve_async(item, request, params)
+                    snapshot.resolved[key] = decision
+                issue = self._store_decision(snapshot, cache_key, key, index, decision)
+            elif decision.is_invalid:
+                issue = snapshot.issues.get(cache_key)
+
+            if issue is not None:
+                if self.on_invalid == "raise":
+                    raise EligibilityPageError(issue)
+                if self.on_invalid == "stop":
+                    stopped = True
+                    last_examined = None
+                    break
+
+            last_examined = (key, occurrence, index)
+            scanned += 1
+
+            if decision.is_accepted:
+                value = item if decision.value is _MISSING else decision.value
+                items.append(value)
+
+            if len(items) >= page_size or (
+                self.max_scan is not None and scanned >= self.max_scan
+            ):
+                try:
+                    if is_async_iterator:
+                        await iterator.__anext__()
+                    else:
+                        next(iterator)
+                except (StopIteration, StopAsyncIteration):
+                    exhausted = True
+                break
+
+        if cursor is not None and not resumed and exhausted:
+            raise ValidationError([{"cursor": "Continuation position not found"}])
+
+        if exhausted:
+            snapshot.exhausted = True
+
+        return self._build_result(
+            snapshot,
+            items,
+            request,
+            last_examined=last_examined,
+            exhausted=exhausted or snapshot.exhausted,
+            stopped=stopped,
+            report=report,
+        )
+
+
+DeliverablePagination = EligibilityPagination
+QualifiedPagination = EligibilityPagination
+FilteredPagination = EligibilityPagination
+
+
+def _json_key(value: Any) -> str:
+    return repr(value)
+
+
+def _invoke_resolver(
+    resolver: Callable[..., Any],
+    item: Any,
+    request: Any,
+    params: dict[str, Any],
+) -> Any:
+    try:
+        signature = inspect.signature(resolver)
+    except (TypeError, ValueError):
+        return resolver(item, request=request, **params)
+
+    parameters = list(signature.parameters.values())
+    has_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters)
+    has_request_keyword = any(
+        p.name == "request"
+        and p.kind
+        not in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.VAR_POSITIONAL,
+        )
+        for p in parameters
+    )
+    if has_kwargs or has_request_keyword:
+        return resolver(item, request=request, **params)
+
+    positional = [
+        p
+        for p in parameters
+        if p.kind
+        in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        )
+    ]
+    if len(positional) >= 2:
+        return resolver(item, request, **params)
+    return resolver(item)
+
+
+def _invoke_count_provider(
+    provider: Callable[..., Any],
+    source: Any,
+    request: Any,
+    params: dict[str, Any],
+) -> Any:
+    try:
+        signature = inspect.signature(provider)
+    except (TypeError, ValueError):
+        return provider(source, request=request, **params)
+
+    parameters = list(signature.parameters.values())
+    has_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters)
+    has_request_keyword = any(
+        p.name == "request"
+        and p.kind
+        not in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.VAR_POSITIONAL,
+        )
+        for p in parameters
+    )
+    if has_kwargs or has_request_keyword:
+        return provider(source, request=request, **params)
+    if not parameters:
+        return provider()
+    positional = [
+        p
+        for p in parameters
+        if p.kind
+        in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        )
+    ]
+    if len(positional) >= 2:
+        return provider(source, request, **params)
+    return provider(source)
+
+
+def _coerce_counts(raw: Any) -> Optional[EligibilityCounts]:
+    if raw is None:
+        return None
+    if isinstance(raw, EligibilityCounts):
+        return raw
+    if isinstance(raw, Mapping):
+        try:
+            return EligibilityCounts(
+                accepted=int(raw["accepted"]),
+                rejected=int(raw.get("rejected", 0)),
+                invalid=int(raw.get("invalid", 0)),
+                rule=raw.get("rule"),
+                version=raw.get("version"),
+            )
+        except (KeyError, TypeError, ValueError):
+            return None
+    return None
+
+
+def _coerce_decision(raw: Any, item: Any) -> EligibilityDecision:
+    if isinstance(raw, EligibilityDecision):
+        return raw
+    if raw is True:
+        return EligibilityDecision.accepted(item)
+    if raw is False or raw is None:
+        return EligibilityDecision.excluded()
+    if isinstance(raw, Mapping):
+        status = raw.get("status", raw.get("decision"))
+        if status is not None:
+            status_value = str(status).lower()
+            if status_value in {"accepted", "eligible", "valid", "visible"}:
+                value = raw.get("value", item)
+                return EligibilityDecision.accepted(value)
+            if status_value in {"excluded", "hidden", "rejected"}:
+                return EligibilityDecision.excluded()
+            if status_value in {"invalid", "error", "failed", "broken"}:
+                return EligibilityDecision.invalid(
+                    raw.get("error", raw.get("details", "Invalid candidate")),
+                    path=raw.get("path"),
+                )
+        if raw.get("accepted") is True or raw.get("eligible") is True:
+            return EligibilityDecision.accepted(raw.get("value", item))
+        if raw.get("accepted") is False or raw.get("eligible") is False:
+            return EligibilityDecision.excluded()
+        if "error" in raw:
+            return EligibilityDecision.invalid(raw["error"], path=raw.get("path"))
+        if "value" in raw:
+            return EligibilityDecision.accepted(raw["value"])
+    return EligibilityDecision.accepted(raw)
 
 
 def paginate(
