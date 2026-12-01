@@ -81,6 +81,7 @@ module Mobility
   class Error < StandardError
   end
 
+  require "mobility/locale_aliases"
   require "mobility/backend"
   require "mobility/backends"
   require "mobility/plugin"
@@ -136,6 +137,7 @@ module Mobility
 
     def reset_translations_class
       @translations_class = nil
+      reset_locale_aliases!
     end
 
     # @!group Locale Accessors
@@ -185,6 +187,119 @@ module Mobility
     end
     alias_method :normalized_locale, :normalize_locale
 
+    # Locale aliases explicitly declared by the application.
+    #
+    # Mobility does not infer aliases from similar spellings. Only tags
+    # declared here (or on a translations class) are treated as equivalent.
+    # @return [Hash,Array,String,Symbol,nil]
+    def locale_aliases
+      @locale_aliases ||= {}
+    end
+
+    # Declare locale aliases used for backend reads and writes.
+    # @param [Hash,Array,String,Symbol,nil] aliases
+    # @return [Hash,Array,String,Symbol,nil]
+    def locale_aliases=(aliases)
+      @locale_alias_config_conflict = extract_locale_alias_conflict(aliases)
+      @locale_alias_registry = LocaleAliases.build(
+        aliases,
+        conflict: locale_alias_conflict
+      )
+      @locale_aliases = aliases
+    end
+
+    # Conflict policy used when an alias group contains different values.
+    # @return [Symbol]
+    def locale_alias_conflict
+      @locale_alias_config_conflict || @locale_alias_conflict_policy || :raise
+    end
+
+    # Set the default conflict policy for locale aliases.
+    # @param [Symbol,String,Boolean] policy
+    def locale_alias_conflict=(policy)
+      @locale_alias_config_conflict = nil
+      @locale_alias_conflict_policy = LocaleAliases.build(nil, conflict: policy).conflict_policy
+      @locale_alias_registry = LocaleAliases.build(
+        @locale_aliases,
+        conflict: @locale_alias_conflict_policy
+      )
+    end
+
+    alias locale_conflict locale_alias_conflict
+    alias locale_conflict= locale_alias_conflict=
+
+    def configure_locale_aliases(aliases = nil, conflict_value = nil, conflict: conflict_value, **options)
+      if aliases.nil?
+        aliases = options.delete(:aliases) || options.delete(:locale_aliases)
+      end
+      aliases = options if aliases.nil? && !options.empty?
+      self.locale_alias_conflict = conflict if conflict
+      self.locale_aliases = aliases
+      self
+    end
+
+    def validate_locale_aliases!(aliases = locale_aliases, conflict: locale_alias_conflict)
+      LocaleAliases.validate!(aliases, conflict: conflict)
+    end
+
+    alias validate_locale_alias! validate_locale_aliases!
+
+    # Current immutable alias registry. The registry follows later changes to
+    # +Mobility.locale_aliases+.
+    # @return [Mobility::LocaleAliases::Map]
+    def locale_alias_registry
+      cache_key = [@locale_aliases.hash, locale_alias_conflict]
+      if @locale_alias_registry_key != cache_key
+        @locale_alias_registry_key = cache_key
+        @locale_alias_registry = LocaleAliases.build(
+          @locale_aliases,
+          conflict: locale_alias_conflict
+        )
+      end
+      @locale_alias_registry
+    end
+
+    def reset_locale_aliases!
+      @locale_aliases = nil
+      @locale_alias_registry = nil
+      @locale_alias_registry_key = nil
+      @locale_alias_conflict_policy = nil
+      @locale_alias_config_conflict = nil
+    end
+
+    # Resolve a locale to its explicitly declared canonical locale.
+    def resolve_locale(locale)
+      locale_alias_registry.canonical(locale)
+    end
+
+    alias canonical_locale resolve_locale
+    alias normalize_locale_alias resolve_locale
+    alias canonical_locale_for resolve_locale
+
+    # Return all explicitly declared tags in a locale's alias group.
+    def locale_aliases_for(locale)
+      locale_alias_registry.tags_for(locale)
+    end
+
+    alias locale_sources_for locale_aliases_for
+    alias source_locales_for locale_aliases_for
+
+    # True only when both tags are identical or declared as aliases. Similar
+    # but undeclared tags (e.g. +fr-CA+ and +fr_CA+) are not equivalent.
+    def locale_equivalent?(one, other)
+      locale_alias_registry.equivalent?(one, other)
+    end
+
+    alias locales_equivalent? locale_equivalent?
+    alias same_locale? locale_equivalent?
+
+    # True when the locale tag is part of an explicitly declared alias group.
+    def locale_alias?(locale)
+      locale_alias_registry.declared?(locale)
+    end
+
+    alias declared_locale_alias? locale_alias?
+
     # Return normalized locale accessor name
     # @param [String,Symbol] attribute
     # @param [String,Symbol] locale
@@ -214,8 +329,20 @@ module Mobility
     # Raises InvalidLocale exception if the locale passed in is present but not available.
     # @param [String,Symbol] locale
     # @raise [InvalidLocale] if locale is present but not available
-    def enforce_available_locales!(locale)
-      raise Mobility::InvalidLocale.new(locale) unless (locale.nil? || available_locales.include?(locale.to_sym))
+    def enforce_available_locales!(locale, aliases: nil)
+      available = locale.nil? || available_locales.include?(locale.to_sym)
+      unless available || locale.nil?
+        canonical = resolve_locale(locale)
+        available = canonical.to_s == locale.to_s ? false : available_locales.include?(canonical.to_sym)
+        if !available && aliases && aliases != true
+          local_aliases = aliases.is_a?(LocaleAliases::Map) ?
+            aliases :
+            LocaleAliases.build(aliases, conflict: locale_alias_conflict)
+          available = local_aliases.declared?(locale)
+        end
+        available ||= locale_alias?(locale)
+      end
+      raise Mobility::InvalidLocale.new(locale) unless available
     end
 
     # Returns available locales. Defaults to I18n.available_locales, but will
@@ -244,6 +371,23 @@ module Mobility
       locale = locale.to_sym if String === locale
       validate_locale!(locale) if locale
       storage[:mobility_locale] = locale
+    end
+
+    def extract_locale_alias_conflict(aliases)
+      return unless aliases.is_a?(Hash)
+      direct = aliases[:conflict] || aliases[:conflicts] || aliases[:on_conflict] ||
+        aliases[:policy] || aliases[:locale_conflict] ||
+        aliases[:locale_conflicts] || aliases[:on_locale_conflict] ||
+        aliases[:locale_alias_conflict]
+      return direct if direct
+
+      aliases.each_value do |value|
+        next unless value.is_a?(Hash)
+        nested = value[:conflict] || value[:on_conflict] ||
+          value[:policy] || value[:locale_conflict]
+        return nested if nested
+      end
+      nil
     end
   end
 

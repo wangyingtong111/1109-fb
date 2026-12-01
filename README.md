@@ -414,6 +414,42 @@ class Post < ApplicationRecord
 end
 ```
 
+### Locale Aliases
+
+Locale tags are compared literally by default. If historical data uses a
+different spelling for the same locale, declare the equivalence explicitly:
+
+```ruby
+Mobility.locale_aliases = { "fr-CA" => ["fr_CA"] }
+```
+
+The key is the canonical locale for new writes; the aliases are used as read
+fallbacks. Mobility does not infer aliases from similar-looking tags, so
+`fr-CA`/`fr_CA` remain different unless declared as above.
+
+Existing records are never normalized by a read. If both raw tags contain
+different values, reads raise `Mobility::LocaleAliases::Conflict`, which
+reports each original tag and value. Set a conflict policy when duplicate
+values may be coalesced:
+
+```ruby
+Mobility.locale_aliases = { "fr-CA" => ["fr_CA"], conflict: :coalesce }
+```
+
+With `:coalesce`, equal values produce one canonical write while retaining the
+original source tags in `locale_source_report`. Distinct values still conflict.
+Use `conflict: :defer` to collect conflicts on
+`locale_alias_conflicts` instead of raising at write time.
+
+An explicit merge collapses the historical entries into the canonical locale:
+
+```ruby
+word.merge_locales(:name, :"fr-CA", "Plan Canada")
+```
+
+The locale alias options can also be set on the `locale_aliases` plugin, either
+globally or per translated attribute.
+
 ### Setting the Locale
 
 It may not always be desirable to use `I18n.locale` to set the locale for

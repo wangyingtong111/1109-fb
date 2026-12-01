@@ -47,7 +47,12 @@ Works with {Mobility::Plugin}. (Subclassed by {Mobility::Translations}.)
     # This is overridden by backend plugin to exclude mixed-in backend options.
     def validate_options(options)
       plugin_keys = self.class.included_plugins.map { |p| Plugins.lookup_name(p) }
-      extra_keys = options.keys - plugin_keys
+      locale_alias_keys = [
+        :locale_aliases, :locale_alias, :locale_conflict, :locale_conflicts,
+        :on_locale_conflict, :locale_alias_conflict, :conflict, :conflicts,
+        :on_conflict, :policy, :conflict_strategy, :locale_policy
+      ]
+      extra_keys = options.keys - plugin_keys - locale_alias_keys
       raise InvalidOptionKey, "No plugin configured for these keys: #{extra_keys.join(', ')}." unless extra_keys.empty?
     end
 

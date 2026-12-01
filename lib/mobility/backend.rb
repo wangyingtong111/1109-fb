@@ -1,4 +1,6 @@
 # frozen-string-literal: true
+require "mobility/backend/locale_aliasing"
+
 module Mobility
 =begin
 
@@ -130,6 +132,7 @@ On top of this, a backend will normally:
     # Extend included class with +setup+ method and other class methods
     def self.included(base)
       base.extend ClassMethods
+      base.prepend LocaleAliasing
     end
 
     # Defines setup hooks for backend to customize model class.

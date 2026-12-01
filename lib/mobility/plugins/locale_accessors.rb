@@ -26,7 +26,11 @@ available locales for a Rails application) will be used by default.
         if locales = options[:locale_accessors]
           locales = Mobility.available_locales if locales == true
           names.each do |name|
+            normalized_locales = {}
             locales.each do |locale|
+              normalized_locales[Mobility.normalize_locale(locale)] = locale
+            end
+            normalized_locales.each_value do |locale|
               define_locale_reader(name, locale)
               define_locale_writer(name, locale)
             end

@@ -143,6 +143,54 @@ Defines:
           @mobility_backends ||= MobilityBackends.new(self)
         end
 
+        # Explicitly merge all raw locales in an alias group into the
+        # canonical locale for a translated attribute.
+        def merge_locales(attribute, locale = Mobility.locale, value = nil, **options)
+          mobility_backends[attribute.to_sym].merge_locales(locale, value, **options)
+        end
+
+        alias merge_locale merge_locales
+        alias merge_locales! merge_locales
+        alias merge_locale! merge_locales
+
+        # Return the raw locale tags backing a translated attribute's alias
+        # group, without changing any stored records.
+        def locale_sources(attribute, locale = Mobility.locale)
+          mobility_backends[attribute.to_sym].locale_sources(locale)
+        end
+
+        alias source_locales locale_sources
+
+        def locale_source_report(attribute, locale = Mobility.locale)
+          mobility_backends[attribute.to_sym].locale_source_report(locale)
+        end
+
+        alias translation_sources locale_source_report
+
+        def read_with_source(attribute, locale = Mobility.locale, **options)
+          mobility_backends[attribute.to_sym].read_with_source(locale, **options)
+        end
+
+        alias read_with_locale read_with_source
+
+        def locale_alias_conflicts(attribute = nil)
+          if attribute
+            mobility_backends[attribute.to_sym].locale_alias_conflicts
+          else
+            mobility_backends.each_value.flat_map(&:locale_alias_conflicts)
+          end
+        end
+
+        alias deferred_locale_conflicts locale_alias_conflicts
+
+        def clear_locale_alias_conflicts(attribute = nil)
+          if attribute
+            mobility_backends[attribute.to_sym].clear_locale_alias_conflicts
+          else
+            mobility_backends.each_value(&:clear_locale_alias_conflicts)
+          end
+        end
+
         def initialize_dup(other)
           @mobility_backends = nil
           super
