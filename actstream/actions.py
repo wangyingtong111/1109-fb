@@ -2,8 +2,10 @@ from django.apps import apps
 from django.utils.translation import gettext_lazy as _
 from django.utils.timezone import now
 from django.contrib.contenttypes.models import ContentType
+from django.db import IntegrityError, transaction
 
 from actstream import settings
+from actstream.exceptions import IdempotencyConflict
 from actstream.signals import action
 from actstream.registry import check
 
@@ -105,9 +107,19 @@ def is_following(user, obj, flag=''):
 def action_handler(verb, **kwargs):
     """
     Handler function to create Action instance upon action signal call.
+
+    Pass ``idempotency_source`` and ``idempotency_key`` (both together) to
+    register the command idempotently: re-sending the same command from the
+    same source returns the originally created action untouched, while a
+    different source may use the same key for its own action. Re-using a
+    source/key pair with a different verb, actor, target or action_object
+    raises :class:`actstream.exceptions.IdempotencyConflict`. Without these
+    arguments every call creates a new action, as before.
     """
     kwargs.pop('signal', None)
     actor = kwargs.pop('sender')
+    idempotency_source = kwargs.pop('idempotency_source', None)
+    idempotency_key = kwargs.pop('idempotency_key', None)
 
     # We must store the untranslated string
     # If verb is an ugettext_lazyed string, fetch the original string
@@ -136,5 +148,56 @@ def action_handler(verb, **kwargs):
                     ContentType.objects.get_for_model(obj))
     if settings.USE_JSONFIELD and len(kwargs):
         newaction.data = kwargs
-    newaction.save(force_insert=True)
+    if idempotency_source is None and idempotency_key is None:
+        newaction.save(force_insert=True)
+        return newaction
+    if idempotency_source is None or idempotency_key is None:
+        raise ValueError(
+            'idempotency_source and idempotency_key must be given together')
+    return _register_idempotent(newaction, idempotency_source, idempotency_key)
+
+
+def _register_idempotent(newaction, source, key):
+    """
+    Saves ``newaction`` while registering the command under the
+    ``source``/``key`` pair, or returns the action recorded by the first
+    successful registration of that same command.
+    """
+    registry = apps.get_model('actstream', 'actionidempotency')
+    intent = registry.intent_from_action(newaction)
+    existing = registry.objects.filter(
+        source=source, key=key).select_related('action').first()
+    if existing is not None:
+        return _reuse_or_conflict(existing, intent)
+    try:
+        with transaction.atomic():
+            newaction.save(force_insert=True)
+            registry.objects.create(
+                source=source,
+                key=key,
+                action=newaction,
+                verb=intent['verb'],
+                actor_content_type_id=intent['actor'][0],
+                actor_object_id=intent['actor'][1],
+                target_content_type_id=intent['target'][0],
+                target_object_id=intent['target'][1],
+                action_object_content_type_id=intent['action_object'][0],
+                action_object_object_id=intent['action_object'][1],
+            )
+    except IntegrityError:
+        # A concurrent registration of the same command committed first.
+        # The attempt above was rolled back completely, so re-read the
+        # committed record instead of exposing a half-written credential.
+        existing = registry.objects.filter(
+            source=source, key=key).select_related('action').first()
+        if existing is None:
+            raise
+        return _reuse_or_conflict(existing, intent)
     return newaction
+
+
+def _reuse_or_conflict(record, intent):
+    changed = record.intent_differences(intent)
+    if changed:
+        raise IdempotencyConflict(record, changed)
+    return record.action

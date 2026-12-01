@@ -165,6 +165,95 @@ class Action(models.Model):
             'actstream_detail', args=[self.pk])
 
 
+class ActionIdempotency(models.Model):
+    """
+    Optional idempotency registration for an :class:`Action`.
+
+    When a command is sent with ``idempotency_source`` and
+    ``idempotency_key``, the intent (the verb plus the actor, target and
+    action_object roles with their concrete object classes) is stored here
+    the first time the command succeeds. Re-sending the same command from
+    the same source returns the original action instead of creating a
+    duplicate, while a different source may use the same key for its own
+    command.
+    """
+    source = models.CharField(max_length=255, db_index=True)
+    key = models.CharField(max_length=255, db_index=True)
+
+    action = models.OneToOneField(
+        Action, related_name='idempotency', on_delete=models.CASCADE
+    )
+
+    verb = models.CharField(max_length=255)
+
+    actor_content_type = models.ForeignKey(
+        ContentType, related_name='+', on_delete=models.CASCADE
+    )
+    actor_object_id = models.CharField(max_length=255)
+
+    target_content_type = models.ForeignKey(
+        ContentType, blank=True, null=True,
+        related_name='+', on_delete=models.CASCADE
+    )
+    target_object_id = models.CharField(
+        max_length=255, blank=True, null=True
+    )
+
+    action_object_content_type = models.ForeignKey(
+        ContentType, blank=True, null=True,
+        related_name='+', on_delete=models.CASCADE
+    )
+    action_object_object_id = models.CharField(
+        max_length=255, blank=True, null=True
+    )
+
+    created = models.DateTimeField(default=now, db_index=True)
+
+    class Meta:
+        unique_together = ('source', 'key')
+
+    def __str__(self):
+        return '{}:{} -> {}'.format(self.source, self.key, self.action_id)
+
+    @staticmethod
+    def intent_from_action(action):
+        """
+        Builds the intent mapping for an :class:`Action` instance, keyed by
+        role. Object references are stored as ``(content_type_id,
+        object_id)`` pairs so that the concrete object class is part of the
+        intent even when primary keys coincide across models.
+        """
+        return {
+            'verb': action.verb,
+            'actor': (action.actor_content_type_id, action.actor_object_id),
+            'target': (action.target_content_type_id,
+                       action.target_object_id),
+            'action_object': (action.action_object_content_type_id,
+                              action.action_object_object_id),
+        }
+
+    def intent_differences(self, intent):
+        """
+        Compares the stored intent with the given one (as built by
+        :meth:`intent_from_action`) and returns the list of roles whose
+        original conditions changed.
+        """
+        changed = []
+        if self.verb != intent['verb']:
+            changed.append('verb')
+        for role in ('actor', 'target', 'action_object'):
+            content_type_id, object_id = intent[role]
+            if object_id is not None:
+                object_id = str(object_id)
+            stored = (
+                getattr(self, '%s_content_type_id' % role),
+                getattr(self, '%s_object_id' % role),
+            )
+            if stored != (content_type_id, object_id):
+                changed.append(role)
+        return changed
+
+
 # convenient accessors
 actor_stream = Action.objects.actor
 action_object_stream = Action.objects.action_object

@@ -49,3 +49,47 @@ and `GenericForeignKeys <https://docs.djangoproject.com/en/dev/ref/contrib/conte
 
 Actions are generated in a manner independent of how you wish to query them so they can be queried later to generate different streams based on all possible associations.
 
+
+Idempotent registration
+=======================
+
+If the same command may be delivered more than once (for example when a
+frontend and a review system each confirm the same list), you can register
+actions idempotently by passing ``idempotency_source`` and
+``idempotency_key`` together.
+
+.. code-block:: python
+
+    action.send(request.user, verb='reviewed', target=group,
+                idempotency_source='import', idempotency_key='K1')
+
+The first successful call creates the action and stores the intent (the verb
+plus the actor, target and action_object roles with their concrete object
+classes) in an ``ActionIdempotency`` record, scoped by the ``(source, key)``
+pair:
+
+- Re-sending the same command from the same source returns the original
+  action untouched; its timestamp and extra data are never overwritten and
+  no duplicate row is created.
+- A different source may use the same key for its own command, so two
+  systems can each register their own ``K1`` action.
+- Re-using a source/key pair with a different verb, actor, target or
+  action_object raises
+  :class:`actstream.exceptions.IdempotencyConflict`, whose ``changed``
+  attribute lists the roles that differ from the original intent.
+- The action and its idempotency record are written in one transaction, so
+  a rolled back batch can simply re-send the original command; commands
+  that never succeeded leave no registration behind.
+
+Existing registrations can be queried through the ``ActionIdempotency``
+model.
+
+.. code-block:: python
+
+    from actstream.models import ActionIdempotency
+
+    record = ActionIdempotency.objects.get(source='import', key='K1')
+    record.action  # the action created by the first successful command
+
+Calls without ``idempotency_source``/``idempotency_key`` keep the previous
+behavior and create a new action on every call.
