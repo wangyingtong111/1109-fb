@@ -19,6 +19,7 @@ from werkzeug.datastructures import Headers
 from werkzeug.exceptions import BadRequestKeyError
 from werkzeug.exceptions import HTTPException
 from werkzeug.exceptions import InternalServerError
+from werkzeug.exceptions import NotFound
 from werkzeug.routing import BuildError
 from werkzeug.routing import MapAdapter
 from werkzeug.routing import RequestRedirect
@@ -872,7 +873,19 @@ class Flask(App):
         if isinstance(e, RoutingException):
             return e
 
-        handler = self._find_error_handler(e, ctx.request.blueprints)
+        blueprints = ctx.request.blueprints
+
+        if isinstance(e, NotFound) and ctx.request.routing_exception is e:
+            subdomain = (
+                ctx.url_adapter.subdomain if ctx.url_adapter is not None else None
+            )
+            matched = self._find_blueprint_for_path(ctx.request.path, subdomain)
+
+            if matched is not None:
+                ctx.request._blueprints_for_error = matched
+                blueprints = matched
+
+        handler = self._find_error_handler(e, blueprints)
         if handler is None:
             return e
         return self.ensure_sync(handler)(e)  # type: ignore[no-any-return]

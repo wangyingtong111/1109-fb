@@ -294,15 +294,21 @@ Here is an example for a "404 Page Not Found" exception::
     def page_not_found(e):
         return render_template('pages/404.html')
 
-Most error handlers will simply work as expected; however, there is a caveat
-concerning handlers for 404 and 405 exceptions.  These error handlers are only
-invoked from an appropriate ``raise`` statement or a call to ``abort`` in another
-of the blueprint's view functions; they are not invoked by, e.g., an invalid URL
-access.  This is because the blueprint does not "own" a certain URL space, so
-the application instance has no way of knowing which blueprint error handler it
-should run if given an invalid URL.  If you would like to execute different
-handling strategies for these errors based on URL prefixes, they may be defined
-at the application level using the ``request`` proxy object::
+Handlers for ``404`` errors are also used for unmatched URLs under the
+blueprint's ``url_prefix``. The most specific matching blueprint is used,
+including when blueprints are nested or registered multiple times.
+
+.. versionchanged:: 3.2
+    Blueprint ``404`` handlers are called for unmatched URLs based on the
+    blueprint's URL prefix.
+
+There is still a caveat concerning handlers for ``405`` exceptions. These
+error handlers are only invoked from an appropriate ``raise`` statement or a
+call to ``abort`` in one of the blueprint's view functions. They are not
+invoked when the URL matches a rule but the request method is not allowed. If
+you would like to execute different handling strategies for these errors based
+on URL prefixes, they may be defined at the application level using the
+``request`` proxy object::
 
     @app.errorhandler(404)
     @app.errorhandler(405)

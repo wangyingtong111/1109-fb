@@ -42,6 +42,89 @@ def test_blueprint_specific_error_handling(app, client):
     assert client.get("/what-is-a-sideend").data == b"application itself says no"
 
 
+def test_blueprint_error_handler_unmatched_url(app, client):
+    archive = flask.Blueprint("archive", __name__, url_prefix="/archive")
+    preview = flask.Blueprint("preview", __name__, url_prefix="/preview")
+
+    @archive.errorhandler(404)
+    def archive_not_found(e):
+        return f"archive:{flask.request.blueprint}:{flask.request.path}", 404
+
+    @preview.errorhandler(404)
+    def preview_not_found(e):
+        return f"preview:{flask.request.blueprint}:{flask.request.path}", 404
+
+    @preview.get("/ready")
+    def ready():
+        return "ready"
+
+    archive.register_blueprint(preview)
+    app.register_blueprint(archive)
+
+    response = client.get("/archive/miss")
+    assert response.status_code == 404
+    assert response.data == b"archive:archive:/archive/miss"
+
+    response = client.get("/archive/preview/miss")
+    assert response.status_code == 404
+    assert response.data == b"preview:archive.preview:/archive/preview/miss"
+
+    response = client.get("/archived/miss")
+    assert response.status_code == 404
+    assert b"Not Found" in response.data
+
+    assert client.get("/archive/preview/ready").data == b"ready"
+
+    response = client.post("/archive/preview/ready")
+    assert response.status_code == 405
+    assert "GET" in response.headers["Allow"]
+
+
+def test_blueprint_error_handler_unmatched_url_converter(app, client):
+    archive = flask.Blueprint("archive", __name__, url_prefix="/archive")
+    version = flask.Blueprint("version", __name__, url_prefix="/v<int:version>")
+
+    @archive.errorhandler(404)
+    def archive_not_found(e):
+        return "archive", 404
+
+    @version.errorhandler(404)
+    def version_not_found(e):
+        return "version", 404
+
+    @version.get("/ready")
+    def ready(version):
+        return str(version)
+
+    archive.register_blueprint(version)
+    app.register_blueprint(archive)
+
+    assert client.get("/archive/miss").data == b"archive"
+    assert client.get("/archive/v2/miss").data == b"version"
+    assert client.get("/archive/vabc/miss").data == b"archive"
+    assert client.get("/archive/v2/ready").data == b"2"
+
+
+def test_blueprint_error_handler_multiple_mounts(app, client):
+    bp = flask.Blueprint("bp", __name__)
+
+    @bp.errorhandler(404)
+    def not_found(e):
+        return flask.request.blueprint, 404
+
+    @bp.get("/ready")
+    def ready():
+        return "ready"
+
+    app.register_blueprint(bp, url_prefix="/one")
+    app.register_blueprint(bp, url_prefix="/two", name="alt")
+
+    assert client.get("/one/miss").data == b"bp"
+    assert client.get("/two/miss").data == b"alt"
+    assert client.get("/one/ready").data == b"ready"
+    assert client.get("/two/ready").data == b"ready"
+
+
 def test_blueprint_specific_user_error_handling(app, client):
     class MyDecoratorException(Exception):
         pass

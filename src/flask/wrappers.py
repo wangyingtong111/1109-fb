@@ -30,6 +30,9 @@ class Request(RequestBase):
 
     json_module: t.Any = json
 
+    _blueprints_for_error: list[str] | None = None
+    """The blueprint names inferred for an error from an unmatched URL."""
+
     #: The internal URL rule that matched the request.  This can be
     #: useful to inspect which methods are allowed for the URL from
     #: a before/after handler (``request.url_rule.methods``) etc.
@@ -169,7 +172,14 @@ class Request(RequestBase):
         This does not necessarily match the name the blueprint was
         created with. It may have been nested, or registered with a
         different name.
+
+        .. versionchanged:: 3.2
+            If URL matching raised a 404 error, this is the blueprint whose
+            URL prefix matched, if any.
         """
+        if self._blueprints_for_error is not None:
+            return self._blueprints_for_error[0]
+
         endpoint = self.endpoint
 
         if endpoint is not None and "." in endpoint:
@@ -185,8 +195,15 @@ class Request(RequestBase):
         This will be an empty list if there is no current blueprint, or
         if URL matching failed.
 
+        .. versionchanged:: 3.2
+            If URL matching raised a 404 error, this contains the blueprint
+            whose URL prefix matched, if any.
+
         .. versionadded:: 2.0.1
         """
+        if self._blueprints_for_error is not None:
+            return self._blueprints_for_error
+
         name = self.blueprint
 
         if name is None:

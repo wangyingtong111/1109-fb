@@ -374,6 +374,11 @@ class App(Scaffold):
         #: .. versionadded:: 0.7
         self.blueprints: dict[str, Blueprint] = {}
 
+        #: Maps registered blueprint names to their effective URL prefix and
+        #: subdomain. This is used to find the blueprint that a routing
+        #: exception belongs to when no URL rule matched.
+        self._blueprint_prefixes: dict[str, tuple[str | None, str | None]] = {}
+
         #: a place where extensions can store application specific state.  For
         #: example this is where an extension could store database engines and
         #: similar things.
@@ -890,6 +895,71 @@ class App(Scaffold):
                     if handler is not None:
                         return handler
         return None
+
+    def _find_blueprint_for_path(
+        self, path: str, subdomain: str | None
+    ) -> list[str] | None:
+        """Find the most specific registered blueprint whose URL prefix
+        matches ``path``. Returns the blueprint names from the most specific
+        blueprint up through its parents, or ``None`` if no prefix matches.
+
+        This is used for routing errors, when no URL rule matched and
+        ``request.blueprints`` is therefore empty. Prefixes are matched with
+        Werkzeug rules so converters and subdomains are applied consistently
+        with the app's URL map.
+        """
+        rules: list[Rule] = []
+
+        for name, (prefix, bp_subdomain) in self._blueprint_prefixes.items():
+            if prefix is None:
+                continue
+
+            base = prefix.rstrip("/") or "/"
+            rules.append(
+                Rule(
+                    base,
+                    endpoint=name,
+                    subdomain=bp_subdomain,
+                    strict_slashes=False,
+                )
+            )
+
+            if base == "/":
+                rules.append(
+                    Rule(
+                        "/<path:__flask_blueprint_rest>",
+                        endpoint=name,
+                        subdomain=bp_subdomain,
+                        strict_slashes=False,
+                    )
+                )
+            else:
+                rules.append(
+                    Rule(
+                        f"{base}/<path:__flask_blueprint_rest>",
+                        endpoint=name,
+                        subdomain=bp_subdomain,
+                        strict_slashes=False,
+                    )
+                )
+
+        if not rules:
+            return None
+
+        url_map = Map(
+            rules,
+            default_subdomain=self.url_map.default_subdomain,
+            merge_slashes=self.url_map.merge_slashes,
+            converters=self.url_map.converters,
+        )
+        adapter = url_map.bind("localhost", subdomain=subdomain)
+
+        try:
+            name, _ = adapter.match(path, method="GET")
+        except Exception:
+            return None
+
+        return _split_blueprint_path(name)
 
     def trap_http_exception(self, e: Exception) -> bool:
         """Checks if an HTTP exception should be trapped or not.  By default

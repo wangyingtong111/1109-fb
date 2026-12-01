@@ -30,6 +30,10 @@ Unreleased
     of only lower case file extensions. :pr:`6012`
 -   Fix parsing IPv6 with port in ``run`` and the test client. :pr:`6096`
 -   Add ``app.query`` route decorator for the HTTP QUERY method.
+-   Blueprint error handlers for ``404`` are called for unmatched URLs under
+    the blueprint's URL prefix. This includes nested blueprints and prefixes
+    with converters. Error handlers are still not called for routing ``405``
+    errors.
 
 
 Version 3.1.3
