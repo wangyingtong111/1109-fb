@@ -50,6 +50,7 @@ module FriendlyId
   autoload :Slugged, "friendly_id/slugged"
   autoload :Finders, "friendly_id/finders"
   autoload :SequentiallySlugged, "friendly_id/sequentially_slugged"
+  autoload :BatchPreview, "friendly_id/batch_preview"
 
   # FriendlyId takes advantage of `extended` to do basic model setup, primarily
   # extending {FriendlyId::Base} to add {FriendlyId::Base#friendly_id
