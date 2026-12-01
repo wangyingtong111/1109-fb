@@ -8,6 +8,7 @@ from .json import JSONHandlerWS
 from .msgpack import MessagePackHandler
 from .msgpack import MessagePackHandlerWS
 from .multipart import MultipartFormHandler
+from .multipart import MultipartFormReadPlan
 from .urlencoded import URLEncodedFormHandler
 
 __all__ = (
@@ -21,5 +22,6 @@ __all__ = (
     'MessagePackHandlerWS',
     'MissingDependencyHandler',
     'MultipartFormHandler',
+    'MultipartFormReadPlan',
     'URLEncodedFormHandler',
 )

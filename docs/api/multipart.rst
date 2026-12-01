@@ -69,6 +69,62 @@ default, allowing you to use ``req.get_media()`` to iterate over the
    <multipart_cloud_upload>`. Falcon offers straightforward support for all
    of these scenarios.
 
+Replayable Read Plans
+---------------------
+
+Some applications need to inspect a form before committing it, for example to
+show the submitted attachments and text fields for review. Since multipart
+parts are read from the same non-seekable request stream, advancing past one
+part may make its input unavailable to a later save callback.
+
+Call :meth:`~falcon.media.multipart.MultipartForm.read_plan` to preflight the
+form into a replayable plan. The plan preserves submission order and allows
+duplicate field names to be located separately, while only a bounded amount of
+each part is retained in memory before spooling to a temporary file:
+
+.. tab-set::
+
+    .. tab-item:: WSGI
+        :sync: wsgi
+
+        .. code:: python
+
+            form = req.get_media()
+            plan = form.read_plan()
+
+            # Preflight: inspect metadata, or read selected parts for review.
+            for part in plan:
+                review(part.name, part.filename, part.content_type)
+
+            # Commit: every part can be read again in the original order.
+            saved = plan.save(lambda part: backend.save(part.name, part.stream))
+
+            # Close temporary streams when the review is cancelled or complete.
+            plan.cancel()
+
+    .. tab-item:: ASGI
+        :sync: asgi
+
+        .. code:: python
+
+            form = await req.get_media()
+            plan = await form.read_plan()
+
+            async for part in plan:
+                await review(part.name, part.filename, part.content_type)
+
+            saved = await plan.save_async(
+                lambda part: backend.save(part.name, part.stream)
+            )
+            plan.cancel()
+
+Parts with the same name can be retrieved together with
+:meth:`~falcon.media.multipart.MultipartFormReadPlan.getall`. A plan is also a
+context manager. If a save callback raises, the original exception is
+propagated and no part is reported as :attr:`~falcon.media.multipart.BodyPart.received`.
+The regular iterator (``for part in form``) remains fully streaming and keeps
+its low overhead for applications that do not need to replay parts.
+
 Multipart Form and Body Part Types
 ----------------------------------
 
@@ -91,6 +147,9 @@ Multipart Form and Body Part Types
 
         .. autoclass:: falcon.asgi.multipart.BodyPart
             :members:
+
+.. autoclass:: falcon.media.multipart.MultipartFormReadPlan
+    :members:
 
 .. _multipart_parser_conf:
 

@@ -930,3 +930,242 @@ def test_multipart_parse_options_default_handlers_unique():
     assert parse_options_one.media_handlers is not parse_options_two.media_handlers
     assert len(parse_options_one.media_handlers) == 1
     assert len(parse_options_two.media_handlers) >= 2
+
+
+def _make_plan_body() -> bytes:
+    return (
+        b'--BOUNDARY\r\n'
+        b'Content-Disposition: form-data; name="first"\r\n\r\n'
+        b'ONE\r\n'
+        b'--BOUNDARY\r\n'
+        b'Content-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\n'
+        b'FIRST FILE\r\n'
+        b'--BOUNDARY\r\n'
+        b'Content-Disposition: form-data; name="file"; filename="b.txt"\r\n\r\n'
+        b'SECOND FILE\r\n'
+        b'--BOUNDARY\r\n'
+        b'Content-Disposition: form-data; name="second"\r\n\r\n'
+        b'TWO\r\n'
+        b'--BOUNDARY--\r\n'
+    )
+
+
+def _make_plan():
+    body = _make_plan_body()
+    handler = media.MultipartFormHandler()
+    form = handler.deserialize(
+        io.BytesIO(body), 'multipart/form-data; boundary=BOUNDARY', len(body)
+    )
+    return form.read_plan(max_memory_size=4)
+
+
+def test_read_plan_preflights_and_replays_parts_in_order():
+    plan = _make_plan()
+
+    assert len(plan) == 4
+    assert plan
+    assert [(part.name, part.filename) for part in plan] == [
+        ('first', None),
+        ('file', 'a.txt'),
+        ('file', 'b.txt'),
+        ('second', None),
+    ]
+
+    expected = [b'ONE', b'FIRST FILE', b'SECOND FILE', b'TWO']
+    assert [part.stream.read() for part in plan] == expected
+    assert [part.stream.read() for part in plan] == expected
+
+    assert plan['first'].text == 'ONE'
+    assert plan['second'].text == 'TWO'
+    assert [part.filename for part in plan[1:3]] == ['a.txt', 'b.txt']
+    assert [part.filename for part in plan.getall('file')] == ['a.txt', 'b.txt']
+    assert plan.find('missing') is None
+    assert plan.find_all('missing') == []
+
+
+def test_read_plan_can_select_names_without_losing_duplicates():
+    body = _make_plan_body()
+    handler = media.MultipartFormHandler()
+    form = handler.deserialize(
+        io.BytesIO(body), 'multipart/form-data; boundary=BOUNDARY', len(body)
+    )
+
+    plan = form.read_plan('file')
+
+    assert [(part.name, part.filename, part.text) for part in plan] == [
+        ('file', 'a.txt', 'FIRST FILE'),
+        ('file', 'b.txt', 'SECOND FILE'),
+    ]
+
+
+def test_read_plan_keeps_streaming_iterator_unchanged():
+    body = _make_plan_body()
+    handler = media.MultipartFormHandler()
+    form = handler.deserialize(
+        io.BytesIO(body), 'multipart/form-data; boundary=BOUNDARY', len(body)
+    )
+
+    parts = list(form)
+
+    assert [part.name for part in parts] == ['first', 'file', 'file', 'second']
+
+
+def test_read_plan_save_failure_does_not_report_partial_success():
+    plan = _make_plan()
+
+    class SecondPartRejected(Exception):
+        pass
+
+    def save(part):
+        data = part.stream.read()
+        if part.name == 'second':
+            raise SecondPartRejected(data)
+        return data
+
+    with pytest.raises(SecondPartRejected) as exc_info:
+        plan.save(save)
+
+    assert exc_info.value.args == (b'TWO',)
+    assert not any(part.received for part in plan.parts)
+
+
+def test_read_plan_save_tracks_received_parts():
+    plan = _make_plan()
+
+    assert plan.save(lambda part: part.stream.read()) == [
+        b'ONE',
+        b'FIRST FILE',
+        b'SECOND FILE',
+        b'TWO',
+    ]
+    assert all(part.received and part.complete for part in plan.parts)
+    assert [part.text for part in plan.parts] == [
+        'ONE',
+        'FIRST FILE',
+        'SECOND FILE',
+        'TWO',
+    ]
+
+
+def test_read_plan_rejects_oversized_part_and_cleans_up(monkeypatch):
+    spools = []
+    real_spooled_temporary_file = media.multipart.tempfile.SpooledTemporaryFile
+
+    def spooled_temporary_file(*args, **kwargs):
+        spool = real_spooled_temporary_file(*args, **kwargs)
+        spools.append(spool)
+        return spool
+
+    monkeypatch.setattr(
+        media.multipart.tempfile, 'SpooledTemporaryFile', spooled_temporary_file
+    )
+
+    body = (
+        b'--BOUNDARY\r\n'
+        b'Content-Disposition: form-data; name="first"\r\n\r\n'
+        b'ONE\r\n'
+        b'--BOUNDARY\r\n'
+        b'Content-Disposition: form-data; name="second"\r\n\r\n'
+        b'TOO LARGE\r\n'
+        b'--BOUNDARY--\r\n'
+    )
+    handler = media.MultipartFormHandler()
+    form = handler.deserialize(
+        io.BytesIO(body), 'multipart/form-data; boundary=BOUNDARY', len(body)
+    )
+
+    with pytest.raises(falcon.MultipartParseError) as exc_info:
+        form.read_plan(max_body_part_size=3)
+
+    assert exc_info.value.description == 'body part is too large'
+    assert spools and all(spool.closed for spool in spools)
+
+
+def test_read_plan_cancel_cleans_up_spooled_streams():
+    plan = _make_plan()
+    streams = [part.stream for part in plan.parts]
+
+    plan.cancel()
+
+    assert all(stream.closed for stream in streams)
+    assert plan.closed
+
+    plan.cancel()
+    assert all(stream.closed for stream in streams)
+
+
+def test_read_plan_context_manager_closes_spooled_streams():
+    with _make_plan() as plan:
+        streams = [part.stream for part in plan.parts]
+        assert not any(stream.closed for stream in streams)
+
+    assert plan.closed
+    assert all(stream.closed for stream in streams)
+
+
+async def test_asgi_read_plan_preflights_and_replays_parts():
+    body = _make_plan_body()
+    req = testing.create_asgi_req(
+        body=body,
+        headers={'Content-Type': 'multipart/form-data; boundary=BOUNDARY'},
+    )
+    form = await req.get_media()
+    plan = await form.read_plan(max_memory_size=4)
+
+    assert [(part.name, part.filename) async for part in plan] == [
+        ('first', None),
+        ('file', 'a.txt'),
+        ('file', 'b.txt'),
+        ('second', None),
+    ]
+
+    assert [await part.get_text() async for part in plan] == [
+        'ONE',
+        'FIRST FILE',
+        'SECOND FILE',
+        'TWO',
+    ]
+    assert [await part.data async for part in plan] == [
+        b'ONE',
+        b'FIRST FILE',
+        b'SECOND FILE',
+        b'TWO',
+    ]
+
+    plan.cancel()
+    assert plan.closed
+
+
+async def test_asgi_read_plan_save_async_tracks_success_and_failure():
+    body = _make_plan_body()
+    req = testing.create_asgi_req(
+        body=body,
+        headers={'Content-Type': 'multipart/form-data; boundary=BOUNDARY'},
+    )
+    form = await req.get_media()
+    plan = await form.read_plan()
+
+    async def save(part):
+        return await part.data
+
+    assert await plan.save_async(save) == [
+        b'ONE',
+        b'FIRST FILE',
+        b'SECOND FILE',
+        b'TWO',
+    ]
+    assert all(part.received for part in plan.parts)
+
+    class SecondPartRejected(Exception):
+        pass
+
+    async def reject_second(part):
+        data = await part.data
+        if part.name == 'second':
+            raise SecondPartRejected(data)
+        return data
+
+    with pytest.raises(SecondPartRejected):
+        await plan.save_async(reject_second)
+
+    assert not any(part.received for part in plan.parts)

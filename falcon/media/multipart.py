@@ -16,11 +16,16 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from collections.abc import Iterable
 from collections.abc import Iterator
+import functools
 import re
+import tempfile
 from typing import (
     Any,
     ClassVar,
+    IO,
     NoReturn,
     overload,
     TYPE_CHECKING,
@@ -44,7 +49,7 @@ if TYPE_CHECKING:
     from falcon.media import Handlers
     from falcon.util.reader import BufferedReader as PyBufferedReader
 
-__all__ = ('MultipartParseError',)
+__all__ = ('MultipartFormReadPlan', 'MultipartParseError')
 
 # TODO(vytas):
 #   * Better support for form-wide charset setting
@@ -65,6 +70,135 @@ _CRLF = b'\r\n'
 _CRLF_CRLF = _CRLF + _CRLF
 
 
+class _SpooledStream:
+    """Seekable temporary stream implementing Falcon's reader interface."""
+
+    def __init__(self, file: IO[bytes]) -> None:
+        self._file = file
+
+    def __iter__(self) -> Iterator[bytes]:
+        while True:
+            chunk = self.read(64 * 1024)
+            if not chunk:
+                break
+            yield chunk
+
+    def close(self) -> None:
+        self._file.close()
+
+    @property
+    def closed(self) -> bool:
+        return bool(self._file.closed)
+
+    def delimit(self, delimiter: bytes) -> BufferedReader:
+        position = self._file.tell()
+        self._file.seek(0, 2)
+        remaining = self._file.tell() - position
+        self._file.seek(position)
+
+        read = functools.partial(self.read_until, delimiter)
+        return BufferedReader(read, remaining)
+
+    def exhaust(self) -> None:
+        self.pipe()
+
+    def fileno(self) -> int:
+        return self._file.fileno()
+
+    def isatty(self) -> bool:
+        return False
+
+    def peek(self, size: int = -1) -> bytes:
+        position = self._file.tell()
+        result = self._file.read(size)
+        self._file.seek(position)
+        return result
+
+    def pipe(self, destination: IO[bytes] | None = None) -> None:
+        while True:
+            chunk = self.read(64 * 1024)
+            if not chunk:
+                break
+            if destination is not None:
+                destination.write(chunk)
+
+    def pipe_until(
+        self,
+        delimiter: bytes,
+        destination: IO[bytes] | None = None,
+        consume_delimiter: bool = False,
+        _size: int | None = None,
+    ) -> None:
+        remaining = _size
+        while remaining is None or remaining > 0:
+            chunk = self.read_until(
+                delimiter,
+                64 * 1024 if remaining is None else min(64 * 1024, remaining),
+            )
+            if not chunk:
+                break
+            if destination is not None:
+                destination.write(chunk)
+            if remaining is not None:
+                remaining -= len(chunk)
+
+        if consume_delimiter:
+            self.read_until(delimiter, size=0, consume_delimiter=True)
+
+    def read(self, size: int | None = -1) -> bytes:
+        return self._file.read(-1 if size is None else size)
+
+    def read_until(
+        self,
+        delimiter: bytes,
+        size: int = -1,
+        consume_delimiter: bool = False,
+    ) -> bytes:
+        start = self._file.tell()
+        if size == 0:
+            if consume_delimiter:
+                candidate = self._file.read(len(delimiter))
+                if candidate != delimiter:
+                    self._file.seek(start)
+                    raise errors.DelimiterError('expected delimiter missing')
+            return b''
+
+        data = bytearray()
+
+        while size < 0 or len(data) < size:
+            chunk = self._file.read(64 * 1024)
+            if not chunk:
+                break
+            data.extend(chunk)
+
+            position = data.find(delimiter)
+            if position >= 0:
+                end = position + (len(delimiter) if consume_delimiter else 0)
+                self._file.seek(start + end)
+                return bytes(data[:position])
+
+        if size >= 0 and len(data) > size:
+            data = data[:size]
+            self._file.seek(start + size)
+
+        return bytes(data)
+
+    def readable(self) -> bool:
+        return True
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        return self._file.seek(offset, whence)
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._file.tell()
+
+    def writable(self) -> bool:
+        return False
+
+
 # TODO(vytas): Consider supporting -charset- stuff.
 #   Does anyone use that (?)
 class BodyPart:
@@ -80,6 +214,7 @@ class BodyPart:
     _filename: UnsetOr[str | None] = _UNSET
     _media: UnsetOr[Any] = _UNSET
     _name: UnsetOr[str | None] = _UNSET
+    _received: bool = False
 
     stream: PyBufferedReader
     """File-like input object for reading the body part of the
@@ -315,6 +450,221 @@ class BodyPart:
         decoded_text = part.text
     """
 
+    @property
+    def received(self) -> bool:
+        """Whether the part has been consumed by a successful save operation.
+
+        This flag is set by :meth:`MultipartFormReadPlan.save` after the
+        corresponding save callback returns successfully. It is otherwise
+        ``False``, including for parts produced by the regular streaming
+        iterator.
+        """
+        return self._received
+
+    @property
+    def complete(self) -> bool:
+        """Alias for :attr:`received`."""
+        return self.received
+
+
+class MultipartFormReadPlan:
+    """Replayable collection of preflighted multipart body parts.
+
+    A read plan is useful when a form must first be inspected as a whole (for
+    example, to display its attachments and text fields for review), and the
+    individual parts are only consumed later by a save callback. Construct one
+    via :meth:`MultipartForm.read_plan` instead of instantiating this class
+    directly.
+
+    Body parts are spooled while the plan is created, so the original request
+    stream does not need to remain readable. Spooling uses
+    :class:`tempfile.SpooledTemporaryFile`, keeping only a bounded amount of
+    data in memory before transparently rolling over to a temporary file.
+
+    The plan preserves the order in which parts were submitted. Parts with
+    duplicate names remain separate entries, and can be retrieved together
+    with :meth:`getall`.
+
+    A plan may be used as a context manager. Closing or cancelling the plan
+    releases all temporary streams created for it. Streams that have already
+    been handed to application code follow the normal file-object lifecycle;
+    the plan does not close them implicitly when it is garbage-collected.
+    """
+
+    def __init__(self, parts: list[BodyPart]) -> None:
+        self._parts = parts
+        self._closed = False
+
+    @property
+    def parts(self) -> list[BodyPart]:
+        """Body parts in the order they were submitted."""
+        return self._parts
+
+    @property
+    def entries(self) -> list[BodyPart]:
+        """Alias for :attr:`parts`."""
+        return self._parts
+
+    @property
+    def closed(self) -> bool:
+        """Whether this plan has been closed or cancelled."""
+        return self._closed
+
+    def __len__(self) -> int:
+        return len(self._parts)
+
+    def __bool__(self) -> bool:
+        return bool(self._parts)
+
+    @overload
+    def __getitem__(self, key: int) -> BodyPart: ...
+
+    @overload
+    def __getitem__(self, key: slice) -> list[BodyPart]: ...
+
+    @overload
+    def __getitem__(self, key: str) -> BodyPart: ...
+
+    def __getitem__(self, key: int | slice | str) -> BodyPart | list[BodyPart]:
+        if isinstance(key, str):
+            part = self.get(key)
+            if part is None:
+                raise KeyError(key)
+            return part
+
+        result = self._parts[key]
+        if isinstance(result, list):
+            for part in result:
+                self._rewind_part(part)
+            return result
+
+        self._rewind_part(result)
+        return result
+
+    def __iter__(self) -> Iterator[BodyPart]:
+        self.rewind()
+        yield from self._parts
+
+    def __aiter__(self) -> AsyncIterator[BodyPart]:
+        return self._iterate_async()
+
+    async def _iterate_async(self) -> AsyncIterator[BodyPart]:
+        self.rewind()
+        for part in self._parts:
+            yield part
+
+    def get(self, name: str, default: BodyPart | None = None) -> BodyPart | None:
+        """Return the first part with the given field name, if any."""
+        for part in self._parts:
+            if part.name == name:
+                self._rewind_part(part)
+                return part
+        return default
+
+    def getall(self, name: str) -> list[BodyPart]:
+        """Return all parts with the given field name, preserving form order."""
+        parts = [part for part in self._parts if part.name == name]
+        for part in parts:
+            self._rewind_part(part)
+        return parts
+
+    find = get
+    find_all = getall
+
+    @staticmethod
+    def _rewind_part(part: BodyPart) -> None:
+        stream = part.stream
+        seek = getattr(stream, 'seek', None)
+        if seek is not None and not getattr(stream, 'closed', False):
+            seek(0)
+
+    def rewind(self) -> None:
+        """Rewind all spooled part streams to the start of their bodies."""
+        for part in self._parts:
+            self._rewind_part(part)
+
+    reset = rewind
+
+    def mark_received(self, part: BodyPart) -> None:
+        """Mark a part as successfully received by a save backend."""
+        part._received = True
+
+    def save(self, callback: Any) -> list[Any]:
+        """Consume all parts in order using the supplied save callback.
+
+        The callback receives each :class:`BodyPart` in the original form
+        order. A part is marked as :attr:`~BodyPart.received` only after its
+        callback returns successfully. If a callback raises, no parts are
+        marked as received and the original exception is propagated.
+        """
+        results: list[Any] = []
+        try:
+            for part in self:
+                results.append(callback(part))
+        except Exception:
+            for part in self._parts:
+                part._received = False
+            self.rewind()
+            raise
+
+        for part in self._parts:
+            part._received = True
+
+        self.rewind()
+        return results
+
+    async def save_async(self, callback: Any) -> list[Any]:
+        """Asynchronous counterpart of :meth:`save`."""
+        results: list[Any] = []
+        try:
+            for part in self:
+                result = callback(part)
+                if hasattr(result, '__await__'):
+                    result = await result
+                results.append(result)
+        except Exception:
+            for part in self._parts:
+                part._received = False
+            self.rewind()
+            raise
+
+        for part in self._parts:
+            part._received = True
+
+        self.rewind()
+        return results
+
+    def cancel(self) -> None:
+        """Close all temporary streams created for this read plan."""
+        if self._closed:
+            return
+
+        self._closed = True
+        for part in self._parts:
+            stream = part.stream
+            close = getattr(stream, 'close', None)
+            if close is not None:
+                close()
+
+    def close(self) -> None:
+        """Alias for :meth:`cancel`."""
+        self.cancel()
+
+    cleanup = cancel
+    discard = cancel
+
+    def __enter__(self) -> MultipartFormReadPlan:
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> MultipartFormReadPlan:
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        self.close()
+
 
 class MultipartForm:
     """Iterable object that returns each form part as :class:`BodyPart` instances.
@@ -361,6 +711,107 @@ class MultipartForm:
         #   (see the note below).
         self._dash_boundary = b'--' + boundary
         self._parse_options = parse_options
+
+    @staticmethod
+    def _normalize_plan_names(
+        names: str | Iterable[str] | None,
+    ) -> set[str] | None:
+        if names is None:
+            return None
+        if isinstance(names, str):
+            return {names}
+        return set(names)
+
+    def _spool_part(
+        self,
+        part: BodyPart,
+        max_memory_size: int,
+        max_body_part_size: int | None,
+    ) -> _SpooledStream:
+        spool = tempfile.SpooledTemporaryFile(max_size=max_memory_size, mode='w+b')
+        stream = part.stream
+        total = 0
+
+        try:
+            while True:
+                chunk = stream.read(64 * 1024)
+                if not chunk:
+                    break
+
+                total += len(chunk)
+                if max_body_part_size is not None and total > max_body_part_size:
+                    raise MultipartParseError(description='body part is too large')
+
+                spool.write(chunk)
+        except Exception:
+            spool.close()
+            raise
+
+        spool.seek(0)
+        return _SpooledStream(spool)
+
+    def read_plan(
+        self,
+        names: str | Iterable[str] | None = None,
+        *,
+        max_memory_size: int | None = None,
+        max_body_part_size: int | None = None,
+    ) -> MultipartFormReadPlan:
+        """Preflight the form into a replayable read plan.
+
+        This method consumes the form on demand, spooling each body part so
+        that it can subsequently be read again in the original submission
+        order. Unlike reading all parts into a single byte string, the amount
+        of data retained in memory is bounded by `max_memory_size`.
+
+        Args:
+            names (str or iterable of str): Optional field name(s) to retain
+                in the resulting plan. All parts are always parsed, but parts
+                that do not match are discarded after preflighting.
+            max_memory_size (int): Number of bytes to retain in memory per
+                part before transparently rolling over to a temporary file.
+                Defaults to
+                :attr:`MultipartParseOptions.max_body_part_buffer_size`.
+            max_body_part_size (int): Optional maximum size of an individual
+                body part. If a part exceeds this size, a
+                :class:`MultipartParseError` is raised.
+
+        Returns:
+            MultipartFormReadPlan: A replayable collection of the submitted
+            body parts.
+        """
+        selected_names = self._normalize_plan_names(names)
+        if max_memory_size is None:
+            max_memory_size = self._parse_options.max_body_part_buffer_size
+        max_memory_size = max(1, max_memory_size)
+
+        retained: list[BodyPart] = []
+        spools: list[_SpooledStream] = []
+
+        try:
+            for part in self:
+                spool = self._spool_part(part, max_memory_size, max_body_part_size)
+                spools.append(spool)
+                part.stream = spool  # type: ignore[assignment]
+                retained.append(part)
+        except Exception:
+            for spool in spools:
+                spool.close()
+            raise
+
+        if selected_names is None:
+            return MultipartFormReadPlan(retained)
+
+        selected = [part for part in retained if part.name in selected_names]
+        selected_ids = {id(part) for part in selected}
+        for part in retained:
+            if id(part) not in selected_ids:
+                part.stream.close()
+
+        return MultipartFormReadPlan(selected)
+
+    preflight = read_plan
+    spool = read_plan
 
     def __iter__(self) -> Iterator[BodyPart]:
         prologue = True
