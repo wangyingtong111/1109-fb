@@ -11,3 +11,4 @@ many different schemas for defining workflow behavior.
    tutorial/index
    custom-tasks/index
    patterns
+   migration

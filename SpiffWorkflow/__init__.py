@@ -17,4 +17,5 @@
 
 from .util.task import TaskState
 from .workflow import Workflow
+from .migration import TaskMigration, MigrationResult, MigrationStatus
 from .version import __version__

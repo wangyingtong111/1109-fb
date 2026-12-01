@@ -66,6 +66,12 @@ class Workflow:
         self.success = True
         self.tasks = {}
         self.completed = False
+        # Migration bookkeeping.  These stay at their defaults until an
+        # explicit `TaskMigration` is applied, so ordinary reads of a saved
+        # instance behave exactly as they did before.
+        self.migration = None
+        self.migration_journal = []
+        self.task_spec_aliases = {}
 
         # Events.
         self.completed_event = Event()
@@ -145,7 +151,56 @@ class Workflow:
         Returns:
             An iterator over the matching tasks.
         """
+        if kwargs.get('spec_name') is not None and kwargs['spec_name'] in self.task_spec_aliases:
+            kwargs['spec_name'] = self.task_spec_aliases[kwargs['spec_name']]
         return TaskIterator(first_task or self.task_tree, **kwargs)
+
+    def get_tasks_by_spec_name(self, spec_name: str) -> list[Task]:
+        """Return tasks associated with a task spec name, honoring migration aliases.
+
+        Allows an older client that still refers to a renamed spec (for example
+        the old ``review`` identity) to find the task that now runs the renamed
+        step (for example ``inspect``).
+
+        Args:
+            spec_name: the task spec name held by the caller
+
+        Returns:
+            The matching tasks, or an empty list when none exist.
+        """
+        return self.get_tasks(spec_name=self.task_spec_aliases.get(spec_name, spec_name))
+
+    def get_migration_status(self) -> dict:
+        """Return an auditable summary of whether and how the instance migrated.
+
+        Returns:
+            A dictionary containing the latest migration entry (if any), the
+            full migration journal and the active spec-name aliases.
+        """
+        return {
+            'migration': self.migration,
+            'journal': list(self.migration_journal),
+            'aliases': dict(self.task_spec_aliases),
+            'current_spec': self.spec.name,
+        }
+
+    def explain_task(self, task_id: UUID) -> dict:
+        """Explain why the task with this id is at its current node.
+
+        Combines the task's own state explanation with migration context so a
+        caller can see both why the task is ready/waiting/complete and, when
+        relevant, which old definition step it was migrated from.
+
+        Args:
+            task_id: the id of the task to explain
+
+        Returns:
+            A structured explanation of the task's position.
+        """
+        task = self.get_task_from_id(task_id)
+        explanation = task.explain_state()
+        explanation['migration'] = task._get_internal_data('migration')
+        return explanation
 
     def get_task_from_id(self, task_id: UUID) -> Task:
         """Returns the task with the given id.

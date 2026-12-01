@@ -467,6 +467,11 @@ class DictionarySerializer(Serializer):
         s_state['last_task'] = value.id if value is not None else None
         s_state['success'] = workflow.success
         s_state['task_tree'] = self.serialize_task(workflow.task_tree)
+        # Migration metadata is plain JSON-serializable data and optional, so
+        # older serialized states without these keys continue to deserialize.
+        s_state['migration'] = getattr(workflow, 'migration', None)
+        s_state['migration_journal'] = getattr(workflow, 'migration_journal', [])
+        s_state['task_spec_aliases'] = getattr(workflow, 'task_spec_aliases', {})
 
         return s_state
 
@@ -489,6 +494,9 @@ class DictionarySerializer(Serializer):
         workflow.success = s_state['success']
         workflow.spec = wf_spec
         workflow.task_tree = self.deserialize_task(workflow, s_state['task_tree'], reset_specs)
+        workflow.migration = s_state.get('migration')
+        workflow.migration_journal = s_state.get('migration_journal', [])
+        workflow.task_spec_aliases = s_state.get('task_spec_aliases', {})
 
         if workflow.last_task is not None:
             workflow.last_task = workflow.get_task_from_id(s_state['last_task'])

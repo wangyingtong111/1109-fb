@@ -223,6 +223,44 @@ class Task:
             return self.parent
         return self.parent.find_ancestor(spec_name)
 
+    def explain_state(self) -> dict:
+        """Explain why this task is at its current node in the workflow.
+
+        The explanation combines the task's current state, the spec that drives
+        it, the predecessor that gates it and any migration annotation recorded
+        on the task's internal data.  This is intended for read-back displays
+        that need to justify a task's position.
+
+        Returns:
+            A dictionary describing the reason for the task's position.
+        """
+        state_name = TaskState.get_name(self._state)
+        parent_name = None if self.parent is None else self.parent.task_spec.name
+        parent_state = None if self.parent is None else TaskState.get_name(self.parent.state)
+
+        reasons = {
+            TaskState.MAYBE: 'The task is only a predicted path and may be removed',
+            TaskState.LIKELY: 'The task is a predicted task on the default branch',
+            TaskState.FUTURE: 'The task is guaranteed to run once its predecessors complete',
+            TaskState.WAITING: 'The task is waiting for its predecessors to complete',
+            TaskState.READY: 'All predecessors have completed and the task may now be run',
+            TaskState.STARTED: 'The task was started but has not yet completed',
+            TaskState.COMPLETED: 'The task was completed',
+            TaskState.ERROR: 'The task failed with an error when it was run',
+            TaskState.CANCELLED: 'The task was cancelled',
+        }
+        reason = reasons.get(self._state, f'The task is in state {state_name}')
+
+        return {
+            'task_id': str(self.id),
+            'task_spec': self.task_spec.name,
+            'state': state_name,
+            'reason': reason,
+            'parent_spec': parent_name,
+            'parent_state': parent_state,
+            'migration': self._get_internal_data('migration'),
+        }
+
     def _add_child(self, task_spec: TaskSpec, state: int = TaskState.MAYBE) -> "Task":
         """Adds a new child and assigns the given TaskSpec to it.
 
