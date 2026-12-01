@@ -447,6 +447,44 @@ be evaluated (e.g. raise `ZeroDivisionError`).  The non-bang `solve` method will
 find as many solutions as possible and return the symbol `:undefined` for the
 problem formulas.
 
+TRANSACTIONAL TRIALS
+--------------------
+
+A stored set of baseline inputs (such as a quote baseline) can be rehearsed
+with temporary overrides without changing the calculator's permanent memory.
+Every evaluation scope is transactional: overrides for the call and values
+a custom business function registers with `store` while the evaluation runs
+are rolled back when the scope ends, including when the evaluation fails.
+
+`Calculator#trial` opens an explicit, nestable trial with its own input and
+calculation visibility. The block receives a `Dentaku::TrialScope`; rows
+evaluated inside the trial share the trial's temporary records (so a
+business function can register a value for a later row), and only the keys
+the caller explicitly selects with `export` are returned to the application:
+
+```ruby
+calc = Dentaku::Calculator.new
+calc.store(base: 2) # permanent quote baseline
+calc.add_function(:stamp, :numeric, ->(n) { calc.store(stamp: 9); n })
+
+result = calc.trial(base: 8, denom: 3) do |trial|
+  total = trial.evaluate!("STAMP(base) + (9 / denom)")
+  trial.store(total: total)
+  trial.export(:base, :stamp, :total)
+end
+#=> {base: 8, stamp: 9, total: 11}
+
+calc.evaluate!("base")          #=> 2
+calc.memory.key?("stamp")      #=> false
+```
+
+The same call-time selection is available with the `select:` option, and
+trials may be nested: rolling back an inner trial leaves the outer trial's
+temporary records readable. Dotted names such as `quote.rate` are read
+through the normal formula engine and resolve to the nested leaf rather than
+the whole namespace group. The ordinary `calc.store(key, value)` entry still
+writes permanent business variables and is unchanged.
+
 INLINE COMMENTS
 ---------------------------------
 

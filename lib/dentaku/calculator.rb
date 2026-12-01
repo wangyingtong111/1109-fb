@@ -6,8 +6,35 @@ require 'dentaku/parser'
 require 'dentaku/string_casing'
 require 'dentaku/token'
 require 'dentaku/humanize_visitor'
+require_relative 'trial_scope'
 
 module Dentaku
+  # Write-ahead undo log for one transactional memory scope. The first write
+  # to each key within the transaction records its before-image (including
+  # absence), so rollback restores the exact state at scope entry while
+  # mutating the same memory hash in place and keeping object identity.
+  class MemoryTransaction
+    def initialize
+      @undo = {}
+    end
+
+    def record(key, memory)
+      return if @undo.key?(key)
+
+      @undo[key] = [memory.key?(key), memory[key]]
+    end
+
+    def rollback(memory)
+      @undo.each do |key, (present, previous_value)|
+        if present
+          memory[key] = previous_value
+        else
+          memory.delete(key)
+        end
+      end
+    end
+  end
+
   class Calculator
     include StringCasing
     attr_reader :result, :memory, :tokenizer, :case_sensitive,
@@ -17,6 +44,8 @@ module Dentaku
                    raw_date_literals: true, ast_cache: {},
                    cache_ast: nil, cache_dependency_order: nil)
       clear
+      @memory_transactions = []
+      @trial_depth = 0
       @tokenizer = Tokenizer.new
       @case_sensitive = case_sensitive
       @aliases = aliases
@@ -79,21 +108,56 @@ module Dentaku
       return evaluate_array!(expression, context, &block) if expression.is_a? Array
       return expression.transform_values { |e| evaluate!(e, context, &block) } if expression.is_a? Hash
 
-      store(context) do
-        node = ast(expression)
-        unbound = node.dependencies(memory)
-
-        unless unbound.empty?
-          raise UnboundVariableError.new(unbound),
-                "no value provided for variables: #{unbound.uniq.join(', ')}"
-        end
-
-        node.value(memory)
+      if trial_active?
+        bind_call_context(context) { evaluate_expression(expression) }
+      else
+        store(context) { evaluate_expression(expression) }
       end
     end
 
     private def evaluate_array!(expression, data = {}, &block)
       expression.map { |e| evaluate!(e, data, &block) }
+    end
+
+    private def evaluate_expression(expression)
+      node = ast(expression)
+      unbound = node.dependencies(memory)
+
+      unless unbound.empty?
+        raise UnboundVariableError.new(unbound),
+              "no value provided for variables: #{unbound.uniq.join(', ')}"
+      end
+
+      node.value(memory)
+    end
+
+    # Inside an open trial each evaluation only binds the explicit data it
+    # was handed; values a business function registers while evaluating are
+    # tracked by the enclosing trial transaction and stay visible to later
+    # rows of the same trial.
+    private def bind_call_context(context)
+      pairs = pairs_to_store(context, nil)
+      undo = pairs.map { |key, _| [key, memory.key?(key), memory[key]] }
+      pairs.each { |key, val| write_memory(key, val) }
+
+      begin
+        yield
+      ensure
+        undo.each { |key, present, val| present ? @memory[key] = val : @memory.delete(key) }
+      end
+    end
+
+    private def trial_active?
+      @trial_depth.positive?
+    end
+
+    # Every memory write routes through the active transaction log so that
+    # keys registered by custom functions via {#store} participate in the
+    # surrounding scope rollback instead of leaking into permanent memory.
+    private def write_memory(key, value)
+      transaction = @memory_transactions.last
+      transaction.record(key, @memory) if transaction
+      @memory[key] = value
     end
 
     def solve!(expression_hash)
@@ -186,17 +250,18 @@ module Dentaku
       pairs = pairs_to_store(key_or_hash, value)
 
       unless block_given?
-        pairs.each { |key, val| memory[key] = val }
+        pairs.each { |key, val| write_memory(key, val) }
         return self
       end
 
-      # `evaluate!` routes every call through here, so snapshotting the whole
-      # memory hash makes each evaluation scale with the number of stored
-      # variables (#336). Undoing just the keys this call touched is O(pairs)
-      # instead of O(memory) -- but it is only equivalent while nothing else
-      # writes into memory during the block. The identifier cache does exactly
-      # that, so when it is enabled we still need the wholesale snapshot to
-      # keep cached values scoped to a single evaluation.
+      # The block form is a transaction boundary: it undoes every write made
+      # during the block, including keys a custom function registers through
+      # this same calculator for a later row. The undo log only records keys
+      # that were actually touched and restores them in place, so cost stays
+      # O(touched keys) and the memory hash object identity is preserved
+      # (#336). The identifier cache writes resolved values straight into the
+      # context hash, so when it is enabled we still snapshot the whole hash
+      # to keep cached values scoped to a single evaluation.
       if Dentaku.cache_identifier?
         restore = Hash[memory]
         pairs.each { |key, val| memory[key] = val }
@@ -207,17 +272,50 @@ module Dentaku
           @memory = restore
         end
       else
-        undo = pairs.map { |key, _| [key, memory.key?(key), memory[key]] }
-        pairs.each { |key, val| memory[key] = val }
+        transaction = MemoryTransaction.new
+        @memory_transactions.push(transaction)
 
         begin
+          pairs.each { |key, val| write_memory(key, val) }
           yield
         ensure
-          undo.each { |key, present, val| present ? memory[key] = val : memory.delete(key) }
+          @memory_transactions.pop if @memory_transactions.last.equal?(transaction)
+          transaction.rollback(@memory)
         end
       end
     end
     alias_method :bind, :store
+
+    # Open a transactional trial (试算) over the permanently stored baseline
+    # inputs. `inputs` are temporary overrides visible only inside the trial;
+    # every write made while the block runs -- including keys a custom
+    # business function registers for another row -- is isolated to this
+    # trial and rolled back when it ends, on success or failure. Trials nest:
+    # an inner trial's rollback leaves the outer trial's temporary records
+    # readable. The block receives a {Dentaku::TrialScope}; return its
+    # `export` hash (or pass `select:`/`export:` keys) to hand back only the
+    # explicitly selected values, resolved at call time. The block-less
+    # `store(key, value)` entry remains the permanent business-variable API.
+    def trial(inputs = nil, select: nil, export: nil, **keyword_inputs, &block)
+      scope = Dentaku::TrialScope.new(self)
+      inputs = {} if inputs.nil?
+      inputs = inputs.merge(keyword_inputs) unless keyword_inputs.empty?
+      transaction = MemoryTransaction.new
+      @memory_transactions.push(transaction)
+      @trial_depth += 1
+
+      begin
+        store(inputs) unless inputs.empty?
+
+        result = block_given? ? block.call(scope) : scope
+        chosen = select || export
+        chosen ? scope.export(*Array(chosen)) : result
+      ensure
+        @trial_depth -= 1
+        @memory_transactions.pop if @memory_transactions.last.equal?(transaction)
+        transaction.rollback(@memory)
+      end
+    end
 
     private def pairs_to_store(key_or_hash, value)
       if value.nil?
