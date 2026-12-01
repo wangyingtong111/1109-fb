@@ -34,7 +34,12 @@ module Mail
       @charset  = nil
       @part_sort_order = [ "text/plain", "text/enriched", "text/html", "multipart/alternative" ]
       @parts = Mail::PartsList.new
-      if Utilities.blank?(string)
+      @lazy_attachment = string.is_a?(Mail::AttachmentBody)
+      if @lazy_attachment
+        # Keep the lazy source untouched; it is only read when the body is
+        # encoded or explicitly decoded.
+        @raw_source = string
+      elsif Utilities.blank?(string)
         @raw_source = ''
       else
         # Do join first incase we have been given an Array in Ruby 1.9
@@ -46,8 +51,10 @@ module Mail
           raise "You can only assign a string or an object that responds_to? :join or :to_s to a body."
         end
       end
-      @encoding = default_encoding
-      set_charset
+      unless @lazy_attachment
+        @encoding = default_encoding
+        set_charset
+      end
     end
 
     def init_with(coder)
@@ -139,7 +146,8 @@ module Mail
     end
 
     def negotiate_best_encoding(message_encoding, allowed_encodings = nil)
-      Mail::Encodings::TransferEncoding.negotiate(message_encoding, encoding, raw_source, allowed_encodings)
+      source = materialize_lazy_attachment || raw_source
+      Mail::Encodings::TransferEncoding.negotiate(message_encoding, encoding, source, allowed_encodings)
     end
 
     # Returns a body encoded using transfer_encoding.  Multipart always uses an
@@ -152,6 +160,7 @@ module Mail
         encoded_parts = parts.map { |p| p.encoded }
         ([preamble] + encoded_parts).join(crlf_boundary) + end_boundary + epilogue.to_s
       else
+        materialize_lazy_attachment
         dec = Mail::Encodings.get_encoding(encoding)
         enc =
           if Utilities.blank?(transfer_encoding)
@@ -177,6 +186,7 @@ module Mail
     end
 
     def decoded
+      materialize_lazy_attachment
       if !Encodings.defined?(encoding)
         raise UnknownEncodingType, "Don't know how to decode #{encoding}, please call #encoded and decode it yourself."
       else
@@ -192,11 +202,16 @@ module Mail
       if val
         self.encoding = val
       else
+        materialize_lazy_attachment if @lazy_attachment && @encoding.nil?
         @encoding
       end
     end
 
     def encoding=( val )
+      if @lazy_attachment
+        @encoding = val
+        return
+      end
       @encoding =
         if val == "text" || Utilities.blank?(val)
           default_encoding
@@ -266,6 +281,18 @@ module Mail
     end
 
     private
+
+    # Attachment bodies stay lazy until the message is encoded. Only then do we
+    # read the source and derive the default encoding/charset from its bytes.
+    def materialize_lazy_attachment
+      return unless @lazy_attachment
+      @raw_source = @raw_source.to_s unless @raw_source.is_a?(::String)
+      @ascii_only = @raw_source.ascii_only?
+      @encoding = default_encoding if Utilities.blank?(@encoding)
+      set_charset
+      @lazy_attachment = false
+      @raw_source
+    end
 
     # split parts by boundary, ignore first part if empty, append final part when closing boundary was missing
     def extract_parts

@@ -128,6 +128,7 @@ module Mail
       @transport_encoding = Mail::Encodings.get_encoding('7bit')
 
       @mark_for_delete = false
+      @one_shot_body_registry = Mail::OneShotBodyRegistry.new
 
       if args.flatten.first.respond_to?(:each_pair)
         init_with_hash(args.flatten.first)
@@ -1593,8 +1594,14 @@ module Mail
 
     # Returns a parts list object of all the parts in the message
     def parts
-      body.parts
+      parts = body.parts
+      parts.one_shot_body_registry = @one_shot_body_registry if parts.respond_to?(:one_shot_body_registry=)
+      parts
     end
+
+    # Coordinates attachments that draw from the same one-shot stream so the
+    # stream is read exactly once across the whole message.
+    attr_reader :one_shot_body_registry
 
     # Returns an AttachmentsList object, which holds all of the attachments in
     # the receiver object (either the entire email or a part within) and all
@@ -1835,7 +1842,7 @@ module Mail
       end
       hash['delivery_handler'] = delivery_handler.to_s if delivery_handler
       hash['transport_encoding'] = transport_encoding.to_s
-      special_variables = [:@header, :@delivery_handler, :@transport_encoding]
+      special_variables = [:@header, :@delivery_handler, :@transport_encoding, :@one_shot_body_registry]
       if multipart?
         hash['multipart_body'] = []
         body.parts.map { |part| hash['multipart_body'] << part.to_yaml }
@@ -1997,12 +2004,21 @@ module Mail
     def body_lazy(value)
       process_body_raw if @body_raw && value
       case
-      when value == nil || value.length<=0
+      when value.nil?
         @body = Mail::Body.new('')
         @body_raw = nil
         add_encoding_to_body
       when @body && @body.multipart?
         self.text_part = value
+      when value.is_a?(Mail::AttachmentBody)
+        @body_raw = value
+        # Preserve an explicitly declared Content-Transfer-Encoding without
+        # reading the lazy stream yet.
+        process_body_raw if has_content_transfer_encoding?
+      when value.respond_to?(:length) && value.length <= 0
+        @body = Mail::Body.new('')
+        @body_raw = nil
+        add_encoding_to_body
       else
         @body_raw = value
       end

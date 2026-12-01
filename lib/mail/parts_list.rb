@@ -7,7 +7,16 @@ module Mail
 
     def initialize(*args)
       @parts = Array.new(*args)
+      @one_shot_body_registry = Mail::OneShotBodyRegistry.new
       super @parts
+    end
+
+    # Shared by every AttachmentsList created from this PartsList so
+    # attachments referencing the same one-shot stream coordinate one read.
+    attr_reader :one_shot_body_registry
+
+    def one_shot_body_registry=(registry)
+      @one_shot_body_registry = registry
     end
 
     # The #encode_with and #to_yaml methods are just implemented
@@ -22,7 +31,7 @@ module Mail
     end
 
     def attachments
-      Mail::AttachmentsList.new(@parts)
+      Mail::AttachmentsList.new(self)
     end
 
     def collect

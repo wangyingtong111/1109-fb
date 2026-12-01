@@ -1,6 +1,7 @@
 # encoding: utf-8
 # frozen_string_literal: true
 require 'spec_helper'
+require 'stringio'
 
 def encode_base64(str)
   Mail::Encodings::Base64.encode(str)
@@ -66,6 +67,180 @@ RSpec.describe "Attachments" do
                                            :mime_type => "image/x-jpg",
                                            :transfer_encoding => "base64" }
       expect(@mail.attachments[0].mime_type).to eq 'image/x-jpg'
+    end
+
+    describe "reusable descriptions" do
+      it "does not mutate the supplied Hash" do
+        description = { :content => @test_png, :mime_type => "image/png" }
+        @mail.attachments['test.png'] = description
+        expect(description).to eq(:content => @test_png, :mime_type => "image/png")
+        expect(description).to have_key(:content)
+        expect(description).to have_key(:mime_type)
+      end
+
+      it "accepts a frozen read-only Hash" do
+        description = { :content => @test_png, :mime_type => "image/png" }.freeze
+        expect { @mail.attachments['test.png'] = description }.not_to raise_error
+        check_decoded(@mail.attachments[0].decoded, @test_png)
+      end
+
+      it "keeps each assembly independent when the description is reused" do
+        description = { :content => "old", :mime_type => "text/plain" }
+        mail_a = Mail.new
+        mail_a.attachments['doc.txt'] = description
+
+        description[:content] = "new"
+        mail_b = Mail.new
+        mail_b.attachments['doc.txt'] = description
+
+        expect(mail_a.attachments[0].decoded).to eq "old"
+        expect(mail_b.attachments[0].decoded).to eq "new"
+        expect(mail_a.attachments[0].mime_type).to eq "text/plain"
+        expect(mail_b.attachments[0].mime_type).to eq "text/plain"
+        expect(description[:content]).to eq "new"
+      end
+
+      it "preserves explicit content over data precedence and media declarations" do
+        mail = Mail.new
+        mail.attachments['x'] = { :content => "C", :data => "D" }
+        expect(mail.attachments[0].decoded).to eq "D"
+
+        mail = Mail.new
+        mail.attachments['x.png'] = { :content => "hello",
+                                       :mime_type => "image/png",
+                                       :encoding => "base64" }
+        mail.encoded
+        expect(mail.attachments[0].mime_type).to eq "image/png"
+        expect(mail.attachments[0].content_transfer_encoding).to eq "base64"
+      end
+
+      it "loads a :filename path without writing content back into the Hash" do
+        path = fixture_path('attachments', 'test.pdf')
+        description = { :filename => path }
+        mail = Mail.new
+        mail.attachments['test.pdf'] = description
+        expect(mail.attachments[0].decoded).to eq read_raw_fixture('attachments', 'test.pdf')
+        expect(description).to eq(:filename => path)
+      end
+
+      it "keeps explicit data/content ahead of a filename path" do
+        path = fixture_path('attachments', 'test.pdf')
+
+        mail = Mail.new
+        mail.attachments['a'] = { :filename => path, :data => "inline-data" }
+        expect(mail.attachments[0].decoded).to eq "inline-data"
+
+        mail = Mail.new
+        mail.attachments['b'] = { :filename => path, :content => "explicit-content" }
+        expect(mail.attachments[0].decoded).to eq "explicit-content"
+      end
+
+      it "passes unrelated options through without consuming them" do
+        description = { :content => "z", :content_id => "<abc@123>" }
+        mail = Mail.new
+        mail.attachments['x'] = description
+        expect(mail.attachments[0].content_id).to eq "<abc@123>"
+        expect(description).to eq(:content => "z", :content_id => "<abc@123>")
+      end
+    end
+
+    describe "stream and provider bodies" do
+      it "reads a reopenable stream lazily at encode time and caches it" do
+        stream = StringIO.new("stream-bytes")
+        mail = Mail.new
+        mail.attachments['r.bin'] = { :content => stream }
+
+        expect(stream.pos).to eq 0
+        mail.encoded
+        expect(stream.eof?).to be_truthy
+        expect(mail.attachments[0].decoded).to eq "stream-bytes"
+
+        position = stream.pos
+        mail.encoded
+        expect(stream.pos).to eq position
+        expect(mail.attachments[0].decoded).to eq "stream-bytes"
+      end
+
+      it "reads a one-shot stream exactly once across two attachments" do
+        source = Object.new
+        def source.read
+          raise "one-shot stream already consumed" if @consumed
+          @consumed = true
+          "shared-payload"
+        end
+
+        mail = Mail.new
+        mail.attachments['a1.bin'] = { :content => source }
+        mail.attachments['a2.bin'] = { :content => source }
+        mail.encoded
+
+        expect(mail.attachments[0].decoded).to eq "shared-payload"
+        expect(mail.attachments[1].decoded).to eq "shared-payload"
+      end
+
+      it "audits read and unread consumers of a shared one-shot source" do
+        source = Object.new
+        def source.read
+          raise "consumed" if @consumed
+          @consumed = true
+          "payload"
+        end
+
+        mail = Mail.new
+        mail.attachments['u1.bin'] = { :content => source }
+        mail.attachments['u2.bin'] = { :content => source }
+
+        audit = mail.one_shot_body_registry.audit(source)
+        expect(audit[:read]).to be_empty
+        expect(audit[:unread].size).to eq 2
+
+        mail.encoded
+        audit = mail.one_shot_body_registry.audit(source)
+        expect(audit[:unread]).to be_empty
+        expect(audit[:read].size).to eq 2
+        expect(audit[:snapshot]).to eq "payload"
+      end
+
+      it "does not drain another attachment or the description when a read fails" do
+        failing = Object.new
+        def failing.read
+          @calls = (@calls || 0) + 1
+          raise "boom"
+        end
+        def failing.calls; @calls || 0; end
+
+        description = { :content => failing, :mime_type => "application/octet-stream" }
+        mail = Mail.new
+        mail.attachments['good.bin'] = { :content => "good-bytes" }
+        mail.attachments['bad.bin'] = description
+
+        expect { mail.encoded }.to raise_error("boom")
+        expect(description).to eq(:content => failing,
+                                  :mime_type => "application/octet-stream")
+        expect(mail.attachments['good.bin'].decoded).to eq "good-bytes"
+
+        expect { mail.encoded }.to raise_error("boom")
+        expect(failing.calls).to eq 2
+      end
+
+      it "invokes a callable provider once per use, separately from template reuse" do
+        calls = 0
+        provider = proc { calls += 1; "fresh-#{calls}" }
+        template = { :content => provider }
+
+        first = Mail.new
+        first.attachments['p.txt'] = template
+        second = Mail.new
+        second.attachments['p.txt'] = template
+
+        expect(calls).to eq 0
+        first.encoded
+        second.encoded
+        expect(calls).to eq 2
+        expect(first.attachments[0].decoded).to eq "fresh-1"
+        expect(second.attachments[0].decoded).to eq "fresh-2"
+        expect(template[:content]).to equal(provider)
+      end
     end
 
   end
