@@ -5,6 +5,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+* Add `ISO3166::Country#find_subdivision_candidates` returning every matching subdivision as an `ISO3166::SubdivisionMatch` with its administrative type and match source (`:code`, `:name` or `:translation`, plus the matched locale for translations). `find_subdivision_by_name` now accepts an optional `types:` keyword to search within specific administrative types first; its default single-result behavior is unchanged.
 * Anchor `postal_code_format` with `\z` instead of `\Z` so the generated regex no longer accepts a trailing newline (e.g. `"123456\n"` is now correctly rejected). Fixes #902
 * `ISO3166::Data.register` no longer mutates the `translations` hash passed by the caller (it was transforming the caller's keys to symbols in place)
 

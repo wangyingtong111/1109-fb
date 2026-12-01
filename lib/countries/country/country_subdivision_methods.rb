@@ -2,14 +2,42 @@
 
 module ISO3166
   module CountrySubdivisionMethods
+    # Ranking used to order subdivision matches deterministically: exact code
+    # matches first, then base names, then translated names. Ties are broken
+    # by subdivision code, never by data traversal order.
+    SUBDIVISION_MATCH_RANK = { code: 0, name: 1, translation: 2 }.freeze
+
     # @param subdivision_str [String] A subdivision name or code to search for. Search includes translated subdivision names.
+    # @param types [Array<String>, String, nil] When given, only subdivisions of these administrative
+    #   types are searched, applying exact code and name rules within that scope.
     # @return [Subdivision] The first subdivision matching the provided string
-    def find_subdivision_by_name(subdivision_str)
+    def find_subdivision_by_name(subdivision_str, types: nil)
+      return find_subdivision_candidates(subdivision_str, types: types).first&.subdivision if types
+
       matched_subdivisions = subdivisions.select do |key, value|
         subdivision_str == key || value.match?(subdivision_str)
       end.values
 
       matched_subdivisions.min_by { |subdivision| subdivision_types.index(subdivision.type) }
+    end
+
+    # Searches subdivisions keeping every matching candidate and how each one matched.
+    # Subdivisions sharing a name are returned as separate candidates, never merged.
+    #
+    # @param subdivision_str [String] A subdivision name, translated name or code to search for.
+    # @param types [Array<String>, String, nil] When given, only subdivisions of these
+    #   administrative types are searched before applying exact code and name rules.
+    # @return [Array<SubdivisionMatch>] All matching candidates, ordered by match
+    #   source (code, then name, then translation) and subdivision code.
+    def find_subdivision_candidates(subdivision_str, types: nil)
+      wanted_types = types && Array(types)
+
+      subdivisions.each_with_object([]) do |(code, subdivision), matches|
+        next if wanted_types && !wanted_types.include?(subdivision.type)
+
+        match = build_subdivision_match(code, subdivision, subdivision_str)
+        matches << match if match
+      end.sort_by { |match| [SUBDIVISION_MATCH_RANK.fetch(match.matched_by), match.code] }
     end
 
     def subdivision_for_string?(subdivision_str)
@@ -68,6 +96,23 @@ module ISO3166
     end
 
     private
+
+    # :reek:UtilityFunction
+    def build_subdivision_match(code, subdivision, subdivision_str)
+      if subdivision_str == code
+        SubdivisionMatch.new(code: code, subdivision: subdivision, matched_by: :code)
+      elsif subdivision.name == subdivision_str
+        SubdivisionMatch.new(code: code, subdivision: subdivision, matched_by: :name)
+      elsif (locale = translation_locale_for(subdivision, subdivision_str))
+        SubdivisionMatch.new(code: code, subdivision: subdivision, matched_by: :translation, matched_locale: locale)
+      end
+    end
+
+    # :reek:UtilityFunction
+    def translation_locale_for(subdivision, subdivision_str)
+      pair = subdivision.translations&.find { |_locale, name| name == subdivision_str }
+      pair&.first&.to_sym
+    end
 
     # :reek:UtilityFunction
     def humanize_string(str)

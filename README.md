@@ -151,6 +151,27 @@ c.subdivisions['NY'].code_with_translations #=> {"NY"=>{"en"=>"New York"}, ...}
  => {"latitude"=>43.771389, "longitude"=>11.254167, ... }
 ```
 
+When several subdivisions of a country share the same display name (e.g. Cantabria is both an
+autonomous community and a province in Spain), `#find_subdivision_candidates` returns every
+matching candidate together with its administrative type and how the input matched (`:code`,
+`:name` or `:translation`), so callers can audit the input and re-read the confirmed subdivision
+by code:
+
+```ruby
+> candidates = ISO3166::Country.new("ES").find_subdivision_candidates("Cantabria")
+> candidates.map { |m| [m.code, m.type, m.matched_by] }
+ => [["CB", "autonomous_community", :name], ["S", "province", :name]]
+```
+
+Pass `types:` to scope the search to specific administrative types before applying exact code and
+name rules. `#find_subdivision_by_name` also accepts `types:` and then returns the first match
+within those types; without `types:` its behavior is unchanged.
+
+```ruby
+> ISO3166::Country.new("ES").find_subdivision_by_name("Cantabria", types: ["province"]).code
+ => "S"
+```
+
 ### Location
 
 ```ruby

@@ -1488,6 +1488,111 @@ describe ISO3166::Country do
     end
   end
 
+  describe 'subdivision lookup with candidates and match sources' do
+    let(:country) { ISO3166::Country.new('ZZ') }
+
+    before do
+      ISO3166::Data.register(
+        alpha2: 'ZZ',
+        iso_short_name: 'Testland',
+        subdivisions: {
+          'C1' => {
+            'name' => 'Central',
+            'code' => 'C1',
+            'type' => 'county',
+            'translations' => { 'zh' => '中部县' }
+          },
+          'T1' => {
+            'name' => 'Central',
+            'code' => 'T1',
+            'type' => 'town',
+            'translations' => { 'zh' => '中部镇' }
+          }
+        },
+        translations: { 'en' => 'Testland' }
+      )
+    end
+
+    after do
+      ISO3166::Data.unregister('ZZ')
+    end
+
+    describe 'find_subdivision_by_name' do
+      it 'keeps the existing default of returning a single result' do
+        expect(country.find_subdivision_by_name('Central')).to eq country.subdivisions['C1']
+      end
+
+      it 'selects the requested administrative type when types are given' do
+        expect(country.find_subdivision_by_name('Central', types: ['town'])).to eq country.subdivisions['T1']
+      end
+
+      it 'accepts a single type as a string' do
+        expect(country.find_subdivision_by_name('Central', types: 'town')).to eq country.subdivisions['T1']
+      end
+
+      it 'applies exact code rules within the requested type' do
+        expect(country.find_subdivision_by_name('T1', types: ['town'])).to eq country.subdivisions['T1']
+      end
+
+      it 'applies translated name rules within the requested type' do
+        expect(country.find_subdivision_by_name('中部县', types: ['county'])).to eq country.subdivisions['C1']
+      end
+
+      it 'returns nil when nothing matches within the requested type' do
+        expect(country.find_subdivision_by_name('Central', types: ['district'])).to be_nil
+      end
+    end
+
+    describe 'find_subdivision_candidates' do
+      it 'returns every same-named candidate without merging them' do
+        candidates = country.find_subdivision_candidates('Central')
+        expect(candidates.size).to eq 2
+        expect(candidates.map(&:code)).to eq %w[C1 T1]
+        expect(candidates.map(&:type)).to eq %w[county town]
+        expect(candidates.map(&:subdivision)).to eq [country.subdivisions['C1'], country.subdivisions['T1']]
+      end
+
+      it 'reports the base name as the match source' do
+        candidates = country.find_subdivision_candidates('Central')
+        expect(candidates.map(&:matched_by)).to eq %i[name name]
+        expect(candidates.map(&:matched_locale)).to eq [nil, nil]
+      end
+
+      it 'reports an exact code match and keeps the administrative type' do
+        candidates = country.find_subdivision_candidates('T1')
+        expect(candidates.size).to eq 1
+        expect(candidates.first.code).to eq 'T1'
+        expect(candidates.first.type).to eq 'town'
+        expect(candidates.first.matched_by).to eq :code
+      end
+
+      it 'reports the locale of a translated name match' do
+        candidates = country.find_subdivision_candidates('中部镇')
+        expect(candidates.size).to eq 1
+        expect(candidates.first.code).to eq 'T1'
+        expect(candidates.first.matched_by).to eq :translation
+        expect(candidates.first.matched_locale).to eq :zh
+      end
+
+      it 'scopes candidates to the requested types' do
+        candidates = country.find_subdivision_candidates('Central', types: ['town'])
+        expect(candidates.map(&:code)).to eq %w[T1]
+      end
+
+      it 'returns an empty list when nothing matches' do
+        expect(country.find_subdivision_candidates('Nowhere')).to eq []
+      end
+
+      it 'allows re-reading the confirmed subdivision by code in any display language' do
+        code = country.find_subdivision_candidates('Central', types: ['town']).first.code
+        reread = country.subdivisions[code]
+        expect(reread.code).to eq code
+        expect(reread.type).to eq 'town'
+        expect(reread.name).to eq 'Central'
+      end
+    end
+  end
+
   describe 'collect_countries_with' do
     let(:italy) { ISO3166::Country.new('IT') }
     let(:vatican) { ISO3166::Country.new('VA') }
