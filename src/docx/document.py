@@ -8,6 +8,8 @@ from __future__ import annotations
 from typing import IO, TYPE_CHECKING, Iterator, List, Sequence
 
 from docx.blkcntnr import BlockItemContainer
+from docx.blockcopy.policy import BookmarkPolicy, PartMergePolicy
+from docx.blockcopy.result import BlockCopyResult
 from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_BREAK
 from docx.section import Section, Sections
@@ -18,6 +20,7 @@ if TYPE_CHECKING:
     import docx.types as t
     from docx.comments import Comment, Comments
     from docx.oxml.document import CT_Body, CT_Document
+    from docx.oxml.xmlchemy import BaseOxmlElement
     from docx.parts.document import DocumentPart
     from docx.settings import Settings
     from docx.styles.style import ParagraphStyle, _TableStyle
@@ -156,6 +159,23 @@ class Document(ElementProxy):
         table = self._body.add_table(rows, cols, self._block_width)
         table.style = style
         return table
+
+    def add_block(
+        self,
+        source_block: Paragraph | Table | BaseOxmlElement,
+        source_part: t.ProvidesStoryPart | None = None,
+        part_merge_policy: PartMergePolicy = PartMergePolicy.DUPLICATE,
+        bookmark_policy: BookmarkPolicy = BookmarkPolicy.RENAME_ON_COLLISION,
+    ) -> tuple[Paragraph | Table, BlockCopyResult]:
+        """Migrate a block item (paragraph or table) from another document into this one.
+
+        The source block's XML and every relationship it references are copied into
+        this package under fresh rIds, preserving external link addresses and linked
+        parts. See :meth:`BlockItemContainer.add_block` for full semantics.
+        """
+        return self._body.add_block(
+            source_block, source_part, part_merge_policy, bookmark_policy
+        )
 
     @property
     def comments(self) -> Comments:
