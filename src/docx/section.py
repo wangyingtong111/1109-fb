@@ -324,6 +324,25 @@ class _BaseHeaderFooter(BlockItemContainer):
         else:
             self._add_definition()
 
+    def copy_from_previous(self) -> HeaderPart | FooterPart | None:
+        """Copy the inherited header/footer definition into this section.
+
+        The copied definition is independent of the source, so subsequent changes to
+        this section do not affect the prior section. Only this header/footer index is
+        copied; other header/footer types retain their existing inheritance.
+
+        Returns the copied |HeaderPart| or |FooterPart|. Returns |None| when this
+        header/footer already has a definition or when no prior definition exists.
+        """
+        if self._has_definition:
+            return self._definition
+
+        source_part = self._prior_definition
+        if source_part is None:
+            return None
+
+        return self._add_definition_copy(source_part)
+
     @property
     def part(self) -> HeaderPart | FooterPart:
         """The |HeaderPart| or |FooterPart| for this header/footer.
@@ -337,6 +356,10 @@ class _BaseHeaderFooter(BlockItemContainer):
 
     def _add_definition(self) -> HeaderPart | FooterPart:
         """Return newly-added header/footer part."""
+        raise NotImplementedError("must be implemented by each subclass")
+
+    def _add_definition_copy(self, source_part: HeaderPart | FooterPart) -> HeaderPart | FooterPart:
+        """Return newly-added copy of `source_part`."""
         raise NotImplementedError("must be implemented by each subclass")
 
     @property
@@ -379,6 +402,16 @@ class _BaseHeaderFooter(BlockItemContainer):
         raise NotImplementedError("must be implemented by each subclass")
 
     @property
+    def _prior_definition(self) -> HeaderPart | FooterPart | None:
+        """Nearest explicit definition in the prior-section inheritance chain."""
+        prior_headerfooter = self._prior_headerfooter
+        while prior_headerfooter is not None:
+            if prior_headerfooter._has_definition:
+                return prior_headerfooter._definition
+            prior_headerfooter = prior_headerfooter._prior_headerfooter
+        return None
+
+    @property
     def _prior_headerfooter(self) -> _Header | _Footer | None:
         """|_Header| or |_Footer| proxy on prior sectPr element.
 
@@ -400,6 +433,13 @@ class _Footer(_BaseHeaderFooter):
     def _add_definition(self) -> FooterPart:
         """Return newly-added footer part."""
         footer_part, rId = self._document_part.add_footer_part()
+        self._sectPr.add_footerReference(self._hdrftr_index, rId)
+        return footer_part
+
+    def _add_definition_copy(self, source_part: HeaderPart | FooterPart) -> FooterPart:
+        """Return newly-added copy of `source_part`."""
+        assert isinstance(source_part, FooterPart)
+        footer_part, rId = self._document_part.add_footer_part(source_part)
         self._sectPr.add_footerReference(self._hdrftr_index, rId)
         return footer_part
 
@@ -446,6 +486,13 @@ class _Header(_BaseHeaderFooter):
     def _add_definition(self):
         """Return newly-added header part."""
         header_part, rId = self._document_part.add_header_part()
+        self._sectPr.add_headerReference(self._hdrftr_index, rId)
+        return header_part
+
+    def _add_definition_copy(self, source_part: HeaderPart | FooterPart) -> HeaderPart:
+        """Return newly-added copy of `source_part`."""
+        assert isinstance(source_part, HeaderPart)
+        header_part, rId = self._document_part.add_header_part(source_part)
         self._sectPr.add_headerReference(self._hdrftr_index, rId)
         return header_part
 

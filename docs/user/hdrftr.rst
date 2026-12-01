@@ -156,6 +156,32 @@ Assigning ``False`` to ``.is_linked_to_previous`` on a header that already has a
 definition does nothing.
 
 
+Copying a header from the previous section
+------------------------------------------
+
+To start with the inherited content but make it independent of the source section, call
+``.copy_from_previous()`` on the header or footer::
+
+    >>> header.is_linked_to_previous
+    True
+    >>> header.copy_from_previous()
+    <docx.parts.hdrftr.HeaderPart object at 0x...>
+    >>> header.is_linked_to_previous
+    False
+
+The new definition contains a copy of the content and relationships of the inherited
+definition, including its paragraphs, images, and hyperlinks. Editing it does not
+change the section it was copied from.
+
+Each header/footer type is copied independently. For example, calling
+``section.header.copy_from_previous()`` does not define the first-page or even-page
+header, nor any footer. If there is no prior definition to copy, this method returns
+``None`` and leaves the header/footer linked.
+
+Assigning ``False`` to ``.is_linked_to_previous`` retains its original behavior of
+creating a new, empty definition rather than copying the inherited content.
+
+
 Inherited content is automatically located
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -163,4 +189,5 @@ Editing the content of a header edits the content of the `source` header, taking
 account any "inheritance". So for example, if the section 2 header inherits from section
 1 and you edit the section 2 header, you actually change the contents of the section
 1 header. A new header definition is not added for section 2 unless you first explicitly
-assign ``False`` to its ``.is_linked_to_previous`` property.
+assign ``False`` to its ``.is_linked_to_previous`` property or call
+``.copy_from_previous()``.

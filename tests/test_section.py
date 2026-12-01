@@ -4,13 +4,17 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from typing import cast
 
 import pytest
 
 from docx import Document
 from docx.enum.section import WD_HEADER_FOOTER, WD_ORIENTATION, WD_SECTION
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.oxml import parse_xml
 from docx.oxml.document import CT_Document
+from docx.oxml.ns import nsdecls
 from docx.oxml.section import CT_SectPr
 from docx.parts.document import DocumentPart
 from docx.parts.hdrftr import FooterPart, HeaderPart
@@ -697,6 +701,142 @@ class Describe_BaseHeaderFooter:
     @pytest.fixture
     def _prior_headerfooter_prop_(self, request: FixtureRequest):
         return property_mock(request, _BaseHeaderFooter, "_prior_headerfooter")
+
+
+class DescribeHeaderFooterCopyFromPrevious:
+    """Integration tests for `_BaseHeaderFooter.copy_from_previous`."""
+
+    def it_copies_inherited_content_without_changing_the_source_section(self):
+        document = Document()
+        header = document.sections[0].header
+        header.paragraphs[0].text = "old"
+        header.add_paragraph("doc id")
+        document.add_section()
+
+        section = document.sections[1]
+        copied_part = section.header.copy_from_previous()
+        section.header.paragraphs[0].text = "old draft"
+        document.add_section()
+
+        assert isinstance(copied_part, HeaderPart)
+        assert [p.text for p in document.sections[0].header.paragraphs] == ["old", "doc id"]
+        assert [p.text for p in document.sections[1].header.paragraphs] == [
+            "old draft",
+            "doc id",
+        ]
+        assert [p.text for p in document.sections[2].header.paragraphs] == [
+            "old draft",
+            "doc id",
+        ]
+
+        stream = BytesIO()
+        document.save(stream)
+        stream.seek(0)
+        document = Document(stream)
+
+        assert [p.text for p in document.sections[0].header.paragraphs] == ["old", "doc id"]
+        assert [p.text for p in document.sections[1].header.paragraphs] == [
+            "old draft",
+            "doc id",
+        ]
+        assert [p.text for p in document.sections[2].header.paragraphs] == [
+            "old draft",
+            "doc id",
+        ]
+
+        document.sections[0].header.paragraphs[1].text = "new doc id"
+
+        assert [p.text for p in document.sections[0].header.paragraphs] == [
+            "old",
+            "new doc id",
+        ]
+        assert [p.text for p in document.sections[1].header.paragraphs] == [
+            "old draft",
+            "doc id",
+        ]
+        assert [p.text for p in document.sections[2].header.paragraphs] == [
+            "old draft",
+            "doc id",
+        ]
+
+    def it_copies_each_header_type_independently_without_copying_footers(self):
+        document = Document()
+        section_1 = document.sections[0]
+        section_1.different_first_page_header_footer = True
+        section_1.header.paragraphs[0].text = "primary"
+        section_1.first_page_header.paragraphs[0].text = "first"
+        section_1.even_page_header.paragraphs[0].text = "even"
+        section_1.footer.paragraphs[0].text = "footer"
+        document.add_section()
+
+        section_2 = document.sections[1]
+        section_2.header.copy_from_previous()
+        section_2.first_page_header.copy_from_previous()
+        section_2.even_page_header.copy_from_previous()
+
+        assert [p.text for p in section_2.header.paragraphs] == ["primary"]
+        assert [p.text for p in section_2.first_page_header.paragraphs] == ["first"]
+        assert [p.text for p in section_2.even_page_header.paragraphs] == ["even"]
+        assert section_2.footer.is_linked_to_previous
+        assert [p.text for p in section_2.footer.paragraphs] == ["footer"]
+
+    def it_leaves_missing_header_types_inherited(self):
+        document = Document()
+        section_1 = document.sections[0]
+        section_1.header.paragraphs[0].text = "primary"
+        document.add_section()
+
+        section_2 = document.sections[1]
+        section_2.header.copy_from_previous()
+
+        assert section_2.first_page_header.is_linked_to_previous
+        assert section_2.even_page_header.is_linked_to_previous
+        assert section_2.first_page_footer.is_linked_to_previous
+        assert section_2.even_page_footer.is_linked_to_previous
+        assert not section_2._sectPr.xpath("w:headerReference[@w:type='first']")
+        assert not section_2._sectPr.xpath("w:headerReference[@w:type='even']")
+        assert not section_2._sectPr.xpath("w:footerReference")
+
+    def it_leaves_the_header_linked_when_no_prior_definition_exists(self):
+        document = Document()
+        document.add_section()
+
+        section_2 = document.sections[1]
+
+        assert section_2.header.copy_from_previous() is None
+        assert section_2.header.is_linked_to_previous
+
+    def it_copies_part_relationships(self):
+        document = Document()
+        header = document.sections[0].header
+        header.paragraphs[0].add_run().add_picture(test_file("python-icon.png"))
+        rId = header.part.relate_to("https://example.com/report", RT.HYPERLINK, is_external=True)
+        header.paragraphs[0]._p.append(
+            parse_xml(
+                '<w:hyperlink %s r:id="%s"><w:r><w:t>link</w:t></w:r></w:hyperlink>'
+                % (nsdecls("w", "r"), rId)
+            )
+        )
+        source_rels = {
+            rId: (
+                rel.reltype,
+                rel.target_ref if rel.is_external else rel.target_part.partname,
+            )
+            for rId, rel in header.part.rels.items()
+        }
+        document.add_section()
+
+        copied_part = document.sections[1].header.copy_from_previous()
+
+        assert copied_part is not None
+        copied_rels = {
+            rId: (
+                rel.reltype,
+                rel.target_ref if rel.is_external else rel.target_part.partname,
+            )
+            for rId, rel in copied_part.rels.items()
+        }
+        assert copied_rels == source_rels
 
 
 class Describe_Footer:

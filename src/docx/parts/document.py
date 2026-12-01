@@ -32,15 +32,29 @@ class DocumentPart(StoryPart):
     objects provides access to this part object for that purpose.
     """
 
-    def add_footer_part(self):
-        """Return (footer_part, rId) pair for newly-created footer part."""
-        footer_part = FooterPart.new(self.package)
+    def add_footer_part(self, source_part: FooterPart | None = None):
+        """Return (footer_part, rId) pair for newly-created footer part.
+
+        When `source_part` is provided, the new part is a copy of that part.
+        """
+        footer_part = (
+            FooterPart.new(self.package)
+            if source_part is None
+            else FooterPart.clone(source_part, self.package)
+        )
         rId = self.relate_to(footer_part, RT.FOOTER)
         return footer_part, rId
 
-    def add_header_part(self):
-        """Return (header_part, rId) pair for newly-created header part."""
-        header_part = HeaderPart.new(self.package)
+    def add_header_part(self, source_part: HeaderPart | None = None):
+        """Return (header_part, rId) pair for newly-created header part.
+
+        When `source_part` is provided, the new part is a copy of that part.
+        """
+        header_part = (
+            HeaderPart.new(self.package)
+            if source_part is None
+            else HeaderPart.clone(source_part, self.package)
+        )
         rId = self.relate_to(header_part, RT.HEADER)
         return header_part, rId
 
