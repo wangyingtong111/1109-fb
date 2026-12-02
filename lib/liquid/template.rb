@@ -175,6 +175,12 @@ module Liquid
           static_registers[key] = register
         end
 
+        # Capture success-policy selectors are host application choices and are
+        # read by the capture tag from the shared static registers.
+        %i[flow_safe_capture capture_safe capture_mode capture_safety].each do |policy_key|
+          static_registers[policy_key] = options[policy_key] if options.key?(policy_key)
+        end
+
         apply_options_to_context(context, options)
       when Module, Array
         context.add_filters(args.pop)
