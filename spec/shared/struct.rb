@@ -59,9 +59,21 @@ RSpec.shared_examples_for Dry::Struct do
       expect(updated.address).to eq original.address
     end
 
-    it "does not do deep merge" do
-      expect { original.new(address: {city: "LA"}) }
-        .to raise_error(Dry::Struct::Error)
+    it "keeps identity of untouched nested structs" do
+      expect(updated.address).to be(original.address)
+    end
+
+    it "patches nested structs attribute by attribute" do
+      patched = original.new(address: {city: "LA"})
+
+      expect(patched.address.city).to eql("LA")
+      expect(patched.address.zipcode).to eql(original.address.zipcode)
+    end
+
+    it "replaces nested structs given as instances" do
+      address = Test::Address.new(city: "LA", zipcode: "456")
+
+      expect(original.new(address: address).address).to be(address)
     end
 
     it "has the __new__ alias" do

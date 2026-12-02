@@ -5,6 +5,23 @@ module Dry
     # Raised when given input doesn't conform schema and constructor type
     Error = Class.new(::Dry::Types::CoercionError)
 
+    # Raised when a changeset assigns incompatible values to attributes
+    # linked as aliases of the same identity (see ClassInterface#link_attributes)
+    class ConflictingAliasesError < Error
+      # @return [Array<Array<Array<Symbol>>>] groups of conflicting attribute paths
+      attr_reader :conflicts
+
+      # @param [Class] klass struct class the changeset was applied to
+      # @param [Array<Array<Array<Symbol>>>] conflicts groups of conflicting paths
+      def initialize(klass, conflicts)
+        @conflicts = conflicts
+        details = conflicts
+                  .map { |group| group.map { |path| path.join(".") }.join(" vs ") }
+                  .join(", ")
+        super("[#{klass}.new] conflicting values for aliased attributes: #{details}")
+      end
+    end
+
     # Raised when defining duplicate attributes
     class RepeatedAttributeError < ::ArgumentError
       # @param [Symbol] key

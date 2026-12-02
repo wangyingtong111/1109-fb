@@ -9,6 +9,18 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ### Added
 
+- Instance-level changesets (`Struct#new`) now patch nested structs attribute
+  by attribute: a hash value updates the current nested struct in place, so
+  untouched nested structs keep their identity and only actually changed
+  structs are rebuilt. Missing keys keep their current values and `nil` clears
+  an attribute when its type allows it. Passing a struct instance or a full
+  hash of attributes still replaces the value as a whole.
+- `Struct.link_attributes` declares attributes that may reference the same
+  business identity. Patching one of them with a hash updates every linked
+  attribute confirmed to reference the same object, sharing a single new
+  instance. Incompatible values for aliased attributes raise
+  `Dry::Struct::ConflictingAliasesError` showing the conflicting paths.
+
 ### Changed
 
 ### Deprecated

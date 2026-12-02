@@ -188,6 +188,52 @@ module Dry
         self
       end
 
+      # Declares that the given attributes may reference the same business
+      # identity. When an instance-level changeset (see Struct#new) patches
+      # one of them with a hash, every linked attribute confirmed to reference
+      # the very same object is updated together with it, sharing a single new
+      # instance. Patching several confirmed aliases at once merges their
+      # patches and raises ConflictingAliasesError on incompatible values.
+      #
+      # Without a declaration, every changeset target is patched independently
+      # and gets its own replacement, even if two attributes reference the same
+      # object. Passing a replacement value (a struct instance or nil) instead
+      # of a hash always detaches the attribute from its aliases.
+      #
+      # @param [Array<Symbol>] names attribute names to link together
+      # @return [Dry::Struct]
+      # @raise [ArgumentError] when less than two names are given, a name is
+      #   not a defined attribute or is already linked
+      #
+      # @example
+      #   class Receipt < Dry::Struct
+      #     attribute :preview, Memo
+      #     attribute :official, Memo
+      #
+      #     link_attributes :preview, :official
+      #   end
+      def link_attributes(*names)
+        names = names.map(&:to_sym)
+
+        if names.size < 2
+          raise ArgumentError, "link_attributes requires at least two attribute names"
+        end
+
+        unknown = names - attribute_names
+
+        unless unknown.empty?
+          raise ArgumentError, "cannot link unknown attributes: #{unknown.map(&:inspect).join(", ")}"
+        end
+
+        linked = names & linked_attributes().flatten
+
+        unless linked.empty?
+          raise ArgumentError, "attributes already linked: #{linked.map(&:inspect).join(", ")}"
+        end
+
+        linked_attributes(linked_attributes() + [names.freeze])
+      end
+
       # Add an arbitrary transformation for new attribute types.
       #
       # @param [#call,nil] proc

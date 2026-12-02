@@ -118,6 +118,13 @@ module Dry
     defines :abstract_class
     abstract
 
+    # Groups of attributes linked as aliases of the same identity.
+    # See ClassInterface#link_attributes
+    #
+    # @return [Array<Array<Symbol>>]
+    defines :linked_attributes
+    linked_attributes EMPTY_ARRAY
+
     # @!attribute [Hash{Symbol => Object}] attributes
     attr_reader :attributes
     alias_method :__attributes__, :attributes
@@ -181,6 +188,13 @@ module Dry
 
     # Create a copy of {Dry::Struct} with overriden attributes
     #
+    # Nested structs are updated in place: a hash value patches the current
+    # nested struct attribute by attribute, so untouched nested structs keep
+    # their identity and only actually changed structs are rebuilt. Passing a
+    # struct instance (or a full hash of attributes) still replaces the value
+    # as a whole. Missing keys keep their current values, `nil` clears the
+    # attribute if its type allows it.
+    #
     # @param [Hash{Symbol => Object}] changeset
     #
     # @return [Struct]
@@ -200,16 +214,145 @@ module Dry
     #   rom_n_roda.new(subtitle: '3rd edition')
     #     #=> #<Book title="Web Development with ROM and Roda" subtitle="3rd edition">
     def new(changeset)
-      new_attributes = self.class.schema.apply(
-        changeset,
-        skip_missing: true,
-        resolve_defaults: false
-      )
-      self.class.load(__attributes__.merge(new_attributes))
-    rescue Types::SchemaError, Types::MissingKeyError, Types::UnknownKeysError => exception
-      raise Error, "[#{self}.new] #{exception}"
+      __patch__(changeset)
     end
     alias_method :__new__, :new
+
+    # Applies a partial changeset to the struct, rebuilding only the nested
+    # structs whose attributes actually change
+    #
+    # @param [Hash{Symbol => Object}] changeset
+    # @param [Array<Symbol>] path path from the root struct, used in error messages
+    #
+    # @return [Struct]
+    #
+    # @api private
+    def __patch__(changeset, path = EMPTY_ARRAY)
+      deep = {}
+      shallow = {}
+
+      changeset.each do |key, value|
+        if value.is_a?(::Hash) && __attributes__[key].is_a?(Struct)
+          deep[key] = value
+        else
+          shallow[key] = value
+        end
+      end
+
+      patched = __attributes__.dup
+
+      unless shallow.empty?
+        patched.merge!(
+          self.class.schema.apply(shallow, skip_missing: true, resolve_defaults: false)
+        )
+      end
+
+      __deep_patch__(deep, shallow, path).each { |key, value| patched[key] = value }
+
+      self.class.load(patched)
+    rescue Types::SchemaError, Types::MissingKeyError, Types::UnknownKeysError => exception
+      raise Error, "[#{self}.new] #{path.empty? ? "" : "#{path.join(".")}: "}#{exception}"
+    end
+
+    # Builds updated nested structs for a hash of attribute patches
+    #
+    # Attributes linked via ClassInterface#link_attributes that are confirmed
+    # to reference the same object are updated together with a single new
+    # instance. Attributes without a linked group are patched independently.
+    #
+    # @param [Hash{Symbol => Hash}] deep attribute patches
+    # @param [Hash{Symbol => Object}] shallow explicit replacements and clears
+    # @param [Array<Symbol>] path path from the root struct
+    #
+    # @return [Hash{Symbol => Struct}]
+    #
+    # @api private
+    def __deep_patch__(deep, shallow, path)
+      results = {}
+
+      deep.each do |key, patch|
+        next if results.key?(key)
+
+        current = __attributes__[key]
+        group = self.class.linked_attributes.find { |members| members.include?(key) }
+
+        if group
+          # Explicit replacements and clears detach an attribute from the
+          # identity shared with its aliases, so they are never confirmed
+          confirmed = group.select do |member|
+            member != key && !shallow.key?(member) && __attributes__[member].equal?(current)
+          end
+
+          patches = {key => patch}
+          confirmed.each { |member| patches[member] = deep[member] if deep.key?(member) }
+
+          updated = current.__patch__(__merge_aliased_patches__(patches, path), path + [key])
+
+          confirmed.each { |member| results[member] = updated }
+          results[key] = updated
+        else
+          results[key] = current.__patch__(patch, path + [key])
+        end
+      end
+
+      results
+    end
+
+    # Merges patches targeting aliased attributes into a single patch
+    #
+    # @param [Hash{Symbol => Hash}] patches patches by attribute name
+    # @param [Array<Symbol>] path path from the root struct
+    #
+    # @return [Hash{Symbol => Object}]
+    #
+    # @raise [ConflictingAliasesError] when aliases receive incompatible values
+    #
+    # @api private
+    def __merge_aliased_patches__(patches, path)
+      assignments = {}
+
+      patches.each do |member, patch|
+        __flatten_patch__(patch).each do |trail, value|
+          (assignments[trail] ||= []) << [member, value]
+        end
+      end
+
+      conflicts = []
+      merged = {}
+
+      assignments.each do |trail, sources|
+        values = sources.map(&:last)
+
+        if values.uniq.size > 1
+          conflicts << sources.map { |member, _| path + [member] + trail }
+        else
+          branch = trail[0..-2].reduce(merged) { |hash, key| hash[key] ||= {} }
+          branch[trail[-1]] = values.first
+        end
+      end
+
+      raise ConflictingAliasesError.new(self.class, conflicts) unless conflicts.empty?
+
+      merged
+    end
+
+    # Flattens a nested patch into a hash of leaf trails to their values
+    #
+    # @param [Hash{Symbol => Object}] patch
+    # @param [Array<Symbol>] trail
+    #
+    # @return [Hash{Array<Symbol> => Object}]
+    #
+    # @api private
+    def __flatten_patch__(patch, trail = EMPTY_ARRAY)
+      patch.each_with_object({}) do |(key, value), leaves|
+        if value.is_a?(::Hash)
+          leaves.merge!(__flatten_patch__(value, trail + [key]))
+        else
+          leaves[trail + [key]] = value
+        end
+      end
+    end
 
     # @return [String]
     def inspect
