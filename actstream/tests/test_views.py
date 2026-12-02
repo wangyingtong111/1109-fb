@@ -67,6 +67,36 @@ class ViewsTest(DataTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response['Location'].endswith('/redirect/'))
 
+    def test_follow_update_changes_scope_in_place(self):
+        response = self.get(
+            'actstream_follow', self.user_ct.pk, self.user3.pk, 'watching'
+        )
+        self.assertEqual(response.status_code, 201)
+        original = models.Follow.objects.get(
+            user=self.user1, content_type=self.user_ct,
+            object_id=self.user3.pk, flag='watching'
+        )
+
+        response = self.get(
+            'actstream_follow_all', self.user_ct.pk, self.user3.pk,
+            'watching'
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response['X-Actstream-Follow-Outcome'], 'updated'
+        )
+        updated = models.Follow.objects.get(
+            user=self.user1, content_type=self.user_ct,
+            object_id=self.user3.pk, flag='watching'
+        )
+        self.assertEqual(updated.pk, original.pk)
+        self.assertFalse(updated.actor_only)
+        self.assertEqual(updated.actor_only_version, 1)
+        self.assertEqual(models.Follow.objects.filter(
+            user=self.user1, content_type=self.user_ct,
+            object_id=self.user3.pk, flag='watching'
+        ).count(), 1)
+
     def test_stream(self):
         response = self.get('actstream')
         self.assertTemplateUsed(response, 'actstream/actor.html')

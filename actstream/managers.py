@@ -103,27 +103,38 @@ class ActionManager(GFKManager):
         if follow_flag:
             follows = follows.filter(flag=follow_flag)
 
-        content_types = ContentType.objects.filter(
-            pk__in=follows.values('content_type_id')
-        )
+        follow_rows = list(follows.values(
+            'content_type_id', 'object_id', 'actor_only'
+        ))
 
-        if not (content_types.exists() or with_user_activity):
+        if not (follow_rows or with_user_activity):
             return qs.none()
 
-        for content_type in content_types:
-            object_ids = follows.filter(content_type=content_type)
+        content_type_ids = sorted({
+            row['content_type_id'] for row in follow_rows
+        })
+
+        for content_type_id in content_type_ids:
+            rows = [
+                row for row in follow_rows
+                if row['content_type_id'] == content_type_id
+            ]
+            actor_ids = [row['object_id'] for row in rows]
+            expanded_ids = [
+                row['object_id'] for row in rows if not row['actor_only']
+            ]
             q = q | Q(
-                actor_content_type=content_type,
-                actor_object_id__in=object_ids.values('object_id')
-            ) | Q(
-                target_content_type=content_type,
-                target_object_id__in=object_ids.filter(
-                    actor_only=False).values('object_id')
-            ) | Q(
-                action_object_content_type=content_type,
-                action_object_object_id__in=object_ids.filter(
-                    actor_only=False).values('object_id')
+                actor_content_type_id=content_type_id,
+                actor_object_id__in=actor_ids
             )
+            if expanded_ids:
+                q = q | Q(
+                    target_content_type_id=content_type_id,
+                    target_object_id__in=expanded_ids
+                ) | Q(
+                    action_object_content_type_id=content_type_id,
+                    action_object_object_id__in=expanded_ids
+                )
 
         return qs.filter(q, **kwargs)
 

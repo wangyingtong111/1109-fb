@@ -169,13 +169,22 @@ class FollowViewSet(DefaultModelViewSet):
         Creates the follow relationship.
         The current user is set as user and the target is passed with content_type_id/object_id pair
         """
-        data = request.data.dict()
+        data = (
+            request.data.dict()
+            if hasattr(request.data, 'dict')
+            else dict(request.data)
+        )
         if 'content_type_id' not in data:
             return Response(status=400)
         ctype = get_object_or_404(ContentType, id=data.pop('content_type_id'))
         obj = ctype.get_object_for_this_type(pk=data.pop('object_id'))
-        follow_action(request.user, obj, **data)
-        return Response(status=201)
+        follow = follow_action(request.user, obj, **data)
+        response = Response(status=201 if follow.created else 200)
+        response['X-Actstream-Follow-Outcome'] = follow.outcome
+        response['X-Actstream-Actor-Only-Version'] = (
+            follow.actor_only_version
+        )
+        return response
 
     @action(detail=False, permission_classes=[permissions.IsAuthenticated],
             url_path='is_following/(?P<content_type_id>[^/.]+)/(?P<object_id>[^/.]+)', name='True if user is following object')

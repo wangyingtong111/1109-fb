@@ -98,7 +98,11 @@ class FollowSerializer(DEFAULT_SERIALIZER):
 
     class Meta:
         model = Follow
-        fields = 'id flag user follow_object started actor_only'.split()
+        fields = (
+            'id flag user follow_object started actor_only '
+            'actor_only_version previous_actor_only '
+            'actor_only_changed_at last_request_id'
+        ).split()
 
 
 class FollowingSerializer(DEFAULT_SERIALIZER):

@@ -4,10 +4,13 @@ from django.contrib.auth.models import Group
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import activate, get_language
 from django.urls import reverse
+from unittest.mock import patch
 
 from actstream.models import (Action, Follow, model_stream, user_stream,
                               actor_stream, following, followers)
-from actstream.actions import follow, unfollow
+from actstream.actions import (
+    FollowVersionConflict, follow, unfollow
+)
 from actstream.signals import action
 from actstream.tests.base import DataTestCase, render
 
@@ -135,6 +138,182 @@ class ActivityTestCase(DataTestCase):
         self.assertTrue(isinstance(f2, Follow), "Returns a Follow object")
         self.assertEqual(f1, f2, "Should have received the same Follow "
                                  "object that I first submitted")
+
+    def test_follow_updates_actor_only_without_recreating_relationship(self):
+        original = follow(
+            self.user1, self.another_group, flag='news',
+            send_action=False
+        )
+        action.send(
+            self.user3, verb='mentioned', target=self.another_group
+        )
+
+        self.assertNotIn(
+            'mentioned',
+            list(user_stream(
+                self.user1, follow_flag='news'
+            ).values_list('verb', flat=True))
+        )
+
+        updated = follow(
+            self.user1, self.another_group, flag='news',
+            actor_only=False, send_action=False
+        )
+
+        self.assertEqual(original.pk, updated.pk)
+        self.assertEqual(original.started, updated.started)
+        self.assertEqual(updated.outcome, 'updated')
+        self.assertEqual(updated.previous_actor_only, True)
+        self.assertEqual(Follow.objects.filter(flag='news').count(), 1)
+        self.assertIn(
+            'mentioned',
+            list(user_stream(
+                self.user1, follow_flag='news'
+            ).values_list('verb', flat=True))
+        )
+
+    def test_follow_scope_change_emits_one_receipt(self):
+        follow(self.user1, self.another_group, flag='scope')
+        action_count = Action.objects.count()
+
+        changed = follow(
+            self.user1, self.another_group, flag='scope',
+            actor_only=False
+        )
+        self.assertEqual(Action.objects.count(), action_count + 1)
+        self.assertEqual(changed.outcome, 'updated')
+        receipt = Action.objects.order_by('-pk').first()
+        self.assertEqual(receipt.data['previous_actor_only'], True)
+        self.assertEqual(receipt.data['actor_only_version'], 1)
+
+        unchanged = follow(
+            self.user1, self.another_group, flag='scope',
+            actor_only=False
+        )
+        self.assertEqual(Action.objects.count(), action_count + 1)
+        self.assertEqual(unchanged.outcome, 'unchanged')
+
+    def test_follow_scope_is_isolated_by_flag(self):
+        follow(
+            self.user1, self.another_group, flag='actors',
+            actor_only=True, send_action=False
+        )
+        follow(
+            self.user1, self.another_group, flag='all',
+            actor_only=False, send_action=False
+        )
+
+        follow(
+            self.user1, self.another_group, flag='actors',
+            actor_only=False, send_action=False
+        )
+
+        actors = Follow.objects.get(
+            user=self.user1, flag='actors',
+            object_id=self.another_group.pk,
+            content_type=self.group_ct
+        )
+        all_roles = Follow.objects.get(
+            user=self.user1, flag='all',
+            object_id=self.another_group.pk,
+            content_type=self.group_ct
+        )
+        self.assertFalse(actors.actor_only)
+        self.assertFalse(all_roles.actor_only)
+
+    def test_follow_replays_request_id_without_reversing_scope(self):
+        first = follow(
+            self.user1, self.another_group, flag='news',
+            request_id='first', send_action=False
+        )
+        changed = follow(
+            self.user1, self.another_group, flag='news',
+            actor_only=False, request_id='target', send_action=False
+        )
+        self.assertEqual(changed.actor_only_version, 1)
+
+        replayed = follow(
+            self.user1, self.another_group, flag='news',
+            request_id='first', send_action=False
+        )
+        self.assertEqual(replayed.outcome, 'replayed')
+        self.assertEqual(replayed.actor_only, False)
+        self.assertEqual(Follow.objects.get(pk=first.pk).actor_only, False)
+
+    def test_follow_rejects_stale_role_version(self):
+        follow(
+            self.user1, self.another_group, flag='news',
+            send_action=False
+        )
+        follow(
+            self.user1, self.another_group, flag='news',
+            actor_only=False, send_action=False
+        )
+
+        with self.assertRaises(FollowVersionConflict):
+            follow(
+                self.user1, self.another_group, flag='news',
+                actor_only=True, expected_actor_only=True,
+                expected_version=0, send_action=False
+            )
+
+        self.assertFalse(Follow.objects.get(
+            user=self.user1, flag='news',
+            object_id=self.another_group.pk,
+            content_type=self.group_ct
+        ).actor_only)
+
+    def test_follow_rolls_back_scope_when_receipt_fails(self):
+        follow(
+            self.user1, self.another_group, flag='news',
+            send_action=False
+        )
+        action_count = Action.objects.count()
+
+        with patch(
+            'actstream.signals.action.send',
+            side_effect=RuntimeError('receipt failed')
+        ):
+            with self.assertRaises(RuntimeError):
+                follow(
+                    self.user1, self.another_group, flag='news',
+                    actor_only=False
+                )
+
+        follow_record = Follow.objects.get(
+            user=self.user1, flag='news',
+            object_id=self.another_group.pk,
+            content_type=self.group_ct
+        )
+        self.assertTrue(follow_record.actor_only)
+        self.assertEqual(follow_record.actor_only_version, 0)
+        self.assertEqual(Action.objects.count(), action_count)
+
+    def test_user_stream_keeps_follow_scope_snapshot(self):
+        follow(
+            self.user1, self.another_group, flag='news',
+            send_action=False
+        )
+        action.send(
+            self.user3, verb='mentioned', target=self.another_group
+        )
+        old_view = user_stream(self.user1, follow_flag='news')
+
+        follow(
+            self.user1, self.another_group, flag='news',
+            actor_only=False, send_action=False
+        )
+
+        self.assertNotIn(
+            'mentioned',
+            list(old_view.values_list('verb', flat=True))
+        )
+        self.assertIn(
+            'mentioned',
+            list(user_stream(
+                self.user1, follow_flag='news'
+            ).values_list('verb', flat=True))
+        )
 
     def test_following_models_OR_query(self):
         follow(self.user1, self.group, timestamp=self.testdate)

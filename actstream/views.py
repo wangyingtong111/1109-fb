@@ -23,6 +23,10 @@ def respond(request, code):
     return type('Response%d' % code, (HttpResponse, ), {'status_code': code})()
 
 
+def _request_param(request, name):
+    return request.POST.get(name, request.GET.get(name))
+
+
 @login_required
 @csrf_exempt
 def follow_unfollow(request, content_type_id, object_id, flag=None, do_follow=True, actor_only=True):
@@ -37,8 +41,20 @@ def follow_unfollow(request, content_type_id, object_id, flag=None, do_follow=Tr
     flag = flag or ''
 
     if do_follow:
-        actions.follow(request.user, instance, actor_only=actor_only, flag=flag)
-        return respond(request, 201)   # CREATED
+        follow = actions.follow(
+            request.user, instance, actor_only=actor_only, flag=flag,
+            request_id=_request_param(request, 'request_id'),
+            expected_actor_only=_request_param(
+                request, 'expected_actor_only'
+            ),
+            expected_version=_request_param(request, 'expected_version')
+        )
+        response = respond(request, 201 if follow.created else 200)
+        response['X-Actstream-Follow-Outcome'] = follow.outcome
+        response['X-Actstream-Actor-Only-Version'] = (
+            follow.actor_only_version
+        )
+        return response
 
     actions.unfollow(request.user, instance, flag=flag)
     return respond(request, 204)   # NO CONTENT

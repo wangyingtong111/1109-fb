@@ -31,6 +31,17 @@ class Follow(models.Model):
         "the object is the target.",
         default=True
     )
+    actor_only_version = models.PositiveIntegerField(default=0, editable=False)
+    previous_actor_only = models.BooleanField(
+        null=True, blank=True, default=None, editable=False
+    )
+    actor_only_changed_at = models.DateTimeField(
+        null=True, blank=True, default=None, editable=False
+    )
+    last_request_id = models.CharField(
+        max_length=255, blank=True, default='', db_index=True, editable=False
+    )
+    request_log = models.JSONField(default=dict, blank=True, editable=False)
     flag = models.CharField(max_length=255, blank=True, db_index=True, default='')
     started = models.DateTimeField(default=now, db_index=True)
     objects = FollowManager()
@@ -40,6 +51,10 @@ class Follow(models.Model):
 
     def __str__(self):
         return '{} -> {} : {}'.format(self.user, self.follow_object, self.flag)
+
+    @property
+    def old_actor_only(self):
+        return self.previous_actor_only
 
 
 class Action(models.Model):
