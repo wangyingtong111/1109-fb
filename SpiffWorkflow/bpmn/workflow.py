@@ -21,7 +21,7 @@ import warnings
 
 from SpiffWorkflow.task import Task
 from SpiffWorkflow.util.task import TaskState
-from SpiffWorkflow.exceptions import WorkflowException
+from SpiffWorkflow.exceptions import WorkflowException, TaskNotFoundException
 
 from SpiffWorkflow.bpmn.specs.control import BoundaryEventSplit
 from SpiffWorkflow.bpmn.specs.mixins.multiinstance_task import LoopTask
@@ -193,6 +193,50 @@ class BpmnWorkflow(BpmnBaseWorkflow):
                 if task is not None:
                     return task
         return super().get_task_from_id(task_id)
+
+    def get_task_instance(self, task_id, source_task_id=None):
+        """Locate a task by its instance id, optionally restricted to one sub-process.
+
+        The identity is fully determined by the pair ``(source_task_id, task_id)``:
+
+        - ``source_task_id is None``: the task must belong to the top level workflow.
+        - ``source_task_id`` is given: the task must live in the sub-process that task started.
+
+        Unlike `get_task_from_id`, this never walks the ``subprocesses`` dictionary and therefore
+        never returns a same-named task from a different sub-process.  A missing identity raises
+        `TaskNotFoundException` rather than falling back to another real task.
+        """
+        if source_task_id is None:
+            return super().get_task_instance(task_id, None)
+
+        subprocess = self.subprocesses.get(source_task_id)
+        if subprocess is None:
+            raise TaskNotFoundException(
+                f'A sub-process owned by task {source_task_id} was not found',
+                task_spec=self.spec,
+            )
+        task = subprocess.tasks.get(task_id)
+        if task is None or task.source_task_id != source_task_id:
+            raise TaskNotFoundException(
+                f'A task with id {task_id} was not found in the sub-process owned by {source_task_id}',
+                task_spec=self.spec,
+            )
+        return task
+
+    def get_subprocess_task(self, source_task_id):
+        """Return the sub-process started by the parent task with the given id.
+
+        Raises `TaskNotFoundException` if no sub-process was started by ``source_task_id`` so a
+        caller can distinguish a missing source from an empty result instead of silently acting
+        on a different sub-process.
+        """
+        subprocess = self.subprocesses.get(source_task_id)
+        if subprocess is None:
+            raise TaskNotFoundException(
+                f'A sub-process owned by task {source_task_id} was not found',
+                task_spec=self.spec,
+            )
+        return subprocess
 
     def reset_from_task_id(self, task_id, data=None, remove_subprocess=True):
 

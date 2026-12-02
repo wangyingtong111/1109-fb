@@ -163,6 +163,32 @@ class Workflow:
             raise TaskNotFoundException(f'A task with id {task_id} was not found', task_spec=self.spec)
         return self.tasks[task_id]
 
+    def get_task_instance(self, task_id: UUID, source_task_id: Optional[UUID] = None) -> Task:
+        """Return a single task located by its instance id together with its runtime source.
+
+        This is the order-independent counterpart to `get_task_from_id`: it never falls back to
+        another task that merely shares a display name or happens to be encountered first while
+        iterating nested or sub processes.
+
+        Args:
+            task_id: the exact id of the task instance
+            source_task_id: the id of the parent task that owns the (sub)process the task lives
+                in; ``None`` (the default) restricts the lookup to this workflow itself
+
+        Returns:
+            The uniquely identified task.
+
+        Raises:
+            `TaskNotFoundException`: if no task with the id exists in the requested source.
+        """
+        task = self.tasks.get(task_id)
+        if task is not None and task.source_task_id == source_task_id:
+            return task
+        raise TaskNotFoundException(
+            f'A task with id {task_id} was not found in the process owned by {source_task_id}',
+            task_spec=self.spec,
+        )
+
     def run_task_from_id(self, task_id: UUID) -> Optional[bool]:
         """Runs the task with the given id.
 

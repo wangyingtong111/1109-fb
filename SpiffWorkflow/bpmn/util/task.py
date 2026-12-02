@@ -17,7 +17,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
 # 02110-1301  USA
 
-from SpiffWorkflow.util.task import TaskFilter, TaskIterator, TaskState
+from SpiffWorkflow.util.task import TaskFilter, TaskIterator, TaskState, UNSET
 from SpiffWorkflow.bpmn.specs.mixins.events.event_types import CatchingEvent
 
 class BpmnTaskFilter(TaskFilter):
@@ -52,6 +52,30 @@ class BpmnTaskIterator(TaskIterator):
         super().__init__(task, end_at_spec, max_depth, depth_first, task_filter)
         self.skip_subprocesses = skip_subprocesses
 
+    def _source_in_subprocess(self, source_task_id, subprocess):
+        """Return True if the sub-process started by `source_task_id` is `subprocess` itself
+        or is nested anywhere inside it.
+
+        The nesting hierarchy is given by each sub-process's `parent_workflow`: the sub-process
+        (if any) that contains the task which started this one.  Walking that chain to the top
+        enumerates exactly the containing sub-processes without relying on the insertion order of
+        the ``subprocesses`` dictionary.  Visited sub-processes are tracked by identity so a
+        malformed chain can never loop forever.
+        """
+        top_workflow = subprocess.top_workflow
+        current = top_workflow.subprocesses.get(source_task_id)
+        visited = set()
+        while current is not None:
+            if id(current) in visited:
+                return False
+            visited.add(id(current))
+            if current is subprocess:
+                return True
+            if current is top_workflow:
+                return False
+            current = current.parent_workflow
+        return False
+
     def _next(self):
 
         if not self.task_list:
@@ -60,6 +84,26 @@ class BpmnTaskIterator(TaskIterator):
         task = self.task_list.pop(0)
         subprocess = task.workflow.top_workflow.subprocesses.get(task.id)
 
+        # Source pruning (order-independent):
+        # - UNSET: no source restriction; descend as usual.
+        # - None: top level only; never descend into any sub-process.
+        # - an id: descend only into the sub-process started by that parent task, including any
+        #   ancestor sub-processes that contain it (the source may itself be nested).
+        requested_source = self.task_filter.source_task_id
+        prune = False
+        if requested_source is not UNSET:
+            if requested_source is None:
+                # A top-level-only query must not descend into any sub-process.
+                prune = subprocess is not None
+            elif subprocess is not None and not self._source_in_subprocess(requested_source, subprocess):
+                # A scoped query must not descend into a sub-process that does not contain the source.
+                prune = True
+        if prune:
+            subprocess = None
+            subprocess_tasks = []
+        else:
+            subprocess_tasks = None
+
         if (task._children or subprocess is not None) and \
             (task.state >= self.min_state or subprocess is not None) and \
             self.depth < self.max_depth and \
@@ -67,11 +111,14 @@ class BpmnTaskIterator(TaskIterator):
             
             # Do not descend into a completed subprocess to look for unfinished tasks.
             if (
+                subprocess_tasks is not None
+                or
                 subprocess is None
                 or self.skip_subprocesses
                 or (task.state >= TaskState.FINISHED_MASK and self.task_filter.state <= TaskState.FINISHED_MASK)
             ):
-                subprocess_tasks = []
+                if subprocess_tasks is None:
+                    subprocess_tasks = []
             else:
                 subprocess_tasks = [subprocess.task_tree]
 

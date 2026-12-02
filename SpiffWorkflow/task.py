@@ -146,6 +146,23 @@ class Task:
             task = task.parent
         return depth
 
+    @property
+    def source_task_id(self) -> Optional[UUID]:
+        """The id of the instance that owns the (sub)process this task belongs to.
+
+        Every task lives in exactly one workflow.  A task in the top level workflow
+        is owned directly by that workflow, so its source is ``None``.  A task in a
+        sub-workflow is created on behalf of the parent task that started that
+        sub-workflow, so the id of that parent task is a reliable, order-independent
+        handle for the whole sub-process.
+
+        Unlike ``task_spec.name`` (a display name that may be shared by many task
+        instances), this value uniquely identifies the runtime location of the task
+        and is preserved across serialization.
+        """
+        parent_task_id = getattr(self.workflow, 'parent_task_id', None)
+        return parent_task_id
+
     def has_state(self, state: int) -> bool:
         """Check the state of this task.
 

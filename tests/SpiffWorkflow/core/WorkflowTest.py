@@ -1,5 +1,6 @@
 import unittest
 import os
+from uuid import uuid4
 
 from lxml import etree
 
@@ -7,6 +8,7 @@ from SpiffWorkflow import TaskState, Workflow
 from SpiffWorkflow.exceptions import TaskNotFoundException
 from SpiffWorkflow.specs import Simple, WorkflowSpec
 from SpiffWorkflow.serializer.prettyxml import XmlSerializer
+from SpiffWorkflow.util.task import UNSET
 
 data_dir = os.path.join(os.path.dirname(__file__), 'data')
 
@@ -77,4 +79,36 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(
             [removed_task.task_spec.name for removed_task in removed_tasks],
             ['excl_choice_2', 'task_c1'],
+        )
+
+    def test_get_task_instance_returns_exact_task(self):
+        tasks = self.workflow.get_tasks(state=TaskState.READY)
+        task = tasks[0]
+        # A top level workflow owns its tasks directly, so the source is None.
+        self.assertIsNone(task.source_task_id)
+        self.assertIs(task, self.workflow.get_task_instance(task.id))
+        self.assertIs(task, self.workflow.get_task_instance(task.id, None))
+
+    def test_get_task_instance_missing_raises(self):
+        with self.assertRaises(TaskNotFoundException):
+            self.workflow.get_task_instance(uuid4())
+
+    def test_get_task_instance_rejects_wrong_source(self):
+        task = self.workflow.get_tasks(state=TaskState.READY)[0]
+        # Asking for a top-level task under a non-existent source must not fall back to it.
+        with self.assertRaises(TaskNotFoundException):
+            self.workflow.get_task_instance(task.id, uuid4())
+
+    def test_source_filter_default_does_not_restrict(self):
+        tasks = self.workflow.get_tasks(state=TaskState.READY)
+        # Without a source argument, all top level (source None) tasks are returned.
+        self.assertEqual(tasks, self.workflow.get_tasks(state=TaskState.READY))
+        self.assertIs(UNSET, self.workflow.get_tasks_iterator().task_filter.source_task_id)
+
+    def test_source_filter_top_level_only(self):
+        tasks = self.workflow.get_tasks(state=TaskState.READY, source_task_id=None)
+        self.assertTrue(all(t.source_task_id is None for t in tasks))
+        self.assertEqual(
+            self.workflow.get_tasks(state=TaskState.READY),
+            tasks,
         )

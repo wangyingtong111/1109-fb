@@ -20,6 +20,16 @@
 from functools import reduce
 
 
+class _Unset:
+    """Sentinel meaning 'no source filter was provided' (distinct from an explicit None)."""
+
+    def __repr__(self):
+        return 'UNSET'
+
+
+UNSET = _Unset()
+
+
 class TaskState:
     """Int values corresponding to `Task` states.
     
@@ -132,7 +142,8 @@ class TaskFilter:
         All filter values must match.  Default filter values match any task.
     """
 
-    def __init__(self, state=TaskState.ANY_MASK, updated_ts=0, manual=None, spec_name=None, spec_class=None):
+    def __init__(self, state=TaskState.ANY_MASK, updated_ts=0, manual=None, spec_name=None, spec_class=None,
+                 source_task_id=UNSET):
         """
         Parameters:
             state (`TaskState`):      limit results to state or mask
@@ -140,12 +151,16 @@ class TaskFilter:
             manual (bool):          match the value of the `TaskSpec`'s manual attribute
             spec_name (str):        match the value of the `TaskSpec`'s name
             spec_class (`TaskSpec`):   match the value of the `TaskSpec`'s class
+            source_task_id:         match tasks whose owning (sub)process was started by this parent
+                                    task id; ``None`` restricts results to the top level workflow and
+                                    the default ``UNSET`` applies no source restriction
         """
         self.state = state
         self.updated_ts = updated_ts
         self.manual = manual
         self.spec_name = spec_name
         self.spec_class = spec_class
+        self.source_task_id = source_task_id
 
     def matches(self, task):
         """Check if the task matches this filter.
@@ -170,6 +185,9 @@ class TaskFilter:
             return False
             
         if not (self.spec_class is None or isinstance(task.task_spec, self.spec_class)):
+            return False
+
+        if not (self.source_task_id is UNSET or task.source_task_id == self.source_task_id):
             return False
         
         
