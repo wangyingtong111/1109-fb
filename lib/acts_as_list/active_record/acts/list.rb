@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative './with_connection'
+require_relative './move_coordinator'
 
 module ActiveRecord
   module Acts #:nodoc:
@@ -45,6 +46,19 @@ module ActiveRecord
 
           include ActiveRecord::Acts::List::InstanceMethods
           include ActiveRecord::Acts::List::NoUpdate
+
+          # Coordinated cross-scope moves and linked multi-queue exchanges.
+          define_singleton_method(:move_together) do |requests|
+            ActiveRecord::Acts::List::MoveCoordinator.move_batch(caller_class, requests, kind: :batch)
+          end
+
+          define_singleton_method(:exchange_queue_slots) do |first, second|
+            ActiveRecord::Acts::List::MoveCoordinator.exchange(caller_class, first, second)
+          end
+
+          define_singleton_method(:exchange_scopes) do |first, second|
+            ActiveRecord::Acts::List::MoveCoordinator.exchange(caller_class, first, second)
+          end
         end
 
         # This +acts_as+ extension provides the capabilities for sorting and reordering a number of objects in a list.
@@ -143,6 +157,68 @@ module ActiveRecord
           send("#{scope_name}=", scope_id)
           save!
         end
+
+        # Move the item to an explicit target scope and landing position in a
+        # single atomic request. This is the multi-dimensional counterpart of
+        # {#move_within_scope}: the source scope is exited and the target scope
+        # is entered together, so the record is never observably left in a
+        # partially-updated intermediate queue.
+        #
+        # +target_scope+ can be:
+        # * a Hash of scope columns, e.g. <tt>{ team: "red", area: "check" }</tt>;
+        #   dimensions omitted from a partial Hash keep their current value;
+        # * an Array of values in the configured scope column order;
+        # * a scalar for a single-column scope;
+        # * +nil+ to stay in the current scope (position-only reorder).
+        #
+        # +position+ is the landing slot measured from +top_of_list+; when
+        # omitted the item is appended to the target list. The method returns a
+        # receipt ({ActiveRecord::Acts::List::MoveResult}) with +success?+,
+        # the authoritative from/to scope and position of every migration and
+        # the rollback state. Repeating a request whose record already sits at
+        # the requested target is a no-op that does not touch any other scope
+        # or callback.
+        #
+        #   document.move_to_scope({ team: "red", area: "check" }, 1)
+        #   document.move_to_scope(team: "red", position: 1)
+        def move_to_scope(target_scope = nil, position = nil, **options)
+          ActiveRecord::Acts::List::MoveCoordinator.move_one(self, target_scope, position, options)
+        end
+
+        # Bang variant of {#move_to_scope}; returns the record on success and
+        # raises {ActiveRecord::Acts::List::MoveError} when the coordinated
+        # request is rejected or fails to commit.
+        def move_to_scope!(target_scope = nil, position = nil, **options)
+          result = move_to_scope(target_scope, position, **options)
+          raise ActiveRecord::Acts::List::MoveError.new(result) unless result.success?
+          self
+        end
+
+        # Convenience dispatcher: an integer first argument is treated as a
+        # position within the current scope; otherwise it is a target scope
+        # spec as accepted by {#move_to_scope}.
+        def move_to(target = nil, position = nil, **options)
+          if target.is_a?(Integer) && position.nil? && options.empty?
+            move_to_scope(nil, target)
+          else
+            move_to_scope(target, position, **options)
+          end
+        end
+
+        alias move_across_scopes move_to_scope
+        alias move_between_scopes move_to_scope
+        alias move_scope move_to_scope
+
+        # Linked exchange of this record's queue slot with +other+'s slot:
+        # both records move to the other's current scope and position in one
+        # atomic coordinated request. See
+        # {ActiveRecord::Acts::List::MoveCoordinator.exchange}.
+        def exchange_queue_slot(other)
+          acts_as_list_class.exchange_queue_slots(self, other)
+        end
+
+        alias exchange_with exchange_queue_slot
+        alias swap_queue_slot exchange_queue_slot
 
         # Increase the position of this item without adjusting the rest of the list.
         def increment_position

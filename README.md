@@ -162,6 +162,83 @@ end
 
 This is useful when using this gem in conjunction with the popular [acts_as_paranoid](https://github.com/ActsAsParanoid/acts_as_paranoid) or [discard](https://github.com/jhawthorn/discard) gems.
 
+## Moving between scopes atomically
+
+When a list is defined by several scope dimensions (for example
+`acts_as_list scope: [:team, :area]`, where `team` is the班组 and `area` is the
+工序), moving an item can change more than one dimension at once. Use
+`move_to_scope` to express the whole destination in a single request. The item
+leaves its source scope and enters the target scope together, inside one
+transaction, so it is never observable in a half-updated intermediate queue
+(for example a `red/pack` queue when only `team` was changed).
+
+```ruby
+class TrialDocument < ActiveRecord::Base
+  acts_as_list scope: [:team, :area]
+end
+
+# A is blue/pack position 1; move it to the first slot of red/check.
+result = document_a.move_to_scope({ team: "red", area: "check" }, 1)
+result.success?            # => true
+result[:moves].first[:from] # => { team: "blue", area: "pack", position: 1 }
+result[:moves].first[:to]   # => { team: "red", area: "check", position: 1 }
+```
+
+The target scope accepts a Hash of columns, an Array of values in the configured
+scope column order, or a scalar for a single-column scope. Dimensions omitted
+from a partial target keep their current value, so a one-dimensional request
+still carries the other dimension over:
+
+```ruby
+# Only the team changes; `area` stays "pack", landing in red/pack.
+document_a.move_to_scope(team: "red")
+
+# Explicit head position with a partial scope.
+document_a.move_to_scope({ team: "red" }, 1)
+
+# Position-only reorder inside the current scope (integer first argument).
+document.move_to(1)
+```
+
+The position is measured from `top_of_list` and defaults to the bottom of the
+target list. Repeating a request whose record is already at the requested
+scope and position is a no-op: no scope shuffling, writes or model callbacks
+are repeated. The method returns a receipt (`ActiveRecord::Acts::List::MoveResult`,
+a Hash-like object with `success?`, `changed?`, `error` and `moves`); when
+validation rejects the request or the coordinated write fails, the transaction
+rolls back and the receipt reports `success: false` with `rolled_back: true`,
+leaving every affected queue at its previous order. The bang variant
+`move_to_scope!` returns the record or raises `ActiveRecord::Acts::List::MoveError`.
+
+The legacy single-scope `move_within_scope(scope_id)` method keeps its original
+behavior for the one-value scope interface.
+
+### Linked two-queue exchange
+
+Two records that occupy the target slots of each other's queues can be
+exchanged in one coordinated request. Both slots are planned together, position
+shifts use unique-safe temporary slots, and ordinary model update callbacks
+only observe the final state. The receipt lists exactly the two migrated
+records and their final scopes; unrelated queues (such as an independent
+`red/pack` material) are never touched.
+
+```ruby
+# blue/pack head A and red/check head X swap their slots.
+receipt = TrialDocument.exchange_queue_slots(document_a, document_x)
+# or: document_a.exchange_with(document_x)
+
+receipt.success?             # => true
+receipt[:exchanges].map { |move| [move[:label], move[:to_scope]] }
+# => [["A", { team: "red", area: "check" }],
+#     ["X", { team: "blue", area: "pack" }]]
+```
+
+A general atomic batch of explicit moves is available through
+`Model.move_together([{ record: item, target: { team: "red", area: "check" }, position: 1 }, ...])`.
+If any participant fails validation before the write phase, or an outer
+transaction is rolled back, both queues and their adjacent positions remain at
+their previous state.
+
 ## More Options
 - `column`
 default: `position`. Use this option if the column name in your database is different from position.
