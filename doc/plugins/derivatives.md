@@ -211,6 +211,129 @@ attacher.finalize # creates derivatives on promotion
 attacher.derivatives #=> { small: ..., medium: ..., large: ... }
 ```
 
+### Resumable derivative groups
+
+`Attacher#create_derivatives` still builds and commits a group in one call, but
+it now does so through a preview. If a file fails to upload in the middle, the
+current attachment data is left untouched, and a retry with the same source and
+processor settings only processes the missing paths.
+
+For explicit control, use `Attacher#build_derivatives` to build a preview and
+`Attacher#commit_derivatives` to promote it:
+
+```rb
+result = attacher.build_derivatives(:reports)
+result.files   #=> { summary: ..., detail: ... } (preview)
+result.pending #=> [[:detail]] (only when the build is incomplete)
+
+attacher.derivatives #=> previous, committed derivatives
+
+# once every path is complete
+attacher.commit_derivatives(result)
+attacher.derivatives #=> { summary: ..., detail: ... }
+```
+
+An incomplete preview can be discarded without deleting files that came from
+the committed derivatives:
+
+```rb
+attacher.discard_derivatives(result)
+```
+
+By default, new preview files are uploaded to the `:cache` storage and are only
+promoted to the derivatives storage on commit. You can change the preview
+storage with the `:preview_storage` plugin option:
+
+```rb
+plugin :derivatives, preview_storage: :other_cache
+```
+
+#### Partial processing
+
+For a processor with independent steps, return callables so steps that are
+already complete don't need to be evaluated again:
+
+```rb
+Attacher.derivatives :reports do |original|
+  content = original.read
+
+  {
+    summary: -> { build_summary(content) },
+    detail:  -> { build_detail(content) },
+  }
+end
+```
+
+```rb
+attacher.create_derivatives(:reports, paths: [:summary, :detail])
+```
+
+When a retry finds a valid `summary`, it reuses the existing file and only
+invokes the `detail` step. Storing plain files instead of callables still
+works; in that case the files are generated, but only missing paths are
+uploaded.
+
+#### Provenance and versions
+
+Each committed group stores a version derived from the source content, the
+processor name and options, the processor's `:download` setting, and any
+custom `:settings`:
+
+```rb
+attacher.create_derivatives(:reports, settings: { layout: "v2" })
+attacher.derivatives_manifest
+#=> {
+#     version: "...", revision: 1, state: "committed",
+#     source: { "digest" => "...", "id" => "...", "storage" => "store" },
+#     processor: "reports",
+#     processor_options: {},
+#     processor_settings: { download: true },
+#     settings: { "layout" => "v2" },
+#     expected_paths: [[:summary], [:detail]],
+#     entries: [ ... ],
+#   }
+```
+
+Changing the source content or the settings produces a different version. The
+previous committed manifest is kept in `attacher.derivatives_history`, while
+`attacher.derivatives` only exposes the current group. The version also changes
+when a file is replaced at the same storage location, because the source
+content is part of the identity. If your storage provides a checksum in the
+file metadata (`"sha256"`, `"md5"`, or `"etag"`), that is used instead of
+reading the source. You can also pass an explicit `source_version:` to avoid
+reading the source when the application already maintains a version token.
+
+`Attacher#derivatives_recovery` returns the status of a preview or committed
+group, including the source/version, completed and missing paths, and how many
+processor and step calls were made:
+
+```rb
+attacher.derivatives_recovery
+#=> {
+#     state: :incomplete,
+#     version: "...",
+#     source: { ... },
+#     processor: "reports",
+#     expected: [[:summary], [:detail]],
+#     completed: [[:summary]],
+#     missing: [[:detail]],
+#     processor_calls: 1,
+#     step_calls: 1,
+#     error: #<IOError: ...>,
+#   }
+```
+
+An unchanged redo therefore invokes neither the processor nor its steps, and
+the result reports zero processing calls. The stored derivative data and the
+manifest are unchanged as well.
+
+If you want to force a full reprocess even when nothing changed, pass
+`resume: false`:
+
+```rb
+attacher.create_derivatives(:reports, resume: false)
+```
+
 ### Naming processors
 
 If you want to have multiple processors for an uploader, you can assign each
