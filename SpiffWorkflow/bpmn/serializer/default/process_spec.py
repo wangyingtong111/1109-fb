@@ -38,6 +38,8 @@ class BpmnProcessSpecConverter(BpmnConverter):
             'correlation_keys': spec.correlation_keys,
             'bpmn_start_events': [ts.name for ts in spec.bpmn_start_events],
         }
+        if spec.merge_strategy is not None:
+            dct['merge_strategy'] = spec.merge_strategy
         for name, task_spec in spec.task_specs.items():
             task_dict = self.registry.convert(task_spec)
             dct['task_specs'][name] = task_dict
@@ -64,6 +66,7 @@ class BpmnProcessSpecConverter(BpmnConverter):
 
         # Add messaging related stuff
         spec.correlation_keys = dct.pop('correlation_keys', {})
+        spec.merge_strategy = dct.pop('merge_strategy', None)
 
         loop_tasks = []
         dct['task_specs'].pop('Root', None)

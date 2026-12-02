@@ -17,6 +17,8 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
 # 02110-1301  USA
 
+from lxml import etree
+
 from SpiffWorkflow.bpmn.parser.ValidationException import ValidationException
 from SpiffWorkflow.bpmn.specs.bpmn_task_spec import BpmnIoSpecification
 from SpiffWorkflow.bpmn.specs.data_spec import TaskDataReference
@@ -150,7 +152,28 @@ class NodeParser:
         return cls(item.attrib.get('id'), item.attrib.get('name'))
 
     def parse_extensions(self, node=None):
-        return {}
+        extensions = {}
+        node = node if node is not None else self.node
+        extension_elements = first(self._xpath(node, './bpmn:extensionElements'))
+        if extension_elements is None:
+            return extensions
+
+        for child in extension_elements:
+            name = etree.QName(child).localname
+            normalized = name.replace('-', '').lower()
+            if normalized not in ('mergestrategy', 'businessmerge', 'businessidmerge'):
+                continue
+            config = {
+                etree.QName(attr).localname: value
+                for attr, value in child.attrib.items()
+            }
+            for setting in child:
+                setting_name = etree.QName(setting).localname
+                config[setting_name] = (setting.text or '').strip()
+            if not config:
+                config = (child.text or '').strip() or 'business_id'
+            extensions['mergeStrategy'] = config
+        return extensions
 
     def get_position(self, node=None):
         node = node if node is not None else self.node

@@ -17,6 +17,8 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
 # 02110-1301  USA
 
+from lxml import etree
+
 from .ValidationException import ValidationException
 from .TaskParser import TaskParser
 from .util import one
@@ -25,6 +27,25 @@ from .util import one
 class GatewayParser(TaskParser):
     def handles_multiple_outgoing(self):
         return True
+
+    def create_task(self):
+        attributes = dict(self.bpmn_attributes)
+        extensions = self.parse_extensions()
+        merge_strategy = extensions.get('mergeStrategy')
+        if merge_strategy is None:
+            attributes_by_name = {
+                etree.QName(attr).localname: value
+                for attr, value in self.node.attrib.items()
+            }
+            if 'mergeStrategy' in attributes_by_name:
+                merge_strategy = {
+                    name: value
+                    for name, value in attributes_by_name.items()
+                    if name.startswith('merge') or name == 'businessId'
+                }
+        if merge_strategy is not None:
+            attributes['merge_strategy'] = merge_strategy
+        return self.spec_class(self.spec, self.bpmn_id, **attributes)
 
 
 class ConditionalGatewayParser(GatewayParser):

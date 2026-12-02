@@ -159,11 +159,25 @@ class TaskSpecConverter(BpmnConverter):
         Returns:
             dict: a dictionary of `Join` task spec attributes
         """
-        return {
+        attributes = {
             'split_task': spec.split_task,
             'threshold': spec.threshold,
             'cancel': spec.cancel_remaining,
         }
+        for name in (
+            'merge_strategy',
+            'merge_key',
+            'merge_collection',
+            'merge_order',
+            'merge_sources_key',
+            'merge_conflicts_key',
+            'merge_conflict_mode',
+            'merge_base_source',
+        ):
+            value = getattr(spec, name, None)
+            if value is not None:
+                attributes[name] = value
+        return attributes
 
     def get_subworkflow_attributes(self, spec):
         """Extracts attributes for task specs that inherit from `SubWorkflowTask`.

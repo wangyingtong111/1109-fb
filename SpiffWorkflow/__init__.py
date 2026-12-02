@@ -16,5 +16,15 @@
 # 02110-1301  USA
 
 from .util.task import TaskState
+from .util.business_merge import (
+    BusinessIdMerge,
+    BusinessIdMergeStrategy,
+    BusinessKeyMerge,
+    BusinessMerge,
+    BusinessMergeState,
+    MergeConflict,
+    MergeConflictError,
+    merge_business_items,
+)
 from .workflow import Workflow
 from .version import __version__

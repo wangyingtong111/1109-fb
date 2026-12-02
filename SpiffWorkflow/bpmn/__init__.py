@@ -19,3 +19,14 @@
 
 from .workflow import BpmnWorkflow
 from .util import BpmnEvent
+from ..util.business_merge import (
+    BusinessIdMerge,
+    BusinessIdMergeStrategy,
+    BusinessKeyMerge,
+    BusinessMerge,
+    BusinessMergeState,
+    MergeConflict,
+    MergeConflictError,
+    merge_business_data,
+    merge_business_items,
+)

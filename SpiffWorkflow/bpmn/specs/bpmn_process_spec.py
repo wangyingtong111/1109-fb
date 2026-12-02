@@ -50,6 +50,7 @@ class BpmnProcessSpec(WorkflowSpec):
         self.data_stores = {}
         self.correlation_keys = {}
         self.bpmn_start_events = []
+        self.merge_strategy = None
 
     def _add_notify(self, task_spec):
         super()._add_notify(task_spec)

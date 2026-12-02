@@ -7,6 +7,21 @@
   <xsd:element name="variableName" type="xsd:string"/>
   <xsd:element name="preScript" type="xsd:string"/>
   <xsd:element name="postScript" type="xsd:string"/>
+  <xsd:element name="mergeStrategy">
+    <xsd:complexType>
+      <xsd:simpleContent>
+        <xsd:extension base="xsd:string">
+          <xsd:attribute type="xsd:string" name="strategy" use="optional"/>
+          <xsd:attribute type="xsd:string" name="data" use="optional"/>
+          <xsd:attribute type="xsd:string" name="key" use="optional"/>
+          <xsd:attribute type="xsd:string" name="sourcesKey" use="optional"/>
+          <xsd:attribute type="xsd:string" name="baseSource" use="optional"/>
+          <xsd:attribute type="xsd:string" name="conflictMode" use="optional"/>
+          <xsd:attribute type="xsd:string" name="order" use="optional"/>
+        </xsd:extension>
+      </xsd:simpleContent>
+    </xsd:complexType>
+  </xsd:element>
   <xsd:element name="properties">
     <xsd:complexType>
       <xsd:sequence>

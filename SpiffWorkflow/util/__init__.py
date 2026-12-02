@@ -14,3 +14,18 @@
 # License along with this library; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
 # 02110-1301  USA
+from .business_merge import (
+    BusinessIdMerge,
+    BusinessIdMergeStrategy,
+    BusinessKeyMerge,
+    BusinessKeyMergeStrategy,
+    BusinessMerge,
+    BusinessMergeStrategy,
+    BusinessMergeState,
+    MergeConflict,
+    MergeConflictError,
+    merge_by_business_id,
+    merge_business_data,
+    merge_business_id_items,
+    merge_business_items,
+)

@@ -158,6 +158,9 @@ class ProcessParser(NodeParser):
     def _parse(self):
 
         self.spec = self.create_spec()
+        extensions = self.parse_extensions(self.node)
+        if 'mergeStrategy' in extensions:
+            self.spec.merge_strategy = extensions['mergeStrategy']
 
         # Get the data objects
         for obj in self.xpath('./bpmn:dataObject'):

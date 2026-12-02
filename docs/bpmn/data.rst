@@ -50,3 +50,54 @@ To load this example (product D has two customizations):
    The BPMN spec allows *any* task to have Data Inputs and Outputs. Our modeler does not provide a way to add them to
    arbitrary tasks, but SpiffWorkflow will recognize them on any task if they are present in the BPMN XML.
 
+Merging Parallel Branch Data by Business ID
+-------------------------------------------
+
+By default, converging parallel branches keep the behavior of :code:`DeepMerge`: lists are combined and branch data
+is copied in completion order.  An opt-in business-ID strategy is available when several branches update fields of the
+same business item.  It does not change the shape of unrelated form data and it is not enabled for existing workflows.
+
+Add the strategy to the converging gateway:
+
+.. code-block:: xml
+
+   <bpmn:parallelGateway id="join">
+     <bpmn:extensionElements>
+       <spiffworkflow:mergeStrategy
+           strategy="business_id"
+           data="materials"
+           key="id"
+           conflictMode="record" />
+     </bpmn:extensionElements>
+     ...
+   </bpmn:parallelGateway>
+
+The configured collection may be a list or a mapping.  Each branch's collection is compared with the data at the
+parallel split.  Fields that the branch did not actually change are treated as inherited parent values, not new
+submissions.  Items with the same business ID are combined into one item, and newly introduced IDs retain the
+branch order defined by the split, not the order in which the branches happen to finish.
+
+The resulting items contain a :code:`_sources` property with a field-to-branch mapping.  A conflicting field is retained
+at its parent value when one exists (or the first branch value when there is no parent value) and is listed in the
+join task's :code:`_merge_conflicts` collection, together with the parent value and every branch submission:
+
+.. code-block:: python
+
+   {
+       'item_id': 'M',
+       'field': 'due',
+       'base': 5,
+       'submissions': [
+           {'source': 'review', 'value': 7},
+           {'source': 'second', 'value': 9},
+       ],
+   }
+
+Set :code:`conflictMode="error"` to raise a conflict exception instead of recording it, or :code:`conflictMode="last"`
+to use the last branch in business order.  Source labels and metadata property names can be adjusted with the
+:code:`sourcesKey` and :code:`baseSource` attributes.
+
+The same implementation is available directly through :code:`SpiffWorkflow.util.business_merge`.  Its
+:code:`BusinessMergeState` supports incremental :code:`submit` and :code:`revoke` calls.  Revoking a branch removes
+only the fields contributed by that branch; submissions from other branches remain available without being replayed.
+
