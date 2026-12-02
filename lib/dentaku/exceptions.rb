@@ -205,4 +205,18 @@ module Dentaku
   class ZeroDivisionError < ::ZeroDivisionError
     include Error
   end
+
+  # Raised when two batch entries resolve to the same structural node (or a
+  # value and a container overlap along one path). `path` is the conflicting
+  # {Dentaku::Path}; `locations` lists every source spelling and report
+  # coordinate that contributed to it.
+  class PathConflictError < BaseError
+    attr_reader :path, :locations
+
+    def initialize(path, locations, detail: "both entries target the same node")
+      @path = path
+      @locations = locations
+      super("path conflict at #{path.location}: #{locations.join('; ')} (#{detail})")
+    end
+  end
 end

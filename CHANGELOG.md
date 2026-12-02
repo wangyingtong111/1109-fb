@@ -1,5 +1,19 @@
 # Change Log
 
+## [Unreleased]
+- Batch solving (`Calculator#solve`/`solve!` and `BulkExpressionSolver`) now
+  supports declarable path semantics for reports that mix literal dotted
+  columns (`region.rate` as one header) with nested fields (`region` ->
+  `rate`). `paths:` maps formula names to `Dentaku::Path` declarations
+  (`Path.literal` keeps dots in one key, `Path.segments` builds nested
+  hashes, and Integer segments are array indices), `literal:` marks existing
+  dotted keys, and `path_mode: :auto` (default), `:legacy` and `:explicit`
+  control dot parsing. Coexisting literal and segmented sources are both
+  returned under their original keys regardless of input order; genuine
+  same-node or value/container collisions raise
+  `Dentaku::PathConflictError` with the conflicting path and every source
+  location. Unmarked configurations keep the historical behavior.
+
 ## [v4.2.1] 2026-11-23
 - `ROUNDUP` and `ROUNDDOWN` no longer hang on a very negative precision.
   Since 4.2.0, `ROUNDUP(7, -1000000000)` built a billion-digit power of ten

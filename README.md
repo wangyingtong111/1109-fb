@@ -447,6 +447,90 @@ be evaluated (e.g. raise `ZeroDivisionError`).  The non-bang `solve` method will
 find as many solutions as possible and return the symbol `:undefined` for the
 problem formulas.
 
+#### Batch path semantics: literal dotted columns and nested fields
+
+Report exports sometimes reuse a dotted spelling as one literal column
+(`region.rate` is a single header) while a newer export models the same name as
+two nested fields (`region` -> `rate`). The batch entry keeps these as two
+namespaces: formula names are the keys of the expression hash, while export
+paths describe where each result is returned. No separate alias table is
+needed -- the path declaration lives in the same `solve` call as the formulas.
+
+With no path options, dotted keys keep the historical split (`"region.rate"`
+expands to `region => rate`). When a literal dotted column and a genuinely
+nested path coexist, both results are returned under their original keys,
+independently of hash order:
+
+```ruby
+calc = Dentaku::Calculator.new
+calc.solve(
+  "region.rate" => "2",            # legacy literal column
+  "region" => { "rate" => "5" }    # new nested report
+)
+#=> {"region.rate" => 2, "region" => {"rate" => 5}}
+```
+
+An unqualified dotted formula reference such as `region.rate * 2` binds to the
+segmented source when both spellings exist.
+
+Use `paths:` to declare the export path of each formula name explicitly.
+`Dentaku::Path.literal("region.rate")` keeps the dots inside one key;
+`Dentaku::Path.segments("region", "rate")` builds the nested structure; an
+Integer segment is an array index while a String segment such as `"0"` is a
+plain hash key:
+
+```ruby
+calc.solve!(
+  { flat_rate: "2", nested_rate: "5",
+    flat_total: "flat_rate * 2", nested_total: "nested_rate * 2" },
+  paths: {
+    flat_rate:    Dentaku::Path.literal("region.rate"),
+    nested_rate:  Dentaku::Path.segments("region", "rate"),
+    flat_total:   Dentaku::Path.literal("totals.flat"),
+    nested_total: Dentaku::Path.segments("totals", "nested")
+  }
+)
+#=> {"region.rate" => 2, "totals.flat" => 4,
+#    "region" => {"rate" => 5}, "totals" => {"nested" => 10}}
+
+calc.solve!(
+  { rate: "2", total: "rate * 3" },
+  paths: { rate: ["rows", 0, "rate"], total: ["rows", 0, "total"] }
+)
+#=> {"rows" => [{"rate" => 2, "total" => 6}]}
+```
+
+A `Dentaku::Path` can also be used directly as an expression key; its optional
+`name:` is the formula-side identifier:
+
+```ruby
+calc.solve!(
+  Dentaku::Path.segments("rows", 0, "rate", name: "rate") => "2",
+  back: "rate * 3"
+)
+#=> {"rows" => [{"rate" => 2}], :back => 6}
+```
+
+`path_mode:` selects the default interpretation of undeclared keys:
+
+- `:auto` (default): historical dot splitting, with an ambiguous dotted key
+  promoted to a literal column when it overlaps a nested path.
+- `:legacy`: always split dots the historical way, including the old
+  order-dependent collision behavior; saved configurations without path
+  markers keep working exactly as before.
+- `:explicit`: only `paths:` declarations and real nested hashes define paths;
+  undeclared dotted keys are literal single columns.
+
+A lightweight `literal: ["region.rate"]` marker marks existing dotted keys as
+literal columns without a full `paths:` mapping.
+
+When two entries genuinely target the same node (or a value overlaps a
+container on a shorter path), `solve!` raises
+`Dentaku::PathConflictError`. The error carries the conflicting
+`#path` (rendered as a report coordinate such as `$.nested.rate` or
+`$['region.rate']`) and `#locations`, one entry per source spelling with its
+original report location, so the collision can be traced back to the export.
+
 INLINE COMMENTS
 ---------------------------------
 

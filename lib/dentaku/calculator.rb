@@ -96,12 +96,33 @@ module Dentaku
       expression.map { |e| evaluate!(e, data, &block) }
     end
 
-    def solve!(expression_hash)
-      BulkExpressionSolver.new(expression_hash, self).solve!
+    def solve!(expression_hash = nil, path_mode: nil, paths: nil, literal: nil, **keyword_expressions)
+      expression_hash = merge_batch_expressions(expression_hash, keyword_expressions)
+      BulkExpressionSolver.new(
+        expression_hash,
+        self,
+        path_mode: path_mode,
+        paths: paths,
+        literal: literal
+      ).solve!
     end
 
-    def solve(expression_hash, &block)
-      BulkExpressionSolver.new(expression_hash, self).solve(&block)
+    def solve(expression_hash = nil, path_mode: nil, paths: nil, literal: nil, **keyword_expressions, &block)
+      expression_hash = merge_batch_expressions(expression_hash, keyword_expressions)
+      BulkExpressionSolver.new(
+        expression_hash,
+        self,
+        path_mode: path_mode,
+        paths: paths,
+        literal: literal
+      ).solve(&block)
+    end
+
+    private def merge_batch_expressions(expression_hash, keyword_expressions)
+      return keyword_expressions if expression_hash.nil?
+      return expression_hash if keyword_expressions.empty?
+
+      expression_hash.merge(keyword_expressions)
     end
 
     def dependencies(expression, context = {})

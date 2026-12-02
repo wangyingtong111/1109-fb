@@ -28,9 +28,18 @@ module Dentaku
       end
     end
 
-    def initialize(expressions, calculator)
-      @expression_hash = FlatHash.from_hash(expressions)
+    def initialize(expressions, calculator, path_mode: nil, paths: nil, literal: nil)
       @calculator = calculator
+      @entries = FlatHash.path_entries(
+        expressions,
+        path_mode: path_mode,
+        paths: paths,
+        literal: literal,
+        case_sensitive: calculator.case_sensitive
+      )
+      @expression_hash = @entries.each_with_object({}) do |entry, hash|
+        hash[entry.identifier] = entry.value
+      end
     end
 
     def solve!
@@ -43,10 +52,10 @@ module Dentaku
       error_handler = block || return_undefined_handler
       results = load_results(&error_handler)
 
-      FlatHash.expand(
-        expression_hash.each_with_object({}) do |(k, v), r|
-          default = v.nil? ? v : :undefined
-          r[k] = results.fetch(k.to_s, default)
+      FlatHash.expand_entries(
+        entries.map do |entry|
+          default = entry.value.nil? ? entry.value : :undefined
+          entry.dup.tap { |resolved| resolved.value = results.fetch(entry.identifier.to_s, default) }
         end
       )
     end
@@ -66,7 +75,7 @@ module Dentaku
       @dep_cache ||= {}
     end
 
-    attr_reader :expression_hash, :calculator, :evaluator
+    attr_reader :expression_hash, :calculator, :evaluator, :entries
 
     def return_undefined_handler
       ->(*) { :undefined }
