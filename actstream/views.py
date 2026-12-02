@@ -7,6 +7,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.views.decorators.csrf import csrf_exempt
 
 from actstream import actions, models
+from actstream import batches
+from actstream.models import ActionBatch, BatchReceipt
 
 USER_MODEL = get_user_model()
 username_field = getattr(get_user_model(), 'USERNAME_FIELD', 'username')
@@ -163,3 +165,78 @@ def model(request, content_type_id):
             'actor': model_class
         }
     )
+
+
+def batch_list(request):
+    """
+    Portal home of business batch summaries.
+
+    Pagination is per whole business batch (never per action, never per minute),
+    so two requests that share a timestamp stay separate summaries.
+    """
+    try:
+        page_number = max(int(request.GET.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page_number = 1
+    try:
+        per_page = max(int(request.GET.get('per_page', 20)), 1)
+    except (TypeError, ValueError):
+        per_page = 20
+    batch_list_items = batches.paginate_batches(
+        page_number=page_number, per_page=per_page, public_only=True
+    )
+    return render(
+        request,
+        'actstream/batch_list.html',
+        {
+            'batch_list': batch_list_items,
+            'page': page_number,
+            'per_page': per_page,
+        }
+    )
+
+
+def batch_detail(request, batch_key):
+    """
+    Expand one batch into every original action, preserving business order.
+    """
+    batch = get_object_or_404(ActionBatch, batch_key=batch_key, public=True)
+    memberships = batch.ordered_memberships()
+    return render(
+        request,
+        'actstream/batch_detail.html',
+        {
+            'batch': batch,
+            'memberships': memberships,
+            'material_numbers': batch.material_numbers(),
+        }
+    )
+
+
+def receipt_detail(request, receipt_id):
+    """
+    Read an immutable receipt back in the exact order it was issued.
+    """
+    receipt = get_object_or_404(BatchReceipt, pk=receipt_id)
+    return render(
+        request,
+        'actstream/batch_receipt.html',
+        {
+            'receipt': receipt,
+            'batch': receipt.batch,
+            'actions': batches.read_receipt(receipt),
+        }
+    )
+
+
+@login_required
+def batch_cancel(request, batch_key):
+    """
+    Cancel only the visibility of the matching batch.
+
+    The action rows, memberships and receipts remain intact and every other
+    batch is unaffected.
+    """
+    batch = get_object_or_404(ActionBatch, batch_key=batch_key)
+    batches.set_batch_public(batch, False)
+    return respond(request, 200)

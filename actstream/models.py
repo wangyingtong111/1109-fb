@@ -13,6 +13,151 @@ from actstream import settings as actstream_settings
 from actstream.managers import FollowManager
 
 
+class ActionBatch(models.Model):
+    """
+    A business-facing summary that groups several :class:`Action` rows which
+    share the same *business* batch.
+
+    Membership is never derived from wall-clock proximity. Two requests that
+    happen to land in the same minute are kept apart unless they carry the same
+    ``batch_key``. Each action keeps its own identity and original query, the
+    batch only adds the business reading on top of it.
+    """
+
+    #: Late actions are merged into the existing ordering of the batch.
+    MERGE = 'merge'
+    #: Late actions are appended as traceable supplement entries.
+    SUPPLEMENT = 'supplement'
+    LATE_POLICY_CHOICES = (
+        (MERGE, 'Merge at the real business position'),
+        (SUPPLEMENT, 'Append as a supplement'),
+    )
+
+    batch_key = models.CharField(max_length=255, unique=True, db_index=True)
+    title = models.CharField(max_length=255, blank=True, default='')
+    #: Business reason explaining why the grouped actions form one round.
+    cause = models.CharField(max_length=255, blank=True, default='')
+    #: Explicit, documented strategy applied when late actions arrive.
+    late_policy = models.CharField(
+        max_length=32, choices=LATE_POLICY_CHOICES, default=MERGE, db_index=True
+    )
+    public = models.BooleanField(default=True, db_index=True)
+    created = models.DateTimeField(default=now, db_index=True)
+
+    objects = models.Manager()
+
+    class Meta:
+        ordering = ('-created', '-id')
+
+    def __str__(self):
+        return self.title or self.batch_key
+
+    def ordered_memberships(self):
+        """
+        Memberships in the deterministic business order.
+
+        Ordering relies on explicit business markers only. Ties are broken by
+        the action primary key so the result never depends on which row the
+        database happened to read first.
+        """
+        return self.memberships.select_related(
+            'action', 'action__actor_content_type',
+            'action__target_content_type',
+            'action__action_object_content_type'
+        ).order_by('business_order', 'action_id')
+
+    def ordered_actions(self):
+        """The underlying actions, preserving every action's original row."""
+        action_ids = self.ordered_memberships().values_list('action_id', flat=True)
+        actions = Action.objects.in_bulk(action_ids)
+        return [actions[action_id] for action_id in action_ids]
+
+    def material_numbers(self):
+        """Distinct material numbers actually affected by this batch."""
+        numbers = self.memberships.exclude(
+            material_number=''
+        ).values_list('material_number', flat=True)
+        return list(dict.fromkeys(numbers))
+
+
+class BatchMembership(models.Model):
+    """
+    Membership of one :class:`Action` inside one :class:`ActionBatch`.
+
+    Stores the formal attribution independently of arrival time. A late action
+    keeps its original ``Action.timestamp`` and its real business position while
+    the membership records that it arrived late and where it was inserted.
+    """
+
+    #: Arrived with the original batch and merged in normal ordering.
+    ORIGINAL = 'original'
+    #: Arrived late and merged at the real business position.
+    LATE_MERGED = 'late_merged'
+    #: Arrived late and appended as a supplement entry.
+    LATE_SUPPLEMENT = 'late_supplement'
+    KIND_CHOICES = (
+        (ORIGINAL, 'Original member'),
+        (LATE_MERGED, 'Late, merged at business position'),
+        (LATE_SUPPLEMENT, 'Late supplement entry'),
+    )
+
+    batch = models.ForeignKey(
+        ActionBatch, related_name='memberships', on_delete=models.CASCADE
+    )
+    action = models.OneToOneField(
+        'Action', related_name='batch_membership', on_delete=models.CASCADE
+    )
+    #: Business role of the action within the round (e.g. marker vs confirm).
+    role = models.CharField(max_length=255, blank=True, default='', db_index=True)
+    #: Explicit business ordering marker, never derived from read order.
+    business_order = models.PositiveIntegerField(default=0, db_index=True)
+    material_number = models.CharField(
+        max_length=255, blank=True, default='', db_index=True
+    )
+    kind = models.CharField(
+        max_length=32, choices=KIND_CHOICES, default=ORIGINAL, db_index=True
+    )
+    is_late = models.BooleanField(default=False, db_index=True)
+    received = models.DateTimeField(default=now, db_index=True)
+
+    objects = models.Manager()
+
+    class Meta:
+        ordering = ('business_order', 'action_id')
+
+    def __str__(self):
+        return '{} / {}'.format(self.batch_id, self.action_id)
+
+
+class BatchReceipt(models.Model):
+    """
+    Immutable snapshot of a batch at the moment an archive receipt was issued.
+
+    The snapshot freezes both the member list and the issuance-time ordering.
+    Actions that arrive later never rewrite an existing receipt; they update the
+    live :class:`ActionBatch` instead and remain separately traceable.
+    """
+
+    batch = models.ForeignKey(
+        ActionBatch, related_name='receipts', on_delete=models.CASCADE
+    )
+    issued = models.DateTimeField(default=now, db_index=True)
+    material_numbers = models.JSONField(default=list, blank=True)
+    #: Frozen members as [{action_id, role, business_order, material_number}].
+    snapshot = models.JSONField(default=list, blank=True)
+
+    objects = models.Manager()
+
+    class Meta:
+        ordering = ('-issued', '-id')
+
+    def __str__(self):
+        return 'receipt {} for {}'.format(self.pk, self.batch_id)
+
+    def snapshot_action_ids(self):
+        return [member['action_id'] for member in self.snapshot]
+
+
 class Follow(models.Model):
     """
     Lets a user follow the activities of any specific actor

@@ -1,0 +1,28 @@
+{% extends 'actstream/base.html' %}
+{% load i18n activity_tags %}
+
+{% block title %}{{ batch }}{% endblock %}
+
+{% block content %}
+<h2>{{ batch }}</h2>
+<p class="batch-cause">{% trans "Cause" %}: {{ batch.cause }}</p>
+<p class="batch-late-policy">{% trans "Late policy" %}: {{ batch.get_late_policy_display }}</p>
+<p class="batch-materials">{% trans "Materials" %}: {{ material_numbers|join:", " }}</p>
+<ol class="batch-members">
+{% for membership in memberships %}
+    <li class="batch-member {% if membership.is_late %}is-late{% endif %}"
+        data-role="{{ membership.role }}"
+        data-kind="{{ membership.kind }}"
+        data-material="{{ membership.material_number }}">
+        <span class="member-order">{{ membership.business_order }}</span>
+        <span class="member-role">{{ membership.role }}</span>
+        {% with action=membership.action %}
+            {% include 'actstream/action.html' %}
+        {% endwith %}
+        {% if membership.is_late %}<span class="late-flag">{% trans "Late" %}</span>{% endif %}
+    </li>
+{% empty %}
+    {% trans "No actions in this batch" %}
+{% endfor %}
+</ol>
+{% endblock %}

@@ -19,6 +19,21 @@ Follow Manager
 .. autoclass:: actstream.managers.FollowManager
     :members: followers, following, is_following, for_object
 
+Batches
+-------
+
+.. automodule:: actstream.batches
+    :members: create_batch, attach_late_action, issue_receipt, read_receipt, set_batch_public, public_batches, paginate_batches
+
+.. autoclass:: actstream.models.ActionBatch
+    :members:
+
+.. autoclass:: actstream.models.BatchMembership
+    :members:
+
+.. autoclass:: actstream.models.BatchReceipt
+    :members:
+
 Views
 -----
 

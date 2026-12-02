@@ -25,5 +25,27 @@ class FollowAdmin(ModelAdmin):
     raw_id_fields = ('user', 'content_type')
 
 
+class BatchMembershipInline(admin.TabularInline):
+    model = models.BatchMembership
+    extra = 0
+    raw_id_fields = ('action',)
+    ordering = ('business_order', 'action_id')
+
+
+class ActionBatchAdmin(ModelAdmin):
+    list_display = ('batch_key', 'title', 'cause', 'late_policy', 'public', 'created')
+    list_filter = ('late_policy', 'public', 'created')
+    list_editable = ('public',)
+    search_fields = ('batch_key', 'title', 'cause')
+    inlines = (BatchMembershipInline,)
+
+
+class BatchReceiptAdmin(ModelAdmin):
+    list_display = ('pk', 'batch', 'issued')
+    raw_id_fields = ('batch',)
+
+
 admin.site.register(models.Action, ActionAdmin)
 admin.site.register(models.Follow, FollowAdmin)
+admin.site.register(models.ActionBatch, ActionBatchAdmin)
+admin.site.register(models.BatchReceipt, BatchReceiptAdmin)

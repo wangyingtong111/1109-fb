@@ -51,6 +51,7 @@ Contents:
    data
    follow
    streams
+   batches
    drf
    templatetags
    feeds

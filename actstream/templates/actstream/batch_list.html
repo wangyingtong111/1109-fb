@@ -1,0 +1,20 @@
+{% extends 'actstream/base.html' %}
+{% load i18n %}
+
+{% block title %}{% trans "Activity batches" %}{% endblock %}
+
+{% block content %}
+<ul>
+{% for batch in batch_list %}
+    <li class="activity-batch" data-batch-key="{{ batch.batch_key }}">
+        <a href="{% url 'actstream_batch_detail' batch.batch_key %}">{{ batch }}</a>
+        <span class="batch-cause">{{ batch.cause }}</span>
+        <span class="batch-late-policy">{{ batch.get_late_policy_display }}</span>
+        <span class="batch-materials">{{ batch.material_numbers|join:", " }}</span>
+    </li>
+{% empty %}
+    {% trans "No batches yet" %}
+{% endfor %}
+</ul>
+<p class="batch-pagination">{% trans "Page" %} {{ page }}</p>
+{% endblock %}

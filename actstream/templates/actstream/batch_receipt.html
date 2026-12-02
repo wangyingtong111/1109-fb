@@ -1,0 +1,15 @@
+{% extends 'actstream/base.html' %}
+{% load i18n activity_tags %}
+
+{% block title %}{% trans "Receipt" %} {{ receipt.pk }}{% endblock %}
+
+{% block content %}
+<h2>{% trans "Receipt" %} {{ receipt.pk }} - {{ batch }}</h2>
+<p class="receipt-issued">{% trans "Issued" %}: {{ receipt.issued }}</p>
+<p class="receipt-materials">{% trans "Materials" %}: {{ receipt.material_numbers|join:", " }}</p>
+<ol class="receipt-members">
+{% for action in actions %}
+    <li class="receipt-member">{% include 'actstream/action.html' %}</li>
+{% endfor %}
+</ol>
+{% endblock %}

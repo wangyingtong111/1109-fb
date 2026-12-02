@@ -106,6 +106,28 @@ urlpatterns += [
         views.detail,
         name='actstream_detail'
     ),
+
+    # Business batch summaries (must precede the username catch-all)
+    re_path(
+        r'^batches/$',
+        views.batch_list,
+        name='actstream_batch_list'
+    ),
+    re_path(
+        r'^batches/(?P<batch_key>[^/]+)/cancel/$',
+        views.batch_cancel,
+        name='actstream_batch_cancel'
+    ),
+    re_path(
+        r'^batches/(?P<batch_key>[^/]+)/$',
+        views.batch_detail,
+        name='actstream_batch_detail'
+    ),
+    re_path(
+        r'^receipts/(?P<receipt_id>[^/]+)/$',
+        views.receipt_detail,
+        name='actstream_batch_receipt'
+    ),
     re_path(
         r'^(?P<username>[^/]+)/$',
         views.user,
