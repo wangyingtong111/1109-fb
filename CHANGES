@@ -2,6 +2,10 @@
 Waffle Changelog
 ================
 
+Unreleased
+==========
+- Added ``waffle.explain_flag`` and ``Flag.explain`` to explain why a flag resolved the way it did for a request
+
 v5.0.0
 ======
 - Updated documentation

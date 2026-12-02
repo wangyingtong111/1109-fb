@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import random
 from decimal import Decimal
-from typing import Any, TypeVar
+from typing import Any, TYPE_CHECKING, TypeVar
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, Group
@@ -23,6 +23,9 @@ from waffle.utils import get_setting, keyfmt, get_cache
 logger = logging.getLogger('waffle')
 
 CACHE_EMPTY = '-'
+
+if TYPE_CHECKING:
+    from waffle.explanation import FlagExplanation
 
 
 _BaseModelType = TypeVar("_BaseModelType", bound="BaseModel")
@@ -280,6 +283,30 @@ class AbstractBaseFlag(BaseModel):
                 set_flag(request, self.name, False, self.rollout)
 
         return None
+
+    def explain(self, request: HttpRequest) -> "FlagExplanation":
+        """Return a read-only explanation of how this flag was decided.
+
+        The explanation is cached on the request for the flag, so reading it
+        twice returns the same object and never re-invokes a provider. It does
+        not write rollout markers or perform a random draw, and callers that
+        only use :meth:`is_active` are unaffected.
+        """
+        from waffle.explanation import FlagExplanation, explain_flag
+
+        explanations = getattr(request, 'waffle_explanations', None)
+        if explanations is None:
+            explanations = {}
+            request.waffle_explanations = explanations
+
+        cached = explanations.get(self.name)
+        if cached is not None:
+            cached.reused = True
+            return cached
+
+        explanation = explain_flag(self, request)
+        explanations[self.name] = explanation
+        return explanation
 
     def is_active(self, request: HttpRequest, read_only: bool = False) -> bool | None:
         if not self.pk:

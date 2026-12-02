@@ -9,6 +9,7 @@ from waffle.utils import get_setting
 from django.apps import apps as django_apps
 
 if TYPE_CHECKING:
+    from waffle.explanation import FlagExplanation
     from waffle.models import AbstractBaseFlag, AbstractBaseSample, AbstractBaseSwitch
 
 __version__ = '5.0.0'
@@ -17,6 +18,12 @@ __version__ = '5.0.0'
 def flag_is_active(request: HttpRequest, flag_name: str, read_only: bool = False) -> bool | None:
     flag = get_waffle_flag_model().get(flag_name)
     return flag.is_active(request, read_only=read_only)
+
+
+def explain_flag(request: HttpRequest, flag_name: str) -> "FlagExplanation":
+    """Return an explanation of why ``flag_name`` is active or not."""
+    flag = get_waffle_flag_model().get(flag_name)
+    return flag.explain(request)
 
 
 def switch_is_active(switch_name: str) -> bool:

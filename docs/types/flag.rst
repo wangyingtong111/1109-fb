@@ -224,6 +224,50 @@ Effectively, Rollout mode changes the *Percentage* from "percentage of
 visitors" to "percent chance that the Flag will be activated per visit."
 
 
+.. _types-flag-explaining:
+
+Explaining a Decision
+=====================
+
+Sometimes a yes/no answer is not enough: a maintainer wants to know *why* a
+request saw a particular version. :func:`waffle.explain_flag` returns an
+explanation that walks the same rules as :func:`waffle.flag_is_active` and
+records how each one behaved::
+
+    from waffle import explain_flag
+
+    explanation = explain_flag(request, 'foo')
+    explanation.active          # bool | None, the final answer
+    explanation.winning_rule    # the rule that actually decided
+
+Each rule appears in ``explanation.rules`` in evaluation order. A rule is
+either deciding (it produced the final answer, see ``explanation.winning_rule``),
+checked but not passing (see ``explanation.rejected_rules``), or skipped
+because an earlier rule already won (see ``explanation.skipped_rules``).
+
+Every :class:`~waffle.explanation.RuleResult` exposes a ``status`` and whether
+its backing provider was actually consulted (``provider_called``). For
+example, when the *Languages* rule matches, the user/group providers are not
+called and the percentage rollout is reported as ``skipped``.
+
+The percentage rule distinguishes three situations:
+
+- ``existing_allocation`` - a decision already stored on the request or in a
+  cookie is reused, so the dice are never rolled again;
+- ``no_provider`` - no percentage rollout is configured; and
+- ``not_run`` - a rollout is configured but there is no stored decision, so
+  the random draw is not performed for an explanation.
+
+Explaining a decision is read-only: it never sets a rollout cookie, writes a
+marker on the request, or performs a random draw. Reading the explanation
+twice for the same flag returns the same cached object (``reused`` becomes
+``True`` on the second read) without calling any provider again. Explanations
+are stored per flag on the request, so explaining another flag cannot leak
+this flag's reasons. Existing callers that only use
+:func:`~waffle.flag_is_active` are unaffected and do not evaluate any extra
+conditions.
+
+
 .. _request: https://docs.djangoproject.com/en/dev/topics/http/urls/#how-django-processes-a-request
 .. _admin site: https://docs.djangoproject.com/en/dev/ref/contrib/admin/
 
