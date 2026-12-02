@@ -29,7 +29,7 @@ Minitest::TestTask.create(:'test:core') do |t|
   t.test_globs = %w[
     base delegator encoding extensions filter
     helpers mapped_error middleware rdoc
-    readme request response result route_added_hook
+    readme request response result route_added_hook route_trace
     routing server settings sinatra static templates
   ].map { |n| "test/#{n}_test.rb" }
 end

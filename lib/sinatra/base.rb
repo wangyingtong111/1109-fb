@@ -90,6 +90,10 @@ module Sinatra
       raise BadRequest, "Invalid multipart/form-data: #{Rack::Utils.escape_html(e.message)}"
     end
 
+    def route_trace
+      @env['sinatra.route_trace']
+    end
+
     class AcceptEntry
       attr_accessor :params
       attr_reader :entry
@@ -211,6 +215,337 @@ module Sinatra
 
     def drop_body?
       DROP_BODY_RESPONSES.include?(status)
+    end
+  end
+
+  # Request-local record of the route choices and conditions actually
+  # evaluated during one request. The recorder only observes the real dispatch
+  # chain; it never replays a route or condition to build its explanation.
+  class RouteTrace
+    HEADER = 'X-Sinatra-Route-Trace'.freeze
+
+    attr_reader :request, :entries, :selected, :response_status, :missing
+
+    def self.start(request, settings)
+      config = settings.route_trace
+      return nil unless enabled?(config)
+
+      trace = new(request, config: config)
+      trace.register_hierarchy(settings, request.request_method)
+      trace
+    end
+
+    def self.enabled?(config)
+      ![nil, false, :off, :disabled, 'off', 'disabled', 'false', '0'].include?(config)
+    end
+
+    def initialize(request = nil, config: true)
+      @request = request
+      @config = config
+      @entries = []
+      @current = nil
+      @active_condition = nil
+      @selected = nil
+      @missing = false
+      @response_status = nil
+      @route_sets = {}
+      @started_at = monotonic_now
+      @finished_at = nil
+    end
+
+    def header_enabled?
+      @config == :header || @config == :json ||
+        (Hash === @config && @config.key?(:header) && @config[:header])
+    end
+
+    def register_hierarchy(app_class, method)
+      current = app_class
+      while current.respond_to?(:routes)
+        register_route_set(current, current.routes[method], method)
+        current = current.superclass
+      end
+    end
+
+    def register_route_set(owner, routes, method)
+      entries = Array(routes).map do |pattern, conditions, _block|
+        start_entry(
+          method: method,
+          pattern: pattern,
+          path: @request&.path_info,
+          owner: owner,
+          conditions: conditions,
+          reached: false
+        )
+      end
+      @route_sets[[owner, method]] = entries
+      entries
+    end
+
+    def route_entries_for(owner, method)
+      @route_sets[[owner, method]] || register_route_set(owner, owner.routes[method], method)
+    end
+
+    def start_entry(method:, pattern:, path:, owner:, conditions:, reached: true)
+      entry = {
+        id: @entries.length + 1,
+        kind: :route,
+        method: method,
+        pattern: pattern.to_s,
+        owner: owner&.name || owner.to_s,
+        path: path,
+        reached: reached,
+        path_matched: nil,
+        path_params: nil,
+        conditions: conditions.each_with_index.map { |condition, index| condition_record(condition, index) },
+        state: reached ? :considered : :registered,
+        block_entered: false,
+        block_returned: false,
+        explicit_pass: false,
+        pass_with_block: false,
+        error: nil,
+        selected: false
+      }
+      @entries << entry
+      @current = entry
+      entry
+    end
+
+    def begin_condition(record)
+      @active_condition = record
+    end
+
+    def clear_active_condition
+      @active_condition = nil
+    end
+
+    def activate(entry)
+      @current = entry
+      @active_condition = nil
+    end
+
+    def mark_reached(entry, route)
+      return unless entry
+
+      entry[:reached] = true
+      entry[:path] = route
+      entry[:state] = :considered if entry[:state] == :registered
+    end
+
+    def record_path_match(entry, params)
+      return unless entry
+
+      entry[:path_matched] = true
+      entry[:path_params] = safe_value(params)
+      entry[:state] = :matched if entry[:state] == :considered
+    end
+
+    def record_path_mismatch(entry)
+      return unless entry
+
+      entry[:path_matched] = false
+      entry[:state] = :path_mismatch
+    end
+
+    def record_condition_result(entry, record, value)
+      return unless record
+
+      record[:value] = value
+      record[:value_snapshot] = safe_value(value)
+      record[:result_class] = value.nil? ? 'NilClass' : value.class.name
+      record[:state] = value == false ? :rejected : :passed
+      entry[:state] = :condition_rejected if value == false && entry
+    end
+
+    def record_route_entered(entry)
+      return unless entry
+
+      entry[:block_entered] = true
+      entry[:state] = :entered if %i[considered matched].include?(entry[:state])
+    end
+
+    def record_pass!(with_block)
+      if @active_condition
+        @active_condition[:state] = :explicit_pass
+        @active_condition[:value] = nil
+      end
+
+      return unless @current
+
+      @current[:explicit_pass] = true
+      @current[:pass_with_block] = with_block
+      @current[:state] = :explicit_pass
+      @current[:selected] = false
+    end
+
+    def record_route_result(result, deferred: false)
+      if deferred
+        entry = {
+          id: @entries.length + 1,
+          kind: :deferred_pass_block,
+          method: @request&.request_method,
+          pattern: nil,
+          owner: nil,
+          path: @request&.path_info,
+          path_matched: true,
+          path_params: nil,
+          conditions: [],
+          state: :handled,
+          block_entered: true,
+          block_returned: true,
+          explicit_pass: true,
+          pass_with_block: true,
+          error: nil,
+          result_class: result.class.name,
+          selected: true
+        }
+        @entries << entry
+        @current = entry
+        @selected = entry
+        return
+      end
+
+      entry = @current
+      return unless entry
+
+      entry[:block_returned] = true
+      entry[:result_class] = result.class.name
+      return if entry[:explicit_pass]
+
+      entry[:state] = :handled
+      entry[:selected] = true
+      @selected = entry
+    end
+
+    def record_halt!(response)
+      @active_condition[:state] = :halted if @active_condition
+
+      entry = @current
+      unless entry
+        entry = {
+          id: @entries.length + 1,
+          kind: :halt,
+          method: @request&.request_method,
+          pattern: nil,
+          owner: nil,
+          path: @request&.path_info,
+          path_matched: true,
+          path_params: nil,
+          conditions: [],
+          state: :halted,
+          block_entered: false,
+          block_returned: false,
+          explicit_pass: false,
+          pass_with_block: false,
+          error: nil,
+          halt_value: safe_value(response),
+          selected: true
+        }
+        @entries << entry
+      end
+
+      entry[:state] = :halted
+      entry[:halt_value] = safe_value(response)
+      entry[:selected] = true
+      @selected = entry
+    end
+
+    def record_error(entry, error)
+      return unless entry
+
+      entry[:error] = { class: error.class.name, message: error.message }
+      entry[:state] = :error unless entry[:explicit_pass]
+    end
+
+    def record_missing!
+      @missing = true
+    end
+
+    def finalize!(response = nil)
+      @response_status = response&.status
+      @finished_at = monotonic_now
+      @entries.each do |entry|
+        next unless entry[:state] == :registered
+
+        entry[:state] = :not_reached
+        entry[:reached] = false
+      end
+      @selected ||= @entries.reverse.find { |entry| entry[:selected] }
+      self
+    end
+
+    def to_h
+      {
+        schema: 'sinatra.route_trace/1',
+        request: {
+          method: @request&.request_method,
+          path: @request&.path_info
+        },
+        response_status: @response_status,
+        missing: @missing,
+        duration_ms: @finished_at ? ((@finished_at - @started_at) * 1000).round(3) : nil,
+        selected: selected_identity,
+        entries: @entries.map { |entry| entry.each_with_object({}) { |(key, value), hash| hash[key] = value } }
+      }
+    end
+
+    def to_json(*args)
+      require 'json'
+      report = to_h
+      report[:entries].each do |entry|
+        entry[:conditions].each do |condition|
+          next unless condition.key?(:value_snapshot)
+
+          condition[:value] = condition.delete(:value_snapshot)
+        end
+      end
+      options = args.first.is_a?(Hash) ? args.first : {}
+      JSON.generate(safe_value(report), options.merge(ascii_only: true))
+    end
+
+    private
+
+    def condition_record(condition, index)
+      location = condition.respond_to?(:source_location) ? condition.source_location : nil
+      {
+        index: index,
+        name: condition.respond_to?(:name) ? condition.name.to_s : condition.to_s,
+        location: location ? "#{location[0]}:#{location[1]}" : nil,
+        state: :unchecked,
+        value: nil,
+        result_class: nil
+      }
+    end
+
+    def selected_identity
+      return nil unless @selected
+
+      {
+        id: @selected[:id],
+        kind: @selected[:kind],
+        pattern: @selected[:pattern],
+        owner: @selected[:owner]
+      }
+    end
+
+    def safe_value(value)
+      case value
+      when nil, true, false, Symbol, Integer, Float, String
+        value
+      when Array
+        value.map { |item| safe_value(item) }
+      when Hash
+        value.each_with_object({}) do |(key, item), hash|
+          hash[key.to_s] = safe_value(item)
+        end
+      else
+        value.inspect
+      end
+    end
+
+    def monotonic_now
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    rescue StandardError
+      Time.now.to_f
     end
   end
 
@@ -994,10 +1329,17 @@ module Sinatra
       @request  = Request.new(env)
       @response = Response.new
       @pinned_response = nil
+      @route_trace = RouteTrace.start(@request, settings)
+      @env['sinatra.route_trace'] = @route_trace if @route_trace
       template_cache.clear if settings.reload_templates
 
       invoke { dispatch! }
       invoke { error_block!(response.status) } unless @env['sinatra.error']
+
+      if @route_trace
+        @route_trace.finalize!(@response)
+        @response[RouteTrace::HEADER] ||= @route_trace.to_json if @route_trace.header_enabled?
+      end
 
       unless @response['content-type']
         if Array === body && body[0].respond_to?(:content_type)
@@ -1024,6 +1366,7 @@ module Sinatra
     # of the request, and returns the specified response.
     def halt(*response)
       response = response.first if response.length == 1
+      @route_trace&.record_halt!(response)
       throw :halt, response
     end
 
@@ -1031,7 +1374,19 @@ module Sinatra
     # If there are no more matching routes, Sinatra will
     # return a 404 response.
     def pass(&block)
+      @route_trace&.record_pass!(block_given?)
       throw :pass, block
+    end
+
+    # Returns the request-local route selection trace when route tracing is
+    # enabled, or +nil+ for ordinary requests.
+    def route_trace
+      @route_trace
+    end
+
+    # Returns a plain hash representation of the current route trace.
+    def route_explanation
+      @route_trace&.to_h
     end
 
     # Forward the request to the downstream app -- middleware only.
@@ -1052,7 +1407,7 @@ module Sinatra
     def filter!(type, base = settings, &block)
       filter!(type, base.superclass, &block) if base.superclass.respond_to?(:filters)
       base.filters[type].each do |args|
-        result = process_route(*args)
+        result = process_route(*args, trace_context: :filter)
         block.call(result) if block_given?
       end
     end
@@ -1060,11 +1415,15 @@ module Sinatra
     # Run routes defined on the class and all superclasses.
     def route!(base = settings, pass_block = nil)
       routes = base.routes[@request.request_method]
+      route_entries = @route_trace&.route_entries_for(base, @request.request_method)
 
-      routes&.each do |pattern, conditions, block|
+      routes&.each_with_index do |(pattern, conditions, block), index|
         response.delete_header('content-type') unless @pinned_response
 
-        returned_pass_block = process_route(pattern, conditions) do |*args|
+        returned_pass_block = process_route(
+          pattern, conditions, nil, [], base,
+          trace_entry: route_entries && route_entries[index]
+        ) do |*args|
           env['sinatra.route'] = "#{@request.request_method} #{pattern}"
           route_eval { block[*args] }
         end
@@ -1078,13 +1437,15 @@ module Sinatra
         return route!(base.superclass, pass_block)
       end
 
-      route_eval(&pass_block) if pass_block
+      route_eval(true, &pass_block) if pass_block
       route_missing
     end
 
     # Run a route block and throw :halt with the result.
-    def route_eval
-      throw :halt, yield
+    def route_eval(deferred = false)
+      result = yield
+      @route_trace&.record_route_result(result, deferred: deferred)
+      throw :halt, result
     end
 
     # If the current request matches pattern and conditions, fill params
@@ -1092,37 +1453,65 @@ module Sinatra
     # Revert params afterwards.
     #
     # Returns pass block.
-    def process_route(pattern, conditions, block = nil, values = [])
-      route = @request.path_info
-      route = '/' if route.empty? && !settings.empty_path_info?
-      route = route[0..-2] if !settings.strict_paths? && route != '/' && route.end_with?('/')
+    def process_route(pattern, conditions, block = nil, values = [], owner = nil, trace_context: :route, trace_entry: nil)
+      begin
+        route = @request.path_info
+        route = '/' if route.empty? && !settings.empty_path_info?
+        route = route[0..-2] if !settings.strict_paths? && route != '/' && route.end_with?('/')
 
-      params = pattern.params(route)
-      return unless params
+        trace = trace_context == :route ? @route_trace : nil
+        entry = trace_entry || trace&.start_entry(
+          method: @request.request_method,
+          pattern: pattern,
+          path: route,
+          owner: owner,
+          conditions: conditions
+        )
+        trace&.activate(entry)
+        trace&.mark_reached(entry, route)
 
-      params.delete('ignore') # TODO: better params handling, maybe turn it into "smart" object or detect changes
-      force_encoding(params)
-      @params = @params.merge(params) { |_k, v1, v2| v2 || v1 } if params.any?
+        params = pattern.params(route)
+        unless params
+          trace&.record_path_mismatch(entry)
+          return
+        end
+        trace&.record_path_match(entry, params)
 
-      regexp_exists = pattern.is_a?(Mustermann::Regular) || (pattern.respond_to?(:patterns) && pattern.patterns.any? { |subpattern| subpattern.is_a?(Mustermann::Regular) })
-      if regexp_exists
-        captures           = pattern.match(route).captures.map { |c| URI_INSTANCE.unescape(c) if c }
-        values            += captures
-        @params[:captures] = force_encoding(captures) unless captures.nil? || captures.empty?
-      else
-        values += params.values.flatten
+        params.delete('ignore') # TODO: better params handling, maybe turn it into "smart" object or detect changes
+        force_encoding(params)
+        @params = @params.merge(params) { |_k, v1, v2| v2 || v1 } if params.any?
+
+        regexp_exists = pattern.is_a?(Mustermann::Regular) || (pattern.respond_to?(:patterns) && pattern.patterns.any? { |subpattern| subpattern.is_a?(Mustermann::Regular) })
+        if regexp_exists
+          captures           = pattern.match(route).captures.map { |c| URI_INSTANCE.unescape(c) if c }
+          values            += captures
+          @params[:captures] = force_encoding(captures) unless captures.nil? || captures.empty?
+        else
+          values += params.values.flatten
+        end
+
+        catch(:pass) do
+          conditions.each_with_index do |condition, index|
+            record = entry&.dig(:conditions, index)
+            trace&.begin_condition(record)
+            result = condition.bind(self).call
+            trace&.record_condition_result(entry, record, result)
+            trace&.clear_active_condition
+            throw :pass if result == false
+          end
+
+          trace&.record_route_entered(entry)
+          block ? block[self, values] : yield(self, values)
+        end
+      rescue StandardError => error
+        trace&.record_error(entry, error) if trace && entry
+        @env['sinatra.error.params'] = @params
+        raise
+      ensure
+        trace&.clear_active_condition if trace
+        params ||= {}
+        params.each { |k, _| @params.delete(k) } unless @env['sinatra.error.params']
       end
-
-      catch(:pass) do
-        conditions.each { |c| throw :pass if c.bind(self).call == false }
-        block ? block[self, values] : yield(self, values)
-      end
-    rescue StandardError
-      @env['sinatra.error.params'] = @params
-      raise
-    ensure
-      params ||= {}
-      params.each { |k, _| @params.delete(k) } unless @env['sinatra.error.params']
     end
 
     # No matching route was found or all routes passed. The default
@@ -1131,6 +1520,7 @@ module Sinatra
     # a NotFound exception. Subclasses can override this method to perform
     # custom route miss logic.
     def route_missing
+      @route_trace&.record_missing!
       raise NotFound unless @app
 
       forward
@@ -1258,7 +1648,7 @@ module Sinatra
         args_array.reverse_each do |args|
           first = args == args_array.first
           args += [block_params]
-          resp = process_route(*args)
+          resp = process_route(*args, trace_context: :error)
           return resp unless resp.nil? && !first
         end
       end
@@ -1944,6 +2334,7 @@ module Sinatra
     set :use_code, false
     set :default_encoding, 'utf-8'
     set :x_cascade, true
+    set :route_trace, false
     set :add_charset, %w[javascript xml xhtml+xml].map { |t| "application/#{t}" }
     settings.add_charset << %r{^text/}
     set :mustermann_opts, {}

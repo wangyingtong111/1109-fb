@@ -75,6 +75,7 @@ like [rerun](https://github.com/alexch/rerun) or
       - [Choosing Your Own Session Middleware](#choosing-your-own-session-middleware)
     - [Halting](#halting)
     - [Passing](#passing)
+    - [Route Tracing](#route-tracing)
     - [Triggering Another Route](#triggering-another-route)
     - [Setting Body, Status Code, and Headers](#setting-body-status-code-and-headers)
     - [Streaming Responses](#streaming-responses)
@@ -1336,6 +1337,39 @@ end
 The route block is immediately exited and control continues with the next
 matching route. If no matching route is found, a 404 is returned.
 
+### Route Tracing
+
+Routing explanations are opt-in and always describe the actual request chain.
+Enable a request-local trace with `set :route_trace, true`; the trace is then
+available in route and after-filter code through `route_trace` or
+`route_explanation`, and in the environment as `env['sinatra.route_trace']`.
+
+```ruby
+set :route_trace, :header
+
+get '/records/:id' do
+  pass if business_entry_unavailable?
+  'business result'
+end
+
+get '/records/:id' do
+  'archive result'
+end
+```
+
+With `:header`, Sinatra adds a JSON `X-Sinatra-Route-Trace` response header.
+Each entry records the route pattern and owner, whether its path matched, the
+actual return value of every condition that ran, and the route's final state.
+`path_mismatch` means the pattern did not match; `condition_rejected` means a
+condition returned `false`; `explicit_pass` means a matched route entered its
+block and called `pass`; and `handled` marks the route that produced the
+response. Conditions that were never reached remain `unchecked` and have no
+synthesized boolean value.
+
+The recorder observes the same dispatch used to produce the response. It does
+not call conditions or route blocks again, and routes later than the route that
+handles the request are not added as candidates.
+
 ### Triggering Another Route
 
 Sometimes `pass` is not what you want, instead, you would like to get the
@@ -2103,6 +2137,14 @@ set :protection, :session => true
     <dd>
       Any explicitly defined error handlers always override this setting. See 
       the "Error" section below.
+    </dd>
+
+  <dt>route_trace</dt>
+    <dd>
+      Record the actual route and condition choices for one request. Set to
+      <tt>true</tt> for the request-local trace object or <tt>:header</tt> to
+      include a JSON <tt>X-Sinatra-Route-Trace</tt> response header. Disabled
+      by default. See <a href="#route-tracing">Route Tracing</a>.
     </dd>
 
   <dt>run</dt>
