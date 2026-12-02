@@ -85,6 +85,22 @@ module Liquid
         environment = options[:environment] || Environment.default
         new(environment: environment).parse(source, options)
       end
+
+      # Parse-only validation of a main template and every template it
+      # references. Nothing is rendered, so a broken attachment is never
+      # executed to surface a problem in another one. Returns a
+      # Liquid::ParseChecker whose +findings+ describe each independently
+      # checkable problem together with the reference that pulled it in.
+      def check(source, options = {})
+        environment = options[:environment] || Environment.default
+        checker_options = { environment: environment }
+        checker_options[:file_system] = options[:file_system] if options.key?(:file_system)
+        checker_options[:template_factory] = options[:template_factory] if options.key?(:template_factory)
+        checker_options[:error_mode] = options[:error_mode] if options.key?(:error_mode)
+        checker_options[:locale] = options[:locale] if options.key?(:locale)
+
+        ParseChecker.new(**checker_options).check(source, name: options[:name])
+      end
     end
 
     def initialize(environment: Environment.default)
