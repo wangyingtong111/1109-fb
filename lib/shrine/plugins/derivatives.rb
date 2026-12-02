@@ -101,6 +101,643 @@ class Shrine
         end
       end
 
+      # Path-level tree operations for the concurrent derivative commit
+      # machinery. A derivative tree is a nested Hash whose leaves are
+      # Shrine::UploadedFile objects (or their serialized data hashes).
+      # Paths are arrays of symbol segments; a single name is normalized to
+      # a one-element path.
+      module PathTree
+        extend self
+
+        def path_key(path)
+          normalize_path(path).map(&:to_s).join("/")
+        end
+
+        def normalize_path(path)
+          Array(path).flatten.compact.map do |key|
+            key.is_a?(String) ? key.to_sym : key
+          end
+        end
+
+        def prefix?(prefix, path)
+          prefix = normalize_path(prefix)
+          path   = normalize_path(path)
+          prefix.length < path.length && path[0, prefix.length] == prefix
+        end
+
+        # Coerces an Attacher, an Attacher#data hash (with the
+        # "derivatives" wrapper), a serialized derivatives hash or a
+        # materialized tree into a nested symbol-keyed tree. When
+        # +shrine_class+ is supplied, serialized leaf hashes are rebuilt as
+        # UploadedFile instances bound to that Shrine subclass, so storage
+        # lookup resolves the storages registered on the same uploader.
+        def coerce_tree(input, shrine_class = nil)
+          return {} if input.nil?
+
+          if input.respond_to?(:derivatives) && !input.is_a?(Hash)
+            return coerce_tree(input.derivatives, shrine_class)
+          end
+
+          unless input.is_a?(Hash)
+            fail ArgumentError, "cannot coerce #{input.inspect} into a derivative tree"
+          end
+
+          if input.key?("derivatives") || input.key?(:derivatives)
+            return coerce_tree(input["derivatives"] || input[:derivatives], shrine_class)
+          end
+
+          input.each_with_object({}) do |(key, value), tree|
+            tree[normalize_path(key).first] = coerce_node(value, shrine_class)
+          end
+        end
+
+        def coerce_node(value, shrine_class = nil)
+          if leaf_data?(value)
+            if shrine_class && value.is_a?(Hash)
+              shrine_class.uploaded_file(value)
+            else
+              value
+            end
+          elsif value.is_a?(Hash)
+            coerce_tree(value, shrine_class)
+          else
+            value
+          end
+        end
+
+        # Rebuilds any serialized leaf hashes left in a merged tree as
+        # UploadedFile instances bound to +shrine_class+.
+        def materialize_leaves!(tree, shrine_class)
+          return tree unless tree.is_a?(Hash)
+
+          tree.each do |key, value|
+            if leaf_data?(value) && !value.is_a?(Shrine::UploadedFile)
+              tree[key] = shrine_class.uploaded_file(value)
+            elsif value.is_a?(Hash)
+              materialize_leaves!(value, shrine_class)
+            end
+          end
+
+          tree
+        end
+
+        def leaf_data?(value)
+          value.is_a?(Shrine::UploadedFile) ||
+            (value.is_a?(Hash) && (value["id"] || value[:id]))
+        end
+
+        # Stable identity of a stored leaf across reconstructed instances.
+        def identity(leaf)
+          return nil if leaf.nil?
+
+          if leaf.respond_to?(:storage_key) && leaf.respond_to?(:id)
+            [leaf.storage_key.to_s, leaf.id.to_s]
+          elsif leaf.is_a?(Hash)
+            [(leaf["storage"] || leaf[:storage]).to_s, (leaf["id"] || leaf[:id]).to_s]
+          else
+            [leaf.class.name, leaf.object_id.to_s]
+          end
+        end
+
+        # Locates a path. Returns a hash with :state (:missing, :leaf,
+        # :group or :blocked), :node and, when an ancestor is a leaf,
+        # :blocked_path pointing at the colliding parent path.
+        def locate(tree, path)
+          path = normalize_path(path)
+          node = tree
+
+          path.each_with_index do |key, index|
+            return { state: :missing } unless node.is_a?(Hash) && node.key?(key)
+
+            node = node[key]
+            last = index == path.length - 1
+
+            if last
+              if node.is_a?(Hash) && !leaf_data?(node)
+                return { state: :group, node: node }
+              end
+              return { state: :leaf, node: node }
+            end
+
+            unless node.is_a?(Hash)
+              return { state: :blocked, node: node, blocked_path: path[0..index] }
+            end
+          end
+
+          { state: :missing }
+        end
+
+        def set_path!(tree, path, value)
+          path = normalize_path(path)
+          node = tree
+
+          path[0..-2].each do |key|
+            node[key] ||= {}
+            node = node[key]
+          end
+
+          node[path.last] = value
+          tree
+        end
+
+        def delete_path!(tree, path)
+          path    = normalize_path(path)
+          parents = path[0..-2]
+          node    = tree
+
+          parents.each do |key|
+            return tree unless node.is_a?(Hash) && node[key].is_a?(Hash)
+            node = node[key]
+          end
+
+          target = parents.empty? ? tree : node
+          target.delete(path.last) if target.is_a?(Hash)
+          prune_empty_groups!(tree)
+          tree
+        end
+
+        def prune_empty_groups!(node)
+          return unless node.is_a?(Hash)
+
+          node.each do |key, value|
+            next unless value.is_a?(Hash) && !leaf_data?(value)
+            prune_empty_groups!(value)
+            node.delete(key) if value.empty?
+          end
+        end
+
+        # Yields [path_array, leaf] for every leaf in a nested tree.
+        def flatten(tree, path = [], &block)
+          return enum_for(__method__, tree, path) unless block_given?
+
+          tree.each do |key, value|
+            current = [*path, key]
+            if value.is_a?(Hash) && !leaf_data?(value)
+              flatten(value, current, &block)
+            else
+              yield current, value
+            end
+          end
+        end
+
+        # Returns [[path, leaf], ...] for a path that may name a leaf or a
+        # whole parent group.
+        def leaves_at(tree, path)
+          found = locate(tree, path)
+
+          case found[:state]
+          when :leaf
+            [[normalize_path(path), found[:node]]]
+          when :group
+            result = []
+            flatten(found[:node], normalize_path(path)) do |leaf_path, leaf|
+              result << [leaf_path, leaf]
+            end
+            result
+          else
+            []
+          end
+        end
+
+        def referenced_identities(tree)
+          flatten(tree).map { |_, leaf| identity(leaf) }
+        end
+
+        def deep_copy(tree)
+          case tree
+          when Hash
+            tree.each_with_object({}) { |(key, value), copy| copy[key] = deep_copy(value) }
+          when Array
+            tree.map { |value| deep_copy(value) }
+          else
+            tree
+          end
+        end
+
+        # Stable leaf signature for comparing two subtrees.
+        def signature(tree)
+          flatten(tree)
+            .sort_by { |path, _| path.map(&:to_s) }
+            .map { |path, leaf| [path.map(&:to_s), identity(leaf)] }
+        end
+      end
+
+      # Raised when a path cannot be addressed because a parent naming group
+      # and a single leaf occupy the same path. The exception carries the
+      # actual affected path.
+      class PathCollisionError < Shrine::Error
+        attr_reader :path
+
+        def initialize(path, message = nil)
+          @path = PathTree.normalize_path(path)
+          super(message || "derivative path collision at #{PathTree.path_key(@path)}")
+        end
+      end
+
+      # One path-level intent of a derivation task: either put a (possibly
+      # empty) uploaded result at a path or explicitly withdraw a path.
+      class PathChange
+        attr_reader :path, :intent, :file
+
+        def initialize(path, intent, file = nil)
+          @path   = PathTree.normalize_path(path)
+          @intent = intent.to_sym
+          @file   = file
+        end
+
+        def put?
+          intent == :put
+        end
+
+        def remove?
+          intent == :remove
+        end
+
+        # Rebuilds a serialized leaf hash against the committing uploader.
+        def materialize!(shrine_class)
+          if @file.is_a?(Hash) && (@file["id"] || @file[:id])
+            @file = shrine_class.uploaded_file(@file)
+          end
+          self
+        end
+      end
+
+      # A task's path-scoped change set together with the base view ("h1")
+      # the task started from.
+      class Changeset
+        attr_reader :base, :entries
+
+        def initialize(base: nil, entries: [])
+          @base    = base
+          @entries = entries
+        end
+
+        def self.build(base = nil)
+          changeset = new(base: base)
+          yield changeset if block_given?
+          changeset
+        end
+
+        def put(path, file)
+          @entries << PathChange.new(path, :put, file)
+          self
+        end
+
+        def remove(path)
+          @entries << PathChange.new(path, :remove)
+          self
+        end
+
+        def empty?
+          entries.empty?
+        end
+
+        # Derives a change set by diffing the base view against a task's
+        # resulting view. This bridges tasks that used the classic
+        # #add_derivative / #remove_derivative entry points on an attacher
+        # loaded from the same base data.
+        def self.from_diff(base, current)
+          base_tree    = PathTree.coerce_tree(base)
+          current_tree = PathTree.coerce_tree(current)
+          changeset    = new(base: base_tree)
+
+          base_leaves    = PathTree.flatten(base_tree).to_h
+          current_leaves = PathTree.flatten(current_tree).to_h
+
+          current_leaves.each do |path, leaf|
+            old_leaf = base_leaves[path]
+            if old_leaf.nil? || PathTree.identity(old_leaf) != PathTree.identity(leaf)
+              changeset.put(path, leaf)
+            end
+          end
+
+          base_leaves.each_key do |path|
+            changeset.remove(path) unless current_leaves.key?(path)
+          end
+
+          changeset
+        end
+      end
+
+      # A single rejected path decision. Conflicts never perform a write.
+      class Conflict
+        attr_reader :path, :kind, :message, :base, :latest
+
+        def initialize(path:, kind:, message: nil, base: nil, latest: nil)
+          @path    = PathTree.normalize_path(path)
+          @kind    = kind.to_sym
+          @message = message ||
+            "conflict at derivative path #{PathTree.path_key(@path)} (#{@kind})"
+          @base    = base
+          @latest  = latest
+        end
+
+        def write_performed?
+          false
+        end
+
+        def to_h
+          {
+            "path"            => PathTree.path_key(@path),
+            "kind"            => @kind.to_s,
+            "message"         => @message,
+            "write_performed" => false,
+          }
+        end
+      end
+
+      # The receipt returned by Attacher#commit_derivatives. It distinguishes
+      # applied path decisions, conflicts (with the affected path and kind),
+      # read-back verification checks and deferred object cleanup.
+      class CommitReceipt
+        attr_reader :status, :changeset, :conflicts, :applied, :checks, :deleted, :data, :tree
+
+        def initialize(status:, changeset:, conflicts: [], applied: {}, checks: [],
+                       deleted: [], data: nil, tree: nil)
+          @status    = status.to_sym
+          @changeset = changeset
+          @conflicts = conflicts
+          @applied   = applied
+          @checks    = checks
+          @deleted   = deleted
+          @data      = data
+          @tree      = tree
+        end
+
+        def self.committed(**attributes)
+          new(status: :committed, **attributes)
+        end
+
+        def self.blocked(changeset, conflicts)
+          new(status: :conflict, changeset: changeset, conflicts: conflicts)
+        end
+
+        def self.verification_failed(changeset, checks)
+          new(status: :verification_failed, changeset: changeset, checks: checks)
+        end
+
+        def committed?
+          status == :committed
+        end
+
+        def ok?
+          committed?
+        end
+        alias successful? ok?
+
+        def conflict?
+          conflicts.any?
+        end
+
+        def verified?
+          committed? && checks.all? { |check| check[:matches] }
+        end
+
+        def conflict_paths
+          conflicts.map(&:path)
+        end
+
+        # Path arrays (symbol segments) for every decision in application
+        # order.
+        def applied_paths
+          applied.keys
+        end
+
+        def wrote_paths
+          applied.select { |_, action| %i[added updated removed].include?(action) }.keys
+        end
+
+        # Slash-joined path keys for withdrawn paths, e.g. ["public"].
+        def removed_paths
+          applied
+            .select { |_, action| action == :removed }
+            .keys
+            .map { |path| PathTree.path_key(path) }
+        end
+
+        def to_h
+          {
+            "status"     => status.to_s,
+            "committed"  => committed?,
+            "verified"   => verified?,
+            "applied"    => applied.transform_keys { |path| PathTree.path_key(path) }.transform_values(&:to_s),
+            "wrote"      => wrote_paths.map { |path| PathTree.path_key(path) },
+            "removed"    => removed_paths,
+            "conflicts"  => conflicts.map(&:to_h),
+            "checks"     => checks,
+            "deleted"    => deleted,
+          }
+        end
+
+        def as_json(*)
+          to_h
+        end
+      end
+
+      # Pure three-way path merge planner. It never uploads, deletes or
+      # mutates its inputs.
+      module CommitPlanner
+        extend self
+
+        Plan = Struct.new(:tree, :conflicts, :decisions, :removed_leaves, keyword_init: true)
+
+        def plan(base:, latest:, changeset:)
+          base_tree   = PathTree.coerce_tree(base)
+          latest_tree = PathTree.coerce_tree(latest)
+          conflicts   = []
+          decisions   = []
+
+          validate_changeset(changeset, conflicts)
+          changeset.entries.each do |change|
+            evaluate(change, base_tree, latest_tree, conflicts, decisions)
+          end
+
+          if conflicts.any?
+            return Plan.new(tree: nil, conflicts: conflicts, decisions: [], removed_leaves: [])
+          end
+
+          merged         = PathTree.deep_copy(latest_tree)
+          removed_leaves = []
+
+          decisions.each do |change, action|
+            case change.intent
+            when :put
+              PathTree.set_path!(merged, change.path, change.file)
+            when :remove
+              next unless action == :removed
+
+              PathTree.leaves_at(merged, change.path).each do |leaf_path, leaf|
+                removed_leaves << [leaf_path, leaf]
+              end
+              PathTree.delete_path!(merged, change.path)
+            end
+          end
+
+          Plan.new(tree: merged, conflicts: conflicts, decisions: decisions, removed_leaves: removed_leaves)
+        end
+
+        private
+
+        def validate_changeset(changeset, conflicts)
+          seen = {}
+
+          changeset.entries.each do |change|
+            path = change.path
+
+            if (previous = seen[path])
+              if previous.intent != change.intent ||
+                 (change.put? && PathTree.identity(previous.file) != PathTree.identity(change.file))
+                conflicts << Conflict.new(
+                  path: path, kind: :ambiguous_changeset,
+                  message: "path #{PathTree.path_key(path)} has conflicting intents in the same change set"
+                )
+              end
+            else
+              seen[path] = change
+            end
+
+            seen.each_key do |other|
+              next if other == path
+
+              if PathTree.prefix?(other, path)
+                conflicts << Conflict.new(
+                  path: other, kind: :group_leaf_collision,
+                  message: "path #{PathTree.path_key(other)} is both a target leaf and a parent of #{PathTree.path_key(path)}"
+                )
+              elsif PathTree.prefix?(path, other)
+                conflicts << Conflict.new(
+                  path: path, kind: :group_leaf_collision,
+                  message: "path #{PathTree.path_key(path)} is both a target leaf and a parent of #{PathTree.path_key(other)}"
+                )
+              end
+            end
+          end
+        end
+
+        def evaluate(change, base, latest, conflicts, decisions)
+          if change.put?
+            evaluate_put(change, base, latest, conflicts, decisions)
+          else
+            evaluate_remove(change, base, latest, conflicts, decisions)
+          end
+        end
+
+        def evaluate_put(change, base, latest, conflicts, decisions)
+          path         = change.path
+          base_state   = PathTree.locate(base, path)
+          latest_state = PathTree.locate(latest, path)
+          new_identity = PathTree.identity(change.file)
+          label        = PathTree.path_key(path)
+
+          if latest_state[:state] == :blocked
+            conflicts << Conflict.new(
+              path: latest_state[:blocked_path] || path, kind: :group_leaf_collision,
+              message: "cannot write #{label}: an ancestor path is a single leaf"
+            )
+            return
+          end
+
+          if latest_state[:state] == :group
+            conflicts << Conflict.new(
+              path: path, kind: :group_leaf_collision,
+              message: "cannot write a leaf at #{label}: the path names a parent group"
+            )
+            return
+          end
+
+          if latest_state[:state] == :leaf
+            latest_identity = PathTree.identity(latest_state[:node])
+
+            if latest_identity == new_identity
+              decisions << [change, :unchanged]
+              return
+            end
+
+            if base_state[:state] == :leaf && PathTree.identity(base_state[:node]) == latest_identity
+              decisions << [change, :updated]
+              return
+            end
+
+            if base_state[:state] == :missing
+              conflicts << Conflict.new(
+                path: path, kind: :concurrent_add,
+                message: "path #{label} was added by another task after the base view; the put conflicts"
+              )
+              return
+            end
+
+            conflicts << Conflict.new(
+              path: path, kind: :concurrent_update,
+              message: "path #{label} changed in the latest view since the base view"
+            )
+            return
+          end
+
+          # The latest view is missing the path.
+          if base_state[:state] == :leaf
+            conflicts << Conflict.new(
+              path: path, kind: :concurrent_remove,
+              message: "path #{label} was withdrawn by another task after the base view; the put conflicts"
+            )
+            return
+          end
+
+          if base_state[:state] == :group || base_state[:state] == :blocked
+            conflicts << Conflict.new(
+              path: path, kind: :group_leaf_collision,
+              message: "path #{label} has a group/leaf shape change between the views"
+            )
+            return
+          end
+
+          decisions << [change, base_state[:state] == :missing ? :added : :updated]
+        end
+
+        def evaluate_remove(change, base, latest, conflicts, decisions)
+          path         = change.path
+          base_state   = PathTree.locate(base, path)
+          latest_state = PathTree.locate(latest, path)
+          label        = PathTree.path_key(path)
+
+          if latest_state[:state] == :blocked
+            conflicts << Conflict.new(
+              path: latest_state[:blocked_path] || path, kind: :group_leaf_collision,
+              message: "cannot remove #{label}: an ancestor path is a single leaf"
+            )
+            return
+          end
+
+          if latest_state[:state] == :missing
+            decisions << [change, base_state[:state] == :missing ? :unchanged : :removed]
+            return
+          end
+
+          if base_state[:state] == :missing
+            conflicts << Conflict.new(
+              path: path, kind: :remove_concurrent_add,
+              message: "cannot withdraw #{label}: the path was added after the base view"
+            )
+            return
+          end
+
+          if same_subtree?(base_state[:node], latest_state[:node])
+            decisions << [change, :removed]
+          else
+            conflicts << Conflict.new(
+              path: path, kind: :concurrent_change_vs_remove,
+              message: "path #{label} changed in the latest view; the withdrawal conflicts"
+            )
+          end
+        end
+
+        def same_subtree?(base_node, latest_node)
+          return PathTree.identity(base_node) == PathTree.identity(latest_node) unless base_node.is_a?(Hash)
+          return false unless latest_node.is_a?(Hash)
+
+          PathTree.signature(base_node) == PathTree.signature(latest_node)
+        end
+      end
+
       module AttacherMethods
         attr_reader :derivatives
 
@@ -377,6 +1014,191 @@ class Shrine
           remove_derivatives(path, **options).first
         end
 
+        # Commits a path-scoped derivative changeset.
+        #
+        # Unlike #merge_derivatives (which deep-merges whole trees) or
+        # assigning #derivatives (which fully replaces the relationship),
+        # this method only touches the paths the task actually changed. It
+        # re-reads the latest tree (from `latest:` data or a `reload:`
+        # callable), performs a three-way merge against the changeset's
+        # base view, and returns a CommitReceipt.
+        #
+        # When a path conflicts (concurrent add/update/remove or a
+        # group/leaf collision), the receipt reports every conflict and
+        # the commit performs no relationship write and no deletion. On a
+        # clean commit the merged tree is installed, read back through
+        # serialized data and verified against the selected paths; only
+        # after that verification may detached old objects be deleted
+        # (`delete_removed: true`), and objects still referenced by another
+        # remaining path are kept.
+        #
+        #     changeset = Shrine::DerivativeChangeset.build(h1_data) do |cs|
+        #       cs.put(:download, uploaded_download)
+        #       cs.remove(:public)
+        #     end
+        #     receipt = attacher.commit_derivatives(changeset, latest: latest_data)
+        #     receipt.committed? #=> true
+        #     attacher.data      #=> merged attachment data
+        def commit_derivatives(changeset = nil, base: nil, latest: nil, reload: nil,
+                              delete_removed: false, verify_readback: true, &block)
+          changeset = build_derivative_changeset(changeset, base, &block)
+          shrine    = shrine_class
+
+          changeset.entries.each { |change| change.materialize!(shrine) if change.put? }
+
+          base_tree   = PathTree.coerce_tree(changeset.base || base, shrine)
+          latest_tree = resolve_latest_derivative_tree(latest, reload, shrine)
+          plan        = CommitPlanner.plan(base: base_tree, latest: latest_tree, changeset: changeset)
+
+          if plan.conflicts.any?
+            return CommitReceipt.blocked(changeset, plan.conflicts)
+          end
+
+          PathTree.materialize_leaves!(plan.tree, shrine)
+
+          previous_derivatives = @derivatives
+          begin
+            set_derivatives(plan.tree)
+
+            checks = verify_readback ? commit_readback_checks(changeset) : []
+            if verify_readback && checks.any? { |check| !check[:matches] }
+              @derivatives = previous_derivatives
+              set_derivatives(previous_derivatives)
+              return CommitReceipt.verification_failed(changeset, checks)
+            end
+
+            deleted = delete_removed ? delete_detached_derivatives(plan.removed_leaves, plan.tree) : []
+            applied = plan.decisions.each_with_object({}) do |(change, action), hash|
+              hash[change.path] = action
+            end
+
+            CommitReceipt.committed(
+              changeset: changeset,
+              applied:   applied,
+              checks:    checks,
+              deleted:   deleted,
+              data:      data,
+              tree:      plan.tree,
+            )
+          rescue StandardError
+            @derivatives = previous_derivatives if previous_derivatives
+            raise
+          end
+        end
+
+        alias submit_derivatives commit_derivatives
+
+        # Plans a path-scoped commit without mutating the attacher. Returns
+        # the CommitReceipt that #commit_derivatives would return.
+        def plan_derivative_commit(changeset = nil, base: nil, latest: nil, reload: nil, &block)
+          changeset = build_derivative_changeset(changeset, base, &block)
+          shrine    = shrine_class
+
+          changeset.entries.each { |change| change.materialize!(shrine) if change.put? }
+
+          base_tree   = PathTree.coerce_tree(changeset.base || base, shrine)
+          latest_tree = resolve_latest_derivative_tree(latest, reload, shrine)
+          plan        = CommitPlanner.plan(base: base_tree, latest: latest_tree, changeset: changeset)
+
+          if plan.conflicts.any?
+            CommitReceipt.blocked(changeset, plan.conflicts)
+          else
+            applied = plan.decisions.each_with_object({}) do |(change, action), hash|
+              hash[change.path] = action
+            end
+            CommitReceipt.committed(
+              changeset: changeset,
+              applied:   applied,
+              checks:    [],
+              deleted:   [],
+              data:      nil,
+              tree:      plan.tree,
+            )
+          end
+        end
+
+        private
+
+        def build_derivative_changeset(changeset, base, &block)
+          case changeset
+          when Changeset
+            changeset
+          when Hash
+            built = Changeset.new(base: changeset[:base] || base)
+            (changeset[:put] || changeset[:puts] || {}).each { |path, file| built.put(path, file) }
+            Array(changeset[:remove] || changeset[:removes]).each { |path| built.remove(path) }
+            built
+          when nil
+            if block
+              Changeset.build(base, &block)
+            else
+              Changeset.new(base: base)
+            end
+          else
+            fail ArgumentError, "expected a Changeset or Hash, got #{changeset.inspect}"
+          end
+        end
+
+        def resolve_latest_derivative_tree(latest, reload, shrine)
+          if reload
+            reloaded = reload.respond_to?(:call) ? reload.call : reload
+            return PathTree.coerce_tree(reloaded, shrine)
+          end
+
+          return PathTree.coerce_tree(latest, shrine) unless latest.nil?
+
+          PathTree.coerce_tree(@derivatives, shrine)
+        end
+
+        # Re-serializes the committed tree and reads it back through a fresh
+        # attacher, confirming each selected path points at the object this
+        # commit actually installed (and removed paths are gone).
+        def commit_readback_checks(changeset)
+          roundtrip = self.class.from_data(data)
+
+          changeset.entries.map do |change|
+            actual = roundtrip.get(*change.path)
+            matches =
+              if change.put?
+                PathTree.identity(actual) == PathTree.identity(change.file)
+              else
+                actual.nil?
+              end
+
+            {
+              path:     PathTree.path_key(change.path),
+              intent:   change.intent.to_s,
+              matches:  matches,
+              expected: change.put? ? PathTree.identity(change.file) : nil,
+              actual:   actual ? PathTree.identity(actual) : nil,
+            }
+          end
+        end
+
+        # Deletes detached old objects only when no remaining path references
+        # the same stored identity. Shared objects (one physical file linked
+        # from several paths) are preserved.
+        def delete_detached_derivatives(removed_leaves, merged_tree)
+          referenced = PathTree.referenced_identities(merged_tree)
+          deleted    = []
+
+          removed_leaves.each do |leaf_path, leaf|
+            next if referenced.include?(PathTree.identity(leaf))
+            next unless leaf.respond_to?(:delete)
+
+            leaf.delete
+            deleted << {
+              "path"    => PathTree.path_key(leaf_path),
+              "id"      => leaf.id,
+              "storage" => leaf.storage_key.to_s,
+            }
+          end
+
+          deleted
+        end
+
+        public
+
         # Deletes given hash of uploaded files.
         #
         #     attacher.delete_derivatives({ thumb: uploaded_file })
@@ -649,3 +1471,13 @@ class Shrine
     register_plugin(:derivatives, Derivatives)
   end
 end
+
+# Convenience aliases for the path-scoped derivative commit API. These are
+# resolved when the derivatives plugin file is loaded (i.e. when
+# `plugin :derivatives` is evaluated).
+Shrine::DerivativePathTree      = Shrine::Plugins::Derivatives::PathTree
+Shrine::DerivativePathChange    = Shrine::Plugins::Derivatives::PathChange
+Shrine::DerivativeChangeset     = Shrine::Plugins::Derivatives::Changeset
+Shrine::DerivativeConflict      = Shrine::Plugins::Derivatives::Conflict
+Shrine::DerivativeCommitReceipt = Shrine::Plugins::Derivatives::CommitReceipt
+Shrine::DerivativePathCollision = Shrine::Plugins::Derivatives::PathCollisionError

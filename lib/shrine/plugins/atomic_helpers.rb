@@ -80,6 +80,35 @@ class Shrine
           end
         end
 
+        # Path-scoped derivative commit with the same reload/compare/persist
+        # contract as #abstract_atomic_persist. The `reload` strategy re-reads
+        # the latest attachment (its data is passed as the latest derivative
+        # view), and `persist` is only invoked when the changeset merges
+        # without path conflicts. A conflicting commit returns its receipt and
+        # performs no persist (and no relationship write). Requires the
+        # derivatives plugin to be loaded on the same attacher.
+        #
+        #     receipt = attacher.abstract_atomic_commit_derivatives(
+        #       changeset,
+        #       reload: -> { record.reload; record.file_attacher.data },
+        #       persist: -> { record.save! },
+        #     )
+        def abstract_atomic_commit_derivatives(changeset, reload:, persist:, **options)
+          receipt = nil
+
+          abstract_reload(reload) do |reloaded_attacher|
+            latest_data = reloaded_attacher&.data
+            receipt = commit_derivatives(changeset, latest: latest_data, **options)
+
+            if receipt.committed?
+              yield reloaded_attacher if block_given?
+              abstract_persist(persist)
+            end
+          end
+
+          receipt
+        end
+
         # Return only needed main file data, without the metadata. This allows
         # you to avoid bloating your background job payload when you have
         # derivatives or lots of metadata, by only sending data you need for

@@ -707,6 +707,92 @@ attacher.derivatives[:two].exists? #=> false
 
 Derivatives are automatically deleted on `Attacher#destroy`.
 
+## Path-scoped commits
+
+When several derivation tasks (or a derivation task and a manual withdrawal)
+start from the same derivative view, a whole-tree `#set_derivatives`
+replacement or a plain deep merge can overwrite paths another task changed in
+the meantime. The path-scoped commit API lets each task declare only the
+paths it actually changed, re-read the latest view, and merge its decisions
+without touching unrelated paths. The classic `#merge_derivatives` and
+`#set_derivatives` APIs remain available when you want full-cover behavior.
+
+A changeset is built from the base view (`h1` data) the task started from:
+
+```rb
+changeset = Shrine::DerivativeChangeset.build(h1_data) do |cs|
+  cs.put(:download, downloaded_download) # a stored UploadedFile
+  cs.put([:reports, :pdf], pdf_file)     # nested paths are arrays
+  cs.remove(:public)                     # explicit withdrawal intent
+end
+```
+
+`put` accepts the `UploadedFile` returned by `Attacher#upload_derivative`
+(an empty result is a real zero-byte leaf, distinct from a `remove` intent).
+Changesets can also be derived from the classic entry points with
+`Shrine::DerivativeChangeset.from_diff(base_data, current_data)`.
+
+Commit the changeset on an attacher, optionally passing the newest view
+(for example the receipt data of a task that already merged):
+
+```rb
+receipt = attacher.commit_derivatives(changeset, latest: latest_data)
+receipt.committed? #=> true
+receipt.data       #=> merged attachment data
+```
+
+The commit performs a three-way merge between the changeset's base view,
+the latest view and the task's path decisions. It installs only the merged
+tree, reads it back through serialized data, and verifies every selected
+path pairs with the expected stored object (`receipt.verified?`). The receipt
+is JSON-serializable via `receipt.to_h` and reports the decisions:
+
+```rb
+receipt.applied          #=> { [:download] => :added, [:public] => :removed }
+receipt.applied_paths    #=> [[:download], [:public]]
+receipt.removed_paths    #=> ["public"] (slash-joined path keys)
+receipt.checks           #=> [{ path: "download", intent: "put", matches: true, ... }]
+```
+
+If a path cannot be merged safely, the commit is blocked and no relationship
+write or deletion happens. Each conflict names the affected path and kind:
+
+```rb
+receipt.committed? #=> false
+receipt.conflict?  #=> true
+conflict = receipt.conflicts.first
+conflict.path             #=> [:download]
+conflict.kind             #=> :concurrent_add | :concurrent_update | :concurrent_remove
+                          #   | :group_leaf_collision | :remove_concurrent_add | ...
+conflict.write_performed? #=> false
+```
+
+A `:group_leaf_collision` is raised when a parent naming group and a single
+leaf occupy the same path (for example putting `:album` when `:album` is a
+group, or writing `[:download, :hd]` when `:download` is a leaf); the conflict
+path points at the actual blocking path.
+
+Removed objects are kept in storage by default (only the relationship is
+withdrawn). Pass `delete_removed: true` to delete detached old objects after
+the read-back verification succeeds; objects still referenced by another
+remaining path (for example one physical file linked from `:print` and
+`:archived`) are preserved, and the deleted entries are listed in
+`receipt.deleted`.
+
+With the `atomic_helpers` plugin loaded,
+`Attacher#abstract_atomic_commit_derivatives` applies the same reload /
+compare / persist contract as `#abstract_atomic_persist`: the `persist`
+strategy is invoked only after a conflict-free commit, and a blocked
+receipt is returned without persisting.
+
+```rb
+receipt = attacher.abstract_atomic_commit_derivatives(
+  changeset,
+  reload:  -> { record.reload; record.file_attacher.data },
+  persist: -> { record.save! },
+)
+```
+
 ## Miscellaneous
 
 ### Without original
