@@ -26,6 +26,7 @@ API
     :maxdepth: 2
 
     forms
+    presence
     fields
     validators
     widgets

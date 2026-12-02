@@ -2,6 +2,9 @@ import itertools
 from collections import OrderedDict
 
 from wtforms.meta import DefaultMeta
+from wtforms.presence import PresenceIndex
+from wtforms.presence import build_presence_report
+from wtforms.presence import merge_presence
 from wtforms.utils import unset_value
 
 __all__ = ("BaseForm", "Form")
@@ -109,6 +112,11 @@ class BaseForm:
         """
         formdata = self.meta.wrap_formdata(self, formdata)
 
+        # Existence metadata is observed from the real request before any
+        # field conversion/filtering. It is pure observation and does not
+        # change the processing order or the resulting field data.
+        self._presence_index = PresenceIndex.from_formdata(formdata)
+
         if data is not None:
             kwargs = dict(data, **kwargs)
 
@@ -185,6 +193,35 @@ class BaseForm:
     @property
     def data(self):
         return {name: f.data for name, f in self._fields.items()}
+
+    @property
+    def presence(self):
+        """The :class:`~wtforms.presence.PresenceReport` for this round.
+
+        The report correlates every bound field's original request path
+        with its business path, existence flags, raw source values and
+        processed data. It is built on demand from the processed field
+        tree and can be serialised with
+        :meth:`~wtforms.presence.PresenceReport.to_dict` for pre-review
+        inspection or deterministic replay.
+        """
+        return build_presence_report(self)
+
+    def changes_against(self, source):
+        """Return the :class:`~wtforms.presence.ChangeSet` for merging this
+        round's participating paths into ``source`` without mutating it.
+        """
+        _, changes = merge_presence(source, self.presence)
+        return changes
+
+    def merge_into(self, source):
+        """Merge this round's participating leaf paths into ``source``.
+
+        Returns ``(merged_source, ChangeSet)``. Dict/list sources are copied;
+        paths that did not participate in the request keep their source
+        values.
+        """
+        return merge_presence(source, self.presence)
 
     @property
     def errors(self):

@@ -40,6 +40,13 @@ from wtforms.fields.simple import TelField
 from wtforms.fields.simple import TextAreaField
 from wtforms.fields.simple import URLField
 from wtforms.form import Form
+from wtforms.presence import Change
+from wtforms.presence import ChangeSet
+from wtforms.presence import PresenceIndex
+from wtforms.presence import PresenceRecord
+from wtforms.presence import PresenceReport
+from wtforms.presence import build_presence_report
+from wtforms.presence import merge_presence
 from wtforms.validators import ValidationError
 
 __version__ = "3.3.2"
@@ -84,6 +91,13 @@ __all__ = [
     "URLField",
     "EmailField",
     "ColorField",
+    "PresenceIndex",
+    "PresenceRecord",
+    "PresenceReport",
+    "Change",
+    "ChangeSet",
+    "build_presence_report",
+    "merge_presence",
     "Choice",
     "SelectChoice",
     "DataListChoice",

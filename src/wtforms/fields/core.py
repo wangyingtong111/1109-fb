@@ -6,6 +6,7 @@ from markupsafe import Markup
 
 from wtforms import widgets
 from wtforms.i18n import DummyTranslations
+from wtforms.presence import PresenceIndex
 from wtforms.utils import unset_value
 from wtforms.validators import StopValidation
 from wtforms.validators import ValidationError
@@ -19,6 +20,15 @@ class Field:
     errors = tuple()
     process_errors = tuple()
     raw_data = None
+    #: Whether this field's own request key, or an explicitly touched
+    #: ancestor group, makes the field part of the current submission.
+    present = False
+    #: Whether the field's full wire name was present in the request.
+    key_present = False
+    #: Whether a ``*-touched`` marker covers this field's group chain.
+    group_touched = False
+    #: Wire prefix of the touched ancestor covering this field, if any.
+    touched_prefix = None
     validators = tuple()
     widget = None
     _formfield = True
@@ -328,16 +338,33 @@ class Field:
 
         self.object_data = data
 
+        # Reset per-round existence metadata. The flags are observations
+        # of the raw request; they never influence conversion or filters.
+        self.present = False
+        self.key_present = False
+        self.group_touched = False
+        self.touched_prefix = None
+
         try:
             self.process_data(data)
         except ValueError as e:
             self.process_errors.append(e.args[0])
 
         if formdata is not None:
-            if self.name in formdata:
+            self.key_present = self.name in formdata
+            if self.key_present:
                 self.raw_data = formdata.getlist(self.name)
             else:
                 self.raw_data = []
+
+            index = getattr(self._form, "_presence_index", None)
+            if index is None:
+                index = PresenceIndex.from_formdata(formdata)
+            touched_prefix = index.touched_prefix_for(self.name)
+            if touched_prefix is not None:
+                self.group_touched = True
+                self.touched_prefix = touched_prefix
+            self.present = self.key_present or self.group_touched
 
             try:
                 self.process_formdata(self.raw_data)

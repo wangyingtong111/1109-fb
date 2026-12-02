@@ -5,6 +5,16 @@ Version 3.3.3
 
 Unreleased
 
+- Add submission presence metadata and path-aware sparse merging.
+  :attr:`Form.presence` provides a :class:`~wtforms.presence.PresenceReport`
+  correlating original request paths with business paths, raw source values
+  and processed data; fields expose ``present``, ``key_present`` and
+  ``group_touched``. A ``<container>-touched`` marker marks a structured
+  group as submitted, so an omitted checkbox inside a touched group is an
+  explicit ``False`` while an untouched group keeps its stored value.
+  :meth:`Form.merge_into` and :meth:`Form.changes_against` apply only
+  participating paths and produce a change manifest; reports serialise for
+  pre-review replay. Processing and validation behaviour is unchanged.
 - Fix :class:`~fields.SelectField` shorthand ``{value: label}`` choices
   with lazy labels, such as Flask-Babel's ``lazy_gettext``. Each character
   of the label was rendered as an option of an optgroup.

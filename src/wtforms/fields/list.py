@@ -1,5 +1,6 @@
 import itertools
 
+from wtforms.presence import PresenceIndex
 from wtforms.utils import unset_value
 
 from .. import widgets
@@ -69,6 +70,23 @@ class FieldList(Field):
 
         self.last_index = -1
         self.entries = []
+
+        # List-level existence for the current round. Per-entry and
+        # per-row-group participation is resolved by the presence report
+        # while walking the bound tree.
+        index = getattr(self._form, "_presence_index", None)
+        if index is None:
+            index = PresenceIndex.from_formdata(formdata)
+        child_prefix = self.name + self._separator
+        self.touched_prefix = (
+            child_prefix if child_prefix in index.touched_prefixes else None
+        )
+        self.group_touched = self.touched_prefix is not None
+        self.key_present = (
+            formdata is not None and index.has_under_prefix(child_prefix)
+        )
+        self.present = self.group_touched or self.key_present
+
         if data is unset_value or not data:
             try:
                 data = self.default()
