@@ -656,6 +656,57 @@ To reduce boilerplate, you could create shortcuts, like so:
         name = json_parsed["name"]
         # ...
 
+Parsing Multiple Locations at Once
+----------------------------------
+
+`Parser.parse <webargs.core.Parser.parse>` and
+`Parser.async_parse <webargs.core.Parser.async_parse>` can also parse several
+locations in a single call by passing ``locations``. The result is a
+dictionary of the form ``{location: parsed_data}``:
+
+.. code-block:: python
+
+    result = parser.parse(argmap, request, locations=["query", "json"])
+    # result == {"query": {...}, "json": {...}}
+
+When the argmap is a schema factory (a callable which accepts the request and
+returns a schema), it is resolved at most once per call, so every location is
+validated against the same schema. The next call resolves the factory again,
+so it always sees the latest version:
+
+.. code-block:: python
+
+    def get_schema(request):
+        return build_schema_from_current_config()
+
+
+    # the factory is called a single time, and both "query" and "json"
+    # are validated against the same schema
+    result = parser.parse(get_schema, request, locations=["query", "json"])
+
+A location may also declare its own argmap by passing a mapping of location
+name to argmap. Locations mapped to `None` use the shared argmap, and when
+every location provides its own argmap, the shared argmap is never resolved:
+
+.. code-block:: python
+
+    result = parser.parse(
+        get_schema,
+        request,
+        locations={"query": None, "json": {"name": fields.Str()}},
+    )
+
+`Parser.async_parse <webargs.core.Parser.async_parse>` additionally supports
+async schema factories, and loads the locations concurrently:
+
+.. code-block:: python
+
+    async def get_schema(request):
+        return await load_schema_from_database()
+
+
+    result = await parser.async_parse(get_schema, request, locations=["query", "json"])
+
 Argument Passing and ``arg_name``
 ---------------------------------
 

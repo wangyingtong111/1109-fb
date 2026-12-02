@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import collections.abc
+import contextlib
 import functools
 import inspect
 import json
@@ -20,6 +22,7 @@ if typing.TYPE_CHECKING:
         AsyncErrorHandler,
         CallableList,
         ErrorHandler,
+        Locations,
         ValidateArg,
     )
 
@@ -332,10 +335,50 @@ class Parser(typing.Generic[Request]):
             schema = self.schema_class.from_dict(argmap_dict)()
         elif callable(argmap):
             argmap_callable: ArgMapCallable[Request] = argmap  # type: ignore[assignment]
-            schema = argmap_callable(req)
+            # NOTE: an async schema factory returns an awaitable here, which
+            # is resolved by `_async_get_schema` during async parsing
+            schema = typing.cast("ma.Schema", argmap_callable(req))
         else:
             raise TypeError(f"argmap was of unexpected type {type(argmap)}")
         return schema
+
+    async def _async_get_schema(
+        self, argmap: ArgMap[Request], req: Request
+    ) -> ma.Schema:
+        """Async variant of `_get_schema` which additionally supports async
+        schema factories.
+
+        If the argmap is a callable which returns an awaitable, the awaitable
+        is resolved to produce the schema.
+        """
+        schema_or_awaitable = typing.cast(
+            "ma.Schema | typing.Awaitable[ma.Schema]",
+            self._get_schema(argmap, req),
+        )
+        if inspect.isawaitable(schema_or_awaitable):
+            return await schema_or_awaitable
+        return schema_or_awaitable
+
+    def _normalize_locations(
+        self, locations: Locations[Request]
+    ) -> list[tuple[str, ArgMap[Request] | None]]:
+        """Normalize the ``locations`` argument of a multi-location parse
+        into a list of ``(location, argmap)`` pairs, where a ``None`` argmap
+        means "use the shared argmap".
+        """
+        if isinstance(locations, str):
+            raise ValueError(
+                "`locations` must be an iterable of location names or a "
+                "mapping of location names to argmaps. To parse a single "
+                "location, use the `location` argument instead."
+            )
+        if isinstance(locations, collections.abc.Mapping):
+            items = list(locations.items())
+        else:
+            items = [(location, None) for location in locations]
+        if not items:
+            raise ValueError("`locations` must contain at least one location.")
+        return items
 
     def _prepare_for_parse(
         self,
@@ -353,6 +396,24 @@ class Parser(typing.Generic[Request]):
         location = location or self.location
         validators = _ensure_list_of_callables(validate)
         schema = self._get_schema(argmap, req)
+        return (None, req, location, validators, schema)
+
+    async def _async_prepare_for_parse(
+        self,
+        argmap: ArgMap[Request],
+        req: Request | None = None,
+        location: str | None = None,
+        unknown: str | None = _UNKNOWN_DEFAULT_PARAM,
+        validate: ValidateArg = None,
+    ) -> tuple[None, Request, str, CallableList, ma.Schema]:
+        # async variant of _prepare_for_parse which supports async schema
+        # factories
+        req = req if req is not None else self.get_default_request()
+        if req is None:
+            raise ValueError("Must pass req object")
+        location = location or self.location
+        validators = _ensure_list_of_callables(validate)
+        schema = await self._async_get_schema(argmap, req)
         return (None, req, location, validators, schema)
 
     def _process_location_data(
@@ -394,10 +455,11 @@ class Parser(typing.Generic[Request]):
 
     def parse(
         self,
-        argmap: ArgMap[Request],
+        argmap: ArgMap[Request] | None = None,
         req: Request | None = None,
         *,
         location: str | None = None,
+        locations: Locations[Request] | None = None,
         unknown: str | None = _UNKNOWN_DEFAULT_PARAM,
         validate: ValidateArg = None,
         error_status_code: int | None = None,
@@ -408,11 +470,22 @@ class Parser(typing.Generic[Request]):
         :param argmap: Either a `marshmallow.Schema`, a `dict`
             of argname -> `marshmallow.fields.Field` pairs, or a callable
             which accepts a request and returns a `marshmallow.Schema`.
+            May be ``None`` if ``locations`` provides an argmap for every
+            location.
         :param req: The request object to parse.
         :param str location: Where on the request to load values.
             Can be any of the values in :py:attr:`~__location_map__`. By
             default, that means one of ``('json', 'query', 'querystring',
             'form', 'headers', 'cookies', 'files', 'json_or_form')``.
+            Mutually exclusive with ``locations``.
+        :param locations: Parse multiple locations in a single call. Either an
+            iterable of location names, or a mapping of location name to an
+            argmap for that location (or `None` to use the shared ``argmap``).
+            The shared ``argmap`` is resolved at most once per call, so a
+            schema factory is only invoked a single time and every location
+            which uses it sees the same schema. Locations with their own
+            argmap use it instead of the shared one. Returns a dictionary of
+            the form ``{location: parsed_data}``.
         :param str unknown: A value to pass for ``unknown`` when calling the
             schema's ``load`` method. Defaults to ``marshmallow.EXCLUDE`` for non-body
             locations and ``marshmallow.RAISE`` for request bodies. Pass ``None`` to use
@@ -427,6 +500,20 @@ class Parser(typing.Generic[Request]):
 
          :return: A dictionary of parsed arguments
         """
+        if locations is not None:
+            if location is not None:
+                raise ValueError(
+                    "Cannot pass both `location` and `locations` to parse()."
+                )
+            return self._parse_locations(
+                argmap,
+                req,
+                locations=locations,
+                unknown=unknown,
+                validate=validate,
+                error_status_code=error_status_code,
+                error_headers=error_headers,
+            )
         data, req, location, validators, schema = self._prepare_for_parse(
             argmap, req, location, unknown, validate
         )
@@ -451,12 +538,66 @@ class Parser(typing.Generic[Request]):
             ) from error
         return data
 
+    def _parse_locations(
+        self,
+        argmap: ArgMap[Request] | None,
+        req: Request | None,
+        *,
+        locations: Locations[Request],
+        unknown: str | None,
+        validate: ValidateArg,
+        error_status_code: int | None,
+        error_headers: typing.Mapping[str, str] | None,
+    ) -> dict[str, typing.Any]:
+        """Parse multiple locations in a single call, resolving the shared
+        argmap at most once so that all locations which use it see the same
+        schema.
+        """
+        req = req if req is not None else self.get_default_request()
+        if req is None:
+            raise ValueError("Must pass req object")
+        validators = _ensure_list_of_callables(validate)
+        items = self._normalize_locations(locations)
+        # the shared schema is resolved lazily, so that it is never created
+        # when every location provides its own argmap
+        shared_schema: typing.Any = missing
+        result: dict[str, typing.Any] = {}
+        for location, location_argmap in items:
+            if location_argmap is not None:
+                schema = self._get_schema(location_argmap, req)
+            else:
+                if shared_schema is missing:
+                    shared_schema = self._get_schema(argmap, req)
+                schema = shared_schema
+            try:
+                location_data = self._load_location_data(
+                    schema=schema, req=req, location=location
+                )
+                data = self._process_location_data(
+                    location_data, schema, req, location, unknown, validators
+                )
+            except ma.exceptions.ValidationError as error:
+                self._on_validation_error(
+                    error,
+                    req,
+                    schema,
+                    location,
+                    error_status_code=error_status_code,
+                    error_headers=error_headers,
+                )
+                raise ValueError(
+                    "_on_validation_error hook did not raise an exception"
+                ) from error
+            result[location] = data
+        return result
+
     async def async_parse(
         self,
-        argmap: ArgMap[Request],
+        argmap: ArgMap[Request] | None = None,
         req: Request | None = None,
         *,
         location: str | None = None,
+        locations: Locations[Request] | None = None,
         unknown: str | None = _UNKNOWN_DEFAULT_PARAM,
         validate: ValidateArg = None,
         error_status_code: int | None = None,
@@ -464,11 +605,31 @@ class Parser(typing.Generic[Request]):
     ) -> typing.Any:
         """Coroutine variant of `webargs.core.Parser.parse`.
 
-        Receives the same arguments as `webargs.core.Parser.parse`.
+        Receives the same arguments as `webargs.core.Parser.parse`, with the
+        addition that a callable ``argmap`` may be an async function (or
+        otherwise return an awaitable schema).
         """
-        data, req, location, validators, schema = self._prepare_for_parse(
-            argmap, req, location, unknown, validate
-        )
+        if locations is not None:
+            if location is not None:
+                raise ValueError(
+                    "Cannot pass both `location` and `locations` to async_parse()."
+                )
+            return await self._async_parse_locations(
+                argmap,
+                req,
+                locations=locations,
+                unknown=unknown,
+                validate=validate,
+                error_status_code=error_status_code,
+                error_headers=error_headers,
+            )
+        (
+            data,
+            req,
+            location,
+            validators,
+            schema,
+        ) = await self._async_prepare_for_parse(argmap, req, location, unknown, validate)
         try:
             location_data = await self._async_load_location_data(
                 schema=schema, req=req, location=location
@@ -489,6 +650,112 @@ class Parser(typing.Generic[Request]):
                 "_on_validation_error hook did not raise an exception"
             ) from error
         return data
+
+    async def _async_parse_locations(
+        self,
+        argmap: ArgMap[Request] | None,
+        req: Request | None,
+        *,
+        locations: Locations[Request],
+        unknown: str | None,
+        validate: ValidateArg,
+        error_status_code: int | None,
+        error_headers: typing.Mapping[str, str] | None,
+    ) -> dict[str, typing.Any]:
+        """Async variant of `_parse_locations`.
+
+        Locations are loaded concurrently. The shared argmap is resolved at
+        most once per call, and the shared read is shielded so that
+        cancellation of a single location does not interrupt it for the
+        other locations. All state is local to the call: if the call itself
+        is cancelled, in-flight loads are discarded and nothing is left
+        behind for other requests to observe.
+        """
+        req = req if req is not None else self.get_default_request()
+        if req is None:
+            raise ValueError("Must pass req object")
+        validators = _ensure_list_of_callables(validate)
+        items = self._normalize_locations(locations)
+
+        shared_schema_task: asyncio.Task[ma.Schema] | None = None
+
+        async def resolve_shared_schema() -> ma.Schema:
+            # the shared schema is resolved lazily and at most once per call,
+            # so that it is never created when every location provides its
+            # own argmap
+            nonlocal shared_schema_task
+            if shared_schema_task is None:
+                shared_schema_task = asyncio.ensure_future(
+                    self._async_get_schema(argmap, req)
+                )
+            # shield the shared read, so that cancellation of one location
+            # does not cancel it for the other locations
+            return await asyncio.shield(shared_schema_task)
+
+        async def parse_location(
+            location: str, location_argmap: ArgMap[Request] | None
+        ) -> tuple[str, ma.Schema, typing.Any]:
+            if location_argmap is not None:
+                # an explicitly provided argmap is used as-is, without
+                # consulting the shared argmap
+                schema = await self._async_get_schema(location_argmap, req)
+            else:
+                schema = await resolve_shared_schema()
+            try:
+                location_data = await self._async_load_location_data(
+                    schema=schema, req=req, location=location
+                )
+                data = self._process_location_data(
+                    location_data, schema, req, location, unknown, validators
+                )
+            except ma.exceptions.ValidationError as error:
+                return (location, schema, error)
+            return (location, schema, data)
+
+        tasks = [
+            asyncio.ensure_future(parse_location(location, location_argmap))
+            for location, location_argmap in items
+        ]
+        try:
+            # let every location settle, even if some of them fail, so that
+            # shared reads which are still in progress can complete
+            outcomes: list[typing.Any] = await asyncio.gather(
+                *tasks, return_exceptions=True
+            )
+        except BaseException:
+            # the whole call was cancelled or failed: discard the shared
+            # read and any late loads, so that nothing leaks into other
+            # requests
+            if shared_schema_task is not None:
+                shared_schema_task.cancel()
+                with contextlib.suppress(BaseException):
+                    await shared_schema_task
+            for task in tasks:
+                task.cancel()
+            with contextlib.suppress(BaseException):
+                await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+
+        result: dict[str, typing.Any] = {}
+        for outcome in outcomes:
+            if isinstance(outcome, tuple):
+                location, schema, payload = outcome
+                if isinstance(payload, ma.exceptions.ValidationError):
+                    await self._async_on_validation_error(
+                        payload,
+                        req,
+                        schema,
+                        location,
+                        error_status_code=error_status_code,
+                        error_headers=error_headers,
+                    )
+                    raise ValueError(
+                        "_on_validation_error hook did not raise an exception"
+                    ) from payload
+                result[location] = payload
+            elif isinstance(outcome, BaseException):
+                raise outcome
+        return result
 
     def get_default_request(self) -> Request | None:
         """Optional override. Provides a hook for frameworks that use thread-local

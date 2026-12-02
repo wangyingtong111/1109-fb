@@ -6,6 +6,14 @@ Changelog
 
 Features:
 
+* Add a ``locations`` parameter to ``Parser.parse`` and ``Parser.async_parse``
+  for parsing multiple locations in a single call. The shared argmap is
+  resolved at most once per call, so schema factories run a single time and
+  all locations are validated against the same schema. Individual locations
+  may override the shared argmap with their own.
+* ``Parser.async_parse`` now supports async schema factories (callables which
+  return an awaitable schema).
+
 * *Backwards-incompatible*: Remove ``__version__``, ``__parsed_version__``, and
   ``__version_info__`` constants from ``__init__.py`` file. Users should use
   ``importlib.metadata`` instead (:pr:`1024`).

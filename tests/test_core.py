@@ -1,3 +1,4 @@
+import asyncio
 import collections
 import datetime
 import typing
@@ -230,6 +231,325 @@ async def test_parse_required_arg_raises_validation_error(parser, web_request, m
             parser.parse(args, web_request)
         else:
             await parser.async_parse(args, web_request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["parse", "async_parse"])
+async def test_parse_multiple_locations(parser, web_request, method):
+    web_request.query = {"page": 1}
+    web_request.json = {"name": "joe"}
+    argmap = {"page": fields.Int(), "name": fields.Str()}
+    if method == "parse":
+        result = parser.parse(argmap, web_request, locations=["query", "json"])
+    else:
+        result = await parser.async_parse(
+            argmap, web_request, locations=["query", "json"]
+        )
+    assert result == {"query": {"page": 1}, "json": {"name": "joe"}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["parse", "async_parse"])
+async def test_parse_multiple_locations_schema_factory_called_once_per_call(
+    parser, web_request, method
+):
+    # a schema factory whose result changes over time: within a single call,
+    # all locations see the same version and the factory only runs once;
+    # the next call resolves the factory again and sees the new version
+    versions = ["old"]
+    calls = []
+
+    def factory(req):
+        version = versions[0]
+        calls.append(version)
+
+        class VersionedSchema(Schema):
+            code = fields.Str(required=True)
+
+            @validates_schema
+            def check_code(self, data, **kwargs):
+                if data["code"] != version:
+                    raise ValidationError("wrong version")
+
+        return VersionedSchema()
+
+    web_request.query = {"code": "old"}
+    web_request.json = {"code": "old"}
+    if method == "parse":
+        result = parser.parse(factory, web_request, locations=["query", "json"])
+    else:
+        result = await parser.async_parse(factory, web_request, locations=["query", "json"])
+    assert result == {"query": {"code": "old"}, "json": {"code": "old"}}
+    assert calls == ["old"]
+
+    versions[:] = ["new"]
+    web_request.query = {"code": "new"}
+    web_request.json = {"code": "new"}
+    if method == "parse":
+        result = parser.parse(factory, web_request, locations=["query", "json"])
+    else:
+        result = await parser.async_parse(factory, web_request, locations=["query", "json"])
+    assert result == {"query": {"code": "new"}, "json": {"code": "new"}}
+    assert calls == ["old", "new"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["parse", "async_parse"])
+async def test_parse_multiple_locations_with_per_location_argmaps(
+    parser, web_request, method
+):
+    web_request.query = {"page": 1}
+    web_request.json = {"name": "joe"}
+    shared_calls = []
+
+    def shared_factory(req):
+        shared_calls.append(req)
+        return Schema.from_dict({"shared": fields.Str()})()
+
+    # when every location provides its own argmap, the shared argmap is
+    # never resolved
+    locations = {"query": {"page": fields.Int()}, "json": {"name": fields.Str()}}
+    if method == "parse":
+        result = parser.parse(None, web_request, locations=locations)
+    else:
+        result = await parser.async_parse(None, web_request, locations=locations)
+    assert result == {"query": {"page": 1}, "json": {"name": "joe"}}
+    assert shared_calls == []
+
+    # a location mapped to None uses the shared argmap, while a location with
+    # its own argmap still uses its own
+    web_request.query = {"shared": "yes"}
+    locations = {"query": None, "json": {"name": fields.Str()}}
+    if method == "parse":
+        result = parser.parse(shared_factory, web_request, locations=locations)
+    else:
+        result = await parser.async_parse(
+            shared_factory, web_request, locations=locations
+        )
+    assert result == {"query": {"shared": "yes"}, "json": {"name": "joe"}}
+    assert len(shared_calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["parse", "async_parse"])
+async def test_parse_multiple_locations_validate_called_per_location(
+    parser, web_request, method
+):
+    web_request.query = {"x": 1}
+    web_request.json = {"x": 2}
+    seen = []
+
+    def validate(data):
+        seen.append(data["x"])
+        return True
+
+    if method == "parse":
+        parser.parse(
+            {"x": fields.Int()},
+            web_request,
+            locations=["query", "json"],
+            validate=validate,
+        )
+    else:
+        await parser.async_parse(
+            {"x": fields.Int()},
+            web_request,
+            locations=["query", "json"],
+            validate=validate,
+        )
+    assert sorted(seen) == [1, 2]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["parse", "async_parse"])
+async def test_parse_multiple_locations_error_uses_actual_schema(
+    parser, web_request, method
+):
+    web_request.query = {"code": "old"}
+    web_request.json = {"code": "wrong"}
+    seen = []
+
+    def factory(req):
+        class VersionedSchema(Schema):
+            code = fields.Str(required=True)
+
+            @validates_schema
+            def check_code(self, data, **kwargs):
+                if data["code"] != "old":
+                    raise ValidationError("wrong version")
+
+        return VersionedSchema()
+
+    def error_handler(error, req, schema, *, error_status_code, error_headers):
+        seen.append((error, schema))
+        raise error
+
+    parser.error_callback = error_handler
+    with pytest.raises(ValidationError):
+        if method == "parse":
+            parser.parse(factory, web_request, locations=["query", "json"])
+        else:
+            await parser.async_parse(factory, web_request, locations=["query", "json"])
+    # the error handler receives the schema which was actually used for the
+    # failing location, and messages are namespaced under that location
+    assert len(seen) == 1
+    error, schema = seen[0]
+    assert type(schema).__name__ == "VersionedSchema"
+    assert list(error.messages.keys()) == ["json"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["parse", "async_parse"])
+async def test_parse_location_and_locations_are_mutually_exclusive(
+    parser, web_request, method
+):
+    with pytest.raises(ValueError, match="both `location` and `locations`"):
+        if method == "parse":
+            parser.parse({}, web_request, location="json", locations=["query"])
+        else:
+            await parser.async_parse({}, web_request, location="json", locations=["query"])
+
+
+def test_parse_multiple_locations_empty_is_error(parser, web_request):
+    with pytest.raises(ValueError, match="at least one location"):
+        parser.parse({}, web_request, locations=[])
+
+
+def test_parse_multiple_locations_string_is_error(parser, web_request):
+    with pytest.raises(ValueError, match="must be an iterable of location names"):
+        parser.parse({}, web_request, locations="json")
+
+
+@pytest.mark.asyncio
+async def test_async_parse_multiple_locations_async_factory(parser, web_request):
+    web_request.query = {"code": "old"}
+    web_request.json = {"code": "old"}
+    calls = []
+
+    async def factory(req):
+        await asyncio.sleep(0)
+        calls.append(req)
+        return Schema.from_dict({"code": fields.Str()})()
+
+    result = await parser.async_parse(factory, web_request, locations=["query", "json"])
+    assert result == {"query": {"code": "old"}, "json": {"code": "old"}}
+    assert calls == [web_request]
+
+
+@pytest.mark.asyncio
+async def test_async_parse_single_location_async_factory(parser, web_request):
+    web_request.json = {"name": "joe"}
+
+    async def factory(req):
+        await asyncio.sleep(0)
+        return Schema.from_dict({"name": fields.Str()})()
+
+    result = await parser.async_parse(factory, web_request, location="json")
+    assert result == {"name": "joe"}
+
+
+@pytest.mark.asyncio
+async def test_async_parse_multiple_locations_cancelled_call_does_not_leak(
+    parser, web_request
+):
+    # cancelling one request while it waits on the shared schema must not
+    # affect another independent request
+    started = []
+    finished = []
+
+    async def factory(req):
+        started.append(req)
+        await asyncio.sleep(0.1)
+        finished.append(req)
+        return Schema.from_dict({"code": fields.Str()})()
+
+    req_a = mock.Mock()
+    req_a.query = {"code": "a"}
+    req_a.json = {"code": "a"}
+    req_b = mock.Mock()
+    req_b.query = {"code": "b"}
+    req_b.json = {"code": "b"}
+
+    task_a = asyncio.ensure_future(
+        parser.async_parse(factory, req_a, locations=["query", "json"])
+    )
+    task_b = asyncio.ensure_future(
+        parser.async_parse(factory, req_b, locations=["query", "json"])
+    )
+    await asyncio.sleep(0.02)
+    task_a.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task_a
+    assert await task_b == {"query": {"code": "b"}, "json": {"code": "b"}}
+    assert finished == [req_b]
+
+
+@pytest.mark.asyncio
+async def test_async_parse_multiple_locations_cancelled_load_is_discarded(
+    parser, web_request
+):
+    # once the whole call is cancelled, the late shared load is discarded and
+    # a new request performs a fresh read
+    calls = []
+
+    async def factory(req):
+        calls.append("started")
+        try:
+            await asyncio.sleep(0.1)
+        except asyncio.CancelledError:
+            calls.append("cancelled")
+            raise
+        calls.append("completed")
+        return Schema.from_dict({"code": fields.Str()})()
+
+    web_request.query = {"code": "x"}
+    web_request.json = {"code": "x"}
+    task = asyncio.ensure_future(
+        parser.async_parse(factory, web_request, locations=["query", "json"])
+    )
+    await asyncio.sleep(0.02)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0.15)
+    assert calls == ["started", "cancelled"]
+
+    web_request.query = {"code": "y"}
+    web_request.json = {"code": "y"}
+    result = await parser.async_parse(factory, web_request, locations=["query", "json"])
+    assert result == {"query": {"code": "y"}, "json": {"code": "y"}}
+    assert calls == ["started", "cancelled", "started", "completed"]
+
+
+@pytest.mark.asyncio
+async def test_async_parse_multiple_locations_location_cancelled_shared_read_completes(
+    parser, web_request
+):
+    # if a single location is cancelled while another location still waits on
+    # the shared schema, the shared read is allowed to complete
+    states = []
+
+    async def factory(req):
+        states.append("started")
+        await asyncio.sleep(0.05)
+        states.append("completed")
+        return Schema.from_dict({"code": fields.Str()})()
+
+    async def cancelled_json(req, schema):
+        await asyncio.sleep(0.01)
+        raise asyncio.CancelledError
+
+    class CancellingParser(type(parser)):
+        __location_map__ = {**parser.__location_map__, "json": cancelled_json}
+
+    web_request.query = {"code": "x"}
+    web_request.json = {"code": "x"}
+    cancelling_parser = CancellingParser()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelling_parser.async_parse(
+            factory, web_request, locations=["query", "json"]
+        )
+    assert states == ["started", "completed"]
 
 
 def test_arg_not_required_excluded_in_parsed_output(parser, web_request):

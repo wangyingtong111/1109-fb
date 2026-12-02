@@ -11,12 +11,22 @@ T = typing.TypeVar("T")
 # - a schema class
 # - a str->Field mapping
 # - a `(Request) -> Schema` callable
-ArgMapCallable: typing.TypeAlias = typing.Callable[[T], ma.Schema]
+# - an `async (Request) -> Schema` callable (async parsing only)
+ArgMapCallable: typing.TypeAlias = typing.Callable[
+    [T], ma.Schema | typing.Awaitable[ma.Schema]
+]
 ArgMap: typing.TypeAlias = (
     ma.Schema
     | type[ma.Schema]
     | typing.Mapping[str, ma.fields.Field]
     | ArgMapCallable[T]
+)
+
+# a set of locations to parse in a single call
+# either an iterable of location names, which all share the same argmap,
+# or a mapping of location name -> argmap (or None to use the shared argmap)
+Locations: typing.TypeAlias = (
+    typing.Iterable[str] | typing.Mapping[str, ArgMap[T] | None]
 )
 
 # a 'validate' value is a callable or collection ofcallables
