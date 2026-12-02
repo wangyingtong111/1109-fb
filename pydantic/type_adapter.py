@@ -22,7 +22,16 @@ from typing_extensions import ParamSpec, TypeForm, is_typeddict
 from pydantic.errors import PydanticUserError
 from pydantic.main import BaseModel, IncEx
 
-from ._internal import _config, _generate_schema, _mock_val_ser, _namespace_utils, _repr, _typing_extra, _utils
+from ._internal import (
+    _config,
+    _generate_schema,
+    _mock_val_ser,
+    _namespace_utils,
+    _repr,
+    _serializers,
+    _typing_extra,
+    _utils,
+)
 from .config import ConfigDict, ExtraValues
 from .errors import PydanticUndefinedAnnotation
 from .json_schema import (
@@ -549,6 +558,7 @@ class TypeAdapter(Generic[T]):
         warnings: bool | Literal['none', 'warn', 'error'] = True,
         fallback: Callable[[Any], Any] | None = None,
         serialize_as_any: bool = False,
+        serialize_as_any_fields: IncEx | None = None,
         polymorphic_serialization: bool | None = None,
         context: Any | None = None,
     ) -> Any:
@@ -572,14 +582,17 @@ class TypeAdapter(Generic[T]):
             fallback: A function to call when an unknown value is encountered. If not provided,
                 a [`PydanticSerializationError`][pydantic_core.PydanticSerializationError] error is raised.
             serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
+            serialize_as_any_fields: A set/mapping of field positions (same shape as
+                [`include`][pydantic.TypeAdapter.dump_python]) that opt into duck-typing serialization
+                for this call only. The rule propagates to the selected collection elements and nested
+                positions; every other position keeps the static typing behavior.
             polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
             context: Additional context to pass to the serializer.
 
         Returns:
             The serialized object.
         """
-        return self.serializer.to_python(
-            instance,
+        serialize_kwargs = dict(
             mode=mode,
             by_alias=by_alias,
             include=include,
@@ -594,6 +607,17 @@ class TypeAdapter(Generic[T]):
             serialize_as_any=serialize_as_any,
             polymorphic_serialization=polymorphic_serialization,
             context=context,
+        )
+        if serialize_as_any_fields is not None:
+            return _serializers.serialize_selective_as_any_python(
+                self.serializer,
+                instance,
+                serialize_as_any_fields=serialize_as_any_fields,
+                serialize_kwargs=serialize_kwargs,
+            )
+        return self.serializer.to_python(
+            instance,
+            **serialize_kwargs,
         )
 
     def dump_json(
@@ -614,6 +638,7 @@ class TypeAdapter(Generic[T]):
         warnings: bool | Literal['none', 'warn', 'error'] = True,
         fallback: Callable[[Any], Any] | None = None,
         serialize_as_any: bool = False,
+        serialize_as_any_fields: IncEx | None = None,
         polymorphic_serialization: bool | None = None,
         context: Any | None = None,
     ) -> bytes:
@@ -642,14 +667,17 @@ class TypeAdapter(Generic[T]):
             fallback: A function to call when an unknown value is encountered. If not provided,
                 a [`PydanticSerializationError`][pydantic_core.PydanticSerializationError] error is raised.
             serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
+            serialize_as_any_fields: A set/mapping of field positions (same shape as
+                [`include`][pydantic.TypeAdapter.dump_json]) that opt into duck-typing serialization
+                for this call only. The rule propagates to the selected collection elements and nested
+                positions; every other position keeps the static typing behavior.
             polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
             context: Additional context to pass to the serializer.
 
         Returns:
             The JSON representation of the given instance as bytes.
         """
-        return self.serializer.to_json(
-            instance,
+        serialize_kwargs = dict(
             indent=indent,
             ensure_ascii=ensure_ascii,
             include=include,
@@ -665,6 +693,17 @@ class TypeAdapter(Generic[T]):
             serialize_as_any=serialize_as_any,
             polymorphic_serialization=polymorphic_serialization,
             context=context,
+        )
+        if serialize_as_any_fields is not None:
+            return _serializers.serialize_selective_as_any_json(
+                self.serializer,
+                instance,
+                serialize_as_any_fields=serialize_as_any_fields,
+                serialize_kwargs=serialize_kwargs,
+            )
+        return self.serializer.to_json(
+            instance,
+            **serialize_kwargs,
         )
 
     def json_schema(

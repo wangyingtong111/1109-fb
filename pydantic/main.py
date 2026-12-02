@@ -39,6 +39,7 @@ from ._internal import (
     _model_construction,
     _namespace_utils,
     _repr,
+    _serializers,
     _typing_extra,
     _utils,
 )
@@ -451,6 +452,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
         warnings: bool | Literal['none', 'warn', 'error'] = True,
         fallback: Callable[[Any], Any] | None = None,
         serialize_as_any: bool = False,
+        serialize_as_any_fields: IncEx | None = None,
         polymorphic_serialization: bool | None = None,
     ) -> dict[str, Any]:
         """!!! abstract "Usage Documentation"
@@ -478,13 +480,17 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
             fallback: A function to call when an unknown value is encountered. If not provided,
                 a [`PydanticSerializationError`][pydantic_core.PydanticSerializationError] error is raised.
             serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
+            serialize_as_any_fields: A set/mapping of field positions (same shape as
+                [`include`][pydantic.BaseModel.model_dump]) that opt into duck-typing serialization for
+                this call only. The rule propagates to the selected collection elements and nested
+                positions; every other position keeps the static typing behavior. It is applied together
+                with `include`/`exclude` and any field-level serializers, and does not mutate the model.
             polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
 
         Returns:
             A dictionary representation of the model.
         """
-        return self.__pydantic_serializer__.to_python(
-            self,
+        serialize_kwargs = dict(
             mode=mode,
             by_alias=by_alias,
             include=include,
@@ -499,6 +505,17 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
             fallback=fallback,
             serialize_as_any=serialize_as_any,
             polymorphic_serialization=polymorphic_serialization,
+        )
+        if serialize_as_any_fields is not None:
+            return _serializers.serialize_selective_as_any_python(
+                self.__pydantic_serializer__,
+                self,
+                serialize_as_any_fields=serialize_as_any_fields,
+                serialize_kwargs=serialize_kwargs,
+            )
+        return self.__pydantic_serializer__.to_python(
+            self,
+            **serialize_kwargs,
         )
 
     def model_dump_json(
@@ -518,6 +535,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
         warnings: bool | Literal['none', 'warn', 'error'] = True,
         fallback: Callable[[Any], Any] | None = None,
         serialize_as_any: bool = False,
+        serialize_as_any_fields: IncEx | None = None,
         polymorphic_serialization: bool | None = None,
     ) -> str:
         """!!! abstract "Usage Documentation"
@@ -545,13 +563,17 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
             fallback: A function to call when an unknown value is encountered. If not provided,
                 a [`PydanticSerializationError`][pydantic_core.PydanticSerializationError] error is raised.
             serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
+            serialize_as_any_fields: A set/mapping of field positions (same shape as
+                [`include`][pydantic.BaseModel.model_dump_json]) that opt into duck-typing serialization
+                for this call only. The rule propagates to the selected collection elements and nested
+                positions; every other position keeps the static typing behavior. It is applied together
+                with `include`/`exclude` and any field-level serializers, and does not mutate the model.
             polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
 
         Returns:
             A JSON string representation of the model.
         """
-        return self.__pydantic_serializer__.to_json(
-            self,
+        serialize_kwargs = dict(
             indent=indent,
             ensure_ascii=ensure_ascii,
             include=include,
@@ -567,6 +589,17 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
             fallback=fallback,
             serialize_as_any=serialize_as_any,
             polymorphic_serialization=polymorphic_serialization,
+        )
+        if serialize_as_any_fields is not None:
+            return _serializers.serialize_selective_as_any_json(
+                self.__pydantic_serializer__,
+                self,
+                serialize_as_any_fields=serialize_as_any_fields,
+                serialize_kwargs=serialize_kwargs,
+            ).decode()
+        return self.__pydantic_serializer__.to_json(
+            self,
+            **serialize_kwargs,
         ).decode()
 
     @classmethod

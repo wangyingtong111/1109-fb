@@ -149,6 +149,7 @@ class RootModel(BaseModel, Generic[RootModelRootType], metaclass=_RootModelMetac
             warnings: bool | Literal['none', 'warn', 'error'] = True,
             fallback: Callable[[Any], Any] | None = None,
             serialize_as_any: bool = False,
+            serialize_as_any_fields: IncEx | None = None,
             polymorphic_serialization: bool | None = None,
         ) -> Any:
             """!!! abstract "Usage Documentation"
@@ -176,6 +177,11 @@ class RootModel(BaseModel, Generic[RootModelRootType], metaclass=_RootModelMetac
                 fallback: A function to call when an unknown value is encountered. If not provided,
                     a [`PydanticSerializationError`][pydantic_core.PydanticSerializationError] error is raised.
                 serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
+                serialize_as_any_fields: A set/mapping of field positions (same shape as
+                    [`include`][pydantic.BaseModel.model_dump]) that opt into duck-typing serialization for
+                    this call only. The rule propagates to the selected collection elements and nested
+                    positions; every other position keeps the static typing behavior. It is applied together
+                    with `include`/`exclude` and any field-level serializers, and does not mutate the model.
                 polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
 
             Returns:

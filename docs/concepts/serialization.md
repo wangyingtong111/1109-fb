@@ -786,6 +786,54 @@ print(outer_model.model_dump(serialize_as_any=False))  # (2)!
 However, do note that the *serialize as any* behavior will apply to *all* values, not only the values where duck typing
 is relevant. You may want to prefer using the `SerializeAsAny` annotation when required instead.
 
+### Selecting positions with `serialize_as_any_fields`
+
+The boolean `serialize_as_any` flag is all-or-nothing for a single call. When only some positions should use the
+runtime type, pass `serialize_as_any_fields` instead. It accepts the same set/mapping shape as
+[`include` and `exclude`](#field-inclusion-and-exclusion): each entry selects a field position, and the rule
+propagates to the selected collection elements and nested positions. Every other position keeps the static typing
+behavior of its annotation.
+
+```python
+from pydantic import BaseModel
+
+
+class Award(BaseModel):
+    title: str
+
+
+class BadgeAward(Award):
+    badge: str
+
+
+class ArchiveResponse(BaseModel):
+    head: Award
+    history: list[Award]
+
+
+response = ArchiveResponse(
+    head=BadgeAward(title='head', badge='gold'),
+    history=[BadgeAward(title='first', badge='silver')],
+)
+
+# only `history` is serialized with the runtime subtype; `head` stays on the base type
+print(response.model_dump(serialize_as_any_fields={'history'}))
+#> {'head': {'title': 'head'}, 'history': [{'title': 'first', 'badge': 'silver'}]}
+
+# a single collection element can be selected with an index mapping
+print(response.model_dump(serialize_as_any_fields={'history': {0: True}}))
+#> {'head': {'title': 'head'}, 'history': [{'title': 'first', 'badge': 'silver'}]}
+
+# without the option, both positions keep using the declared (base) type
+print(response.model_dump())
+#> {'head': {'title': 'head'}, 'history': [{'title': 'first'}]}
+```
+
+The selection is per call and never mutates the input: a later plain dump still uses the base type. It composes with
+`include`/`exclude`, field serializers, output aliases, and any explicit [`SerializeAsAny`](#serializeasany-annotation)
+annotation; positions already annotated as `SerializeAsAny` continue to use duck-typing serialization regardless of
+the call option.
+
 <!-- old anchor added for backwards compatibility -->
 <!-- markdownlint-disable-next-line no-empty-links -->
 [](){#advanced-include-and-exclude}
