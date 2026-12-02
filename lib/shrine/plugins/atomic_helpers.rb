@@ -45,15 +45,29 @@ class Shrine
         # provide defaults for reloading and persistence.
         def abstract_atomic_promote(reload:, persist:, **, &)
           original_file = file
+          has_derivatives    = respond_to?(:derivatives, true)
+          original_derivatives = has_derivatives ? derivatives.dup : nil
 
-          result = promote(**)
+          promote(**)
+          promoted_file     = file
+          promoted_derivatives = has_derivatives ? derivatives.dup : nil
 
           begin
             abstract_atomic_persist(original_file, reload:, persist:, &)
-            result
+            promoted_file
           rescue Shrine::AttachmentChanged
-            destroy_attached
+            # Another process has changed the attachment in the meantime, so
+            # the promoted files never became the current version and are
+            # cleaned up without touching the now-current attachment.
+            destroy_promoted(promoted_file, promoted_derivatives)
             raise
+          rescue => exception
+            # Persistence was rejected, so the promotion was never confirmed.
+            # Restore the still-cached attachment so it stays visible and can
+            # be retried, and discard only the uncommitted promoted uploads.
+            restore_attachment(original_file, original_derivatives)
+            destroy_promoted(promoted_file, promoted_derivatives)
+            raise exception
           end
         end
 
@@ -91,6 +105,22 @@ class Shrine
         end
 
         protected
+
+        # Restores the attachment to the file and derivatives it had before the
+        # promotion, keeping it in its unconfirmed (cached) state.
+        def restore_attachment(original_file, original_derivatives)
+          @file = original_file
+          set_derivatives(original_derivatives) unless original_derivatives.nil?
+          write if respond_to?(:write, true)
+        end
+
+        # Deletes files uploaded during an uncommitted promotion without going
+        # through #destroy_attached, which would delete the currently attached
+        # (possibly concurrently changed) version instead.
+        def destroy_promoted(promoted_file, promoted_derivatives)
+          promoted_file&.delete
+          map_derivative(promoted_derivatives) { |_, derivative| derivative.delete } unless promoted_derivatives.nil?
+        end
 
         # Calls the reload strategy and yields a reloaded attacher from the
         # reloaded record.

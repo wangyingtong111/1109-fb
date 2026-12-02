@@ -1,3 +1,7 @@
+## Unreleased
+
+* `atomic_helpers` – When persistence fails during an atomic promotion, restore the attacher to its still-cached attachment (and derivatives) and delete only the uncommitted promoted uploads, so the confirmation can be retried without leaking files into permanent storage
+
 ## 3.11.1 (2026-11-22)
 
 * Allow Down 6.x (@janko)

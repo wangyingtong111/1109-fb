@@ -144,6 +144,19 @@ attacher.stored? #=> true
 If the attachment has changed during promotion, the promoted file is deleted and
 a `Shrine::AttachmentChanged` exception is raised.
 
+### Failed persistence
+
+If the persistence call raises any other exception, the promotion is treated as
+never confirmed. The promoted files uploaded to permanent storage are deleted,
+and the attacher is restored to its previous, still-cached attachment
+(including its derivatives), keeping it marked as changed. This leaves the
+temporary files readable and the request unconfirmed, so the same promotion can
+be retried once persistence is available again, without leaking the
+uncommitted uploads into permanent storage.
+
+Only the files uploaded by the failed promotion are cleaned up; an attachment
+that was already confirmed is never deleted by this rollback.
+
 If you want to execute some code after the attachment change check but before
 persistence, you can pass a block:
 

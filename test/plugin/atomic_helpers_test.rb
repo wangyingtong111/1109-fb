@@ -242,7 +242,155 @@ describe Shrine::Plugins::AtomicHelpers do
     end
 
     describe "#abstract_atomic_promote" do
-      # tested in activerecord & sequel plugin tests
+      it "promotes the cached file and persists it" do
+        @shrine.plugin :derivatives
+        attacher = @shrine::Attacher.new
+
+        attacher.attach_cached(fakeio)
+        attacher.add_derivative(:plain, fakeio, storage: :cache)
+
+        persisted = false
+        attacher.abstract_atomic_promote(
+          reload:  false,
+          persist: -> { persisted = true },
+        )
+
+        assert attacher.stored?
+        assert attacher.stored?(attacher.derivatives[:plain])
+        assert persisted
+      end
+
+      it "restores the cached attachment when persistence is rejected" do
+        @shrine.plugin :derivatives
+        attacher = @shrine::Attacher.new
+
+        cached_file      = attacher.attach_cached(fakeio)
+        cached_derivative = attacher.add_derivative(:plain, fakeio, storage: :cache)
+
+        assert_raises(RuntimeError) do
+          attacher.abstract_atomic_promote(
+            reload:  false,
+            persist: -> { raise "persistence rejected" },
+          )
+        end
+
+        # the request stays unconfirmed and keeps pointing at the cache
+        assert attacher.changed?
+        assert attacher.cached?
+        assert_equal cached_file, attacher.file
+        assert attacher.cached?(attacher.derivatives[:plain])
+        assert_equal cached_derivative, attacher.derivatives[:plain]
+
+        # the cache stays readable while nothing is publicly promoted
+        assert cached_file.exists?
+        assert cached_derivative.exists?
+        assert_empty @shrine.storages[:store].store
+      end
+
+      it "can be retried after persistence is allowed again" do
+        @shrine.plugin :derivatives
+        attacher = @shrine::Attacher.new
+
+        cached_file      = attacher.attach_cached(fakeio)
+        cached_derivative = attacher.add_derivative(:plain, fakeio, storage: :cache)
+
+        attempts = 0
+        persist  = -> do
+          attempts += 1
+          raise "persistence rejected" if attempts == 1
+        end
+
+        assert_raises(RuntimeError) do
+          attacher.abstract_atomic_promote(reload: false, persist: persist)
+        end
+
+        attacher.abstract_atomic_promote(reload: false, persist: persist)
+
+        assert attacher.stored?
+        assert attacher.stored?(attacher.derivatives[:plain])
+        refute_equal cached_file.id, attacher.file.id
+        refute_equal cached_derivative.id, attacher.derivatives[:plain].id
+
+        # only the confirmed promotion remains in permanent storage
+        assert_equal [attacher.file.id, attacher.derivatives[:plain].id].sort,
+                     @shrine.storages[:store].store.keys.sort
+      end
+
+      it "restores the model column when persistence is rejected" do
+        @shrine.plugin :model
+        @shrine.plugin :derivatives
+
+        model_class = self.model_class(:file_data)
+        model_class.include @shrine::Attachment.new(:file)
+        model       = model_class.new
+        attacher    = @shrine::Attacher.from_model(model, :file)
+
+        attacher.attach_cached(fakeio)
+        attacher.add_derivative(:plain, fakeio, storage: :cache)
+        cached_data = model.file_data
+
+        assert_raises(RuntimeError) do
+          attacher.abstract_atomic_promote(
+            reload:  false,
+            persist: -> { raise "persistence rejected" },
+          )
+        end
+
+        assert_equal cached_data, model.file_data
+        assert attacher.cached?
+      end
+
+      it "deletes only the uncommitted promotion on an attachment change" do
+        @shrine.plugin :entity
+        @shrine.plugin :derivatives
+
+        record_class = entity_class(:file_data)
+        record       = record_class.new(file_data: nil)
+        attacher     = @shrine::Attacher.from_entity(record, :file)
+
+        cached_file = attacher.attach_cached(fakeio)
+        attacher.add_derivative(:plain, fakeio, storage: :cache)
+
+        # another writer commits a different attachment in the meantime
+        other_record   = record_class.new(file_data: nil)
+        other_attacher = @shrine::Attacher.from_entity(other_record, :file)
+        other_cached   = other_attacher.attach_cached(fakeio("other"))
+        other_attacher.attach(other_cached)
+        committed_other = other_attacher.file
+
+        assert_raises(Shrine::AttachmentChanged) do
+          attacher.abstract_atomic_promote(
+            reload:  -> (&block) { block.call(record_class.new(file_data: committed_other.to_json)) },
+            persist: -> { raise "must not persist on conflict" },
+          )
+        end
+
+        # the other writer's confirmed version is left untouched
+        assert committed_other.exists?
+        assert_equal [committed_other.id], @shrine.storages[:store].store.keys
+
+        # the original cache stays readable; the conflicting promotion itself
+        # is not rolled back (the AttachmentChanged contract is preserved)
+        assert cached_file.exists?
+        assert attacher.stored?
+      end
+
+      it "rolls back without derivatives loaded" do
+        attacher = @shrine::Attacher.new
+
+        cached_file = attacher.attach_cached(fakeio)
+
+        assert_raises(RuntimeError) do
+          attacher.abstract_atomic_promote(
+            reload:  false,
+            persist: -> { raise "persistence rejected" },
+          )
+        end
+
+        assert attacher.cached?
+        assert_equal cached_file, attacher.file
+        assert_empty @shrine.storages[:store].store
+      end
     end
 
     describe "#abstract_atomic_persist" do
