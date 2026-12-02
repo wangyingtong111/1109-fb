@@ -108,6 +108,131 @@ describe "status_handler plugin" do
     header('foo').must_equal 'bar'
   end
 
+  it "uses headers from a halted response and replaces body headers" do
+    app(:bare) do
+      plugin :status_handler
+      plugin :json
+
+      status_handler(409, :keep_headers=>['ticket', 'retry-after']) do
+        {'error'=>'conflict'}
+      end
+
+      route do |r|
+        r.halt [409, {
+          RodaResponseHeaders::CONTENT_TYPE=>'text/plain',
+          RodaResponseHeaders::CONTENT_LENGTH=>'0',
+          RodaResponseHeaders::CONTENT_ENCODING=>'gzip',
+          'ticket'=>'R9',
+          'retry-after'=>'30'
+        }, []]
+      end
+    end
+
+    body.must_equal '{"error":"conflict"}'
+    status.must_equal 409
+    header(RodaResponseHeaders::CONTENT_TYPE).must_equal 'application/json'
+    header(RodaResponseHeaders::CONTENT_LENGTH).must_equal '20'
+    header(RodaResponseHeaders::CONTENT_ENCODING).must_be_nil
+    header('ticket').must_equal 'R9'
+    header('retry-after').must_equal '30'
+  end
+
+  it "does not keep representation headers from the empty response" do
+    app(:bare) do
+      plugin :status_handler
+
+      status_handler(409, :keep_headers=>%w'ticket retry-after content-type content-length') do
+        response['content-type'] = 'application/json' unless response['content-type'] == 'text/plain'
+        '{"error":"reserved"}'
+      end
+
+      route do |r|
+        response.status = 409
+        response['ticket'] = 'R9'
+        response['retry-after'] = '30'
+        response['content-type'] = 'text/plain'
+        response['content-length'] = '0'
+        nil
+      end
+    end
+
+    status.must_equal 409
+    body.must_equal '{"error":"reserved"}'
+    header(RodaResponseHeaders::CONTENT_TYPE).must_equal 'application/json'
+    header(RodaResponseHeaders::CONTENT_LENGTH).must_equal '20'
+    header('ticket').must_equal 'R9'
+    header('retry-after').must_equal '30'
+  end
+
+  it "does not replace a response with an existing body" do
+    app(:bare) do
+      plugin :status_handler
+
+      status_handler(409, :keep_headers=>['ticket']) do
+        'replacement'
+      end
+
+      route do |r|
+        response.status = 409
+        response[RodaResponseHeaders::CONTENT_TYPE] = 'text/plain'
+        response['ticket'] = 'R9'
+        'already handled'
+      end
+    end
+
+    body.must_equal 'already handled'
+    status.must_equal 409
+    header(RodaResponseHeaders::CONTENT_TYPE).must_equal 'text/plain'
+    header(RodaResponseHeaders::CONTENT_LENGTH).must_equal '15'
+    header('ticket').must_equal 'R9'
+  end
+
+  it "falls back to the status reason phrase if the handler raises" do
+    app(:bare) do
+      plugin :status_handler
+
+      status_handler(409, :keep_headers=>%w'ticket retry-after') do
+        raise 'cannot format response'
+      end
+
+      route do |r|
+        response.status = 409
+        response['ticket'] = 'R9'
+        response['retry-after'] = '30'
+        response['content-type'] = 'application/json'
+        nil
+      end
+    end
+
+    body.must_equal '409 Conflict'
+    status.must_equal 409
+    header(RodaResponseHeaders::CONTENT_TYPE).must_equal 'text/plain'
+    header(RodaResponseHeaders::CONTENT_LENGTH).must_equal '12'
+    header('ticket').must_equal 'R9'
+    header('retry-after').must_equal '30'
+  end
+
+  it "falls back to the status reason phrase if the handler does not generate a body" do
+    app(:bare) do
+      plugin :status_handler
+
+      status_handler(409) do
+        response['content-type'] = 'application/json'
+        nil
+      end
+
+      route do |r|
+        response.status = 409
+        nil
+      end
+    end
+
+    body.must_equal '409 Conflict'
+    status.must_equal 409
+    header(RodaResponseHeaders::CONTENT_TYPE).must_equal 'text/plain'
+    header(RodaResponseHeaders::CONTENT_LENGTH).must_equal '12'
+  end
+
   it "raises for invalid :keep_headers option" do
     app(:bare) do
       plugin :status_handler

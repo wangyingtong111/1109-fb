@@ -1,5 +1,7 @@
 === master
 
+* Make status_handler plugin not keep Content-Type, Content-Length, or Content-Encoding headers from the empty response, and use a plain text fallback if the status handler does not produce a body (jeremyevans)
+
 * Deprecate the params_capturing and params_capturing_restore plugins (jeremyevans)
 
 * Deprecate the padrino_render plugin (jeremyevans)

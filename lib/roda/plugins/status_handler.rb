@@ -28,9 +28,20 @@ class Roda
     # cleared, unless the +:keep_headers+ option is used.  If the +:keep_headers+
     # option is used, the value should be an array, and only the headers listed
     # in the array will be kept.
+    #
+    # Content-Type, Content-Length, and Content-Encoding headers are not kept,
+    # even if listed in the +:keep_headers+ option.  These headers describe the
+    # original empty response body, and the status handler is responsible for
+    # setting any representation headers appropriate for the new body.
+    #
+    # If the status handler raises an exception or produces an empty body, a
+    # plain text fallback body is used, with the original response status and
+    # any kept headers.
     module StatusHandler
       CLEAR_HEADERS = :clear.to_proc
+      REPRESENTATION_HEADERS = %w'content-type content-length content-encoding'.freeze
       private_constant :CLEAR_HEADERS
+      private_constant :REPRESENTATION_HEADERS
 
       def self.configure(app)
         app.opts[:status_handler] ||= {}
@@ -50,7 +61,10 @@ class Roda
             if Rack.release >= '3'
               keep_headers = keep_headers.map(&:downcase)
             end
-            lambda{|headers| headers.delete_if{|k,_| !keep_headers.include?(k)}}
+            lambda do |headers|
+              headers.delete_if{|k,_| !keep_headers.include?(k)}
+              headers.delete_if{|k,_| REPRESENTATION_HEADERS.include?(k.to_s.downcase)}
+            end
           else
             raise RodaError, "Invalid :keep_headers option"
           end
@@ -58,9 +72,34 @@ class Roda
           meth = define_roda_method(:"_roda_status_handler__#{code}", arity, &block)
           status_handlers[code] = define_roda_method(:"_roda_status_handler_#{code}", 1) do |result|
             res = @_response
-            res.status = result[0]
+            status = result[0]
+            res.status = status
+            if (result_headers = result[1]) && !result_headers.equal?(res.headers)
+              res.headers.update(result_headers)
+            end
             handle_headers.call(res.headers)
-            result.replace(_roda_handle_route{arity == 1 ? send(meth, @_request) : send(meth)})
+            kept_headers = res.headers.dup
+
+            begin
+              new_result = _roda_handle_route{arity == 1 ? send(meth, @_request) : send(meth)}
+            rescue StandardError
+              new_result = nil
+            end
+
+            if !new_result || (new_result[2].is_a?(Array) && new_result[2].empty?)
+              fallback_headers = kept_headers.merge(res.headers)
+              fallback_headers.delete_if{|k,_| REPRESENTATION_HEADERS.include?(k.to_s.downcase)}
+              res.send(:initialize)
+              res.status = status
+              res.headers.replace(fallback_headers)
+              unless status == 204 || status == 205 || status == 304 || (status >= 100 && status < 200)
+                res.headers[RodaResponseHeaders::CONTENT_TYPE] = 'text/plain'
+                res.write("#{status} #{Rack::Utils::HTTP_STATUS_CODES[status] || 'Error'}")
+              end
+              new_result = res.finish
+            end
+
+            result.replace(new_result)
           end
         end
 
