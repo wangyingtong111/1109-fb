@@ -422,6 +422,59 @@ class ChainMutationTests(unittest.TestCase):
             chain.append('port ==', 'invalid')
         self.assertEqual(list(chain), entries)
 
+    def test_chain_append_batch_is_atomic(self):
+        context = engine.Context()
+        chain = engine.Chain([('units >= 1', 'old')], context=context)
+        with self.assertRaises(errors.RuleSyntaxError):
+            chain.append('region == "north"', 'new')
+            chain.append('other +', 'invalid')
+        self.assertEqual([entry.rule.text for entry in chain], ['units >= 1'])
+        self.assertEqual(context.symbols, {'units'})
+
+    def test_chain_extend_is_atomic(self):
+        context = engine.Context()
+        chain = engine.Chain([('units >= 1', 'old')], context=context)
+        with self.assertRaises(errors.RuleSyntaxError):
+            chain.extend([('region == "north"', 'new'), ('other +', 'invalid')])
+        self.assertEqual([entry.rule.text for entry in chain], ['units >= 1'])
+        self.assertEqual(context.symbols, {'units'})
+
+    def test_chain_replace_is_atomic(self):
+        context = engine.Context()
+        chain = engine.Chain([('units >= 1', 'old')], default_value='old', context=context)
+        with self.assertRaises(errors.RuleSyntaxError):
+            chain.replace([('region == "north"', 'new'), ('other +', 'invalid')], default_value='new')
+        self.assertEqual([entry.rule.text for entry in chain], ['units >= 1'])
+        self.assertEqual(context.symbols, {'units'})
+        self.assertEqual(chain.default_value, 'old')
+
+    def test_chain_replace_publishes_symbols(self):
+        context = engine.Context()
+        chain = engine.Chain([('units >= 1', 'old')], default_value='old', context=context)
+        chain.replace([('region == "north"', 'new')], default_value='new')
+        self.assertEqual([entry.rule.text for entry in chain], ['region == "north"'])
+        self.assertEqual(context.symbols, {'region'})
+        self.assertEqual(chain.default_value, 'new')
+
+    def test_chain_failed_batch_preserves_rule_context(self):
+        rule_context = engine.Context()
+        rule = engine.Rule('source == "10.0.0.1"', context=rule_context)
+        chain_context = engine.Context()
+        chain = engine.Chain([(rule, 'old')], context=chain_context)
+        with self.assertRaises(errors.RuleSyntaxError):
+            chain.append('region == "north"', 'new')
+            chain.append('other +', 'invalid')
+        self.assertIs(chain[0].rule, rule)
+        self.assertIs(chain[0].rule.context, rule_context)
+        self.assertEqual(rule_context.symbols, {'source'})
+        self.assertEqual(chain_context.symbols, set())
+
+    def test_chain_constructor_is_atomic(self):
+        context = engine.Context()
+        with self.assertRaises(errors.RuleSyntaxError):
+            engine.Chain([('region == "north"', 'new'), ('other +', 'invalid')], context=context)
+        self.assertEqual(context.symbols, set())
+
     def test_chain_insert(self):
         chain = engine.Chain([('port == 22', 'ssh'), ('port == 80', 'http')])
         entry = chain.insert(0, 'port == 21', 'ftp')

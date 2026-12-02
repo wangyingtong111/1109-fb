@@ -300,12 +300,7 @@ class Context(object):
         """
         self.regex_flags = regex_flags
         """The *regex_flags* parameter from :py:meth:`~__init__`"""
-        self.symbols: set[str] = set()
-        """
-        The symbols that are referred to by the rule. Some or all of these will need to be resolved at evaluation time.
-        This attribute can be used after a rule is generated to ensure that all symbols are valid before it is
-        evaluated.
-        """
+        self._symbols: set[str] = set()
         if isinstance(default_timezone, str):
             default_timezone = default_timezone.lower()
             if default_timezone == 'local':
@@ -350,7 +345,7 @@ class Context(object):
     def __getstate__(self) -> dict[str, Any]:
         return {
                 'regex_flags': self.regex_flags,
-                'symbols': self.symbols,
+                'symbols': self._symbols,
                 'default_timezone': self.default_timezone,
                 'default_value': self.default_value,
                 'decimal_context': self.decimal_context,
@@ -364,7 +359,7 @@ class Context(object):
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.regex_flags = state['regex_flags']
-        self.symbols = state['symbols']
+        self._symbols = state['symbols']
         self.default_timezone = state['default_timezone']
         self.default_value = state['default_value']
         if isinstance(self.default_value, errors._UNDEFINED):
@@ -414,6 +409,22 @@ class Context(object):
             yield
         finally:
             self._tls.assignment_scopes.pop()
+
+    @property
+    def symbols(self) -> set[str]:
+        """
+        The symbols that are referred to by the rule. Some or all of these will need to be resolved at evaluation time.
+        This attribute can be used after a rule is generated to ensure that all symbols are valid before it is
+        evaluated.
+        """
+        return self._symbols
+
+    @symbols.setter
+    def symbols(self, value: set[str]) -> None:
+        self._symbols = value
+
+    def _add_symbol(self, name: str) -> None:
+        self._symbols.add(name)
 
     @property
     def _tls(self) -> _ThreadLocalStorage:

@@ -135,7 +135,7 @@ class SymbolExpression(ExpressionBase):
                 *thing*.
         :param str scope: The optional scope to use while resolving the symbol.
         """
-        context.symbols.add(name)
+        context._add_symbol(name)
         self.context = context
         self.name = name
         type_hint = context.resolve_type(name, scope=scope)

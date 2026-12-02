@@ -7,6 +7,12 @@ this list is curated by the development team for note worthy changes.
 Version 5.x.x
 -------------
 
+* :py:class:`~rule_engine.engine.Chain` changes made between observations are now published as one batch. If any
+  change in the batch is invalid, the active entries, :py:attr:`~rule_engine.engine.Context.symbols` and
+  :py:attr:`~rule_engine.engine.Chain.default_value` remain at their previous published values. Added
+  :py:meth:`~rule_engine.engine.Chain.extend` and :py:meth:`~rule_engine.engine.Chain.replace` for explicit atomic
+  batches.
+
 Version 5.2.0
 ^^^^^^^^^^^^^
 
