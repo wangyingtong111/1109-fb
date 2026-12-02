@@ -960,6 +960,163 @@ describe "typecast_params plugin" do
     end.must_equal [{'b'=>1, 'c'=>2}, nil]
   end
 
+  it "#convert_each should return a Preview with a row for every entry in position" do
+    preview = tp('a[][b]=1&a[][b]=3')['a'].convert_each do |tp0|
+      tp0.int!('b')
+    end
+
+    preview.must_be_kind_of Roda::RodaPlugins::TypecastParams::Preview
+    preview.rows.length.must_equal 2
+    preview.rows.map(&:index).must_equal [0, 1]
+    preview.rows.map(&:params).must_equal [{'b'=>1}, {'b'=>3}]
+    preview.rows.map(&:errors).must_equal [[], []]
+    preview.valid?.must_equal true
+    preview.valid_rows.map(&:params).must_equal [{'b'=>1}, {'b'=>3}]
+    preview.invalid_rows.must_equal []
+    preview.errors.must_equal []
+    preview.param_names.must_equal []
+  end
+
+  it "#convert_each should not raise and should keep invalid rows in position" do
+    preview = tp('a[][b]=bad&a[][b]=2&a[][b]=x')['a'].convert_each do |tp0|
+      tp0.Integer!('b')
+    end
+
+    preview.valid?.must_equal false
+    preview.rows.map(&:index).must_equal [0, 1, 2]
+    preview.rows.map(&:valid?).must_equal [false, true, false]
+    preview.valid_rows.map(&:params).must_equal [{'b'=>2}]
+    preview.invalid_rows.map(&:index).must_equal [0, 2]
+    preview.param_names.must_equal %w'a[][b] a[][b]'
+    preview.errors.map(&:reason).must_equal [:Integer, :Integer]
+    preview.errors.map(&:keys).must_equal [['a', 0, 'b'], ['a', 2, 'b']]
+  end
+
+  it "#convert_each should use strict conversions and not default invalid input" do
+    preview = tp('a[][b]=3abc')['a'].convert_each do |tp0|
+      tp0.Integer!('b')
+    end
+
+    preview.rows[0].valid?.must_equal false
+    preview.rows[0].params.must_equal({'b'=>nil})
+    preview.rows[0].errors.map(&:reason).must_equal [:Integer]
+  end
+
+  it "#convert_each should record every bad field in a row with its original path" do
+    preview = tp('a[][b]=x&a[][c]=y')['a'].convert_each do |tp0|
+      tp0.Integer!('b')
+      tp0.Integer!('c')
+    end
+
+    row = preview.rows[0]
+    row.valid?.must_equal false
+    row.errors.map(&:keys).must_equal [['a', 0, 'b'], ['a', 0, 'c']]
+    row.errors.map(&:param_name).must_equal %w'a[][b] a[][c]'
+    row.params.must_equal({'b'=>nil, 'c'=>nil})
+  end
+
+  it "#convert_each should only parse a later field when an earlier conditional passes" do
+    seen = []
+    preview = tp('a[][kind]=dated&a[][b]=1&a[][kind]=simple&a[][b]=2')['a'].convert_each do |tp0|
+      kind = tp0.str!('kind')
+      if kind == 'dated'
+        seen << tp0.Integer!('b')
+      end
+    end
+
+    seen.must_equal [1]
+    preview.rows.map(&:valid?).must_equal [true, true]
+  end
+
+  it "#convert_each should support hash objects and retain their keys" do
+    preview = tp('a[0][b]=1&a[1][b]=bad')['a'].convert_each do |tp0|
+      tp0.Integer!('b')
+    end
+
+    preview.rows.map(&:index).must_equal %w'0 1'
+    preview.rows.map(&:valid?).must_equal [true, false]
+    preview.valid_rows.map(&:params).must_equal [{'b'=>1}]
+  end
+
+  it "#convert_each should keep full paths for errors in nested groups" do
+    preview = tp('g[0][l][][q]=bad&g[1][l][][q]=bad')['g'].convert_each do |gtp|
+      gtp['l'].convert_each do |ltp|
+        ltp.Integer!('q')
+      end
+    end
+
+    preview.errors.map(&:keys).must_equal [
+      ['g', '0', 'l', 0, 'q'],
+      ['g', '1', 'l', 0, 'q']
+    ]
+    preview.rows.map(&:valid?).must_equal [false, false]
+  end
+
+  it "#convert_each should support the :symbolize option" do
+    preview = tp('a[][b]=1')['a'].convert_each(:symbolize=>true) do |tp0|
+      tp0.int!('b')
+    end
+
+    preview.rows[0].params.must_equal(:b=>1)
+  end
+
+  it "#convert_each should support explicit :keys and keep positions" do
+    preview = tp({'a'=>[{'b'=>'1'}, {'b'=>'2'}, {'b'=>'3'}]})['a'].
+      convert_each(:keys=>[0, 2]) { |tp0| tp0.int!('b') }
+
+    preview.rows.map(&:index).must_equal [0, 2]
+    preview.rows.map { |row| row.params['b'] }.must_equal [1, 3]
+  end
+
+  it "#convert_each should treat a missing entry with :raise false as an empty valid row" do
+    preview = tp('a[0][b]=1&a[1][b]=2')['a'].
+      convert_each(:keys=>[0, 5], :raise=>false) { |tp0| tp0.int!('b') }
+
+    preview.rows.map(&:index).must_equal [0, 5]
+    preview.rows.map(&:valid?).must_equal [true, true]
+    preview.rows[1].params.must_equal({})
+    preview.rows[1].errors.must_equal []
+  end
+
+  it "#convert_each should record a missing entry as an invalid row by default" do
+    preview = tp({'a'=>[{'b'=>'1'}, {'b'=>'2'}]})['a'].
+      convert_each(:keys=>[0, 5]) { |tp0| tp0.int!('b') }
+
+    preview.rows.map(&:valid?).must_equal [true, false]
+    preview.rows[1].errors.map(&:reason).must_equal [:missing]
+    preview.rows[1].errors.map(&:keys).must_equal [['a', 5]]
+  end
+
+  it "#convert_each should return an empty valid preview for an empty array" do
+    preview = tp({'a'=>[]})['a'].convert_each { |tp0| tp0.int!('b') }
+
+    preview.rows.must_equal []
+    preview.valid?.must_equal true
+    preview.errors.must_equal []
+  end
+
+  it "#convert_each should not raise for an object without consecutive keys" do
+    preview = tp('a[2][b]=1')['a'].convert_each { |tp0| tp0.int!('b') }
+
+    preview.valid?.must_equal false
+    preview.errors.wont_equal []
+    lambda do
+      tp('a[2][b]=1')['a'].convert_each! { |tp0| tp0.int!('b') }
+    end.must_raise @tp_error
+  end
+
+  it "#convert_each should leave the convert_each! failure contract unchanged" do
+    lambda do
+      tp('a[][b]=bad&a[][b]=2')['a'].convert_each! { |tp0| tp0.Integer!('b') }
+    end.must_raise @tp_error
+
+    e = error do
+      tp('a[][b]=bad&a[][b]=2')['a'].convert_each! { |tp0| tp0.Integer!('b') }
+    end
+    e.param_names.must_equal %w'a[][b]'
+    e.all_errors.map(&:keys).must_equal [['a', 0, 'b']]
+  end
+
   it "#convert! with :symbolize option should return a hash of converted parameters" do
     tp = tp()
     tp.convert!(:symbolize=>true) do |ptp|

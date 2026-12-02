@@ -231,6 +231,43 @@ class Roda
     # get an array of all parameter names with conversion issues, and TypecastParams::Error#all_errors
     # can be used to get an array of all Error instances.
     #
+    # For batch forms where each row must be validated before an operator submits the whole
+    # batch, there is a non-raising +convert_each+ method, the preview counterpart of
+    # +convert_each!+.  It runs the same conversion block for every entry and returns a
+    # TypecastParams::Preview instead of raising.  The preview keeps one Preview::Row per entry
+    # in the entry's original input position:
+    #
+    #   preview = typecast_params['rows'].convert_each do |row_tp|
+    #     row_tp.Integer!('quantity')
+    #     row_tp.date!('deadline')
+    #   end
+    #
+    #   preview.valid?            # true only if every row passed all conversions
+    #   preview.valid_rows        # Preview::Row instances with fully type-checked params
+    #   preview.invalid_rows      # rows with at least one failed field, in original position
+    #   preview.param_names       # the original path of every field that failed
+    #   preview.errors            # the TypecastParams::Error instances, each with full #keys
+    #
+    # A row only appears in Preview#valid_rows when every conversion declared for it succeeds;
+    # Preview::Row#params then holds only type-checked values, so a row with a failed field can
+    # never be mistaken for a complete, ready-to-submit business row.  When several fields in the
+    # same row fail, one Error is recorded per field and each keeps its original path (including
+    # the row position and any nesting), so the first failure does not hide the others.  Entries
+    # that fail are never silently dropped, which keeps the row positions aligned with the
+    # submitted request and lets Error#keys be reused to adjust the input.
+    #
+    # The block is written exactly as for +convert_each!+.  Use the strict (!) conversion methods
+    # for business-declared fields, since they report invalid input instead of substituting a
+    # default.  Because a failed conversion raises inside the block, a later field is only parsed
+    # when the earlier conversions succeed, and fields guarded by a condition are only checked for
+    # the rows that take that branch.  After the operator fixes the rejected rows, the typed
+    # params of an already valid row can be reused unchanged.
+    #
+    # +convert_each+ only changes how the result is reported for previewing; the formal
+    # +convert_each!+ contract is unchanged and still raises a single TypecastParams::Error (with
+    # Error#all_errors) if any entry is invalid, applying the complete constraints of the whole
+    # group rather than accepting a batch with the bad rows removed.
+    #
     # Because of how +convert!+ and +convert_each!+ work, you should avoid calling
     # TypecastParams::Params#[] inside the block you pass to these methods, because if the #[]
     # call fails, it will skip the reminder of the block.
@@ -399,6 +436,78 @@ class Roda
         # related to all captured exceptions.
         def param_names
           all_errors.map(&:param_name)
+        end
+      end
+
+      # Result of a Params#convert_each preview run.  Unlike Params#convert_each!,
+      # a preview never raises for submitted values.  Instead it keeps every
+      # requested entry in its original input position and records, per entry,
+      # whether the conversions declared in the block succeeded.
+      #
+      # Each entry is represented by a Preview::Row:
+      #
+      # * Preview::Row#index is the key (array index or hash key) used to access
+      #   the entry in the original object.
+      # * Preview::Row#params is a hash of the values that were converted
+      #   successfully.  It only contains type-checked data; a row with any
+      #   failed conversion is never treated as a complete business row.
+      # * Preview::Row#errors is the array of TypecastParams::Error instances
+      #   raised while processing the row.  Error#keys keeps the full original
+      #   path, including the row position and any nesting, so it can be reused
+      #   to adjust the submitted request.
+      class Preview
+        # A single entry in a Preview.  +index+ is the position of the entry in
+        # the converted object, +params+ holds the successfully converted values,
+        # and +errors+ holds the conversion errors for the entry.
+        Row = Struct.new(:index, :params, :errors) do
+          # Whether every conversion declared for the entry succeeded.  Only
+          # rows for which this is true should be offered to the operator as
+          # complete, ready-to-submit business rows.
+          def valid?
+            errors.empty?
+          end
+        end
+
+        # Create a preview from an array of Preview::Row instances.
+        def initialize(rows)
+          @rows = rows
+        end
+
+        # All entries, in the order and with the keys they had in the original
+        # object, including entries whose conversions failed.
+        attr_reader :rows
+
+        # The entries whose conversions all succeeded, in their original
+        # positions.  The returned hashes only contain type-checked values.
+        def valid_rows
+          @rows.select(&:valid?)
+        end
+
+        # The entries with at least one failed conversion, in their original
+        # positions.
+        def invalid_rows
+          @rows.reject(&:valid?)
+        end
+
+        # Whether every entry converted successfully.  This is the same
+        # all-or-nothing condition Params#convert_each! enforces on a formal
+        # submission.
+        def valid?
+          @rows.all?(&:valid?)
+        end
+
+        # Every TypecastParams::Error recorded during the preview, across all
+        # entries and in the order the conversions were attempted.  Each error
+        # retains its original #keys path.
+        def errors
+          @rows.flat_map(&:errors)
+        end
+
+        # The parameter names (#param_name) of every recorded error.  This can
+        # contain duplicates when separate entries use the same short field name,
+        # since the full distinguishing path is kept on the errors themselves.
+        def param_names
+          errors.map(&:param_name)
         end
       end
 
@@ -702,39 +811,67 @@ class Roda
           np = !@capture
 
           _capture!(nil, opts) do
-            case keys = opts[:keys]
-            when nil
-              keys = (0...@obj.length)
+            _convert_each_keys(opts).map do |i|
+              _convert_each_row(i, opts, np, &block)
+            end
+          end
+        end
 
-              valid = if @obj.is_a?(Array)
-                true
-              else
-                keys = keys.map(&:to_s)
-                keys.all?{|k| @obj.has_key?(k)}
+        # Preview version of #convert_each! for batch forms.  Runs the same
+        # conversion block for every entry in the object, but instead of
+        # raising when an entry fails, returns a Preview describing the result
+        # for each entry.
+        #
+        # The failure contract of #convert! and #convert_each! is unchanged:
+        # a formal submission still raises a single TypecastParams::Error with
+        # Error#all_errors populated if any entry is invalid, and never silently
+        # drops the invalid entries.  #convert_each is the non-raising entry
+        # point used to show an operator which rows are ready and which need
+        # correcting before that formal submission.
+        #
+        # Every requested entry is kept in its original input position, so the
+        # returned Preview has one Preview::Row per entry even when conversions
+        # fail.  A row only appears in Preview#valid_rows when every conversion
+        # declared for it succeeded; Preview::Row#params then holds only
+        # type-checked values.  Rows with a failed field are reported with the
+        # full original parameter path (including the row position and any
+        # nesting), and a row with several bad fields records one error per bad
+        # field rather than only the first failure.
+        #
+        # The block is written exactly as for #convert_each!, so conditionally
+        # enabled fields are only parsed for entries that take the matching
+        # branch, and a later field is only reached when the earlier
+        # conversions in the block succeed.  Use the strict (!) conversion
+        # methods for business-declared fields so invalid input is reported
+        # instead of being silently replaced by a default:
+        #
+        #   preview = typecast_params['rows'].convert_each do |row_tp|
+        #     row_tp.Integer!('quantity')
+        #     row_tp.date!('deadline')
+        #   end
+        #
+        #   preview.valid?                 # true only if every row is valid
+        #   preview.valid_rows             # the complete, type-checked rows
+        #   preview.param_names            # original paths of every bad field
+        #
+        # Supports the same options as #convert_each!.
+        def convert_each(opts=OPTS, &block)
+          if @capture
+            _capture!(nil, opts) do
+              _convert_each_keys(opts).map do |i|
+                _convert_each_row(i, opts, false, &block)
               end
-
-              unless valid
-                handle_error(nil, :invalid_type, "convert_each! called on object not an array or hash with keys '0'..'N'")
-                next 
-              end
-            when Array
-              # nothing to do
-            when Proc, Method
-              keys = keys.call(@obj)
-            else
-              raise ProgrammerError, "unsupported convert_each! :keys option: #{keys.inspect}"
+            end
+          else
+            begin
+              keys = _convert_each_keys(opts)
+            rescue Error => e
+              return Preview.new([Preview::Row.new(nil, @obj.class.new, e.all_errors.dup)])
             end
 
-            keys.map do |i|
-              begin
-                if v = subkey([i], opts.fetch(:raise, true))
-                  yield v
-                  v.nested_params if np 
-                end
-              rescue => e
-                handle_error(i, :invalid_type, e)
-              end
-            end
+            Preview.new(keys.map do |i|
+              _preview_each_row(i, opts, &block)
+            end)
           end
         end
 
@@ -851,8 +988,128 @@ class Roda
             @params = @obj.class.new
           end
         end
+
+        # Start an isolated preview capture on this object.  Unlike #_capture!,
+        # a preview capture never raises when it contains errors; the errors are
+        # collected with #_preview_errors after the conversion block runs.
+        def _preview_start(opts)
+          @capture = []
+          @params = _preview_container.new
+          @subs = {}
+          @nested_params = nil
+          @symbolize = !!opts[:symbolize] if opts.has_key?(:symbolize)
+          @skip_missing = !!opts[:skip_missing] if opts.has_key?(:skip_missing)
+          self
+        end
+
+        # The container class used to hold a preview row's converted values.
+        # Matches the wrapped object when it is a container.  When the entry is
+        # missing or not a container, the captured values for a conversion row are
+        # hash-backed, since conversion methods store values keyed by field name.
+        def _preview_container
+          if @obj.is_a?(Hash) || @obj.is_a?(Array)
+            @obj.class
+          else
+            Hash
+          end
+        end
+
+        # The conversion errors collected by an isolated preview capture.
+        def _preview_errors
+          @capture || []
+        end
         
         private
+
+        # Resolve the ordered list of entry keys to process for #convert_each! and
+        # #convert_each, applying the same :keys option rules.  When no :keys option
+        # is given, an array uses all of its indexes and a hash must use the
+        # consecutive string keys '0'..'N'.
+        def _convert_each_keys(opts)
+          case keys = opts[:keys]
+          when nil
+            keys = (0...@obj.length)
+
+            unless @obj.is_a?(Array)
+              keys = keys.map(&:to_s)
+              unless keys.all?{|k| @obj.has_key?(k)}
+                handle_error(nil, :invalid_type, "convert_each! called on object not an array or hash with keys '0'..'N'")
+              end
+            end
+
+            keys
+          when Array
+            keys
+          when Proc, Method
+            keys.call(@obj)
+          else
+            raise ProgrammerError, "unsupported convert_each! :keys option: #{keys.inspect}"
+          end
+        end
+
+        # Convert a single entry inside a capturing #convert_each! run.  Any error
+        # raised by the block is recorded through #handle_error so it becomes part
+        # of the single error raised when the batch finishes.
+        def _convert_each_row(i, opts, np)
+          begin
+            if v = subkey([i], opts.fetch(:raise, true))
+              yield v
+              v.nested_params if np
+            end
+          rescue => e
+            handle_error(i, :invalid_type, e)
+          end
+        end
+
+        # Convert a single entry for a non-raising #convert_each preview.  Runs the
+        # block against an isolated capture so failures stay confined to the
+        # entry, and returns a Preview::Row holding the converted values together
+        # with every error raised for the entry.  Entries are always returned,
+        # even when they have errors, so their original positions are preserved.
+        def _preview_each_row(i, opts, &block)
+          row = _preview_row_object(i)
+          errors = []
+          traversal_failed = false
+          entry_present = true
+
+          begin
+            if traversed = subkey([i], opts.fetch(:raise, true))
+              row = traversed
+            else
+              # With :raise => false a missing entry yields nil.  It is kept as
+              # an empty, valid slot and the conversion block is not run on it.
+              entry_present = false
+            end
+          rescue Error => e
+            errors.concat(e.all_errors)
+            traversal_failed = true
+          end
+
+          row._preview_start(opts)
+
+          if entry_present && !traversal_failed
+            begin
+              block.call(row)
+            rescue Error => e
+              errors.concat(e.all_errors)
+            end
+          end
+
+          errors.concat(row._preview_errors)
+          errors.uniq!
+
+          Preview::Row.new(i, row.nested_params, errors)
+        end
+
+        # Build an isolated Params object for a preview entry without running the
+        # type-checking initializer.  Used for entries that are missing or not an
+        # array/hash, where nesting a regular object would raise.
+        def _preview_row_object(i)
+          row = self.class.allocate
+          row.instance_variable_set(:@nesting, Array(@nesting) + [i])
+          row.instance_variable_set(:@obj, @obj[i])
+          row
+        end
 
         # Whether to symbolize keys when capturing.  Note that the method
         # is renamed to +symbolize?+.

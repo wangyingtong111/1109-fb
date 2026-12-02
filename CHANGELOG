@@ -1,5 +1,7 @@
 === master
 
+* Add TypecastParams::Params#convert_each for non-raising per-row batch previews with type-checked valid rows and original-path errors (jeremyevans)
+
 * Deprecate the params_capturing and params_capturing_restore plugins (jeremyevans)
 
 * Deprecate the padrino_render plugin (jeremyevans)
