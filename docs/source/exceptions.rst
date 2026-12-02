@@ -12,3 +12,15 @@ Exceptions
 .. autoexception:: PathOverflow
 
 .. autoexception:: MissingNodeOrderBy
+
+.. autoexception:: SourcedImportError
+
+.. autoexception:: InvalidSourcedRow
+
+.. autoexception:: DuplicateDeclaration
+
+.. autoexception:: UnknownParentReference
+
+.. autoexception:: CyclicDeclaration
+
+.. autoexception:: ParentConflict

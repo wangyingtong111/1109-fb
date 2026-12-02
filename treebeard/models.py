@@ -488,6 +488,120 @@ class NodeManager(models.Manager):
             stack.extend([(node_obj, child) for child in deserialized_obj.children[::-1]])
         return added
 
+    def plan_sourced(self, rows, source_field="source", code_field="code"):
+        """
+        Plans a sourced import without writing anything to the database.
+
+        :param rows:
+
+            The submitted rows: a list of mappings, each with:
+
+            - ``source`` and ``code``: the business identity of the record.
+              The same code under two different sources denotes two
+              different records. Both are canonicalized (coerced to strings
+              and stripped) and stored on the node in the fields named by
+              ``source_field`` and ``code_field``; they are never used as
+              the database primary key.
+
+            - ``data`` (optional): a mapping of field values for the node.
+              Applicable local defaults only materialize as real records
+              once the returned plan is confirmed.
+
+            - ``parent`` (optional): the ``(source, code)`` identity of the
+              parent record, given as a mapping, a 2-tuple or ``None`` for a
+              root. The parent may be declared later in the same batch, may
+              belong to another source, or may have been imported by a
+              previous run.
+
+        :param source_field:
+
+            The model field holding the canonical source. Defaults to
+            ``"source"``.
+
+        :param code_field:
+
+            The model field holding the short code. Defaults to ``"code"``.
+
+        :returns: A :class:`treebeard.sourced.SourcedImportPlan`. Inspecting
+            its ``receipts`` reports the planned matching decisions;
+            :meth:`~treebeard.sourced.SourcedImportPlan.confirm` writes the
+            batch atomically.
+        """
+        from treebeard.sourced import SourcedImportPlan
+
+        return SourcedImportPlan(self, rows, source_field, code_field)
+
+    def load_sourced(self, rows, source_field="source", code_field="code", **confirm_kwargs):
+        """
+        Plans and confirms a sourced import in a single atomic step.
+
+        Equivalent to ``plan_sourced(...).confirm(...)``. Rows that were
+        confirmed by a previous run are matched to their existing records
+        and reused, so re-submitting the same batch returns the same
+        matching decisions. If a previously imported record is now
+        associated with a different parent, a
+        :class:`treebeard.exceptions.ParentConflict` is raised and nothing
+        is changed.
+
+        :returns: A list of :class:`treebeard.sourced.Receipt`, one per
+            submitted row, in submission order.
+        """
+        return self.plan_sourced(rows, source_field, code_field).confirm(**confirm_kwargs)
+
+    def get_sourced(self, source, code, source_field="source", code_field="code"):
+        """
+        Reads back a record by its business identity.
+
+        :returns: The node stored under the canonical ``(source, code)``
+            identity, or ``None`` if no such record exists.
+        """
+        from treebeard.sourced import canonical_key
+
+        source, code = canonical_key(source, code)
+        try:
+            return self.get(**{source_field: source, code_field: code})
+        except self.model.DoesNotExist:
+            return None
+
+    @transaction.atomic
+    def _confirm_sourced(self, rows, source_field, code_field, **kwargs):
+        from treebeard.sourced import build_receipts, resolve_sourced
+
+        logical, row_entries = resolve_sourced(self, rows, source_field, code_field)
+        created = self._create_sourced(logical, source_field, code_field, **kwargs)
+        for entry in logical:
+            if entry.node is None:
+                entry.node = created[entry.key]
+        return build_receipts(self, logical, row_entries, source_field, code_field)
+
+    def _create_sourced(self, logical, source_field, code_field):
+        """Creates the planned records one by one, parents before children."""
+        created = {}
+
+        def create(entry):
+            if entry.key in created:
+                return created[entry.key]
+            if entry.node is not None:
+                return entry.node
+            if entry.parent_entry is not None:
+                parent_node = create(entry.parent_entry)
+            else:
+                parent_node = entry.parent_node
+            instance = self.model(
+                **entry.data,
+                **{source_field: entry.key[0], code_field: entry.key[1]},
+            )
+            if parent_node is None:
+                node = self.add_root(instance=instance)
+            else:
+                node = self.add_child(parent_node, instance=instance)
+            created[entry.key] = node
+            return node
+
+        for entry in logical:
+            create(entry)
+        return created
+
     def dump_bulk(self, parent=None, keep_ids=True):  # pragma: no cover
         """
         Dumps a tree branch to a python data structure.

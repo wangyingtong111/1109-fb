@@ -726,6 +726,66 @@ class MP_NodeManager(NodeManager):
 
         return added
 
+    def _create_sourced(self, logical, source_field, code_field, bulk_create=False, batch_size=1000):
+        if not bulk_create:
+            return super()._create_sourced(logical, source_field, code_field)
+
+        conn = connections[router.db_for_write(self.model)]
+        if not conn.features.can_return_rows_from_bulk_insert or conn.vendor == "microsoft":
+            raise ValueError("Database backend does not support bulk load. Use load_sourced without bulk_create=True.")
+
+        created = {}
+        # New nodes whose parent is also new are scheduled for bulk_create;
+        # the rest are created individually since they may have existing
+        # siblings. Returns the same receipts either way.
+        children_of = {}
+        tops = []
+        for entry in logical:
+            if entry.node is not None:
+                continue
+            if entry.parent_entry is not None and entry.parent_entry.node is None:
+                children_of.setdefault(entry.parent_entry.key, []).append(entry)
+            else:
+                tops.append(entry)
+
+        to_create = []
+
+        def schedule(entry, parent_path, parent_depth, index):
+            obj = self.model(
+                **entry.data,
+                **{source_field: entry.key[0], code_field: entry.key[1]},
+            )
+            obj.depth = parent_depth + 1
+            children = children_of.get(entry.key, [])
+            obj.numchild = len(children)
+            obj.path = self.model._get_path(parent_path, obj.depth, index)
+            to_create.append(obj)
+            created[entry.key] = obj
+            for i, child in enumerate(children):
+                schedule(child, obj.path, obj.depth, i + 1)
+
+        for entry in tops:
+            obj = self.model(
+                **entry.data,
+                **{source_field: entry.key[0], code_field: entry.key[1]},
+            )
+            obj.numchild = len(children_of.get(entry.key, []))
+            if entry.parent_entry is not None:
+                parent_node = entry.parent_entry.node
+            else:
+                parent_node = entry.parent_node
+            if parent_node is None:
+                node = self.add_root(instance=obj)
+            else:
+                node = self.add_child(parent_node, instance=obj)
+            created[entry.key] = node
+            for i, child in enumerate(children_of.get(entry.key, [])):
+                schedule(child, node.path, node.depth, i + 1)
+
+        if to_create:
+            self.bulk_create(to_create, batch_size=batch_size)
+        return created
+
     def dump_bulk(self, parent=None, keep_ids=True):
         """Dumps a tree branch to a python data structure."""
 

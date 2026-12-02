@@ -317,6 +317,30 @@ API
            "4";
            "4" -> "41";
 
+  .. automethod:: plan_sourced
+
+  .. automethod:: load_sourced
+
+     Example:
+
+     .. code-block:: python
+
+            rows = [
+                {"source": "D1", "code": "3", "data": {"desc": "root"}},
+                {"source": "D2", "code": "27", "data": {"desc": "draft"},
+                 "parent": ("D2", "9")},
+                {"source": "D2", "code": "9", "data": {"desc": "d2 root"}},
+                {"source": "D1", "code": "40", "data": {"desc": "child"},
+                 "parent": ("D1", "3")},
+            ]
+            receipts = MyNodeModel.objects.load_sourced(rows)
+
+     Every submitted row gets a :class:`treebeard.sourced.Receipt` back, in
+     submission order. Re-submitting the same rows matches the records that
+     were confirmed before instead of duplicating them.
+
+  .. automethod:: get_sourced
+
   .. automethod:: dump_bulk
 
      Example:

@@ -161,6 +161,38 @@ class MP_TestNodeUuid(MP_Node, DescMixin):
     custom_id = models.UUIDField(primary_key=True, default=uuid.uuid1, editable=False)
 
 
+class SourcedNodeMixin(models.Model):
+    """
+    Mixin for nodes that keep their business identity (canonical source and
+    short code) on the record itself, for sourced imports.
+    """
+
+    source = models.CharField(max_length=64)
+    code = models.CharField(max_length=64)
+    note = models.CharField(max_length=255, default="local-default")
+
+    class Meta:
+        abstract = True
+
+
+class MP_TestSourcedNode(SourcedNodeMixin, MP_Node, DescMixin):
+    steplen = 3
+
+
+class NS_TestSourcedNode(SourcedNodeMixin, NS_Node, DescMixin): ...
+
+
+class AL_TestSourcedNode(SourcedNodeMixin, AL_Node, DescMixin):
+    parent = models.ForeignKey(
+        "self",
+        related_name="children_set",
+        null=True,
+        db_index=True,
+        on_delete=models.CASCADE,
+    )
+    sib_order = models.PositiveIntegerField()
+
+
 # This is how you change the default fields defined in a Django abstract class
 # (in this case, MP_Node), since Django doesn't allow overriding fields, only
 # mehods and attributes
@@ -205,6 +237,7 @@ MP_MODELS = [MP_TestNode, MP_TestNodeUuid, MP_TestNodeCustomId]
 MP_SHORTPATH_MODELS = [MP_TestNodeShortPath, MP_TestSortedNodeShortPath]
 RELATED_MODELS = [AL_TestNodeRelated, MP_TestNodeRelated, NS_TestNodeRelated]
 BENCHMARK_MODELS = [AL_TestNode, MP_TestNode, NS_TestNode]
+SOURCED_MODELS = [AL_TestSourcedNode, MP_TestSourcedNode, NS_TestSourcedNode]
 
 # Pairs of dependent models and base models that they depend on
 DEP_MODELS = [(AL_TestNode, AL_TestNodeSomeDep), (MP_TestNode, MP_TestNodeSomeDep), (NS_TestNode, NS_TestNodeSomeDep)]

@@ -1,5 +1,19 @@
+Unreleased
+----------
+
+- Added sourced imports: `plan_sourced()`, `load_sourced()` and `get_sourced()` on the node
+  manager. External systems identify records with a canonical `(source, code)` business
+  identity stored on the node (never as the primary key), so the same code coming from
+  different sources maps to different records. Imports are planned without writes and
+  confirmed atomically, match previously confirmed records instead of duplicating them,
+  resolve parent references across sources and to rows declared later in the same batch,
+  and report conflicts (duplicate declarations, parent drift) with the positions of the
+  offending rows instead of changing existing relations silently. `MP_Node` supports a
+  `bulk_create=True` fast path that returns the same receipts as the row-by-row path.
+
+
 Release 7.0.3 (Oct 21, 2026)
-----------------------------
+-----------------------------
 
 Treebeard 7.0.3 is a bugfix release.
 
