@@ -1,3 +1,15 @@
+*   Add `ActiveModel::Protocol` for scoped outbound model-name aliases.
+
+    A model can issue an external name for a named outbound protocol without
+    changing its global `ActiveModel::Name`, so `param_key`, route keys, and
+    validation errors keep their real identity. `ActiveModel::Protocol::Packer`
+    encodes an internal review section with the common model name and an
+    external archive section with the issued alias, and reads each section
+    back through the matching protocol. Two distinct models claiming the same
+    alias in one protocol raise `ActiveModel::ProtocolError` before output.
+
+    *Active Model*
+
 *   Fix numericality `:odd` and `:even` options raising for non-finite values.
 
     Infinity, NaN, and numeric strings that overflow to infinity, such as

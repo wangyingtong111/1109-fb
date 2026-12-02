@@ -50,6 +50,8 @@ module ActiveModel
   autoload :Model
   autoload :Name, "active_model/naming"
   autoload :Naming
+  autoload :Protocol
+  autoload :ProtocolError, "active_model/protocol"
   autoload :SchematizedJson
   autoload :SecurePassword
   autoload :Serialization
