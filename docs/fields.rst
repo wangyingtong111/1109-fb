@@ -560,6 +560,7 @@ complex data structures such as lists and nested objects can be represented.
     .. automethod:: append_entry([data])
     .. automethod:: insert_entry(index[, data])
     .. automethod:: pop_entry
+    .. automethod:: merge(formdata[, data])
 
     ``append_entry`` and ``insert_entry`` accept Python object data for the new
     entry, not submitted formdata. For simple enclosed fields this is usually a
@@ -571,6 +572,17 @@ complex data structures such as lists and nested objects can be represented.
     ``pop_entry`` and rebuilds from formdata renumber entries so that each
     entry's ``index``, ``name`` and ``id`` reflect its position in
     :attr:`entries`.
+
+    :meth:`merge` is for partial submissions of
+    ``FieldList(FormField(...))``. It matches submitted rows to existing
+    entries by a stable id field instead of by the numeric field-name
+    index. Existing entries stay in their original order, omitted rows and
+    omitted fields are left unchanged, and an entry is removed only when
+    its delete action is present. Entries still receive compact field names;
+    ``entry.submitted_index`` records the index used in the submission so
+    validation errors can be mapped back to the submitted row. Duplicate
+    submitted ids are reported in ``merge_errors`` and leave the existing
+    object unchanged.
 
     .. attribute:: entries
 

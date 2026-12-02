@@ -6,6 +6,7 @@ from tests.common import DummyPostData
 from wtforms import validators
 from wtforms.fields import FieldList
 from wtforms.fields import FormField
+from wtforms.fields import IntegerField
 from wtforms.fields import SelectField
 from wtforms.fields import StringField
 from wtforms.form import Form
@@ -561,3 +562,223 @@ def test_post_process_rerun_refreshes_field_list_entries():
     form.tenant.data = "globex"
     form.post_process(formdata)
     assert [e.form.sel.choices for e in form.items] == [["globex"], ["globex"]]
+
+
+def test_merge_by_stable_id_preserves_order_and_source_data():
+    class Detail(Form):
+        id = StringField()
+        qty = IntegerField()
+
+    F = make_form(items=FieldList(FormField(Detail)))
+    a = AttrDict(id="A", qty=1, source="document-a")
+    b = AttrDict(id="B", qty=2, source="document-b")
+    c = AttrDict(id="C", qty=3, source="document-c")
+    owner = AttrDict(items=[a, b, c])
+    form = F(obj=owner)
+
+    submitted = DummyPostData({"items-7-id": "B", "items-7-qty": "9"})
+    form.items.merge(submitted)
+
+    assert form.items.data == [
+        {"id": "A", "qty": 1},
+        {"id": "B", "qty": 9},
+        {"id": "C", "qty": 3},
+    ]
+    assert [entry.name for entry in form.items] == ["items-0", "items-1", "items-2"]
+    assert [entry.qty.name for entry in form.items] == [
+        "items-0-qty",
+        "items-1-qty",
+        "items-2-qty",
+    ]
+    assert [entry.stable_id for entry in form.items] == ["A", "B", "C"]
+    assert form.items[1].submitted_index == 7
+    assert form.items[1].source_index == 7
+    assert [entry.submitted_index for entry in form.items] == [None, 7, None]
+
+    form.populate_obj(owner)
+    assert owner.items == [a, b, c]
+    assert [item.source for item in owner.items] == [
+        "document-a",
+        "document-b",
+        "document-c",
+    ]
+    assert b.qty == 9
+
+
+def test_merge_duplicate_stable_id_marks_both_positions_and_keeps_object():
+    class Detail(Form):
+        id = StringField()
+        qty = IntegerField()
+
+    F = make_form(items=FieldList(FormField(Detail)))
+    a = AttrDict(id="A", qty=1)
+    b = AttrDict(id="B", qty=2)
+    c = AttrDict(id="C", qty=3)
+    owner = AttrDict(items=[a, b, c])
+    form = F(obj=owner)
+
+    submitted = DummyPostData(
+        {
+            "items-7-id": "B",
+            "items-7-qty": "10",
+            "items-9-id": "B",
+            "items-9-qty": "11",
+        }
+    )
+    form.items.merge(submitted)
+
+    assert form.items.data == [
+        {"id": "A", "qty": 1},
+        {"id": "B", "qty": 2},
+        {"id": "C", "qty": 3},
+    ]
+    assert form.items.conflicts == [7, 9]
+    assert set(form.items.merge_errors) == {7, 9}
+    assert all(form.items.merge_errors[index] for index in (7, 9))
+    assert b.qty == 2
+    form.populate_obj(owner)
+    assert owner.items == [a, b, c]
+    assert b.qty == 2
+
+
+def test_merge_keeps_numeric_stable_id_value_and_type():
+    class Detail(Form):
+        id = IntegerField()
+        qty = IntegerField()
+
+    F = make_form(items=FieldList(FormField(Detail)))
+    a = AttrDict(id=1, qty=1)
+    b = AttrDict(id=2, qty=2)
+    owner = AttrDict(items=[a, b])
+    form = F(obj=owner)
+
+    submitted = DummyPostData({"items-7-id": "2", "items-7-qty": "9"})
+    form.items.merge(submitted)
+    assert form.items[1].stable_id == 2
+    assert form.items[1].form.id.data == 2
+
+    form.populate_obj(owner)
+    assert b.id == 2
+    assert b.qty == 9
+
+
+def test_merge_does_not_delete_omitted_rows_or_rows_with_missing_fields():
+    class Detail(Form):
+        id = StringField()
+        qty = IntegerField()
+
+    F = make_form(items=FieldList(FormField(Detail)))
+    a = AttrDict(id="A", qty=1, source="document-a")
+    b = AttrDict(id="B", qty=2, source="document-b")
+    c = AttrDict(id="C", qty=3, source="document-c")
+    owner = AttrDict(items=[a, b, c])
+    form = F(obj=owner)
+
+    submitted = DummyPostData({"items-7-id": "B"})
+    form.items.merge(submitted)
+
+    assert form.items.data == [
+        {"id": "A", "qty": 1},
+        {"id": "B", "qty": 2},
+        {"id": "C", "qty": 3},
+    ]
+    assert form.items.deleted_ids == []
+
+    form = F(obj=AttrDict(items=[a, b, c]))
+    submitted = DummyPostData({"items-7-id": "B", "items-7-delete": "1"})
+    form.items.merge(submitted)
+    assert form.items.data == [{"id": "A", "qty": 1}, {"id": "C", "qty": 3}]
+    assert form.items.deleted_ids == ["B"]
+    assert [entry.stable_id for entry in form.items] == ["A", "C"]
+
+
+def test_merge_new_entry_does_not_use_submitted_index_as_stable_id():
+    class Detail(Form):
+        id = StringField()
+        qty = IntegerField()
+
+    F = make_form(items=FieldList(FormField(Detail)))
+    a = AttrDict(id="A", qty=1)
+    owner = AttrDict(items=[a])
+    form = F(obj=owner)
+
+    submitted = DummyPostData({"items-7-qty": "9"})
+    form.items.merge(submitted)
+
+    assert form.items.data == [{"id": "A", "qty": 1}, {"id": None, "qty": 9}]
+    assert [entry.name for entry in form.items] == ["items-0", "items-1"]
+    assert form.items[-1].submitted_index == 7
+    assert form.items[-1].stable_id is None
+    assert form.items[-1].form.id.data is None
+
+
+def test_old_process_still_replaces_by_submitted_position():
+    class Detail(Form):
+        id = StringField()
+        qty = IntegerField()
+
+    F = make_form(items=FieldList(FormField(Detail)))
+    a = AttrDict(id="A", qty=1)
+    b = AttrDict(id="B", qty=2)
+    c = AttrDict(id="C", qty=3)
+    form = F(items=[a, b, c])
+
+    submitted = DummyPostData({"items-0-id": "B", "items-0-qty": "9"})
+    form.items.process(submitted, data=[a, b, c])
+
+    assert len(form.items) == 1
+    assert form.items.data == [{"id": "B", "qty": 9}]
+    assert form.items[0].name == "items-0"
+
+
+def test_process_can_merge_with_custom_id_and_separators():
+    class Detail(Form):
+        line_id = StringField()
+        qty = IntegerField()
+
+    F = make_form(
+        items=FieldList(
+            FormField(Detail, separator="_"),
+            separator="_",
+            id_field="line_id",
+            merge=True,
+        )
+    )
+    a = AttrDict(line_id="A", qty=1)
+    b = AttrDict(line_id="B", qty=2)
+    owner = AttrDict(items=[a, b])
+
+    submitted = DummyPostData({"items_7_line_id": "B", "items_7_qty": "9"})
+    form = F(submitted, obj=owner)
+
+    assert form.items.data == [
+        {"line_id": "A", "qty": 1},
+        {"line_id": "B", "qty": 9},
+    ]
+    assert [entry.name for entry in form.items] == ["items_0", "items_1"]
+    assert form.items[1].line_id.name == "items_1_line_id"
+    assert form.items[1].submitted_index == 7
+    form.populate_obj(owner)
+    assert b.qty == 9
+
+
+def test_merge_resolves_custom_id_field_html_name():
+    class Detail(Form):
+        id = StringField(name="detailId")
+        qty = IntegerField()
+
+    F = make_form(items=FieldList(FormField(Detail)))
+    a = AttrDict(id="A", qty=1)
+    b = AttrDict(id="B", qty=2)
+    owner = AttrDict(items=[a, b])
+    form = F(obj=owner)
+
+    submitted = DummyPostData({"items-7-detailId": "B", "items-7-qty": "9"})
+    form.items.merge(submitted)
+
+    assert form.items.data == [
+        {"id": "A", "qty": 1},
+        {"id": "B", "qty": 9},
+    ]
+    assert form.items[1].form.id.name == "items-1-detailId"
+    assert form.items[1].submitted_index == 7

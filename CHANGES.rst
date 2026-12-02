@@ -5,6 +5,11 @@ Version 3.3.3
 
 Unreleased
 
+- Add :meth:`~fields.FieldList.merge` to merge partial form submissions by
+  stable entry id. It preserves existing order and object data, keeps compact
+  field names, and records the submitted index on each entry for validation
+  responses. The original positional :meth:`~fields.FieldList.process`
+  behavior is unchanged.
 - Fix :class:`~fields.SelectField` shorthand ``{value: label}`` choices
   with lazy labels, such as Flask-Babel's ``lazy_gettext``. Each character
   of the label was rendered as an option of an optgroup.
