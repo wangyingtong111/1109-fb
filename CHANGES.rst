@@ -8,6 +8,12 @@ Unreleased
 - Fix :class:`~fields.SelectField` shorthand ``{value: label}`` choices
   with lazy labels, such as Flask-Babel's ``lazy_gettext``. Each character
   of the label was rendered as an option of an optgroup.
+- Allow ``Form.validate`` ``extra_validators`` to address fields nested in
+  :class:`~fields.FormField` and :class:`~fields.FieldList` by path.
+  ``FieldList`` entries can be selected by their current dense index or by
+  the index they originally had in submitted formdata. Missing or
+  ambiguous paths raise :class:`~form.ExtraValidatorPathError` rather than
+  silently applying the rule to another entry.
 
 Version 3.3.2
 -------------

@@ -1,6 +1,9 @@
+from collections.abc import Mapping
+
 from wtforms.utils import unset_value
 
 from .. import widgets
+from .._validation import _OWN_VALIDATORS
 from .core import Field
 
 __all__ = ("FormField",)
@@ -75,10 +78,15 @@ class FormField(Field):
 
     def validate(self, form, extra_validators=()):
         if extra_validators:
-            raise TypeError(
-                "FormField does not accept in-line validators, as it"
-                " gets errors from the enclosed form."
-            )
+            if (
+                not isinstance(extra_validators, Mapping)
+                or _OWN_VALIDATORS in extra_validators
+            ):
+                raise TypeError(
+                    "FormField does not accept in-line validators, as it"
+                    " gets errors from the enclosed form."
+                )
+            return self.form.validate(extra_validators)
         return self.form.validate()
 
     def populate_obj(self, obj, name):

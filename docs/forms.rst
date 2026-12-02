@@ -157,6 +157,31 @@ The same principle applies for filters with the convention `filter_fieldname`::
 Note that filters are applied after processing the default and incoming data,
 but before validation. Filters should handle empty values such as `None`.
 
+.. _nested-extra-validators:
+
+Nested Extra Validators
+~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``extra_validators`` argument to :meth:`~Form.validate` accepts a mapping
+of paths to validator sequences. A path may descend through
+:class:`~fields.FormField` and :class:`~fields.FieldList` containers::
+
+    extra_validators = {
+        "manuscripts": {
+            6: {
+                "pages": [check_page_limit],
+            },
+        },
+    }
+    form.validate(extra_validators=extra_validators)
+
+``FieldList`` entries may be selected by their current dense index or by the
+index they originally had in submitted formdata. Flat paths such as
+``"manuscripts-6-pages"``, ``"manuscripts.6.pages"`` and tuple paths such as
+``("manuscripts", 6, "pages")`` are also accepted. If a path matches no entry,
+or matches more than one entry, :class:`~form.ExtraValidatorPathError` is
+raised; the rule is never silently applied to a fallback row.
+
 .. _using-forms:
 
 Using Forms

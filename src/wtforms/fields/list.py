@@ -1,8 +1,12 @@
 import itertools
+from collections.abc import Mapping
 
 from wtforms.utils import unset_value
 
 from .. import widgets
+from .._validation import ExtraValidatorPathError
+from .._validation import prepare_entry_rules
+from .._validation import split_own_validators
 from .core import Field
 from .core import UnboundField
 
@@ -125,17 +129,27 @@ class FieldList(Field):
         that FieldList validates all its enclosed fields first before running any
         of its own validators.
         """
+        own_validators, entry_rules = split_own_validators(extra_validators)
+        resolved_entry_rules = prepare_entry_rules(self, entry_rules)
         self.errors = []
 
         # Run validators on all entries within
         for subfield in self.entries:
-            subfield.validate(form)
+            entry_extra = resolved_entry_rules.get(subfield, ())
+            if isinstance(entry_extra, Mapping) and not (
+                hasattr(subfield, "form") or hasattr(subfield, "entries")
+            ):
+                raise ExtraValidatorPathError(
+                    f"extra validator path descends into non-container "
+                    f"FieldList entry {subfield.name!r}"
+                )
+            subfield.validate(form, entry_extra)
             self.errors.append(subfield.errors)
 
         if not any(x for x in self.errors):
             self.errors = []
 
-        chain = itertools.chain(self.validators, extra_validators)
+        chain = itertools.chain(self.validators, own_validators)
         self._run_validation_chain(form, chain)
 
         return len(self.errors) == 0
@@ -168,6 +182,9 @@ class FieldList(Field):
         )
         if index is None:
             index = self.last_index + 1
+            submitted_index = None
+        else:
+            submitted_index = index
         self.last_index = index
         name = f"{self.name}{self._separator}{index}"
         id = f"{self.id}{self._separator}{index}"
@@ -180,6 +197,10 @@ class FieldList(Field):
         field = self.meta.bind_field(self._form, self.unbound_field, options)
         field.index = index
         field.short_name = str(index)
+        field._submitted_index = submitted_index
+        field.submitted_index = submitted_index
+        field._submitted_name = field.name if submitted_index is not None else None
+        field.submitted_name = field._submitted_name
         field.process(formdata, data)
         self.entries.append(field)
         return field

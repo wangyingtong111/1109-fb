@@ -1,10 +1,13 @@
 import pytest
 
 from tests.common import DummyPostData
+from wtforms.fields import FieldList
+from wtforms.fields import FormField
 from wtforms.fields import IntegerField
 from wtforms.fields import SelectField
 from wtforms.fields import StringField
 from wtforms.form import BaseForm
+from wtforms.form import ExtraValidatorPathError
 from wtforms.form import Form
 from wtforms.meta import DefaultMeta
 from wtforms.validators import DataRequired
@@ -183,6 +186,174 @@ def test_validate_with_extra():
 
     form = F2(test="nope", other="extra")
     assert not form.validate(extra_validators={"other": [extra]})
+
+
+class _Manuscript(Form):
+    pages = IntegerField()
+    note = StringField()
+
+
+class _Manuscripts(Form):
+    manuscripts = FieldList(FormField(_Manuscript))
+
+
+def _check_page_limit(form, field):
+    if field.data == 0:
+        raise ValidationError("Page limit exceeded.")
+
+
+def test_validate_nested_extra_validators_uses_submitted_index():
+    form = _Manuscripts(
+        DummyPostData(
+            {
+                "manuscripts-2-pages": "0",
+                "manuscripts-2-note": "second",
+                "manuscripts-6-pages": "0",
+                "manuscripts-6-note": "sixth",
+            }
+        )
+    )
+
+    form.validate(
+        extra_validators={
+            "manuscripts": {
+                6: {
+                    "pages": [_check_page_limit],
+                }
+            }
+        }
+    )
+
+    assert form.manuscripts[0].form.pages.errors == []
+    assert form.manuscripts[0].form.note.errors == []
+    assert form.manuscripts[1].form.pages.errors == ["Page limit exceeded."]
+    assert form.manuscripts[1].form.note.errors == []
+    assert form.manuscripts[0]._submitted_index == 2
+    assert form.manuscripts[1]._submitted_index == 6
+
+
+def test_validate_nested_extra_validators_path_forms():
+    form = _Manuscripts(
+        DummyPostData(
+            {
+                "manuscripts-2-pages": "0",
+                "manuscripts-6-pages": "0",
+            }
+        )
+    )
+
+    for path in (
+        "manuscripts-6-pages",
+        "manuscripts.6.pages",
+        ("manuscripts", 6, "pages"),
+    ):
+        form.validate(extra_validators={path: [_check_page_limit]})
+        assert form.manuscripts[0].form.pages.errors == []
+        assert form.manuscripts[1].form.pages.errors == ["Page limit exceeded."]
+
+
+def test_validate_nested_extra_validators_same_short_name():
+    class Leaf(Form):
+        pages = IntegerField()
+
+    class Root(Form):
+        first = FormField(Leaf)
+        second = FormField(Leaf)
+
+    form = Root(data={"first": {"pages": 0}, "second": {"pages": 0}})
+    form.validate(extra_validators={"first": {"pages": [_check_page_limit]}})
+
+    assert form.first.form.pages.errors == ["Page limit exceeded."]
+    assert form.second.form.pages.errors == []
+
+
+def test_validate_nested_extra_validators_do_not_persist_or_mutate():
+    class LocalForm(Form):
+        test = StringField()
+        other = StringField()
+
+    def extra(form, field):
+        raise ValidationError("extra")
+
+    rules = {"other": [extra]}
+    form = LocalForm(other="extra")
+
+    assert not form.validate(extra_validators=rules)
+    assert rules == {"other": [extra]}
+
+    assert form.validate()
+    assert form.errors == {}
+
+
+def test_validate_nested_extra_validators_reject_missing_and_ambiguous():
+    form = _Manuscripts(
+        DummyPostData(
+            {
+                "manuscripts-2-pages": "0",
+                "manuscripts-6-pages": "0",
+            }
+        )
+    )
+
+    with pytest.raises(ExtraValidatorPathError, match="no FieldList entry"):
+        form.validate(
+            extra_validators={"manuscripts": {7: {"pages": [_check_page_limit]}}}
+        )
+
+    form = _Manuscripts(
+        DummyPostData(
+            {
+                "manuscripts-6-pages": "0",
+                "manuscripts-2-pages": "0",
+                "manuscripts-9-pages": "0",
+            }
+        )
+    )
+    with pytest.raises(ExtraValidatorPathError, match="ambiguous"):
+        form.validate(
+            extra_validators={
+                ("manuscripts", 2, "pages"): [_check_page_limit]
+            }
+        )
+
+
+def test_validate_nested_extra_validators_follow_reordered_row():
+    class Page(Form):
+        pages = IntegerField()
+        note = StringField()
+
+    class Group(Form):
+        pages = IntegerField()
+        attachments = FieldList(FormField(Page))
+
+    class Root(Form):
+        groups = FieldList(FormField(Group))
+
+    form = Root(
+        DummyPostData(
+            {
+                "groups-2-attachments-6-pages": "0",
+                "groups-2-attachments-6-note": "first",
+                "groups-6-attachments-2-pages": "0",
+                "groups-6-attachments-2-note": "target",
+            }
+        )
+    )
+    form.groups.pop_entry(0)
+    form.groups.insert_entry(0, {"attachments": [{"pages": 0, "note": "new"}]})
+
+    form.validate(
+        extra_validators={
+            ("groups", 6, "attachments", 2, "pages"): [_check_page_limit]
+        }
+    )
+
+    assert form.groups[0].form.pages.errors == []
+    assert form.groups[0].form.attachments[0].form.pages.errors == []
+    assert form.groups[1].form.attachments[0].form.pages.errors == [
+        "Page limit exceeded."
+    ]
+    assert form.groups[1].form.attachments[0].form.note.errors == []
 
 
 def test_form_level_errors():

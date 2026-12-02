@@ -1,10 +1,14 @@
 import itertools
 from collections import OrderedDict
 
+from wtforms._validation import ExtraValidatorPathError
+from wtforms._validation import _OWN_VALIDATORS
+from wtforms._validation import copy_rule
+from wtforms._validation import prepare_form_rules
 from wtforms.meta import DefaultMeta
 from wtforms.utils import unset_value
 
-__all__ = ("BaseForm", "Form")
+__all__ = ("BaseForm", "ExtraValidatorPathError", "Form")
 
 _default_meta = DefaultMeta()
 
@@ -166,18 +170,32 @@ class BaseForm:
         Validates the form by calling `validate` on each field.
 
         :param extra_validators:
-            If provided, is a dict mapping field names to a sequence of
+            If provided, is a dict mapping field paths to a sequence of
             callables which will be passed as extra validators to the field's
             `validate` method.
 
+            Paths may address fields nested in a
+            :class:`~wtforms.fields.FormField` by nesting mappings under the
+            container's field name, or by using a dotted/tuple path.  A
+            :class:`~wtforms.fields.FieldList` entry is addressed by its
+            index (or by its original submitted index).  A missing or
+            ambiguous path raises :class:`ExtraValidatorPathError` instead of
+            silently falling back to another row.
+
         Returns `True` if no errors occur.
         """
+        rules = prepare_form_rules(self, extra_validators)
         success = True
         for name, field in self._fields.items():
-            if extra_validators is not None and name in extra_validators:
-                extra = extra_validators[name]
-            else:
-                extra = tuple()
+            extra = rules.get(name, ())
+            if isinstance(extra, dict):
+                if set(extra) == {_OWN_VALIDATORS}:
+                    extra = extra[_OWN_VALIDATORS]
+                elif not (hasattr(field, "form") or hasattr(field, "entries")):
+                    raise ExtraValidatorPathError(
+                        f"extra validator path descends into non-container "
+                        f"field {field.name!r}"
+                    )
             if not field.validate(self, extra):
                 success = False
         return success
@@ -351,19 +369,37 @@ class Form(BaseForm, metaclass=FormMeta):
         If the form defines a ``validate_<fieldname>`` method, it is
         appended as an extra validator for the field's ``validate``.
 
-        :param extra_validators: A dict mapping field names to lists of
+        :param extra_validators: A dict mapping field paths to lists of
             extra validator methods to run. Extra validators run after
             validators passed when creating the field. If the form has
             ``validate_<fieldname>``, it is the last extra validator.
+
+            A path may descend through :class:`~wtforms.fields.FormField`
+            and :class:`~wtforms.fields.FieldList` containers.  FieldList
+            entries accept either their dense current index or the index
+            they originally had in submitted formdata.
         """
         if extra_validators is not None:
-            extra = extra_validators.copy()
+            extra = copy_rule(extra_validators)
         else:
             extra = {}
 
         for name in self._fields:
             inline = getattr(self.__class__, f"validate_{name}", None)
             if inline is not None:
-                extra.setdefault(name, []).append(inline)
+                existing = extra.get(name)
+                if isinstance(existing, dict):
+                    existing = copy_rule(existing)
+                    existing[_OWN_VALIDATORS] = [
+                        *existing.get(_OWN_VALIDATORS, ()),
+                        inline,
+                    ]
+                    extra[name] = existing
+                elif existing is None:
+                    extra[name] = [inline]
+                elif callable(existing):
+                    extra[name] = [existing, inline]
+                else:
+                    extra[name] = [*existing, inline]
 
         return super().validate(extra)

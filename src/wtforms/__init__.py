@@ -39,6 +39,7 @@ from wtforms.fields.simple import SubmitField
 from wtforms.fields.simple import TelField
 from wtforms.fields.simple import TextAreaField
 from wtforms.fields.simple import URLField
+from wtforms.form import ExtraValidatorPathError
 from wtforms.form import Form
 from wtforms.validators import ValidationError
 
@@ -48,6 +49,7 @@ __all__ = [
     "validators",
     "widgets",
     "Form",
+    "ExtraValidatorPathError",
     "ValidationError",
     "SelectField",
     "SelectMultipleField",
