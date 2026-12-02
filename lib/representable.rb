@@ -52,6 +52,10 @@ private
   # Compiles the document going through all properties.
   def create_representation_with(doc, options, format)
     propagated_options = normalize_options(**options)
+    # Per-render store for :cache_prepare. Parsing never creates one, so
+    # deserialization always runs its own :prepare. Pass prepare_cache: nil to
+    # explicitly disable caching for this render and all nested ones.
+    propagated_options[:prepare_cache] = {} unless propagated_options.key?(:prepare_cache)
 
     representable_map!(doc, propagated_options, format, :compile_fragment)
     doc
@@ -83,6 +87,9 @@ private
 
     # wrap:
     child_options[:wrap] = binding[:wrap] unless binding[:wrap].nil?
+
+    # share the :cache_prepare store with nested representers:
+    child_options[:prepare_cache] = options[:prepare_cache] if options.key?(:prepare_cache)
 
     # nested params:
     child_options.merge!(options[binding.name.to_sym]) if options[binding.name.to_sym]

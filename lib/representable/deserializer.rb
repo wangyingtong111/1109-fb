@@ -36,7 +36,21 @@ module Representable
       def call(input, options)
         binding = options[:binding]
 
-        binding.evaluate_option(:prepare, input, options)
+        return binding.evaluate_option(:prepare, input, options) unless binding[:cache_prepare]
+
+        cache = options[:options] && options[:options][:prepare_cache]
+
+        return binding.evaluate_option(:prepare, input, options) unless cache
+
+        # Identify the prepared value by its actual prepare source, the input object
+        # and the user options of this very call - not by binding or visit order.
+        key = [binding.prepare_source, input, options[:options][:user_options]]
+
+        if cache.key?(key) # a cached nil/false is a valid prepared value.
+          cache[key]
+        else
+          cache[key] = binding.evaluate_option(:prepare, input, options) # errors propagate and are not cached.
+        end
       end
     end
 

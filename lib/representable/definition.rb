@@ -51,6 +51,13 @@ module Representable
       :"#{name}="
     end
 
+    # The raw, unevaluated +:prepare+ option as defined by the user. Two definitions
+    # sharing the same prepare source (e.g. one lambda) return the identical object
+    # here, which is used to key the +:cache_prepare+ store.
+    def prepare_source
+      @options[:prepare]
+    end
+
     def typed? # TODO: remove.
       self[:class] or self[:extend] or self[:instance]
     end

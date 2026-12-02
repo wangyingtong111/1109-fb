@@ -23,6 +23,7 @@ module Representable::Hash
 
     def create_representation_with(doc, options, format)
       options = normalize_options(**options)
+      options[:prepare_cache] = {} unless options.key?(:prepare_cache)
       options[:_self] = options
 
       bin   = representable_bindings_for(format, options).first

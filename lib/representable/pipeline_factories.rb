@@ -34,7 +34,9 @@ module Representable
         end
         # functions << (self[:prepare] ? Prepare : Decorate)
       end
-      functions << Decorate if self[:extend] and !self[:prepare]
+      # with :cache_prepare, the prepared model (not the decorated object) is memoized,
+      # so decorating has to happen per reference, after Prepare.
+      functions << Decorate if self[:extend] and (!self[:prepare] or self[:cache_prepare])
       if representable?
         functions << (self[:serialize] ? Serializer : Serialize)
       end

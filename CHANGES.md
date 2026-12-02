@@ -1,3 +1,7 @@
+# 3.4.0
+
+* Add `:cache_prepare`. When a property sets `cache_prepare: true`, its `:prepare` is run only once per render for the same prepare source, input object and `user_options`, so several properties (even in different representers) can explicitly reuse one prepare source without repeating expensive lookups. The prepared model is memoized - never the decorated object - and decorating/serializing still happens per reference with that branch's actual options. The store lives for a single render call, is shared with nested representers, can be passed explicitly via `prepare_cache:` (set it to `nil` to disable), and is never used when parsing: deserialization always runs the property's own `:prepare` and `:setter`.
+
 # 3.3.1
 
 * Remove MultiJson deprecation.

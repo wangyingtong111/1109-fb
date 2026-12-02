@@ -39,7 +39,7 @@ module Representable
 
     attr_reader :name, :getter, :setter
     extend Uber::Delegates
-    delegates :@definition, :has_default?, :representable?, :array?, :typed?
+    delegates :@definition, :has_default?, :representable?, :array?, :typed?, :prepare_source
 
     # Single entry points for rendering and parsing a property are #compile_fragment
     # and #uncompile_fragment in Mapper.
