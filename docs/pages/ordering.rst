@@ -146,3 +146,69 @@ For example, the `PersonTable` from above could also be defined like this::
 
         class Meta:
             model = Person
+
+
+.. _order-key:
+
+Ordering that works for any data source
+---------------------------------------
+
+The ``order_FOO`` methods and ``order_by`` accessors above target the database
+and only apply to queryset data. When the same table is sometimes fed by a
+queryset and sometimes by an in-memory list (for example a review draft), the
+two data sources must produce the exact same ordering and pagination.
+
+Pass an ``order_key`` callable to a column to define the business value used to
+sort it. The callable receives a single record and returns the value to order
+by, or the ``tables.MISSING`` sentinel when the record has no value::
+
+    import django_tables2 as tables
+
+
+    def grade_key(record):
+        grade = record.get("grade")
+        # ``None`` means "not graded", while 0 is a perfectly valid grade.
+        return tables.MISSING if grade is None else grade
+
+
+    class DeclarationTable(tables.Table):
+        ref = tables.Column()
+        grade = tables.Column(order_key=grade_key)
+
+The same callable is used for both queryset and list data. Queryset rows are
+materialized and ordered in Python, so switching data sources cannot change the
+resulting order or the members of a page.
+
+Missing-value policy
+^^^^^^^^^^^^^^^^^^^^^
+
+Values returned as ``tables.MISSING`` are always ordered **last**, independent
+of the ascending or descending direction of the column. Genuine values,
+including ``0`` and empty strings, keep their natural order. With grades
+``0``, ``7`` and ungraded rows this gives::
+
+    ascending  -> 0, 7, ungraded
+    descending -> 7, 0, ungraded
+
+Use ``missing_values`` to treat an ordinary sentinel the same as a value that
+is genuinely absent from the record. This is useful when the business data
+uses a plain text marker such as ``"未知"`` rather than leaving the key out::
+
+    class Table(tables.Table):
+        state = tables.Column(
+            order_key=lambda record: record.get("state", tables.MISSING),
+            missing_values=("未知",),
+        )
+
+Both the explicit ``"未知"`` value and records without a ``state`` key are then
+ordered last.
+
+Multi-column ordering
+^^^^^^^^^^^^^^^^^^^^^
+
+``order_key`` columns can be combined with ordinary columns in one request.
+Each column keeps its own direction, and records that compare equal keep their
+original position, giving a stable ordering. Columns without an ``order_key``
+keep using their declared accessors, whether they resolve to ORM fields or to
+list keys. Repeated aliases for the same column in a request keep their first
+occurrence, so a saved ordering always reproduces the same page.

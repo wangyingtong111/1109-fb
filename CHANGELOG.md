@@ -4,6 +4,10 @@
 - Restore the previous `table.context` after `{% render_table %}` instead of deleting it,
   fixing an `AttributeError` when the tag is used on the same table instance twice in the same rendering pass.
 - Add trove classifier for Django 6.1
+- Add `Column.order_key` for custom ordering that is applied identically to queryset and list data,
+  together with `Column.missing_values` and the `MISSING` sentinel to keep missing values last in
+  both directions. Repeated order-by aliases for the same column now keep their first occurrence so
+  a saved ordering reproduces the same page.
 
 ## 3.0.1 (2026-08-29)
 - Add support for Django 6.1

@@ -280,6 +280,146 @@ class OrderByTuple(tuple):
         return type(self)(o.opposite for o in self)
 
 
+class _Missing:
+    """
+    Sentinel marking a sort value that is genuinely absent from a record.
+
+    Singleton instance is exposed as `.MISSING`. It differs from an ordinary
+    value such as ``None``, ``0`` or ``""``, all of which keep participating in
+    the normal ordering.
+    """
+
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __repr__(self):
+        return "<MISSING>"
+
+    def __bool__(self):
+        return False
+
+
+MISSING = _Missing()
+
+
+def compare_values(left, right, reverse=False):
+    """
+    Compare two sort values, ordering `.MISSING` values last regardless of direction.
+
+    Arguments:
+        left: first sort value, possibly the `.MISSING` sentinel.
+        right: second sort value, possibly the `.MISSING` sentinel.
+        reverse (bool): compare in descending order when `True`.
+
+    Returns:
+        int: ``-1`` if *left* sorts before *right*, ``1`` if it sorts after and
+        ``0`` when the values are equal. Missing values always compare greater
+        than present values, so they end up at the end of the ordering in both
+        directions.
+    """
+    left_missing = left is MISSING
+    right_missing = right is MISSING
+
+    if left_missing and right_missing:
+        return 0
+    if left_missing:
+        return 1
+    if right_missing:
+        return -1
+
+    if left == right:
+        return 0
+
+    if reverse:
+        left, right = right, left
+
+    try:
+        return -1 if left < right else 1
+    except TypeError:
+        # If the truth values differ, it's a good way to determine ordering.
+        if bool(left) is not bool(right):
+            return -1 if bool(left) < bool(right) else 1
+        # Handle comparing different types, by falling back to the string and
+        # id of the type. This at least groups different types together.
+        left_type = type(left)
+        right_type = type(right)
+        if (repr(left_type), id(left_type)) < (repr(right_type), id(right_type)):
+            return -1
+        return 1
+
+
+class SortKey:
+    """
+    Multi-field sort key with an explicit policy for values missing from records.
+
+    Arguments:
+        fields: iterable of ``(get_value, is_descending)`` pairs. Each
+            ``get_value(record)`` callable returns the business value used to
+            order a record, or the `.MISSING` sentinel when the record does not
+            provide a value at all.
+
+    The resulting key can be passed to :func:`sorted` or ``list.sort``::
+
+        records.sort(key=SortKey((
+            (lambda record: record["grade"], False),
+            (lambda record: record["ref"], True),
+        )).key)
+
+    Missing values are always ordered last, independent of the direction of the
+    field they belong to. Genuine values (including ``0`` and empty strings)
+    keep their natural ordering. Fields are compared in order of significance and
+    equal records keep their original position, giving a stable ordering.
+    """
+
+    def __init__(self, fields):
+        self.fields = tuple(fields)
+
+    def compare_records(self, left, right):
+        for get_value, is_descending in self.fields:
+            result = compare_values(
+                get_value(left), get_value(right), reverse=is_descending
+            )
+            if result:
+                return result
+        return 0
+
+    @property
+    def key(self):
+        """Return a key function usable with `list.sort` and :func:`sorted`."""
+        compare_records = self.compare_records
+
+        @total_ordering
+        class StableKey:
+            def __init__(self, record, index):
+                self.record = record
+                # The index is assigned when the key is built (in input order),
+                # so equal records keep their original position.
+                self.index = index
+
+            def __eq__(self, other):
+                return compare_records(self.record, other.record) == 0
+
+            def __lt__(self, other):
+                result = compare_records(self.record, other.record)
+                if result != 0:
+                    return result < 0
+                return self.index < other.index
+
+        index = 0
+
+        def build_key(record):
+            nonlocal index
+            key = StableKey(record, index)
+            index += 1
+            return key
+
+        return build_key
+
+
 class Accessor(str):
     """
     A string describing a path from one object to another via attribute/index

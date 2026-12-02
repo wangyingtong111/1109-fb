@@ -10,6 +10,7 @@ from django.utils.text import capfirst
 from ..utils import (
     Accessor,
     AttributeDict,
+    MISSING,
     OrderBy,
     OrderByTuple,
     call_with_appropriate,
@@ -195,6 +196,18 @@ class Column:
             `bound_column` and `table`.
         order_by (str, tuple or `.Accessor`): Allows one or more accessors to be
             used for ordering rather than *accessor*.
+        order_key (callable): Callable taking a single record and returning the
+            business value to order this column by, or the
+            `~django_tables2.utils.MISSING` sentinel when the record has no value
+            for the column. Unlike *order_by*, the same callable is used for both
+            queryset and list data, so switching data sources cannot change the
+            resulting order. Missing values are always ordered last while genuine
+            values (including ``0``) keep their natural order.
+        missing_values (iterable): Values that should be treated as if the value
+            were missing from the record when sorting with *order_key*. They are
+            ordered last just like `~django_tables2.utils.MISSING`. This allows a
+            plain sentinel such as ``"未知"`` to follow the same missing-value
+            policy as a value that is genuinely absent from the record.
         orderable (bool): If `False`, this column will not be allowed to
             influence row ordering/sorting.
         verbose_name (str): A human readable version of the column name.
@@ -268,6 +281,8 @@ class Column:
         orderable=None,
         attrs=None,
         order_by=None,
+        order_key=None,
+        missing_values=None,
         empty_values=None,
         localize=None,
         footer=None,
@@ -289,6 +304,12 @@ class Column:
         # massage order_by into an OrderByTuple or None
         order_by = (order_by,) if isinstance(order_by, str) else order_by
         self.order_by = OrderByTuple(order_by) if order_by is not None else None
+        if order_key is not None and not callable(order_key):
+            raise TypeError(
+                f"order_key must be callable or None, not {type(order_key).__name__}"
+            )
+        self.order_key = order_key
+        self.missing_values = tuple(missing_values) if missing_values is not None else ()
         if empty_values is not None:
             self.empty_values = empty_values
 
@@ -638,6 +659,25 @@ class BoundColumn:
         if self.column.orderable is not None:
             return self.column.orderable
         return self._table.orderable
+
+    def order_value(self, record):
+        """
+        Return the business value used to sort *record* for this column.
+
+        Uses the column's ``order_key`` callable when declared. A value that is
+        genuinely absent from the record, the `.MISSING` sentinel itself, or any
+        value listed in ``Column.missing_values`` is normalized to `.MISSING` so
+        that it is ordered last. All other values, including ``0`` and empty
+        strings, are returned unchanged and keep their natural order.
+        """
+        try:
+            value = self.column.order_key(record)
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+            return MISSING
+
+        if value is MISSING or value in self.column.missing_values:
+            return MISSING
+        return value
 
     @property
     def verbose_name(self):

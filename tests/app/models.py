@@ -99,3 +99,12 @@ class PersonInformation(models.Model):
     person = models.ForeignKey(
         Person, related_name="info_list", verbose_name="Information", on_delete=models.CASCADE
     )
+
+
+class Declaration(models.Model):
+    """Review declaration used to verify identical ordering across data sources."""
+
+    ref = models.CharField(max_length=32)
+    name = models.CharField(max_length=200)
+    # NULL means "ungraded" while 0 is a perfectly valid grade.
+    grade = models.IntegerField(null=True)

@@ -522,11 +522,18 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
         # accept string
         order_by = order_by.split(",") if isinstance(order_by, str) else order_by
         valid = []
+        seen = set()
 
         # everything's been converted to a iterable, accept iterable!
         for alias in order_by:
             name = OrderBy(alias).bare
+            # Repeated aliases for the same column (e.g. both "name" and
+            # "-name" in one request) keep their first occurrence so the saved
+            # ordering can never silently resolve to a different page.
+            if name in seen:
+                continue
             if name in self.columns and self.columns[name].orderable:
+                seen.add(name)
                 valid.append(alias)
         self._order_by = OrderByTuple(valid)
         self.data.order_by(self._order_by)

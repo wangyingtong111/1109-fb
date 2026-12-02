@@ -2,7 +2,28 @@ import warnings
 
 from django.utils.functional import cached_property
 
-from .utils import OrderBy, OrderByTuple, segment
+from .utils import Accessor, OrderBy, SortKey, segment
+
+
+class _OrderedQueryset(list):
+    """
+    In-memory representation of an ordered queryset.
+
+    Queryset rows sorted through a column ``order_key`` are materialized into a
+    plain list so that ordering is performed in Python. This keeps a reference to
+    the originating model and queryset so table metadata such as
+    ``TableData.model`` and the verbose names keep working.
+    """
+
+    def __init__(self, queryset):
+        super().__init__(queryset)
+        self.model = queryset.model
+        self.query = queryset.query
+        self._queryset = queryset
+
+    def count(self):
+        """Return the number of materialized rows, mirroring `QuerySet.count`."""
+        return len(self)
 
 
 class TableData:
@@ -47,6 +68,46 @@ class TableData:
     @property
     def verbose_name_plural(self):
         return "items"
+
+    def _build_sort_key(self, aliases):
+        """
+        Build a `.SortKey` describing the requested ordering.
+
+        Returns a tuple ``(sort_key, uses_order_key)`` where *uses_order_key* is
+        `True` when at least one column is ordered through its ``order_key``
+        callable. Columns without an ``order_key`` keep using their ORM/list
+        accessors, so a single `.SortKey` can mix custom and traditional columns.
+        """
+        fields = []
+        uses_order_key = False
+
+        for alias in aliases:
+            order_alias = OrderBy(alias)
+            bound_column = self.table.columns[order_alias.bare]
+
+            if bound_column.column.order_key is not None:
+                uses_order_key = True
+                fields.append((bound_column.order_value, order_alias.is_descending))
+                continue
+
+            # bound_column.order_by reflects the current ordering applied to
+            # the table. As such we need to check the current ordering on the
+            # column and use the opposite if it doesn't match the alias prefix.
+            if alias[0] != bound_column.order_by_alias[0]:
+                accessors = bound_column.order_by.opposite
+            else:
+                accessors = bound_column.order_by
+
+            for accessor in accessors:
+                getter = Accessor(accessor.bare).resolve
+                fields.append(
+                    (
+                        lambda record, getter=getter: getter(record, quiet=True),
+                        accessor.is_descending,
+                    )
+                )
+
+        return SortKey(fields), uses_order_key
 
     @staticmethod
     def from_data(data):
@@ -106,19 +167,9 @@ class TableListData(TableData):
                 columns ('-' indicates descending order) in order of
                 significance with regard to data ordering.
         """
-        accessors = []
-        for alias in aliases:
-            bound_column = self.table.columns[OrderBy(alias).bare]
-
-            # bound_column.order_by reflects the current ordering applied to
-            # the table. As such we need to check the current ordering on the
-            # column and use the opposite if it doesn't match the alias prefix.
-            if alias[0] != bound_column.order_by_alias[0]:
-                accessors += bound_column.order_by.opposite
-            else:
-                accessors += bound_column.order_by
-
-        self.data.sort(key=OrderByTuple(accessors).key)
+        sort_key, _ = self._build_sort_key(aliases)
+        if sort_key.fields:
+            self.data.sort(key=sort_key.key)
 
 
 class TableQuerysetData(TableData):
@@ -137,7 +188,7 @@ class TableQuerysetData(TableData):
     def __len__(self):
         """Length of the data (cached)."""
         if not hasattr(self, "_length") or self._length is None:
-            if hasattr(self.table, "paginator"):
+            if hasattr(self.table, "paginator") and hasattr(self.data, "count"):
                 # for paginated tables, use QuerySet.count() as we are interested in total number of records.
                 self._length = self.data.count()
             else:
@@ -185,6 +236,17 @@ class TableQuerysetData(TableData):
                 columns ('-' indicates descending order) in order of
                 significance with regard to data ordering.
         """
+        sort_key, uses_order_key = self._build_sort_key(aliases)
+
+        # A column with an explicit order_key is evaluated in Python so the
+        # exact same ordering (including the missing value policy) is applied as
+        # for list data. Materialize the queryset while retaining its model.
+        if uses_order_key:
+            ordered_data = _OrderedQueryset(self.data)
+            ordered_data.sort(key=sort_key.key)
+            self.data = ordered_data
+            return
+
         modified_any = False
         accessors = []
         for alias in aliases:
