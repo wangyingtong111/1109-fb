@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- `acts_as_list_adjustment` runs one or more reorderings as a reviewable batch and returns an `ActiveRecord::Acts::List::AdjustmentSession` whose `changes` are `ActiveRecord::Acts::List::PositionChange` records of the real stored position before and after each move. Internal neighbour shifts are included, unchanged items (including move-then-restore no-ops) are omitted, and different lists/scopes stay separately queryable via `scope_identifier` and `changes_for`. An optional notifier block is invoked with the change set only after the outermost transaction commits, so callback failures or outer rollbacks never leave a falsely "committed" notification. Existing model save callbacks are unaffected.
+
 ## v1.2.7 - 2026-11-25
 
 ### Changed

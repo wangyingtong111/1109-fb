@@ -69,6 +69,67 @@ In `acts_as_list`, "higher" means further up the list (a lower `position`), and 
 - `list_item.move_to_top`
 - `list_item.remove_from_list`
 
+### Producing a Reviewable Receipt of Position Changes
+
+Moving one item usually shifts its neighbours too, so a single model's save record cannot explain the final on-screen order. `acts_as_list_adjustment` runs one or more reorderings as a batch and hands back a receipt describing every item whose *real* stored position actually changed, including those internal neighbour shifts. The existing model save callbacks continue to run exactly as before.
+
+Class-level entry point (the common case):
+
+```ruby
+result = TodoItem.acts_as_list_adjustment do |adjustment|
+  TodoItem.find(4).insert_at(2)
+end
+
+result.changes.map { |change| [change.record_id, change.original_position, change.final_position] }
+# => [[4, 4, 2], [2, 2, 3], [3, 3, 4]]
+```
+
+With items `A, B, C, D` in positions `1, 2, 3, 4`, moving `D` to position 2 reports `D 4→2`, `B 2→3` and `C 3→4`. `A` never appears because its position did not change, and each receipt matches the freshly refreshed list order.
+
+There is also an instance-level entry point that opens the same kind of batch:
+
+```ruby
+result = todo_item.acts_as_list_adjustment { todo_item.insert_at(2) }
+```
+
+Each `ActiveRecord::Acts::List::PositionChange` exposes:
+
+- `record_id` (also available as `id`) and `klass`
+- `scope_identifier` identifying the concrete list/queue the item belongs to
+- `original_position` and `final_position` — the actual values in the position column (not array indexes, so zero-based lists report zero-based values)
+- `batch_id`, shared by every change in the same batch
+- `moved?`, `added?` and `removed?` predicates
+
+Only items whose final position differs from their position at the start of the batch are returned. If something is moved and then moved back so the net result is identical, the batch contains no changes at all.
+
+#### Notifying a Reviewer After Commit
+
+Pass a notifier block to deliver the change set to a reviewer. It is invoked only **after the outermost database transaction commits**, so a raised error or an outer rollback never leaves a fake "committed" notification behind:
+
+```ruby
+TodoItem.acts_as_list_adjustment(->(changes) { Reviewer.notify(changes) }) do
+  TodoItem.find(4).insert_at(2)
+end
+```
+
+If the notifier itself raises, the exception surfaces to the caller instead of being swallowed; no partial receipt is delivered. When the batch produced no net changes, the notifier is not called.
+
+#### Querying Batches That Span Multiple Lists
+
+A batch may touch more than one list (scope). Equal integer positions in different lists are never merged — every change carries its own `scope_identifier`, and `changes_for` filters the receipt back down to one list:
+
+```ruby
+result = TodoItem.acts_as_list_adjustment do
+  TodoItem.where(todo_list_id: 1).find(4).insert_at(2)
+  TodoItem.where(todo_list_id: 2).find(6).insert_at(1)
+end
+
+result.changes_for(TodoItem, { todo_list_id: 1 })
+result.changes_for(TodoItem, { todo_list_id: 2 })
+```
+
+Changes are ordered per list in the same viewing order the refreshed list uses (final position ascending), so the receiver can walk them in the order the user will see while still reading each item's original and final position.
+
 ### Methods That Change Position Without Reordering List
 
 - `list_item.increment_position`

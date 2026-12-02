@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+require "securerandom"
 require_relative './with_connection'
+require_relative './adjustment'
 
 module ActiveRecord
   module Acts #:nodoc:
@@ -47,6 +49,35 @@ module ActiveRecord
           include ActiveRecord::Acts::List::NoUpdate
         end
 
+        # Runs a block of list adjustments as one reviewable batch.
+        #
+        # All reordering performed inside the block (including the internal
+        # neighbour shifts issued by +insert_at+, +move_higher+, etc.) is
+        # captured as a set of ActiveRecord::Acts::List::PositionChange records
+        # describing the real, externally visible position values before and
+        # after the batch. Only items whose position actually changed are
+        # reported, and items belonging to different lists (scopes) are kept
+        # separate even when their integer positions coincide.
+        #
+        # The block runs inside a database transaction. The optional
+        # +notifier+ block is invoked with the change set only after the
+        # outermost transaction commits; if the batch raises or the outer
+        # transaction rolls back, the reviewer is never notified.
+        #
+        # Returns the ActiveRecord::Acts::List::AdjustmentSession whose
+        # +changes+ can also be queried directly after a successful commit.
+        #
+        #   result = TodoItem.acts_as_list_adjustment do |adjustment|
+        #     TodoItem.find(4).insert_at(2)
+        #   end
+        #   result.changes.map { |change| [change.record_id, change.original_position, change.final_position] }
+        #   # => [[4, 4, 2], [2, 2, 3], [3, 3, 4]]
+        def acts_as_list_adjustment(notifier = nil)
+          raise ArgumentError, "a block is required" unless block_given?
+
+          ActiveRecord::Acts::List::AdjustmentSession.execute(self, notifier) { |session| yield session }
+        end
+
         # This +acts_as+ extension provides the capabilities for sorting and reordering a number of objects in a list.
         # The class that has this specified needs to have a +position+ column defined as an integer on
         # the mapped database table.
@@ -85,6 +116,24 @@ module ActiveRecord
 
         def insert_at!(position = acts_as_list_top)
           insert_at_position(position, true)
+        end
+
+        # Adjusts this single item while producing a reviewer-ready receipt of
+        # the committed position changes. Behaviour is otherwise identical to
+        # the normal adjustment entry points (e.g. #insert_at): the existing
+        # model save callbacks still run untouched.
+        #
+        # Without a block, it opens an adjustment batch and yields it so other
+        # items can be moved in the same batch:
+        #
+        #   item.acts_as_list_adjustment { |adjustment| item.insert_at(2) }
+        #   item.acts_as_list_adjustment(->(changes) { Reviewer.notify(changes) }) do
+        #     item.insert_at(2)
+        #   end
+        def acts_as_list_adjustment(notifier = nil)
+          raise ArgumentError, "a block is required" unless block_given?
+
+          ActiveRecord::Acts::List::AdjustmentSession.execute(acts_as_list_class, notifier) { |session| yield session }
         end
 
         # Swap positions with the next lower item, if one exists.
@@ -219,6 +268,7 @@ module ActiveRecord
 
         # Sets the new position and saves it
         def set_list_position(new_position, raise_exception_if_save_fails=false)
+          track_list_scope if in_list? || !new_position.nil?
           self[position_column] = new_position
           raise_exception_if_save_fails ? save! : save
         end
@@ -233,7 +283,30 @@ module ActiveRecord
         end
 
         def acts_as_list_list
-          acts_as_list_class.default_scoped.unscope(:select, :where).where(scope_condition)
+          relation = acts_as_list_class.default_scoped.unscope(:select, :where).where(scope_condition)
+          track_list_scope
+          relation
+        end
+
+        # Registers the concrete list (class + scope) this record belongs to
+        # with the active adjustment batch. Snapshotting happens lazily on the
+        # first touch so the captured values predate every write of the batch.
+        def track_list_scope
+          session = ActiveRecord::Acts::List::AdjustmentSession.current
+          return unless session
+
+          session.note_mutation(acts_as_list_class, adjustment_scope_identifier)
+        end
+
+        # Builds a stable, queryable identifier for the list this record is in.
+        # Symbol and array scopes already resolve to a column => value hash.
+        # String (SQL fragment) scopes evaluate against the current record, so
+        # the evaluated fragment (e.g. "parent_id = 7") is used directly: the
+        # same concrete queue always maps to the same identifier, and it stays
+        # usable as a Relation#where argument.
+        def adjustment_scope_identifier
+          condition = scope_condition
+          condition.is_a?(Hash) ? condition : condition.to_s
         end
 
         def avoid_collision
