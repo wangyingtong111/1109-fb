@@ -24,7 +24,8 @@ module Dentaku
       end
 
       def value(context = {})
-        predicate.value(context) ? left.value(context) : right.value(context)
+        predicate_value = track_condition(context) { predicate.value(context) }
+        predicate_value ? left.value(context) : right.value(context)
       end
 
       def node_type

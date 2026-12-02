@@ -50,9 +50,10 @@ module Dentaku
       end
 
       def value(context = {})
-        switch_value = @switch.value(context)
+        switch_value = track_condition(context) { @switch.value(context) }
         @conditions.each do |condition|
-          if condition.when.value(context) == switch_value
+          when_value = track_condition(context) { condition.when.value(context) }
+          if when_value == switch_value
             return condition.then.value(context)
           end
         end

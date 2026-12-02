@@ -371,4 +371,97 @@ RSpec.describe Dentaku::BulkExpressionSolver do
       expect(results).to eq(a: :undefined, b: :undefined)
     end
   end
+
+  describe "active dependency evaluation" do
+    let(:expressions) do
+      {a: "IF(cross, b, 5)", b: "a + 1", c: "12"}
+    end
+
+    it "evaluates independent rows when an inactive branch would close a cycle" do
+      calculator.store(cross: false)
+      result = calculator.solve(expressions)
+
+      expect(result).to eq(a: 5, b: 6, c: 12, errors: [])
+      expect(result.dependencies).to eq("a" => ["cross"], "b" => ["a"], "c" => [])
+      expect(result.cycles).to eq([])
+    end
+
+    it "reports the cycle that was actually activated and keeps independent rows" do
+      calculator.store(cross: true)
+      result = calculator.solve(expressions)
+
+      expect(result).to eq(a: :undefined, b: :undefined, c: 12, errors: %w[a b])
+      expect(result.receipt.cycles).to eq([%w[a b a]])
+      expect(result.receipt.dependencies.fetch("c")).to eq([])
+    end
+
+    it "identifies the missing condition input instead of assuming a branch" do
+      result = calculator.solve(expressions)
+
+      expect(result).to eq(a: :undefined, b: :undefined, c: 12, errors: %w[a b])
+      expect(result.missing).to eq(["cross"])
+      expect(result.receipt.conditions.fetch("a")).to eq(
+        node: "IF",
+        dependencies: ["cross"]
+      )
+    end
+
+    it "refuses to pick a branch when its guard participates in the cycle" do
+      expressions[:cross] = "IF(a > 0, true, false)"
+      result = calculator.solve(expressions)
+
+      expect(result).to eq(
+        a: :undefined,
+        b: :undefined,
+        c: 12,
+        cross: :undefined,
+        errors: %w[a b cross]
+      )
+      expect(result.receipt.cycles).to eq([%w[a cross a]])
+      expect(result.receipt.statuses.fetch("a")).to eq(:condition_unresolved)
+      expect(result.receipt.statuses.fetch("cross")).to eq(:condition_unresolved)
+    end
+
+    it "does not run a business function just to inspect dependencies" do
+      calls = 0
+      calculator.add_function(:supply, :numeric, -> { calls += 1; 10 })
+      calculator.store(cross: false)
+      expressions[:a] = "IF(cross, supply(), 5)"
+
+      expect(calculator.solve(expressions)).to eq(a: 5, b: 6, c: 12, errors: [])
+      expect(calls).to eq(0)
+    end
+
+    it "makes cycle ignoring an explicit caller choice" do
+      calculator.store(cross: true)
+      result = calculator.solve(expressions, ignore_cycles: true)
+
+      expect(result).to eq(a: :undefined, b: :undefined, c: 12, errors: [])
+      expect(result.receipt.ignored_cycles).to eq([%w[a b a]])
+    end
+
+    it "keeps active paths isolated between rule configurations" do
+      failing = Dentaku::Calculator.new(cache_dependency_order: true).store(cross: true)
+      passing = Dentaku::Calculator.new(cache_dependency_order: true).store(cross: false)
+
+      failing_result = failing.solve(expressions)
+      passing_result = passing.solve(expressions)
+
+      expect(failing_result.receipt.cycles).to eq([%w[a b a]])
+      expect(passing_result.receipt.cycles).to eq([])
+      expect(passing_result).to eq(a: 5, b: 6, c: 12, errors: [])
+    end
+
+    it "does not reuse a false-branch order when the guard later depends on the row" do
+      calculator.store(cross: false)
+      expect(calculator.solve(expressions)).to eq(a: 5, b: 6, c: 12, errors: [])
+
+      calculator.store_formula(:cross, "IF(a > 0, true, false)")
+      result = calculator.solve(expressions)
+
+      expect(result[:c]).to eq(12)
+      expect(result).to eq(a: :undefined, b: :undefined, c: 12, errors: %w[a b])
+      expect(result.receipt.statuses.fetch("a")).to eq(:condition_unresolved)
+    end
+  end
 end

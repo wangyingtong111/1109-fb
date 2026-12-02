@@ -7,6 +7,11 @@ module Dentaku
       STATIC_MODE_KEY = "__static_dependencies".freeze
       STATIC_CONTEXT = { STATIC_MODE_KEY => true }.freeze
 
+      # reserved context key used by the batch solver to observe the
+      # conditional expressions that were actually evaluated, without
+      # asking the AST to run a separate dependency pass
+      ACTIVE_TRACKER_KEY = "__active_dependency_tracker".freeze
+
       def self.precedence
         0
       end
@@ -34,6 +39,16 @@ module Dentaku
 
       def type
         nil
+      end
+
+      # Evaluate a guard through the active-path tracker when one is
+      # present.  Outside the batch solver this is a plain yield, so
+      # evaluation semantics do not change.
+      def track_condition(context)
+        tracker = context[ACTIVE_TRACKER_KEY]
+        return yield unless tracker
+
+        tracker.evaluating_condition(self) { yield }
       end
 
       def name

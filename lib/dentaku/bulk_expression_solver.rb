@@ -3,6 +3,7 @@ require 'dentaku/exceptions'
 require 'dentaku/flat_hash'
 require 'dentaku/parser'
 require 'dentaku/tokenizer'
+require 'dentaku/active_evaluation'
 
 module Dentaku
   class BulkExpressionSolver
@@ -35,10 +36,42 @@ module Dentaku
 
     def solve!
       @evaluator = StrictEvaluator.new(calculator)
-      solve(&raise_exception_handler)
+      strict_solve(&raise_exception_handler)
     end
 
-    def solve(&block)
+    # Follow only the branches taken by this run.  Being non-strict, the
+    # method keeps independent formulas evaluable when another formula
+    # fails.  `ignore_cycles:` is an explicit caller choice: when true,
+    # formulas on an active cycle are returned as `:undefined` without
+    # being added to `errors`.
+    def solve(options = {}, &block)
+      options ||= {}
+      ignore = cycle_policy(
+        options.fetch(:ignore_cycles, false),
+        options[:ignore_cycle],
+        options[:on_cycle]
+      )
+      evaluator = ActiveEvaluation::Evaluator.new(
+        expression_hash,
+        calculator,
+        ignore_cycles: ignore,
+        &block
+      )
+      @report = evaluator.evaluate
+      @solution = ActiveEvaluation::Solution.new(
+        FlatHash.expand(evaluator.flat_results).merge(errors: @report.errors),
+        @report
+      )
+    end
+
+    def receipt
+      @report
+    end
+    alias_method :report, :receipt
+
+    private
+
+    def strict_solve(&block)
       @evaluator ||= PermissiveEvaluator.new(calculator, block)
       error_handler = block || return_undefined_handler
       results = load_results(&error_handler)
@@ -50,6 +83,15 @@ module Dentaku
         end
       )
     end
+
+    def cycle_policy(ignore_cycles, ignore_cycle, on_cycle)
+      return on_cycle == :ignore || on_cycle == true unless on_cycle.nil?
+      return !!ignore_cycle unless ignore_cycle.nil?
+
+      !!ignore_cycles
+    end
+
+    public
 
     def dependencies
       Hash[expression_deps].tap do |d|

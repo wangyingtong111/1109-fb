@@ -100,8 +100,13 @@ module Dentaku
       BulkExpressionSolver.new(expression_hash, self).solve!
     end
 
-    def solve(expression_hash, &block)
-      BulkExpressionSolver.new(expression_hash, self).solve(&block)
+    def solve(expression_hash, options = {}, &block)
+      BulkExpressionSolver.new(expression_hash, self).solve(options, &block)
+    end
+
+    def solve_with_receipt(expression_hash, options = {}, &block)
+      solver = BulkExpressionSolver.new(expression_hash, self)
+      [solver.solve(options, &block), solver.receipt]
     end
 
     def dependencies(expression, context = {})

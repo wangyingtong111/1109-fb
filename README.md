@@ -443,9 +443,43 @@ calc.solve!(
 ```
 
 `solve!` will also raise an exception if any of the formulas in the set cannot
-be evaluated (e.g. raise `ZeroDivisionError`).  The non-bang `solve` method will
-find as many solutions as possible and return the symbol `:undefined` for the
-problem formulas.
+be evaluated (e.g. raise `ZeroDivisionError`).
+
+The non-bang `solve` method is branch-aware.  It follows the branches actually
+taken while evaluating and records the identifiers read from that same pass;
+it does not run a separate dependency pass or call a business function again just
+to explain its inputs.  Independent formulas are still evaluated when another
+formula fails.  Besides the requested variables, the result always contains
+`:errors`, listing the formulas that could not be evaluated.
+
+```ruby
+calc.store(cross: false)
+result = calc.solve(
+  a: "IF(cross, b, 5)",
+  b: "a + 1",
+  c: "12"
+)
+#=> {a: 5, b: 6, c: 12, errors: []}
+
+result.dependencies
+#=> {"a" => ["cross"], "b" => ["a"], "c" => []}
+
+calc.store(cross: true)
+result = calc.solve(a: "IF(cross, b, 5)", b: "a + 1", c: "12")
+#=> {a: :undefined, b: :undefined, c: 12, errors: ["a", "b"]}
+result.cycles
+#=> [["a", "b", "a"]]
+```
+
+The returned hash's `receipt` (also available through
+`calc.solve_with_receipt`) exposes `dependencies`, `missing`, `cycles`,
+`ignored_cycles`, per-formula `statuses`, and unresolved `conditions`.
+An unavailable guard is reported in `missing` instead of being treated as false.
+
+Cycle handling is the caller's choice.  By default an activated cycle makes
+its formulas `:undefined` and records them in `:errors`.  Pass
+`ignore_cycles: true` (or `on_cycle: :ignore`) to leave those formulas
+`:undefined` without adding them to `:errors`.
 
 INLINE COMMENTS
 ---------------------------------

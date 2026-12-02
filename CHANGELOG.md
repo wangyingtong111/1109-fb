@@ -1,5 +1,12 @@
 # Change Log
 
+## Unreleased
+- the non-bang `solve` follows the branches actually taken and records
+  dependencies from the same evaluation.  It keeps independent formulas
+  evaluable, returns `:errors`, reports cycles/missing guard inputs through
+  the receipt, and accepts an explicit `ignore_cycles: true` policy.
+  `solve!` and single-expression evaluation keep their existing behavior
+
 ## [v4.2.1] 2026-11-23
 - `ROUNDUP` and `ROUNDDOWN` no longer hang on a very negative precision.
   Since 4.2.0, `ROUNDUP(7, -1000000000)` built a billion-digit power of ten

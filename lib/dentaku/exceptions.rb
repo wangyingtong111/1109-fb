@@ -3,7 +3,8 @@ module Dentaku
   # everything the gem raises, including exceptions that subclass Ruby
   # built-ins (Dentaku::ArgumentError, Dentaku::ZeroDivisionError).
   module Error
-    attr_accessor :assigned_to
+    attr_accessor :assigned_to, :condition, :condition_dependencies,
+                  :condition_owners
   end
 
   class BaseError < StandardError
@@ -15,6 +16,19 @@ module Dentaku
 
     def initialize(unbound_variables)
       @unbound_variables = unbound_variables
+    end
+  end
+
+  # Raised by the batch solver when a formula is re-entered while it is
+  # still being evaluated and no stored value is available to break the
+  # cycle.  The path contains the normalized names in the order they were
+  # entered, including the repeated entry at the end.
+  class CircularDependencyError < BaseError
+    attr_reader :cycle
+
+    def initialize(cycle)
+      @cycle = cycle
+      super("circular dependency: #{cycle.join(' -> ')}")
     end
   end
 
