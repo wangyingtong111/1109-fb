@@ -1,5 +1,7 @@
 === master
 
+* Add rollback and staging options to pass plugin, for rolling back response changes made by the passed block (jeremyevans)
+
 * Deprecate the params_capturing and params_capturing_restore plugins (jeremyevans)
 
 * Deprecate the padrino_render plugin (jeremyevans)
