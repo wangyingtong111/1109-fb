@@ -567,6 +567,60 @@ The predicate itself is then evaluated exactly once per `evaluate!` call,
 at evaluation time.  In `add_functions`, pass volatility as a fifth tuple
 element: `[:user_level, :numeric, -> { ... }, nil, true]`.
 
+VERSIONED FUNCTIONS
+-------------------
+
+A workbook rule can change the lambda behind a function name while keeping the
+name itself, so authors continue to write the same formula. Registering each
+variant under a rule version lets a freshly opened workbook use the new rule
+while saved trials still replay against the rule that was current when they
+were calculated.
+
+`add_function_version` registers one binding at an explicit version. Every
+older binding for the same name is retained:
+
+```ruby
+> c = Dentaku::Calculator.new(cache_ast: true)
+> c.add_function_version(:level, :numeric, ->(x) { x + 1 }, version: 1)
+> c.evaluate('LEVEL(2)')
+#=> 3
+```
+
+`update_function` publishes a new rule version and returns a receipt. The
+receipt names the previous and current versions and lists every cached formula
+that references the function, so a caller knows which expressions are affected:
+
+```ruby
+> c.ast('LEVEL(2)')                      # a saved trial bound to version 1
+> receipt = c.update_function(:level, :numeric, ->(x) { x + 4 }, version: 2)
+> receipt.previous_version               #=> 1
+> receipt.version                        #=> 2
+> receipt.affected                       #=> ["LEVEL(2)"]
+> c.evaluate('LEVEL(2)')                 # new inputs use the new rule
+#=> 6
+> c.replay!('LEVEL(2)', {}, rule_version: 1)   # the saved trial replays its rule
+#=> 3
+```
+
+Omit the version to let Dentaku assign the next integer. A compound formula
+keeps the exact function combination of the rule it is replayed under. If the
+new rule cannot parse an affected formula, the whole update rolls back and the
+previous binding and cached snapshot survive. Replacing a function whose
+parameter shape is unchanged never clears unrelated formulas from the cache.
+
+An application opening an older workbook can pin a rule boundary, either at
+construction or afterwards; unversioned built-ins such as the Ruby `Math`
+functions stay available at every boundary:
+
+```ruby
+> old = Dentaku::Calculator.new(rule_version: 1)
+> old.rule_version = 2                  # re-pin to a newer rule, or nil for newest
+```
+
+Applications that only need the current rule keep using `add_function` and
+never have to supply historical versions; global functions registered through
+`Dentaku::Calculator.add_function` keep their original, unversioned path.
+
 FUNCTION ALIASES
 ----------------
 

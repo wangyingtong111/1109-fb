@@ -1,5 +1,17 @@
 # Change Log
 
+## [Unreleased]
+- Functions can be registered under rule versions with
+  `Calculator#add_function_version` and replaced through
+  `Calculator#update_function`. Older bindings are retained, so saved
+  formulas replay their original rule via `Calculator#replay`/`#replay!`
+  while new parses use the current rule. `update_function` returns a
+  `Dentaku::AST::FunctionUpdate` receipt naming the previous and current
+  versions and the cached formulas that reference the function. A failed
+  re-parse rolls the whole update back, leaving the previous binding and
+  cached snapshots intact. `add_function` and the global registry keep
+  their original, unversioned behavior
+
 ## [v4.2.1] 2026-11-23
 - `ROUNDUP` and `ROUNDDOWN` no longer hang on a very negative precision.
   Since 4.2.0, `ROUNDUP(7, -1000000000)` built a billion-digit power of ten

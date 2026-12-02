@@ -15,7 +15,8 @@ module Dentaku
 
     def initialize(case_sensitive: false, aliases: nil, nested_data_support: true,
                    raw_date_literals: true, ast_cache: {},
-                   cache_ast: nil, cache_dependency_order: nil)
+                   cache_ast: nil, cache_dependency_order: nil,
+                   rule_version: nil)
       clear
       @tokenizer = Tokenizer.new
       @case_sensitive = case_sensitive
@@ -26,7 +27,9 @@ module Dentaku
       @cache_ast = cache_ast
       @cache_dependency_order = cache_dependency_order
       @disable_ast_cache = false
+      @rule_version = rule_version
       @function_registry = Dentaku::AST::FunctionRegistry.new
+      @function_registry.rule_version = rule_version
     end
 
     # explicitly configured aliases win; otherwise the module-level default is
@@ -48,9 +51,80 @@ module Dentaku
       self
     end
 
+    # Register a specific rule version for a named function. Existing
+    # bindings for the name are kept, so formulas saved under an older rule
+    # can still be replayed. Returns self so calls stay chainable.
+    def add_function_version(name, type, body, callback = nil, volatile: false, version:)
+      @function_registry.register_version(
+        name, type, body, callback, volatile: volatile, version: version
+      )
+      self
+    end
+
+    # Publish a new rule version of a function and return a receipt. The
+    # receipt distinguishes the previous binding from the new one and lists
+    # every cached formula that references the function. ASTs bound to the
+    # old binding are snapshotted before the swap; if a new formula cannot be
+    # parsed under the new rule, the whole update rolls back and the old
+    # snapshots survive.
+    def update_function(name, type, body, callback = nil, volatile: false, version: nil)
+      key = standardize_function_name(name)
+      previous_version = @function_registry.current_version(key)
+      version = @function_registry.normalize_version(version) ||
+                next_function_version(key)
+
+      affected = affected_expressions(key)
+      snapshots = freeze_affected_asts(affected, previous_version)
+
+      begin
+        @function_registry.register_version(
+          key, type, body, callback, volatile: volatile, version: version
+        )
+        affected.each do |expression|
+          node = parse_ast(expression, version)
+          store_cache_entry(expression, node, version)
+        end
+      rescue StandardError
+        rollback_function_update(key, version, affected, snapshots)
+        raise
+      end
+
+      AST::FunctionUpdate.new(key, previous_version, version, affected)
+    end
+
     def add_functions(functions)
       functions.each { |(name, type, body, callback, volatile)| add_function(name, type, body, callback, volatile: !!volatile) }
       self
+    end
+
+    # rule boundary applied to formulas parsed without an explicit version
+    def rule_version
+      @rule_version
+    end
+
+    def rule_version=(version)
+      @rule_version = version
+      @function_registry.rule_version = version
+    end
+
+    # Evaluate a formula against the rule version that was current when it was
+    # saved. New inputs still flow through the expression, but every function
+    # call inside it resolves to the binding pinned by that rule.
+    def replay(expression, data = {}, rule_version:, &block)
+      evaluate_version(expression, data, rule_version, :permissive, &block)
+    end
+
+    def replay!(expression, data = {}, rule_version:, &block)
+      evaluate_version(expression, data, rule_version, :strict, &block)
+    end
+
+    # versions still available for a function name, newest last
+    def function_versions(name)
+      @function_registry.versions_for(name)
+    end
+
+    def function_version(name)
+      @function_registry.current_version(name)
     end
 
     def disable_cache
@@ -146,23 +220,171 @@ module Dentaku
       return expression.map { |e| ast(e) } if expression.is_a? Array
       return expression.transform_values { |e| ast(e) } if expression.is_a? Hash
 
-      @ast_cache.fetch(expression) {
-        options = {
-          aliases: aliases,
-          case_sensitive: case_sensitive,
-          function_registry: @function_registry,
-          raw_date_literals: raw_date_literals
-        }
-
-        tokens = tokenizer.tokenize(expression, options)
-        Parser.new(tokens, options).parse.tap do |node|
-          @ast_cache[expression] = node if cache_ast?
-        end
-      }
+      ast_for(expression, effective_rule_version)
     end
 
     def load_cache(ast_cache)
       @ast_cache = ast_cache
+    end
+
+    private def standardize_function_name(name)
+      name.to_s.downcase
+    end
+
+    private def effective_rule_version
+      @function_registry.normalize_version(@rule_version)
+    end
+
+    private def next_function_version(name)
+      versions = @function_registry.versions_for(name)
+      versions.empty? ? 1 : versions.last + 1
+    end
+
+    # cache entries are either a plain node (legacy/current bindings) or a
+    # version => node map once a function has been re-versioned
+    private def cache_entry(expression, version = effective_rule_version)
+      return nil unless @ast_cache.is_a?(Hash) && @ast_cache.key?(expression)
+
+      entry = @ast_cache[expression]
+      return entry unless entry.is_a?(Hash)
+      return nil if entry.empty?
+
+      return entry[version] if version && entry.key?(version)
+
+      # unpinned lookups must never resolve to a frozen historical snapshot:
+      # they always re-parse against the live registry, and an older pinned
+      # rule with no matching snapshot has nothing to reuse either
+      nil
+    end
+
+    private def store_cache_entry(expression, node, version)
+      return unless cache_ast?
+
+      previous = @ast_cache[expression]
+      if previous.is_a?(Hash)
+        if version.nil?
+          # current parse: replace the current binding while keeping snapshots
+          current_key = current_cache_key(expression, node, previous)
+          previous[current_key] = node
+        else
+          previous[version] = node
+        end
+      elsif previous.nil?
+        @ast_cache[expression] = version.nil? ? node : { version => node }
+      else
+        @ast_cache[expression] = { pinned_version(expression, previous) => previous, version => node }
+      end
+    end
+
+    # the live binding an unpinned parse resolved to, keyed by the rule
+    # version of the newest function the formula calls
+    private def current_cache_key(expression, node, previous)
+      key = function_versions_in(node)
+              .map { |name| @function_registry.current_version(name) }
+              .compact.max
+      key || previous.keys.max
+    end
+
+    private def pinned_version(expression, node)
+      function_versions_in(node).map { |name| @function_registry.current_version(name) }.compact.min
+    end
+
+    private def function_versions_in(node)
+      AST::FunctionUsageVisitor.function_names(node)
+    end
+
+    private def ast_for(expression, version)
+      cached = cache_entry(expression, version)
+      return cached unless cached.nil?
+
+      parse_ast(expression, version).tap do |node|
+        store_cache_entry(expression, node, version)
+      end
+    end
+
+    private def parse_ast(expression, version)
+      registry = versioned_registry(version)
+      options = {
+        aliases: aliases,
+        case_sensitive: case_sensitive,
+        function_registry: registry,
+        raw_date_literals: raw_date_literals
+      }
+
+      tokens = tokenizer.tokenize(expression, options)
+      Parser.new(tokens, options).parse
+    end
+
+    # a registry view pinned to one rule boundary, without mutating the
+    # calculator's own registry
+    private def versioned_registry(version)
+      return @function_registry if version.nil? && effective_rule_version.nil?
+
+      @function_registry.dup.tap { |registry| registry.rule_version = version }
+    end
+
+    private def evaluate_version(expression, data, version, mode, &block)
+      previous_version = @rule_version
+      @rule_version = version
+      @function_registry.rule_version = version
+      context = evaluation_context(data, mode)
+      store(context) do
+        node = ast_for(expression, version)
+        unbound = node.dependencies(memory)
+        unless unbound.empty?
+          raise UnboundVariableError.new(unbound),
+                "no value provided for variables: #{unbound.uniq.join(', ')}"
+        end
+
+        node.value(memory)
+      end
+    rescue Dentaku::Error => ex
+      block.call(expression, ex) if block_given?
+    ensure
+      @rule_version = previous_version
+      @function_registry.rule_version = previous_version
+    end
+
+    private def affected_expressions(name)
+      return [] unless @ast_cache.is_a?(Hash)
+
+      @ast_cache.keys.select do |expression|
+        node = cached_node(expression)
+        node && function_versions_in(node).include?(name)
+      end
+    end
+
+    private def cached_node(expression)
+      entry = @ast_cache[expression]
+      entry.is_a?(Hash) ? entry.values.last : entry
+    end
+
+    # move current bindings of affected formulas into version-keyed snapshots
+    # so the new rule cannot evict the binding a saved trial depends on
+    private def freeze_affected_asts(expressions, version)
+      expressions.each_with_object({}) do |expression, snapshots|
+        node = cached_node(expression)
+        next unless node
+
+        snapshots[expression] = @ast_cache[expression]
+        entry = @ast_cache[expression]
+        unless entry.is_a?(Hash)
+          # first re-version: freeze the current binding under the rule that
+          # produced it; later re-versions keep accumulating snapshots
+          @ast_cache[expression] = { version => node }
+        end
+      end
+    end
+
+    private def rollback_function_update(name, version, expressions, snapshots)
+      @function_registry.unregister_version(name, version)
+      expressions.each do |expression|
+        if snapshots.key?(expression)
+          @ast_cache[expression] = snapshots[expression]
+        else
+          @ast_cache.delete(expression)
+        end
+      end
     end
 
     def clear_cache(pattern = :all)

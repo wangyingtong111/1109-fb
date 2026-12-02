@@ -23,6 +23,12 @@ module Dentaku
         []
       end
 
+      # generic traversal hook; node classes with children override `accept`
+      # with a specific visitor method, while leaf nodes simply do nothing
+      def accept(visitor)
+        visitor.visit_node(self) if visitor.respond_to?(:visit_node)
+      end
+
       # whether this subtree may be evaluated during dependency resolution
       # without running volatile user code; a property of the parsed AST,
       # computed once and memoized
