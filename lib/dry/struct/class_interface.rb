@@ -122,6 +122,67 @@ module Dry
         attributes(extracted_schema)
       end
 
+      # Build a standalone struct class projecting a subset of this struct's
+      # attributes. The projection is a frozen snapshot: it is not a subclass
+      # of the source struct, so attributes added to the source later on
+      # don't propagate to it, and the source schema is left untouched.
+      # Accepted input, accessors and reflection ({.attribute_names}) all
+      # match the projected subset.
+      #
+      # @example keep only the listed attributes
+      #   class InternalContract < Dry::Struct
+      #     attribute :code, Types::String
+      #     attribute :ref, Types::String
+      #   end
+      #
+      #   StoreContract = InternalContract.projection(:code)
+      #
+      #   StoreContract.attribute_names # => [:code]
+      #   StoreContract.new(code: "C-1") # => #<StoreContract code="C-1">
+      #
+      # @example exclude specific attributes
+      #   StoreContract = InternalContract.projection(except: :ref)
+      #
+      # @example add attributes of its own
+      #   StoreContract = InternalContract.projection(:code) do
+      #     attribute :locale, Types::String
+      #   end
+      #
+      # @param keys [Array<Symbol>] names of attributes to keep
+      # @param except [Symbol, Array<Symbol>] names of attributes to exclude
+      # @yield
+      #   Evaluated in the context of the projected class, so it can define
+      #   additional attributes of its own
+      # @return [Class<Dry::Struct>]
+      # @raise [ArgumentError] when both a list of keys and :except are given,
+      #   or neither is
+      # @raise [ProjectionError] when a listed attribute is not defined on the
+      #   source struct
+      # @raise [RepeatedAttributeError] when the block redefines a projected
+      #   attribute
+      def projection(*keys, except: Undefined, &block)
+        if Undefined.equal?(except)
+          if keys.empty?
+            raise ::ArgumentError, "pass at least one attribute name or use :except"
+          end
+
+          selected = keys.flatten.map(&:to_sym)
+          unknown = selected - attribute_names
+        else
+          unless keys.empty?
+            raise ::ArgumentError, "pass either a list of attribute names or :except, not both"
+          end
+
+          excluded = Array(except).map(&:to_sym)
+          unknown = excluded - attribute_names
+          selected = attribute_names - excluded
+        end
+
+        raise ProjectionError.new(unknown, self) unless unknown.empty?
+
+        build_projection(selected, &block)
+      end
+
       # Adds an omittable (key is not required on initialization) attribute for this {Struct}
       #
       # @example
@@ -423,6 +484,37 @@ module Dry
         type.is_a?(::Class) && type <= Struct
       end
       private :struct?
+
+      # Builds a standalone struct class carrying the selected subset of
+      # this struct's schema keys, preserving their types and whether they
+      # are omittable
+      #
+      # @param [Array<Symbol>] selected
+      # @return [Class<Dry::Struct>]
+      def build_projection(selected, &block)
+        projected = Class.new(Struct)
+
+        schema.keys.each do |key|
+          next unless selected.include?(key.name)
+
+          if key.required?
+            projected.attribute(key.name, key.type)
+          else
+            projected.attribute?(key.name, key.type)
+          end
+        end
+
+        if block
+          begin
+            projected.class_eval(&block)
+          rescue RepeatedAttributeError => error
+            raise RepeatedAttributeError.new(error.key, source: self)
+          end
+        end
+
+        projected
+      end
+      private :build_projection
 
       # Constructs a type
       #

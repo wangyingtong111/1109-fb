@@ -9,6 +9,8 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ### Added
 
+- Added `Dry::Struct.projection` for generating a standalone struct class from a subset of a struct's attributes. The projection is a frozen snapshot: attributes added to the source struct later don't propagate to it, and the source schema is left untouched. Attributes can be selected by name, excluded with `except:`, and the projection can define its own attributes in a block. Unknown attribute names raise `Dry::Struct::ProjectionError` naming the source struct, and conflicting attribute definitions raise a source-aware `Dry::Struct::RepeatedAttributeError`
+
 ### Changed
 
 ### Deprecated

@@ -7,10 +7,31 @@ module Dry
 
     # Raised when defining duplicate attributes
     class RepeatedAttributeError < ::ArgumentError
+      # @return [Symbol] name of the duplicated attribute
+      attr_reader :key
+
       # @param [Symbol] key
       #   attribute name that is the same as previously defined one
-      def initialize(key)
-        super("Attribute :#{key} has already been defined")
+      # @param [Dry::Struct, nil] source
+      #   struct the attribute was originally projected from
+      def initialize(key, source: nil)
+        @key = key
+        message = +"Attribute :#{key} has already been defined"
+        message << " (projected from #{source})" if source
+        super(message)
+      end
+    end
+
+    # Raised when a projection references attributes the source struct
+    # doesn't define
+    class ProjectionError < ::ArgumentError
+      # @param [Array<Symbol>] keys
+      #   attribute names missing on the source struct
+      # @param [Dry::Struct] source
+      #   struct the projection was generated from
+      def initialize(keys, source)
+        list = keys.map { |key| ":#{key}" }.join(", ")
+        super("Cannot project #{list}: not defined on #{source}")
       end
     end
 
