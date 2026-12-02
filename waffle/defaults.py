@@ -18,6 +18,21 @@ FLAG_DEFAULT = False
 SAMPLE_DEFAULT = False
 SWITCH_DEFAULT = False
 
+# Non-boolean outcomes used by read-only/preview evaluation.
+
+
+class _Unresolved(str):
+    """A readable sentinel that behaves as false for legacy truthiness checks."""
+
+    __slots__ = ()
+
+    def __bool__(self) -> bool:
+        return False
+
+
+UNCONFIGURED = _Unresolved('unconfigured')
+UNDETERMINED = _Unresolved('undetermined')
+
 READ_FROM_WRITE_DB = False
 
 CREATE_MISSING_FLAGS = False
