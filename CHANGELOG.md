@@ -5,6 +5,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+* Add `ISO3166::Historical`, an immutable versioned mapping subsystem that replays external jurisdiction literals against the protocol and year actually in force. It supports per-protocol namespaces, date-based candidate resolution without guessing from the newest release, retired-region read-only access, ambiguous interval reporting on import, and is fully isolated from the current-version cache
 * Anchor `postal_code_format` with `\z` instead of `\Z` so the generated regex no longer accepts a trailing newline (e.g. `"123456\n"` is now correctly rejected). Fixes #902
 * `ISO3166::Data.register` no longer mutates the `translations` hash passed by the caller (it was transforming the caller's keys to symbols in place)
 
