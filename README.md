@@ -64,6 +64,28 @@ song = SongRepresenter.new(song).from_json(%{ {"title":"Roxanne"} })
 
 Note that parsing hashes per default does [require string keys](https://trailblazer.to/2.1/docs/representable.html#representable-api-symbol-keys) and does _not_ pick up symbol keys.
 
+## Partial Representations
+
+Pass `partial:` to render or parse only an explicit set of properties. Missing
+properties are not treated as edits and do not trigger defaults.
+
+```ruby
+profile.from_hash({"people" => []}, partial: [:people])
+profile.to_hash(partial: [:people])
+```
+
+The resulting view exposes the fields it actually rendered. Passing its receipt
+to another view preserves that round-trip boundary.
+
+```ruby
+document = outbound.to_hash(partial: [:people])
+editable.from_hash(document, partial: outbound.receipt)
+```
+
+In partial mode, an explicit `nil` clears a property only when the property
+declares `render_nil: true`. Full rendering and parsing keep their existing
+defaults, filtering, and `render_nil` behavior.
+
 
 ## Collections
 

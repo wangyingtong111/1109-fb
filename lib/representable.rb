@@ -10,6 +10,7 @@ require "representable/deserializer"
 require "representable/serializer"
 require "representable/binding"
 require "representable/pipeline"
+require "representable/partial"
 require "representable/insert" # Pipeline::Insert
 require "representable/cached"
 require "representable/for_collection"
@@ -44,6 +45,7 @@ private
   # Reads values from +doc+ and sets properties accordingly.
   def update_properties_from(doc, options, format)
     propagated_options = normalize_options(**options)
+    Partial.state(propagated_options).begin_parse if Partial.active?(propagated_options)
 
     representable_map!(doc, propagated_options, format, :uncompile_fragment)
     represented
@@ -52,8 +54,10 @@ private
   # Compiles the document going through all properties.
   def create_representation_with(doc, options, format)
     propagated_options = normalize_options(**options)
+    Partial.state(propagated_options).begin_render if Partial.active?(propagated_options)
 
     representable_map!(doc, propagated_options, format, :compile_fragment)
+    Partial.state(propagated_options).commit_render if Partial.active?(propagated_options)
     doc
   end
 
@@ -73,7 +77,7 @@ private
   end
 
   def normalize_options(user_options: {}, **options)
-    { user_options: user_options }.merge(options)
+    Partial.configure!({ user_options: user_options }.merge(options), representable_partial_state)
   end
 
   # Prepares options for a particular nested representer.
@@ -86,7 +90,48 @@ private
 
     # nested params:
     child_options.merge!(options[binding.name.to_sym]) if options[binding.name.to_sym]
+    Partial.propagate!(child_options, options, binding.name)
     child_options
+  end
+
+  public
+
+  def representable_partial_state
+    @representable_partial_state ||= Partial::State.new
+  end
+
+  alias_method :partial_state, :representable_partial_state
+
+  def representable_receipt
+    representable_partial_state.receipt
+  end
+
+  alias_method :partial_receipt, :representable_receipt
+  alias_method :last_receipt, :representable_receipt
+  alias_method :receipt, :representable_receipt
+
+  def selected_fields
+    representable_partial_state.selected_fields
+  end
+
+  def written_fields
+    representable_partial_state.written_fields
+  end
+
+  alias_method :pending_fields, :written_fields
+
+  def rendered_fields
+    representable_partial_state.rendered_fields
+  end
+
+  alias_method :round_trip_fields, :rendered_fields
+
+  def deleted_fields
+    representable_partial_state.deleted_fields
+  end
+
+  def clear_pending!
+    representable_partial_state.clear_pending
   end
 
   def representable_attrs

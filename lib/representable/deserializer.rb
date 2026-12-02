@@ -8,8 +8,16 @@ module Representable
 
   AssignFragment = ->(input, options) { options[:fragment] = input }
 
-  ReadFragment = ->(input, options) { options[:binding].read(input, options[:as]) }
-  Reader = ->(input, options) { options[:binding].evaluate_option(:reader, input, options) }
+  ReadFragment = ->(input, options) do
+    value = options[:binding].read(input, options[:as])
+    options[:binding].record_selected(options, value) unless Binding::FragmentNotFound == value
+    value
+  end
+  Reader = ->(input, options) do
+    value = options[:binding].evaluate_option(:reader, input, options)
+    options[:binding].record_selected(options, value) unless Binding::FragmentNotFound == value
+    value
+  end
 
   StopOnNotFound = ->(input, _options) do
     Binding::FragmentNotFound == input ? Pipeline::Stop : input
@@ -20,11 +28,18 @@ module Representable
   end
 
   OverwriteOnNil = ->(input, options) do
-    input.nil? ? (SetValue.(input, options); Pipeline::Stop) : input
+    next input unless input.nil?
+    next Pipeline::Stop if Partial.active?(options[:options] || {}) && !options[:binding].nil_clearable?
+
+    SetValue.(input, options)
+    Pipeline::Stop
   end
 
   Default = ->(input, options) do
-    Binding::FragmentNotFound == input ? options[:binding][:default] : input
+    next input unless Binding::FragmentNotFound == input
+    next Pipeline::Stop if Partial.active?(options[:options] || {})
+
+    options[:binding][:default]
   end
 
   SkipParse = ->(input, options) do
@@ -61,12 +76,25 @@ module Representable
     Instance = ->(input, options) { options[:binding].evaluate_option(:instance, input, options)||
         raise( DeserializeError.new(":instance did not return class constant for `#{options[:binding].name}`.")) }
     Class    = ->(input, options) do
-      object_class = options[:binding].evaluate_option(:class, input, options) ||
+      binding = options[:binding]
+      object_class = binding.evaluate_option(:class, input, options) ||
         raise( DeserializeError.new(":class did not return class constant for `#{options[:binding].name}`."))
-      object_class.new
+
+      existing = existing_object(binding, object_class, options) if Partial.active?(options[:options] || {})
+      existing || object_class.new
     end # FIXME: no additional args passed here, yet.
 
     Populator = ->(*) { raise "Populator: implement me!" }
+
+    def self.existing_object(binding, object_class, options)
+      context = binding.send(:exec_context, options)
+      value = context.public_send(binding.getter)
+      value = value[options[:index]] if binding.array? && value.respond_to?(:[]) && options.key?(:index)
+
+      value if value.is_a?(object_class)
+    rescue NoMethodError
+      nil
+    end
   end
 
   # CreateObject = Function::CreateObject.new
@@ -87,8 +115,17 @@ module Representable
     options[:binding][:parse_filter].(input, options)
   end
 
-  Setter   = ->(input, options) { options[:binding].evaluate_option(:setter, input, options) }
-  SetValue = ->(input, options) { options[:binding].send(:exec_context, options).send(options[:binding].setter, input) }
+  Setter = ->(input, options) do
+    binding = options[:binding]
+    binding.set_value(input, options) { binding.evaluate_option(:setter, input, options) }
+  end
+
+  SetValue = ->(input, options) do
+    binding = options[:binding]
+    binding.set_value(input, options) do
+      binding.send(:exec_context, options).send(binding.setter, input)
+    end
+  end
 
 
   Stop = ->(*) { Pipeline::Stop }
@@ -96,6 +133,7 @@ module Representable
   If = ->(input, options) { options[:binding].evaluate_option(:if, nil, options) ? input : Pipeline::Stop }
 
   StopOnExcluded = ->(input, options) do
+    return Pipeline::Stop if options[:options] && !Partial.selected?(options[:options], options[:binding].name)
     return input unless options[:options]
     return input unless props = (options[:options][:exclude] || options[:options][:include])
 

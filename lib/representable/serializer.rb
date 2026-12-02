@@ -6,7 +6,9 @@ module Representable
   GetValue = ->(_input, options) { options[:binding].send(:exec_context, options).public_send(options[:binding].getter) }
 
   Writer = ->(input, options) do
-    options[:binding].evaluate_option(:writer, input, options)
+    binding = options[:binding]
+    binding.evaluate_option(:writer, input, options)
+    binding.record_rendered(options, input)
     Pipeline::Stop
   end
 
@@ -45,7 +47,11 @@ module Representable
     input.send(binding.serialize_method, options_for_nested)
   end
 
-  WriteFragment = ->(input, options) { options[:binding].write(options[:doc], input, options[:as]) }
+  WriteFragment = ->(input, options) do
+    options[:binding].write(options[:doc], input, options[:as]).tap do
+      options[:binding].record_rendered(options, input)
+    end
+  end
 
   As = ->(input, options) { options[:binding].evaluate_option(:as, input, options) }
 

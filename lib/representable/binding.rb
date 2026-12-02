@@ -80,6 +80,46 @@ module Representable
       value
     end
 
+    def partial?(options)
+      Partial.active?(options[:options] || {})
+    end
+
+    def selected?(options)
+      Partial.selected?(options[:options] || {}, name)
+    end
+
+    # In a partial operation, nil is an explicit clear only when the property
+    # declares that nil is part of its representation.
+    def nil_clearable?
+      !!(self[:render_nil] || self[:nilable] || self[:write_nil] || self[:allow_nil] || self[:clear_nil])
+    end
+
+    def set_value(input, options)
+      return yield unless partial?(options)
+
+      partial_state = Partial.state(options[:options])
+      Partial.record_selected(options[:options], name, input)
+
+      return input if unchanged?(input, options)
+
+      yield.tap do
+        partial_state.record_written(name, input) if partial_state
+        Partial.record_written(options[:options], name, input)
+      end
+    end
+
+    def record_rendered(options, value)
+      return unless partial?(options)
+
+      Partial.record_rendered(options[:options], name, value)
+    end
+
+    def record_selected(options, value=nil)
+      return unless partial?(options)
+
+      Partial.record_selected(options[:options], name, value)
+    end
+
     attr_accessor :cached_representer
 
     require 'representable/pipeline_factories'
@@ -95,6 +135,21 @@ module Representable
 
     def exec_context(options)
       @exec_context.call(options)
+    end
+
+    def unchanged?(input, options)
+      current = exec_context(options).public_send(getter)
+
+      if input.respond_to?(:empty?) && input.empty? && current.respond_to?(:empty?) && current.empty?
+        return true
+      end
+
+      # A nested representer may have updated the existing object in place.
+      return false if representable?
+
+      current == input
+    rescue NoMethodError
+      false
     end
 
     def parse_pipeline(input, options)
