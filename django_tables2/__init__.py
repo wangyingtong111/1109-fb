@@ -14,7 +14,7 @@ from .columns import (
     URLColumn,
 )
 from .config import RequestConfig
-from .paginators import LazyPaginator
+from .paginators import LazyPaginator, PaginationReceipt
 from .tables import Table, table_factory
 from .utils import A
 from .views import MultiTableMixin, SingleTableMixin, SingleTableView
@@ -43,4 +43,5 @@ __all__ = (
     "SingleTableView",
     "MultiTableMixin",
     "LazyPaginator",
+    "PaginationReceipt",
 )

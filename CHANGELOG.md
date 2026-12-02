@@ -1,6 +1,11 @@
 # Change log
 
 ## unreleased
+- Add `PaginationReceipt` and `LazyPaginator.page_with_receipt()`, allowing batch
+  consumers to distinguish an estimated lower bound of the number of pages from a
+  verified last page without running a count query. A confirmed last page is no
+  longer downgraded when earlier pages of the same pagination view are probed, and
+  an orphan tail now confirms the previous full page as the last one.
 - Restore the previous `table.context` after `{% render_table %}` instead of deleting it,
   fixing an `AttributeError` when the tag is used on the same table instance twice in the same rendering pass.
 - Add trove classifier for Django 6.1

@@ -375,6 +375,12 @@ Views, view mixins and paginators
 
 .. autoclass:: django_tables2.paginators.LazyPaginator
 
+`.PaginationReceipt`
+~~~~~~~~~~~~~~~~~~~~
+
+.. autoclass:: django_tables2.paginators.PaginationReceipt
+    :members:
+
 
 
 See :doc:`internal` for internal classes.
