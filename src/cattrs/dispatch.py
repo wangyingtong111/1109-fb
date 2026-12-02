@@ -186,8 +186,28 @@ class MultiStrategyDispatch(Generic[Hook]):
     def get_num_fns(self) -> int:
         return self._function_dispatch.get_num_fns()
 
-    def copy_to(self, other: MultiStrategyDispatch, skip: int = 0) -> None:
+    def iter_cls_hooks(self) -> list[tuple[TargetType, Hook]]:
+        """Return the explicitly class-registered (singledispatch) hooks.
+
+        The fallback ``_DispatchNotFound`` marker registered for ``object``
+        is excluded, so only real, explicitly registered hooks are returned.
+        The pairs are safe to re-register on another dispatch instance.
+        """
+        return [
+            (typ, hook)
+            for typ, hook in self._single_dispatch.registry.items()
+            if typ is not object and hook is not _DispatchNotFound
+        ]
+
+    def copy_to(
+        self,
+        other: MultiStrategyDispatch,
+        skip: int = 0,
+        exclude: frozenset[TargetType] | set[TargetType] | None = None,
+    ) -> None:
         self._function_dispatch.copy_to(other._function_dispatch, skip=skip)
         for cls, fn in self._single_dispatch.registry.items():
+            if exclude is not None and cls in exclude:
+                continue
             other._single_dispatch.register(cls, fn)
         other.clear_cache()

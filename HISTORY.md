@@ -13,6 +13,7 @@ Our backwards-compatibility policy can be found [here](https://github.com/python
 
 ## NEXT
 
+- Fix forked converters (`Converter.copy`) freezing the parent's generated un/structuring functions. Class-registered generated hooks are now re-anchored onto the clone as regenerating factories, so hooks registered on the fork reach already-generated nested and recursive objects, while hand-written hooks and confirmed batches keep their original behavior. Manually registered union structure hooks (including the tagged union strategy) are also carried over to the copy again.
 - Fix the msgspec converter passing typed deques directly to the encoder, which cannot serialize them. Deques are now unstructured into lists, including when nested in attrs classes or dataclasses.
   ([#818](https://github.com/python-attrs/cattrs/issues/818) [#819](https://github.com/python-attrs/cattrs/pull/819))
 

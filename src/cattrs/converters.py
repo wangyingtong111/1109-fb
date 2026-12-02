@@ -1095,6 +1095,11 @@ class BaseConverter:
         self._unstructure_func.copy_to(res._unstructure_func, self._unstruct_copy_skip)
         self._structure_func.copy_to(res._structure_func, self._struct_copy_skip)
 
+        # The union structure registry lives outside the dispatch registries,
+        # so it has to be copied explicitly; otherwise derived converters would
+        # silently lose manually registered union (and tagged-union) hooks.
+        res._union_struct_registry.update(self._union_struct_registry)
+
         return res
 
 
@@ -1525,12 +1530,100 @@ class Converter(BaseConverter):
             use_alias=(use_alias if use_alias is not None else self.use_alias),
         )
 
+        generated = self._generated_hook_types()
+        struct_exclude, unstruct_exclude = generated
         self._unstructure_func.copy_to(
-            res._unstructure_func, skip=self._unstruct_copy_skip
+            res._unstructure_func,
+            skip=self._unstruct_copy_skip,
+            exclude=unstruct_exclude,
         )
-        self._structure_func.copy_to(res._structure_func, skip=self._struct_copy_skip)
+        self._structure_func.copy_to(
+            res._structure_func,
+            skip=self._struct_copy_skip,
+            exclude=struct_exclude,
+        )
+
+        res._union_struct_registry.update(self._union_struct_registry)
+        self._rebind_generated_hooks(res, generated)
 
         return res
+
+    def _generated_hook_types(self) -> tuple[set[Any], set[Any]]:
+        """Find class hooks that are generated dict functions.
+
+        Generated functions carry an ``overrides`` attribute and are registered
+        for attrs/dataclass classes. They bake nested handlers in at generation
+        time, so copying them verbatim would freeze the parent converter's
+        configuration into the clone.
+        """
+        structure_types: set[Any] = set()
+        unstructure_types: set[Any] = set()
+        for dispatch, target in (
+            (self._structure_func, structure_types),
+            (self._unstructure_func, unstructure_types),
+        ):
+            for cl, hook in dispatch.iter_cls_hooks():
+                if has(cl) and hasattr(hook, "overrides"):
+                    target.add(cl)
+        return structure_types, unstructure_types
+
+    def _rebind_generated_hooks(
+        self,
+        clone: Converter,
+        generated: tuple[set[Any], set[Any]],
+    ) -> None:
+        """Re-anchor generated class hooks onto the clone.
+
+        Generated un/structuring functions resolve nested attribute handlers at
+        generation time and bake them in as defaults. Copied verbatim, such a
+        function would keep dispatching through handlers captured from the
+        parent converter, so a hook registered later on the clone (a new way to
+        parse a field, for example) could never reach already-generated nested
+        objects.
+
+        Such hooks are therefore turned into per-type factories on the clone.
+        Each factory regenerates the function lazily against the clone, so
+        nested handlers are resolved from the clone's own configuration, and
+        re-registering a hook invalidates the cache like for any other factory.
+        The original per-field overrides are preserved. Arbitrary hand-written
+        hooks (without the generated ``overrides`` marker) stay copied verbatim,
+        keeping their explicit precedence over generated machinery.
+        """
+        structure_types, unstructure_types = generated
+
+        for cl in structure_types:
+            overrides = self._structure_func._single_dispatch.registry[cl].overrides
+            clone.register_structure_hook_factory(
+                lambda typ, _cl=cl: typ is _cl,
+                lambda typ, converter, _cl=cl, _ov=dict(overrides): (
+                    make_dict_structure_fn(
+                        _cl,
+                        converter,
+                        _cattrs_forbid_extra_keys=converter.forbid_extra_keys,
+                        _cattrs_prefer_attrib_converters=(
+                            converter._prefer_attrib_converters
+                        ),
+                        _cattrs_detailed_validation=converter.detailed_validation,
+                        _cattrs_use_alias=converter.use_alias,
+                        **_ov,
+                    )
+                ),
+            )
+
+        for cl in unstructure_types:
+            overrides = self._unstructure_func._single_dispatch.registry[cl].overrides
+            clone.register_unstructure_hook_factory(
+                lambda typ, _cl=cl: typ is _cl,
+                lambda typ, converter, _cl=cl, _ov=dict(overrides): (
+                    make_dict_unstructure_fn(
+                        _cl,
+                        converter,
+                        _cattrs_omit_if_default=converter.omit_if_default,
+                        _cattrs_use_alias=converter.use_alias,
+                        **_ov,
+                    )
+                ),
+            )
 
 
 GenConverter: TypeAlias = Converter
