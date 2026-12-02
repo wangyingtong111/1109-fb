@@ -39,6 +39,7 @@ from typing import Any, Iterable, Iterator, NamedTuple, TypeVar, overload
 from .. import errors
 from .context import Context
 from .rule import Rule
+from .view import SymbolView, iter_rule_symbols, make_view_context
 
 class ChainEntry(NamedTuple):
     """
@@ -115,6 +116,8 @@ class Chain(object):
         self._lock = threading.Lock()
         self.context = context
         """The context that is used for compiling rules that are specified as text."""
+        self.view: SymbolView | None = None
+        """The :py:class:`.SymbolView` that a :py:meth:`.derive` call reinterpreted this chain with, or ``None`."""
         self.default_value = default_value
         """The *default_value* parameter from :py:meth:`~__init__`."""
         self._entries: tuple[ChainEntry, ...] = ()
@@ -142,7 +145,7 @@ class Chain(object):
             raise IndexError('chain index out of range') from None
 
     def __getstate__(self) -> dict[str, Any]:
-        return {'context': self.context, 'default_value': self.default_value, 'entries': self._entries}
+        return {'context': self.context, 'default_value': self.default_value, 'entries': self._entries, 'view': self.view}
 
     def __iter__(self) -> Iterator[ChainEntry]:
         # return the tuple's iterator directly so the entries are captured when iter() is called
@@ -162,6 +165,8 @@ class Chain(object):
         self.context = state['context']
         self.default_value = state['default_value']
         self._entries = state['entries']
+        # chains pickled before SymbolView existed have no view, so they restore as an ordinary chain
+        self.view = state.get('view')
         # recreate the lock which can not be pickled
         self._lock = threading.Lock()
 
@@ -170,6 +175,42 @@ class Chain(object):
         if isinstance(rule, str):
             rule = Rule(rule, context=self.context)
         return ChainEntry(rule, value)
+
+    def derive(self: _ChainT, view: SymbolView) -> _ChainT:
+        """
+        Derive a trial chain from this one by reinterpreting the default directory with *view*. The original chain is
+        never modified and the returned chain is built atomically: if any rule fails to compile under the view, the
+        exception propagates and this chain stays usable as it was.
+
+        Only rules that were compiled against this chain's shared :py:attr:`.context` (the default view) and that
+        reference a symbol bound by *view* are recompiled. Rules given as prebuilt :py:class:`.Rule` instances keep
+        their own context, including its type definitions, and are carried over unchanged because they were explicitly
+        bound to their own interpretation. Rules that do not reference a bound symbol are also shared as-is because the
+        view cannot change their result. Re-deriving from an already derived chain therefore leaves both earlier
+        versions untouched.
+
+        The new chain keeps the :py:attr:`.default_value` and the entry order of this one. Slicing a chain keeps
+        producing an independent snapshot; it does not apply or replace any view.
+
+        :param view: The local symbol interpretation to apply.
+        :type view: :py:class:`.SymbolView`
+        :return: A new chain whose default-context rules have been recompiled under *view*.
+        """
+        if not isinstance(view, SymbolView):
+            raise TypeError('view must be a SymbolView instance, not {0}'.format(type(view).__name__))
+        derived_context = make_view_context(self.context, view)
+        bound_symbols = view.symbols
+        derived_entries: list[ChainEntry] = []
+        # compile every affected rule into a temporary list first so a failure leaves this chain and its entries intact
+        for entry in self._entries:
+            rule = entry.rule
+            if rule.context is self.context and bound_symbols.intersection(iter_rule_symbols(rule)):
+                rule = rule.__class__(rule.text, context=derived_context)
+            derived_entries.append(ChainEntry(rule, entry.value))
+        derived = self.__class__(default_value=self.default_value, context=derived_context)
+        derived._entries = tuple(derived_entries)
+        derived.view = view
+        return derived
 
     def append(self, rule: Rule | str, value: Any) -> ChainEntry:
         """

@@ -7,6 +7,24 @@ this list is curated by the development team for note worthy changes.
 Version 5.x.x
 -------------
 
+Unreleased
+^^^^^^^^^^
+
+* Added :py:class:`~rule_engine.engine.SymbolView` and :py:meth:`~rule_engine.engine.Chain.derive` for trying a
+  published rule chain against another business directory without editing the rules. A view only reinterprets the
+  symbols it binds: rules compiled against the chain's shared context that reference a bound symbol are recompiled in
+  a derived context, prebuilt :py:class:`~rule_engine.engine.Rule` instances keep their own context and type
+  definitions, and rules that do not reference a bound symbol are shared unchanged. Derivation is atomic and does not
+  modify the source chain, so a failed recompile leaves the original chain usable and a later derivation only
+  recompiles the affected rules. :py:class:`~rule_engine.engine.FieldBinding` can rename the source key, translate
+  values through a directory (e.g. the internal code ``'ENG'`` back to the display name ``'Engineering'``) or both,
+  and :py:meth:`~rule_engine.engine.SymbolView.trace` records the key source that each resolution actually used.
+* Re-deriving from an already derived chain stacks the new view on the previous one without changing either earlier
+  version. Slicing a chain still returns an independent snapshot and never applies a view.
+* Added read-only :py:attr:`~rule_engine.engine.Context.resolver` and
+  :py:attr:`~rule_engine.engine.Context.type_resolver` properties so derived contexts can delegate the symbols they
+  do not reinterpret.
+
 Version 5.2.0
 ^^^^^^^^^^^^^
 

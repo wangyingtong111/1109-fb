@@ -39,7 +39,10 @@ from .engine import type_resolver_from_dict
 from .engine import type_resolver_from_sqlalchemy
 from .engine import Chain
 from .engine import Context
+from .engine import FieldBinding
 from .engine import Rule
+from .engine import ResolutionTrace
+from .engine import SymbolView
 
 from .errors import AttributeResolutionError
 from .errors import ChainExhaustedError
@@ -58,8 +61,11 @@ __all__ = (
     'DataType',
     'EngineError',
     'EvaluationError',
+    'FieldBinding',
     'Rule',
+    'ResolutionTrace',
     'RuleSyntaxError',
+    'SymbolView',
     'SymbolResolutionError',
     'resolve_attribute',
     'resolve_item',

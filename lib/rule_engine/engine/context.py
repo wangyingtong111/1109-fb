@@ -423,6 +423,24 @@ class Context(object):
         assert isinstance(storage, _ThreadLocalStorage)
         return storage
 
+    @property
+    def resolver(self) -> Callable[[Any, str], Any]:
+        """
+        The callback that resolves symbol names to values for the default (``None``) scope, as given to
+        :py:meth:`~__init__`. This is exposed so a derived context such as a
+        :py:class:`~rule_engine.engine.SymbolView` can delegate the symbols it does not reinterpret.
+        """
+        return self.__resolver
+
+    @property
+    def type_resolver(self) -> Callable[[str], _DataTypeDef]:
+        """
+        The callback that resolves symbol names to their parse-time type, as given to :py:meth:`~__init__`. This is
+        exposed so a derived context such as a :py:class:`~rule_engine.engine.SymbolView` can delegate the symbols it
+        does not reinterpret.
+        """
+        return self.__type_resolver
+
     def resolve(self, thing: Any, name: str, scope: str | None = None) -> Any:
         """
         The method to use for resolving symbols names to values. This function must return a compatible value for the

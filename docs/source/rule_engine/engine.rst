@@ -28,6 +28,20 @@ Classes
    :special-members: __init__
    :undoc-members:
 
+.. autoclass:: SymbolView
+   :members:
+   :show-inheritance:
+   :special-members: __init__
+   :undoc-members:
+
+.. autoclass:: FieldBinding
+   :members:
+   :show-inheritance:
+
+.. autoclass:: ResolutionTrace
+   :members:
+   :show-inheritance:
+
 .. autoclass:: ChainEntry
    :members:
    :show-inheritance:
