@@ -51,6 +51,14 @@ cattrs.errors module
    :undoc-members:
    :show-inheritance:
 
+cattrs.graph module
+-------------------
+
+.. automodule:: cattrs.graph
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 cattrs.fns module
 -----------------
 

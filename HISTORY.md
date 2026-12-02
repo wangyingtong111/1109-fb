@@ -13,6 +13,13 @@ Our backwards-compatibility policy can be found [here](https://github.com/python
 
 ## NEXT
 
+- Added a selective shared-reference graph reading mode (`cattrs.graph.GraphReader`).
+  Registered node classes may be defined once under an identifier key and referenced
+  by number from anywhere in the same document, preserving object identity through
+  cycles; ordinary objects and dictionaries keep following the existing rules.
+  Read failures are grouped in `GraphStructureError` with document-based paths, and
+  `GraphReader.write` emits one definition per shared node.
+
 - Fix the msgspec converter passing typed deques directly to the encoder, which cannot serialize them. Deques are now unstructured into lists, including when nested in attrs classes or dataclasses.
   ([#818](https://github.com/python-attrs/cattrs/issues/818) [#819](https://github.com/python-attrs/cattrs/pull/819))
 

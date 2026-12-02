@@ -42,6 +42,7 @@ caption: User Guide
 
 customizing
 strategies
+graph
 recipes
 validation
 preconf
