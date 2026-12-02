@@ -5,6 +5,26 @@ module Representable
   autoload :Populator, "representable/populator"
   autoload :Option, "representable/option"
 
+  FILTER_OPTIONS = [:parse_filter, :render_filter].freeze
+
+  # Creates a named pipeline step for configuration-time replacement and
+  # deletion.
+  def self.Filter(name, function=nil, &block)
+    Pipeline::Step.new(name, function, &block)
+  end
+
+  def self.ReplaceFilter(target, function, **options)
+    Pipeline::Replace.new(target, function, **options)
+  end
+
+  def self.DeleteFilter(target=nil, **options)
+    Pipeline::Delete.new(target, **options)
+  end
+
+  def self.AppendFilter(function, name: nil)
+    Pipeline::Append.new(function, name: name)
+  end
+
   # Created at class compile time. Keeps configuration options for one property.
   class Definition < ::Declarative::Definitions::Definition
 
@@ -28,11 +48,32 @@ module Representable
     def merge!(options, &block)
       options = options.clone
 
-      options[:parse_filter]  = @options[:parse_filter].push(*options[:parse_filter])
-      options[:render_filter] = @options[:render_filter].push(*options[:render_filter])
+      FILTER_OPTIONS.each do |name|
+        options[name] = options.key?(name) ?
+          updated_filter(name, options[name], append_plain: true) :
+          @options[name]
+      end
 
       setup!(options, &block) # FIXME: this doesn't yield :as etc.
       self
+    end
+
+    # Used by Declarative's inherited property machinery. Plain filters append
+    # when the property is explicitly inherited; otherwise they replace the
+    # corresponding leading filters. Update operations always replace or delete
+    # the addressed step.
+    def merge(options)
+      options = options.clone
+      inherited = options[:inherit]
+      merged     = super
+
+      FILTER_OPTIONS.each do |name|
+        next unless options.key?(name)
+
+        merged[name] = updated_filter(name, options[name], append_plain: inherited)
+      end
+
+      merged
     end
 
     def delete!(name)
@@ -87,6 +128,27 @@ module Representable
     end
 
   private
+    def updated_filter(name, replacement, append_plain:)
+      base = @options[name]
+      return Pipeline.update(base, replacement, stage: name, property: self.name) if update_operations?(replacement)
+
+      if append_plain
+        return Pipeline[*base, *Pipeline.operations_for(replacement)]
+      end
+
+      Pipeline.update(base, replacement, stage: name, property: self.name)
+    end
+
+    def update_operations?(replacement)
+      operations = Pipeline.operations_for(replacement)
+      operations.any? do |operation|
+        operation.is_a?(Pipeline::Replace) ||
+          operation.is_a?(Pipeline::Delete) ||
+          operation.is_a?(Pipeline::Append) ||
+          operation.is_a?(Pipeline::Step)
+      end
+    end
+
     def setup!(options, &block)
       handle_extend!(options)
       handle_as!(options)

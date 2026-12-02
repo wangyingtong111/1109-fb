@@ -1,3 +1,8 @@
+# 3.4.0
+
+* Allow derived representers to replace or delete inherited pipeline steps by name or index while preserving their order and sibling pipelines.
+* Support `pipeline_trace:` and `Pipeline#step_names` to inspect the executed filter order.
+
 # 3.3.1
 
 * Remove MultiJson deprecation.

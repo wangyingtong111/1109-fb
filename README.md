@@ -131,6 +131,33 @@ class AlbumRepresenter < Representable::Decorator
 end
 ```
 
+## Updating Inherited Filters
+
+A filter-only redefinition updates the inherited chain in place. Plain filters
+replace the leading inherited steps; the remaining steps keep their order. With
+`inherit: true`, plain filters append instead.
+
+```ruby
+class SongRepresenter < Representable::Decorator
+  include Representable::Hash
+
+  property :title, parse_filter: [
+    Representable.Filter(:normalize, ->(value, _options) { value.downcase }),
+    Representable.Filter(:source, ->(value, _options) { "#{value}-manual" })
+  ]
+end
+
+class CasePreservingSongRepresenter < SongRepresenter
+  property :title, parse_filter: Representable.ReplaceFilter(:normalize, ->(value, _options) { value })
+end
+```
+
+Use `Representable.DeleteFilter(:name)` or `Representable::Pipeline::Delete.new(index: 0)`
+to remove a step. Missing or ambiguous names raise a configuration error while
+the derived representer is defined. `Pipeline#step_names` and the
+`pipeline_trace:` option can be used to inspect the resulting order. If a name
+appears more than once, pass `occurrence:` (one-based) or `index:` (zero-based).
+
 ## More
 
 Representable has many more features and can literally parse and render any kind of document to an arbitrary Ruby object graph.
