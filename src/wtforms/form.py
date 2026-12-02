@@ -103,6 +103,10 @@ class BaseForm:
             lists of extra filter functions to run. Extra filters run
             after filters passed when creating the field. If the form
             has ``filter_<fieldname>``, it is the last extra filter.
+            For a :class:`~wtforms.fields.FormField`, the value may
+            instead be a dict of extra filters for the enclosed form,
+            applied only within that form. The given dict and the lists
+            it contains are never mutated.
         :param kwargs: Merged with ``data`` to allow passing existing
             data as parameters. Overwrites any duplicate keys in
             ``data``. Only used if ``formdata`` is not passed.
@@ -112,14 +116,25 @@ class BaseForm:
         if data is not None:
             kwargs = dict(data, **kwargs)
 
-        filters = extra_filters.copy() if extra_filters is not None else {}
+        filters = extra_filters if extra_filters is not None else {}
 
         for name, field in self._fields.items():
-            field_extra_filters = filters.get(name, [])
+            field_extra_filters = filters.get(name)
 
-            inline_filter = getattr(self, f"filter_{name}", None)
-            if inline_filter is not None:
-                field_extra_filters.append(inline_filter)
+            if isinstance(field_extra_filters, dict):
+                # Rules for a form enclosed by a FormField. Forward a copy
+                # so the enclosed form applies them at its own paths
+                # without touching the caller's config.
+                field_extra_filters = dict(field_extra_filters)
+            else:
+                # Build a new list for each field so that reusing the same
+                # ``extra_filters`` config across forms never leaks one
+                # form's inline filters into another.
+                field_extra_filters = list(field_extra_filters or ())
+
+                inline_filter = getattr(self, f"filter_{name}", None)
+                if inline_filter is not None:
+                    field_extra_filters.append(inline_filter)
 
             if obj is not None and hasattr(obj, name):
                 data = getattr(obj, name)
@@ -306,6 +321,10 @@ class Form(BaseForm, metaclass=FormMeta):
             lists of extra filter functions to run. Extra filters run
             after filters passed when creating the field. If the form
             has ``filter_<fieldname>``, it is the last extra filter.
+            For a :class:`~wtforms.fields.FormField`, the value may
+            instead be a dict of extra filters for the enclosed form,
+            applied only within that form. The given dict and the lists
+            it contains are never mutated.
         :param kwargs: Merged with ``data`` to allow passing existing
             data as parameters. Overwrites any duplicate keys in
             ``data``. Only used if ``formdata`` is not passed.

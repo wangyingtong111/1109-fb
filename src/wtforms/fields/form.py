@@ -15,6 +15,10 @@ class FormField(Field):
     :param separator:
         A string which will be suffixed to this field's name to create the
         prefix to enclosed fields. The default is fine for most uses.
+
+    The enclosing form may pass a dict of ``extra_filters`` under this
+    field's name to apply filters to the enclosed form's fields. The
+    rules only take effect within the enclosed form.
     """
 
     widget = widgets.TableWidget()
@@ -38,10 +42,15 @@ class FormField(Field):
             )
 
     def process(self, formdata, data=unset_value, extra_filters=None):
-        if extra_filters:
+        if extra_filters and not isinstance(extra_filters, dict):
             raise TypeError(
-                "FormField cannot take filters, as the encapsulateddata is not mutable."
+                "FormField cannot take filters, as the encapsulated"
+                " data is not mutable. A dict of extra filters for the"
+                " enclosed form's fields may be given instead."
             )
+
+        if not extra_filters:
+            extra_filters = None
 
         if data is unset_value:
             try:
@@ -56,6 +65,8 @@ class FormField(Field):
         if isinstance(data, dict):
             user_meta = data.get("meta") or {}
             data_kwargs = {k: v for k, v in data.items() if k != "meta"}
+            if extra_filters is not None:
+                data_kwargs["extra_filters"] = extra_filters
             self.form = self.form_class(
                 formdata=formdata,
                 prefix=prefix,
@@ -68,6 +79,7 @@ class FormField(Field):
                 obj=data,
                 prefix=prefix,
                 meta={"_parent_form": self._form},
+                extra_filters=extra_filters,
             )
 
     def post_process(self, formdata=None):

@@ -8,6 +8,12 @@ Unreleased
 - Fix :class:`~fields.SelectField` shorthand ``{value: label}`` choices
   with lazy labels, such as Flask-Babel's ``lazy_gettext``. Each character
   of the label was rendered as an option of an optgroup.
+- Fix ``extra_filters`` lists being mutated when a form appends its
+  ``filter_<fieldname>`` inline filters, which leaked one form's inline
+  filters into other forms reusing the same config.
+- Allow ``extra_filters`` to target fields of a form enclosed by
+  :class:`~fields.FormField` by passing a dict of rules under the
+  field's name. The nested rules only apply within the enclosed form.
 
 Version 3.3.2
 -------------
