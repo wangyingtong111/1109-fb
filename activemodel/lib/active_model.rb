@@ -40,6 +40,7 @@ module ActiveModel
   autoload :AttributeAssignment
   autoload :AttributeMethods
   autoload :AttributeRegistration
+  autoload :BusinessAttributes
   autoload :BlockValidator, "active_model/validator"
   autoload :Callbacks
   autoload :Conversion

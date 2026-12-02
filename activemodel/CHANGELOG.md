@@ -1,3 +1,17 @@
+*   Add `ActiveModel::BusinessAttributes` for transactional assignment of
+    aliased attributes.
+
+    `assign_business_attributes` groups payload names that resolve to the same
+    attribute, compares their values after type casting, and invokes the real
+    setter only once when the values are equivalent. Conflicting values raise
+    `ActiveModel::BusinessAttributes::ConflictingAttributes` naming both
+    original sources while leaving the record and its Dirty tracking
+    untouched. `ActiveModel::BusinessAttributes::Batch` coordinates several
+    records so repeated paths to the same object apply once while distinct
+    objects are validated independently.
+
+    *Active Model*
+
 *   Fix numericality `:odd` and `:even` options raising for non-finite values.
 
     Infinity, NaN, and numeric strings that overflow to infinity, such as
