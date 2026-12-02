@@ -30,6 +30,7 @@ from treebeard import numconv
 from treebeard.admin import admin_factory
 from treebeard.al_tree import AL_Node
 from treebeard.exceptions import (
+    CopyValidationError,
     InvalidMoveToDescendant,
     InvalidPosition,
     MissingNodeOrderBy,
@@ -4201,6 +4202,129 @@ class TestMP_TreeLoadBulk(TestTreeBase):
         mp_relatedmodel.objects.load_bulk(related_data, bulk_create=True)
         got = mp_relatedmodel.objects.dump_bulk(keep_ids=False)
         assert got == related_data
+
+
+@pytest.mark.django_db
+class TestCopyBulk(TestTreeBase):
+    @pytest.fixture
+    def template(self):
+        model = models.MP_TestNodeRef
+        # shared clause outside the template catalog
+        shared = model.objects.add_root({"desc": "S", "code": "S"})
+        # template catalog: A references B, B references the shared clause
+        root = model.objects.add_root({"desc": "TPL", "code": "TPL"})
+        node_a = model.objects.add_child(root, {"desc": "A", "code": "A"})
+        node_b = model.objects.add_child(root, {"desc": "B", "code": "B"})
+        node_a.ref = node_b
+        node_a.save()
+        node_b.ref = shared
+        node_b.save()
+        return model, root, node_a, node_b, shared
+
+    def test_copy_remaps_internal_refs_and_keeps_external(self, template):
+        model, root, node_a, node_b, shared = template
+
+        receipt = model.objects.copy_bulk(source_parent=root)
+
+        mapping = receipt["mapping"]
+        assert set(mapping) == {root.pk, node_a.pk, node_b.pk}
+        new_root = model.objects.get(pk=mapping[root.pk])
+        new_a = model.objects.get(pk=mapping[node_a.pk])
+        new_b = model.objects.get(pk=mapping[node_b.pk])
+
+        # tree edges were rebuilt under the new root
+        assert new_root.is_root()
+        assert [node.pk for node in model.objects.get_children(new_root)] == [new_a.pk, new_b.pk]
+
+        # A2 references B2, B2 still references the shared clause
+        assert new_a.ref_id == new_b.pk
+        assert new_b.ref_id == shared.pk
+        # the originals are untouched
+        assert model.objects.get(pk=node_a.pk).ref_id == node_b.pk
+        assert model.objects.get(pk=node_b.pk).ref_id == shared.pk
+
+        # the business UI can read all the different records
+        assert sorted(node.desc for node in model.objects.all()) == ["A", "A", "B", "B", "S", "TPL", "TPL"]
+
+        # the receipt notes how the external reference was handled
+        assert receipt["external_references"] == [
+            {"source": node_b.pk, "node": new_b.pk, "field": "ref", "target": shared.pk, "policy": "keep"}
+        ]
+        assert receipt["added"] == [new_root.pk, new_a.pk, new_b.pk]
+
+    def test_copy_under_target_parent(self, template):
+        model, root, node_a, node_b, shared = template
+
+        receipt = model.objects.copy_bulk(source_parent=root, target_parent=shared)
+
+        new_root = model.objects.get(pk=receipt["mapping"][root.pk])
+        assert model.objects.get_parent(new_root).pk == shared.pk
+        assert model.objects.get(pk=receipt["mapping"][node_a.pk]).ref_id == receipt["mapping"][node_b.pk]
+
+    def test_copy_with_mutual_references(self, template):
+        model, root, node_a, node_b, shared = template
+        node_b.ref = node_a
+        node_b.save()
+
+        receipt = model.objects.copy_bulk(source_parent=root)
+
+        new_a = model.objects.get(pk=receipt["mapping"][node_a.pk])
+        new_b = model.objects.get(pk=receipt["mapping"][node_b.pk])
+        assert new_a.ref_id == new_b.pk
+        assert new_b.ref_id == new_a.pk
+
+    def test_copy_missing_reference_target_keeps_target_unchanged(self, template):
+        model, root, node_a, node_b, shared = template
+        # delete the shared clause bypassing the on_delete collector,
+        # leaving a dangling reference behind
+        model.objects.filter(pk=shared.pk)._raw_delete(using="default")
+
+        with pytest.raises(CopyValidationError) as excinfo:
+            model.objects.copy_bulk(source_parent=root)
+
+        assert excinfo.value.errors == [
+            {"reason": "missing-target", "source": node_b.pk, "field": "ref", "target": shared.pk}
+        ]
+        # nothing was copied
+        assert model.objects.count() == 3
+
+    def test_copy_duplicate_code_keeps_target_unchanged(self, template):
+        model, root, node_a, node_b, shared = template
+        node_b.code = node_a.code
+        node_b.save()
+
+        with pytest.raises(CopyValidationError) as excinfo:
+            model.objects.copy_bulk(source_parent=root, code_field="code")
+
+        assert excinfo.value.errors == [{"reason": "duplicate-code", "code": "A", "sources": [node_a.pk, node_b.pk]}]
+        assert model.objects.count() == 4
+
+    def test_copy_external_ref_policy_clear(self, template):
+        model, root, node_a, node_b, shared = template
+
+        receipt = model.objects.copy_bulk(source_parent=root, external_ref_policy="clear")
+
+        new_a = model.objects.get(pk=receipt["mapping"][node_a.pk])
+        new_b = model.objects.get(pk=receipt["mapping"][node_b.pk])
+        assert new_a.ref_id == receipt["mapping"][node_b.pk]
+        assert new_b.ref_id is None
+        # the original still points to the shared clause
+        assert model.objects.get(pk=node_b.pk).ref_id == shared.pk
+        assert receipt["external_references"] == [
+            {"source": node_b.pk, "node": new_b.pk, "field": "ref", "target": shared.pk, "policy": "clear"}
+        ]
+
+    def test_copy_with_batched_bulk_create(self, template):
+        model, root, node_a, node_b, shared = template
+
+        receipt = model.objects.copy_bulk(source_parent=root, bulk_create=True, batch_size=1)
+
+        assert set(receipt["mapping"]) == {root.pk, node_a.pk, node_b.pk}
+        new_a = model.objects.get(pk=receipt["mapping"][node_a.pk])
+        new_b = model.objects.get(pk=receipt["mapping"][node_b.pk])
+        assert new_a.ref_id == new_b.pk
+        assert new_b.ref_id == shared.pk
+        assert model.objects.count() == 7
 
 
 @pytest.mark.django_db

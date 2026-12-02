@@ -326,6 +326,25 @@ API
         tree = MyNodeModel.objects.dump_bulk()
         branch = MyNodeModel.objects.dump_bulk(node_obj)
 
+  .. automethod:: copy_bulk
+
+     .. note::
+
+            Use this to clone a catalog/template branch into new nodes.
+            Unlike :meth:`load_bulk` with ``keep_ids=True`` (backup and
+            restore), the copy always gets fresh primary keys, references
+            between copied nodes are rewired to the copies, and the
+            returned receipt maps every old pk to its new pk.
+
+     Example:
+
+     .. code-block:: python
+
+        receipt = MyNodeModel.objects.copy_bulk(source_parent=template_root)
+        # receipt["mapping"]: {old_pk: new_pk}
+        # receipt["external_references"]: links to shared nodes outside
+        # the copied branch, with the policy applied to each of them
+
   .. automethod:: get_descendants_group_count
 
      Example:

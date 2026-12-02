@@ -54,6 +54,24 @@ class MP_TestNodeRelated(MP_Node, DescMixin, RelatedNodeMixin):
     steplen = 3
 
 
+class MP_TestNodeRef(MP_Node, DescMixin):
+    """
+    Node with a business reference (参照条款) to another node and a
+    business code, used to test copy_bulk.
+    """
+
+    steplen = 3
+    code = models.CharField(max_length=50, blank=True)
+    ref = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="+",
+    )
+
+
 class MP_TestNodeInherited(MP_TestNode):
     extra_desc = models.CharField(max_length=255)
 

@@ -12,3 +12,5 @@ Exceptions
 .. autoexception:: PathOverflow
 
 .. autoexception:: MissingNodeOrderBy
+
+.. autoexception:: CopyValidationError

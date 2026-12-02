@@ -1,5 +1,16 @@
+Unreleased
+----------
+
+- Added `NodeManager.copy_bulk()`, an explicit copy entry point that clones a
+  tree branch into new nodes with fresh primary keys, rewires self-referencing
+  foreign keys to the copies (cycles included), keeps or clears references to
+  shared nodes outside the branch according to a policy, validates missing
+  reference targets and duplicated business codes before writing anything, and
+  returns a receipt with the old-to-new pk mapping.
+
+
 Release 7.0.3 (Oct 21, 2026)
-----------------------------
+-----------------------------
 
 Treebeard 7.0.3 is a bugfix release.
 

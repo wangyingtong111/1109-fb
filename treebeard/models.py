@@ -11,7 +11,7 @@ from django.db.models import Q
 from django.utils.functional import cached_property
 
 from treebeard.deprecation import RemovedInTreebeard8Warning, get_moved_manager_classmethod, get_moved_manager_method
-from treebeard.exceptions import InvalidPosition, MissingNodeOrderBy
+from treebeard.exceptions import CopyValidationError, InvalidPosition, MissingNodeOrderBy
 from treebeard.utils import prepare_dumpdata_for_loading, save_m2m
 
 
@@ -506,6 +506,207 @@ class NodeManager(models.Manager):
                   :meth:`load_bulk`
         """
         raise NotImplementedError
+
+    @transaction.atomic
+    def copy_bulk(
+        self,
+        source_parent=None,
+        target_parent=None,
+        ref_fields=None,
+        code_field=None,
+        external_ref_policy="keep",
+        **load_kwargs,
+    ):
+        """
+        Copies a tree branch into a brand new set of nodes.
+
+        Unlike :meth:`dump_bulk`/:meth:`load_bulk` with ``keep_ids=True``
+        (meant for backup/restore, preserving the original primary keys),
+        this method always creates new nodes with new primary keys and
+        rebuilds both the tree edges and the business references that
+        nodes may hold to each other.
+
+        :param source_parent:
+
+            The node whose branch will be copied (the node itself is
+            included in the copy). If not given, the whole tree is copied.
+
+        :param target_parent:
+
+            The node that will receive the copies as children. If not
+            given, the copies are created as new root nodes.
+
+        :param ref_fields:
+
+            Names of self-referencing foreign key fields that must be
+            remapped to the new copies. References between nodes inside
+            the copied branch are rewritten to point to the corresponding
+            new node; references may form cycles, the remapping is done in
+            a second pass after every node has been created, so callers
+            don't need to order the data in any special way. If not given,
+            every foreign key on the model that points to the tree model
+            itself is remapped (the structural tree fields are excluded).
+
+        :param code_field:
+
+            Optional name of a business code field. If given, the source
+            branch is checked for duplicated codes before anything is
+            written.
+
+        :param external_ref_policy:
+
+            How to handle references that point to nodes outside the
+            copied branch (shared clauses owned by other trees):
+
+            - ``"keep"`` (default): the copies keep pointing to the same
+              external node.
+            - ``"clear"``: the reference is set to ``None`` on the copies
+              (the field must be nullable).
+
+            Every external reference is reported in the returned receipt
+            together with the policy that was applied to it.
+
+        :param load_kwargs:
+
+            Extra keyword arguments are passed through to
+            :meth:`load_bulk`, e.g. ``bulk_create=True`` and
+            ``batch_size`` on :class:`~treebeard.mp_tree.MP_Node` to
+            create large copies in batches. The whole copy runs in a
+            single transaction, so a partially copied branch is never
+            visible to other transactions.
+
+        :returns:
+
+            A receipt dictionary with the keys:
+
+            - ``mapping``: ``{old_pk: new_pk}`` for every copied node, so
+              callers can verify that references were linked to the right
+              copies.
+            - ``added``: the pks of the new nodes, in preorder.
+            - ``external_references``: a list of dictionaries describing
+              every reference that points outside the copied branch
+              (``source`` pk, new ``node`` pk, ``field``, ``target`` pk
+              and the ``policy`` applied).
+
+        :raise CopyValidationError: when a reference points to a node that
+           no longer exists in the database, or when ``code_field`` values
+           are duplicated in the source branch. The error identifies the
+           offending source nodes and nothing is written, leaving the
+           target location unchanged.
+        """
+        model = self.model
+        pk_field = model._meta.pk.attname
+
+        if external_ref_policy not in ("keep", "clear"):
+            raise ValueError("external_ref_policy must be 'keep' or 'clear'")
+
+        if ref_fields is None:
+            identifying_field = model.TREEBEARD_IDENTIFYING_FIELD
+            ref_fields = [
+                field.name
+                for field in model._meta.fields
+                if isinstance(field, models.ForeignKey)
+                and field.name != identifying_field
+                and field.remote_field.model in (model, self.tree_model)
+            ]
+        if code_field is not None:
+            # fail early with a clear error if the field doesn't exist
+            model._meta.get_field(code_field)
+
+        dumped = self.dump_bulk(source_parent, keep_ids=True)
+
+        # Flatten in preorder: the same order in which load_bulk creates
+        # the nodes of each top level structure.
+        flat = []
+
+        def _walk(nodes):
+            for node in nodes:
+                flat.append((node[pk_field], node["data"]))
+                _walk(node.get("children", []))
+
+        _walk(dumped)
+        if not flat:
+            return {"mapping": {}, "added": [], "external_references": []}
+
+        old_pks = {old_pk for old_pk, _ in flat}
+
+        # Validate everything before writing a single row, so a failed
+        # copy leaves the target location untouched.
+        errors = []
+        external_refs = set()
+        for old_pk, data in flat:
+            for field in ref_fields:
+                target = data.get(field)
+                if target is not None and target not in old_pks:
+                    external_refs.add((old_pk, field, target))
+        existing = set(
+            self.filter(pk__in={target for _, _, target in external_refs}).values_list("pk", flat=True)
+        )
+        for old_pk, field, target in sorted(external_refs):
+            if target not in existing:
+                errors.append({"reason": "missing-target", "source": old_pk, "field": field, "target": target})
+        if code_field is not None:
+            seen = {}
+            for old_pk, data in flat:
+                code = data.get(code_field)
+                if code in seen:
+                    errors.append({"reason": "duplicate-code", "code": code, "sources": [seen[code], old_pk]})
+                else:
+                    seen[code] = old_pk
+        if errors:
+            raise CopyValidationError(errors)
+
+        def _strip_ids(node):
+            node.pop(pk_field, None)
+            for child in node.get("children", []):
+                _strip_ids(child)
+
+        # Load one top level structure at a time: within each of them
+        # load_bulk returns the new pks in preorder, matching `flat`.
+        added = []
+        for top_level in dumped:
+            _strip_ids(top_level)
+            added.extend(self.load_bulk([top_level], parent=target_parent, keep_ids=False, **load_kwargs))
+
+        mapping = {old_pk: new_pk for (old_pk, _), new_pk in zip(flat, added)}
+
+        # Second pass: now that every node exists, rewrite the references
+        # that point inside the copied branch. Doing this after the load
+        # means mutually referencing nodes don't need any special ordering.
+        updates = {}
+        external_references = []
+        for (old_pk, data), new_pk in zip(flat, added):
+            for field in ref_fields:
+                target = data.get(field)
+                if target is None:
+                    continue
+                if target in old_pks:
+                    updates.setdefault(new_pk, {})[field] = mapping[target]
+                else:
+                    external_references.append(
+                        {
+                            "source": old_pk,
+                            "node": new_pk,
+                            "field": field,
+                            "target": target,
+                            "policy": external_ref_policy,
+                        }
+                    )
+                    if external_ref_policy == "clear":
+                        updates.setdefault(new_pk, {})[field] = None
+
+        if updates:
+            attnames = {name: model._meta.get_field(name).attname for name in ref_fields}
+            objs = {obj.pk: obj for obj in self.filter(pk__in=updates)}
+            changed_fields = set()
+            for new_pk, attrs in updates.items():
+                obj = objs[new_pk]
+                for name, value in attrs.items():
+                    setattr(obj, attnames[name], value)
+                    changed_fields.add(name)
+            self.bulk_update(list(objs.values()), list(changed_fields))
+
+        return {"mapping": mapping, "added": added, "external_references": external_references}
 
     def get_children(self, node):  # pragma: no cover
         """:returns: A queryset of all the node's children"""
