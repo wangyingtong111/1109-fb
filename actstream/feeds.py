@@ -89,11 +89,14 @@ class AbstractActivityStream:
         Returns a formatted dictionary for an individual item based on the action and item_type.
         """
         obj = getattr(action, item_type)
+        display_obj = getattr(action, 'original_%s' % item_type, obj)
+        if display_obj is None:
+            display_obj = obj
         return {
             'id': self.get_uri(action, obj),
             'url': self.get_url(action, obj),
             'objectType': ContentType.objects.get_for_model(obj).name,
-            'displayName': str(obj)
+            'displayName': str(display_obj)
         }
 
     def format_actor(self, action):

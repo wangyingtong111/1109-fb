@@ -49,3 +49,29 @@ and `GenericForeignKeys <https://docs.djangoproject.com/en/dev/ref/contrib/conte
 
 Actions are generated in a manner independent of how you wish to query them so they can be queried later to generate different streams based on all possible associations.
 
+Association migrations
+----------------------
+
+When two business identifiers are merged after actions have already been
+recorded, register the relationship instead of rewriting the actions::
+
+    from actstream.associations import associate, revoke
+
+    associate(old_document, current_document, role='target')
+    second = associate(current_document, final_document, role='target')
+    revoke(second)
+
+The action keeps its stored GenericForeignKey identity.  Reading
+``action.target`` follows the active chain for the ``target`` role, while
+``action.original_target`` and the ``target_object_id`` column still identify
+the object used when the action happened.  ``str(action)`` and the activity
+template keep that original label; ``target_url()`` and
+``target_permalink()`` point at the resolved object.  Querying
+``target_stream(final_document)`` includes actions stored against historical
+predecessors, and ``target_stream(old_document)`` still finds the original
+action.
+
+Role-specific associations are considered independently from the global
+(role-less) associations.  Revoking an edge changes only later read-time
+resolution; no action rows, follow rows or new actions are written.
+

@@ -13,6 +13,12 @@ Action Manager
 .. autoclass:: actstream.managers.ActionManager
     :members: public, actor, target, model_actions, action_object, any, user
 
+Association Migration
+---------------------
+
+.. automodule:: actstream.associations
+    :members: associate, revoke, associations, clear_associations, resolve_association, query_keys, Association, AssociationResolution, AssociationError, AssociationCycleError, UnregisteredAssociationError
+
 Follow Manager
 --------------
 

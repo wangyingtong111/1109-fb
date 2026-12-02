@@ -10,6 +10,12 @@ from django.urls import reverse
 from django.utils.timezone import now
 
 from actstream import settings as actstream_settings
+from actstream.associations import (
+    AssociationAwareGenericForeignKey,
+    get_error,
+    get_raw_related,
+    get_resolution,
+)
 from actstream.managers import FollowManager
 
 
@@ -76,7 +82,9 @@ class Action(models.Model):
         on_delete=models.CASCADE, db_index=True
     )
     actor_object_id = models.CharField(max_length=255, db_index=True)
-    actor = GenericForeignKey('actor_content_type', 'actor_object_id')
+    actor = AssociationAwareGenericForeignKey(
+        'actor_content_type', 'actor_object_id'
+    )
 
     verb = models.CharField(max_length=255, db_index=True)
     description = models.TextField(blank=True, null=True)
@@ -89,7 +97,7 @@ class Action(models.Model):
     target_object_id = models.CharField(
         max_length=255, blank=True, null=True, db_index=True
     )
-    target = GenericForeignKey(
+    target = AssociationAwareGenericForeignKey(
         'target_content_type',
         'target_object_id'
     )
@@ -102,7 +110,7 @@ class Action(models.Model):
     action_object_object_id = models.CharField(
         max_length=255, blank=True, null=True, db_index=True
     )
-    action_object = GenericForeignKey(
+    action_object = AssociationAwareGenericForeignKey(
         'action_object_content_type',
         'action_object_object_id'
     )
@@ -116,42 +124,115 @@ class Action(models.Model):
     class Meta:
         ordering = ('-timestamp',)
 
+    @property
+    def original_actor(self):
+        """The actor identity stored when the action happened."""
+
+        return get_raw_related(self, 'actor')
+
+    @property
+    def original_target(self):
+        """The target identity stored when the action happened."""
+
+        return get_raw_related(self, 'target')
+
+    @property
+    def original_action_object(self):
+        """The action-object identity stored when the action happened."""
+
+        return get_raw_related(self, 'action_object')
+
+    @property
+    def association_errors(self):
+        """
+        Diagnostics for this action's role reads.
+
+        Only the affected role is present; unrelated actions are unaffected.
+        """
+
+        errors = {}
+        for role in ('actor', 'target', 'action_object'):
+            getattr(self, role)
+            error = get_error(self, role)
+            if error is not None:
+                errors[role] = error
+        return errors
+
+    def association_diagnostic(self, role=None):
+        if role is None:
+            errors = self.association_errors
+            if not errors:
+                return None
+            return '; '.join(
+                '{}: {}'.format(name, error)
+                for name, error in sorted(errors.items())
+            )
+        getattr(self, role)
+        error = get_error(self, role)
+        return str(error) if error is not None else None
+
+    def association_resolution(self, role):
+        return get_resolution(self, role)
+
     def __str__(self):
         ctx = {
-            'actor': self.actor,
+            'actor': self.original_actor,
             'verb': self.verb,
-            'action_object': self.action_object,
-            'target': self.target,
+            'action_object': self.original_action_object,
+            'target': self.original_target,
             'timesince': self.timesince()
         }
-        if self.target:
-            if self.action_object:
+        if self.original_target:
+            if self.original_action_object:
                 return _('%(actor)s %(verb)s %(action_object)s on %(target)s %(timesince)s ago') % ctx
             return _('%(actor)s %(verb)s %(target)s %(timesince)s ago') % ctx
-        if self.action_object:
+        if self.original_action_object:
             return _('%(actor)s %(verb)s %(action_object)s %(timesince)s ago') % ctx
         return _('%(actor)s %(verb)s %(timesince)s ago') % ctx
+
+    def _related_url(self, role):
+        obj = getattr(self, role)
+        content_type = getattr(self, '%s_content_type' % role)
+        object_id = getattr(self, '%s_object_id' % role)
+        if obj is not None:
+            content_type = ContentType.objects.get_for_model(obj)
+            object_id = obj.pk
+        if content_type is None:
+            return None
+        return reverse('actstream_actor', None, (content_type.pk, object_id))
+
+    def _related_permalink(self, role):
+        obj = getattr(self, role)
+        if obj is not None and hasattr(obj, 'get_absolute_url'):
+            return obj.get_absolute_url()
+        return self._related_url(role)
 
     def actor_url(self):
         """
         Returns the URL to the ``actstream_actor`` view for the current actor.
         """
-        return reverse('actstream_actor', None,
-                       (self.actor_content_type.pk, self.actor_object_id))
+        return self._related_url('actor')
 
     def target_url(self):
         """
         Returns the URL to the ``actstream_actor`` view for the current target.
         """
-        return reverse('actstream_actor', None,
-                       (self.target_content_type.pk, self.target_object_id))
+        return self._related_url('target')
 
     def action_object_url(self):
         """
         Returns the URL to the ``actstream_action_object`` view for the current action object
         """
-        return reverse('actstream_actor', None, (
-            self.action_object_content_type.pk, self.action_object_object_id))
+        return self._related_url('action_object')
+
+    def actor_permalink(self):
+        return self._related_permalink('actor')
+
+    def target_permalink(self):
+        return self._related_permalink('target')
+
+    def action_object_permalink(self):
+        return self._related_permalink('action_object')
 
     def timesince(self, now=None):
         """

@@ -1,13 +1,8 @@
-{% load i18n %}{% if action.actor.get_absolute_url %}<a href="{{ action.actor.get_absolute_url }}">{{ action.actor }}</a>
-{% else %}<a href="{{ action.actor_url }}">{{ action.actor }}</a>{% endif %}
+{% load i18n %}<a href="{{ action.actor_permalink }}">{{ action.original_actor }}</a>
 {{ action.verb }}
-{% if action.action_object %}
-    {% if action.action_object.get_absolute_url %}<a href="{{ action.action_object.get_absolute_url }}">{{ action.action_object }}</a>
-    {% else %}<a href="{{ action.action_object_url }}">{{ action.action_object }}</a>{% endif %}
+{% if action.original_action_object %}<a href="{{ action.action_object_permalink }}">{{ action.original_action_object }}</a>
 {% endif %}
-{% if action.action_object and action.target %}to{% endif %}
-{% if action.target %}
-    {% if action.target.get_absolute_url %}<a href="{{ action.target.get_absolute_url }}">{{ action.target }}</a>
-    {% else %}<a href="{{ action.target_url }}">{{ action.target }}</a>{% endif %}
+{% if action.original_action_object and action.original_target %}to{% endif %}
+{% if action.original_target %}<a href="{{ action.target_permalink }}">{{ action.original_target }}</a>
 {% endif %}
 {{ action.timestamp|timesince }} {% trans "ago" %}

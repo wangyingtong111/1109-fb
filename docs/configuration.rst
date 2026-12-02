@@ -107,6 +107,28 @@ DRF
 Enable this group of settings to use the django-rest-framework integration. 
 Fore more information about the available settings see :ref:`drf`
 
+ASSOCIATION_RESOLVER
+********************
+
+Optional import path or callable used when an application stores its merge
+ledger outside of actstream.  The resolver is called with ``role``,
+``content_type``, ``object_id`` and ``action`` keyword arguments (or
+positionally for a plain function).  It may return the current object,
+``(content_type, object_id)``, or a mapping with an ``object`` or
+``content_type``/``object_id`` pair.
+
+Explicit associations registered through :mod:`actstream.associations` take
+precedence over this resolver.
+
+ASSOCIATION_AUTO_CURRENT
+************************
+
+Defaults to ``True``.  For models without a unique business identifier, the
+latest row is treated as the current readable representation when no explicit
+association exists.  Models with a unique field, unique-together constraint or
+unique constraint do not use this fallback.  Set to ``False`` to require every
+migration to be registered explicitly.
+
 
 GFK_FETCH_DEPTH
 ***************

@@ -8,6 +8,17 @@ from django.contrib.auth import get_user_model
 from actstream.gfk import GFKManager
 from actstream.decorators import stream
 from actstream.registry import check
+from actstream.associations import query_keys
+
+
+def _association_filter(obj, role):
+    query = Q()
+    for content_type, object_id in query_keys(obj, role):
+        query |= Q(**{
+            '%s_content_type' % role: content_type,
+            '%s_object_id' % role: object_id,
+        })
+    return query
 
 
 class ActionManager(GFKManager):
@@ -29,7 +40,7 @@ class ActionManager(GFKManager):
         Keyword arguments will be passed to Action.objects.filter
         """
         check(obj)
-        return obj.actor_actions.public(**kwargs)
+        return self.public(_association_filter(obj, 'actor'), **kwargs)
 
     @stream
     def target(self, obj: Model, **kwargs):
@@ -38,7 +49,7 @@ class ActionManager(GFKManager):
         Keyword arguments will be passed to Action.objects.filter
         """
         check(obj)
-        return obj.target_actions.public(**kwargs)
+        return self.public(_association_filter(obj, 'target'), **kwargs)
 
     @stream
     def action_object(self, obj: Model, **kwargs):
@@ -47,7 +58,7 @@ class ActionManager(GFKManager):
         Keyword arguments will be passed to Action.objects.filter
         """
         check(obj)
-        return obj.action_object_actions.public(**kwargs)
+        return self.public(_association_filter(obj, 'action_object'), **kwargs)
 
     @stream
     def model_actions(self, model: Type[Model], **kwargs):
@@ -69,18 +80,12 @@ class ActionManager(GFKManager):
         Stream of most recent actions where obj is the actor OR target OR action_object.
         """
         check(obj)
-        ctype = ContentType.objects.get_for_model(obj)
         return self.public(
-            Q(
-                actor_content_type=ctype,
-                actor_object_id=obj.pk,
-            ) | Q(
-                target_content_type=ctype,
-                target_object_id=obj.pk,
-            ) | Q(
-                action_object_content_type=ctype,
-                action_object_object_id=obj.pk,
-            ), **kwargs)
+            _association_filter(obj, 'actor')
+            | _association_filter(obj, 'target')
+            | _association_filter(obj, 'action_object'),
+            **kwargs
+        )
 
     @stream
     def user(self, obj: Model, with_user_activity=False, follow_flag=None, **kwargs):
