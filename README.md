@@ -173,6 +173,43 @@ default: `:bottom`. Use this option to specify whether objects get added to the 
 default: `true`. Use `touch_on_update: false` if you don't want to update the timestamps of the associated records.
 - `sequential_updates`
 Specifies whether insert_at should update objects positions during shuffling one by one to respect position column unique not null constraint. Defaults to true if position column has unique index, otherwise false. If constraint is `deferrable initially deferred` (PostgreSQL), overriding it with false will speed up insert_at.
+- `fixed`
+Configures fixed list items. Pass a boolean column name such as `fixed: :fixed`, a predicate
+callable such as `fixed: ->(item) { item.pinned? }`, a list of fixed slots
+(`fixed_positions: [2, 3]`), or `true` to use a conventional `fixed`/`locked`/`pinned` column.
+`fixed_items:`, `fixed_column:`, `fixed_attribute:` and `fixed_positions:` are accepted as
+aliases.
+
+### Fixed items
+
+Fixed records keep their published numeric position while normal records can still be
+reordered around them. A request targeting a fixed slot is rejected instead of moving the
+fixed record, and normal records are compacted into the remaining slots.
+
+```ruby
+class Handover < ActiveRecord::Base
+  acts_as_list scope: :rotation, fixed: :fixed
+end
+
+handover = Handover.find_by!(label: "C")
+receipt = handover.insert_at(1) # or handover.move_to(1)
+
+receipt.success?          # => true
+receipt.moved?            # => true
+receipt.moved_items       # => normal records whose slots changed
+receipt.fixed_items       # => records whose numeric slots were preserved
+receipt.history           # => original/final positions, including fixed records
+
+blocked = handover.insert_at(2) # position 2 is fixed
+blocked.success?          # => false
+blocked.unavailable?      # => true
+blocked.reason            # => :target_position_fixed
+```
+
+A drag that lands on the item's current editable slot returns a successful `unchanged`
+receipt, while a drag onto a fixed slot returns `unavailable`; neither changes the database.
+Call `unfix!` (or clear the configured flag) before moving a fixed record normally. Lists
+that do not opt into the convention keep the historical contiguous behaviour.
 
 ## Disabling temporarily
 

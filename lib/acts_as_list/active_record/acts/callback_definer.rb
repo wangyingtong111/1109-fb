@@ -9,9 +9,11 @@ module ActiveRecord::Acts::List::CallbackDefiner #:nodoc:
       after_destroy :decrement_positions_on_lower_items, unless: Proc.new { destroyed_via_scope? || act_as_list_no_update? }
 
       before_update :check_scope, unless: :act_as_list_no_update?
+      before_update :check_fixed_position_change, unless: :act_as_list_no_update?
       after_update :update_positions, unless: :act_as_list_no_update?
 
       after_save :clear_scope_changed
+      after_save :clear_fixed_write_suppression
 
       before_create :avoid_collision, unless: :act_as_list_no_update?
     end

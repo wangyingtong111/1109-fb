@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "acts_as_list/active_record/acts/list"
+require "acts_as_list/active_record/acts/fixed_position"
 require "acts_as_list/active_record/acts/position_column_method_definer"
 require "acts_as_list/active_record/acts/scope_method_definer"
 require "acts_as_list/active_record/acts/top_of_list_method_definer"

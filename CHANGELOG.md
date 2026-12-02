@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Configurable fixed list items. Fixed records keep their published numeric slots while normal records are compacted into the remaining slots; move receipts report changed normal records and distinguish no-ops from unavailable fixed targets.
+
 ## v1.2.7 - 2026-11-25
 
 ### Changed

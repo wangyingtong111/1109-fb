@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative './with_connection'
+require_relative './fixed_position'
 
 module ActiveRecord
   module Acts #:nodoc:
@@ -27,6 +28,13 @@ module ActiveRecord
           configuration = { column: "position", scope: "1 = 1", top_of_list: 1, add_new_at: :bottom, touch_on_update: true }
           configuration.update(options) if options.is_a?(Hash)
 
+          fixed_key = configuration.keys.find do |key|
+            key = key.to_sym
+            [:fixed, :locked, :pinned].include?(key) || key.to_s.start_with?("fixed_")
+          end
+          fixed_setting = fixed_key ? configuration[fixed_key] : nil
+          configuration[:fixed] = fixed_setting if !configuration.key?(:fixed) && !fixed_setting.nil?
+
           # * Expose configuration via class-level method
           define_singleton_method(:acts_as_list_options) do
             configuration.dup.freeze
@@ -42,8 +50,10 @@ module ActiveRecord
           ActiveRecord::Acts::List::AuxMethodDefiner.call(caller_class)
           ActiveRecord::Acts::List::CallbackDefiner.call(caller_class, configuration[:add_new_at])
           ActiveRecord::Acts::List::SequentialUpdatesMethodDefiner.call(caller_class, configuration[:column], configuration[:sequential_updates])
+          ActiveRecord::Acts::List::FixedPositionMethodDefiner.call(caller_class, fixed_setting)
 
           include ActiveRecord::Acts::List::InstanceMethods
+          include ActiveRecord::Acts::List::FixedPositionSupport
           include ActiveRecord::Acts::List::NoUpdate
         end
 
@@ -80,15 +90,51 @@ module ActiveRecord
 
         # Insert the item at the given position (defaults to the top position of 1).
         def insert_at(position = acts_as_list_top)
+          if fixed_convention_active?
+            return fixed_move_to(position, raise_exception: false)
+          end
+
           insert_at_position(position)
         end
 
         def insert_at!(position = acts_as_list_top)
+          if fixed_convention_active?
+            return fixed_move_to(position, raise_exception: true)
+          end
+
           insert_at_position(position, true)
         end
 
+        # Move the item to +position+ using the fixed-slot convention when it
+        # is active. For legacy lists this mirrors #insert_at.
+        def move_to(position = acts_as_list_top)
+          insert_at(position)
+        end
+
+        def move_to!(position = acts_as_list_top)
+          insert_at!(position)
+        end
+
+        def move_to_position(position, raise_exception: false)
+          return fixed_move_to(position, raise_exception: raise_exception) if fixed_convention_active?
+
+          raise ArgumentError.new("position cannot be lower than top") if position < acts_as_list_top
+          insert_at_position(position, raise_exception)
+        end
+
+        def move_to_editable(position = acts_as_list_top)
+          return fixed_move_to(position, raise_exception: false) if fixed_convention_active?
+
+          insert_at(position)
+        end
+        alias move_to_editable_position move_to_editable
+        alias insert_at_editable move_to_editable
+        alias move_to_slot move_to_editable
+
         # Swap positions with the next lower item, if one exists.
         def move_lower
+          return fixed_adjacent_move(:lower) if fixed_convention_active?
+
           return unless lower_item
 
           acts_as_list_class.transaction do
@@ -103,6 +149,8 @@ module ActiveRecord
 
         # Swap positions with the next higher item, if one exists.
         def move_higher
+          return fixed_adjacent_move(:higher) if fixed_convention_active?
+
           return unless higher_item
 
           acts_as_list_class.transaction do
@@ -118,6 +166,8 @@ module ActiveRecord
         # Move to the bottom of the list. If the item is already in the list, the items below it have their
         # position adjusted accordingly.
         def move_to_bottom
+          return fixed_edge_move(:bottom) if fixed_convention_active?
+
           return unless in_list?
           insert_at_position bottom_position_in_list.to_i
         end
@@ -125,12 +175,20 @@ module ActiveRecord
         # Move to the top of the list. If the item is already in the list, the items above it have their
         # position adjusted accordingly.
         def move_to_top
+          return fixed_edge_move(:top) if fixed_convention_active?
+
           return unless in_list?
           insert_at_position acts_as_list_top
         end
 
         # Removes the item from the list.
         def remove_from_list
+          if fixed_convention_active?
+            return fixed_remove_from_list if in_list?
+
+            return
+          end
+
           if in_list?
             decrement_positions_on_lower_items
             set_list_position(nil)
@@ -147,12 +205,25 @@ module ActiveRecord
         # Increase the position of this item without adjusting the rest of the list.
         def increment_position
           return unless in_list?
+
+          if fixed_convention_active? && !fixed_write_suppressed?
+            return fixed_move_to(fixed_self_position + 1)
+          end
+
           set_list_position(current_position + 1)
         end
 
         # Decrease the position of this item without adjusting the rest of the list.
         def decrement_position
           return unless in_list?
+
+          if fixed_convention_active? && !fixed_write_suppressed?
+            target = fixed_self_position - 1
+            return nil if target < acts_as_list_top
+
+            return fixed_move_to(target)
+          end
+
           set_list_position(current_position - 1)
         end
 
@@ -219,6 +290,15 @@ module ActiveRecord
 
         # Sets the new position and saves it
         def set_list_position(new_position, raise_exception_if_save_fails=false)
+          if fixed_convention_active? && !fixed_write_suppressed? && !new_position.nil?
+            result = fixed_move_to(new_position, raise_exception: raise_exception_if_save_fails)
+            return result.success?
+          end
+
+          write_list_position_raw(new_position, raise_exception_if_save_fails)
+        end
+
+        def write_list_position_raw(new_position, raise_exception_if_save_fails=false)
           self[position_column] = new_position
           raise_exception_if_save_fails ? save! : save
         end
@@ -237,6 +317,12 @@ module ActiveRecord
         end
 
         def avoid_collision
+          return true if fixed_write_suppressed?
+
+          if fixed_convention_configured? && (fixed? || fixed_list_records.any?(&:fixed?))
+            return fixed_place_new_record!
+          end
+
           case add_new_at
           when :top
             if assume_default_position?
@@ -324,6 +410,10 @@ module ActiveRecord
 
         # This has the effect of moving all the lower items up one.
         def decrement_positions_on_lower_items(position=current_position)
+          if fixed_convention_configured? && !fixed_write_suppressed?
+            return fixed_reflow_remaining_list(exclude_self: !destroyed?)
+          end
+
           return unless in_list?
 
           if sequential_updates?
@@ -407,6 +497,11 @@ module ActiveRecord
         end
 
         def update_positions
+          if fixed_write_suppressed?
+            @acts_as_list_fixed_write_suppressed = false
+            return
+          end
+
           return unless position_before_save_changed?
 
           old_position = position_before_save || bottom_position_in_list + 1
