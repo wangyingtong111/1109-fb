@@ -29,6 +29,12 @@ Our backwards-compatibility policy can be found [here](https://github.com/python
   [PEP 747](https://peps.python.org/pep-0747/) [`TypeForm`](https://typing.python.org/en/latest/spec/type-forms.html#type-forms) annotations,
   allowing type checkers to infer result types for unions, literals, type aliases and other non-trivial types.
   ([#786](https://github.com/python-attrs/cattrs/pull/786))
+- Add the `configure_probing_union` strategy for historical, untagged union records. It probes each registered structure hook
+  exactly once and decides from the actual content: a single accepting candidate is returned, multiple accepting candidates raise
+  `StructureAmbiguityError`, which retains the original payload and lists the legal candidates independent of declaration order,
+  and no accepting candidate raises the same error with one per-candidate exception preserving each field's input location.
+  Hooks are never run twice, so counters and external preparation actions are safe. Probing is opt-in per hook through
+  `mark_probeable`; converters that do not request the strategy keep the original automatic disambiguation.
 
 ## 26.2.1 (2026-09-26)
 

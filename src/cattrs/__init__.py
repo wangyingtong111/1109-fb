@@ -8,6 +8,7 @@ from .errors import (
     ForbiddenExtraKeysError,
     IterableValidationError,
     IterableValidationNote,
+    StructureAmbiguityError,
     StructureHandlerNotFoundError,
 )
 from .gen import override
@@ -25,6 +26,7 @@ __all__ = [
     "IterableValidationError",
     "IterableValidationNote",
     "SimpleStructureHook",
+    "StructureAmbiguityError",
     "StructureHandlerNotFoundError",
     "UnstructureStrategy",
     "get_structure_hook",

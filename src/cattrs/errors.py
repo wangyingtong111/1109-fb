@@ -140,3 +140,45 @@ class ForbiddenExtraKeysError(CattrsError):
             or f"Extra fields in constructor for {self.cl.__name__}: "
             f"{', '.join(sorted(self.extra_fields))}"
         )
+
+
+class StructureAmbiguityError(CattrsError):
+    """
+    Raised when structuring a union cannot be reduced to a single candidate.
+
+    The error keeps the original, unmodified payload under :attr:`payload`, so an
+    application can retain the record for manual correction, alongside the list of
+    legal candidate types under :attr:`candidates`.
+
+    When every candidate was tried and rejected, the exceptions raised by the
+    individual structure hooks are retained as :attr:`candidate_errors`, in the
+    order of the union members. Each of those exceptions explains why its own
+    candidate failed, including the input location of the offending field.
+
+    :param message: A human-readable description of the ambiguity.
+    :param union: The union that could not be disambiguated.
+    :param payload: The original unstructured value.
+    :param candidates: The candidate types that remain legal.
+    :param candidate_errors: One exception per rejected candidate, aligned with
+        the union member order.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        union: Any,
+        payload: Any,
+        candidates: Sequence[type],
+        candidate_errors: Optional[Sequence[Exception]] = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.union = union
+        self.payload = payload
+        self.candidates = list(candidates)
+        self.candidate_errors = (
+            list(candidate_errors) if candidate_errors is not None else []
+        )
+
+    def __str__(self) -> str:
+        return self.message

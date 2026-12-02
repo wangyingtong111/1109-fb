@@ -393,3 +393,61 @@ This strategy has been preapplied to the following preconfigured converters:
 ```{versionadded} 23.2.0
 
 ```
+
+## Probing Unions Strategy
+
+_Found at {py:func}`cattrs.strategies.configure_probing_union`._
+
+The tagged union strategy relies on a stable type tag inside every payload.
+Historical records produced before such a tag existed have no field that names their type, so the type has to be inferred from the actual content.
+The default converter already does shape-based disambiguation from unique field names, but when a payload matches several members it picks one based on declaration order.
+The _probing union_ strategy instead tries every registered structure hook once and makes the content produce an explainable decision.
+
+```{doctest} probing_union
+
+>>> from typing import Union
+>>> from attrs import define
+>>> from cattrs import Converter, StructureAmbiguityError
+>>> from cattrs.strategies import configure_probing_union
+
+>>> @define
+... class Count:
+...     count: int
+
+>>> @define
+... class Note:
+...     note: str
+
+>>> converter = Converter()
+>>> Record = Union[Count, Note]
+>>> configure_probing_union(Record, converter)
+
+A payload that only one member accepts structures directly:
+
+>>> converter.structure({'count': 1}, Record)
+Count(count=1)
+>>> converter.structure({'note': 'hello'}, Record)
+Note(note='hello')
+
+When every member accepts the payload there is no adjudication, so instead of guessing the strategy raises `StructureAmbiguityError`.
+The error keeps the original payload and lists every legal candidate, and the result does not depend on the order members are declared:
+
+>>> try:
+...     converter.structure({'count': 1, 'note': 'hello'}, Record)
+... except StructureAmbiguityError as exc:
+...     print([candidate.__name__ for candidate in exc.candidates])
+...     print(exc.payload)
+['Count', 'Note']
+{'count': 1, 'note': 'hello'}
+
+When no member accepts the payload, the same error carries one exception per candidate.
+With a converter using detailed validation those exceptions keep their own field locations, allowing each side to be explained separately.
+Because every hook is invoked at most once and the winning result is returned directly, hooks with counters or external preparation actions never observe a dry run followed by a real execution.
+
+Probing a dynamically registered hook is opt-in.
+Passing `require_probeable=True` makes the strategy refuse to configure a union unless each member hook has been marked with {py:func}`cattrs.strategies.mark_probeable`; an unmarked hook produces a clear `TypeError` instead of being run speculatively.
+Converters that never request this strategy keep using the original automatic disambiguation.
+
+```{versionadded} NEXT
+
+```
