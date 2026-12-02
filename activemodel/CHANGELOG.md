@@ -1,3 +1,37 @@
+*   Add `ActiveModel::Validations#with_validation_errors` to run a block of
+    validations against a separate `ActiveModel::Errors` object.
+
+    Errors added inside the block are collected independently and returned as
+    their own result, leaving errors already collected by an outer validation
+    untouched and preserving their full type and options. The record's own
+    errors object is always restored when the block exits, including when it
+    raises or when scopes are nested. Pass `merge: true` to copy the inner
+    errors back onto the record instead.
+
+    ```ruby
+    class Document
+      include ActiveModel::Validations
+
+      validate do
+        errors.add(:ref, :missing_ref) if ref.blank?
+        @preview_errors = with_validation_errors { valid?(:preview) }
+      end
+
+      validate :note_must_be_present, on: :preview
+
+      def note_must_be_present
+        errors.add(:note, :blank) if note.blank?
+      end
+
+      attr_reader :preview_errors
+    end
+
+    document = Document.new
+    document.valid?
+    document.errors.details          # => { ref: [{ error: :missing_ref }] }
+    document.preview_errors.details  # => { note: [{ error: :blank }] }
+    ```
+
 *   Fix numericality `:odd` and `:even` options raising for non-finite values.
 
     Infinity, NaN, and numeric strings that overflow to infinity, such as

@@ -417,6 +417,72 @@ module ActiveModel
 
     alias_method :validate, :valid?
 
+    # Runs the given block against a separate, temporary {Errors} object so that
+    # validations performed inside the block do not touch the errors already
+    # collected by an outer validation.
+    #
+    # Inside the block, #errors points at the temporary collection. Calling
+    # #valid? (or any validation that adds errors) therefore fills that
+    # collection instead of the record's own one. When the block returns, the
+    # original errors object is restored, even if the block raises.
+    #
+    # The temporary {Errors} object is returned, so both the outer and the
+    # inner results remain available without duplicating the record:
+    #
+    # ```
+    # class Document
+    #   include ActiveModel::Validations
+    #
+    #   attr_accessor :ref, :note
+    #
+    #   validate do
+    #     errors.add(:ref, :missing_ref) if ref.blank?
+    #
+    #     @preview_errors = with_validation_errors { valid?(:preview) }
+    #   end
+    #
+    #   validate :note_must_be_present, on: :preview
+    #
+    #   def note_must_be_present
+    #     errors.add(:note, :blank) if note.blank?
+    #   end
+    #
+    #   attr_reader :preview_errors
+    # end
+    #
+    # document = Document.new
+    # document.valid?
+    # document.errors.details           # => { ref: [{ error: :missing_ref }] }
+    # document.preview_errors.details   # => { note: [{ error: :blank }] }
+    # ```
+    #
+    # By default the inner errors are kept separate. Pass <tt>merge: true</tt>
+    # to copy them back onto the record's own errors after the block runs.
+    # Imported errors keep their original type and options rather than being
+    # wrapped:
+    #
+    # ```
+    # document.with_validation_errors(merge: true) do |errors|
+    #   errors.add(:note, :blank)
+    # end
+    # document.errors.details           # => { note: [{ error: :blank }] }
+    # ```
+    #: (?bool merge) -> ActiveModel::Errors
+    def with_validation_errors(merge: false)
+      raise ArgumentError, "a block is required" unless block_given?
+
+      outer_errors = @errors
+      inner_errors = Errors.new(self)
+      @errors = inner_errors
+
+      yield inner_errors
+
+      inner_errors
+    ensure
+      @errors = outer_errors
+      errors.copy!(inner_errors) if merge && inner_errors
+    end
+
     def freeze
       errors
       context_for_validation
