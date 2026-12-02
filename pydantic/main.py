@@ -372,7 +372,14 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
 
         return m
 
-    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+    def model_copy(
+        self,
+        *,
+        update: Mapping[str, Any] | None = None,
+        deep: bool = False,
+        validate: bool = False,
+        context: Any | None = None,
+    ) -> Self:
         """!!! abstract "Usage Documentation"
             [`model_copy`](../concepts/models.md#model-copy)
 
@@ -385,15 +392,28 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
 
         Args:
             update: A mapping of values to update the copied model. Updates are *not*
-                applied recursively, and no validation is performed on updated values.
+                applied recursively, and no validation is performed on updated values
+                unless `validate` is enabled.
                 Only the known fields are updated (if unknown keys are being passed and
                 the model has [`extra`][pydantic.ConfigDict.extra] set to `'allow'`, they
                 are added as extra data).
             deep: Whether a [deep copy][copy.deepcopy] of the model should be performed.
+            validate: Whether to validate the update values. When enabled, each value is
+                validated as an assignment to the copied model. Unmodified fields remain
+                available to validators, and only fields present in `update` are added to
+                [`model_fields_set`][pydantic.BaseModel.model_fields_set].
+            context: Additional context to pass to validators when `validate` is enabled.
 
         Returns:
             New model instance.
         """
+        if validate and update:
+            copied = self.__deepcopy__() if deep else self.__copy__()
+            validator = type(self).__pydantic_validator__
+            for name, value in update.items():
+                copied = cast(Self, validator.validate_assignment(copied, name, value, context=context))
+            return copied
+
         if deep and update:
             # Only deep copy the fields that won't be updated:
             copied = self.__copy__()

@@ -757,8 +757,10 @@ print(anna_model)
 ??? api "API Documentation"
     [`pydantic.main.BaseModel.model_copy`][pydantic.main.BaseModel.model_copy]<br>
 
-The [`model_copy()`][pydantic.BaseModel.model_copy] method allows models to be duplicated (with optional updates that *aren't* validated),
-which is particularly useful when working with frozen models.
+The [`model_copy()`][pydantic.BaseModel.model_copy] method allows models to be duplicated, which is particularly useful
+when working with frozen models. By default, updates are not validated. Pass `validate=True` to validate updated values
+as assignments while leaving unmodified fields available to validators and excluding them from
+`model_fields_set`. Additional validation context can be provided with `context`.
 
 ```python
 from pydantic import BaseModel

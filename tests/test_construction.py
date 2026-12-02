@@ -5,7 +5,7 @@ from typing import Annotated, Any
 import pytest
 from pydantic_core import PydanticUndefined, ValidationError
 
-from pydantic import AliasChoices, AliasPath, BaseModel, ConfigDict, Field, PrivateAttr
+from pydantic import AliasChoices, AliasPath, BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator
 
 
 class Model(BaseModel):
@@ -171,6 +171,79 @@ def test_copy_update_unset():
         Foo(foo='hello').model_copy(update={'bar': 'world'}).model_dump_json(exclude_unset=True)
         == '{"foo":"hello","bar":"world"}'
     )
+
+
+def test_copy_update_validate() -> None:
+    validated_values: list[str] = []
+
+    class Foo(BaseModel):
+        title: str = 'untitled'
+        units: int = 3
+
+        @field_validator('units')
+        @classmethod
+        def validate_units(cls, value: int, info: ValidationInfo) -> int:
+            validated_values.append(info.data['title'])
+            return value
+
+    original = Foo()
+    updated = original.model_copy(update={'units': '7'}, validate=True)
+
+    assert updated.units == 7
+    assert updated.title == 'untitled'
+    assert updated.model_dump(exclude_unset=True) == {'units': 7}
+    assert original.units == 3
+    assert original.model_fields_set == set()
+    assert validated_values == ['untitled']
+
+
+def test_copy_update_validate_explicit_default_and_retry() -> None:
+    class Foo(BaseModel):
+        units: int = 3
+
+    original = Foo()
+    updated = original.model_copy(update={'units': 3}, validate=True)
+    assert updated.model_dump(exclude_unset=True) == {'units': 3}
+
+    with pytest.raises(ValidationError):
+        original.model_copy(update={'units': 'invalid'}, validate=True)
+    assert original.units == 3
+    assert original.model_fields_set == set()
+
+    retried = original.model_copy(update={'units': '9'}, validate=True)
+    assert retried.units == 9
+    assert original.units == 3
+
+
+def test_copy_update_validate_nested_with_context_and_private_attributes() -> None:
+    class Child(BaseModel):
+        value: int
+
+        @field_validator('value')
+        @classmethod
+        def validate_value(cls, value: int, info: ValidationInfo) -> int:
+            if info.context is not None and value > info.context['limit']:
+                raise ValueError('value exceeds limit')
+            return value
+
+    class Parent(BaseModel):
+        child: Child
+        _runtime: str = PrivateAttr(default='private')
+
+    original = Parent(child={'value': 2})
+    original._runtime = 'original runtime'
+
+    updated = original.model_copy(
+        update={'child': {'value': '4'}},
+        validate=True,
+        context={'limit': 5},
+    )
+
+    assert updated.child.value == 4
+    assert updated.model_dump(exclude_unset=True) == {'child': {'value': 4}}
+    assert updated._runtime == 'original runtime'
+    assert original.child.value == 2
+    assert original._runtime == 'original runtime'
 
 
 class ExtraModel(BaseModel, extra='allow'):
