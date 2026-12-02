@@ -364,6 +364,79 @@ ISO3166::Data.register(
 ISO3166::Country.new('LOL').iso_short_name == 'Happy Country'
 ```
 
+## Scoped Overrides
+
+Sometimes a single business directory needs its own display names without
+changing the data the rest of the application sees. `ISO3166::Scope` provides
+an immutable, named view that overlays local overrides on top of the global
+directory. The global `ISO3166::Country` data, including anything registered
+through `ISO3166::Data.register`, is never modified.
+
+```ruby
+# A scope that adopts a local title, and a default scope that does not
+local = ISO3166::Scope.new('local', 'CA' => { iso_short_name: 'North' })
+default = ISO3166::Scope.new('default', {})
+
+local['CA'].iso_short_name   # => "North"
+default['CA'].iso_short_name # => "Canada"
+ISO3166::Country.new('CA').iso_short_name # => "Canada" (global data untouched)
+
+# Codes and subdivisions keep coming from the underlying directory
+local['CA'].alpha2        # => "CA"
+local['CA'].subdivisions  # => the same provinces as the base country
+```
+
+### Revisions and provenance
+
+Every `configure` (or `update`) stores a new revision. Countries resolved from
+a scope remember the rule identity that produced them, so receipts generated
+before a change stay re-checkable and each result can be traced back to its
+configuration.
+
+```ruby
+scope = ISO3166::Scope.new('forms', 'CA' => { iso_short_name: 'North' })
+first = scope['CA']
+
+scope.configure('CA' => { iso_short_name: 'Nouveau Nord' })
+scope['CA'].iso_short_name              # => "Nouveau Nord"
+first.iso_short_name                     # => "North" (the old receipt is intact)
+first.source_rule_id                     # => "forms#1"
+scope.country('CA', at_revision: 1).iso_short_name # => "North"
+
+scope['CA'].data_source # => :override
+scope['US'].data_source # => :base
+scope['CA'].source      # => { scope:, revision:, rule_id:, alpha2:, ... }
+```
+
+### Withdrawn fields
+
+Setting a field to `nil` explicitly withdraws it. The value is never silently
+back-filled from the base directory; reading the field raises
+`ISO3166::MissingFieldError`.
+
+```ruby
+scope = ISO3166::Scope.new('local', 'CA' => { nationality: nil })
+scope['CA'].nationality # raises ISO3166::MissingFieldError
+```
+
+### Scoped reverse lookups
+
+Scopes participate in alias and subdivision reverse lookups, and every result
+carries its own provenance.
+
+```ruby
+scope = ISO3166::Scope.new('local', 'CA' => { iso_short_name: 'North' })
+scope.find_by_alias('North').map(&:alpha2)       # => ["CA"]
+scope.find_by_alias('Canada').map(&:alpha2)      # => ["CA"] (original alias still works)
+scope.find_by_subdivision('ON').map(&:alpha2)    # => ["CA", ...]
+scope.find_all_by(:region, 'Americas')           # => scoped countries
+```
+
+Replacing an array field (for example `unofficial_names`) removes the previous
+aliases from this view only; the region code and the global directory are
+unaffected. A title-only override leaves subdivision translations on their
+original snapshot.
+
 ## Mongoid
 
 Mongoid support has been added. It is required automatically if Mongoid is defined in your project.
