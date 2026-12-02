@@ -27,6 +27,17 @@ class Node(models.Model):
     MOVENODE_FORM_EXCLUDED_FIELDS = ()
     _cached_attributes = ()
 
+    # Business visibility hooks. A model can set ``effective_status_field`` (for
+    # example ``"disposition"``), ``effective_status_resolver`` (a callable),
+    # ``effective_reopen_field``, or ``effective_selectable``. If none are set,
+    # a ``disposition`` field is discovered automatically. Models without any
+    # such field keep the historical all-open behaviour.
+    effective_by_default = None
+    effective_status_field = None
+    effective_status_resolver = None
+    effective_reopen_field = None
+    effective_selectable = None
+
     def get_depth(self):  # pragma: no cover
         """:returns: the depth (level) of the node"""
         raise NotImplementedError
@@ -147,6 +158,10 @@ def _inject_moved_method_back_compat():
         "fix_tree",
         "get_tree",
         "get_descendants_group_count",
+        "get_effective_descendants_group_count",
+        "get_visible_descendants_group_count",
+        "get_effective_scope_summary",
+        "get_effective_summary",
         "get_annotated_list_qs",
         "get_annotated_list",
     ]
@@ -160,6 +175,17 @@ def _inject_moved_method_back_compat():
         "get_siblings",
         "get_descendants",
         "get_descendant_count",
+        "get_effective_descendants",
+        "get_effective_descendant_count",
+        "get_effective_descendants_count",
+        "get_visible_descendants",
+        "get_visible_descendant_count",
+        "get_descendant_summary",
+        "get_effective_descendants_summary",
+        "get_physical_descendants",
+        "get_physical_descendant_count",
+        "get_effective_tree",
+        "get_visible_tree",
         "get_first_child",
         "get_last_child",
         "get_first_sibling",
@@ -364,7 +390,82 @@ class NodeManager(models.Manager):
         """
         return self.get_root_nodes().last()
 
-    def get_descendants_group_count(self, parent=None):
+    def _effective_by_default(self):
+        """Whether the plain descendant query should apply business rules."""
+
+        configured = getattr(self.model, "effective_by_default", None)
+        if configured is None:
+            configured = getattr(self.model, "TREEBEARD_EFFECTIVE_BY_DEFAULT", None)
+        if configured is not None:
+            return bool(configured)
+
+        # ``disposition`` is the conventional opt-in marker used by applications
+        # that layer chapter availability on top of a tree.  Keep every other
+        # model on the historical physical-descendant behaviour.
+        return any(
+            getattr(field, "name", None) == "disposition" and getattr(field, "concrete", False)
+            for field in self.model._meta.get_fields()
+        )
+
+    def _coverage_policy(self, policy=None):
+        from treebeard.coverage import CoveragePolicy
+
+        if isinstance(policy, CoveragePolicy):
+            return policy
+        if isinstance(policy, bool):
+            return CoveragePolicy.for_model(self.model) if policy else CoveragePolicy.always_open()
+        if policy is None:
+            return CoveragePolicy.for_model(self.model)
+        if isinstance(policy, str):
+            coverage_policy = CoveragePolicy.from_field(policy)
+        elif callable(policy):
+            coverage_policy = CoveragePolicy.from_callable(policy)
+        else:
+            coverage_policy = None
+            for name in ("action", "get_status", "status", "resolve", "predicate"):
+                resolver = getattr(policy, name, None)
+                if callable(resolver):
+                    coverage_policy = CoveragePolicy.from_callable(
+                        resolver,
+                        selectable=getattr(policy, "is_selectable", None),
+                    )
+                    break
+            if coverage_policy is None:
+                raise TypeError("policy must be a CoveragePolicy, a field name, a callable, or None")
+
+        # A custom status rule should still benefit from model-level placeholder
+        # and reopen declarations.
+        defaults = CoveragePolicy.for_model(self.model)
+        if coverage_policy.selectable_resolver is None:
+            coverage_policy.selectable_resolver = defaults.selectable_resolver
+        if coverage_policy.reopen_field is None and defaults.reopen_field != coverage_policy.field:
+            coverage_policy.reopen_field = defaults.reopen_field
+        return coverage_policy
+
+    def _use_effective(self, effective, policy):
+        if policy is not None:
+            return True
+        if effective is None:
+            return self._effective_by_default()
+        return bool(effective)
+
+    def _effective_result(self, physical, entries, include_excluded=False):
+        if include_excluded:
+            return [entry["node"] for entry in entries]
+
+        included_pks = [entry["node"].pk for entry in entries if entry["included"]]
+        if hasattr(physical, "filter"):
+            return physical.filter(pk__in=included_pks)
+        return [entry["node"] for entry in entries if entry["included"]]
+
+    def get_descendants_group_count(
+        self,
+        parent=None,
+        *,
+        effective=False,
+        max_depth: int | None = None,
+        policy=None,
+    ):
         """
         Helper for a very common case: get a group of siblings and the number
         of *descendants* (not only children) in every sibling.
@@ -378,15 +479,100 @@ class NodeManager(models.Manager):
 
             A `list` (**NOT** a Queryset) of node objects with an extra
             attribute: `descendants_count`.
+
+            Pass ``effective=True`` (or a policy) to use the business-visibility
+            counts instead.  In that mode the node also receives
+            ``effective_descendants_count``, ``physical_descendants_count`` and
+            the members/exclusions that explain the number.
         """
+        if self._use_effective(effective, policy):
+            return self.get_effective_descendants_group_count(parent, max_depth=max_depth, policy=policy)
         if parent is None:
             qset = self.get_root_nodes()
         else:
             qset = self.get_children(parent)
         nodes = list(qset)
         for node in nodes:
-            node.descendants_count = self.get_descendant_count(node)
+            node.descendants_count = self.get_descendant_count(node, max_depth=max_depth)
         return nodes
+
+    def get_effective_descendants_group_count(self, parent=None, *, max_depth=None, policy=None):
+        """Return siblings annotated with the business-effective counts.
+
+        ``descendants_count`` is set to the effective count for this dedicated
+        entry point, while ``physical_descendants_count`` and
+        ``effective_descendants_count`` are both provided explicitly.  Each
+        sibling's ``effective_summary`` explains which descendants were left
+        out because they inherited a closed state.
+        """
+        from treebeard.coverage import annotate_group, summarize_scope
+
+        coverage_policy = self._coverage_policy(policy)
+        summary = summarize_scope(self, parent, max_depth=max_depth, policy=coverage_policy)
+        return annotate_group(summary["roots"])
+
+    def get_visible_descendants_group_count(self, parent=None, *, max_depth=None, policy=None):
+        """Alias for :meth:`get_effective_descendants_group_count`."""
+        return self.get_effective_descendants_group_count(parent, max_depth=max_depth, policy=policy)
+
+    def get_effective_scope_summary(self, parent=None, *, max_depth=None, policy=None):
+        """Summarize effective members for all roots (or children of ``parent``)."""
+        from treebeard.coverage import summarize_scope
+
+        return summarize_scope(self, parent, max_depth=max_depth, policy=self._coverage_policy(policy))
+
+    def get_effective_tree(
+        self,
+        parent=None,
+        max_depth=None,
+        policy=None,
+        *,
+        include_roots=True,
+        include_excluded=False,
+    ):
+        """Return the navigation order of effective members.
+
+        Root/child anchors are included by default even when they are closed,
+        because they still need to appear in navigation.  Set
+        ``include_roots=False`` to return only counted members.
+        """
+        coverage_policy = self._coverage_policy(policy)
+        anchors = self.get_effective_descendants_group_count(
+            parent,
+            max_depth=max_depth,
+            policy=coverage_policy,
+        )
+        result = []
+        if parent is not None and include_roots:
+            result.append(self.filter(pk=parent.pk).first() or parent)
+        for anchor in anchors:
+            if include_roots or getattr(anchor, "effective_included", False):
+                result.append(anchor)
+            summary = getattr(anchor, "effective_summary", None)
+            if summary is None:
+                continue
+            if include_excluded:
+                result.extend(entry["node"] for entry in summary["entries"])
+            else:
+                result.extend(summary["members"])
+        return result
+
+    def get_visible_tree(self, parent=None, max_depth=None, policy=None, **kwargs):
+        """Alias for :meth:`get_effective_tree`."""
+        return self.get_effective_tree(parent, max_depth=max_depth, policy=policy, **kwargs)
+
+    def get_effective_summary(self, node=None, *, max_depth=None, policy=None):
+        """Summarize effective descendants for one node or for all roots."""
+        from treebeard.coverage import summarize_node, summarize_scope
+
+        coverage_policy = self._coverage_policy(policy)
+        if node is None:
+            return summarize_scope(self, None, max_depth=max_depth, policy=coverage_policy)
+        return summarize_node(self, node, max_depth=max_depth, policy=coverage_policy)
+
+    def get_descendant_summary(self, node, *, max_depth=None, policy=None):
+        """Alias for :meth:`get_effective_summary` focused on one node."""
+        return self.get_effective_summary(node, max_depth=max_depth, policy=policy)
 
     def get_annotated_list_qs(self, qs):
         """
@@ -524,7 +710,15 @@ class NodeManager(models.Manager):
         """
         raise NotImplementedError
 
-    def get_descendants(self, node, include_self=False, max_depth: int | None = None):
+    def get_descendants(
+        self,
+        node,
+        include_self=False,
+        max_depth: int | None = None,
+        *,
+        effective=None,
+        policy=None,
+    ):
         """
         :returns:
 
@@ -533,16 +727,109 @@ class NodeManager(models.Manager):
 
             If max_depth is set then the tree is limited to the specified depth relative
             to the node.
+
+            ``effective`` (or supplying a ``policy``) applies the business
+            visibility rules.  Models with a ``disposition`` field, or with
+            ``effective_by_default = True``, use the effective view by default.
         """
         raise NotImplementedError
 
-    def get_descendant_count(self, node, max_depth: int | None = None):
+    def get_effective_descendants(
+        self,
+        node,
+        include_self=False,
+        max_depth: int | None = None,
+        policy=None,
+        *,
+        include_excluded=False,
+    ):
+        """Return descendants that are visible under the business rules.
+
+        With ``include_excluded=True`` this returns every inspected node as a
+        list, annotated with ``effective_*`` attributes explaining its decision.
+        """
+        from treebeard.coverage import resolve_descendants
+
+        coverage_policy = self._coverage_policy(policy)
+        if getattr(node, "pk", None) is not None:
+            node = self.filter(pk=node.pk).first() or node
+        physical = self.get_descendants(
+            node,
+            include_self=include_self,
+            max_depth=max_depth,
+            effective=False,
+        )
+        entries = resolve_descendants(self, node, physical, max_depth=max_depth, policy=coverage_policy)
+        entries = [entry for entry in entries if include_self or entry["node"].pk != node.pk]
+        return self._effective_result(physical, entries, include_excluded=include_excluded)
+
+    def get_effective_descendant_count(self, node, max_depth: int | None = None, policy=None):
+        """Return the number of descendants visible under the business rules."""
+        from treebeard.coverage import summarize_node
+
+        summary = summarize_node(
+            self,
+            node,
+            max_depth=max_depth,
+            policy=self._coverage_policy(policy),
+        )
+        return summary["count"]
+
+    def get_effective_descendants_count(self, node, max_depth: int | None = None, policy=None):
+        """Alias for :meth:`get_effective_descendant_count`."""
+        return self.get_effective_descendant_count(node, max_depth=max_depth, policy=policy)
+
+    def get_visible_descendants(self, node, include_self=False, max_depth=None, policy=None, **kwargs):
+        """Alias for :meth:`get_effective_descendants`."""
+        return self.get_effective_descendants(
+            node,
+            include_self=include_self,
+            max_depth=max_depth,
+            policy=policy,
+            **kwargs,
+        )
+
+    def get_visible_descendant_count(self, node, max_depth=None, policy=None):
+        """Alias for :meth:`get_effective_descendant_count`."""
+        return self.get_effective_descendant_count(node, max_depth=max_depth, policy=policy)
+
+    def get_effective_descendants_summary(self, node=None, *, max_depth=None, policy=None):
+        """Alias for :meth:`get_effective_summary`."""
+        return self.get_effective_summary(node, max_depth=max_depth, policy=policy)
+
+    def get_physical_descendants(self, node, include_self=False, max_depth: int | None = None):
+        """Return the historical physical descendants, ignoring business rules."""
+        return self.get_descendants(
+            node,
+            include_self=include_self,
+            max_depth=max_depth,
+            effective=False,
+        )
+
+    def get_physical_descendant_count(self, node, max_depth: int | None = None):
+        """Return the historical physical descendant count."""
+        return self.get_descendant_count(node, max_depth=max_depth)
+
+    def get_descendant_count(
+        self,
+        node,
+        max_depth: int | None = None,
+        *,
+        effective=False,
+        policy=None,
+    ):
         """:returns: the number of descendants of a node
 
         If max_depth is set then the count is limited to the specified depth relative
         to the node.
+
+        This remains the physical count by default.  Pass ``effective=True`` for
+        the business-visibility count.
         """
-        return self.get_descendants(node, max_depth=max_depth).count()
+        if self._use_effective(effective, policy):
+            return self.get_effective_descendant_count(node, max_depth=max_depth, policy=policy)
+        descendants = self.get_descendants(node, max_depth=max_depth, effective=False)
+        return descendants.count() if isinstance(descendants, models.QuerySet) else len(descendants)
 
     def get_first_child(self, node):
         """

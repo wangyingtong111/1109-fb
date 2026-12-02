@@ -69,6 +69,25 @@ API
         node.is_leaf()
 
 
+Business visibility
+-------------------
+
+A model can layer a visibility rule on top of the physical tree.  Set
+``effective_status_field`` to a field whose values mean ``closed``,
+``reopen`` or inherit (``open``/``normal``), or set
+``effective_status_resolver`` to a callable.  A ``disposition`` field is
+discovered automatically.  Optional ``effective_reopen_field`` and
+``effective_selectable`` hooks cover a boolean reopen flag and internal
+placeholder nodes.
+
+Closed branches are never truncated while effective members are computed: a
+descendant that explicitly reopens remains visible together with its own
+descendants.  A nearer explicit close always wins over a farther reopen.
+
+The physical APIs (``get_descendants`` with ``effective=False`` and
+``get_descendant_count`` without arguments) retain their historical values.
+
+
 .. autoclass:: NodeManager
 
   This is the base manager class for models subclassing ``Node``.
@@ -195,6 +214,36 @@ API
      .. code-block:: python
 
         MyNode.objects.get_descendant_count(node)
+
+  .. automethod:: get_effective_descendants
+
+     Returns the descendants that are visible under the model's business
+     visibility rules.  Unlike :meth:`get_descendants`, closed branches are
+     still walked so that an explicitly reopened descendant is not lost.
+
+     Example:
+
+     .. code-block:: python
+
+        MyNode.objects.get_effective_descendants(node)
+        MyNode.objects.get_effective_descendants(node, max_depth=1)
+
+  .. automethod:: get_effective_descendant_count
+
+     Returns the effective descendant count, separate from the physical count
+     in :meth:`get_descendant_count`.
+
+  .. automethod:: get_descendant_summary
+
+     Returns a summary mapping with ``count``, ``physical_count``,
+     ``members``, ``excluded`` and per-node decisions.  Each decision exposes
+     ``included``, ``reason``, ``basis``, ``source`` and ``depth`` so callers
+     can explain inherited closures.
+
+  .. automethod:: get_physical_descendants
+
+     Returns the historical physical descendants even when the model has
+     business visibility rules.
 
   .. automethod:: get_first_child
 
@@ -338,6 +387,25 @@ API
             for node in root_nodes:
                 print '%s by %s (%d replies)' % (node.comment, node.author,
                                                  node.descendants_count)
+
+  .. automethod:: get_effective_descendants_group_count
+
+     Returns each root/child annotated with:
+
+     * ``effective_descendants_count`` (also placed in ``descendants_count``);
+     * ``physical_descendants_count``;
+     * ``effective_members`` and ``effective_excluded``;
+     * ``inherited_closed`` entries explaining inherited closures.
+
+  .. automethod:: get_effective_scope_summary
+
+     Computes the total and the per-root summaries with the same rules.  Pass
+     a parent to summarize its children instead of the root nodes.
+
+  .. automethod:: get_effective_tree
+
+     Produces navigation order for visible members.  Root/child anchors are
+     retained even if closed; set ``include_roots=False`` to drop them.
 
   .. automethod:: get_annotated_list
 

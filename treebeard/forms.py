@@ -104,7 +104,9 @@ class MoveNodeForm(forms.ModelForm):
         """
         if issubclass(opts.model, AL_Node):
             choices = opts.model.objects.get_tree()
-            descendants = opts.model.objects.get_descendants(instance, include_self=True) if instance else []
+            descendants = (
+                opts.model.objects.get_descendants(instance, include_self=True, effective=False) if instance else []
+            )
             field = self.fields["treebeard_ref_node"]
             self.fields["treebeard_ref_node"]._choices = [("", "--------")] + [
                 (field.prepare_value(node), field.label_from_instance(node))
@@ -118,7 +120,9 @@ class MoveNodeForm(forms.ModelForm):
             return
 
         queryset = opts.model.objects.get_tree()
-        descendants = opts.model.objects.get_descendants(instance, include_self=True) if instance else None
+        descendants = (
+            opts.model.objects.get_descendants(instance, include_self=True, effective=False) if instance else None
+        )
         if descendants:
             queryset = queryset.exclude(pk__in=descendants.values_list("pk", flat=True))
 

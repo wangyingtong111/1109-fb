@@ -209,24 +209,39 @@ class AL_NodeManager(NodeManager):
             return self.tree_model.objects.filter(parent_id=node.parent_id)
         return self.get_root_nodes()
 
-    def get_descendants(self, node, include_self=False, max_depth: int | None = None):
+    def get_descendants(
+        self,
+        node,
+        include_self=False,
+        max_depth: int | None = None,
+        *,
+        effective=None,
+        policy=None,
+    ):
         """
         :returns: A *list* of all the node's descendants, doesn't
             include the node itself if `include_self` is False
 
             If max_depth is set then the tree is limited to the specified depth relative
             to the node.
+
+            Business visibility can be requested with ``effective=True`` or by
+            supplying a ``policy``.
         """
+        if self._use_effective(effective, policy):
+            return self.get_effective_descendants(node, include_self=include_self, max_depth=max_depth, policy=policy)
         tree = self.tree_model.objects.get_tree(node, max_depth=max_depth)
         return tree if include_self else tree[1:]
 
-    def get_descendant_count(self, node, max_depth: int | None = None):
+    def get_descendant_count(self, node, max_depth: int | None = None, *, effective=False, policy=None):
         """:returns: the number of descendants of a node
 
         If max_depth is set then the count is limited to the specified depth relative
         to the node.
         """
-        return len(self.get_descendants(node, max_depth=max_depth))
+        if self._use_effective(effective, policy):
+            return self.get_effective_descendant_count(node, max_depth=max_depth, policy=policy)
+        return len(self.get_descendants(node, max_depth=max_depth, effective=False))
 
     def get_prev_sibling(self, node):
         return self.get_siblings(node).filter(sib_order__lt=node.sib_order).last()
@@ -349,7 +364,7 @@ class AL_Node(Node):
         :returns: ``True`` if the node if a descendant of another node given
             as an argument, else, returns ``False``
         """
-        return self.pk in (obj.pk for obj in node.__class__.objects.get_descendants(node))
+        return self.pk in (obj.pk for obj in node.__class__.objects.get_descendants(node, effective=False))
 
     class Meta:
         """Abstract model."""

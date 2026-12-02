@@ -507,7 +507,7 @@ class NS_NodeManager(NodeManager):
 
     def get_children(self, node):
         """:returns: A queryset of all the node's children"""
-        return self.get_descendants(node).filter(depth=node.depth + 1)
+        return self.get_descendants(node, effective=False).filter(depth=node.depth + 1)
 
     def get_siblings(self, node):
         """
@@ -518,16 +518,18 @@ class NS_NodeManager(NodeManager):
             return self.get_root_nodes()
         return self.get_children(self.get_parent(node, True))
 
-    def get_descendant_count(self, node, max_depth: int | None = None):
+    def get_descendant_count(self, node, max_depth: int | None = None, *, effective=False, policy=None):
         """:returns: the number of descendants of a node.
 
         If max_depth is set then the count is limited to the specified depth relative
         to the node.
         """
+        if self._use_effective(effective, policy):
+            return self.get_effective_descendant_count(node, max_depth=max_depth, policy=policy)
         if not max_depth:
             return (node.rgt - node.lft - 1) / 2
 
-        return self.get_descendants(node, max_depth=max_depth).count()
+        return self.get_descendants(node, max_depth=max_depth, effective=False).count()
 
     def get_root(self, node):
         """:returns: the root node for the supplied node object."""
@@ -562,14 +564,27 @@ class NS_NodeManager(NodeManager):
             return self.tree_model.objects.none()
         return self.tree_model.objects.filter(tree_id=node.tree_id, lft__lt=node.lft, rgt__gt=node.rgt)
 
-    def get_descendants(self, node, include_self=False, max_depth: int | None = None):
+    def get_descendants(
+        self,
+        node,
+        include_self=False,
+        max_depth: int | None = None,
+        *,
+        effective=None,
+        policy=None,
+    ):
         """
         :returns: A queryset of all the node's descendants as DFS, doesn't
             include the node itself if `include_self` is `False`
 
             If max_depth is set then the tree is limited to the specified depth relative
             to the node.
+
+            Business visibility can be requested with ``effective=True`` or by
+            supplying a ``policy``.
         """
+        if self._use_effective(effective, policy):
+            return self.get_effective_descendants(node, include_self=include_self, max_depth=max_depth, policy=policy)
         manager = self.tree_model.objects
         if include_self:
             return manager.get_tree(node, max_depth=max_depth)

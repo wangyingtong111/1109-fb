@@ -598,7 +598,14 @@ class MP_NodeManager(NodeManager):
         """:returns: A queryset containing the root nodes in the tree."""
         return self.tree_model.objects.filter(depth=1).order_by("path")
 
-    def get_descendants_group_count(self, parent=None):
+    def get_descendants_group_count(
+        self,
+        parent=None,
+        *,
+        effective=False,
+        max_depth=None,
+        policy=None,
+    ):
         """
         Helper for a very common case: get a group of siblings and the number
         of *descendants* (not only children) in every sibling.
@@ -611,7 +618,20 @@ class MP_NodeManager(NodeManager):
         :returns:
 
             A Queryset of node objects with an extra attribute: `descendants_count`.
+
+            Pass ``effective=True`` (or a policy) for the business-visibility
+            counts.  A ``max_depth`` falls back to the generic ordered loop so
+            each sibling is counted only up to its own depth boundary.
         """
+        if self._use_effective(effective, policy):
+            return self.get_effective_descendants_group_count(parent, max_depth=max_depth, policy=policy)
+        if max_depth is not None:
+            return super().get_descendants_group_count(
+                parent,
+                effective=False,
+                max_depth=max_depth,
+                policy=policy,
+            )
         cls = self.tree_model
 
         qs = self.get_children(parent) if parent else cls.objects.get_root_nodes()
@@ -909,14 +929,28 @@ class MP_NodeManager(NodeManager):
             qset = qset.filter(path__range=node._get_children_path_interval(parentpath))
         return qset
 
-    def get_descendants(self, node, include_self=False, max_depth: int | None = None):
+    def get_descendants(
+        self,
+        node,
+        include_self=False,
+        max_depth: int | None = None,
+        *,
+        effective=None,
+        policy=None,
+    ):
         """
         :returns: A queryset of all the node's descendants as DFS, doesn't
             include the node itself if `include_self` is False
 
             If max_depth is set then the tree is limited to the specified depth relative
             to the node.
+
+            Business visibility can be requested with ``effective=True`` or by
+            supplying a ``policy``.  Models with a ``disposition`` field use it
+            by default.
         """
+        if self._use_effective(effective, policy):
+            return self.get_effective_descendants(node, include_self=include_self, max_depth=max_depth, policy=policy)
         manager = self.tree_model.objects
         if include_self:
             return manager.get_tree(node, max_depth=max_depth)

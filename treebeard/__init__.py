@@ -19,3 +19,7 @@ Release logic:
 """
 
 __version__ = "7.0.3"
+
+from treebeard.coverage import CoveragePolicy, Disposition  # noqa: E402
+
+__all__ = ["CoveragePolicy", "Disposition", "__version__"]
