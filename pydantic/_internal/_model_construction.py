@@ -644,6 +644,10 @@ def complete_model_class(
         _use_prebuilt=not is_force_rebuild,
     )
     cls.__pydantic_serializer__ = SchemaSerializer(schema, core_config, _use_prebuilt=not is_force_rebuild)
+    # Drop any version-specific serializers cached against the previous schema:
+    # the rebuilt core schema is the single source of truth from now on.
+    if is_force_rebuild and hasattr(cls, '__pydantic_serializer_versions_cache__'):
+        cls.__pydantic_serializer_versions_cache__.clear()
 
     # set __signature__ attr only for model class, but not for its instances
     # (because instances can define `__call__`, and `inspect.signature` shouldn't

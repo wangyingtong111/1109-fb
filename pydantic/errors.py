@@ -53,6 +53,7 @@ PydanticErrorCodes = Literal[
     'field-serializer-signature',
     'model-serializer-signature',
     'multiple-field-serializers',
+    'duplicate-serialization-version',
     'invalid-annotated-type',
     'type-adapter-config-unused',
     'root-model-extra',

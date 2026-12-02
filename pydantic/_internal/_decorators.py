@@ -23,6 +23,7 @@ from ._utils import can_be_positional
 
 if TYPE_CHECKING:
     from ..fields import ComputedFieldInfo
+    from ..functional_serializers import SerializationVersion
     from ..functional_validators import FieldValidatorModes
     from ._config import ConfigWrapper
 
@@ -71,6 +72,7 @@ class FieldSerializerDecoratorInfo:
     return_type: TypeForm[Any]
     when_used: core_schema.WhenUsed
     check_fields: bool | None
+    versions: tuple['SerializationVersion', ...] = ()
 
 
 @dataclass(slots=True)
@@ -90,6 +92,7 @@ class ModelSerializerDecoratorInfo:
     mode: Literal['plain', 'wrap']
     return_type: TypeForm[Any]
     when_used: core_schema.WhenUsed
+    versions: tuple['SerializationVersion', ...] = ()
 
 
 @dataclass(slots=True)

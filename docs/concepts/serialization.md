@@ -532,6 +532,70 @@ print(model.model_dump(context={'stopwords': ['this', 'is', 'an']}))
 
 Similarly, you can [use a context for validation](../concepts/validators.md#validation-context).
 
+## Serialization versions
+
+Sometimes the same validated data must be sent to several downstream systems, each expecting a
+different shape. Instead of maintaining separate models, you can attach named **serialization
+versions** to a field, a model, or an annotated type. Each version declares the serializer function
+that produces its payload together with the type it returns; the model and its validation logic stay
+unchanged.
+
+Versions are selected at dump time with the `version` argument (or through the serialization
+[context](#serialization-context)). The decorated function remains the default serializer used when
+no version is requested, so existing code keeps working:
+
+```python
+from pydantic import BaseModel, SerializationInfo, SerializationVersion, field_serializer
+
+
+def page_short(value: int, info: SerializationInfo) -> str:
+    return f'P-{value}'
+
+
+def page_structured(value: int, info: SerializationInfo) -> dict[str, int]:
+    return {'page': value}
+
+
+class Report(BaseModel):
+    page: int
+
+    @field_serializer(
+        'page',
+        versions=(
+            SerializationVersion('short', page_short, return_type=str),
+            SerializationVersion('structured', page_structured, return_type=dict[str, int]),
+        ),
+    )
+    def serialize_page(self, value: int, info: SerializationInfo) -> str:
+        return f'P-{value}'
+
+
+report = Report(page=7)
+print(report.model_dump(version='short'))
+#> {'page': 'P-7'}
+print(report.model_dump(version='structured'))
+#> {'page': {'page': 7}}
+print(report.model_dump(version='short'))  # switching back is stateless
+#> {'page': 'P-7'}
+```
+
+The same name can be passed to [`model_json_schema`][pydantic.BaseModel.model_json_schema] (or
+[`TypeAdapter.json_schema`][pydantic.TypeAdapter.json_schema]) to obtain a schema describing exactly
+what that version emits. Schema generation only reads the declared `return_type` values; it never
+calls the serializer functions, so generating documentation cannot trigger business side effects:
+
+```python
+print(Report.model_json_schema(version='short')['properties']['page'])
+#> {'title': 'Page', 'type': 'string'}
+print(Report.model_json_schema(version='structured')['properties']['page'])
+#> {'title': 'Page', 'type': 'object', 'additionalProperties': {'type': 'integer'}}
+```
+
+Because versioning is part of the serializer metadata, it also applies element by element inside
+lists, sets, and unions. Use [`PlainSerializer`][pydantic.PlainSerializer] or
+[`WrapSerializer`][pydantic.WrapSerializer] with `versions=` on an annotated type to version the
+contained items rather than the whole collection.
+
 ## Serializing subclasses
 
 <!-- old anchor added for backwards compatibility -->

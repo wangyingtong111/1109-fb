@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import partial, partialmethod
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAlias, TypeVar, overload
 
@@ -13,8 +13,123 @@ from typing_extensions import TypeForm
 
 from . import PydanticUndefinedAnnotation
 from ._internal import _decorators
+from ._internal._serialization_versions import (
+    _ResolvedSerializationVersion,
+)
+from ._internal._serialization_versions import (
+    SerializerVersionRegistry as _SerializerVersionRegistry,
+    attach_registry as _attach_registry,
+)
 from .annotated_handlers import GetCoreSchemaHandler
 from .errors import PydanticUserError
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class SerializationVersion:
+    """Declaration of a single named serialization version.
+
+    A version binds an external contract name to the serializer function that
+    produces its payload and to the declared output type used when generating
+    the version's JSON schema.
+
+    Attributes:
+        name: Unique name used to select the version at serialization and
+            schema generation time.
+        func: The serializer function producing this version's payload. For
+            field and annotation serializers it is a stateless function; for a
+            model serializer it receives the model as its first argument.
+        return_type: Declared output type of ``func``. Used to generate the
+            version's JSON schema. If omitted, it is inferred from the
+            function's return annotation.
+        mode: ``'plain'`` replaces the default serialization, while ``'wrap'``
+            receives a handler that yields the raw validated value.
+        when_used: Condition controlling when the serializer is invoked.
+    """
+
+    name: str
+    func: core_schema.SerializerFunction | core_schema.WrapSerializerFunction
+    return_type: TypeForm[Any] = PydanticUndefined  # pyright: ignore[reportAssignmentType]
+    mode: Literal['plain', 'wrap'] = 'plain'
+    when_used: WhenUsed = 'always'
+
+
+def _build_versioned_annotation_ser_schema(
+    handler: GetCoreSchemaHandler,
+    base_schema: core_schema.CoreSchema,
+    *,
+    registry_default_func: Callable[..., Any],
+    default_return_schema: core_schema.CoreSchema | None,
+    default_when_used: WhenUsed,
+    default_mode: Literal['plain', 'wrap'],
+    versions: tuple[SerializationVersion, ...],
+) -> core_schema.SerSchema:
+    """Build a version-dispatching ser schema for an annotated serializer.
+
+    Annotation serializers are stateless functions, so a single general wrap
+    dispatcher can invoke every version directly.  The default serializer is
+    preserved in a nested schema to keep its exact native behavior.
+    """
+    registry = _SerializerVersionRegistry()
+    registry.default_return_schema = default_return_schema
+    default_info_arg = _decorators.inspect_annotated_serializer(
+        registry_default_func, default_mode
+    )
+
+    for version in versions:
+        return_type = version.return_type
+        if return_type is PydanticUndefined:
+            return_type = _decorators.get_callable_return_type(
+                version.func, localns=handler._get_types_namespace().locals
+            )
+        version_return_schema = (
+            None if return_type is PydanticUndefined else handler.generate_schema(return_type)
+        )
+        registry.add_version(
+            _ResolvedSerializationVersion(
+                name=version.name,
+                func=version.func,
+                return_type=return_type,
+                mode=version.mode,
+                when_used=version.when_used,
+                return_schema=version_return_schema,
+            )
+        )
+
+    # The nested schema must stay free of the default serializer so that the
+    # dispatcher stays the single place that decides which function runs.
+    inner_schema = {key: value for key, value in base_schema.items() if key != 'serialization'}
+
+    def _invoke(version: _ResolvedSerializationVersion, value: Any, handler_arg: Any, info: Any) -> Any:
+        info_arg = _decorators.inspect_annotated_serializer(version.func, version.mode)
+        args: list[Any] = [value]
+        if version.mode == 'wrap':
+            args.append(handler_arg)
+        if info_arg:
+            args.append(info)
+        return version.func(*args)
+
+    def _invoke_default(value: Any, handler_arg: Any, info: Any) -> Any:
+        args: list[Any] = [value]
+        if default_mode == 'wrap':
+            args.append(handler_arg)
+        if default_info_arg:
+            args.append(info)
+        return registry_default_func(*args)
+
+    def dispatcher(value: Any, handler_arg: Any, info: Any) -> Any:
+        version_name = registry.select(info)
+        if version_name is None:
+            return _invoke_default(value, handler_arg, info)
+        return _invoke(registry.versions[version_name], value, handler_arg, info)
+
+    _attach_registry(dispatcher, registry)
+    return core_schema.wrap_serializer_function_ser_schema(
+        dispatcher,
+        info_arg=True,
+        schema=inner_schema,
+        return_schema=default_return_schema,
+        when_used=default_when_used,
+    )
 
 
 @dataclasses.dataclass(slots=True, frozen=True)
@@ -46,11 +161,13 @@ class PlainSerializer:
         return_type: The return type for the function. If omitted it will be inferred from the type annotation.
         when_used: Determines when this serializer should be used. Accepts a string with values `'always'`,
             `'unless-none'`, `'json'`, and `'json-unless-none'`. Defaults to 'always'.
+        versions: Optional named serialization versions exposed by this annotated type.
     """
 
     func: core_schema.SerializerFunction
     return_type: TypeForm[Any] = PydanticUndefined  # pyright: ignore[reportAssignmentType]
     when_used: WhenUsed = 'always'
+    versions: tuple[SerializationVersion, ...] = ()
 
     def __get_pydantic_core_schema__(self, source_type: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
         """Gets the Pydantic core schema.
@@ -78,12 +195,23 @@ class PlainSerializer:
                 raise PydanticUndefinedAnnotation.from_name_error(e) from e
 
         return_schema = None if return_type is PydanticUndefined else handler.generate_schema(return_type)
-        schema['serialization'] = core_schema.plain_serializer_function_ser_schema(
-            function=self.func,
-            info_arg=_decorators.inspect_annotated_serializer(self.func, 'plain'),
-            return_schema=return_schema,
-            when_used=self.when_used,
-        )
+        if self.versions:
+            schema['serialization'] = _build_versioned_annotation_ser_schema(
+                handler,
+                schema,
+                registry_default_func=self.func,
+                default_return_schema=return_schema,
+                default_when_used=self.when_used,
+                default_mode='plain',
+                versions=self.versions,
+            )
+        else:
+            schema['serialization'] = core_schema.plain_serializer_function_ser_schema(
+                function=self.func,
+                info_arg=_decorators.inspect_annotated_serializer(self.func, 'plain'),
+                return_schema=return_schema,
+                when_used=self.when_used,
+            )
         return schema
 
 
@@ -140,11 +268,13 @@ class WrapSerializer:
         return_type: The return type for the function. If omitted it will be inferred from the type annotation.
         when_used: Determines when this serializer should be used. Accepts a string with values `'always'`,
             `'unless-none'`, `'json'`, and `'json-unless-none'`. Defaults to 'always'.
+        versions: Optional named serialization versions exposed by this annotated type.
     """
 
     func: core_schema.WrapSerializerFunction
     return_type: TypeForm[Any] = PydanticUndefined  # pyright: ignore[reportAssignmentType]
     when_used: WhenUsed = 'always'
+    versions: tuple[SerializationVersion, ...] = ()
 
     def __get_pydantic_core_schema__(self, source_type: Any, handler: GetCoreSchemaHandler) -> core_schema.CoreSchema:
         """This method is used to get the Pydantic core schema of the class.
@@ -172,12 +302,23 @@ class WrapSerializer:
                 raise PydanticUndefinedAnnotation.from_name_error(e) from e
 
         return_schema = None if return_type is PydanticUndefined else handler.generate_schema(return_type)
-        schema['serialization'] = core_schema.wrap_serializer_function_ser_schema(
-            function=self.func,
-            info_arg=_decorators.inspect_annotated_serializer(self.func, 'wrap'),
-            return_schema=return_schema,
-            when_used=self.when_used,
-        )
+        if self.versions:
+            schema['serialization'] = _build_versioned_annotation_ser_schema(
+                handler,
+                schema,
+                registry_default_func=self.func,
+                default_return_schema=return_schema,
+                default_when_used=self.when_used,
+                default_mode='wrap',
+                versions=self.versions,
+            )
+        else:
+            schema['serialization'] = core_schema.wrap_serializer_function_ser_schema(
+                function=self.func,
+                info_arg=_decorators.inspect_annotated_serializer(self.func, 'wrap'),
+                return_schema=return_schema,
+                when_used=self.when_used,
+            )
         return schema
 
 
@@ -206,6 +347,7 @@ def field_serializer(
     return_type: TypeForm[Any] = ...,
     when_used: WhenUsed = ...,
     check_fields: bool | None = ...,
+    versions: Iterable[SerializationVersion] = ...,
 ) -> Callable[[_FieldWrapSerializerT], _FieldWrapSerializerT]: ...
 
 
@@ -218,6 +360,7 @@ def field_serializer(
     return_type: TypeForm[Any] = ...,
     when_used: WhenUsed = ...,
     check_fields: bool | None = ...,
+    versions: Iterable[SerializationVersion] = ...,
 ) -> Callable[[_FieldPlainSerializerT], _FieldPlainSerializerT]: ...
 
 
@@ -229,6 +372,7 @@ def field_serializer(  # noqa: D417
     return_type: TypeForm[Any] = PydanticUndefined,  # pyright: ignore[reportArgumentType]
     when_used: WhenUsed = 'always',
     check_fields: bool | None = None,
+    versions: Iterable[SerializationVersion] | None = None,
 ) -> (
     Callable[[_FieldWrapSerializerT], _FieldWrapSerializerT]
     | Callable[[_FieldPlainSerializerT], _FieldPlainSerializerT]
@@ -272,6 +416,10 @@ def field_serializer(  # noqa: D417
         return_type: Optional return type for the function, if omitted it will be inferred from the type annotation.
         when_used: Determines the serializer will be used for serialization.
         check_fields: Whether to check that the fields actually exist on the model.
+        versions: Optional serialization versions exposed by this field. Each
+            :class:`SerializationVersion` binds a named external contract to a
+            serializer function and a declared output type. The decorated
+            function remains the default (unversioned) serializer.
 
     Raises:
         PydanticUserError:
@@ -300,6 +448,7 @@ def field_serializer(  # noqa: D417
             return_type=return_type,
             when_used=when_used,
             check_fields=check_fields,
+            versions=tuple(versions) if versions else (),
         )
         return _decorators.PydanticDescriptorProxy(f, dec_info)  # pyright: ignore[reportArgumentType]
 
@@ -339,7 +488,11 @@ def model_serializer(f: _ModelPlainSerializerT, /) -> _ModelPlainSerializerT: ..
 
 @overload
 def model_serializer(
-    *, mode: Literal['wrap'], when_used: WhenUsed = 'always', return_type: TypeForm[Any] = ...
+    *,
+    mode: Literal['wrap'],
+    when_used: WhenUsed = 'always',
+    return_type: TypeForm[Any] = ...,
+    versions: Iterable[SerializationVersion] = ...,
 ) -> Callable[[_ModelWrapSerializerT], _ModelWrapSerializerT]: ...
 
 
@@ -349,6 +502,7 @@ def model_serializer(
     mode: Literal['plain'] = ...,
     when_used: WhenUsed = 'always',
     return_type: TypeForm[Any] = ...,
+    versions: Iterable[SerializationVersion] = ...,
 ) -> Callable[[_ModelPlainSerializerT], _ModelPlainSerializerT]: ...
 
 
@@ -359,6 +513,7 @@ def model_serializer(  # pyright: ignore[reportInconsistentOverload]
     mode: Literal['plain', 'wrap'] = 'plain',
     when_used: WhenUsed = 'always',
     return_type: TypeForm[Any] = PydanticUndefined,  # pyright: ignore[reportArgumentType]
+    versions: Iterable[SerializationVersion] | None = None,
 ) -> (
     _ModelPlainSerializerT
     | Callable[[_ModelWrapSerializerT], _ModelWrapSerializerT]
@@ -411,13 +566,22 @@ def model_serializer(  # pyright: ignore[reportInconsistentOverload]
                 serialization logic.
         when_used: Determines when this serializer should be used.
         return_type: The return type for the function. If omitted it will be inferred from the type annotation.
+        versions: Optional serialization versions exposed by this model. Each
+            :class:`SerializationVersion` binds a named external contract to a
+            serializer function and a declared output type. The decorated
+            function remains the default (unversioned) serializer.
 
     Returns:
         The decorator function.
     """
 
     def dec(f: ModelSerializer) -> _decorators.PydanticDescriptorProxy[Any]:
-        dec_info = _decorators.ModelSerializerDecoratorInfo(mode=mode, return_type=return_type, when_used=when_used)
+        dec_info = _decorators.ModelSerializerDecoratorInfo(
+            mode=mode,
+            return_type=return_type,
+            when_used=when_used,
+            versions=tuple(versions) if versions else (),
+        )
         return _decorators.PydanticDescriptorProxy(f, dec_info)
 
     if f is None:
@@ -459,3 +623,4 @@ else:
             return schema
 
         __hash__ = object.__hash__
+

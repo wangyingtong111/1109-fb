@@ -45,6 +45,7 @@ from pydantic_core import (
     PydanticCustomError,
     PydanticSerializationUnexpectedValue,
     PydanticUndefined,
+    SchemaSerializer,
     Url,
     core_schema,
     to_jsonable_python,
@@ -96,6 +97,11 @@ from ._decorators import (
     mro,
 )
 from ._docs_extraction import extract_docstrings_from_cls
+from ._serialization_versions import (
+    _ResolvedSerializationVersion,
+    SerializerVersionRegistry,
+    attach_registry,
+)
 from ._fields import (
     collect_dataclass_fields,
     rebuild_dataclass_fields,
@@ -2482,25 +2488,13 @@ class GenerateSchema:
 
             # use the last serializer to make it easy to override a serializer set on a parent model
             serializer = serializers[-1]
+
+            if serializer.info.versions:
+                return self._apply_versioned_field_serializer(schema, serializer)
+
             is_field_serializer, info_arg = inspect_field_serializer(serializer.func, serializer.info.mode)
 
-            if serializer.info.return_type is not PydanticUndefined:
-                return_type = serializer.info.return_type
-            else:
-                try:
-                    # Do not pass in globals as the function could be defined in a different module.
-                    # Instead, let `get_callable_return_type` infer the globals to use, but still pass
-                    # in locals that may contain a parent/rebuild namespace:
-                    return_type = _decorators.get_callable_return_type(
-                        serializer.func, localns=self._types_namespace.locals
-                    )
-                except NameError as e:
-                    raise PydanticUndefinedAnnotation.from_name_error(e) from e
-
-            if return_type is PydanticUndefined:
-                return_schema = None
-            else:
-                return_schema = self.generate_schema(return_type)
+            return_schema = self._serializer_return_schema(serializer.func, serializer.info.return_type)
 
             if serializer.info.mode == 'wrap':
                 schema['serialization'] = core_schema.wrap_serializer_function_ser_schema(
@@ -2521,6 +2515,121 @@ class GenerateSchema:
                 )
         return schema
 
+    def _serializer_return_schema(self, func: Any, return_type: Any) -> core_schema.CoreSchema | None:
+        """Resolve a serializer's output core schema from its declared return type."""
+        if return_type is PydanticUndefined:
+            try:
+                # Do not pass in globals as the function could be defined in a different module.
+                # Instead, let `get_callable_return_type` infer the globals to use, but still pass
+                # in locals that may contain a parent/rebuild namespace:
+                return_type = _decorators.get_callable_return_type(func, localns=self._types_namespace.locals)
+            except NameError as e:
+                raise PydanticUndefinedAnnotation.from_name_error(e) from e
+
+        if return_type is PydanticUndefined:
+            return None
+        return self.generate_schema(return_type)
+
+    def _build_serializer_registry(
+        self,
+        default: Decorator[Any],
+        versions: tuple[_ResolvedSerializationVersion, ...],
+    ) -> SerializerVersionRegistry:
+        registry = SerializerVersionRegistry(default=default)
+        registry.default_return_schema = self._serializer_return_schema(
+            default.func, default.info.return_type
+        )
+        for version in versions:
+            return_type = version.return_type
+            if return_type is PydanticUndefined:
+                try:
+                    return_type = _decorators.get_callable_return_type(
+                        version.func, localns=self._types_namespace.locals
+                    )
+                except NameError as e:
+                    raise PydanticUndefinedAnnotation.from_name_error(e) from e
+            return_schema = (
+                None if return_type is PydanticUndefined else self.generate_schema(return_type)
+            )
+            registry.add_version(
+                _ResolvedSerializationVersion(
+                    name=version.name,
+                    func=version.func,
+                    return_type=return_type,
+                    mode=version.mode,
+                    when_used=version.when_used,
+                    return_schema=return_schema,
+                )
+            )
+        return registry
+
+    def _apply_versioned_field_serializer(
+        self,
+        schema: core_schema.CoreSchema,
+        serializer: Decorator[FieldSerializerDecoratorInfo],
+    ) -> core_schema.CoreSchema:
+        registry = self._build_serializer_registry(serializer, serializer.info.versions)
+        return_schema = registry.default_return_schema
+
+        # The default (decorated) field serializer keeps its native pydantic-core
+        # binding by living in a nested `schema`.  A second, deeper nested schema
+        # stays free of serializers so wrap-version functions can still reach the
+        # raw validated value through a handler.
+        default_is_field, default_info_arg = inspect_field_serializer(serializer.func, serializer.info.mode)
+        if serializer.info.mode == 'wrap':
+            default_ser = core_schema.wrap_serializer_function_ser_schema(
+                serializer.func,
+                is_field_serializer=default_is_field,
+                info_arg=default_info_arg,
+                when_used=serializer.info.when_used,
+            )
+        else:
+            default_ser = core_schema.plain_serializer_function_ser_schema(
+                serializer.func,
+                is_field_serializer=default_is_field,
+                info_arg=default_info_arg,
+                when_used=serializer.info.when_used,
+            )
+        raw_schema = copy(schema)
+        raw_schema.pop('serialization', None)
+        default_schema = copy(raw_schema)
+        default_schema['serialization'] = default_ser
+
+        # Wrap versions transform the raw validated value, so they need a handler
+        # backed by the serializer-free nested schema rather than the default
+        # serializer's (possibly differently typed) output.
+        raw_serializer = SchemaSerializer(
+            raw_schema,
+            self._config_wrapper.core_config(title=None),
+        )
+
+        def _invoke_version(version: _ResolvedSerializationVersion, value: Any, handler: Any, info: Any) -> Any:
+            info_arg = _decorators.inspect_annotated_serializer(version.func, version.mode)
+            args: list[Any] = [value]
+            if version.mode == 'wrap':
+                args.append(raw_serializer.to_python)
+            if info_arg:
+                args.append(info)
+            return version.func(*args)
+
+        def dispatcher(value: Any, handler: Any, info: Any) -> Any:
+            version_name = registry.select(info)
+            if version_name is None:
+                # `handler` runs the nested schema, including the default field method.
+                return handler(value)
+            return _invoke_version(registry.versions[version_name], value, handler, info)
+
+        attach_registry(dispatcher, registry)
+        schema['serialization'] = core_schema.wrap_serializer_function_ser_schema(
+            dispatcher,
+            is_field_serializer=False,
+            info_arg=True,
+            schema=default_schema,
+            return_schema=return_schema,
+            when_used=serializer.info.when_used,
+        )
+        return schema
+
     def _apply_model_serializers(
         self, schema: core_schema.CoreSchema, serializers: Iterable[Decorator[ModelSerializerDecoratorInfo]]
     ) -> core_schema.CoreSchema:
@@ -2528,6 +2637,13 @@ class GenerateSchema:
         ref: str | None = schema.pop('ref', None)  # type: ignore
         if serializers:
             serializer = list(serializers)[-1]
+
+            if serializer.info.versions:
+                schema['serialization'] = self._build_versioned_model_ser_schema(serializer)
+                if ref:
+                    schema['ref'] = ref  # type: ignore
+                return schema
+
             info_arg = inspect_model_serializer(serializer.func, serializer.info.mode)
 
             if serializer.info.return_type is not PydanticUndefined:
@@ -2567,6 +2683,67 @@ class GenerateSchema:
         if ref:
             schema['ref'] = ref  # type: ignore
         return schema
+
+    def _build_versioned_model_ser_schema(
+        self,
+        serializer: Decorator[ModelSerializerDecoratorInfo],
+    ) -> core_schema.SerSchema:
+        registry = self._build_serializer_registry(serializer, serializer.info.versions)
+        return_schema = registry.default_return_schema
+        default_info_arg = inspect_model_serializer(serializer.func, serializer.info.mode)
+
+        def _invoke_default(instance: Any, handler: Any, info: Any) -> Any:
+            bound = serializer.func.__get__(instance, type(instance))
+            args: list[Any] = []
+            if serializer.info.mode == 'wrap':
+                args.append(handler)
+            if default_info_arg:
+                args.append(info)
+            return bound(*args)
+
+        def _invoke_version(
+            version: _ResolvedSerializationVersion, instance: Any, handler: Any, info: Any
+        ) -> Any:
+            info_arg = _decorators.inspect_annotated_serializer(version.func, version.mode)
+            args: list[Any] = []
+            if version.mode == 'wrap':
+                args.append(handler)
+            if info_arg:
+                args.append(info)
+            return version.func(instance, *args)
+
+        if registry.uses_wrap:
+            def dispatcher(instance: Any, handler: Any, info: Any) -> Any:
+                version_name = registry.select(info)
+                if version_name is None:
+                    if registry.default is not None:
+                        return _invoke_default(instance, handler, info)
+                    return handler(instance)
+                return _invoke_version(registry.versions[version_name], instance, handler, info)
+
+            attach_registry(dispatcher, registry)
+            return core_schema.wrap_serializer_function_ser_schema(
+                dispatcher,
+                info_arg=True,
+                return_schema=return_schema,
+                when_used=serializer.info.when_used,
+            )
+
+        def dispatcher(instance: Any, info: Any) -> Any:
+            version_name = registry.select(info)
+            if version_name is None:
+                if registry.default is not None:
+                    return _invoke_default(instance, None, info)
+                return instance
+            return _invoke_version(registry.versions[version_name], instance, None, info)
+
+        attach_registry(dispatcher, registry)
+        return core_schema.plain_serializer_function_ser_schema(
+            dispatcher,
+            info_arg=True,
+            return_schema=return_schema,
+            when_used=serializer.info.when_used,
+        )
 
 
 def _convert_to_aliases(
@@ -2889,3 +3066,4 @@ class _ModelTypeStack:
             return self._stack[-1]
         else:
             return None
+

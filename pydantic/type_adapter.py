@@ -23,6 +23,7 @@ from pydantic.errors import PydanticUserError
 from pydantic.main import BaseModel, IncEx
 
 from ._internal import _config, _generate_schema, _mock_val_ser, _namespace_utils, _repr, _typing_extra, _utils
+from ._internal import _serialization_versions
 from .config import ConfigDict, ExtraValues
 from .errors import PydanticUndefinedAnnotation
 from .json_schema import (
@@ -178,6 +179,7 @@ class TypeAdapter(Generic[T]):
         self._config = config
         self._parent_depth = _parent_depth
         self.pydantic_complete = False
+        self._core_config: Any = None
 
         parent_frame = self._fetch_parent_frame()
         if isinstance(type, types.FunctionType):
@@ -292,6 +294,7 @@ class TypeAdapter(Generic[T]):
                 plugin_settings=config_wrapper.plugin_settings,
             )
             self.serializer = SchemaSerializer(self.core_schema, core_config)
+            self._core_config = core_config
 
         self.pydantic_complete = True
         return True
@@ -532,6 +535,17 @@ class TypeAdapter(Generic[T]):
         """
         return self.validator.get_default_value(strict=strict, context=context)
 
+    def _resolve_serializer(self, version: str | None, context: Any) -> tuple[SchemaSerializer, str | None]:
+        effective_version = version
+        if effective_version is None:
+            effective_version = _serialization_versions.extract_version(context)
+        if effective_version is None:
+            return self.serializer, None
+        return (
+            _serialization_versions.get_versioned_serializer(self, effective_version),
+            effective_version,
+        )
+
     def dump_python(
         self,
         instance: T,
@@ -551,6 +565,7 @@ class TypeAdapter(Generic[T]):
         serialize_as_any: bool = False,
         polymorphic_serialization: bool | None = None,
         context: Any | None = None,
+        version: str | None = None,
     ) -> Any:
         """Dump an instance of the adapted type to a Python object.
 
@@ -574,11 +589,14 @@ class TypeAdapter(Generic[T]):
             serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
             polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
             context: Additional context to pass to the serializer.
+            version: Named serialization version to emit, selecting a serializer
+                registered through :class:`SerializationVersion`.
 
         Returns:
             The serialized object.
         """
-        return self.serializer.to_python(
+        serializer, effective_version = self._resolve_serializer(version, context)
+        return serializer.to_python(
             instance,
             mode=mode,
             by_alias=by_alias,
@@ -593,7 +611,7 @@ class TypeAdapter(Generic[T]):
             fallback=fallback,
             serialize_as_any=serialize_as_any,
             polymorphic_serialization=polymorphic_serialization,
-            context=context,
+            context=_serialization_versions.merge_version(context, effective_version),
         )
 
     def dump_json(
@@ -616,6 +634,7 @@ class TypeAdapter(Generic[T]):
         serialize_as_any: bool = False,
         polymorphic_serialization: bool | None = None,
         context: Any | None = None,
+        version: str | None = None,
     ) -> bytes:
         """!!! abstract "Usage Documentation"
             [JSON Serialization](../concepts/json.md#json-serialization)
@@ -644,11 +663,14 @@ class TypeAdapter(Generic[T]):
             serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
             polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
             context: Additional context to pass to the serializer.
+            version: Named serialization version to emit, selecting a serializer
+                registered through :class:`SerializationVersion`.
 
         Returns:
             The JSON representation of the given instance as bytes.
         """
-        return self.serializer.to_json(
+        serializer, effective_version = self._resolve_serializer(version, context)
+        return serializer.to_json(
             instance,
             indent=indent,
             ensure_ascii=ensure_ascii,
@@ -664,7 +686,7 @@ class TypeAdapter(Generic[T]):
             fallback=fallback,
             serialize_as_any=serialize_as_any,
             polymorphic_serialization=polymorphic_serialization,
-            context=context,
+            context=_serialization_versions.merge_version(context, effective_version),
         )
 
     def json_schema(
@@ -675,6 +697,7 @@ class TypeAdapter(Generic[T]):
         union_format: Literal['any_of', 'primitive_type_array'] = 'any_of',
         schema_generator: type[GenerateJsonSchema] = GenerateJsonSchema,
         mode: JsonSchemaMode = 'validation',
+        version: str | None = None,
     ) -> dict[str, Any]:
         """Generate a JSON schema for the adapted type.
 
@@ -694,10 +717,21 @@ class TypeAdapter(Generic[T]):
             schema_generator: To override the logic used to generate the JSON schema, as a subclass of
                 `GenerateJsonSchema` with your desired modifications
             mode: The mode in which to generate the schema.
+            version: Named serialization version to describe. The schema reflects
+                that version's declared output types without running serializers.
 
         Returns:
             The JSON schema for the model as a dictionary.
         """
+        if version is not None:
+            return _serialization_versions.versioned_json_schema(
+                self,
+                version,
+                schema_generator=schema_generator,
+                by_alias=by_alias,
+                ref_template=ref_template,
+                union_format=union_format,
+            )
         schema_generator_instance = schema_generator(
             by_alias=by_alias, ref_template=ref_template, union_format=union_format
         )

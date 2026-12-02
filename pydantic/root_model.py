@@ -150,6 +150,7 @@ class RootModel(BaseModel, Generic[RootModelRootType], metaclass=_RootModelMetac
             fallback: Callable[[Any], Any] | None = None,
             serialize_as_any: bool = False,
             polymorphic_serialization: bool | None = None,
+            version: str | None = None,
         ) -> Any:
             """!!! abstract "Usage Documentation"
                 [`model_dump`](../concepts/serialization.md#python-mode)
@@ -177,6 +178,9 @@ class RootModel(BaseModel, Generic[RootModelRootType], metaclass=_RootModelMetac
                     a [`PydanticSerializationError`][pydantic_core.PydanticSerializationError] error is raised.
                 serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
                 polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
+                version: Named serialization version to emit. Selects the serializer
+                    registered through :class:`SerializationVersion`; `None` uses the
+                    default serializers.
 
             Returns:
                 A dictionary representation of the model.

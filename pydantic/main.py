@@ -42,6 +42,7 @@ from ._internal import (
     _typing_extra,
     _utils,
 )
+from ._internal import _serialization_versions
 from .aliases import AliasChoices, AliasPath
 from .annotated_handlers import GetCoreSchemaHandler, GetJsonSchemaHandler
 from .config import ConfigDict, ExtraValues
@@ -435,6 +436,18 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
 
         return copied
 
+    def _resolve_serializer(self, version: str | None, context: Any) -> tuple[Any, str | None]:
+        """Resolve the effective version and the serializer to use."""
+        effective_version = version
+        if effective_version is None:
+            effective_version = _serialization_versions.extract_version(context)
+        if effective_version is None:
+            return self.__pydantic_serializer__, None
+        return (
+            _serialization_versions.get_versioned_serializer(type(self), effective_version),
+            effective_version,
+        )
+
     def model_dump(
         self,
         *,
@@ -452,6 +465,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
         fallback: Callable[[Any], Any] | None = None,
         serialize_as_any: bool = False,
         polymorphic_serialization: bool | None = None,
+        version: str | None = None,
     ) -> dict[str, Any]:
         """!!! abstract "Usage Documentation"
             [`model_dump`](../concepts/serialization.md#python-mode)
@@ -479,17 +493,21 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
                 a [`PydanticSerializationError`][pydantic_core.PydanticSerializationError] error is raised.
             serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
             polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
+            version: Named serialization version to emit. Selects the serializer
+                registered through :class:`SerializationVersion`; `None` uses the
+                default serializers.
 
         Returns:
             A dictionary representation of the model.
         """
-        return self.__pydantic_serializer__.to_python(
+        serializer, effective_version = self._resolve_serializer(version, context)
+        return serializer.to_python(
             self,
             mode=mode,
             by_alias=by_alias,
             include=include,
             exclude=exclude,
-            context=context,
+            context=_serialization_versions.merge_version(context, effective_version),
             exclude_unset=exclude_unset,
             exclude_defaults=exclude_defaults,
             exclude_none=exclude_none,
@@ -519,6 +537,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
         fallback: Callable[[Any], Any] | None = None,
         serialize_as_any: bool = False,
         polymorphic_serialization: bool | None = None,
+        version: str | None = None,
     ) -> str:
         """!!! abstract "Usage Documentation"
             [`model_dump_json`](../concepts/serialization.md#json-mode)
@@ -546,17 +565,21 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
                 a [`PydanticSerializationError`][pydantic_core.PydanticSerializationError] error is raised.
             serialize_as_any: Whether to serialize fields with duck-typing serialization behavior.
             polymorphic_serialization: Whether to use model and dataclass polymorphic serialization for this call.
+            version: Named serialization version to emit. Selects the serializer
+                registered through :class:`SerializationVersion`; `None` uses the
+                default serializers.
 
         Returns:
             A JSON string representation of the model.
         """
-        return self.__pydantic_serializer__.to_json(
+        serializer, effective_version = self._resolve_serializer(version, context)
+        return serializer.to_json(
             self,
             indent=indent,
             ensure_ascii=ensure_ascii,
             include=include,
             exclude=exclude,
-            context=context,
+            context=_serialization_versions.merge_version(context, effective_version),
             by_alias=by_alias,
             exclude_unset=exclude_unset,
             exclude_defaults=exclude_defaults,
@@ -578,6 +601,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
         mode: JsonSchemaMode = 'validation',
         *,
         union_format: Literal['any_of', 'primitive_type_array'] = 'any_of',
+        version: str | None = None,
     ) -> dict[str, Any]:
         """Generates a JSON schema for a model class.
 
@@ -597,10 +621,22 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
             schema_generator: To override the logic used to generate the JSON schema, as a subclass of
                 `GenerateJsonSchema` with your desired modifications
             mode: The mode in which to generate the schema.
+            version: Named serialization version to describe. When provided, the
+                schema reflects that version's declared output types without
+                running any serializer function.
 
         Returns:
             The JSON schema for the given model class.
         """
+        if version is not None:
+            return _serialization_versions.versioned_json_schema(
+                cls,
+                version,
+                schema_generator=schema_generator,
+                by_alias=by_alias,
+                ref_template=ref_template,
+                union_format=union_format,
+            )
         return model_json_schema(
             cls,
             by_alias=by_alias,

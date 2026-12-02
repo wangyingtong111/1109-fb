@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from .fields import Field, PrivateAttr, computed_field
     from .functional_serializers import (
         PlainSerializer,
+        SerializationVersion,
         SerializeAsAny,
         WrapSerializer,
         field_serializer,
@@ -81,6 +82,7 @@ __all__ = (
     'field_serializer',
     'model_serializer',
     'PlainSerializer',
+    'SerializationVersion',
     'SerializeAsAny',
     'WrapSerializer',
     # config
@@ -241,6 +243,7 @@ _dynamic_imports: 'dict[str, tuple[str, str]]' = {
     'field_serializer': (__spec__.parent, '.functional_serializers'),
     'model_serializer': (__spec__.parent, '.functional_serializers'),
     'PlainSerializer': (__spec__.parent, '.functional_serializers'),
+    'SerializationVersion': (__spec__.parent, '.functional_serializers'),
     'SerializeAsAny': (__spec__.parent, '.functional_serializers'),
     'WrapSerializer': (__spec__.parent, '.functional_serializers'),
     # config
