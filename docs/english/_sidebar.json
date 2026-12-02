@@ -1,0 +1,121 @@
+[
+	{
+		"type": "doc",
+		"id": "tools/bolt-python/index",
+		"label": "Bolt for Python",
+		"className": "sidebar-title"
+	},
+	"tools/bolt-python/creating-an-app",
+	{
+		"type": "category",
+		"label": "AI & Agents",
+		"link": {
+			"type": "doc",
+			"id": "tools/bolt-python/concepts/adding-agent-features"
+		  },
+		"items": [
+			"tools/bolt-python/concepts/adding-agent-features",
+			"tools/bolt-python/concepts/using-the-assistant-class"
+		]
+	},
+	{
+		"type": "category",
+		"label": "Slack API calls",
+		"items": [
+			"tools/bolt-python/concepts/message-sending",
+			"tools/bolt-python/concepts/web-api"
+		]
+	},
+	{
+		"type": "category",
+		"label": "Events",
+		"items": [
+			"tools/bolt-python/concepts/message-listening",
+			"tools/bolt-python/concepts/event-listening"
+		]
+	},
+	{
+		"type": "category",
+		"label": "App UI & Interactivity",
+		"items": [
+			"tools/bolt-python/concepts/acknowledge",
+			"tools/bolt-python/concepts/shortcuts",
+			"tools/bolt-python/concepts/commands",
+			"tools/bolt-python/concepts/actions",
+			"tools/bolt-python/concepts/opening-modals",
+			"tools/bolt-python/concepts/updating-pushing-views",
+			"tools/bolt-python/concepts/view-submissions",
+			"tools/bolt-python/concepts/select-menu-options",
+			"tools/bolt-python/concepts/app-home"
+		]
+	},
+	{
+		"type": "category",
+		"label": "Custom Steps",
+		"items": [
+			"tools/bolt-python/concepts/custom-steps",
+			"tools/bolt-python/concepts/custom-steps-dynamic-options"
+		]
+	},
+	{
+		"type": "category",
+		"label": "App Configuration",
+		"items": [
+			"tools/bolt-python/concepts/socket-mode",
+			"tools/bolt-python/concepts/errors",
+			"tools/bolt-python/concepts/logging",
+			"tools/bolt-python/concepts/async"
+		]
+	},
+	{
+		"type": "category",
+		"label": "Middleware & Context",
+		"items": [
+			"tools/bolt-python/concepts/global-middleware",
+			"tools/bolt-python/concepts/listener-middleware",
+			"tools/bolt-python/concepts/context"
+		]
+	},
+	"tools/bolt-python/concepts/lazy-listeners",
+	{
+		"type": "category",
+		"label": "Adaptors",
+		"items": [
+			"tools/bolt-python/concepts/adapters",
+			"tools/bolt-python/concepts/custom-adapters"
+		]
+	},
+	{
+		"type": "category",
+		"label": "Authorization & Security",
+		"items": [
+			"tools/bolt-python/concepts/authenticating-oauth",
+			"tools/bolt-python/concepts/authorization",
+			"tools/bolt-python/concepts/token-rotation"
+		]
+	},
+	"tools/bolt-python/experiments",
+	{
+		"type": "category",
+		"label": "Legacy",
+		"items": ["tools/bolt-python/legacy/steps-from-apps"]
+	},
+	{
+		"type": "category",
+		"label": "Tutorials",
+		"items": [
+			"tools/bolt-python/tutorial/ai-chatbot/ai-chatbot",
+			"tools/bolt-python/tutorial/order-confirmation/order-confirmation",
+			"tools/bolt-python/tutorial/custom-steps",
+			"tools/bolt-python/tutorial/custom-steps-for-jira/custom-steps-for-jira",
+			"tools/bolt-python/tutorial/custom-steps-workflow-builder-new/custom-steps-workflow-builder-new",
+			"tools/bolt-python/tutorial/custom-steps-workflow-builder-existing/custom-steps-workflow-builder-existing",
+			"tools/bolt-python/tutorial/modals/modals"
+		]
+	},
+	{
+		"type": "link",
+		"label": "Reference",
+		"href": "https://docs.slack.dev/tools/bolt-python/reference/index.html"
+	}
+]

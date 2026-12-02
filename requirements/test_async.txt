@@ -1,0 +1,11 @@
+# pip install -r requirements/test_async.txt
+-r test.txt
+-r async_dev.txt
+
+# asgiref
+asgiref>=3.7.2,<3.8; python_version < "3.9"
+asgiref>=3.11.1,<3.12; python_version >= "3.9" and python_version < "3.10"
+asgiref>=3.12.1,<4; python_version >= "3.10"
+
+# pytest-asyncio
+pytest-asyncio<2
