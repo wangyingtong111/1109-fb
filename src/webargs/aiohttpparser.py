@@ -180,3 +180,5 @@ class AIOHTTPParser(core.Parser[web.Request]):
 parser = AIOHTTPParser()
 use_args = parser.use_args  # type: typing.Callable
 use_kwargs = parser.use_kwargs  # type: typing.Callable
+use_args_multiple = parser.use_args_multiple  # type: typing.Callable
+use_kwargs_multiple = parser.use_kwargs_multiple  # type: typing.Callable

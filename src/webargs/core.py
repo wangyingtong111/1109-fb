@@ -23,11 +23,17 @@ if typing.TYPE_CHECKING:
         ValidateArg,
     )
 
+    MultiArgMap: typing.TypeAlias = (
+        typing.Mapping[str, ArgMap[typing.Any] | Dependent]
+        | typing.Iterable[tuple[str, ArgMap[typing.Any] | Dependent]]
+    )
+
 logger = logging.getLogger(__name__)
 
 
 __all__ = [
     "ValidationError",
+    "Dependent",
     "Parser",
     "missing",
     "parse_json",
@@ -129,6 +135,53 @@ def _ensure_list_of_callables(obj: typing.Any) -> CallableList:
     return validators
 
 
+class Dependent:
+    """Marker for an argmap factory which depends on the parsed results of
+    other locations.
+
+    Used with `Parser.parse_multiple`, `Parser.use_args_multiple`, and
+    `Parser.use_kwargs_multiple`. The wrapped factory receives a dict of the
+    successfully parsed results of the preceding locations and must return an
+    argmap (a schema, a dict of fields, or a callable which returns a schema).
+
+    If any preceding location failed validation, the factory is not called and
+    the location is reported as "not checked" in the combined error messages.
+
+    Example: ::
+
+        parser.parse_multiple(
+            [
+                ("query", {"count": fields.Int(required=True)}),
+                ("json", {"label": fields.Str(required=True)}),
+                (
+                    "json",
+                    Dependent(
+                        lambda parsed: {
+                            "items": fields.List(
+                                fields.Str(),
+                                validate=validate.Length(max=parsed["query"]["count"]),
+                            )
+                        }
+                    ),
+                ),
+            ]
+        )
+
+    :param factory: A callable which receives the parsed results of the
+        preceding locations and returns an argmap.
+    """
+
+    def __init__(
+        self, factory: typing.Callable[[typing.Mapping[str, typing.Any]], typing.Any]
+    ) -> None:
+        if not callable(factory):
+            raise ValueError(f"{factory!r} is not callable.")
+        self.factory = factory
+
+    def __repr__(self) -> str:
+        return f"Dependent({self.factory!r})"
+
+
 class Parser(typing.Generic[Request]):
     """Base parser class that provides high-level implementation for parsing
     a request.
@@ -165,6 +218,9 @@ class Parser(typing.Generic[Request]):
     DEFAULT_VALIDATION_STATUS: int = DEFAULT_VALIDATION_STATUS
     #: Default error message for validation errors
     DEFAULT_VALIDATION_MESSAGE: str = "Invalid value."
+    #: Default message used for locations which were not checked because a
+    #  `Dependent` argmap could not be resolved after another location failed
+    DEFAULT_UNCHECKED_MESSAGE: str = "Not checked due to a failed dependency."
     #: field types which should always be treated as if they set `is_multiple=True`
     KNOWN_MULTI_FIELDS: list[type] = [ma.fields.List, ma.fields.Tuple]
     #: set use_args to use a positional argument (rather than a keyword argument)
@@ -490,6 +546,253 @@ class Parser(typing.Generic[Request]):
             ) from error
         return data
 
+    @staticmethod
+    def _normalize_multi_argmaps(
+        argmaps: MultiArgMap,
+    ) -> list[tuple[str, typing.Any]]:
+        # normalize a multi-location argmap into an ordered list of
+        # (location, argmap) pairs
+        # a mapping may be used when locations are not repeated, while an
+        # iterable of pairs allows the same location to appear multiple times
+        if isinstance(argmaps, collections.abc.Mapping):
+            return list(argmaps.items())
+        return list(argmaps)
+
+    @staticmethod
+    def _merge_location_messages(
+        errors: dict[str, typing.Any], location: str, messages: typing.Any
+    ) -> None:
+        # merge messages for a location which appears multiple times in a
+        # multi-location parse
+        existing = errors.get(location)
+        if isinstance(existing, dict) and isinstance(messages, typing.Mapping):
+            existing.update(messages)
+        else:
+            errors[location] = messages
+
+    @staticmethod
+    def _merge_parsed_result(
+        parsed: dict[str, typing.Any], location: str, data: typing.Any
+    ) -> None:
+        # when a location is parsed multiple times, merge mapping results so
+        # that all of its fields are present in the final result
+        existing = parsed.get(location)
+        if isinstance(existing, dict) and isinstance(data, typing.Mapping):
+            existing.update(data)
+        else:
+            parsed[location] = data
+
+    def _prepare_multi_argmap_entry(
+        self,
+        argmap: typing.Any,
+        req: Request,
+        parsed: dict[str, typing.Any],
+        errors: dict[str, typing.Any],
+        location: str,
+    ) -> ma.Schema | None:
+        # resolve one entry of a multi-location parse to a schema
+        # returns None if the entry is a Dependent whose inputs failed, in
+        # which case the location is reported as "not checked"
+        if isinstance(argmap, Dependent):
+            if errors:
+                self._merge_location_messages(
+                    errors, location, {"_schema": [self.DEFAULT_UNCHECKED_MESSAGE]}
+                )
+                return None
+            argmap = argmap.factory(dict(parsed))
+        return self._get_schema(argmap, req)
+
+    def _on_multiple_validation_error(
+        self,
+        errors: dict[str, typing.Any],
+        req: Request,
+        schema: ma.Schema,
+        *,
+        error_status_code: int | None,
+        error_headers: typing.Mapping[str, str] | None,
+    ) -> typing.NoReturn:
+        # like _on_validation_error, but the messages are already namespaced
+        # by location, so they are passed through as-is
+        error = ValidationError(errors)
+        error_handler: ErrorHandler = self.error_callback or self.handle_error
+        error_handler(
+            error,
+            req,
+            schema,
+            error_status_code=error_status_code,
+            error_headers=error_headers,
+        )
+
+    async def _async_on_multiple_validation_error(
+        self,
+        errors: dict[str, typing.Any],
+        req: Request,
+        schema: ma.Schema,
+        *,
+        error_status_code: int | None,
+        error_headers: typing.Mapping[str, str] | None,
+    ) -> typing.NoReturn:
+        # an async-aware variant of the _on_multiple_validation_error method
+        error = ValidationError(errors)
+        error_handler = self.error_callback or self.handle_error
+        if inspect.iscoroutinefunction(error_handler):
+            async_error_handler: AsyncErrorHandler = error_handler
+            await async_error_handler(
+                error,
+                req,
+                schema,
+                error_status_code=error_status_code,
+                error_headers=error_headers,
+            )
+        else:
+            error_handler(
+                error,
+                req,
+                schema,
+                error_status_code=error_status_code,
+                error_headers=error_headers,
+            )
+
+    def parse_multiple(
+        self,
+        argmaps: MultiArgMap,
+        req: Request | None = None,
+        *,
+        unknown: str | None = _UNKNOWN_DEFAULT_PARAM,
+        error_status_code: int | None = None,
+        error_headers: typing.Mapping[str, str] | None = None,
+    ) -> dict[str, typing.Any]:
+        """Parse multiple locations of a request in a single pass, collecting
+        validation errors from every location instead of failing on the first
+        one.
+
+        Each location is loaded at most once and parsed independently. If any
+        location fails validation, parsing of the remaining independent
+        locations continues, and a single `ValidationError` whose messages are
+        namespaced by location -- e.g. ``{"query": {...}, "json": {...}}`` --
+        is passed to the error handler with the given ``error_status_code``.
+        Non-validation errors, such as an explicit request abort raised by a
+        location loader, are not collected and propagate immediately.
+
+        An entry may be a `Dependent` marker wrapping a factory which receives
+        the successfully parsed results of the preceding locations. If any
+        preceding location failed, the factory is not called and the location
+        is reported as "not checked" in the combined error messages.
+
+        :param argmaps: A mapping of location -> argmap, or an iterable of
+            ``(location, argmap)`` pairs. The iterable form allows the same
+            location to be parsed multiple times; mapping results for a
+            repeated location are merged. An argmap may be a
+            `marshmallow.Schema`, a `dict` of argname -> `marshmallow.fields.Field`
+            pairs, a callable which accepts a request and returns a
+            `marshmallow.Schema`, or a `Dependent` marker.
+        :param req: The request object to parse.
+        :param str unknown: A value to pass for ``unknown`` when calling each
+            schema's ``load`` method. Defaults to ``marshmallow.EXCLUDE`` for
+            non-body locations and ``marshmallow.RAISE`` for request bodies.
+            Pass ``None`` to use the schema's setting instead.
+        :param int error_status_code: Status code passed to error handler functions
+            when any location fails validation.
+        :param dict error_headers: Headers passed to error handler functions when
+            any location fails validation.
+
+        :return: A dictionary of parsed arguments, keyed by location.
+        """
+        req = req if req is not None else self.get_default_request()
+        if req is None:
+            raise ValueError("Must pass req object")
+        specs = self._normalize_multi_argmaps(argmaps)
+        parsed: dict[str, typing.Any] = {}
+        errors: dict[str, typing.Any] = {}
+        location_data_cache: dict[str, typing.Any] = {}
+        schema: ma.Schema | None = None
+        for location, argmap in specs:
+            resolved_schema = self._prepare_multi_argmap_entry(
+                argmap, req, parsed, errors, location
+            )
+            if resolved_schema is None:
+                continue
+            schema = resolved_schema
+            try:
+                if location not in location_data_cache:
+                    location_data_cache[location] = self._load_location_data(
+                        schema=schema, req=req, location=location
+                    )
+                data = self._process_location_data(
+                    location_data_cache[location], schema, req, location, unknown, []
+                )
+            except ma.exceptions.ValidationError as error:
+                self._merge_location_messages(errors, location, error.messages)
+            else:
+                self._merge_parsed_result(parsed, location, data)
+        if errors:
+            # errors is non-empty only if at least one entry was resolved to a
+            # schema, so the last resolved schema is available here
+            assert schema is not None
+            self._on_multiple_validation_error(
+                errors,
+                req,
+                schema,
+                error_status_code=error_status_code,
+                error_headers=error_headers,
+            )
+            raise ValueError("error handler did not raise an exception")
+        return parsed
+
+    async def async_parse_multiple(
+        self,
+        argmaps: MultiArgMap,
+        req: Request | None = None,
+        *,
+        unknown: str | None = _UNKNOWN_DEFAULT_PARAM,
+        error_status_code: int | None = None,
+        error_headers: typing.Mapping[str, str] | None = None,
+    ) -> dict[str, typing.Any]:
+        """Coroutine variant of `webargs.core.Parser.parse_multiple`.
+
+        Receives the same arguments as `webargs.core.Parser.parse_multiple`.
+        """
+        req = req if req is not None else self.get_default_request()
+        if req is None:
+            raise ValueError("Must pass req object")
+        specs = self._normalize_multi_argmaps(argmaps)
+        parsed: dict[str, typing.Any] = {}
+        errors: dict[str, typing.Any] = {}
+        location_data_cache: dict[str, typing.Any] = {}
+        schema: ma.Schema | None = None
+        for location, argmap in specs:
+            resolved_schema = self._prepare_multi_argmap_entry(
+                argmap, req, parsed, errors, location
+            )
+            if resolved_schema is None:
+                continue
+            schema = resolved_schema
+            try:
+                if location not in location_data_cache:
+                    location_data_cache[location] = (
+                        await self._async_load_location_data(
+                            schema=schema, req=req, location=location
+                        )
+                    )
+                data = self._process_location_data(
+                    location_data_cache[location], schema, req, location, unknown, []
+                )
+            except ma.exceptions.ValidationError as error:
+                self._merge_location_messages(errors, location, error.messages)
+            else:
+                self._merge_parsed_result(parsed, location, data)
+        if errors:
+            assert schema is not None
+            await self._async_on_multiple_validation_error(
+                errors,
+                req,
+                schema,
+                error_status_code=error_status_code,
+                error_headers=error_headers,
+            )
+            raise ValueError("error handler did not raise an exception")
+        return parsed
+
     def get_default_request(self) -> Request | None:
         """Optional override. Provides a hook for frameworks that use thread-local
         request objects.
@@ -689,6 +992,160 @@ class Parser(typing.Generic[Request]):
             location=location,
             unknown=unknown,
             validate=validate,
+            error_status_code=error_status_code,
+            error_headers=error_headers,
+        )
+
+    def use_args_multiple(
+        self,
+        argmaps: MultiArgMap,
+        req: Request | None = None,
+        *,
+        unknown: str | None = _UNKNOWN_DEFAULT_PARAM,
+        as_kwargs: bool = False,
+        arg_name: str | None = None,
+        error_status_code: int | None = None,
+        error_headers: typing.Mapping[str, str] | None = None,
+    ) -> typing.Callable[..., typing.Callable]:
+        """Decorator that injects arguments parsed from multiple locations into
+        a view function or method.
+
+        All locations are validated in a single pass via
+        `webargs.core.Parser.parse_multiple`, so validation errors from every
+        independent location are collected into one error, and the decorated
+        view is only called when all locations are valid.
+
+        Example usage with Flask: ::
+
+            @app.route("/confirm", methods=["POST"])
+            @parser.use_args_multiple(
+                {
+                    "query": {"count": fields.Int(required=True)},
+                    "json": {"label": fields.Str(required=True)},
+                }
+            )
+            def confirm(parsed):
+                count = parsed["query"]["count"]
+                label = parsed["json"]["label"]
+                ...
+
+        :param argmaps: A mapping of location -> argmap, or an iterable of
+            ``(location, argmap)`` pairs. An argmap may be a
+            `marshmallow.Schema`, a `dict` of argname -> `marshmallow.fields.Field`
+            pairs, a callable which accepts a request and returns a
+            `marshmallow.Schema`, or a `Dependent` marker.
+        :param str unknown: A value to pass for ``unknown`` when calling each
+            schema's ``load`` method.
+        :param bool as_kwargs: Whether to insert arguments as keyword arguments.
+        :param arg_name: Keyword argument name to use for arguments. Mutually
+            exclusive with as_kwargs.
+        :param int error_status_code: Status code passed to error handler functions
+            when any location fails validation.
+        :param dict error_headers: Headers passed to error handler functions when
+            any location fails validation.
+        """
+        request_obj = req
+
+        specs = self._normalize_multi_argmaps(argmaps)
+        prepared_specs: list[tuple[str, typing.Any]] = []
+        for location, argmap in specs:
+            # check at decoration time that the location is valid
+            self._get_loader(location)
+            # Optimization: If argmap is passed as a dictionary, we only need
+            # to generate a Schema once
+            if isinstance(argmap, typing.Mapping):
+                argmap_dict = argmap if isinstance(argmap, dict) else dict(argmap)
+                argmap = self.schema_class.from_dict(argmap_dict)()
+            prepared_specs.append((location, argmap))
+
+        if arg_name is not None and as_kwargs:
+            raise ValueError("arg_name and as_kwargs are mutually exclusive")
+        if arg_name is None and not self.USE_ARGS_POSITIONAL:
+            arg_name = "parsed_args"
+
+        def decorator(func: typing.Callable) -> typing.Callable:
+            req_ = request_obj
+
+            # check at decoration time that a unique name is being used
+            # (no arg_name conflicts)
+            if arg_name is not None and not as_kwargs:
+                existing_arg_names = getattr(func, "__webargs_argnames__", ())
+                if arg_name in existing_arg_names:
+                    raise ValueError(
+                        f"Attempted to pass `arg_name='{arg_name}'` via use_args() but "
+                        "that name was already used. If this came from stacked webargs "
+                        "decorators, try setting `arg_name` to distinguish usages."
+                    )
+
+            if inspect.iscoroutinefunction(func):
+
+                @functools.wraps(func)
+                async def wrapper(
+                    *args: typing.Any, **kwargs: typing.Any
+                ) -> typing.Any:
+                    req_obj = req_
+
+                    if not req_obj:
+                        req_obj = self.get_request_from_view_args(func, args, kwargs)
+                    parsed_args = await self.async_parse_multiple(
+                        prepared_specs,
+                        req=req_obj,
+                        unknown=unknown,
+                        error_status_code=error_status_code,
+                        error_headers=error_headers,
+                    )
+                    args, kwargs = self._update_args_kwargs(
+                        args, kwargs, parsed_args, as_kwargs, arg_name
+                    )
+                    return await func(*args, **kwargs)
+
+            else:
+
+                @functools.wraps(func)
+                def wrapper(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+                    req_obj = req_
+
+                    if not req_obj:
+                        req_obj = self.get_request_from_view_args(func, args, kwargs)
+                    parsed_args = self.parse_multiple(
+                        prepared_specs,
+                        req=req_obj,
+                        unknown=unknown,
+                        error_status_code=error_status_code,
+                        error_headers=error_headers,
+                    )
+                    args, kwargs = self._update_args_kwargs(
+                        args, kwargs, parsed_args, as_kwargs, arg_name
+                    )
+                    return func(*args, **kwargs)
+
+            wrapper.__wrapped__ = func
+            _record_arg_name(wrapper, arg_name)
+            return wrapper
+
+        return decorator
+
+    def use_kwargs_multiple(
+        self,
+        argmaps: MultiArgMap,
+        req: Request | None = None,
+        *,
+        unknown: str | None = _UNKNOWN_DEFAULT_PARAM,
+        error_status_code: int | None = None,
+        error_headers: typing.Mapping[str, str] | None = None,
+    ) -> typing.Callable[..., typing.Callable]:
+        """Decorator that injects arguments parsed from multiple locations into
+        a view function or method as keyword arguments, keyed by location.
+
+        This is a shortcut to :meth:`use_args_multiple` with ``as_kwargs=True``.
+
+        Receives the same ``args`` and ``kwargs`` as :meth:`use_args_multiple`.
+        """
+        return self.use_args_multiple(
+            argmaps,
+            req=req,
+            as_kwargs=True,
+            unknown=unknown,
             error_status_code=error_status_code,
             error_headers=error_headers,
         )

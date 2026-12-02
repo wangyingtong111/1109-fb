@@ -127,6 +127,92 @@ When you need more flexibility in defining input schemas, you can pass a marshma
         username = args["username"]
         # ...
 
+Parsing Multiple Locations
+--------------------------
+
+When a view needs input from several locations, you can validate all of them
+in a single pass with
+`Parser.parse_multiple <webargs.core.Parser.parse_multiple>`,
+`Parser.use_args_multiple <webargs.core.Parser.use_args_multiple>`, or
+`Parser.use_kwargs_multiple <webargs.core.Parser.use_kwargs_multiple>`.
+Instead of failing on the first invalid location, validation errors from
+every independent location are collected into a single `ValidationError`
+whose messages are namespaced by location, and the decorated view is only
+called when all locations are valid.
+
+.. code-block:: python
+
+    from webargs.flaskparser import use_args_multiple
+
+
+    @app.route("/confirm", methods=["POST"])
+    @use_args_multiple(
+        {
+            "query": {"count": fields.Int(required=True)},
+            "json": {"label": fields.Str(required=True)},
+        }
+    )
+    def confirm(parsed):
+        count = parsed["query"]["count"]
+        label = parsed["json"]["label"]
+        # ...
+
+
+If both ``count`` and ``label`` are invalid, the error response contains the
+errors for both locations, e.g.
+``{"query": {"count": ["Not a valid integer."]}, "json": {"label": [...]}}``,
+and the status code passed as ``error_status_code`` is used regardless of how
+many locations failed.
+
+The argument may also be an iterable of ``(location, argmap)`` pairs, which
+allows the same location to be parsed multiple times. Each location is loaded
+at most once, and mapping results for a repeated location are merged.
+
+Dependent Locations
+~~~~~~~~~~~~~~~~~~~
+
+An entry may depend on the parsed results of the preceding locations. Wrap a
+factory in `Dependent <webargs.core.Dependent>`: the factory receives a dict
+of the successfully parsed results and returns an argmap. If any preceding
+location failed validation, the factory is not called and the location is
+reported as "not checked" in the combined error messages, while independent
+locations are still validated normally.
+
+.. code-block:: python
+
+    import marshmallow as ma
+    from webargs import Dependent, fields, validate
+    from webargs.flaskparser import use_args_multiple
+
+
+    @app.route("/confirm", methods=["POST"])
+    @use_args_multiple(
+        [
+            ("query", {"count": fields.Int(required=True)}),
+            ("json", {"label": fields.Str(required=True)}),
+            (
+                "json",
+                Dependent(
+                    lambda parsed: {
+                        "items": fields.List(
+                            fields.Str(),
+                            validate=validate.Length(max=parsed["query"]["count"]),
+                        )
+                    }
+                ),
+            ),
+        ],
+        # each schema sees the whole JSON body, so exclude unknown fields
+        unknown=ma.EXCLUDE,
+    )
+    def confirm(parsed):
+        ...
+
+
+If ``count`` fails validation, the ``items`` fragment is not evaluated and is
+reported as ``{"json": {"_schema": ["Not checked due to a failed dependency."]}}``,
+while an independent failure of ``label`` is still reported.
+
 .. _advanced_setting_unknown:
 
 Setting `unknown`

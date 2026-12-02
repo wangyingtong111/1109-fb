@@ -16,8 +16,8 @@ from marshmallow import (
 )
 from werkzeug.datastructures import MultiDict as WerkMultiDict
 
-from webargs import ValidationError, fields
-from webargs.core import Parser, get_mimetype, is_json
+from webargs import ValidationError, fields, validate
+from webargs.core import Dependent, Parser, get_mimetype, is_json
 from webargs.multidictproxy import MultiDictProxy
 
 
@@ -1707,3 +1707,299 @@ def test_default_arg_name_pattern_can_pull_schema_attribute(web_request):
 
     web_request.json = {"length": 6, "width": 7}
     assert area() == 42
+
+
+def confirm_argmaps():
+    return [
+        ("query", {"count": fields.Int(required=True)}),
+        ("json", {"label": fields.Str(required=True, validate=validate.Length(min=1))}),
+    ]
+
+
+def test_parse_multiple_success(parser, web_request):
+    web_request.query = {"count": "3"}
+    web_request.json = {"label": "ok"}
+    result = parser.parse_multiple(confirm_argmaps(), web_request)
+    assert result == {"query": {"count": 3}, "json": {"label": "ok"}}
+
+
+def test_parse_multiple_accepts_mapping(parser, web_request):
+    web_request.query = {"count": "3"}
+    web_request.json = {"label": "ok"}
+    result = parser.parse_multiple(
+        {
+            "query": {"count": fields.Int(required=True)},
+            "json": {"label": fields.Str(required=True)},
+        },
+        web_request,
+    )
+    assert result == {"query": {"count": 3}, "json": {"label": "ok"}}
+
+
+def test_parse_multiple_combines_errors_from_all_locations(parser, web_request):
+    web_request.query = {"count": "x"}
+    web_request.json = {"label": ""}
+    with pytest.raises(ValidationError) as excinfo:
+        parser.parse_multiple(confirm_argmaps(), web_request)
+    messages = excinfo.value.messages
+    assert set(messages.keys()) == {"query", "json"}
+    assert messages["query"] == {"count": ["Not a valid integer."]}
+    assert messages["json"] == {"label": ["Shorter than minimum length 1."]}
+
+
+def test_parse_multiple_single_failure_keeps_location_structure(parser, web_request):
+    web_request.query = {"count": "x"}
+    web_request.json = {"label": "ok"}
+    with pytest.raises(ValidationError) as excinfo:
+        parser.parse_multiple(confirm_argmaps(), web_request)
+    messages = excinfo.value.messages
+    assert messages == {"query": {"count": ["Not a valid integer."]}}
+
+
+def test_parse_multiple_uses_given_error_status_code(web_request):
+    parser = MockRequestParser()
+    seen = {}
+
+    @parser.error_handler
+    def handle_error(error, req, schema, *, error_status_code, error_headers):
+        seen["error"] = error
+        seen["status_code"] = error_status_code
+        seen["headers"] = error_headers
+        raise error
+
+    web_request.query = {"count": "x"}
+    web_request.json = {"label": ""}
+    with pytest.raises(ValidationError):
+        parser.parse_multiple(
+            confirm_argmaps(),
+            web_request,
+            error_status_code=400,
+            error_headers={"X-Reason": "invalid"},
+        )
+    # even with multiple invalid locations, the app's own status convention is
+    # used rather than any first-raised status code
+    assert seen["status_code"] == 400
+    assert seen["headers"] == {"X-Reason": "invalid"}
+    assert set(seen["error"].messages.keys()) == {"query", "json"}
+
+
+def test_parse_multiple_custom_error_handler_receives_combined_error(web_request):
+    class CustomError(Exception):
+        pass
+
+    parser = MockRequestParser()
+
+    @parser.error_handler
+    def handle_error(error, req, schema, *, error_status_code, error_headers):
+        assert isinstance(schema, Schema)
+        raise CustomError(error)
+
+    web_request.query = {"count": "x"}
+    web_request.json = {"label": ""}
+    with pytest.raises(CustomError) as excinfo:
+        parser.parse_multiple(confirm_argmaps(), web_request)
+    error = excinfo.value.args[0]
+    assert set(error.messages.keys()) == {"query", "json"}
+
+
+def test_parse_multiple_dependent_not_checked_when_dependency_fails(
+    parser, web_request
+):
+    web_request.query = {"count": "x"}
+    web_request.json = {"label": ""}
+    factory = mock.Mock(return_value={"items": fields.List(fields.Str())})
+    argmaps = [
+        ("query", {"count": fields.Int(required=True)}),
+        ("json", {"label": fields.Str(required=True, validate=validate.Length(min=1))}),
+        ("json", Dependent(factory)),
+    ]
+    with pytest.raises(ValidationError) as excinfo:
+        parser.parse_multiple(argmaps, web_request)
+    # the dependent fragment is not evaluated...
+    factory.assert_not_called()
+    messages = excinfo.value.messages
+    # ...and is reported as "not checked"...
+    assert messages["json"]["_schema"] == [Parser.DEFAULT_UNCHECKED_MESSAGE]
+    # ...while the independent label failure is still reported
+    assert messages["json"]["label"] == ["Shorter than minimum length 1."]
+    assert messages["query"] == {"count": ["Not a valid integer."]}
+
+
+def test_parse_multiple_dependent_receives_parsed_results(parser, web_request):
+    web_request.query = {"count": "2"}
+    web_request.json = {"label": "ok", "items": ["a", "b", "c"]}
+
+    def make_schema(parsed):
+        return {
+            "items": fields.List(
+                fields.Str(), validate=validate.Length(max=parsed["query"]["count"])
+            )
+        }
+
+    argmaps = [
+        ("query", {"count": fields.Int(required=True)}),
+        ("json", {"label": fields.Str(required=True)}),
+        ("json", Dependent(make_schema)),
+    ]
+    with pytest.raises(ValidationError) as excinfo:
+        parser.parse_multiple(argmaps, web_request, unknown=EXCLUDE)
+    # the dependent schema was built from the parsed query count and evaluated
+    assert excinfo.value.messages == {
+        "json": {"items": ["Longer than maximum length 2."]}
+    }
+
+
+def test_parse_multiple_dependent_success_merges_results(parser, web_request):
+    web_request.query = {"count": "2"}
+    web_request.json = {"label": "ok", "items": ["a", "b"]}
+
+    def make_schema(parsed):
+        return {
+            "items": fields.List(
+                fields.Str(), validate=validate.Length(max=parsed["query"]["count"])
+            )
+        }
+
+    argmaps = [
+        ("query", {"count": fields.Int(required=True)}),
+        ("json", {"label": fields.Str(required=True)}),
+        ("json", Dependent(make_schema)),
+    ]
+    result = parser.parse_multiple(argmaps, web_request, unknown=EXCLUDE)
+    assert result == {
+        "query": {"count": 2},
+        "json": {"label": "ok", "items": ["a", "b"]},
+    }
+
+
+def test_parse_multiple_loads_each_location_once(parser, web_request):
+    web_request.json = {"label": "ok", "items": ["a"]}
+    web_request.query = {"count": "1"}
+    load_json = mock.Mock(wraps=lambda req, schema: req.json)
+    load_querystring = mock.Mock(wraps=lambda req, schema: parser._makeproxy(req.query, schema))
+    argmaps = [
+        ("query", {"count": fields.Int(required=True)}),
+        ("json", {"label": fields.Str(required=True)}),
+        ("json", Dependent(lambda parsed: {"items": fields.List(fields.Str())})),
+    ]
+    with (
+        mock.patch.object(parser, "load_json", load_json),
+        mock.patch.object(parser, "load_querystring", load_querystring),
+    ):
+        parser.parse_multiple(argmaps, web_request, unknown=EXCLUDE)
+    assert load_json.call_count == 1
+    assert load_querystring.call_count == 1
+
+
+def test_parse_multiple_propagates_non_validation_errors(parser, web_request):
+    class RequestAborted(Exception):
+        pass
+
+    def aborting_loader(req, schema):
+        raise RequestAborted
+
+    web_request.query = {"count": "x"}
+    with (
+        mock.patch.object(parser, "load_json", aborting_loader),
+        pytest.raises(RequestAborted),
+    ):
+        parser.parse_multiple(confirm_argmaps(), web_request)
+
+
+def test_parse_multiple_invalid_location(parser, web_request):
+    with pytest.raises(ValueError, match="Invalid location argument"):
+        parser.parse_multiple([("invalidlocation", {"foo": fields.Int()})], web_request)
+
+
+def test_parse_multiple_requires_request(parser):
+    with pytest.raises(ValueError, match="Must pass req object"):
+        parser.parse_multiple(confirm_argmaps())
+
+
+def test_dependent_requires_callable():
+    with pytest.raises(ValueError, match="is not callable"):
+        Dependent("not-a-callable")
+
+
+@pytest.mark.asyncio
+async def test_async_parse_multiple_combines_errors(parser, web_request):
+    web_request.query = {"count": "x"}
+    web_request.json = {"label": ""}
+    with pytest.raises(ValidationError) as excinfo:
+        await parser.async_parse_multiple(confirm_argmaps(), web_request)
+    messages = excinfo.value.messages
+    assert set(messages.keys()) == {"query", "json"}
+    assert "count" in messages["query"]
+    assert "label" in messages["json"]
+
+
+@pytest.mark.asyncio
+async def test_async_parse_multiple_success(parser, web_request):
+    web_request.query = {"count": "3"}
+    web_request.json = {"label": "ok"}
+    result = await parser.async_parse_multiple(confirm_argmaps(), web_request)
+    assert result == {"query": {"count": 3}, "json": {"label": "ok"}}
+
+
+def test_use_args_multiple_injects_combined_result(parser, web_request):
+    web_request.query = {"count": "3"}
+    web_request.json = {"label": "ok"}
+
+    @parser.use_args_multiple(confirm_argmaps(), web_request)
+    def viewfunc(parsed):
+        return parsed
+
+    assert viewfunc() == {"query": {"count": 3}, "json": {"label": "ok"}}
+
+
+def test_use_args_multiple_does_not_call_view_on_error(parser, web_request):
+    web_request.query = {"count": "x"}
+    web_request.json = {"label": ""}
+    view = mock.Mock()
+    wrapped = parser.use_args_multiple(confirm_argmaps(), web_request)(view)
+    with pytest.raises(ValidationError):
+        wrapped()
+    view.assert_not_called()
+
+
+def test_use_args_multiple_as_kwargs(parser, web_request):
+    web_request.query = {"count": "3"}
+    web_request.json = {"label": "ok"}
+
+    @parser.use_args_multiple(confirm_argmaps(), web_request, as_kwargs=True)
+    def viewfunc(query, json):
+        return {"query": query, "json": json}
+
+    assert viewfunc() == {"query": {"count": 3}, "json": {"label": "ok"}}
+
+
+def test_use_kwargs_multiple(parser, web_request):
+    web_request.query = {"count": "3"}
+    web_request.json = {"label": "ok"}
+
+    @parser.use_kwargs_multiple(confirm_argmaps(), web_request)
+    def viewfunc(query, json):
+        return {"query": query, "json": json}
+
+    assert viewfunc() == {"query": {"count": 3}, "json": {"label": "ok"}}
+
+
+def test_use_args_multiple_forbids_invalid_usages(parser, web_request):
+    with pytest.raises(
+        ValueError, match="arg_name and as_kwargs are mutually exclusive"
+    ):
+        parser.use_args_multiple(confirm_argmaps(), web_request, arg_name="foo", as_kwargs=True)
+    with pytest.raises(ValueError, match="Invalid location argument"):
+        parser.use_args_multiple([("invalidlocation", {"foo": fields.Int()})], web_request)
+
+
+@pytest.mark.asyncio
+async def test_use_args_multiple_on_async_view(parser, web_request):
+    web_request.query = {"count": "3"}
+    web_request.json = {"label": "ok"}
+
+    @parser.use_args_multiple(confirm_argmaps(), web_request)
+    async def viewfunc(parsed):
+        return parsed
+
+    assert await viewfunc() == {"query": {"count": 3}, "json": {"label": "ok"}}

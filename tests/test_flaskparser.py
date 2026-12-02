@@ -42,6 +42,63 @@ class TestFlaskParser(CommonTestCase):
         res = testapp.post_json("/echo_use_kwargs_missing", {"username": "foo"})
         assert res.json == {"username": "foo"}
 
+    def test_use_args_multiple_success(self, testapp):
+        res = testapp.post_json("/echo_multi_location?count=3", {"label": "ok"})
+        assert res.status_code == 200
+        assert res.json == {"query": {"count": 3}, "json": {"label": "ok"}}
+
+    def test_use_args_multiple_combines_location_errors(self, testapp):
+        res = testapp.post_json(
+            "/echo_multi_location?count=x", {"label": ""}, expect_errors=True
+        )
+        assert res.status_code == 422
+        assert res.json == {
+            "query": {"count": ["Not a valid integer."]},
+            "json": {"label": ["Shorter than minimum length 1."]},
+        }
+
+    def test_use_args_multiple_single_location_error(self, testapp):
+        res = testapp.post_json(
+            "/echo_multi_location?count=x", {"label": "ok"}, expect_errors=True
+        )
+        assert res.status_code == 422
+        assert res.json == {"query": {"count": ["Not a valid integer."]}}
+
+    def test_use_args_multiple_dependent_not_checked(self, testapp):
+        res = testapp.post_json(
+            "/echo_multi_location_dependent?count=x",
+            {"label": ""},
+            expect_errors=True,
+        )
+        assert res.status_code == 422
+        assert res.json == {
+            "query": {"count": ["Not a valid integer."]},
+            "json": {
+                "label": ["Shorter than minimum length 1."],
+                "_schema": [parser.DEFAULT_UNCHECKED_MESSAGE],
+            },
+        }
+
+    def test_use_args_multiple_dependent_success(self, testapp):
+        res = testapp.post_json(
+            "/echo_multi_location_dependent?count=2",
+            {"label": "ok", "items": ["a", "b"]},
+        )
+        assert res.status_code == 200
+        assert res.json == {
+            "query": {"count": 2},
+            "json": {"label": "ok", "items": ["a", "b"]},
+        }
+
+    def test_use_args_multiple_dependent_failure(self, testapp):
+        res = testapp.post_json(
+            "/echo_multi_location_dependent?count=1",
+            {"label": "ok", "items": ["a", "b"]},
+            expect_errors=True,
+        )
+        assert res.status_code == 422
+        assert res.json == {"json": {"items": ["Longer than maximum length 1."]}}
+
     # regression test for https://github.com/marshmallow-code/webargs/issues/145
     def test_nested_many_with_data_key(self, testapp):
         post_with_raw_fieldname_args = (

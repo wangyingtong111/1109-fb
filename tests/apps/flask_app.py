@@ -3,11 +3,12 @@ from flask import Flask, Response, request
 from flask import jsonify as J
 from flask.views import MethodView
 
-from webargs import fields, validate
+from webargs import Dependent, fields, validate
 from webargs.core import json
 from webargs.flaskparser import (
     parser,
     use_args,
+    use_args_multiple,
     use_kwargs,
 )
 
@@ -91,6 +92,44 @@ def multi_form():
 @app.route("/echo_multi_json", methods=["POST"])
 def multi_json():
     return J(parser.parse(hello_multiple))
+
+
+confirm_args = [
+    ("query", {"count": fields.Int(required=True)}),
+    ("json", {"label": fields.Str(required=True, validate=validate.Length(min=1))}),
+]
+
+
+@app.route("/echo_multi_location", methods=["POST"])
+@use_args_multiple(confirm_args)
+def echo_multi_location(parsed):
+    return J(parsed)
+
+
+@app.route("/echo_multi_location_dependent", methods=["POST"])
+@use_args_multiple(
+    [
+        ("query", {"count": fields.Int(required=True)}),
+        (
+            "json",
+            {"label": fields.Str(required=True, validate=validate.Length(min=1))},
+        ),
+        (
+            "json",
+            Dependent(
+                lambda parsed: {
+                    "items": fields.List(
+                        fields.Str(),
+                        validate=validate.Length(max=parsed["query"]["count"]),
+                    )
+                }
+            ),
+        ),
+    ],
+    unknown=ma.EXCLUDE,
+)
+def echo_multi_location_dependent(parsed):
+    return J(parsed)
 
 
 @app.route("/echo_many_schema", methods=["GET", "POST"])

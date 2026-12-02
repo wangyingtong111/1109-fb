@@ -138,3 +138,5 @@ class FlaskParser(core.Parser[flask.Request]):
 parser = FlaskParser()
 use_args = parser.use_args
 use_kwargs = parser.use_kwargs
+use_args_multiple = parser.use_args_multiple
+use_kwargs_multiple = parser.use_kwargs_multiple

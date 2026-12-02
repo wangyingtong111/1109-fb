@@ -6,6 +6,14 @@ Changelog
 
 Features:
 
+* Add ``Parser.parse_multiple``, ``Parser.use_args_multiple``, and
+  ``Parser.use_kwargs_multiple`` for validating several request locations in a
+  single pass. Validation errors from every independent location are collected
+  into one ``ValidationError`` with messages namespaced by location, and the
+  given ``error_status_code`` is used regardless of how many locations failed.
+  The new ``webargs.Dependent`` marker allows an entry to be built from the
+  parsed results of preceding locations; such entries are reported as
+  "not checked" instead of being evaluated when a preceding location fails.
 * *Backwards-incompatible*: Remove ``__version__``, ``__parsed_version__``, and
   ``__version_info__`` constants from ``__init__.py`` file. Users should use
   ``importlib.metadata`` instead (:pr:`1024`).
