@@ -20,6 +20,11 @@ module Liquid
 
     attr_reader :profiler
 
+    # The Liquid::RunReceipt recorded during the last render that was
+    # requested with <tt>receipt: true</tt>. Reading it never re-renders the
+    # template; the same object is returned until the next render.
+    attr_reader :receipt
+
     class << self
       # Sets how strict the parser should be.
       # :lax acts like liquid 2.5 and silently ignores malformed tags in most cases.
@@ -137,6 +142,8 @@ module Liquid
     #  * <tt>filters</tt> : array with local filters
     #  * <tt>registers</tt> : hash with register variables. Those can be accessed from
     #    filters and tags and might be useful to integrate liquid more with its host application
+    #  * <tt>receipt</tt> : pass <tt>true</tt> to record a Liquid::RunReceipt of this
+    #    render, available afterwards via <tt>Template#receipt</tt>
     #
     def render(*args)
       return '' if @root.nil?
@@ -203,6 +210,7 @@ module Liquid
         else
           context.registers.static.delete(:template_error_mode)
         end
+        @receipt = context.receipt
         @errors = context.errors
       end
     end
@@ -244,6 +252,9 @@ module Liquid
       context.exception_renderer = options[:exception_renderer] if options[:exception_renderer]
       context.strict_variables   = options[:strict_variables] if options[:strict_variables]
       context.strict_filters     = options[:strict_filters] if options[:strict_filters]
+      if (receipt = options[:receipt])
+        context.receipt = receipt.is_a?(RunReceipt) ? receipt : RunReceipt.new(context)
+      end
     end
   end
 end
