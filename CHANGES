@@ -2,6 +2,18 @@
 Waffle Changelog
 ================
 
+Unreleased
+==========
+- Made per-name caches generation-fenced so a committed flag/switch/sample
+  rename immediately retires the old name entry, and a stale in-flight read can
+  no longer fill the cache after the name has been renamed or recreated.
+- Keyed flag user/group membership caches by record identity (primary key)
+  instead of name, so a newly created record reusing a renamed name never
+  inherits the previous record's group/user results.
+- Added ``id`` and ``name`` to the ``waffle_status`` JSON entries and a
+  ``read_snapshot`` helper that reports the queried name alongside the actual
+  record identity, to verify clients have migrated off old names.
+
 v5.0.0
 ======
 - Updated documentation

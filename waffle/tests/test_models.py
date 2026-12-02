@@ -49,11 +49,11 @@ class GetAllPrefetchTests(TestCase):
         super().setUp()
         get_cache().clear()
 
-    def _user_cache_key(self, flag_name):
-        return keyfmt(get_setting('FLAG_USERS_CACHE_KEY'), flag_name)
+    def _user_cache_key(self, flag):
+        return keyfmt(get_setting('FLAG_USERS_CACHE_KEY'), flag.pk)
 
-    def _group_cache_key(self, flag_name):
-        return keyfmt(get_setting('FLAG_GROUPS_CACHE_KEY'), flag_name)
+    def _group_cache_key(self, flag):
+        return keyfmt(get_setting('FLAG_GROUPS_CACHE_KEY'), flag.pk)
 
     def test_get_all_prefetches_ids_from_cache(self):
         """After get_all(), _get_user_ids() and _get_group_ids() return correct ids without extra cache gets."""
@@ -65,8 +65,8 @@ class GetAllPrefetchTests(TestCase):
         flag.groups.add(group)
 
         cache = get_cache()
-        cache.set(self._user_cache_key('flag-a'), {user.pk})
-        cache.set(self._group_cache_key('flag-a'), {group.pk})
+        cache.set(self._user_cache_key(flag), {user.pk})
+        cache.set(self._group_cache_key(flag), {group.pk})
 
         flags = Flag.get_all()
         self.assertEqual(len(flags), 1)
@@ -125,11 +125,11 @@ class GetAllPrefetchTests(TestCase):
     def test_prefetch_cache_empty_sentinel_yields_empty_set(self):
         """A CACHE_EMPTY sentinel in cache means no users/groups; attribute is an empty set."""
         Flag = get_waffle_flag_model()
-        Flag.objects.create(name='flag-f')
+        flag = Flag.objects.create(name='flag-f')
 
         cache = get_cache()
-        cache.set(self._user_cache_key('flag-f'), CACHE_EMPTY)
-        cache.set(self._group_cache_key('flag-f'), CACHE_EMPTY)
+        cache.set(self._user_cache_key(flag), CACHE_EMPTY)
+        cache.set(self._group_cache_key(flag), CACHE_EMPTY)
         cache.delete(get_setting(Flag.ALL_CACHE_KEY))
 
         flags = Flag.get_all()

@@ -44,12 +44,19 @@ class CompanyAwareFlag(AbstractUserFlag):
         help_text=_('Activate this flag for these companies.'),
     )
 
-    def get_flush_keys(self, flush_keys=None):
-        flush_keys = super().get_flush_keys(flush_keys)
-        companies_cache_key = get_setting(CompanyAwareFlag.FLAG_COMPANIES_CACHE_KEY,
-                                          CompanyAwareFlag.FLAG_COMPANIES_CACHE_KEY_DEFAULT)
-        flush_keys.append(keyfmt(companies_cache_key, self.name))
-        return flush_keys
+    def _company_cache_key(self):
+        return keyfmt(
+            get_setting(
+                CompanyAwareFlag.FLAG_COMPANIES_CACHE_KEY,
+                CompanyAwareFlag.FLAG_COMPANIES_CACHE_KEY_DEFAULT,
+            ),
+            self.pk,
+        )
+
+    def _collect_flush_keys(self, fenced_names, plain_keys):
+        super()._collect_flush_keys(fenced_names, plain_keys)
+        plain_keys.append(self._company_cache_key())
+        return fenced_names, plain_keys
 
     def is_active_for_user(self, user):
         is_active = super().is_active_for_user(user)
@@ -62,10 +69,7 @@ class CompanyAwareFlag(AbstractUserFlag):
                 return True
 
     def _get_company_ids(self):
-        cache_key = keyfmt(
-            get_setting(CompanyAwareFlag.FLAG_COMPANIES_CACHE_KEY, CompanyAwareFlag.FLAG_COMPANIES_CACHE_KEY_DEFAULT),
-            self.name
-        )
+        cache_key = self._company_cache_key()
         cached = cache.get(cache_key)
         if cached == CACHE_EMPTY:
             return set()

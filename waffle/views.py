@@ -45,6 +45,8 @@ def _generate_waffle_json(request: HttpRequest) -> dict[str, dict[str, Any]]:
     flags = get_waffle_flag_model().get_all()
     flag_values = {
         f.name: {
+            'id': f.pk,
+            'name': f.name,
             'is_active': f.is_active(request),
             'last_modified': f.modified,
         }
@@ -54,6 +56,8 @@ def _generate_waffle_json(request: HttpRequest) -> dict[str, dict[str, Any]]:
     switches = get_waffle_switch_model().get_all()
     switch_values = {
         s.name: {
+            'id': s.pk,
+            'name': s.name,
             'is_active': s.is_active(),
             'last_modified': s.modified,
         }
@@ -63,6 +67,8 @@ def _generate_waffle_json(request: HttpRequest) -> dict[str, dict[str, Any]]:
     samples = get_waffle_sample_model().get_all()
     sample_values = {
         s.name: {
+            'id': s.pk,
+            'name': s.name,
             'is_active': s.is_active(),
             'last_modified': s.modified,
         }

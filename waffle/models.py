@@ -18,6 +18,7 @@ from waffle import (
     get_waffle_flag_model,
     managers,
 )
+from waffle.cache import get_generation_cache
 from waffle.utils import get_setting, keyfmt, get_cache
 
 logger = logging.getLogger('waffle')
@@ -35,6 +36,14 @@ class BaseModel(models.Model):
     class Meta:
         abstract = True
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # Snapshot the name as the record currently exists. A later in-memory
+        # rename makes self.name differ, which lets flush() retire the cache of
+        # the old entry too. On a rolled-back rename this snapshot is never
+        # advanced, so it keeps matching the database.
+        self._waffle_loaded_name = self.name
+
     def __str__(self) -> str:
         return self.name
 
@@ -47,29 +56,52 @@ class BaseModel(models.Model):
 
     @classmethod
     def get(cls: type[_BaseModelType], name: str) -> _BaseModelType:
-        cache = get_cache()
-        cache_key = cls._cache_key(name)
-        cached = cache.get(cache_key)
+        store = get_generation_cache()
+        cached, generation = store.read(name)
         if cached == CACHE_EMPTY:
             return cls(name=name)
         if cached:
-            return cached
+            return cached  # type: ignore[return-value]
 
         try:
             obj = cls.get_from_db(name)
         except cls.DoesNotExist:
-            cache.add(cache_key, CACHE_EMPTY)
+            store.fill(name, CACHE_EMPTY, generation)
             return cls(name=name)
 
-        cache.add(cache_key, obj)
+        store.fill(name, obj, generation)
         return obj
 
     @classmethod
     def get_from_db(cls: type[_BaseModelType], name: str) -> _BaseModelType:
+        """Read a toggle straight from the database, bypassing the cache.
+
+        Maintenance tooling uses this to see the durable, committed version of
+        a name rather than whatever a request may currently have cached. The
+        request-facing :meth:`get` keeps serving through the generation-fenced
+        cache, so the two perspectives can be told apart explicitly.
+        """
         objects = cls.objects
         if get_setting('READ_FROM_WRITE_DB'):
             objects = objects.using(router.db_for_write(cls))
         return objects.get(name=name)
+
+    @classmethod
+    def read_snapshot(cls, name: str) -> dict[str, Any]:
+        """Return an identity-carrying interpretation of ``name``.
+
+        The snapshot pairs the name that was queried with the identity of the
+        record that actually backs it, so callers (e.g. clients migrating off an
+        old name) can prove which record they resolved. ``exists`` is False when
+        the name currently resolves to no record, in which case ``id`` is None.
+        """
+        obj = cls.get(name)
+        return {
+            'queried_name': name,
+            'exists': bool(obj.pk),
+            'id': obj.pk,
+            'name': obj.name,
+        }
 
     @classmethod
     def get_all(cls: type[_BaseModelType]) -> list[_BaseModelType]:
@@ -98,20 +130,42 @@ class BaseModel(models.Model):
 
     def flush(self) -> None:
         cache = get_cache()
-        keys = [
-            self._cache_key(self.name),
-            get_setting(self.ALL_CACHE_KEY),
-        ]
-        cache.delete_many(keys)
+        fenced_names: list[str] = []
+        plain_keys: list[str] = []
+        self._collect_flush_keys(fenced_names, plain_keys)
+        get_generation_cache().invalidate(*fenced_names)
+        cache.delete_many(plain_keys)
+
+    def _collect_flush_keys(
+        self, fenced_names: list[str], plain_keys: list[str]
+    ) -> tuple[list[str], list[str]]:
+        """Populate the cache entries to retire when this record is written.
+
+        ``fenced_names`` receives names whose generation must be advanced (the
+        current name plus the pre-rename name when applicable). ``plain_keys``
+        receives ordinary keys to delete, such as the aggregate list cache.
+        Subclasses extend this to add their own identity-scoped caches.
+        """
+        fenced_names.append(self.name)
+        if self._waffle_loaded_name and self._waffle_loaded_name != self.name:
+            fenced_names.append(self._waffle_loaded_name)
+        plain_keys.append(get_setting(self.ALL_CACHE_KEY))
+        return fenced_names, plain_keys
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         self.modified = timezone.now()
         ret = super().save(*args, **kwargs)
         if hasattr(transaction, 'on_commit'):
-            transaction.on_commit(self.flush)
+            transaction.on_commit(self._post_commit_flush)
         else:
-            self.flush()
+            self._post_commit_flush()
         return ret
+
+    def _post_commit_flush(self) -> None:
+        self.flush()
+        # The commit is durable now, so the loaded name catches up to the
+        # current one. Later saves therefore won't keep re-invalidating it.
+        self._waffle_loaded_name = self.name
 
     def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
         ret = super().delete(*args, **kwargs)
@@ -216,19 +270,6 @@ class AbstractBaseFlag(BaseModel):
         verbose_name = _('Flag')
         verbose_name_plural = _('Flags')
 
-    def flush(self) -> None:
-        cache = get_cache()
-        keys = self.get_flush_keys()
-        cache.delete_many(keys)
-
-    def get_flush_keys(self, flush_keys: list[str] | None = None) -> list[str]:
-        flush_keys = flush_keys or []
-        flush_keys.extend([
-            self._cache_key(self.name),
-            get_setting('ALL_FLAGS_CACHE_KEY'),
-        ])
-        return flush_keys
-
     def is_active_for_user(self, user: AbstractBaseUser) -> bool | None:
         # According to the docs, everyone should override all the other settings
         if self.everyone is not None:
@@ -293,8 +334,7 @@ class AbstractBaseFlag(BaseModel):
                         'everyone': get_setting('FLAG_DEFAULT')
                     }
                 )
-                cache = get_cache()
-                cache.set(self._cache_key(self.name), flag)
+                get_generation_cache().set_current(self.name, flag)
 
             return get_setting('FLAG_DEFAULT')
 
@@ -360,20 +400,25 @@ class AbstractUserFlag(AbstractBaseFlag):
         verbose_name = _('Flag')
         verbose_name_plural = _('Flags')
 
-    def get_flush_keys(self, flush_keys: list[str] | None = None) -> list[str]:
-        flush_keys = super().get_flush_keys(flush_keys)
-        flush_keys.extend([
-            keyfmt(get_setting('FLAG_USERS_CACHE_KEY'), self.name),
-            keyfmt(get_setting('FLAG_GROUPS_CACHE_KEY'), self.name),
-        ])
-        return flush_keys
+    def _user_cache_key(self) -> str:
+        return keyfmt(get_setting('FLAG_USERS_CACHE_KEY'), self.pk)
+
+    def _group_cache_key(self) -> str:
+        return keyfmt(get_setting('FLAG_GROUPS_CACHE_KEY'), self.pk)
+
+    def _collect_flush_keys(
+        self, fenced_names: list[str], plain_keys: list[str]
+    ) -> tuple[list[str], list[str]]:
+        super()._collect_flush_keys(fenced_names, plain_keys)
+        plain_keys.extend([self._user_cache_key(), self._group_cache_key()])
+        return fenced_names, plain_keys
 
     @classmethod
     def get_all(cls):
         flags = super().get_all()
         prefetched = cls._prefetch_user_group_ids(flags)
         for flag in flags:
-            for attr, val in prefetched.get(flag.name, {}).items():
+            for attr, val in prefetched.get(flag.pk, {}).items():
                 setattr(flag, attr, val)
         return flags
 
@@ -382,24 +427,22 @@ class AbstractUserFlag(AbstractBaseFlag):
         if not flags:
             return {}
         cache = get_cache()
-        user_key_fmt = get_setting('FLAG_USERS_CACHE_KEY')
-        group_key_fmt = get_setting('FLAG_GROUPS_CACHE_KEY')
-        user_keys = [keyfmt(user_key_fmt, f.name) for f in flags]
-        group_keys = [keyfmt(group_key_fmt, f.name) for f in flags]
+        user_keys = [f._user_cache_key() for f in flags]
+        group_keys = [f._group_cache_key() for f in flags]
         cached = cache.get_many(user_keys + group_keys)
         result: dict[str, dict[str, set]] = {}
         for keys, attr in [(user_keys, '_prefetched_user_ids'), (group_keys, '_prefetched_group_ids')]:
             for flag, key in zip(flags, keys):
                 if key in cached:
                     val = cached[key]
-                    result.setdefault(flag.name, {})[attr] = set() if val == CACHE_EMPTY else val
+                    result.setdefault(flag.pk, {})[attr] = set() if val == CACHE_EMPTY else val
         return result
 
     def _get_user_ids(self) -> set[Any]:
         if self._prefetched_user_ids is not None:
             return self._prefetched_user_ids
         cache = get_cache()
-        cache_key = keyfmt(get_setting('FLAG_USERS_CACHE_KEY'), self.name)
+        cache_key = self._user_cache_key()
         cached = cache.get(cache_key)
         if cached == CACHE_EMPTY:
             return set()
@@ -418,7 +461,7 @@ class AbstractUserFlag(AbstractBaseFlag):
         if self._prefetched_group_ids is not None:
             return self._prefetched_group_ids
         cache = get_cache()
-        cache_key = keyfmt(get_setting('FLAG_GROUPS_CACHE_KEY'), self.name)
+        cache_key = self._group_cache_key()
         cached = cache.get(cache_key)
         if cached == CACHE_EMPTY:
             return set()
@@ -518,8 +561,7 @@ class AbstractBaseSwitch(BaseModel):
                 switch, _created = get_waffle_switch_model().objects.get_or_create(
                     name=self.name, defaults={"active": get_setting("SWITCH_DEFAULT")}
                 )
-                cache = get_cache()
-                cache.set(self._cache_key(self.name), switch)
+                get_generation_cache().set_current(self.name, switch)
 
             return get_setting('SWITCH_DEFAULT')
 
@@ -586,8 +628,7 @@ class AbstractBaseSample(BaseModel):
                 sample, _created = get_waffle_sample_model().objects.get_or_create(
                     name=self.name, defaults={"percent": default_percent}
                 )
-                cache = get_cache()
-                cache.set(self._cache_key(self.name), sample)
+                get_generation_cache().set_current(self.name, sample)
 
             return get_setting('SAMPLE_DEFAULT')
         return Decimal(str(random.uniform(0, 100))) <= self.percent
