@@ -364,6 +364,95 @@ get('/') { Stream.new }
 You can also use the `stream` helper method ([described below](#streaming-responses)) to reduce
 boilerplate and embed the streaming logic in the route.
 
+### Declared Business Result Types
+
+The positional `[status, body]` and `[status, headers, body]` arrays remain the
+legacy response protocol. Sinatra never guesses that an array is positional
+merely because it has two elements or its first element looks like an HTTP
+status code.
+
+For array-shaped business material, declare a named result type and attach it
+to the route. The declared renderer receives the route value as business data;
+the normal response status is separate from any numbers inside that data.
+
+```ruby
+class ReconciliationApp < Sinatra::Base
+  result_type :business_list, content_type: :json, preview: [2, 'draft'] do |data|
+    JSON.generate(data)
+  end
+
+  # Legacy route: the first array element is still the HTTP status.
+  get '/saved' do
+    [202, 'saved']
+  end
+
+  # New route: [202, 'draft'] is the business list, not a status tuple.
+  get '/draft', result_type: :business_list do
+    headers 'X-Reconcile' => 'confirmed-count'
+    [202, 'draft']
+  end
+end
+```
+
+The `/saved` response still has status `202` and body `saved`. The `/draft`
+response uses the result type's normal status (by default `200`), sends the
+JSON array `[202,"draft"]`, and preserves headers set by the route.
+
+A helper can return an explicit business envelope so the declaration follows
+the result even when the helper is called from another route:
+
+```ruby
+get '/materials', result_type: :business_list do
+  confirmed_materials
+end
+
+def confirmed_materials
+  business_result([3, 'confirmed'], type: :business_list)
+end
+```
+
+For a one-off JSON business response, `json_response(data, status: 200, headers: {})`
+or `Sinatra::JsonResponse.new(data, status:, headers:)` provides the same explicit
+marker without requiring a named type registration.
+
+Registered types can be read for preview and route documentation:
+
+```ruby
+ReconciliationApp.result_type_preview(:business_list)
+# => [200, {"content-type" => "application/json"}, "[2,\"draft\"]"]
+
+ReconciliationApp.result_route_catalog
+# Each entry includes :method, :path, :result_type and :preview.
+```
+
+A plugin or view wrapper can return a `partial_success` envelope with its own
+HTTP status and additional headers. Sections are synthesized before the
+response is committed; a failing section raises `Sinatra::ResultTypes::CompositionError`
+and can be mapped to a response with `on_error` or the normal `error` DSL:
+
+```ruby
+result_type :partial_receipt, status: 207, content_type: :json do
+  render { |data| JSON.generate(data) }
+  on_error Sinatra::ResultTypes::CompositionError, status: 422 do |error|
+    JSON.generate(error: 'composition_failed', section: error.section)
+  end
+end
+
+get '/partial', result_type: :partial_receipt do
+  partial_success(
+    :partial_receipt,
+    [-> { confirmed_parts }, -> { valued_parts }],
+    headers: { 'X-Partial' => 'yes' }
+  )
+end
+```
+
+When `Sinatra::Namespace` is used, result types registered inside a namespace
+are resolved for routes selected in that namespace. Two namespaces may declare
+the same category name; the selected route's namespace supplies the renderer.
+Bare arrays returned as ordinary response bodies still use Sinatra's existing
+`#each` body iteration behavior.
+
 ## Custom Route Matchers
 
 As shown above, Sinatra ships with built-in support for using String

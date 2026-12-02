@@ -196,6 +196,9 @@ module Sinatra
         @base = base
         @extensions = []
         @errors = {}
+        @result_type_registry = Sinatra::ResultTypes::Registry.new(
+          base.respond_to?(:result_type_registry) ? base.result_type_registry : nil
+        )
         @pattern, @conditions = compile(pattern, conditions)
         @templates            = Hash.new { |_h, k| @base.templates[k] }
         namespace = self
@@ -226,7 +229,7 @@ module Sinatra
 
     module NamespacedMethods
       include SharedMethods
-      attr_reader :base, :templates
+      attr_reader :base, :templates, :result_type_registry
 
       ALLOWED_ENGINES = %i[
         erb erubi haml hamlit builder nokogiri sass scss
@@ -288,6 +291,26 @@ module Sinatra
         @conditions[:provides] = args
       end
 
+      def result_type(name = nil, **options, &block)
+        @result_type_registry ||= Sinatra::ResultTypes::Registry.new(
+          base.respond_to?(:result_type_registry) ? base.result_type_registry : nil
+        )
+        return @result_type_registry if name.nil? && options.empty? && !block
+
+        if options.empty? && !block && @result_type_registry.registered?(name)
+          return @result_type_registry.fetch(name)
+        end
+
+        @result_type_registry.define(name, **options, &block)
+      end
+      alias register_result_type result_type
+      alias define_result_type result_type
+      alias result_format result_type
+
+      def result_types
+        result_type_registry.types
+      end
+
       def set(key, value = self, &block)
         return key.each { |k, v| set(k, v) } if key.respond_to?(:each) && block.nil? && (value == self)
         raise ArgumentError, "may not set #{key}" unless ([:views] + ALLOWED_ENGINES).include?(key)
@@ -347,7 +370,8 @@ module Sinatra
       def prefixed(method, pattern = nil, conditions = {}, &block)
         default = %r{(?:/.*)?} if (method == :before) || (method == :after)
         pattern, conditions = compile pattern, conditions, default
-        result = base.send(method, pattern, **conditions, &block)
+        route_conditions = conditions.merge(result_scope: self)
+        result = base.send(method, pattern, **route_conditions, &block)
         invoke_hook :route_added, method.to_s.upcase, pattern, block
         result
       end

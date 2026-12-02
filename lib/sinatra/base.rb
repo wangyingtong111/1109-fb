@@ -980,6 +980,8 @@ module Sinatra
       @app = app
       @template_cache = TemplateCache.new
       @pinned_response = nil # whether a before! filter pinned the content-type
+      @active_result_metadata = nil
+      @declared_result_type = nil
       yield self if block_given?
     end
 
@@ -1050,23 +1052,31 @@ module Sinatra
     # Run filters defined on the class and all superclasses.
     # Accepts an optional block to call after each filter is applied.
     def filter!(type, base = settings, &block)
-      filter!(type, base.superclass, &block) if base.superclass.respond_to?(:filters)
+      last_result = nil
+      last_result = filter!(type, base.superclass, &block) if base.superclass.respond_to?(:filters)
       base.filters[type].each do |args|
         result = process_route(*args)
         block.call(result) if block_given?
+        last_result = result unless result.nil?
       end
+      last_result
     end
 
     # Run routes defined on the class and all superclasses.
     def route!(base = settings, pass_block = nil)
       routes = base.routes[@request.request_method]
 
-      routes&.each do |pattern, conditions, block|
+      routes&.each do |signature|
+        pattern, conditions, block = signature
         response.delete_header('content-type') unless @pinned_response
 
         returned_pass_block = process_route(pattern, conditions) do |*args|
           env['sinatra.route'] = "#{@request.request_method} #{pattern}"
-          route_eval { block[*args] }
+          metadata = signature.respond_to?(:sinatra_result_metadata) ?
+                     signature.sinatra_result_metadata : nil
+          @active_result_metadata = metadata
+          env['sinatra.result_type'] = metadata&.name
+          route_eval(metadata) { block[*args] }
         end
 
         # don't wipe out pass_block in superclass
@@ -1083,8 +1093,15 @@ module Sinatra
     end
 
     # Run a route block and throw :halt with the result.
-    def route_eval
-      throw :halt, yield
+    def route_eval(metadata = nil)
+      result = yield
+
+      if ResultTypes::Dispatcher.business_result?(self, result, metadata)
+        ResultTypes::Dispatcher.apply!(self, result, metadata)
+        throw :halt, ResultTypes::HANDLED
+      end
+
+      throw :halt, result
     end
 
     # If the current request matches pattern and conditions, fill params
@@ -1162,6 +1179,17 @@ module Sinatra
     def invoke(&block)
       res = catch(:halt, &block)
 
+      return nil if res.equal?(ResultTypes::HANDLED)
+
+      if res.respond_to?(:sinatra_business_result?)
+        begin
+          ResultTypes::Dispatcher.apply!(self, res, @active_result_metadata)
+        rescue ResultTypes::ResultTypeError => e
+          invoke { handle_exception!(e) }
+        end
+        return nil
+      end
+
       res = [res] if (Integer === res) || (String === res)
       if (Array === res) && (Integer === res.first)
         res = res.dup
@@ -1195,7 +1223,10 @@ module Sinatra
       invoke { handle_exception!(e) }
     ensure
       begin
-        filter! :after unless env['sinatra.static_file']
+        after_result = filter! :after unless env['sinatra.static_file']
+        if after_result.respond_to?(:sinatra_business_result?)
+          invoke { after_result }
+        end
       rescue ::Exception => e
         invoke { handle_exception!(e) } unless @env['sinatra.error']
       end
@@ -1795,6 +1826,13 @@ module Sinatra
         # Pass Mustermann opts to compile()
         route_mustermann_opts = options.key?(:mustermann_opts) ? options.delete(:mustermann_opts) : {}.freeze
 
+        result_declaration = options.delete(:result_type) ||
+                             options.delete(:result) ||
+                             options.delete(:result_format) ||
+                             options.delete(:result_category)
+        result_scope = options.delete(:result_scope)
+        result_preview = options.delete(:result_preview)
+
         options.each_pair { |option, args| send(option, *args) }
 
         pattern                 = compile(path, route_mustermann_opts)
@@ -1806,7 +1844,17 @@ module Sinatra
           proc { |a, _p| unbound_method.bind(a).call } :
           proc { |a, p| unbound_method.bind(a).call(*p) }
 
-        [pattern, conditions, wrapper]
+        signature = [pattern, conditions, wrapper]
+        metadata = if result_declaration || result_scope || result_preview
+                     ResultTypes::RouteMetadata.new(
+                       result_declaration, scope: result_scope, owner: self,
+                                           preview: result_preview
+                     )
+                   end
+        signature.define_singleton_method(:sinatra_result_metadata) { metadata }
+        signature.define_singleton_method(:result_metadata) { metadata }
+        signature.define_singleton_method(:result_type) { metadata&.name }
+        signature
       end
 
       def compile(path, route_mustermann_opts = {})
@@ -2114,7 +2162,8 @@ module Sinatra
     delegate :get, :patch, :put, :post, :delete, :head, :options, :link, :unlink,
              :template, :layout, :before, :after, :error, :not_found, :configure,
              :set, :mime_type, :enable, :disable, :use, :development?, :test?,
-             :production?, :helpers, :settings, :register, :on_start, :on_stop
+             :production?, :helpers, :settings, :register, :on_start, :on_stop,
+             :result_type, :result_type_preview, :result_route_catalog
 
     class << self
       attr_accessor :target
@@ -2167,4 +2216,6 @@ module Sinatra
   def self.use(*args, &block)
     Delegator.target.use(*args, &block)
   end
+
+  require_relative 'result_types'
 end
