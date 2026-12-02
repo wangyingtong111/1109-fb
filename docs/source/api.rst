@@ -398,5 +398,26 @@ API
 
   .. automethod:: get_annotated_list_qs
 
+     By default the queryset must contain the complete branch to annotate.
+     For a filtered result set, pass ``include_ancestors=True`` to add the
+     real ancestors needed to keep the tree structure:
+
+     .. code-block:: python
+
+        results = MyModel.objects.get_annotated_list_qs(
+            MyModel.objects.filter(name__icontains="hardware"),
+            include_ancestors=True,
+        )
+
+     Ancestor-only rows are included in their normal tree order and have
+     ``info["is_match"] == False`` (``info["is_context"]`` is available as
+     the inverse). The flag is ``True`` for rows selected by the queryset, so
+     the number of matches can be counted without being inflated by context
+     rows; callers should render and treat those context-only nodes as
+     read-only. The returned list also exposes ``match_count`` and
+     ``context_count``. Only ancestors of the supplied matches are fetched,
+     which means a paginated queryset can be passed directly without loading
+     the complete branches.
+
 
 .. _django-mptt: https://github.com/django-mptt/django-mptt/

@@ -1,3 +1,11 @@
+Unreleased
+----------
+
+- Added an opt-in `include_ancestors` projection to
+  `get_annotated_list_qs()`, allowing filtered result sets to retain their
+  ancestors as context while marking which rows are actual matches.
+
+
 Release 7.0.3 (Oct 21, 2026)
 ----------------------------
 

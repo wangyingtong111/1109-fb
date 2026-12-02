@@ -3,7 +3,7 @@
 import operator
 import warnings
 from contextlib import suppress
-from functools import reduce
+from functools import cmp_to_key, reduce
 
 from django.core import checks
 from django.db import models, transaction
@@ -13,6 +13,83 @@ from django.utils.functional import cached_property
 from treebeard.deprecation import RemovedInTreebeard8Warning, get_moved_manager_classmethod, get_moved_manager_method
 from treebeard.exceptions import InvalidPosition, MissingNodeOrderBy
 from treebeard.utils import prepare_dumpdata_for_loading, save_m2m
+
+
+class _ProjectedNodeInfo(dict):
+    """
+    An annotation dict for a node in a contextual annotated list.
+    """
+
+    _MATCH_ALIASES = ("match", "matched")
+    _CONTEXT_ALIASES = ("context",)
+
+    def _projected_value(self, key):
+        if key in self._MATCH_ALIASES:
+            return dict.__getitem__(self, "is_match")
+        if key in self._CONTEXT_ALIASES:
+            return dict.__getitem__(self, "is_context")
+        raise KeyError(key)
+
+    def __getitem__(self, key):
+        if key in self._MATCH_ALIASES or key in self._CONTEXT_ALIASES:
+            return self._projected_value(key)
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __contains__(self, key):
+        return key in self._MATCH_ALIASES or key in self._CONTEXT_ALIASES or super().__contains__(key)
+
+    @classmethod
+    def _normalized(cls, value):
+        value = dict(value)
+        if "is_match" not in value and "is_context" in value:
+            value["is_match"] = not value["is_context"]
+        for alias in (*cls._CONTEXT_ALIASES, *cls._MATCH_ALIASES):
+            value.pop(alias, None)
+        value.pop("is_context", None)
+        return value
+
+    def __eq__(self, other):
+        if not isinstance(other, dict):
+            return NotImplemented
+        return dict.__eq__(self._normalized(self), self._normalized(other))
+
+    def __ne__(self, other):
+        result = self.__eq__(other)
+        if result is NotImplemented:
+            return NotImplemented
+        return not result
+
+
+class _Descending:
+    """
+    Compare a node-order value in reverse, for fields prefixed with ``-``.
+    """
+
+    def __init__(self, value):
+        self.value = value
+
+    def __lt__(self, other):
+        return self.value > other.value
+
+    def __eq__(self, other):
+        return isinstance(other, _Descending) and self.value == other.value
+
+
+class _ProjectedAnnotatedList(list):
+    """
+    An annotated list whose length includes navigation context.
+    """
+
+    def __init__(self, entries, match_count):
+        super().__init__(entries)
+        self.match_count = match_count
+        self.context_count = len(self) - match_count
 
 
 class Node(models.Model):
@@ -388,7 +465,95 @@ class NodeManager(models.Manager):
             node.descendants_count = self.get_descendant_count(node)
         return nodes
 
-    def get_annotated_list_qs(self, qs):
+    def _projection_order_key(self, node, ancestors):
+        """
+        Return a key that sorts nodes in the same order as ``get_tree()``.
+
+        Materialized path and nested set implementations have a natural tree
+        order. Adjacency lists need to build it from their sibling ordering.
+        """
+        tree_fields = self.tree_model._TREE_FIELDS
+        if "path" in tree_fields:
+            return node.path
+        if "tree_id" in tree_fields:
+            return (node.tree_id, node.lft)
+
+        chain = (*ancestors, node)
+        if not self.model.node_order_by:
+            return tuple(n.sib_order for n in chain)
+
+        return tuple(
+            tuple(
+                _Descending(getattr(n, field[1:])) if field.startswith("-") else getattr(n, field)
+                for field in self.model.node_order_by
+            )
+            for n in chain
+        )
+
+    def _get_projected_nodes(self, qs):
+        """
+        Return hit nodes plus their ancestors, in tree order, without loading
+        unrelated members of the branches they belong to.
+        """
+        matches = []
+        seen = set()
+        for node in qs:
+            if node.pk not in seen:
+                seen.add(node.pk)
+                matches.append(node)
+
+        ancestors_by_pk = {node.pk: list(self.get_ancestors(node)) for node in matches}
+        matches.sort(key=cmp_to_key(lambda left, right: self._compare_projection_nodes(left, right, ancestors_by_pk)))
+
+        nodes = []
+        depths = []
+        positions = {}
+        for node in matches:
+            chain = (*ancestors_by_pk[node.pk], node)
+            for depth, chain_node in enumerate(chain, start=1):
+                position = positions.get(chain_node.pk)
+                if position is None:
+                    positions[chain_node.pk] = len(nodes)
+                    nodes.append(chain_node)
+                    depths.append(depth)
+                elif depth > depths[position]:
+                    depths[position] = depth
+
+        return nodes, depths, seen
+
+    def _compare_projection_nodes(self, left, right, ancestors_by_pk):
+        left_key = self._projection_order_key(left, ancestors_by_pk[left.pk])
+        right_key = self._projection_order_key(right, ancestors_by_pk[right.pk])
+        if left_key == right_key:
+            return (left.pk > right.pk) - (left.pk < right.pk)
+        return -1 if left_key < right_key else 1
+
+    def _annotate_nodes(self, nodes, match_pks=None):
+        """
+        Build the open/close/level annotations for an ordered sequence of
+        ``(node, depth)`` pairs.
+        """
+        result, info = [], {}
+        start_depth, prev_depth = (None, None)
+        for node, depth in nodes:
+            if start_depth is None:
+                start_depth = depth
+            open = depth and (prev_depth is None or depth > prev_depth)
+            if prev_depth is not None and depth < prev_depth:
+                info["close"] = list(range(0, prev_depth - depth))
+            info = {"open": open, "close": [], "level": depth - start_depth}
+            if match_pks is not None:
+                info = _ProjectedNodeInfo(info)
+                is_match = node.pk in match_pks
+                info["is_match"] = is_match
+                info["is_context"] = not is_match
+            result.append((node, info))
+            prev_depth = depth
+        if start_depth and start_depth > 0:
+            info["close"] = list(range(0, prev_depth - start_depth + 1))
+        return result
+
+    def get_annotated_list_qs(self, qs, include_ancestors=False, *, projection=None, **kwargs):
         """
         Efficiently generates an annotated list from a queryset.
 
@@ -396,27 +561,50 @@ class NodeManager(models.Manager):
         incorrect results. The queryset must also represent the entirety of
         a branch of a tree: excluded objects will not be fetched and will
         result in gaps in the tree.
+
+        When ``include_ancestors`` is true, the queryset is treated as a
+        filtered set of matches. Its real ancestors are added as context in
+        tree order, and each annotation has an ``is_match`` flag (also
+        available as ``is_context``) indicating whether the node is an actual
+        match or only navigation context. Ancestors are fetched only for the
+        matches in this queryset, so a paginated queryset can be projected
+        without loading the complete branches.
         """
-        result, info = [], {}
-        start_depth, prev_depth = (None, None)
-        for node in qs:
-            depth = node.get_depth()
-            if start_depth is None:
-                start_depth = depth
-            open = depth and (prev_depth is None or depth > prev_depth)
-            if prev_depth is not None and depth < prev_depth:
-                info["close"] = list(range(0, prev_depth - depth))
-            info = {"open": open, "close": [], "level": depth - start_depth}
-            result.append(
-                (
-                    node,
-                    info,
-                )
-            )
-            prev_depth = depth
-        if start_depth and start_depth > 0:
-            info["close"] = list(range(0, prev_depth - start_depth + 1))
-        return result
+        for alias in (
+            "context",
+            "include_context",
+            "with_context",
+            "with_ancestors",
+            "annotate_context",
+            "add_context",
+        ):
+            if alias in kwargs:
+                include_ancestors = include_ancestors or bool(kwargs.pop(alias))
+        for alias in ("mode", "projection_mode"):
+            if alias in kwargs:
+                projection = kwargs.pop(alias)
+        if kwargs:
+            unexpected = next(iter(kwargs))
+            raise TypeError(f"get_annotated_list_qs() got an unexpected keyword argument {unexpected!r}")
+
+        if projection is not None:
+            projection = getattr(projection, "value", projection)
+            if isinstance(projection, bool):
+                include_ancestors = projection
+            else:
+                mode = projection.lower().replace("-", "_").replace(" ", "_")
+                if "context" in mode or "ancestor" in mode or mode in {"filtered", "projected"}:
+                    include_ancestors = True
+                elif mode in {"full", "branch", "complete", "none"}:
+                    include_ancestors = False
+                else:
+                    raise ValueError(f"Unknown annotated list projection: {projection!r}")
+
+        if include_ancestors:
+            nodes, depths, match_pks = self._get_projected_nodes(qs)
+            return _ProjectedAnnotatedList(self._annotate_nodes(zip(nodes, depths), match_pks), len(match_pks))
+
+        return self._annotate_nodes((node, node.get_depth()) for node in qs)
 
     def get_annotated_list(self, parent=None, max_depth=None):
         """

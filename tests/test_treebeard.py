@@ -85,6 +85,26 @@ UNCHANGED = [
     ("41", 2, 0),
 ]
 
+PROJECTED_DATA = [
+    {
+        "data": {"desc": "R"},
+        "children": [
+            {
+                "data": {"desc": "A"},
+                "children": [
+                    {
+                        "data": {"desc": "A1"},
+                        "children": [
+                            {"data": {"desc": "Z"}},
+                        ],
+                    },
+                ],
+            },
+            {"data": {"desc": "B"}},
+        ],
+    },
+]
+
 
 @pytest.fixture(scope="function", params=models.BASE_MODELS + models.PROXY_MODELS)
 def model(request):
@@ -540,6 +560,48 @@ class TestClassMethods(TestNonEmptyTree):
         expected = [("1", True, [0], 0)]
         with django_assert_max_num_queries(1):
             self._assert_get_annotated_list(model, expected, node)
+
+    def test_get_annotated_list_with_ancestors(self, model):
+        model.objects.load_bulk(PROJECTED_DATA)
+
+        results = model.objects.get_annotated_list_qs(
+            model.objects.filter(desc__in=["Z", "B"]),
+            include_ancestors=True,
+        )
+
+        assert [node.desc for node, _info in results] == ["R", "A", "A1", "Z", "B"]
+        assert [info["level"] for _node, info in results] == [0, 1, 2, 3, 1]
+        assert [info["is_match"] for _node, info in results] == [False, False, False, True, True]
+        assert [info["is_context"] for _node, info in results] == [True, True, True, False, False]
+        assert results[3][1]["close"] == [0, 1]
+        assert sum(info["is_match"] for _node, info in results) == 2
+        assert results.match_count == 2
+        assert results.context_count == 3
+
+    def test_get_annotated_list_with_ancestors_paginated(self, model):
+        model.objects.load_bulk(PROJECTED_DATA)
+        qs = model.objects.filter(desc__in=["Z", "B"])
+        if issubclass(model, AL_Node):
+            # AL querysets have no natural DFS ordering to slice by; order the
+            # matches explicitly for this pagination test.
+            match_pks = [node.pk for node in model.objects.get_tree() if node.desc in ("Z", "B")]
+            qs = sorted(qs, key=lambda node: match_pks.index(node.pk))
+
+        first_page = model.objects.get_annotated_list_qs(qs[:1], include_ancestors=True)
+        second_page = model.objects.get_annotated_list_qs(qs[1:2], include_ancestors=True)
+
+        assert [node.desc for node, _info in first_page] == ["R", "A", "A1", "Z"]
+        assert [node.desc for node, _info in second_page] == ["R", "B"]
+        assert [info["is_match"] for _node, info in second_page] == [False, True]
+
+    def test_get_annotated_list_with_ancestors_deduplicates_matches(self, model):
+        model.objects.load_bulk(PROJECTED_DATA)
+        qs = model.objects.filter(desc__in=["Z", "B"])
+
+        results = model.objects.get_annotated_list_qs(qs | qs, include_ancestors=True)
+
+        assert [node.desc for node, _info in results] == ["R", "A", "A1", "Z", "B"]
+        assert sum(info["is_match"] for _node, info in results) == 2
 
     def test_dump_bulk_node(self, model):
         node = model.objects.get(desc="231")
