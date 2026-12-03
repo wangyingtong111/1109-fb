@@ -159,4 +159,146 @@ RSpec.describe "Dry::Struct.attributes_from" do
       end
     end
   end
+
+  context "overrides" do
+    before do
+      module Test
+        class Note < Dry::Struct
+          attribute :code, "string"
+          attribute :summary, "string"
+        end
+
+        class ReceiptV1 < Dry::Struct
+          attribute :note, Note
+        end
+
+        class ReceiptV2 < Dry::Struct
+          attributes_from ReceiptV1, override: {note: {code: "integer"}}
+        end
+      end
+    end
+
+    it "replaces attributes at precise sub-paths and keeps the rest" do
+      receipt = Test::ReceiptV2.new(note: {code: 7, summary: "looks good"})
+
+      expect(receipt.note.code).to be(7)
+      expect(receipt.note.summary).to eql("looks good")
+    end
+
+    it "rejects input violating the override only in the importing struct" do
+      expect { Test::ReceiptV2.new(note: {code: "abc", summary: "x"}) }
+        .to raise_error(Dry::Struct::Error, /ReceiptV2::Note.*:code/)
+
+      expect(Test::ReceiptV1.new(note: {code: "abc", summary: "x"}).note.code).to eql("abc")
+      expect(Test::Note.new(code: "abc", summary: "x").code).to eql("abc")
+    end
+
+    it "keeps defaults of attributes that were not overridden" do
+      module Test
+        class NoteWithDefault < Dry::Struct
+          attribute :code, "string"
+          attribute :summary, Dry::Types["string"].default("no summary".freeze)
+        end
+
+        class ReceiptWithDefault < Dry::Struct
+          attributes_from NoteWithDefault, override: {code: "integer"}
+        end
+      end
+
+      expect(Test::ReceiptWithDefault.new(code: 1).summary).to eql("no summary")
+    end
+
+    it "raises on unknown attribute paths" do
+      expect {
+        Class.new(Dry::Struct) do
+          attributes_from Test::Note, override: {unknown: "integer"}
+        end
+      }.to raise_error(ArgumentError, /:unknown/)
+    end
+  end
+
+  context "attribute sources" do
+    before do
+      module Test
+        class Note < Dry::Struct
+          attribute :code, "string"
+          attribute :summary, "string"
+        end
+
+        class ReceiptV1 < Dry::Struct
+          attribute :note, Note
+        end
+
+        class ReceiptV2 < Dry::Struct
+          attributes_from ReceiptV1, override: {note: {code: "integer"}}
+        end
+
+        class ReceiptV3 < Dry::Struct
+          attributes_from ReceiptV2
+        end
+      end
+    end
+
+    it "reports where each attribute was declared" do
+      expect(Test::ReceiptV2.attribute_source(:note)).to be(Test::ReceiptV2)
+      expect(Test::ReceiptV2::Note.attribute_source(:code)).to be(Test::ReceiptV2::Note)
+      expect(Test::ReceiptV2::Note.attribute_source(:summary)).to be(Test::Note)
+    end
+
+    it "reports sources for locally defined attributes" do
+      expect(Test::Note.attribute_sources).to eql(
+        code: Test::Note, summary: Test::Note
+      )
+    end
+
+    it "stays queryable in the next composition layer" do
+      expect(Test::ReceiptV3.attribute_source(:note)).to be(Test::ReceiptV2)
+      expect(
+        Test::ReceiptV3.schema.key(:note).type.attribute_source(:summary)
+      ).to be(Test::Note)
+    end
+  end
+
+  context "following the source struct" do
+    before do
+      module Test
+        class Note < Dry::Struct
+          attribute :code, "string"
+        end
+
+        class Snapshot < Dry::Struct
+          attributes_from Note
+        end
+
+        class Follower < Dry::Struct
+          attributes_from Note, follow: true
+        end
+      end
+    end
+
+    it "adds attributes added to the source later on, only when following" do
+      Test::Note.attribute :summary, "string"
+
+      expect(Test::Follower.attribute_names).to include(:summary)
+      expect(Test::Follower.new(code: "a", summary: "b").summary).to eql("b")
+      expect(Test::Follower.attribute_source(:summary)).to be(Test::Note)
+
+      expect(Test::Snapshot.attribute_names).not_to include(:summary)
+    end
+
+    it "does not replace overridden attributes" do
+      module Test
+        class TightFollower < Dry::Struct
+          attributes_from Note, override: {code: "integer"}, follow: true
+        end
+      end
+
+      Test::Note.attribute :priority, "integer"
+
+      expect(Test::TightFollower.attribute_names).to include(:priority)
+      expect(Test::TightFollower.attribute_source(:code)).to be(Test::TightFollower)
+      expect { Test::TightFollower.new(code: "abc", priority: 1) }
+        .to raise_error(Dry::Struct::Error)
+    end
+  end
 end

@@ -110,8 +110,38 @@ module Dry
       #     end
       #   end
       #
+      # @example overriding imported attributes at precise (sub-)paths
+      #   class ReceiptV1 < Dry::Struct
+      #     attribute :note, Note
+      #   end
+      #
+      #   class ReceiptV2 < Dry::Struct
+      #     # `note.summary` keeps its original type and default,
+      #     # only `note.code` is replaced
+      #     attributes_from ReceiptV1, override: {note: {code: Types::Integer}}
+      #   end
+      #
+      #   ReceiptV2.attribute_source(:note) # => ReceiptV2
+      #   ReceiptV2::Note.attribute_source(:summary) # => Note
+      #
+      # @example following attributes added to the source struct later on
+      #   class User < Dry::Struct
+      #     attributes_from Address, follow: true
+      #   end
+      #
+      #   # added to User (and its own followers) right away, no matter
+      #   # when the first instance happens to be built
+      #   Address.attribute :street, Types::String
+      #
       # @param struct [Dry::Struct]
-      def attributes_from(struct)
+      # @param override [Hash{Symbol => Dry::Types::Type, String, Hash}]
+      #   type replacements for imported attributes, a nested `Hash` replaces
+      #   attributes inside the corresponding nested struct
+      # @param follow [Boolean] whether attributes added to `struct` later on
+      #   should be added to this struct as well. Following is resolved
+      #   eagerly, at definition time, so the set of attributes never depends
+      #   on when the first instance is constructed
+      def attributes_from(struct, override: EMPTY_HASH, follow: false)
         extracted_schema = struct.schema.keys.to_h do |key|
           if key.required?
             [key.name, key.type]
@@ -119,7 +149,35 @@ module Dry
             [:"#{key.name}?", key.type]
           end
         end
-        attributes(extracted_schema)
+
+        sources = extracted_schema.keys.to_h do |key|
+          name = key.to_s.chomp("?").to_sym
+          [name, struct.attribute_source(name) || struct]
+        end
+
+        override.each do |name, replacement|
+          key = extracted_schema.keys.find { |k| k.to_s.chomp("?").to_sym == name.to_sym }
+
+          unless key
+            raise(
+              ::ArgumentError,
+              "Cannot override #{name.inspect}: #{struct} has no such attribute"
+            )
+          end
+
+          extracted_schema[key] =
+            if replacement.is_a?(::Hash)
+              build_nested_override(name.to_sym, extracted_schema[key], replacement, follow)
+            else
+              build_type(name.to_sym, replacement)
+            end
+
+          sources[name.to_sym] = self
+        end
+
+        follow_attributes_from(struct) if follow
+
+        add_attributes(extracted_schema, sources)
       end
 
       # Adds an omittable (key is not required on initialization) attribute for this {Struct}
@@ -171,21 +229,52 @@ module Dry
       #   #      author: Constrained<Nominal<String> rule=[type?(String)]>
       #   #    }> fn=Kernel.Hash>]>
       def attributes(new_schema)
-        keys = new_schema.keys.map { |k| k.to_s.chomp("?").to_sym }
-        check_schema_duplication(keys)
+        add_attributes(new_schema, EMPTY_HASH)
+      end
 
-        schema schema.schema(new_schema)
+      # The struct class each attribute was declared by
+      #
+      # Attributes defined locally point to the struct itself, attributes
+      # composed via {.attributes_from} point to the struct they were
+      # imported from (or to the importer, when overridden). Composed
+      # structs keep reporting the original sources, so the provenance of
+      # every attribute stays traceable through any number of composition
+      # layers.
+      #
+      # @example
+      #   class User < Dry::Struct
+      #     attribute :name, Types::String
+      #     attributes_from Address
+      #   end
+      #
+      #   User.attribute_sources # => {name: User, city: Address, zipcode: Address}
+      #
+      # @return [Hash{Symbol => Class}]
+      def attribute_sources
+        own_sources = @attribute_sources || EMPTY_HASH
 
-        define_accessors(keys)
-
-        @attribute_names = nil
-
-        subclasses.each do |d|
-          inherited_attrs = new_schema.reject { |k, _| d.has_attribute?(k.to_s.chomp("?").to_sym) }
-          d.attributes(inherited_attrs)
+        if superclass.respond_to?(:attribute_sources)
+          superclass.attribute_sources.merge(own_sources)
+        else
+          own_sources.dup
         end
+      end
 
-        self
+      # The struct class the given attribute was declared by
+      #
+      # @param [Symbol] name Attribute name
+      # @return [Class, nil]
+      def attribute_source(name)
+        attribute_sources[name.to_s.chomp("?").to_sym]
+      end
+
+      # Structs following attributes added to this struct later on
+      #
+      # @return [Array<Class>]
+      #
+      # @api private
+      def attribute_followers
+        @attribute_followers ||= []
       end
 
       # Add an arbitrary transformation for new attribute types.
@@ -233,6 +322,77 @@ module Dry
         end
       end
       private :check_schema_duplication
+
+      # @param [Hash{Symbol => Dry::Types::Type}] new_schema
+      # @param [Hash{Symbol => Class}] sources struct classes the attributes
+      #   were originally declared by, used for composition via
+      #   {.attributes_from} and propagation to subclasses and followers
+      # @return [Dry::Struct]
+      #
+      # @api private
+      def add_attributes(new_schema, sources)
+        keys = new_schema.keys.map { |k| k.to_s.chomp("?").to_sym }
+        check_schema_duplication(keys)
+
+        schema schema.schema(new_schema)
+
+        define_accessors(keys)
+
+        @attribute_names = nil
+
+        resolved_sources = keys.to_h { |key| [key, sources.fetch(key, self)] }
+        record_attribute_sources(resolved_sources)
+
+        subclasses.each do |d|
+          inherited_attrs = new_schema.reject { |k, _| d.has_attribute?(k.to_s.chomp("?").to_sym) }
+          unless inherited_attrs.empty?
+            d.__send__(:add_attributes, inherited_attrs, resolved_sources)
+          end
+        end
+
+        attribute_followers.each do |follower|
+          inherited_attrs = new_schema.reject { |k, _| follower.has_attribute?(k.to_s.chomp("?").to_sym) }
+          unless inherited_attrs.empty?
+            follower.__send__(:add_attributes, inherited_attrs, resolved_sources)
+          end
+        end
+
+        self
+      end
+      private :add_attributes
+
+      # @api private
+      def record_attribute_sources(sources)
+        @attribute_sources ||= {}
+        @attribute_sources.merge!(sources)
+      end
+      private :record_attribute_sources
+
+      # @api private
+      def follow_attributes_from(struct)
+        struct.attribute_followers << self unless struct.attribute_followers.include?(self)
+      end
+      private :follow_attributes_from
+
+      # Builds a nested struct for an overridden attribute by composing the
+      # original nested struct with its own set of (sub-)overrides
+      #
+      # @api private
+      def build_nested_override(name, type, nested_override, follow)
+        unless type.is_a?(::Class) && type <= Struct
+          raise(
+            ::ArgumentError,
+            "Cannot override nested attributes of #{name.inspect}: #{type} is not a Dry::Struct"
+          )
+        end
+
+        source = type
+
+        struct_builder.call(name, Undefined) do
+          attributes_from source, override: nested_override, follow: follow
+        end
+      end
+      private :build_nested_override
 
       # @param [Hash{Symbol => Object},Dry::Struct] attributes
       # @raise [Struct::Error] if the given attributes don't conform {#schema}

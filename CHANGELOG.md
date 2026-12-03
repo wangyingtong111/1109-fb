@@ -9,6 +9,20 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ### Added
 
+- `Dry::Struct.attributes_from` accepts `override:` for replacing imported
+  attributes at precise (sub-)paths, and `follow:` for opting into receiving
+  attributes added to the source struct later on. Attribute provenance is
+  tracked and exposed via `Dry::Struct.attribute_sources` and
+  `Dry::Struct.attribute_source`
+
+  ```ruby
+  class ReceiptV2 < Dry::Struct
+    attributes_from ReceiptV1, override: {note: {code: Types::Integer}}
+  end
+
+  ReceiptV2::Note.attribute_source(:summary) # => Note
+  ```
+
 ### Changed
 
 ### Deprecated
