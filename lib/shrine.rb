@@ -210,6 +210,7 @@ class Shrine
 
       metadata = get_metadata(io, **)
       location = get_location(io, **, metadata:)
+      version  = generate_version(io, **, metadata:)
 
       _upload(io, **, location:, metadata:)
 
@@ -217,6 +218,7 @@ class Shrine
         id:       location,
         storage:  storage_key,
         metadata: metadata,
+        version:  version,
       )
     end
 
@@ -225,6 +227,16 @@ class Shrine
     # location.
     def generate_location(io, metadata: {}, **)
       basic_location(io, metadata:)
+    end
+
+    # Generates a version identifier for the uploaded file, which is stored
+    # in the uploaded file data. When a new file is uploaded to the same
+    # location, it receives a different version identifier, which allows
+    # background jobs to detect that the file they've been enqueued with has
+    # been replaced in the meanwhile. Can be overridden in uploaders for
+    # generating custom versions.
+    def generate_version(io, **)
+      SecureRandom.hex
     end
 
     # Extracts filename, size and MIME type from the file, which is later

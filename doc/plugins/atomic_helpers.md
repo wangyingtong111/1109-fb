@@ -93,7 +93,8 @@ ImageUploader::Attacher.retrieve(entity: photo, name: :image, file: { ... })
 
 If the attached file on the record doesn't match the provided attachment data,
 a `Shrine::AttachmentChanged` exception is raised. Note that metadata is
-allowed to differ, Shrine will only compare location and storage of the file.
+allowed to differ, Shrine will only compare location, storage, and version of
+the file.
 
 ```rb
 photo.image_data #=> '{"id":"foo","storage":"store","metadata":{...}}'
@@ -110,15 +111,73 @@ Shrine::Attacher.retrieve(
 
 The `Attacher#file_data` method can be used for sending the attached file data
 into a background job. It returns only location and storage of the attached
-file, leaving out any metadata or derivatives data that `Attacher#data` would
-return. This way the background job payload is kept light.
+file, along with its version identifier, leaving out any metadata or
+derivatives data that `Attacher#data` would return. This way the background
+job payload is kept light.
 
 ```rb
-attacher.file_data #=> { "id" => "abc123", "storage" => "store" }
+attacher.file_data #=> { "id" => "abc123", "storage" => "store", "version" => "abc123" }
 ```
 
 This value can then be passed as the `:file` argument to
 `Shrine::Attacher.retrieve`.
+
+### Attachment versions
+
+Every upload is assigned a version identifier, which is stored in the uploaded
+file data and included in `Attacher#file_data`. When a new file is uploaded to
+the *same location* (e.g. when locations are generated from the record ID),
+it receives a different version identifier. This allows `Attacher.retrieve`
+and atomic persistence to detect that the file the background job was
+enqueued with has been replaced in the meanwhile, even though the storage key
+stayed the same.
+
+```rb
+file_v1 = uploader.upload(io, location: "case-7")
+file_v2 = uploader.upload(io, location: "case-7")
+
+file_v1.id       == file_v2.id      #=> true (same storage key)
+file_v1.version  != file_v2.version #=> true (different versions)
+```
+
+The version is generated once during upload, so actions that don't re-upload
+the file, such as refreshing display metadata, keep the attachment on the
+same version, and any jobs enqueued for it remain processable. The version is
+compared from the file data itself, never re-computed from the storage
+content, so a failed storage change that was rolled back doesn't invalidate
+the original reference.
+
+Since the version check happens both when the job reference is retrieved
+(e.g. before creating derivatives) and again when the record is reloaded
+before atomic persistence, a replacement happening in either window is
+detected, and the outdated job won't persist results belonging to the
+previous version.
+
+#### Legacy payloads
+
+Jobs that were enqueued before attachment versions were introduced carry no
+version information in their payload. The `:legacy_version` option declares
+how these payloads are handled:
+
+```rb
+plugin :atomic_helpers, legacy_version: :fallback
+```
+
+* `:fallback` (default) – falls back to comparing only location and storage,
+  which is the previous behaviour
+* `:strict` – raises `Shrine::AttachmentVersionUnknown`, a retryable error
+  indicating the job can be safely re-enqueued
+* a callable – an application-declared check that receives the referenced
+  file and the current file; returning `true` means the files match, `false`
+  means they don't, and `nil` means it cannot be reliably determined (e.g.
+  the storage key has been re-selected in the meanwhile), in which case
+  `Shrine::AttachmentVersionUnknown` is raised
+
+```rb
+plugin :atomic_helpers, legacy_version: -> (referenced_file, current_file) {
+  # application-specific source check, e.g. comparing checksums kept elsewhere
+}
+```
 
 ## Promoting
 

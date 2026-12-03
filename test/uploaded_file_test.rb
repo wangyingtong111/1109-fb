@@ -61,6 +61,30 @@ describe Shrine::UploadedFile do
       assert_equal Hash.new, uploaded_file.metadata
     end
 
+    it "accepts version with symbol and string keys" do
+      uploaded_file = @shrine::UploadedFile.new(
+        id:      "foo",
+        storage: :store,
+        version: "abc123",
+      )
+
+      assert_equal "abc123", uploaded_file.version
+
+      uploaded_file = @shrine::UploadedFile.new(
+        "id"      => "foo",
+        "storage" => "store",
+        "version" => "abc123",
+      )
+
+      assert_equal "abc123", uploaded_file.version
+    end
+
+    it "defaults version to nil" do
+      uploaded_file = @shrine::UploadedFile.new(id: "foo", storage: :store)
+
+      assert_nil uploaded_file.version
+    end
+
     it "raises an error if storage is not registered" do
       assert_raises(Shrine::Error) { uploaded_file(storage: :foo) }
     end
@@ -489,6 +513,22 @@ describe Shrine::UploadedFile do
         "id"       => "foo",
         "storage"  => "store",
         "metadata" => { "foo" => "bar" },
+      ], uploaded_file.data
+    end
+
+    it "includes version when present" do
+      uploaded_file = uploaded_file(
+        id:       "foo",
+        storage:  :store,
+        metadata: {},
+        version:  "abc123",
+      )
+
+      assert_equal Hash[
+        "id"       => "foo",
+        "storage"  => "store",
+        "metadata" => {},
+        "version"  => "abc123",
       ], uploaded_file.data
     end
   end

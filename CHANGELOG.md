@@ -1,3 +1,16 @@
+## Unreleased
+
+* Add attachment versions: each upload now generates a `version` identifier
+  that is stored in the uploaded file data and included in
+  `Attacher#file_data`, allowing `Attacher.retrieve` and atomic persistence
+  from the `atomic_helpers` plugin to detect when a file has been replaced at
+  the same storage location by a newer upload (@janko)
+
+* `atomic_helpers` – Add `:legacy_version` option for declaring how job
+  payloads without version information are handled (`:fallback`, `:strict`,
+  or a custom check), raising the retryable `Shrine::AttachmentVersionUnknown`
+  error when the attachment version cannot be reliably determined (@janko)
+
 ## 3.11.1 (2026-11-22)
 
 * Allow Down 6.x (@janko)

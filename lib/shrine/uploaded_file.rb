@@ -33,11 +33,17 @@ class Shrine
       # A hash of file metadata that was extracted during upload.
       attr_reader :metadata
 
+      # The version identifier that was generated during upload. It allows
+      # detecting when a file at the same location has been replaced by a
+      # newer upload.
+      attr_reader :version
+
       # Initializes the uploaded file with the given data hash.
       def initialize(data)
         @id          = data[:id]              || data["id"]
         @storage_key = data[:storage]&.to_sym || data["storage"]&.to_sym
         @metadata    = data[:metadata]        || data["metadata"]        || {}
+        @version     = data[:version]         || data["version"]
 
         fail Error, "#{data.inspect} isn't valid uploaded file data" unless @id && @storage_key
 
@@ -220,7 +226,9 @@ class Shrine
 
       # Returns serializable hash representation of the uploaded file.
       def data
-        { "id" => id, "storage" => storage_key.to_s, "metadata" => metadata }
+        data = { "id" => id, "storage" => storage_key.to_s, "metadata" => metadata }
+        data["version"] = version if version
+        data
       end
 
       # Returns true if the other UploadedFile is uploaded to the same

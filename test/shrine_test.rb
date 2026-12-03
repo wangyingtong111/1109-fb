@@ -302,6 +302,33 @@ describe Shrine do
       assert_equal "foo", file.id
     end
 
+    it "assigns a version to the uploaded file" do
+      file = @uploader.upload(fakeio)
+
+      assert_instance_of String, file.version
+      assert_equal file.version, file.data["version"]
+    end
+
+    it "assigns different versions to files uploaded to the same location" do
+      file_v1 = @uploader.upload(fakeio("version 1"), location: "case-7")
+      file_v2 = @uploader.upload(fakeio("version 2"), location: "case-7")
+
+      assert_equal file_v1.id, file_v2.id
+      refute_equal file_v1.version, file_v2.version
+    end
+
+    it "uses result of #generate_version for the file version" do
+      @uploader.instance_eval do
+        def generate_version(io, **)
+          "v1"
+        end
+      end
+
+      file = @uploader.upload(fakeio)
+
+      assert_equal "v1", file.version
+    end
+
     it "forwards metadata for location generation" do
       @uploader.instance_eval do
         def generate_location(io, **options)
