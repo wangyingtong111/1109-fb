@@ -85,17 +85,40 @@ class CT_Row(BaseOxmlElement):
         remaining_offset = grid_offset - self.grid_before
 
         for tc in self.tc_lst:
-            # -- We've gone past grid_offset without finding a tc, no sense searching further. --
-            if remaining_offset < 0:
+            # -- a grid position inside this cell's span still belongs to this `w:tc`, but
+            # -- only the *starting* offset identifies a distinct cell declaration --
+            if remaining_offset <= 0:
+                if remaining_offset == 0:
+                    return tc
                 break
-            # -- We've arrived at grid_offset, this is the `w:tc` we're looking for. --
-            if remaining_offset == 0:
-                return tc
             # -- We're not there yet, skip forward the number of layout-grid cells this cell
             # -- occupies.
             remaining_offset -= tc.grid_span
 
         raise ValueError(f"no `tc` element at grid_offset={grid_offset}")
+
+    def tc_covering_grid_offset(self, grid_offset: int) -> CT_Tc | None:
+        """The `tc` element that *covers* layout-grid position `grid_offset`.
+
+        Unlike :meth:`tc_at_grid_offset`, this returns a cell even when `grid_offset`
+        falls inside its horizontal span rather than at its starting offset. Returns
+        |None| when the position is omitted (``gridBefore``/``gridAfter``) or no cell
+        extends that far.
+        """
+        relative_offset = grid_offset - self.grid_before
+        if relative_offset < 0 or relative_offset >= self._populated_grid_width():
+            return None
+
+        cursor = 0
+        for tc in self.tc_lst:
+            if relative_offset < cursor + tc.grid_span:
+                return tc
+            cursor += tc.grid_span
+        return None
+
+    def _populated_grid_width(self) -> int:
+        """Number of layout-grid columns occupied by the `w:tc` elements of this row."""
+        return sum(tc.grid_span for tc in self.tc_lst)
 
     @property
     def tr_idx(self) -> int:

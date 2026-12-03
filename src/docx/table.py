@@ -9,6 +9,13 @@ from typing_extensions import TypeAlias
 from docx.blkcntnr import BlockItemContainer
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
+from docx.grid import (
+    STEP_NESTED_TABLE,
+    BlockPath,
+    CellDeclaration,
+    GridPosition,
+    GridState,
+)
 from docx.oxml.simpletypes import ST_Merge
 from docx.oxml.table import CT_TblGridCol
 from docx.shared import Inches, Parented, StoryChild, lazyproperty
@@ -89,6 +96,79 @@ class Table(StoryChild):
         """
         cell_idx = col_idx + (row_idx * self._column_count)
         return self._cells[cell_idx]
+
+    @property
+    def cell_declarations(self) -> tuple[CellDeclaration, ...]:
+        """The real cell declarations of this table, each reported exactly once.
+
+        A merged cell -- spanning multiple layout-grid positions through ``gridSpan``
+        or ``vMerge`` -- yields a single :class:`~docx.grid.CellDeclaration`. Two cells
+        that happen to contain identical text are still separate declarations, because
+        each is its own ``<w:tc>`` element with its own
+        :class:`~docx.grid.BlockPath`.
+
+        Declarations appear in row-major, left-to-right document order over the
+        underlying ``<w:tc>`` elements; vertical-merge continuation cells are not
+        declared separately.
+        """
+        return tuple(self._cell_declarations.values())
+
+    @property
+    def declarations(self) -> tuple[CellDeclaration, ...]:
+        """Shorthand alias for :attr:`cell_declarations`."""
+        return self.cell_declarations
+
+    def grid_position(self, row_idx: int, col_idx: int) -> GridPosition:
+        """The :class:`~docx.grid.GridPosition` at layout-grid `row_idx`/`col_idx`.
+
+        Returns a position whose :attr:`~docx.grid.GridPosition.state` is
+        :attr:`~docx.grid.GridState.MISSING` when that grid position is omitted by the
+        row (rather than merged across); such a position has no declaration and is not
+        attached to a neighbouring cell.
+        """
+        if not 0 <= row_idx < len(self._tbl.tr_lst):
+            raise IndexError(f"row index [{row_idx}] is out of range")
+        if not 0 <= col_idx < self._column_count:
+            raise IndexError(f"column index [{col_idx}] is out of range")
+
+        tr = self._tbl.tr_lst[row_idx]
+        # -- positions omitted at the start or end of the row have no `<w:tc>` element --
+        grid_before = tr.grid_before
+        populated_last = grid_before + self._row_grid_width(tr)
+        if col_idx < grid_before or col_idx >= populated_last:
+            return GridPosition(self, row_idx, col_idx, GridState.MISSING, None)
+
+        tc = tr.tc_covering_grid_offset(col_idx)
+        if tc is None:
+            return GridPosition(self, row_idx, col_idx, GridState.MISSING, None)
+
+        # -- a vertical-merge continuation cell displays the content of its root cell --
+        root_tc = self._root_tc(tc)
+        is_placeholder = tc is not root_tc or col_idx != tc.grid_offset
+        return GridPosition(
+            self,
+            row_idx,
+            col_idx,
+            GridState.OCCUPIED,
+            self._cell_declarations[root_tc],
+            is_placeholder,
+        )
+
+    def iter_grid_positions(self) -> Iterator[GridPosition]:
+        """Yield a :class:`~docx.grid.GridPosition` for every layout-grid position.
+
+        Positions are produced row by row, left to right, including both occupied and
+        omitted (missing) positions. This lets callers see the full layout grid while
+        :attr:`cell_declarations` reports each real cell only once.
+        """
+        for row_idx in range(len(self._tbl.tr_lst)):
+            for col_idx in range(self._column_count):
+                yield self.grid_position(row_idx, col_idx)
+
+    @property
+    def path(self) -> BlockPath:
+        """The :class:`~docx.grid.BlockPath` locating this table from the document body."""
+        return BlockPath.for_element(self._tbl)
 
     def column_cells(self, column_idx: int) -> list[_Cell]:
         """Sequence of cells in the column at `column_idx` in this table."""
@@ -179,6 +259,40 @@ class Table(StoryChild):
                     cells.append(_Cell(tc, self))
         return cells
 
+    @lazyproperty
+    def _cell_declarations(self) -> dict[CT_Tc, CellDeclaration]:
+        """Mapping of each root ``<w:tc>`` element to its |CellDeclaration|.
+
+        Only ``<w:tc>`` elements that actually declare content are included; vertical-
+        merge continuation cells map to their root (``vMerge="restart"``) cell. The
+        insertion order is the row-major, left-to-right document order of the
+        declarations, which also defines their :attr:`CellDeclaration.declaration_id`.
+        """
+        declarations: dict[CT_Tc, CellDeclaration] = {}
+        for tc in self._tbl.iter_tcs():
+            root_tc = self._root_tc(tc)
+            if root_tc in declarations:
+                continue
+            declarations[root_tc] = CellDeclaration(root_tc, self, len(declarations))
+        return declarations
+
+    @staticmethod
+    def _root_tc(tc: CT_Tc) -> CT_Tc:
+        """The ``<w:tc>`` element that holds the content displayed by `tc`.
+
+        A vertical-merge continuation cell (``vMerge="continue"``) displays the content
+        of the root cell at the top of the vertical span, so it resolves there. Any
+        other cell is its own root.
+        """
+        while tc.vMerge == ST_Merge.CONTINUE:
+            tc = tc._tc_above
+        return tc
+
+    @staticmethod
+    def _row_grid_width(tr: CT_Row) -> int:
+        """Number of layout-grid columns populated by `tr` (excluding omitted ones)."""
+        return sum(tc.grid_span for tc in tr.tc_lst)
+
     @property
     def _column_count(self):
         """The number of grid columns in this table."""
@@ -226,6 +340,11 @@ class _Cell(BlockItemContainer):
         return table
 
     @property
+    def table(self) -> Table:
+        """Reference to the |Table| object this cell belongs to."""
+        return self._parent.table
+
+    @property
     def grid_span(self) -> int:
         """Number of layout-grid cells this cell spans horizontally.
 
@@ -233,6 +352,41 @@ class _Cell(BlockItemContainer):
         more.
         """
         return self._tc.grid_span
+
+    @property
+    def declaration(self) -> CellDeclaration:
+        """The :class:`~docx.grid.CellDeclaration` backing this cell.
+
+        A merged cell is represented by repeated |_Cell| references on the layout grid,
+        but they all return the same declaration, so each real cell is addressable
+        exactly once through a stable :attr:`~docx.grid.CellDeclaration.path`.
+        """
+        root_tc = Table._root_tc(self._tc)
+        return self.table._cell_declarations[root_tc]
+
+    @property
+    def is_grid_placeholder(self) -> bool:
+        """|True| if this cell reference repeats another grid position's real cell.
+
+        A |_Cell| reached through a span repeats the real cell of an adjacent grid
+        position. The :attr:`declaration` of such a reference still points at the single
+        underlying real cell.
+        """
+        return self._tc is not Table._root_tc(self._tc)
+
+    @property
+    def path(self) -> BlockPath:
+        """The :class:`~docx.grid.BlockPath` locating this cell's real declaration."""
+        return self.declaration.path
+
+    def table_path(self, nested_index: int = 0) -> BlockPath:
+        """Path of a table nested in this cell.
+
+        `nested_index` selects the nested table by its ordinal among the tables in this
+        cell. The returned path extends this cell's declaration path, so a nested table
+        can always be walked back to the real parent cell it was declared in.
+        """
+        return self.path.append(STEP_NESTED_TABLE, nested_index)
 
     def merge(self, other_cell: _Cell):
         """Return a merged cell created by spanning the rectangular region having this

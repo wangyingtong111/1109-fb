@@ -6,5 +6,7 @@
 *.pyc
 .pytest_cache/
 _scratch/
+_grid_scratch/
+_pytmp/
 Session.vim
 /.tox/

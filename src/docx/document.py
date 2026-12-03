@@ -5,23 +5,34 @@
 
 from __future__ import annotations
 
-from typing import IO, TYPE_CHECKING, Iterator, List, Sequence
+from typing import IO, TYPE_CHECKING, Iterator, List, Sequence, cast
 
 from docx.blkcntnr import BlockItemContainer
 from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_BREAK
+from docx.grid import (
+    STEP_CELL,
+    STEP_NESTED_TABLE,
+    STEP_PARAGRAPH,
+    STEP_ROW,
+    STEP_TABLE,
+    BlockPath,
+)
+from docx.oxml.ns import qn
 from docx.section import Section, Sections
 from docx.shared import ElementProxy, Emu, Inches, Length
 from docx.text.run import Run
 
 if TYPE_CHECKING:
     import docx.types as t
+    from docx.oxml.table import CT_Tbl
     from docx.comments import Comment, Comments
     from docx.oxml.document import CT_Body, CT_Document
     from docx.parts.document import DocumentPart
     from docx.settings import Settings
     from docx.styles.style import ParagraphStyle, _TableStyle
     from docx.table import Table
+    from docx.table import _Cell
     from docx.text.paragraph import Paragraph
 
 
@@ -180,6 +191,64 @@ class Document(ElementProxy):
     def iter_inner_content(self) -> Iterator[Paragraph | Table]:
         """Generate each `Paragraph` or `Table` in this document in document order."""
         return self._body.iter_inner_content()
+
+    def resolve_block_path(self, path: BlockPath) -> Table | _Cell | Paragraph:
+        """Resolve a :class:`~docx.grid.BlockPath` back to the material it addresses.
+
+        Navigation uses structural ordinals only, so a path recorded in one session
+        resolves to the same table, cell or paragraph after the document is saved and
+        re-opened. Raises :class:`LookupError` if the structure no longer matches.
+        """
+        from docx.table import Table, _Cell  # local: avoid import cycle
+        from docx.text.paragraph import Paragraph
+
+        if not path.steps:
+            raise LookupError("cannot resolve an empty block path")
+
+        first_kind, first_ordinal = path.steps[0]
+        if first_kind != STEP_TABLE:
+            raise LookupError(f"a block path must start with a table step, got {first_kind!r}")
+
+        try:
+            element = self._element.body.tbl_lst[first_ordinal]
+        except IndexError:
+            raise LookupError(f"no body table at ordinal {first_ordinal}")
+
+        for kind, ordinal in path.steps[1:]:
+            sequence = {
+                STEP_ROW: "tr_lst",
+                STEP_CELL: "tc_lst",
+                STEP_NESTED_TABLE: "tbl_lst",
+                STEP_PARAGRAPH: "p_lst",
+            }.get(kind)
+            if sequence is None:
+                raise LookupError(f"unknown block-path step kind {kind!r}")
+            try:
+                element = getattr(element, sequence)[ordinal]
+            except (AttributeError, IndexError) as exc:
+                raise LookupError(f"block path does not resolve: {path}") from exc
+
+        if element.tag == qn("w:tbl"):
+            parent_tc = element.getparent()
+            if parent_tc is not None and parent_tc.tag == qn("w:tc"):
+                ancestor_tbl = cast(
+                    "CT_Tbl", element.xpath("./ancestor::w:tbl[position()=1]")[0]
+                )
+                return Table(element, Table(ancestor_tbl, self._body))
+            return Table(element, self._body)
+        if element.tag == qn("w:tc"):
+            ancestor_tbl = cast(
+                "CT_Tbl", element.xpath("./ancestor::w:tbl[position()=1]")[0]
+            )
+            return _Cell(element, Table(ancestor_tbl, self._body))
+        # -- otherwise the addressed block item is a `<w:p>` paragraph --
+        parent_tc = element.xpath("./ancestor::w:tc[position()=1]")
+        if parent_tc:
+            ancestor_tbl = cast(
+                "CT_Tbl", parent_tc[0].xpath("./ancestor::w:tbl[position()=1]")[0]
+            )
+            return Paragraph(element, _Cell(parent_tc[0], Table(ancestor_tbl, self._body)))
+        return Paragraph(element, self._body)
 
     @property
     def paragraphs(self) -> List[Paragraph]:

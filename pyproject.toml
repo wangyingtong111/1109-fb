@@ -87,6 +87,9 @@ norecursedirs = [
     ".git",
     "ref",
     "_scratch",
+    "_pytmp",
+    "_grid_scratch",
+    "pytest-cache-files-*",
     ".tox",
 ]
 python_files = ["test_*.py"]
