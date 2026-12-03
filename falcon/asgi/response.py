@@ -354,6 +354,10 @@ class Response(response.Response):
         if media_type is not None and 'content-type' not in headers:
             headers['content-type'] = media_type
 
+        merged_link = self._render_link_entries()
+        if merged_link is not None:
+            headers['link'] = merged_link
+
         try:
             # NOTE(vytas): Supporting ISO-8859-1 for historical reasons as per
             #   RFC 7230, Section 3.2.4; and to strive for maximum

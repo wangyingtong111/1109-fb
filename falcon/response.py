@@ -63,6 +63,135 @@ _RESERVED_CROSSORIGIN_VALUES = frozenset({'anonymous', 'use-credentials'})
 _RESERVED_SAMESITE_VALUES = frozenset({'lax', 'strict', 'none'})
 
 
+def _encode_rel(rel: str) -> str:
+    """Encode a link relation type, quoting extension relations as needed."""
+
+    # PERF(kgriffs): Heuristic to detect possibility of an extension
+    # relation type, in which case it will be a URL that may contain
+    # reserved characters. Otherwise, don't waste time running the
+    # string through uri.encode
+    #
+    # Example values for rel:
+    #
+    #     "next"
+    #     "http://example.com/ext-type"
+    #     "https://example.com/ext-type"
+    #     "alternate http://example.com/ext-type"
+    #     "http://example.com/ext-type alternate"
+    #
+    if '//' in rel:
+        if ' ' in rel:
+            rel = '"' + ' '.join([uri_encode(r) for r in rel.split()]) + '"'
+        else:
+            rel = f'"{uri_encode(rel)}"'
+
+    return rel
+
+
+class _LinkEntry:
+    """A structured Link header entry that may be merged with other entries.
+
+    The entry is identified by its target IRI, relation type, and anchor;
+    other parameters are retained as declared, while language tags may be
+    accumulated when further entries share the same context.
+    """
+
+    __slots__ = (
+        'anchor',
+        'crossorigin',
+        'hreflang',
+        'link_extension',
+        'rel',
+        'target',
+        'title',
+        'title_star',
+        'type_hint',
+    )
+
+    def __init__(
+        self,
+        target: str,
+        rel: str,
+        title: str | None,
+        title_star: tuple[str, str] | None,
+        anchor: str | None,
+        hreflang: list[str] | None,
+        type_hint: str | None,
+        crossorigin: str | None,
+        link_extension: list[tuple[str, str]] | None,
+    ) -> None:
+        self.target = target
+        self.rel = rel
+        self.title = title
+        self.title_star = title_star
+        self.anchor = anchor
+        self.hreflang = hreflang
+        self.type_hint = type_hint
+        self.crossorigin = crossorigin
+        self.link_extension = link_extension
+
+    @property
+    def key(self) -> tuple[str, str, str | None]:
+        """Context identity used to merge equivalent link entries."""
+
+        return self.target, self.rel, self.anchor
+
+    def merge(self, other: _LinkEntry) -> None:
+        """Merge another entry sharing the same context into this one.
+
+        Language tags from *other* are appended to this entry. For all other
+        parameters, the value declared by the first entry wins so that the
+        observable behavior does not depend on the order in which calls
+        complete.
+        """
+
+        if other.hreflang:
+            if self.hreflang is None:
+                self.hreflang = list(other.hreflang)
+            else:
+                self.hreflang.extend(other.hreflang)
+
+    def render(self) -> str:
+        """Serialize the entry to a single RFC 8288 link-value string."""
+
+        value = '<' + self.target + '>; rel=' + self.rel
+
+        if self.title is not None:
+            value += f'; title="{self.title}"'
+
+        if self.title_star is not None:
+            value += (
+                "; title*=UTF-8'"
+                + self.title_star[0]
+                + "'"
+                + uri_encode_value(self.title_star[1])
+            )
+
+        if self.type_hint is not None:
+            value += f'; type="{self.type_hint}"'
+
+        if self.hreflang is not None:
+            value += '; '
+            value += '; '.join(['hreflang=' + lang for lang in self.hreflang])
+
+        if self.anchor is not None:
+            value += f'; anchor="{self.anchor}"'
+
+        if self.crossorigin is not None:
+            if self.crossorigin == 'anonymous':
+                value += '; crossorigin'
+            else:  # crossorigin == 'use-credentials'
+                value += '; crossorigin="use-credentials"'
+
+        if self.link_extension is not None:
+            value += '; '
+            value += '; '.join(
+                [f'{param}={param_value}' for param, param_value in self.link_extension]
+            )
+
+        return value
+
+
 class Response:
     """Represents an HTTP response to a client request.
 
@@ -83,6 +212,7 @@ class Response:
         '_data',
         '_extra_headers',
         '_headers',
+        '_link_entries',
         '_media',
         '_media_rendered',
         '__dict__',
@@ -92,6 +222,7 @@ class Response:
     _data: bytes | None
     _extra_headers: list[tuple[str, str]] | None
     _headers: Headers
+    _link_entries: dict[tuple[str, str, str | None], _LinkEntry] | None
     _media: Any | None
     _media_rendered: UnsetOr[bytes]
 
@@ -173,6 +304,11 @@ class Response:
         # PERF(kgriffs): Save some CPU cycles and a few bytes of RAM by
         #   only instantiating the list object later on IFF it is needed.
         self._extra_headers = None
+
+        # NOTE: Structured link entries added via merge_link(), kept apart
+        #   from any raw Link header value so that pre-existing opaque
+        #   strings are preserved verbatim. Lazily instantiated.
+        self._link_entries = None
 
         self.options = options if options is not None else ResponseOptions()
 
@@ -740,6 +876,9 @@ class Response:
         if name == 'set-cookie':
             raise HeaderNotSupported('This method cannot be used to set cookies')
 
+        if name == 'link':
+            self._link_entries = None
+
         self._headers[name] = value
 
     def delete_header(self, name: str) -> None:
@@ -773,6 +912,9 @@ class Response:
 
         if name == 'set-cookie':
             raise HeaderNotSupported('This method cannot be used to remove cookies')
+
+        if name == 'link':
+            self._link_entries = None
 
         self._headers.pop(name, None)
 
@@ -870,6 +1012,9 @@ class Response:
             if name == 'set-cookie':
                 raise HeaderNotSupported('This method cannot be used to set cookies')
 
+            if name == 'link':
+                self._link_entries = None
+
             _headers[name] = value
 
     def append_link(
@@ -940,33 +1085,178 @@ class Response:
             crossorigin (str):  Determines how cross origin requests are handled.
                 Can take values 'anonymous' or 'use-credentials' or None.
                 (See:
-                https://www.w3.org/TR/html50/infrastructure.html#cors-settings-attribute)
+                https://www.w3.org/TR/html50/infrastructure.html
+                #cors-settings-attribute)
             link_extension: Provides additional custom attributes, as
                 described in RFC 8288, Section 3.4.2; each member of the iterable
                 must be a two-tuple in the form of (*param*, *value*).
 
         """
 
-        # PERF(kgriffs): Heuristic to detect possibility of an extension
-        # relation type, in which case it will be a URL that may contain
-        # reserved characters. Otherwise, don't waste time running the
-        # string through uri.encode
-        #
-        # Example values for rel:
-        #
-        #     "next"
-        #     "http://example.com/ext-type"
-        #     "https://example.com/ext-type"
-        #     "alternate http://example.com/ext-type"
-        #     "http://example.com/ext-type alternate"
-        #
-        if '//' in rel:
-            if ' ' in rel:
-                rel = '"' + ' '.join([uri_encode(r) for r in rel.split()]) + '"'
-            else:
-                rel = f'"{uri_encode(rel)}"'
+        normalized_crossorigin = self._normalize_crossorigin(crossorigin)
 
-        value = '<' + uri_encode(target) + '>; rel=' + rel
+        value = self._build_link_value(
+            target,
+            _encode_rel(rel),
+            title,
+            title_star,
+            anchor,
+            hreflang,
+            type_hint,
+            normalized_crossorigin,
+            link_extension,
+        )
+
+        _headers = self._headers
+        if 'link' in _headers:
+            _headers['link'] += f', {value}'
+        else:
+            _headers['link'] = value
+
+    def merge_link(
+        self,
+        target: str,
+        rel: str,
+        title: str | None = None,
+        title_star: tuple[str, str] | None = None,
+        anchor: str | None = None,
+        hreflang: str | Iterable[str] | None = None,
+        type_hint: str | None = None,
+        crossorigin: str | None = None,
+        link_extension: Iterable[tuple[str, str]] | None = None,
+    ) -> None:
+        """Merge a link into the response based on its business context.
+
+        Unlike :meth:`~.append_link`, this method retains the link as a
+        structured entry instead of appending an opaque string to the
+        ``Link`` header. Entries sharing the same context -- the same
+        target IRI, relation type, and anchor -- are coalesced into a
+        single link-value. The ``rel`` and ``anchor`` declared by the
+        application are preserved, and language tags supplied by later
+        calls are accumulated on the existing entry via additional
+        ``hreflang`` parameters. Any other parameter conflicts are
+        resolved in favor of the first entry, keeping the result
+        independent of call completion order.
+
+        Raw ``Link`` header values that were set via
+        :meth:`~.set_header` or :meth:`~.append_header` are not parsed or
+        split on commas; they are emitted verbatim alongside the merged
+        entries.
+
+        Args:
+            target (str): Target IRI for the resource identified by the
+                link. Will be converted to a URI, if necessary, per
+                RFC 3987, Section 3.1.
+            rel (str): Relation type of the link, such as "next" or
+                "bookmark".
+
+                (See also:
+                https://www.iana.org/assignments/link-relations/link-relations.xhtml)
+
+        Keyword Args:
+            title (str): Human-readable label for the destination of
+                the link (default ``None``). If the title includes non-ASCII
+                characters, you will need to use `title_star` instead, or
+                provide both a US-ASCII version using `title` and a
+                Unicode version using `title_star`.
+            title_star (tuple[str, str]): Localized title describing the
+                destination of the link (default ``None``). The value must be a
+                two-member tuple in the form of (*language-tag*, *text*),
+                where *language-tag* is a standard language identifier as
+                defined in RFC 5646, Section 2.1, and *text* is a Unicode
+                string.
+
+                Note:
+                    *language-tag* may be an empty string, in which case the
+                    client will assume the language from the general context
+                    of the current request.
+
+                Note:
+                    *text* will always be encoded as UTF-8.
+
+            anchor (str): Override the context IRI with a different URI
+                (default None). By default, the context IRI for the link is
+                simply the IRI of the requested resource. The value
+                provided may be a relative URI.
+            hreflang (str or iterable): Either a single *language-tag*, or
+                a ``list`` or ``tuple`` of such tags. When another entry for
+                the same context already exists, the tags are appended to it
+                so that the merged link advertises every available language.
+            type_hint (str): Provides a hint as to the media type of the
+                result of dereferencing the link (default ``None``). As noted
+                in RFC 5988, this is only a hint and does not override the
+                Content-Type header returned when the link is followed.
+            crossorigin (str):  Determines how cross origin requests are handled.
+                Can take values 'anonymous' or 'use-credentials' or None.
+                (See:
+                https://www.w3.org/TR/html50/infrastructure.html
+                #cors-settings-attribute)
+            link_extension: Provides additional custom attributes, as
+                described in RFC 8288, Section 3.4.2; each member of the iterable
+                must be a two-tuple in the form of (*param*, *value*).
+
+        Raises:
+            ValueError: If `crossorigin` is neither ``'anonymous'`` nor
+                ``'use-credentials'``.
+        """
+
+        normalized_crossorigin = self._normalize_crossorigin(crossorigin)
+
+        if isinstance(hreflang, str):
+            languages = [hreflang]
+        elif hreflang is None:
+            languages = None
+        else:
+            languages = list(hreflang)
+
+        extension = None if link_extension is None else list(link_extension)
+
+        entry = _LinkEntry(
+            uri_encode(target),
+            _encode_rel(rel),
+            title,
+            title_star,
+            None if anchor is None else uri_encode(anchor),
+            languages,
+            type_hint,
+            normalized_crossorigin,
+            extension,
+        )
+
+        if self._link_entries is None:
+            self._link_entries = {}
+
+        existing = self._link_entries.get(entry.key)
+        if existing is None:
+            self._link_entries[entry.key] = entry
+        else:
+            existing.merge(entry)
+
+    @staticmethod
+    def _normalize_crossorigin(crossorigin: str | None) -> str | None:
+        if crossorigin is None:
+            return None
+
+        crossorigin = crossorigin.lower()
+        if crossorigin not in _RESERVED_CROSSORIGIN_VALUES:
+            raise ValueError(
+                "crossorigin must be set to either 'anonymous' or 'use-credentials'"
+            )
+        return crossorigin
+
+    @staticmethod
+    def _build_link_value(
+        target: str,
+        encoded_rel: str,
+        title: str | None,
+        title_star: tuple[str, str] | None,
+        anchor: str | None,
+        hreflang: str | Iterable[str] | None,
+        type_hint: str | None,
+        crossorigin: str | None,
+        link_extension: Iterable[tuple[str, str]] | None,
+    ) -> str:
+        value = '<' + uri_encode(target) + '>; rel=' + encoded_rel
 
         if title is not None:
             value += f'; title="{title}"'
@@ -989,10 +1279,6 @@ class Response:
 
         if crossorigin is not None:
             crossorigin = crossorigin.lower()
-            if crossorigin not in _RESERVED_CROSSORIGIN_VALUES:
-                raise ValueError(
-                    "crossorigin must be set to either 'anonymous' or 'use-credentials'"
-                )
             if crossorigin == 'anonymous':
                 value += '; crossorigin'
             else:  # crossorigin == 'use-credentials'
@@ -1004,11 +1290,20 @@ class Response:
             value += '; '
             value += '; '.join([f'{p}={v}' for p, v in link_extension])
 
-        _headers = self._headers
-        if 'link' in _headers:
-            _headers['link'] += f', {value}'
-        else:
-            _headers['link'] = value
+        return value
+
+    def _render_link_entries(self) -> str | None:
+        """Render merged link entries, preserving any raw Link header value."""
+
+        if not self._link_entries:
+            return None
+
+        rendered = ', '.join(entry.render() for entry in self._link_entries.values())
+
+        raw = self._headers.get('link')
+        if raw:
+            return f'{raw}, {rendered}'
+        return rendered
 
     @property
     def add_link(self) -> NoReturn:
@@ -1381,6 +1676,10 @@ class Response:
         # PERF(vytas): uglier inline version of Response._set_media_type
         if media_type is not None and 'content-type' not in headers:
             headers['content-type'] = media_type
+
+        merged_link = self._render_link_entries()
+        if merged_link is not None:
+            headers['link'] = merged_link
 
         items = list(headers.items())
 

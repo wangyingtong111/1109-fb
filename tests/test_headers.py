@@ -178,6 +178,9 @@ class LinkHeaderResource:
     def __init__(self):
         self._links = []
 
+    def merge_link(self, *args, **kwargs):
+        self._links.append(('merge_link', args, kwargs))
+
     def add_link(self, *args, **kwargs):
         self._links.append(('add_link', args, kwargs))
 
@@ -189,7 +192,7 @@ class LinkHeaderResource:
 
         for method_name, args, kwargs in self._links:
             append_method = getattr(resp, method_name)
-            if method_name == 'append_link':
+            if method_name in ('append_link', 'merge_link'):
                 append_method(*args, **kwargs)
             else:
                 with pytest.warns(
@@ -1004,6 +1007,229 @@ class TestHeaders:
         resource.append_link(
             '/related/thing', 'item', link_extension=[('sizes', '72x72')]
         )
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_single(self, client):
+        expected_value = '</bundle>; rel=download; anchor="/draft"'
+
+        resource = LinkHeaderResource()
+        resource.merge_link('/bundle', 'download', anchor='/draft')
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_combines_hreflang_in_same_context(self, client):
+        expected_value = (
+            '</bundle>; rel=download; hreflang=en; hreflang=fr; anchor="/draft"'
+        )
+
+        resource = LinkHeaderResource()
+        resource.merge_link('/bundle', 'download', anchor='/draft', hreflang='en')
+        resource.merge_link('/bundle', 'download', anchor='/draft', hreflang='fr')
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_keeps_distinct_anchors_separate(self, client):
+        expected_value = (
+            '</bundle>; rel=download; hreflang=en; hreflang=fr; anchor="/draft", '
+            '</bundle>; rel=download; hreflang=de; anchor="/final"'
+        )
+
+        resource = LinkHeaderResource()
+        resource.merge_link('/bundle', 'download', anchor='/draft', hreflang='en')
+        resource.merge_link('/bundle', 'download', anchor='/draft', hreflang='fr')
+        resource.merge_link('/bundle', 'download', anchor='/final', hreflang='de')
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_keeps_distinct_rels_separate(self, client):
+        expected_value = (
+            '</bundle>; rel=download; anchor="/draft", '
+            '</bundle>; rel=alternate; anchor="/draft"'
+        )
+
+        resource = LinkHeaderResource()
+        resource.merge_link('/bundle', 'download', anchor='/draft')
+        resource.merge_link('/bundle', 'alternate', anchor='/draft')
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_accumulates_multiple_languages_per_call(self, client):
+        expected_value = (
+            '</bundle>; rel=download; hreflang=en; hreflang=fr; hreflang=de'
+        )
+
+        resource = LinkHeaderResource()
+        resource.merge_link('/bundle', 'download', hreflang=('en', 'fr'))
+        resource.merge_link('/bundle', 'download', hreflang=['de'])
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_adds_languages_to_entry_without_any(self, client):
+        expected_value = '</bundle>; rel=download; hreflang=en; hreflang=fr'
+
+        resource = LinkHeaderResource()
+        resource.merge_link('/bundle', 'download')
+        resource.merge_link('/bundle', 'download', hreflang=('en', 'fr'))
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_default_anchor_is_distinct_context(self, client):
+        expected_value = (
+            '</bundle>; rel=download; hreflang=en, '
+            '</bundle>; rel=download; hreflang=de; anchor="/draft"'
+        )
+
+        resource = LinkHeaderResource()
+        resource.merge_link('/bundle', 'download', hreflang='en')
+        resource.merge_link(
+            '/bundle', 'download', anchor='/draft', hreflang='de'
+        )
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_first_declared_params_win(self, client):
+        expected_value = (
+            '</bundle>; rel=alternate; title="First"; '
+            'type="application/zip"; hreflang=en; hreflang=de'
+        )
+
+        resource = LinkHeaderResource()
+        resource.merge_link(
+            '/bundle',
+            'alternate',
+            title='First',
+            type_hint='application/zip',
+            hreflang='en',
+        )
+        resource.merge_link(
+            '/bundle',
+            'alternate',
+            title='Second',
+            type_hint='application/tar',
+            hreflang='de',
+        )
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_result_is_order_independent(self, client):
+        expected_value = (
+            '</bundle>; rel=alternate; title="First"; '
+            'type="application/zip"; hreflang=de; hreflang=en'
+        )
+
+        resource = LinkHeaderResource()
+        resource.merge_link(
+            '/bundle',
+            'alternate',
+            title='First',
+            type_hint='application/zip',
+            hreflang='de',
+        )
+        resource.merge_link(
+            '/bundle',
+            'alternate',
+            title='Second',
+            type_hint='application/tar',
+            hreflang='en',
+        )
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_preserves_all_params(self, client):
+        expected_value = (
+            '</related/thing>; rel=alternate; title="A related thing"; '
+            "title*=UTF-8'en'A%20%E2%9A%93%20thing; "
+            'type="application/json"; hreflang=en-GB; hreflang=de; '
+            'anchor="/ctx"; crossorigin; sizes=72x72'
+        )
+
+        resource = LinkHeaderResource()
+        resource.merge_link(
+            '/related/thing',
+            'alternate',
+            title='A related thing',
+            title_star=('en', 'A \u2693 thing'),
+            anchor='/ctx',
+            hreflang=('en-GB', 'de'),
+            type_hint='application/json',
+            crossorigin='anonymous',
+            link_extension=[('sizes', '72x72')],
+        )
+
+        self._check_link_header(client, resource, expected_value)
+
+    def test_merge_link_coexists_with_raw_link_header(self, client):
+        expected_value = (
+            '</legacy>; rel=item; title="a, b", '
+            '</bundle>; rel=download; hreflang=en; anchor="/draft"'
+        )
+
+        class RawAndMergedLinkResource:
+            def on_get(self, req, resp):
+                resp.text = '{}'
+                resp.set_header('Link', '</legacy>; rel=item; title="a, b"')
+                resp.merge_link(
+                    '/bundle', 'download', anchor='/draft', hreflang='en'
+                )
+
+        client.app.add_route('/', RawAndMergedLinkResource())
+        result = client.simulate_get()
+        assert result.headers['Link'] == expected_value
+
+    def test_merge_link_coexists_with_appended_raw_link_header(self, client):
+        expected_value = (
+            '</legacy-a>; rel=item, </legacy-b>; rel=contents, '
+            '</bundle>; rel=download; hreflang=en; anchor="/draft"'
+        )
+
+        class RawAndMergedLinkResource:
+            def on_get(self, req, resp):
+                resp.text = '{}'
+                resp.append_header('Link', '</legacy-a>; rel=item')
+                resp.append_header('Link', '</legacy-b>; rel=contents')
+                resp.merge_link(
+                    '/bundle', 'download', anchor='/draft', hreflang='en'
+                )
+
+        client.app.add_route('/', RawAndMergedLinkResource())
+        result = client.simulate_get()
+        assert result.headers['Link'] == expected_value
+
+    def test_merge_link_invalid_crossorigin_value(self):
+        resp = falcon.Response()
+
+        with pytest.raises(ValueError):
+            resp.merge_link('/related/resource', 'next', crossorigin='bogus')
+
+    def test_merge_link_cleared_by_delete_header(self, client):
+        class Resource:
+            def on_get(self, req, resp):
+                resp.text = '{}'
+                resp.merge_link('/bundle', 'download', hreflang='en')
+                resp.delete_header('Link')
+
+        client.app.add_route('/', Resource())
+        result = client.simulate_get()
+        assert 'Link' not in result.headers
+
+    def test_merge_link_replaced_by_set_header(self, client):
+        class Resource:
+            def on_get(self, req, resp):
+                resp.text = '{}'
+                resp.merge_link('/bundle', 'download', hreflang='en')
+                resp.set_header('Link', '</other>; rel=canonical')
+
+        client.app.add_route('/', Resource())
+        result = client.simulate_get()
+        assert result.headers['Link'] == '</other>; rel=canonical'
+
+    def test_merge_link_encoded_context_matches(self, client):
+        expected_value = '</b%C3%BCndle>; rel=download; anchor="/dr%C3%A4ft"'
+
+        resource = LinkHeaderResource()
+        resource.merge_link('/b\u00fcndle', 'download', anchor='/dr\u00e4ft')
+        resource.merge_link('/b\u00fcndle', 'download', anchor='/dr\u00e4ft')
 
         self._check_link_header(client, resource, expected_value)
 
