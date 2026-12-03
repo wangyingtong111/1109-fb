@@ -7,6 +7,7 @@ require "geocoder/exceptions"
 require "geocoder/cache"
 require "geocoder/request"
 require "geocoder/lookup"
+require "geocoder/selective_search"
 require "geocoder/ip_address"
 require "geocoder/models/active_record" if defined?(::ActiveRecord)
 require "geocoder/models/mongoid" if defined?(::Mongoid)
@@ -39,6 +40,17 @@ module Geocoder
     if (results = search(query, options)).size > 0
       results.first.address
     end
+  end
+
+  ##
+  # Selective determination over search results: keeps the original
+  # service ordering for browsing, and adds a criteria-based entry point
+  # that only fills in an address when exactly one candidate verifiably
+  # matches the given scope (eg a business district). Manual approvals
+  # are tracked per application_id and survive repeated searches.
+  #
+  def self.selective_search(query, application_id:, **options)
+    Geocoder::SelectiveSearch.new(query, application_id: application_id, **options)
   end
 end
 

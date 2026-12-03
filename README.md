@@ -391,6 +391,30 @@ _Before you implement caching in your app please be sure that doing so does not 
 
 Not all services support caching, [check the service limitations in the API guide for more information](https://github.com/alexreisner/geocoder/blob/master/README_API_GUIDE.md).
 
+Selective Search (Criteria-Based Determination)
+-----------------------------------------------
+
+When a directory returns several same-named candidates (eg an offline location catalog), `Geocoder.search` still gives you every result in the service's original order. If an application has already confirmed a scope (eg a business district) and an address should only be filled in when exactly one candidate verifiably matches it, use the selective entry point:
+
+```ruby
+search = Geocoder.selective_search("Hall", application_id: "APP-1")
+
+decision = search.select(district: "South")
+decision.status      # => :selected, :pending, or :ambiguous
+decision.coordinates # coordinates of the unique match (nil unless :selected)
+decision.position    # original position in the service's result ordering
+```
+
+A decision is `:selected` only when exactly one candidate matches and no other candidate is missing the criterion attribute (candidates without the attribute are *indeterminate* and are never merged into a unique match on display-name string alone). With no match the decision stays `:pending`; with several possible matches it is `:ambiguous` -- the first array element is never picked by default.
+
+Use `search.preview(criteria)` to inspect every candidate with its per-attribute matching basis (`:matched`, `:indeterminate`, `:unmatched`) without recording anything. A manual approval is recorded with:
+
+```ruby
+search.confirm(decision.position, basis: {district: "South"})
+```
+
+Confirmations are kept per `application_id` and query, so opening another search for the same application does not overwrite a previous approval. Each confirmation stores the candidate's source id, display name, real directory attributes, coordinates, and the adopted basis. After `search.refresh`, a confirmation is re-recognized by source id regardless of result ordering. If a later query uses a formally different scope, the old confirmation is retired to history and its coordinates are never reused as a new selection. Confirming a candidate whose source has been deprecated raises `Geocoder::DeprecatedSourceError` and leaves any existing confirmation untouched.
+
 Advanced Model Configuration
 ----------------------------
 

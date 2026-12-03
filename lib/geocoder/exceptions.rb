@@ -37,4 +37,7 @@ module Geocoder
   class NetworkError < Error
   end
 
+  class DeprecatedSourceError < Error
+  end
+
 end
