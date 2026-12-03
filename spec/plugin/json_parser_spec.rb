@@ -165,4 +165,137 @@ describe "json_parser plugin" do
     end
     body('rack.input'=>rack_input('{"a":{"b":1}}'), 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').must_equal '1'
   end
+
+  it "exposes the parsed array through r.json_body and the wrapped parameters through r.POST" do
+    app(:bare) do
+      plugin :json_parser, :wrap=>:unless_hash, :content_type_regexp=>/\Aapplication\/json\b/i
+      route do |r|
+        [
+          r.POST['_json'].inspect,
+          r.json_body.inspect,
+          r.json_body?.inspect,
+          r.json_body_wrapped?.inspect,
+        ].join('|')
+      end
+    end
+    body('rack.input'=>rack_input('[7]'), 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').
+      must_equal '[7]|[7]|true|true'
+  end
+
+  it "keeps the full object and does not treat an uploaded _json key as a wrapper" do
+    app(:bare) do
+      plugin :json_parser, :wrap=>:unless_hash, :content_type_regexp=>/\Aapplication\/json\b/i
+      route do |r|
+        [
+          r.params['kind'],
+          r.params['_json'].inspect,
+          r.json_body['kind'],
+          r.json_body['_json'].inspect,
+          r.json_body_wrapped?.inspect,
+        ].join('|')
+      end
+    end
+    body('rack.input'=>rack_input('{"_json":[7],"kind":"draft"}'), 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').
+      must_equal 'draft|[7]|draft|[7]|false'
+  end
+
+  it "distinguishes an explicit null body from a request without a body" do
+    json_parser_app do |r|
+      [r.json_body.inspect, r.json_body?.inspect, r.json_body_wrapped?.inspect].join('|')
+    end
+
+    body('rack.input'=>rack_input('null'), 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').
+      must_equal 'nil|true|false'
+    body('rack.input'=>rack_input(''), 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').
+      must_equal 'nil|false|false'
+    body('rack.input'=>rack_input(''), 'QUERY_STRING'=>'a=1', 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'GET').
+      must_equal 'nil|false|false'
+  end
+
+  it "reads the input once regardless of the order params and the raw view are accessed" do
+    input = Class.new(StringIO) do
+      attr_reader :read_count
+      def initialize(*)
+        super
+        @read_count = 0
+      end
+      def read(*)
+        @read_count += 1
+        super
+      end
+    end
+
+    app(:bare) do
+      plugin :json_parser, :wrap=>:unless_hash, :content_type_regexp=>/\Aapplication\/json\b/i
+      route do |r|
+        response.write [r.params['_json'].inspect, r.json_body.inspect, r.json_body_wrapped?.inspect].join('|')
+      end
+    end
+    io = input.new('[7]')
+    body('rack.input'=>io, 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').
+      must_equal '[7]|[7]|true'
+    io.read_count.must_equal 1
+
+    app(:bare) do
+      plugin :json_parser, :wrap=>:unless_hash, :content_type_regexp=>/\Aapplication\/json\b/i
+      route do |r|
+        response.write [r.json_body.inspect, r.params['_json'].inspect, r.json_body_wrapped?.inspect].join('|')
+      end
+    end
+    io = input.new('[7]')
+    body('rack.input'=>io, 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').
+      must_equal '[7]|[7]|true'
+    io.read_count.must_equal 1
+  end
+
+  it "reuses the cached parse error instead of replacing it with an empty object" do
+    app(:bare) do
+      plugin :json_parser,
+        :error_handler=>proc{},
+        :content_type_regexp=>/\Aapplication\/json\b/i
+      route do |r|
+        begin
+          r.json_body
+        rescue JSON::ParserError
+          begin
+            r.params
+          rescue JSON::ParserError => e
+            "second:#{e.class.name}"
+          end
+        end
+      end
+    end
+    body('rack.input'=>rack_input('{"a":'), 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').
+      must_equal 'second:JSON::ParserError'
+  end
+
+  it "does not change the r.params merge priority or rewrite the raw view" do
+    app(:bare) do
+      plugin :json_parser, :wrap=>:unless_hash, :content_type_regexp=>/\Aapplication\/json\b/i
+      route do |r|
+        r.params['extra'] = 1
+        r.params['_json'] = 'changed'
+        [r.params['a'], r.json_body['kind'], r.json_body['_json'].inspect, r.json_body_wrapped?.inspect].join('|')
+      end
+    end
+    body('/a=query', 'rack.input'=>rack_input('{"_json":[7],"kind":"draft","a":"body"}'),
+      'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').
+      must_equal 'body|draft|[7]|false'
+  end
+
+  it "leaves the raw shape untouched when no wrap option is configured" do
+    json_parser_app do |r|
+      [r.POST.inspect, r.json_body.inspect, r.json_body_wrapped?.inspect].join('|')
+    end
+    body('rack.input'=>rack_input('[7]'), 'CONTENT_TYPE'=>'application/json', 'REQUEST_METHOD'=>'POST').
+      must_equal '[7]|[7]|false'
+  end
+
+  it "does not treat a non-json content type as a json body" do
+    json_parser_app do |r|
+      [r.json_body.inspect, r.json_body?.inspect, r.params.length.inspect].join('|')
+    end
+    body('rack.input'=>rack_input('a=1'), 'CONTENT_TYPE'=>'application/x-www-form-urlencoded', 'REQUEST_METHOD'=>'POST').
+      must_equal 'nil|false|1'
+  end
 end

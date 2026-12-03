@@ -1,5 +1,7 @@
 === master
 
+* Support r.json_body, r.json_body?, and r.json_body_wrapped? in the json_parser plugin for access to the parsed JSON body independent of parameter wrapping (jeremyevans)
+
 * Deprecate the params_capturing and params_capturing_restore plugins (jeremyevans)
 
 * Deprecate the padrino_render plugin (jeremyevans)

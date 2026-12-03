@@ -13,6 +13,19 @@ class Roda
     # The parsed JSON body will be available in +r.POST+, just as a
     # parsed HTML form body would be. It will also be available in
     # +r.params+ (which merges +r.GET+ with +r.POST+).
+    #
+    # In addition to the parameter view exposed by +r.POST+ and
+    # +r.params+, the parsed JSON body is available in its original,
+    # unwrapped form via +r.json_body+.  This returns the actual parsed
+    # JSON value (which can be an array, hash, string, number, +true+,
+    # +false+, or even an explicit +nil+), regardless of whether the
+    # +:wrap+ option wrapped it for use as request parameters.
+    # +r.json_body?+ returns whether the request contained a JSON body
+    # that was parsed, which distinguishes an explicit JSON +null+ from
+    # a request with no body.  +r.json_body_wrapped?+ returns whether the
+    # plugin wrapped the parsed value (using the +:wrap+ option) when
+    # building the request parameters, so a +_json+ key present in the
+    # uploaded data itself is not mistaken for a wrapper.
     module JsonParser
       DEFAULT_ERROR_HANDLER = proc{|r| r.halt [400, {}, []]}
 
@@ -87,6 +100,36 @@ class Roda
       end
 
       module RequestMethods
+        # The parsed JSON request body in its original, unwrapped form, or
+        # +nil+ if the request did not contain a JSON body.  Note that an
+        # explicit JSON +null+ also returns +nil+, so use #json_body? to
+        # distinguish that from a request with no JSON body.
+        def json_body
+          _json_parse
+          @env["roda.json_body_raw"]
+        end
+
+        # Whether the request contained a JSON body that was parsed.  This
+        # returns +true+ even for an explicit JSON +null+, allowing an
+        # explicit +nil+ body to be distinguished from a request without a
+        # body.
+        def json_body?
+          _json_parse
+          @env.key?("roda.json_body_raw")
+        end
+
+        # Whether the parsed JSON body was wrapped in a hash with a +_json+
+        # key (per the +:wrap+ plugin option) when building the request
+        # parameters.  A +_json+ key that was part of the uploaded JSON data
+        # itself is not considered a wrapper.
+        def json_body_wrapped?
+          _json_parse
+          return false unless @env.key?("roda.json_body_raw")
+
+          wrap = roda_class.json_parser_wrap
+          wrap == :always || (wrap == :unless_hash && !@env["roda.json_body_raw"].is_a?(Hash))
+        end
+
         # If the Content-Type header in the request indicates the body is JSON,
         # parse the request body as JSON.  Ignore an empty request body.
         def POST
@@ -95,18 +138,13 @@ class Roda
             return post_params
           end
 
-          unless (input = env["rack.input"]) && roda_class.json_parser_content_type_regexp.send(MATCH_METHOD, content_type)
+          unless (input = env["rack.input"]) &&
+                 roda_class.json_parser_content_type_regexp.send(MATCH_METHOD, content_type) &&
+                 _json_parse
             return super
           end
 
-          str = _read_json_input(input)
-          return super if str.empty?
-          begin
-            json_params = parse_json(str)
-          rescue
-            roda_class.json_parser_error_handler.call(self)
-          end
-
+          json_params = env["roda.json_body_raw"]
           wrap = roda_class.json_parser_wrap
           if wrap == :always || (wrap == :unless_hash && !json_params.is_a?(Hash))
             json_params = {"_json"=>json_params}
@@ -116,6 +154,36 @@ class Roda
         end
 
         private
+
+        # Parse the JSON request body once, caching the parsed value and any
+        # parse exception in the environment so the input is never read more
+        # than once.  Returns +nil+ when the request does not contain a JSON
+        # body (including an empty body), and +true+ when a JSON body was
+        # parsed.  A parse exception is only passed to the configured error
+        # handler on the first read; later reads re-raise the cached
+        # exception instead of silently replacing it with an empty object.
+        def _json_parse
+          env = @env
+          return true if env.key?("roda.json_body_raw")
+          raise env["roda.json_parse_error"] if env.key?("roda.json_parse_error")
+
+          input = env["rack.input"]
+          return unless input &&
+            roda_class.json_parser_content_type_regexp.send(MATCH_METHOD, content_type)
+
+          str = _read_json_input(input)
+          return if str.empty?
+
+          begin
+            env["roda.json_body_raw"] = parse_json(str)
+          rescue => e
+            env["roda.json_parse_error"] = e
+            roda_class.json_parser_error_handler.call(self)
+            raise e
+          end
+
+          true
+        end
 
         def parse_json(str)
           parser = roda_class.json_parser_parser
