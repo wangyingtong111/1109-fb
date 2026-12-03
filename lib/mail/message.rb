@@ -1321,6 +1321,11 @@ module Mail
     #  mail['foo'] = '1234'
     #  mail['foo'].to_s #=> '1234'
     def []=(name, value)
+      if structured_header_selector?(name)
+        header[name] = value
+        return
+      end
+
       if name.to_s == 'body'
         self.body = value
       elsif /content[-_]type/i.match?(name.to_s)
@@ -1339,7 +1344,64 @@ module Mail
     #  mail['foo'] = '1234'
     #  mail['foo'].to_s #=> '1234'
     def [](name)
-      header[Utilities.underscoreize(name)]
+      if structured_header_selector?(name)
+        header[name]
+      else
+        header[Utilities.underscoreize(name)]
+      end
+    end
+
+    def field_at(locator, occurrence = nil, **options)
+      header.field_at(locator, occurrence, **options)
+    end
+    alias field field_at
+    alias find_field field_at
+    alias select_field field_at
+
+    def field_reference(locator, occurrence = nil, **options)
+      header.field_reference(locator, occurrence, **options)
+    end
+    alias reference_for field_reference
+    alias field_reference_for field_reference
+
+    def references_for(name)
+      header.references_for(name)
+    end
+    alias field_occurrences references_for
+
+    def fields_for(name)
+      header.fields_for(name)
+    end
+
+    def update_field(target, value = nil, *extra, **options)
+      header.update_field(target, value, *extra, **options)
+    end
+    alias replace_field update_field
+    alias assign_field update_field
+    alias set_field update_field
+    alias modify_field update_field
+
+    def update_field_at(index, value = nil, *extra, **options)
+      header.update_field_at(index, value, *extra, **options)
+    end
+    alias replace_field_at update_field_at
+
+    def field_position(field_or_reference)
+      header.field_position(field_or_reference)
+    end
+
+    def field_by_token(token)
+      header.field_by_token(token)
+    end
+    alias field_for_token field_by_token
+    alias source_field field_by_token
+
+    def field_reference_by_token(token)
+      header.field_reference_by_token(token)
+    end
+
+    def last_update_receipt
+      header.last_update_receipt
     end
 
     # Method Missing in this implementation allows you to set any of the
@@ -1973,6 +2035,13 @@ module Mail
     end
 
   private
+
+    def structured_header_selector?(name)
+      name.is_a?(Integer) ||
+        name.is_a?(Hash) ||
+        name.is_a?(Mail::Field) ||
+        name.is_a?(Mail::Header::FieldReference)
+    end
 
     HEADER_SEPARATOR = /#{Constants::LAX_CRLF}#{Constants::LAX_CRLF}/
 

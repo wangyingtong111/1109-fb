@@ -201,6 +201,50 @@ mail.header['X-Custom-Header'] = 'custom value'
 mail.to_s #=> "From: mikel@test.lindsaar.net\r\nTo: you@...
 ```
 
+### Updating one of several same-named header fields:
+
+Normal header reads and writes keep their existing behavior. When a header can
+repeat, select the exact field first and update that reference:
+
+```ruby
+mail = Mail.read_from_string(<<~MAIL)
+  X-Phase: intake
+  X-Phase: review
+  X-Other: stable
+
+  hello
+MAIL
+
+phase = mail.header.field_at('X-Phase', 1) # second X-Phase, zero-based
+receipt = phase.update('accepted')
+
+receipt.position #=> 1
+receipt.value    #=> "accepted"
+
+# Mail::Message forwards the same entry points:
+# mail.field_at('X-Phase', 1)
+# mail.update_field('X-Phase', 'accepted', occurrence: 1)
+```
+
+A `Mail::Header::FieldReference` follows the selected field object rather than
+its current numbered occurrence, so inserting another same-name field before it
+does not retarget the update. The returned `Mail::Header::UpdateReceipt` is a
+Hash-like receipt with `position`, `value`, `original_position`,
+`current_position`, `occurrence`, `source_token` and status readers. If the
+selected field itself was replaced or removed, the receipt is stale and its
+error is `"original candidate changed"`; the bang form `reference.update!`
+raises `Mail::Header::OriginalCandidateChangedError`.
+
+A bare repeated name passed to `update_field` raises
+`Mail::Header::AmbiguousFieldError` instead of silently choosing the last
+occurrence, and an unknown absolute position raises
+`Mail::Header::UnknownPositionError`. Singleton fields such as `Subject` keep
+the legacy replacement behavior of `mail.header['Subject'] = value`.
+
+The offline archive example under `examples/archive_phase_notice/` exercises
+the full local flow (selection reference, insertion drift, replacement
+detection, re-encoding and reopening) without any network delivery.
+
 ### Don't Worry About Message IDs:
 
 ```ruby

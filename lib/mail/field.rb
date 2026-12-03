@@ -179,6 +179,8 @@ module Mail
     end
 
     attr_reader :unparsed_value
+    attr_accessor :field_list
+    attr_accessor :last_update_receipt
 
     # Create a field by name and optional value:
     #
@@ -226,7 +228,9 @@ module Mail
     end
 
     def value=(val)
+      previous_value = safe_value
       @field = create_field(name, val, @charset)
+      record_update!(val, previous_value)
     end
 
     def to_s
@@ -267,6 +271,92 @@ module Mail
       field.respond_to?(method_name, include_private) || super
     end
 
+    # Returns the current position of this exact field in its owning FieldList,
+    # or nil when the field is not currently part of that list.
+    def position
+      return nil unless field_list
+
+      field_list.index { |candidate| candidate.equal?(self) }
+    end
+
+    def field_position
+      position
+    end
+
+    # Returns the one-based occurrence of this field among fields sharing its
+    # name, or nil when it is not currently attached to a FieldList.
+    def occurrence
+      return nil unless field_list
+
+      matches = field_list.select { |candidate| candidate.responsible_for?(name) }
+      index = matches.index { |candidate| candidate.equal?(self) }
+      index && index + 1
+    end
+
+    def original_position
+      @selection_position || position
+    end
+
+    def original_occurrence
+      @selection_occurrence || occurrence
+    end
+
+    def source_token
+      @source_token ||= Object.new.freeze
+    end
+
+    def stale?
+      !!field_list && position.nil?
+    end
+
+    # Updates this exact field in place. The field keeps its position and
+    # object identity, so other references to the same source stay usable.
+    def update(value)
+      self.value = value
+      last_update_receipt
+    end
+    alias replace update
+    alias assign update
+
+    def update!(value)
+      result = update(value)
+      if result && result.stale?
+        raise Header::OriginalCandidateChangedError.new(result)
+      end
+      result
+    end
+    alias replace! update!
+    alias assign! update!
+
+    def reference
+      return nil unless field_list && field_list.header
+
+      index = position
+      return nil unless index
+
+      Header::FieldReference.new(
+        field_list.header,
+        self,
+        position: original_position,
+        occurrence: original_occurrence
+      )
+    end
+    alias selection_reference reference
+
+    def remember_selection!(position:, occurrence:)
+      @selection_position ||= position
+      @selection_occurrence ||= occurrence
+      @selection_value ||= safe_value
+    end
+
+    def initialize_copy(original)
+      super
+      @source_token = original.source_token
+      @field = @field.dup if @field
+      @field_list = nil
+      @last_update_receipt = nil
+    end
+
     FIELD_ORDER_LOOKUP = Hash[%w[
       return-path received
       resent-date resent-from resent-sender resent-to
@@ -279,6 +369,55 @@ module Mail
     ].each_with_index.to_a]
 
     private
+
+    def safe_value
+      field.value
+    rescue StandardError
+      nil
+    end
+
+    def record_update!(requested_value, previous_value)
+      index = position
+      header = field_list && field_list.header
+      position_value = @selection_position || index
+      occurrence_value = @selection_occurrence || occurrence
+      original_value = @selection_value || previous_value
+
+      if field_list && index.nil?
+        receipt = Header::UpdateReceipt.stale(
+          position: position_value,
+          value: original_value,
+          name: name,
+          field: self,
+          current_position: nil,
+          occurrence: occurrence_value,
+          requested_value: requested_value,
+          original_value: original_value,
+          current_value: nil,
+          source_token: source_token
+        )
+      else
+        receipt = Header::UpdateReceipt.updated(
+          position: position_value,
+          value: value,
+          name: name,
+          field: self,
+          current_position: index,
+          occurrence: occurrence_value,
+          requested_value: requested_value,
+          original_value: original_value,
+          current_value: value,
+          source_token: source_token
+        )
+      end
+
+      @last_update_receipt = receipt
+      if header
+        header.record_update_receipt(receipt)
+        header.sync_content_type_charset!(self)
+      end
+      receipt
+    end
 
     def create_field(name, value, charset)
       parse_field(name, value, charset)
