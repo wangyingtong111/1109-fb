@@ -3,6 +3,7 @@
 require 'mail/constants'
 require 'mail/utilities'
 require 'mail/yaml'
+require 'mail/reference_retention_policy'
 
 module Mail
   # The Message class provides a single point of access to all things to do with an
@@ -280,18 +281,34 @@ module Mail
     end
 
     def reply(*args, &block)
+      args, reference_policy = extract_reference_policy(args)
+      reference_source = self
+      if reference_policy
+        args, reference_source = extract_reference_source(args, reference_policy)
+      end
+      reference_resolution = nil
+
       self.class.new.tap do |reply|
         if message_id
-          bracketed_message_id = "<#{message_id}>"
-          reply.in_reply_to = bracketed_message_id
-          if !references.nil?
-            refs = [references].flatten.map { |r| "<#{r}>" }
-            refs << bracketed_message_id
-            reply.references = refs.join(' ')
-          elsif !in_reply_to.nil? && !in_reply_to.kind_of?(Array)
-            reply.references = "<#{in_reply_to}> #{bracketed_message_id}"
+          if reference_policy
+            reference_resolution = reference_policy.resolve(reference_source)
+            reply.reference_resolution = reference_resolution
+            reply.in_reply_to = reference_resolution.in_reply_to_header
+            if reference_resolution.references_header
+              reply.references = reference_resolution.references_header
+            end
+          else
+            bracketed_message_id = "<#{message_id}>"
+            reply.in_reply_to = bracketed_message_id
+            if !references.nil?
+              refs = [references].flatten.map { |r| "<#{r}>" }
+              refs << bracketed_message_id
+              reply.references = refs.join(' ')
+            elsif !in_reply_to.nil? && !in_reply_to.kind_of?(Array)
+              reply.references = "<#{in_reply_to}> #{bracketed_message_id}"
+            end
+            reply.references ||= bracketed_message_id
           end
-          reply.references ||= bracketed_message_id
         end
         if subject
           reply.subject = /^Re:/i.match?(subject) ? subject : "Re: #{subject}"
@@ -311,10 +328,40 @@ module Mail
           end
         end
 
+        if reference_resolution
+          unless reply[:in_reply_to]
+            reply.in_reply_to = reference_resolution.in_reply_to_header
+          end
+          if !reply[:references] && reference_resolution.references_header
+            reply.references = reference_resolution.references_header
+          end
+          reply.reference_resolution = reference_resolution
+        end
+
         if block_given?
           reply.instance_eval(&block)
         end
       end
+    end
+
+    # The ReferenceResolution produced by the most recent policy based reply.
+    # Returns nil for ordinary replies.
+    attr_reader :reference_resolution
+
+    def reference_resolution=(resolution)
+      @reference_resolution = resolution
+    end
+
+    def reference_receipt
+      reference_resolution
+    end
+
+    def references_report
+      reference_resolution
+    end
+
+    def unresolved_references
+      reference_resolution ? reference_resolution.unresolved : []
     end
 
     # Provides the operator needed for sort et al.
@@ -1975,6 +2022,50 @@ module Mail
   private
 
     HEADER_SEPARATOR = /#{Constants::LAX_CRLF}#{Constants::LAX_CRLF}/
+
+    def extract_reference_policy(args)
+      return [args, nil] if args.empty?
+
+      first = args.first
+      if first.is_a?(Mail::ReferenceRetentionPolicy)
+        return [args[1..-1], first]
+      end
+
+      return [args, nil] unless first.is_a?(Hash)
+
+      policy_options, remaining_options =
+        Mail::ReferenceRetentionPolicy.extract_options(first)
+      return [args, nil] if policy_options.empty?
+
+      remaining_args = args[1..-1]
+      remaining_args.unshift(remaining_options) unless remaining_options.empty?
+      [remaining_args, Mail::ReferenceRetentionPolicy.new(policy_options)]
+    end
+
+    def extract_reference_source(args, reference_policy)
+      return [args, self] unless args.first.is_a?(Hash)
+
+      overrides = {}
+      remaining_options = {}
+      args.first.each_pair do |key, value|
+        option_key = Mail::ReferenceRetentionPolicy.normalize_option_key(key)
+        if option_key == :references || option_key == :in_reply_to
+          overrides[option_key] = value
+        else
+          remaining_options[key] = value
+        end
+      end
+      return [args, self] if overrides.empty?
+
+      remaining_args = args[1..-1]
+      remaining_args.unshift(remaining_options) unless remaining_options.empty?
+      source = {
+        :references => overrides.key?(:references) ? overrides[:references] : self[:references],
+        :in_reply_to => overrides.key?(:in_reply_to) ? overrides[:in_reply_to] : self[:in_reply_to],
+        :message_id => message_id
+      }
+      [remaining_args, source]
+    end
 
     #  2.1. General Description
     #   A message consists of header fields (collectively called "the header
