@@ -1,8 +1,12 @@
+import datetime
+
+from django import forms
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.test import SimpleTestCase, TestCase
 from django.utils import formats
 
 from localflavor.generic.countries.sepa import IBAN_SEPA_COUNTRIES
+from localflavor.generic.dates import AmbiguousDateError, DateResolution, resolve_date
 from localflavor.generic.forms import BICFormField, DateField, DateTimeField, IBANFormField, SplitDateTimeField
 from localflavor.generic.models import BICField, IBANField
 from localflavor.generic.validators import BICValidator, EANValidator, IBANValidator
@@ -46,6 +50,120 @@ class DateFieldTests(DateTimeFieldTestCase):
         field = DateField(input_formats=input_formats)
         self.assertInputFormats(field, input_formats)
 
+    def test_ambiguous_input_lists_both_candidates(self):
+        formats = ('%d/%m/%Y', '%m/%d/%Y')
+        field = DateField(input_formats=formats)
+        with self.assertRaises(AmbiguousDateError) as raised:
+            field.clean('02/03/2025')
+        self.assertEqual(
+            raised.exception.dates,
+            (datetime.date(2025, 3, 2), datetime.date(2025, 2, 3)),
+        )
+        self.assertEqual(
+            raised.exception.error_list[0].code,
+            'ambiguous_date',
+        )
+
+    def test_only_one_matching_format_is_used_directly(self):
+        field = DateField(input_formats=('%d/%m/%Y', '%m/%d/%Y'))
+        value = field.clean('25/03/2025')
+        self.assertEqual(value, datetime.date(2025, 3, 25))
+        self.assertEqual(field.last_resolution.input_format, '%d/%m/%Y')
+
+    def test_day_first_preference_resolves_and_records_rule(self):
+        field = DateField(
+            input_formats=('%d/%m/%Y', '%m/%d/%Y'),
+            preferred_format='day-first',
+        )
+        value = field.clean('02/03/2025')
+        self.assertEqual(value, datetime.date(2025, 3, 2))
+        self.assertEqual(
+            field.last_resolution.input_format,
+            '%d/%m/%Y',
+        )
+        self.assertEqual(
+            field.last_resolution.rule,
+            'date-order-preference',
+        )
+        self.assertTrue(field.last_resolution.explicit)
+
+    def test_explicit_format_can_be_supplied_to_clean(self):
+        field = DateField(input_formats=('%d/%m/%Y', '%m/%d/%Y'))
+        value = field.clean('02/03/2025', input_format='%m/%d/%Y')
+        self.assertEqual(value, datetime.date(2025, 2, 3))
+        self.assertEqual(field.last_resolution.input_format, '%m/%d/%Y')
+        self.assertEqual(field.last_resolution.rule, 'explicit-format')
+
+    def test_saved_resolution_survives_format_removal(self):
+        resolution = resolve_date(
+            '02/03/2025',
+            ('%d/%m/%Y', '%m/%d/%Y'),
+            preferred_format='day-first',
+        )
+        field = DateField(input_formats=('%m/%d/%Y',))
+        value = field.clean(resolution)
+        self.assertEqual(value, datetime.date(2025, 3, 2))
+        self.assertTrue(field.last_resolution.historical)
+        self.assertEqual(field.last_resolution.input_format, '%d/%m/%Y')
+
+    def test_candidate_validator_can_filter_group_invalid_candidates(self):
+        field = DateField(
+            input_formats=('%d/%m/%Y', '%m/%d/%Y'),
+            candidate_validator=lambda candidate: candidate.date >= datetime.date(2025, 3, 1),
+        )
+        value = field.clean('02/03/2025')
+        self.assertEqual(value, datetime.date(2025, 3, 2))
+
+    def test_source_to_format_mapping_resolves_and_is_audited(self):
+        field = DateField(
+            input_formats=('%d/%m/%Y', '%m/%d/%Y'),
+            format_sources={'handover': '%d/%m/%Y'},
+            source='handover',
+        )
+        value = field.clean('02/03/2025')
+        self.assertEqual(value, datetime.date(2025, 3, 2))
+        self.assertEqual(field.last_resolution.source, 'handover')
+        self.assertEqual(field.last_resolution.rule, 'format-source')
+
+    def test_cross_field_validation_does_not_borrow_a_format_source(self):
+        first = DateField(
+            input_formats=('%d/%m/%Y', '%m/%d/%Y'),
+            format_sources={'arrival': '%d/%m/%Y'},
+            source='arrival',
+        )
+        second = DateField(input_formats=('%d/%m/%Y', '%m/%d/%Y'))
+        first.clean('02/03/2025')
+        with self.assertRaises(AmbiguousDateError):
+            second.clean('02/03/2025')
+
+    def test_existing_single_format_field_is_unchanged(self):
+        field = DateField(input_formats=('%d/%m/%Y',))
+        self.assertEqual(field.clean('02/03/2025'), datetime.date(2025, 3, 2))
+        self.assertEqual(field.last_resolution.input_format, '%d/%m/%Y')
+
+    def test_form_data_can_retain_an_explicit_format_choice(self):
+        class DateForm(forms.Form):
+            date = DateField(input_formats=('%d/%m/%Y', '%m/%d/%Y'))
+
+        form = DateForm({
+            'date': '02/03/2025',
+            'date_format': '%d/%m/%Y',
+            'other': 'edited',
+        })
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data['date'], datetime.date(2025, 3, 2))
+
+    def test_serialized_resolution_can_be_reloaded(self):
+        resolution = resolve_date(
+            '02/03/2025',
+            ('%d/%m/%Y', '%m/%d/%Y'),
+            preferred_format='day-first',
+        )
+        restored = DateResolution.from_dict(resolution.as_dict())
+        field = DateField(input_formats=('%m/%d/%Y',))
+        self.assertEqual(field.clean(restored), datetime.date(2025, 3, 2))
+        self.assertEqual(field.last_resolution.input_format, '%d/%m/%Y')
+
 
 class DateTimeFieldTests(DateTimeFieldTestCase):
 
@@ -64,6 +182,31 @@ class DateTimeFieldTests(DateTimeFieldTestCase):
         input_formats = ('%m/%d/%Y %H:%M', '%m/%d/%y %H:%M')
         field = DateTimeField(input_formats=input_formats)
         self.assertInputFormats(field, input_formats)
+
+    def test_ambiguous_datetime_lists_both_candidates(self):
+        formats = ('%d/%m/%Y %H:%M', '%m/%d/%Y %H:%M')
+        field = DateTimeField(input_formats=formats)
+        with self.assertRaises(AmbiguousDateError) as raised:
+            field.clean('02/03/2025 10:30')
+        self.assertEqual(
+            raised.exception.candidates[0].value,
+            datetime.datetime(2025, 3, 2, 10, 30),
+        )
+        self.assertEqual(
+            raised.exception.candidates[1].value,
+            datetime.datetime(2025, 2, 3, 10, 30),
+        )
+
+    def test_day_first_preference_resolves_datetime(self):
+        field = DateTimeField(
+            input_formats=('%d/%m/%Y %H:%M', '%m/%d/%Y %H:%M'),
+            prefer_day_first=True,
+        )
+        value = field.clean('02/03/2025 10:30')
+        self.assertEqual(
+            value.replace(tzinfo=None),
+            datetime.datetime(2025, 3, 2, 10, 30),
+        )
 
 
 class SplitDateTimeFieldTests(DateTimeFieldTestCase):
@@ -91,6 +234,54 @@ class SplitDateTimeFieldTests(DateTimeFieldTestCase):
         date_field, time_field = field.fields
         self.assertInputFormats(date_field, date_input_formats)
         self.assertInputFormats(time_field, time_input_formats)
+
+    def test_ambiguous_date_does_not_invalidate_time(self):
+        field = SplitDateTimeField(
+            input_date_formats=('%d/%m/%Y', '%m/%d/%Y'),
+        )
+        with self.assertRaises(ValidationError) as raised:
+            field.clean(['02/03/2025', '10:30'])
+        self.assertEqual(len(raised.exception.error_list), 1)
+        self.assertEqual(
+            raised.exception.error_list[0].error_list[0].code,
+            'ambiguous_date',
+        )
+
+    def test_saved_date_resolution_is_reused_when_only_time_changes(self):
+        resolution = resolve_date(
+            '02/03/2025',
+            ('%d/%m/%Y', '%m/%d/%Y'),
+            preferred_format='day-first',
+        )
+        field = SplitDateTimeField(input_date_formats=('%m/%d/%Y',))
+        value = field.clean([resolution, '11:00'])
+        self.assertEqual(value.date(), datetime.date(2025, 3, 2))
+        self.assertEqual(field.last_resolution.input_format, '%d/%m/%Y')
+        self.assertTrue(field.last_resolution.historical)
+
+    def test_clean_accepts_source_and_preference_overrides(self):
+        field = SplitDateTimeField(
+            input_date_formats=('%d/%m/%Y', '%m/%d/%Y'),
+        )
+        value = field.clean(
+            ['02/03/2025', '10:30'],
+            preferred_format='day-first',
+        )
+        self.assertEqual(value.date(), datetime.date(2025, 3, 2))
+
+    def test_initial_saved_resolution_is_used_when_only_time_is_supplied(self):
+        resolution = resolve_date(
+            '02/03/2025',
+            ('%d/%m/%Y', '%m/%d/%Y'),
+            preferred_format='day-first',
+        )
+        field = SplitDateTimeField(
+            input_date_formats=('%m/%d/%Y',),
+            initial=resolution,
+        )
+        value = field.clean(['', '11:00'])
+        self.assertEqual(value.date(), datetime.date(2025, 3, 2))
+        self.assertEqual(field.last_resolution.input_format, '%d/%m/%Y')
 
 
 class IBANTests(TestCase):

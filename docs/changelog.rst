@@ -19,6 +19,10 @@ Modifications to existing flavors:
 
 Other changes:
 
+- Generic date, datetime, and split datetime fields now report ambiguous
+  numeric dates with their candidates and record the selected input format.
+  An explicit preference, source, or saved date resolution resolves the
+  ambiguity without silently choosing the first matching format.
 - Add more project links to pyproject.toml
   (`gh-551 <https://github.com/django/django-localflavor/pull/551>`_).
 - Add Django 6.0 and 6.1 classifiers to pyproject.toml
