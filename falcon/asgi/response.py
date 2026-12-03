@@ -51,6 +51,7 @@ class Response(response.Response):
     #   an additional function call.
     _sse: SSEEmitter | None = None
     _registered_callbacks: list[ResponseCallbacks] | None = None
+    _registered_on_sent_callbacks: list[ResponseCallbacks] | None = None
 
     stream: AsyncReadableIO | AsyncIterator[bytes] | None  # type: ignore[assignment]
     """An async iterator or generator that yields a series of
@@ -231,7 +232,9 @@ class Response(response.Response):
 
         return data
 
-    def schedule(self, callback: Callable[[], Awaitable[None]]) -> None:
+    def schedule(
+        self, callback: Callable[[], Awaitable[None]], on_sent: bool = False
+    ) -> None:
         """Schedule an async callback to run soon after sending the HTTP response.
 
         This method can be used to execute a background job after the response
@@ -248,6 +251,11 @@ class Response(response.Response):
             the callback will not be scheduled to run.
 
         Note:
+            If the callback itself raises an unhandled exception, the error is
+            logged, but it does not affect the response, which has already
+            been (or is already being) sent to the client.
+
+        Note:
             When an SSE emitter has been set on the response, the callback will
             be scheduled before the first call to the emitter.
 
@@ -261,6 +269,15 @@ class Response(response.Response):
         Args:
             callback(object): An async coroutine function. The callback will be
                 invoked without arguments.
+
+        Keyword Args:
+            on_sent (bool): Schedule the callback to run only after the
+                response has been fully sent to the client, and only if the
+                request was fulfilled without triggering error handling
+                (default ``False``). If an exception is instead raised while
+                processing the request (even one that is converted to an HTTP
+                error response by an error handler), the callback is
+                considered cancelled, and it is not scheduled to run.
         """
 
         if not iscoroutinefunction(callback):
@@ -280,12 +297,19 @@ class Response(response.Response):
 
         rc: tuple[Callable[[], Awaitable[None]], Literal[True]] = (callback, True)
 
-        if not self._registered_callbacks:
+        if on_sent:
+            if not self._registered_on_sent_callbacks:
+                self._registered_on_sent_callbacks = [rc]
+            else:
+                self._registered_on_sent_callbacks.append(rc)
+        elif not self._registered_callbacks:
             self._registered_callbacks = [rc]
         else:
             self._registered_callbacks.append(rc)
 
-    def schedule_sync(self, callback: Callable[[], None]) -> None:
+    def schedule_sync(
+        self, callback: Callable[[], None], on_sent: bool = False
+    ) -> None:
         """Schedule a synchronous callback to run soon after sending the HTTP response.
 
         This method can be used to execute a background job after the
@@ -305,6 +329,11 @@ class Response(response.Response):
             the callback will not be scheduled to run.
 
         Note:
+            If the callback itself raises an unhandled exception, the error is
+            logged, but it does not affect the response, which has already
+            been (or is already being) sent to the client.
+
+        Note:
             When an SSE emitter has been set on the response, the callback will
             be scheduled before the first call to the emitter.
 
@@ -322,11 +351,25 @@ class Response(response.Response):
         Args:
             callback(object): An async coroutine function or a synchronous
                 callable. The callback will be called without arguments.
+
+        Keyword Args:
+            on_sent (bool): Schedule the callback to run only after the
+                response has been fully sent to the client, and only if the
+                request was fulfilled without triggering error handling
+                (default ``False``). If an exception is instead raised while
+                processing the request (even one that is converted to an HTTP
+                error response by an error handler), the callback is
+                considered cancelled, and it is not scheduled to run.
         """
 
         rc: tuple[Callable[[], None], Literal[False]] = (callback, False)
 
-        if not self._registered_callbacks:
+        if on_sent:
+            if not self._registered_on_sent_callbacks:
+                self._registered_on_sent_callbacks = [rc]
+            else:
+                self._registered_on_sent_callbacks.append(rc)
+        elif not self._registered_callbacks:
             self._registered_callbacks = [rc]
         else:
             self._registered_callbacks.append(rc)

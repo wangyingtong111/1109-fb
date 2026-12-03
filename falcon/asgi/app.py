@@ -704,6 +704,8 @@ class App(falcon.app.App[_ReqT, _RespT]):
                 #   off a function call since this is a hot/critical code path.
                 if resp._registered_callbacks:
                     self._schedule_callbacks(resp)
+                if req_succeeded and resp._registered_on_sent_callbacks:
+                    self._schedule_callbacks(resp, on_sent=True)
                 return
 
             # NOTE(vytas): Server-sent events take precedence over data (if any),
@@ -744,6 +746,8 @@ class App(falcon.app.App[_ReqT, _RespT]):
                 #   off a function call since this is a hot/critical code path.
                 if resp._registered_callbacks:
                     self._schedule_callbacks(resp)
+                if req_succeeded and resp._registered_on_sent_callbacks:
+                    self._schedule_callbacks(resp, on_sent=True)
                 return
 
         except Exception as ex:
@@ -821,6 +825,8 @@ class App(falcon.app.App[_ReqT, _RespT]):
                 pass
 
             await send({'type': EventType.HTTP_RESPONSE_BODY})
+            if req_succeeded and resp._registered_on_sent_callbacks:
+                self._schedule_callbacks(resp, on_sent=True)
             return
 
         stream = resp.stream
@@ -911,6 +917,8 @@ class App(falcon.app.App[_ReqT, _RespT]):
         #   off a function call since this is a hot/critical code path.
         if resp._registered_callbacks:
             self._schedule_callbacks(resp)
+        if req_succeeded and resp._registered_on_sent_callbacks:
+            self._schedule_callbacks(resp, on_sent=True)
 
     def add_middleware(
         self,
@@ -1115,8 +1123,11 @@ class App(falcon.app.App[_ReqT, _RespT]):
     # Helper methods
     # ------------------------------------------------------------------------
 
-    def _schedule_callbacks(self, resp: Response) -> None:
-        callbacks = resp._registered_callbacks
+    def _schedule_callbacks(self, resp: Response, on_sent: bool = False) -> None:
+        if on_sent:
+            callbacks = resp._registered_on_sent_callbacks
+        else:
+            callbacks = resp._registered_callbacks
         # PERF(vytas): resp._registered_callbacks is already checked directly
         # to shave off a function call since this is a hot/critical code path.
         # if not callbacks:
@@ -1126,9 +1137,30 @@ class App(falcon.app.App[_ReqT, _RespT]):
 
         for cb, is_async in callbacks or ():
             if is_async:
-                loop.create_task(cb())  # type: ignore[arg-type]
+                coro = self._run_scheduled_callback_async(cb)  # type: ignore[arg-type]
+                loop.create_task(coro)
             else:
-                loop.run_in_executor(None, cb)
+                loop.run_in_executor(None, self._run_scheduled_callback_sync, cb)
+
+    @staticmethod
+    async def _run_scheduled_callback_async(
+        callback: Callable[[], Awaitable[None]],
+    ) -> None:
+        try:
+            await callback()
+        except Exception:
+            falcon._logger.error(
+                '[FALCON] Error in scheduled response callback', exc_info=True
+            )
+
+    @staticmethod
+    def _run_scheduled_callback_sync(callback: Callable[[], None]) -> None:
+        try:
+            callback()
+        except Exception:
+            falcon._logger.error(
+                '[FALCON] Error in scheduled response callback', exc_info=True
+            )
 
     async def _call_lifespan_handlers(
         self, ver: str, scope: AsgiRequestScope, receive: AsgiReceive, send: AsgiSend
