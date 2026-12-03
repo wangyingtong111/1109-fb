@@ -138,6 +138,26 @@ Representable has many more features and can literally parse and render any kind
 Please check the [official documentation for more](https://trailblazer.to/2.1/docs/representable.html#representable-api).
 
 
+## Versioned Hash Envelopes
+
+Hash representations can keep an outer envelope separate from the business properties. This is useful when the outer key happens to share a name with a model field:
+
+```ruby
+class RevisionRepresenter < Representable::Decorator
+  include Representable::Hash
+
+  envelope :record
+  property :name
+  property :record
+end
+```
+
+For a versioned document such as `{"version"=>2, "record"=>{"name"=>"Case", "record"=>"R7"}}`, the inner `name` and `record` values are assigned to the represented object. The observed outer structure is kept on the representer as `envelope_context`; calling `to_hash` again echoes `version` and the complete inner business document.
+
+Use `envelope :record, version: 2` when the writer should use a fixed protocol version. A legacy flat document such as `{"name"=>"Case", "record"=>"R7"}` remains on the old contract when no versioned envelope is present. Exporting a read versioned envelope through the old contract can be requested with `to_hash(wrap: false)` or `to_hash(protocol: :legacy)`; the observed envelope metadata remains available on `envelope_context`.
+
+Missing or mismatched envelope versions raise `Representable::EnvelopeError` with `path` and `reason` (for example, `$.version` and `:missing_version`). For a batch of fragments with different representer contracts, `Representable::Hash::EnvelopeBatch.preview` collects successful previews and isolates per-item parse failures.
+
 ## Installation
 
 The representable gem runs with all Ruby versions >= 2.4.0.

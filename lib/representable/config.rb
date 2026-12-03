@@ -12,7 +12,10 @@ module Representable
     def initialize(*)
       super
       @wrap = nil
+      @envelope = nil
     end
+
+    attr_accessor :envelope
 
     def remove(name)
       delete(name.to_s)

@@ -11,6 +11,19 @@ module Representable
       definitions.wrap = name
     end
 
+    def envelope(name = nil, options = {})
+      config = name.nil? ? options : options.merge(key: name)
+      envelope = Representable::Hash::Envelope.new(config)
+
+      heritage.record(:envelope=, envelope)
+      definitions.envelope = envelope
+    end
+
+    def envelope=(envelope)
+      heritage.record(:envelope=, envelope)
+      definitions.envelope = envelope.is_a?(Representable::Hash::Envelope) ? envelope : Representable::Hash::Envelope.new(envelope)
+    end
+
     def collection(name, options={}, &block)
       property(name, options.merge(collection: true), &block)
     end
