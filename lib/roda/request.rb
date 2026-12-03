@@ -546,6 +546,23 @@ class Roda
           end
         end
 
+        # Check whether terminal verb arguments match the current remaining
+        # path without executing the route block.  Routing state is restored
+        # so declaration collection can continue with the original request.
+        def _roda_match_terminal_args?(args)
+          return false if args.empty?
+
+          path = @remaining_path
+          captures = @captures.dup
+          @captures.clear
+          begin
+            match_all(args + [TERM])
+          ensure
+            @remaining_path = path
+            @captures.replace(captures)
+          end
+        end
+
         # Yield to the match block and return rack response after the block returns.
         def always
           block_result(yield)

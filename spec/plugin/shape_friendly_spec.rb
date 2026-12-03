@@ -37,14 +37,14 @@ END
     app.plugin :not_allowed
     body.must_equal <<END
 @_layout_locals,@_request,@_request_timer,@_response,@_view_locals
-@_is_verbs,@captures,@env,@remaining_path,@scope
+@_is_verbs,@_not_allowed_allowance_groups,@captures,@env,@remaining_path,@scope
 @body,@content_security_policy,@headers,@length,@skip_content_security_policy,@status
 END
     # Test with plugin module instead of symbol and :scope_instance_variables option
     app.plugin Roda::RodaPlugins::ShapeFriendly, :scope_instance_variables=>[:@app1, :@app2]
     body.must_equal <<END
 @_layout_locals,@_request,@_request_timer,@_response,@_view_locals,@app1,@app2
-@_is_verbs,@captures,@env,@remaining_path,@scope
+@_is_verbs,@_not_allowed_allowance_groups,@captures,@env,@remaining_path,@scope
 @body,@content_security_policy,@headers,@length,@skip_content_security_policy,@status
 END
   end
