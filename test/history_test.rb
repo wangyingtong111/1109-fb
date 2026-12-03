@@ -92,6 +92,43 @@ class HistoryTest < TestCaseClass
     end
   end
 
+  test "should retain each effective occurrence when a slug is reused" do
+    transaction do
+      record = model_class.create! name: "alpha"
+      record.update! name: "beta", slug: nil
+      record.update! name: "alpha", slug: nil
+
+      history = record.slug_history
+      assert_equal %w[alpha beta alpha], history.map(&:slug)
+
+      history.each_with_index do |entry, index|
+        entry.update_columns(created_at: Time.utc(2026, index + 1, 1))
+      end
+
+      first, = record.slug_history
+
+      assert_equal Time.utc(2026, 2, 1), first.effective_until
+      assert_equal "alpha", record.slug_at(Time.utc(2026, 1, 1))
+      assert_equal "beta", record.slug_at(Time.utc(2026, 2, 1))
+      assert_equal "alpha", record.slug_at(Time.utc(2026, 3, 1))
+      assert_nil record.slug_state_at("alpha", Time.utc(2026, 2, 1))
+
+      assert_equal record, model_class.friendly.find("beta", at: Time.utc(2026, 2, 1))
+      assert_nil model_class.friendly.find("alpha", at: Time.utc(2026, 2, 1), allow_nil: true)
+    end
+  end
+
+  test "should not invent dates for history rows without timing information" do
+    transaction do
+      record = model_class.create! name: "alpha"
+      record.slugs.update_all(created_at: nil)
+
+      assert_equal :missing_start, record.slug_history.first.temporal_status
+      assert_nil record.slug_at(Time.utc(2026, 1, 1))
+      assert_nil model_class.friendly.find("alpha", at: Time.utc(2026, 1, 1), allow_nil: true)
+    end
+  end
+
   test "should maintain history even if current slug is not the most recent one" do
     with_instance_of(model_class) do |record|
       record.name = "current"
@@ -418,6 +455,39 @@ class ScopedHistoryTest < TestCaseClass
         assert_equal("city_id:#{city1.id}", record.slugs.reload.first.scope)
         assert_equal("y", record.slugs.reload.first.slug)
       end
+    end
+  end
+
+  test "should pair temporal reads with the scope effective at that time" do
+    transaction do
+      city1 = City.create!
+      city2 = City.create!
+      record = model_class.create! city: city1, name: "alpha"
+
+      record.slug = nil
+      record.city = city2
+      record.save!
+
+      record.slug = nil
+      record.city = city1
+      record.save!
+
+      history = record.slug_history
+      assert_equal 3, history.length
+      history.each_with_index do |entry, index|
+        entry.update_columns(created_at: Time.utc(2026, index + 1, 1))
+      end
+
+      scope1 = {city_id: city1.id}
+      scope2 = {city_id: city2.id}
+      in_second_city = Time.utc(2026, 2, 1)
+      back_in_first_city = Time.utc(2026, 3, 1)
+
+      assert_equal "alpha", record.slug_at(Time.utc(2026, 1, 1), scope: scope1)
+      assert_nil record.slug_at(in_second_city, scope: scope1)
+      assert_equal "alpha", record.slug_at(in_second_city, scope: scope2)
+      assert_equal "alpha", record.slug_at(back_in_first_city, scope: scope1)
+      assert_nil record.slug_at(back_in_first_city, scope: scope2)
     end
   end
 
