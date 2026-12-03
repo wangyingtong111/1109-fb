@@ -193,4 +193,139 @@ attacher.add_metadata("foo" => "bar")
 attacher.file.metadata #=> { ..., "foo" => "bar" }
 ```
 
+## Metadata sources and refresh contracts
+
+Ordinary `add_metadata` and `refresh_metadata!(replace: true)` keep their
+original merge/replace behavior. When an application needs to distinguish a
+human confirmation, an extractor candidate, an imported value, and an explicit
+clear, the plugin also stores a serializable source ledger in
+`metadata_provenance`.
+
+Record a confirmed business value before a re-analysis:
+
+```rb
+file.confirm_metadata(
+  "description",
+  "Manually confirmed description",
+  source: "manual",
+  confirmation_id: "review-confirmation-42",
+  confirmation_version: 1
+)
+```
+
+Apply one extraction round with a per-field contract. Fields owned by
+`manual` or `import` keep their current confirmed value; extractor-owned
+fields are updated. The receipt records the selected value and every candidate
+that was not adopted:
+
+```rb
+receipt = file.apply_metadata_refresh(
+  { "description" => "Extracted description", "pages" => 12 },
+  contract: {
+    "description" => { owner: "manual" },
+    "pages"       => { owner: "extractor", policy_version: 2 }
+  },
+  round_id: "extraction-round-7",
+  policy_version: 2
+)
+
+file["description"] #=> "Manually confirmed description"
+file["pages"]       #=> 12
+
+receipt["changed_fields"] #=> ["pages"]
+receipt["unadopted"]
+#=> [{ "field" => "description",
+#      "reason" => "manual_confirmation",
+#      "candidate" => { "value" => "Extracted description", ... },
+#      "selected" => { "adopted_value" => "Manually confirmed description", ... } }]
+```
+
+The unadopted candidate remains available in
+`file.metadata_provenance.fields["description"]["candidates"]`. The ledger and
+last receipt are included in `UploadedFile#data` and therefore survive JSON
+serialization and `Shrine.uploaded_file(JSON.parse(file.to_json))`.
+
+A confirmation can be revoked when the reviewer withdraws it. The next
+contract-aware refresh can then adopt the extractor candidate:
+
+```rb
+file.revoke_metadata_confirmation("description", confirmation_version: 2, reason: "review_withdrawn")
+file.apply_metadata_refresh(
+  { "description" => "Extracted description" },
+  contract: { "description" => { owner: "extractor" } }
+)
+file["description"] #=> "Extracted description"
+```
+
+Blank text and an explicit clear are separate readings:
+
+```rb
+file.blank_metadata("subtitle", "")
+file.metadata_blank?("subtitle")       #=> true
+file.metadata_reading("subtitle")["blank"] #=> true
+
+file.clear_metadata("notes")
+file.metadata.key?("notes")            #=> false
+file.metadata_cleared?("notes")        #=> true
+file.metadata_reading("notes")["cleared"] #=> true
+```
+
+Version boundaries prevent an older extraction result from overwriting a newer
+revocation or policy change. Candidates can carry their policy and confirmation
+versions, and a save can provide the confirmation snapshot it was based on:
+
+```rb
+candidates = {
+  "title" => Shrine::MetadataProvenance::Candidate.new(
+    "Old title", policy_version: 1, confirmation_version: 1
+  ),
+  "pages" => Shrine::MetadataProvenance::Candidate.new(12, policy_version: 1)
+}
+
+receipt = file.apply_metadata_refresh(
+  candidates,
+  contract: {
+    "title" => { owner: "manual", policy_version: 2 },
+    "pages" => { owner: "extractor", policy_version: 2 }
+  },
+  policy_version: 2,
+  expected_versions: { "title" => 1 }
+)
+
+receipt["conflicts"]
+#=> [{ "field" => "title", "reason" => "stale_confirmation_version", ... },
+#    { "field" => "pages", "reason" => "stale_policy_version", ... }]
+```
+
+Unrelated fields without a version conflict are still applied in the same
+round. Each field decision is stored independently, so one stale field does not
+roll back another field's refresh.
+
+After replacing the underlying file, provenance starts empty for the new
+attachment unless the application explicitly carries selected business
+confirmations across:
+
+```rb
+new_file.carry_metadata_from(old_file, fields: ["description"])
+# or, after attaching a replacement through an attacher:
+attacher.carry_previous_confirmed_metadata!(fields: ["description"])
+```
+
+The carried field keeps its original `confirmation_id`, source, and the source
+attachment id in `carried_from`, so an archived JSON readback can still identify
+which confirmation produced the business value.
+
+The `refresh_metadata` plugin can run registered extractors through this contract
+with `provenance: true`; omitting it keeps the historical merge behavior, and
+`refresh_metadata!(replace: true)` still replaces the metadata hash as before.
+
+```rb
+attacher.refresh_metadata!(
+  provenance: true,
+  contract: { "description" => { owner: "manual" }, "pages" => { owner: "extractor" } },
+  round_id: "refresh-7"
+)
+attacher.file.metadata_refresh_receipt
+```
+
 [add_metadata]: https://github.com/shrinerb/shrine/blob/master/lib/shrine/plugins/add_metadata.rb

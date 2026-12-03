@@ -12,12 +12,34 @@ class Shrine
       end
 
       module FileMethods
-        def refresh_metadata!(replace: false, **)
-          return open { refresh_metadata!(replace:, **) } unless opened?
+        def refresh_metadata!(replace: false, provenance: false, contract: nil, round_id: nil,
+                              policy_version: nil, current_policy_version: nil,
+                              expected_versions: nil, candidate_versions: nil, at: nil, **options)
+          return open do
+            refresh_metadata!(
+              replace:, provenance:, contract:, round_id:, policy_version:,
+              current_policy_version:, expected_versions:, candidate_versions:, at:, **options
+            )
+          end unless opened?
 
-          refreshed_metadata = uploader.send(:get_metadata, self, metadata: true, **)
+          refreshed_metadata = uploader.send(:get_metadata, self, metadata: true, **options)
 
-          @metadata = replace ? refreshed_metadata : @metadata.merge(refreshed_metadata)
+          if replace
+            @metadata = refreshed_metadata
+          elsif provenance && respond_to?(:apply_metadata_refresh)
+            apply_metadata_refresh(
+              refreshed_metadata,
+              contract:,
+              round_id:,
+              policy_version:,
+              current_policy_version:,
+              expected_versions:,
+              candidate_versions:,
+              at:
+            )
+          else
+            @metadata = @metadata.merge(refreshed_metadata)
+          end
         end
       end
     end
