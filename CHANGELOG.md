@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- `Dry::Monads::Validated::Trial`, an identity-keyed summary of a batch of
+  validation actions. It keeps the structured value produced by every row
+  that passed together with the error of every row that failed, each in its
+  own slot, so a failed pre-check no longer discards the reusable values and
+  callers don't have to run the checks a second time. Rows whose
+  requirements were not satisfied are recorded as skipped instead of being
+  treated as failures, and `#rerun` recomputes only the edited rows and their
+  dependents while reusing the previous receipts. `List#partition` and
+  `List#trial` provide the same split for already computed outcomes.
+
 ### Changed
 
 ### Deprecated

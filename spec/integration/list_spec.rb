@@ -41,5 +41,31 @@ RSpec.describe(Dry::Monads::List) do
 
       expect(errors.traverse).to eql(Valid(list["john@doe.me", "John"]))
     end
+
+    it "partitions passed values and failure objects without re-running checks" do
+      outcomes = list::Validated[
+        Valid(7), Invalid(["B"]), Invalid(["C"]), Valid(2)
+      ]
+
+      passed, failed = outcomes.partition
+
+      expect(passed).to eql(list::Validated[7, 2])
+      expect(failed.map(&:error).to_a).to eql([["B"], ["C"]])
+    end
+
+    it "builds an identity-keyed trial from computed outcomes" do
+      outcomes = list::Validated[Valid(7), Invalid(["B"]), Invalid(["C"])]
+
+      expect(outcomes.trial(%i[A B C]).summary).to eql(
+        passed: { A: 7 },
+        failed: %i[B C]
+      )
+    end
+
+    it "rejects an identity list of the wrong size" do
+      outcomes = list::Validated[Valid(7), Invalid(["B"])]
+
+      expect { outcomes.trial([:A]) }.to raise_error(ArgumentError, /ids must match/)
+    end
   end
 end

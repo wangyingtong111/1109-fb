@@ -284,6 +284,52 @@ module Dry
         fmap(Curry).bind { |f| v.fmap { f.(_1) } }
       end
 
+      # Splits the list into the values kept by its successful and failed
+      # members without running the underlying checks again. Each member
+      # stays in its own slot, so a multi-item failure payload is never
+      # merged with another row even when the two share field names.
+      #
+      # Supported for typed lists of {Validated} values. For any other
+      # member type pass a block that returns a true-ish value for the
+      # members to collect in the first list.
+      #
+      # @example
+      #   List::Validated[Valid(7), Invalid(["B"])].partition
+      #   # => [List[7], List[Invalid(["B"])]]
+      #
+      # @return [Array<List>] two lists, matching and non-matching members
+      def partition(predicate = Undefined, &block)
+        split = Undefined.default(predicate, block) || method(:successful_member?)
+
+        selected, rejected = value.partition do |member|
+          split.call(member)
+        end
+
+        unwrap = ->(member) { member.respond_to?(:value!) ? member.value! : member }
+
+        [
+          List.new(selected.map(&unwrap), type),
+          List.new(rejected, type)
+        ]
+      end
+
+      # Builds an identity-keyed {Monads::Validated::Trial} from an already computed
+      # list of validation outcomes. Use this when the business actions were
+      # applied elsewhere: their outcomes are grouped per input row instead
+      # of being flattened into a single error, so the passed values stay
+      # available without running the checks again.
+      #
+      # @param ids [Array<Object>] input row identities, one per list member
+      # @return [Monads::Validated::Trial]
+      def trial(ids)
+        raise ArgumentError, "ids must match the list size" unless ids.size == value.size
+
+        entries = value.each_with_index.map do |member, index|
+          Monads::Validated::Trial::Entry.new(ids[index], member)
+        end
+        Monads::Validated::Trial.new(entries)
+      end
+
       # Returns the List monad.
       #
       # @return [Monad]
@@ -345,6 +391,24 @@ module Dry
       private
 
       def coerce(other) = self.class.coerce(other)
+
+      # Default selector used by {#partition}: keeps the successful branch
+      # of the monads the list can be typed with.
+      def successful_member?(member)
+        if validated_loaded? && member.is_a?(Monads::Validated)
+          member.is_a?(Monads::Validated::Valid)
+        elsif member.respond_to?(:some?)
+          member.some?
+        elsif member.respond_to?(:success?)
+          member.success?
+        else
+          true
+        end
+      end
+
+      def validated_loaded?
+        Monads.autoload?(:Validated).nil? && Monads.const_defined?(:Validated, false)
+      end
 
       # Empty list
       EMPTY = List.new([].freeze).freeze
