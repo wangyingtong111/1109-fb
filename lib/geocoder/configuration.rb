@@ -68,7 +68,8 @@ module Geocoder
       :basic_auth,
       :logger,
       :kernel_logger_level,
-      :cache_options
+      :cache_options,
+      :catalog
     ]
 
     attr_accessor :data
@@ -136,6 +137,7 @@ module Geocoder
         prefix: 'geocoder:',
         expiration: nil
       ]
+      @data[:catalog]       = nil   # default catalog version binding for business material
     end
 
     instance_eval(OPTIONS.map do |option|

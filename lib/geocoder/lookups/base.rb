@@ -159,7 +159,9 @@ module Geocoder
       # something else (like the URL before OAuth encoding).
       #
       def cache_key(query)
-        base_query_url(query) + hash_to_query(cache_key_params(query))
+        key = base_query_url(query) + hash_to_query(cache_key_params(query))
+        binding = query.respond_to?(:catalog_binding) ? query.catalog_binding : nil
+        Geocoder::Catalog.with_binding(key, binding)
       end
 
       def cache_key_params(query)
@@ -242,7 +244,8 @@ module Geocoder
       # The result might or might not be cached.
       #
       def fetch_raw_data(query)
-        key = cache_key(query)
+        binding = query.respond_to?(:catalog_binding) ? query.catalog_binding : nil
+        key = Geocoder::Catalog.with_binding(cache_key(query), binding)
         if cache and body = cache[key]
           @cache_hit = true
         else

@@ -8,7 +8,12 @@ module Geocoder
     end
 
     def execute
-      lookup.search(text, options)
+      binding = catalog_binding
+      if binding
+        Geocoder::Catalog.execute(self, binding) { lookup.search(text, options) }
+      else
+        lookup.search(text, options)
+      end
     end
 
     def to_s
@@ -25,6 +30,15 @@ module Geocoder
       else
         text.to_s.strip
       end
+    end
+
+    ##
+    # Effective version binding for the business catalog used by this query,
+    # or +nil+ when no catalog version was declared (the ordinary lookup
+    # cache path is then used unchanged).
+    #
+    def catalog_binding
+      Geocoder::Catalog.binding_for(options, self)
     end
 
     ##

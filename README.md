@@ -384,6 +384,53 @@ Geocoder::Lookup.all_services.each{|service| Geocoder::Lookup.get(service).cache
 
 Do *not* include the prefix when passing a URL to be expired. Expiring `:all` will only expire keys with the configured prefix -- it will *not* expire every entry in your key/value store.
 
+### Version-bound catalog caching
+
+Business material can be resolved against a local location directory whose regional list is replaced while a place name (for example `Plaza`) stays the same but points at a new physical location. The ordinary cache key (the request URL, or `Query.sanitized_text` for a simple in-process memo) cannot tell those directories apart. `Geocoder::Catalog` adds an explicit **version binding** whose shareable identity is the real business input together with the supply lookup, the catalog directory and revision, the normalization context and the request conditions/scope.
+
+Declare the binding per block, per call, or globally:
+
+```ruby
+# Block-scoped binding (restored afterwards)
+Geocoder::Catalog.bind(directory: 'regions', version: 'v1') do
+  Geocoder.coordinates('Plaza')   # cached under regions@v1 + default normalization
+end
+
+# Per-call declaration; conditions and normalization context join the key
+Geocoder.search('Plaza', catalog: {
+  directory: 'regions', version: 'v2', normalizer: 'business',
+  conditions: { region: 'South' }
+})
+
+# Or flat options
+Geocoder.coordinates('Plaza', catalog_version: 'v2', catalog_normalizer: 'business')
+
+# Or a default for the whole process
+Geocoder.configure(catalog: { directory: 'regions', version: 'v1' })
+```
+
+Two calls with the same binding reuse one read; switching `version` refetches under a separate key, and switching back to `v1` returns the original `[3, 4]` without borrowing the `v2` value `[5, 6]`. Calls that never declare a catalog version produce the original cache key and keep the existing caching behavior unchanged. The binding token is appended to the Lookup cache key (`Geocoder::Lookup::Base#cache_key` / `fetch_raw_data`) and the catalog result store keeps full candidate lists with per-candidate provenance.
+
+Revocation is scoped, so withdrawing one directory (or one segment/branch of it) removes only matching entries:
+
+```ruby
+Geocoder::Catalog.revoke(directory: 'regions', version: 'v1')          # only regions@v1
+Geocoder::Catalog.revoke_segment('regions', 'v2', 'Central')           # only the Central branch
+Geocoder::Catalog.publish('regions', 'v3', spec)                       # validated before the swap;
+                                                                       # a failure keeps v2 usable
+```
+
+A business confirmation can freeze the candidate list and constraints it was issued against:
+
+```ruby
+receipt = Geocoder::Catalog.confirm('Plaza', results, binding: binding, selected: 'plaza-central')
+receipt.candidates          # the confirmed candidates with stable ids and provenance
+receipt.explain(new_v2)     # why each old candidate is available, relocated, or unavailable
+                            # (segment revoked, removed, normalization changed, ...)
+```
+
+A scoped query (for example `conditions: { region: 'South' }`) that returns an empty list is cached only under that scoped key; it is never stored as the complete candidate list for the same object. See `examples/catalog_version_binding.rb` and `test/unit/catalog_test.rb` for runnable coverage.
+
 In addition to conventional cache stores like Redis, it's possible to keep your cache in the database using `ActiveRecord`. For example see [this gist](https://gist.github.com/shqear93/4b07153b4ca7e4e4a41da492679f6c0e).
 
 
