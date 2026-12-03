@@ -476,6 +476,71 @@ This makes the code for sending a notification neater:
 NewCommentNotifier.with(record: @comment, foo: "bar").deliver
 ```
 
+#### Source-aware recipient normalization
+
+Noticed can optionally resolve recipients from more than one source. Sources
+deduplicate recipients by their polymorphic identity (`recipient_type` plus
+`recipient_id`), so two classes that happen to share an integer id remain two
+different recipients. Each recipient keeps the names of every source that
+recommended them.
+
+```ruby
+class AnnouncementNotifier < ApplicationNotifier
+  deliver_by :archive
+  deliver_by :receipt
+end
+
+sources = {
+  staff: Noticed::RecipientSource.new(:staff, -> { WorkingGroup.staff.members }, channels: [:archive]),
+  desk:  Noticed::RecipientSource.new(:desk,  -> { WorkingGroup.desk.members },  channels: [:receipt])
+}
+
+event = AnnouncementNotifier.with(message: "Hello").deliver(sources, normalize_recipients: true)
+
+notification = event.notifications.find_by(recipient: staff)
+notification.recipient_sources #=> ["staff", "desk"]
+notification.delivery_channels #=> [:archive, :receipt]
+```
+
+Sources may also be passed as a hash of names and lists:
+
+```ruby
+AnnouncementNotifier.deliver({
+  staff: [staff],
+  desk: [staff, desk]
+}, normalize_recipients: true)
+```
+
+Channel policies are merged per source. An `except:` on one source only
+removes that channel from that source; another source may still contribute it.
+The default merge is `:union`; pass `merge: :intersection` when all sources
+must agree. A source may also key channels by recipient class:
+
+```ruby
+Noticed::RecipientSource.new(:groups, -> { members }, channels: {
+  Staff => [:archive],
+  Desk => [:receipt]
+})
+```
+
+Plans can be previewed before publishing. The preview is a stable snapshot while
+`publish` re-evaluates the real source membership:
+
+```ruby
+plan = AnnouncementNotifier.new.recipient_plan_for(sources)
+plan.preview   # entries suggested when the plan was built
+plan.publish   # entries confirmed against current membership
+plan.readback  # channels that were actually scheduled
+plan.explain(:staff)
+```
+
+Normalization is opt-in. Plain recipient lists keep the legacy delivery
+contract, and `normalize_recipients true` can be declared on a notifier (or
+`Noticed.recipient_normalization = true` globally when every notifier should
+normalize). The persisted event stores the preview and final plan so a later
+event job and notification readback use the same recipient and channel
+selection.
+
 ### Custom Noticed Model Methods
 
 In order to extend the Noticed models you'll need to use a concern and a to_prepare block:

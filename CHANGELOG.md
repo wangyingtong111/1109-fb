@@ -1,5 +1,11 @@
 ### Unreleased
 
+* Add optional source-aware recipient normalization. Recipients are deduplicated by
+  polymorphic identity while preserving the source lists that recommended them;
+  source channel policies are merged and the preview/final plan is persisted for
+  delivery job readback. Direct recipient lists keep the existing contract unless
+  `normalize_recipients: true` is passed.
+
 ### 3.2.0
 
 * Add `--parent` option to `rails g noticed:notifier`. Set a default with `config.generators { |g| g.notifier parent: "BaseNotifier" }`

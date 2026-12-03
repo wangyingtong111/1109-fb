@@ -28,6 +28,11 @@ module Noticed
   mattr_accessor :parent_class
   @@parent_class = "Noticed::ApplicationJob"
 
+  # Opt every notifier into source-aware recipient normalization. Individual
+  # notifiers can override this with `normalize_recipients`.
+  mattr_accessor :recipient_normalization
+  @@recipient_normalization = false
+
   class ValidationError < StandardError; end
 
   class ResponseUnsuccessful < StandardError
