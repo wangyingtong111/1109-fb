@@ -11,8 +11,12 @@ from __future__ import annotations
 from typing import Any, Generic, TypeVar
 
 from ...compat import TypeAlias
-from ...errors import DimensionalityError, UndefinedUnitError
-from ...util import UnitsContainer, logger
+from ...errors import (
+    DimensionalityError,
+    MeasurementUnitRoleConflictError,
+    UndefinedUnitError,
+)
+from ...util import UnitsContainer, logger, to_units_container
 from ..plain import GenericPlainRegistry, QuantityT, UnitDefinition, UnitT
 from . import objects
 from .definitions import OffsetConverter, ScaleConverter
@@ -298,6 +302,86 @@ class GenericNonMultiplicativeRegistry(
             )
 
         return value
+
+    def delta_units(
+        self, units: UnitsContainer | str
+    ) -> UnitsContainer:
+        """Return the temperature-difference form of ``units``.
+
+        Absolute offset units (for example ``degC``) get their registered
+        ``delta_`` counterpart, while multiplicative units such as ``kelvin``
+        or ``rankine`` are already valid for a difference and stay as-is.
+        This is deliberately a unit transformation only: values are never
+        shifted by an offset here.
+        """
+
+        units = to_units_container(units, self)
+        if not units:
+            return units
+
+        result = self.UnitsContainer()
+        for unit, exponent in units.items():
+            if unit.startswith("delta_"):
+                result = result.add(unit, exponent)
+                continue
+
+            definition = self._units.get(unit)
+            if definition is None:
+                raise UndefinedUnitError(unit)
+
+            if definition.is_multiplicative:
+                result = result.add(unit, exponent)
+                continue
+
+            candidate = "delta_" + unit
+            if candidate not in self._units:
+                raise MeasurementUnitRoleConflictError("delta", units)
+            result = result.add(candidate, exponent)
+
+        return result
+
+    def point_units(
+        self, units: UnitsContainer | str
+    ) -> UnitsContainer:
+        """Return ``units`` unchanged, rejecting explicit delta units."""
+
+        units = to_units_container(units, self)
+        if any(unit.startswith("delta_") for unit in units):
+            raise MeasurementUnitRoleConflictError("point", units)
+        return units
+
+    def convert_delta(
+        self,
+        value: T,
+        src: UnitsContainer | str,
+        dst: UnitsContainer | str,
+        inplace: bool = False,
+        **ctx_kwargs: Any,
+    ) -> T:
+        """Convert a temperature *change* using only scale conversions.
+
+        Unlike :meth:`convert`, this never applies an affine offset to the
+        source or destination unit.  Consequently ``10 degC`` (when declared
+        as a change) converts to ``18 delta_degF`` instead of ``50 degF``.
+        """
+
+        return self.convert(
+            value, self.delta_units(src), self.delta_units(dst), inplace, **ctx_kwargs
+        )
+
+    def convert_point(
+        self,
+        value: T,
+        src: UnitsContainer | str,
+        dst: UnitsContainer | str,
+        inplace: bool = False,
+        **ctx_kwargs: Any,
+    ) -> T:
+        """Convert an absolute point, rejecting explicit delta units."""
+
+        return self.convert(
+            value, self.point_units(src), self.point_units(dst), inplace, **ctx_kwargs
+        )
 
 
 class NonMultiplicativeRegistry(

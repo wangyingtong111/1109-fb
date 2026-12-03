@@ -1114,6 +1114,36 @@ class GenericPlainRegistry(Generic[QuantityT, UnitT], metaclass=RegistryMeta):
 
         return self._convert(value, src, dst, inplace, **ctx_kwargs)
 
+    def record(
+        self,
+        value,
+        units,
+        role=None,
+        *,
+        calibration=None,
+        record_id: str | None = None,
+        definition_id: str | None = None,
+        metadata=None,
+    ):
+        """Create a role-tagged :class:`pint.RecordedQuantity`.
+
+        This is a thin convenience wrapper around the quantity itself; plain
+        ``Quantity`` construction and conversion are unchanged.
+        """
+
+        from ...records import RecordedQuantity
+
+        return RecordedQuantity(
+            value,
+            units,
+            role=role,
+            registry=self,
+            calibration=calibration,
+            record_id=record_id,
+            definition_id=definition_id,
+            metadata=metadata,
+        )
+
     def _convert(
         self,
         value: T,

@@ -534,9 +534,90 @@ class PlainQuantity(Generic[MagnitudeT], PrettyIPython, SharedRegistryObject):
         """
         other = to_units_container(other, self._REGISTRY)
 
+        role = ctx_kwargs.pop("role", None)
+        if role is not None:
+            from ...records import MeasurementRole, coerce_role
+
+            effective_role = coerce_role(role)
+            if effective_role is MeasurementRole.UNDETERMINED:
+                from ...errors import UndeterminedMeasurementRoleError
+
+                raise UndeterminedMeasurementRoleError(self)
+
+            if effective_role is MeasurementRole.POINT:
+                other = self._REGISTRY.point_units(other)
+                if contexts:
+                    with self._REGISTRY.context(*contexts, **ctx_kwargs):
+                        magnitude = self._REGISTRY.convert_point(
+                            self._magnitude, self._units, other
+                        )
+                else:
+                    magnitude = self._REGISTRY.convert_point(
+                        self._magnitude,
+                        self._units,
+                        other,
+                        **ctx_kwargs,
+                    )
+            else:
+                other = self._REGISTRY.delta_units(other)
+                if contexts:
+                    with self._REGISTRY.context(*contexts, **ctx_kwargs):
+                        magnitude = self._REGISTRY.convert_delta(
+                            self._magnitude, self._units, other
+                        )
+                else:
+                    magnitude = self._REGISTRY.convert_delta(
+                        self._magnitude,
+                        self._units,
+                        other,
+                        **ctx_kwargs,
+                    )
+
+            return self.__class__(magnitude, other)
+
         magnitude = self._convert_magnitude_not_inplace(other, *contexts, **ctx_kwargs)
 
         return self.__class__(magnitude, other)
+
+    def as_record(
+        self,
+        role=None,
+        *,
+        calibration=None,
+        record_id: str | None = None,
+        definition_id: str | None = None,
+        metadata=None,
+        original_unit: str | None = None,
+    ):
+        """Attach an explicit point/change business role to this quantity.
+
+        No conversion is performed.  The returned
+        :class:`pint.records.RecordedQuantity` keeps the original magnitude
+        and unit, while role-aware conversion can use Pint's affine or delta
+        paths as appropriate.
+        """
+
+        from ...records import RecordedQuantity
+
+        return RecordedQuantity.from_quantity(
+            self,
+            role=role,
+            calibration=calibration,
+            record_id=record_id,
+            definition_id=definition_id,
+            metadata=metadata,
+            original_unit=original_unit,
+        )
+
+    def as_point(self, **kwargs):
+        """Return this quantity as a recorded absolute point."""
+
+        return self.as_record("point", **kwargs)
+
+    def as_delta(self, **kwargs):
+        """Return this quantity as a recorded temperature change."""
+
+        return self.as_record("delta", **kwargs)
 
     def ito_root_units(self) -> None:
         """Return PlainQuantity rescaled to root units."""

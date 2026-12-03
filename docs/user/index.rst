@@ -12,6 +12,7 @@ examples that describe many common tasks that you can accomplish with pint.
     defining-quantities
     formatting
     nonmult
+    typed-records
     log_units
     angular_frequency
     contexts

@@ -3,7 +3,9 @@ Pint Changelog
 
 0.26 (unreleased)
 -----------------
-Nothing changed yet.
+- Add role-tagged temperature records for point/change columns, including
+  calibration-aware drop checks, localized report failures, and revisioned
+  corrections. Ordinary `Quantity` behavior is unchanged.
 
 
 0.25.2 (2025-11-06)

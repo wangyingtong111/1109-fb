@@ -263,6 +263,62 @@ class LogarithmicUnitCalculusError(PintTypeError):
         return self.__class__, (self.units1, self.units2)
 
 
+class MeasurementRoleError(PintTypeError):
+    """Base error for a quantity whose business role is ambiguous or wrong."""
+
+
+class UndeterminedMeasurementRoleError(MeasurementRoleError, ValueError):
+    """Raised when a recorded value has no declared point/delta role."""
+
+    def __init__(self, value: ty.Any, msg: str = "") -> None:
+        self.value = value
+        self.msg = msg
+
+    def __str__(self) -> str:
+        base = (
+            f"The measurement role of {self.value!r} is undetermined; "
+            "declare it as a point or a change before converting it."
+        )
+        return base if not self.msg else f"{base} {self.msg}"
+
+    def __reduce__(self):
+        return self.__class__, (self.value, self.msg)
+
+
+class MeasurementRoleMismatchError(MeasurementRoleError):
+    """Raised when a point is compared with, or converted as, a change."""
+
+    def __init__(self, left: ty.Any, right: ty.Any) -> None:
+        self.left = left
+        self.right = right
+
+    def __str__(self) -> str:
+        return (
+            "Cannot compare or combine a temperature point with a temperature "
+            f"change ({self.left!r} vs {self.right!r})."
+        )
+
+    def __reduce__(self):
+        return self.__class__, (self.left, self.right)
+
+
+class MeasurementUnitRoleConflictError(MeasurementRoleError, ValueError):
+    """Raised when the declared role contradicts the explicit unit kind."""
+
+    def __init__(self, role: ty.Any, units: ty.Any) -> None:
+        self.role = role
+        self.units = units
+
+    def __str__(self) -> str:
+        return (
+            f"The declared measurement role {self.role!r} conflicts with the "
+            f"explicit unit kind {self.units!r}."
+        )
+
+    def __reduce__(self):
+        return self.__class__, (self.role, self.units)
+
+
 class UnitStrippedWarning(UserWarning, PintError):
     msg: str
 
