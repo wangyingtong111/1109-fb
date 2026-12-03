@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .types.definitions import _DataTypeDef
+    from .engine.verdict import MissingReason
 
 
 class _UNDEFINED(object):
@@ -424,3 +425,17 @@ class ChainExhaustedError(EvaluationError):
         # EngineError doesn't initialize the arguments so they would include *thing* when it's passed positionally, set
         # them to the message to keep its contents out of anything that serializes them
         self.args = (self.message,)
+
+class _IndeterminateEvaluation(BaseException):
+    """
+    An internal, non-public control-flow signal raised while a rule is being evaluated in the three-valued (reasoned)
+    mode to carry one or more :py:class:`~rule_engine.engine.verdict.MissingReason` records up the AST. It inherits from
+    :py:exc:`BaseException` so ordinary ``except Exception`` handlers (such as the one wrapping builtin function calls)
+    never swallow it; it is only caught where three-valued truth tables are applied and by :py:meth:`.Rule.inspect`.
+
+    This is deliberately not an :py:class:`EngineError` subclass and is never raised through the public boolean API, so
+    existing two-valued evaluation semantics are left completely untouched.
+    """
+    def __init__(self, reasons: 'list[MissingReason]') -> None:
+        self.reasons: 'list[MissingReason]' = reasons
+        super(_IndeterminateEvaluation, self).__init__('indeterminate evaluation: {0} missing value(s)'.format(len(reasons)))

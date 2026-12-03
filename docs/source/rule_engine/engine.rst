@@ -43,3 +43,19 @@ Classes
    :show-inheritance:
    :special-members: __init__
    :undoc-members:
+
+.. autoclass:: RuleResult
+   :members:
+   :show-inheritance:
+
+.. autoclass:: MissingReason
+   :members:
+   :show-inheritance:
+
+.. autoclass:: AccessTrace
+   :members:
+   :show-inheritance:
+
+.. autoclass:: Verdict
+   :members:
+   :show-inheritance:

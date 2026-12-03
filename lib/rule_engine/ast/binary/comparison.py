@@ -33,7 +33,7 @@
 import functools
 import operator
 import re
-from typing import Any, Callable
+from typing import Any, Callable, TYPE_CHECKING
 
 from ... import errors
 from ...types import DataType, coerce_value
@@ -43,13 +43,58 @@ from ..base import _assert_not_nullable
 from ..literal import StringExpression
 from .base import BinaryExpressionBase
 
+if TYPE_CHECKING:
+    from ...engine.verdict import MissingReason
+
 class LogicExpression(BinaryExpressionBase):
     """A class for representing logical expressions from the grammar text such as "and" and "or"."""
     def _op_and(self, thing: Any) -> bool:
-        return bool(self.left.evaluate(thing) and self.right.evaluate(thing))
+        if not self.context._ternary_enabled:
+            return bool(self.left.evaluate(thing) and self.right.evaluate(thing))
+        left_value, left_error = self.__evaluate_operand(self.left, thing)
+        if left_error is None and not left_value:
+            # the guard is false, so the right half is never selected and its missing values must not be read
+            return False
+        right_value, right_error = self.__evaluate_operand(self.right, thing)
+        if right_error is None and not right_value:
+            return False
+        if left_error is not None or right_error is not None:
+            raise errors._IndeterminateEvaluation(self.__merge_reasons(left_error, right_error))
+        return True
 
     def _op_or(self, thing: Any) -> bool:
-        return bool(self.left.evaluate(thing) or self.right.evaluate(thing))
+        if not self.context._ternary_enabled:
+            return bool(self.left.evaluate(thing) or self.right.evaluate(thing))
+        left_value, left_error = self.__evaluate_operand(self.left, thing)
+        if left_error is None and left_value:
+            # the disjunct is independently satisfied; the right half is never selected
+            return True
+        right_value, right_error = self.__evaluate_operand(self.right, thing)
+        if right_error is None and right_value:
+            return True
+        if left_error is not None or right_error is not None:
+            raise errors._IndeterminateEvaluation(self.__merge_reasons(left_error, right_error))
+        return False
+
+    def __evaluate_operand(self, operand: Any, thing: Any) -> tuple[Any, 'errors._IndeterminateEvaluation | None']:
+        # evaluate one operand, stashing its value or capturing the indeterminate signal so the sibling can still run
+        try:
+            value = operand.evaluate(thing)
+        except errors._IndeterminateEvaluation as error:
+            return None, error
+        return value, None
+
+    @staticmethod
+    def __merge_reasons(
+            left_error: 'errors._IndeterminateEvaluation | None',
+            right_error: 'errors._IndeterminateEvaluation | None'
+    ) -> 'list[MissingReason]':
+        reasons: list[MissingReason] = []
+        if left_error is not None:
+            reasons.extend(left_error.reasons)
+        if right_error is not None:
+            reasons.extend(right_error.reasons)
+        return reasons
 
 class ComparisonExpression(BinaryExpressionBase):
     """A class for representing comparison expressions from the grammar text such as equality checks."""

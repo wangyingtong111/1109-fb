@@ -184,12 +184,17 @@ class GetAttributeExpression(ExpressionBase):
             except (AttributeError, KeyError):
                 default_value = self.context.default_value
                 if default_value is errors.UNDEFINED:
-                    raise errors.ObjectAttributeError(
+                    attribute_error = errors.ObjectAttributeError(
                             self.name,
                             self._object_type,
                             thing=thing,
                             suggestion=suggest_symbol(self.name, self._object_type.attributes.keys())
-                    ) from None
+                    )
+                    if self.context._ternary_enabled:
+                        self.context._indeterminate(self.name, self.__class__.__name__, attribute_error)
+                    raise attribute_error from None
+                if self.context._ternary_enabled:
+                    self.context._record_access(self.name, 'default')
                 value = default_value
             return self._new_value(value, verify_type=False)
 
@@ -216,8 +221,12 @@ class GetAttributeExpression(ExpressionBase):
                     # if there are two suggestions, select the best one
                     suggestion = suggest_symbol(self.name, (attribute_error.suggestion, symbol_error.suggestion))
                 attribute_error.suggestion = suggestion
+                if self.context._ternary_enabled:
+                    self.context._indeterminate(self.name, self.__class__.__name__, attribute_error)
                 raise attribute_error from None
             value = default_value
+            if self.context._ternary_enabled:
+                self.context._record_access(self.name, 'default')
         return self._new_value(value, verify_type=False)
 
     def reduce(self) -> ExpressionBase:
@@ -311,8 +320,12 @@ class GetItemExpression(ExpressionBase):
             value = operator.getitem(resolved_obj, resolved_item)
         except (IndexError, KeyError):
             if self.safe:
+                # safe navigation deliberately turns a missing key/index into None, so it is decided rather than missing
                 return None
-            raise errors.LookupError(resolved_obj, resolved_item)
+            lookup_error = errors.LookupError(resolved_obj, resolved_item)
+            if self.context._ternary_enabled:
+                self.context._indeterminate(str(resolved_item), self.__class__.__name__, lookup_error)
+            raise lookup_error
         return self._new_value(value, verify_type=False)
 
     def reduce(self) -> ExpressionBase:

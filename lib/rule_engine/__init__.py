@@ -40,6 +40,10 @@ from .engine import type_resolver_from_sqlalchemy
 from .engine import Chain
 from .engine import Context
 from .engine import Rule
+from .engine import AccessTrace
+from .engine import MissingReason
+from .engine import RuleResult
+from .engine import Verdict
 
 from .errors import AttributeResolutionError
 from .errors import ChainExhaustedError
@@ -51,6 +55,7 @@ from .errors import SymbolResolutionError
 from .types import DataType
 
 __all__ = (
+    'AccessTrace',
     'AttributeResolutionError',
     'Chain',
     'ChainExhaustedError',
@@ -58,9 +63,12 @@ __all__ = (
     'DataType',
     'EngineError',
     'EvaluationError',
+    'MissingReason',
     'Rule',
+    'RuleResult',
     'RuleSyntaxError',
     'SymbolResolutionError',
+    'Verdict',
     'resolve_attribute',
     'resolve_item',
     'type_resolver_from_dataclass',

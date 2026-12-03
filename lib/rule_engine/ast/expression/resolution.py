@@ -149,13 +149,22 @@ class SymbolExpression(ExpressionBase):
         return "<{0} name={1!r} >".format(self.__class__.__name__, self.name)
 
     def evaluate(self, thing: Any) -> Any:
+        ternary = self.context._ternary_enabled
         try:
             value = self.context.resolve(thing, self.name, scope=self.scope)
-        except errors.SymbolResolutionError:
+        except errors.SymbolResolutionError as resolution_error:
             default_value = self.context.default_value
             if default_value is errors.UNDEFINED:
+                if ternary:
+                    self.context._indeterminate(
+                            self.name,
+                            self.__class__.__name__,
+                            resolution_error
+                    )
                 raise
             value = default_value
+            if ternary:
+                self.context._record_access(self.name, 'default')
         value = self._new_value(value, verify_type=False)
 
         # if the expected result type is undefined, return the value

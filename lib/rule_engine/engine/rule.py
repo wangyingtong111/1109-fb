@@ -36,6 +36,7 @@ from typing import Any, Iterable, Iterator, TYPE_CHECKING
 from .. import errors
 from ..parser import Parser
 from .context import Context
+from .verdict import RuleResult, Verdict
 
 if TYPE_CHECKING:
     import graphviz
@@ -86,6 +87,60 @@ class Rule(object):
         """
         yield from (thing for thing in things if self.matches(thing))
 
+    def inspect(self, thing: Any) -> RuleResult:
+        """
+        Evaluate the rule against *thing* using three-valued logic and return a :py:class:`.RuleResult` that separates a
+        definite :py:attr:`~.verdict.Verdict.NO_MATCH` from an :py:attr:`~.verdict.Verdict.INDETERMINATE` outcome.
+
+        When a value that an actually-executed expression needs can not be resolved and the
+        :py:class:`.Context` has no *default_value* for it, the evaluation does not raise: the result is indeterminate
+        and its :py:attr:`~.RuleResult.reasons` identify each missing symbol, attribute or item key together with the
+        original, location-bearing error. Short-circuiting is preserved, so values on a branch that was never selected
+        are neither read nor reported. Hard errors unrelated to a missing value (such as a type mismatch or an input
+        format failure) still raise as they do for :py:meth:`.matches`.
+
+        The two-valued :py:meth:`.matches` and :py:meth:`.filter` methods are unchanged.
+
+        :param thing: The object on which to apply the rule.
+        :return: The three-valued verdict, the resolved value (or :py:data:`~rule_engine.errors.UNDEFINED`), the
+                missing-value reasons and the access trace.
+        :rtype: :py:class:`.RuleResult`
+        """
+        self.context._tls.reset_evaluation()
+        with decimal.localcontext(self.context.decimal_context):
+            with self.context.ternary_evaluation():
+                try:
+                    value = self.statement.evaluate(thing)
+                except errors._IndeterminateEvaluation as indeterminate:
+                    result = RuleResult(
+                            verdict=Verdict.INDETERMINATE,
+                            value=errors.UNDEFINED,
+                            reasons=tuple(indeterminate.reasons),
+                            accesses=tuple(self.context._tls.accesses)
+                    )
+                else:
+                    verdict = Verdict.MATCH if bool(value) else Verdict.NO_MATCH
+                    result = RuleResult(
+                            verdict=verdict,
+                            value=value,
+                            reasons=(),
+                            accesses=tuple(self.context._tls.accesses)
+                    )
+        return result
+
+    def inspect_all(self, things: Iterable[Any]) -> Iterator[tuple[Any, RuleResult]]:
+        """
+        Evaluate each member of *things* with :py:meth:`.inspect`, yielding ``(thing, result)`` pairs without raising on
+        a missing value. This lets a caller partition a batch into accepted
+        (:py:attr:`~.verdict.Verdict.MATCH`), rejected (:py:attr:`~.verdict.Verdict.NO_MATCH`) and pending
+        (:py:attr:`~.verdict.Verdict.INDETERMINATE`) items and re-send only the pending ones once their missing values
+        are supplied.
+
+        :param things: The collection of objects to iterate over.
+        """
+        for thing in things:
+            yield thing, self.inspect(thing)
+
     @classmethod
     def is_valid(cls, text: str, context: Context | None = None) -> bool:
         """
@@ -114,7 +169,7 @@ class Rule(object):
         :return: The value the rule evaluates to. Unlike the :py:meth:`.matches` method, this is not necessarily a
                 boolean.
         """
-        self.context._tls.reset()
+        self.context._tls.reset_evaluation()
         with decimal.localcontext(self.context.decimal_context):
             return self.statement.evaluate(thing)
 

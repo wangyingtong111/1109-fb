@@ -657,6 +657,39 @@ will be added in addition to the default builtin symbols.
                timezone=self.default_timezone
            )
 
+Three-Valued (Reasoned) Evaluation
+----------------------------------
+The :py:meth:`~engine.Rule.matches` and :py:meth:`~engine.Rule.filter` methods are two-valued: an object matches or it
+does not, and a symbol that can not be resolved raises an exception. Qualification style workflows instead need to tell
+apart an object that is *definitely* rejected from one that is merely undecided because an input value is missing, so
+that the missing values can be requested and re-evaluated without re-judging anything already decided.
+
+:py:meth:`~engine.Rule.inspect` evaluates a rule using Kleene three-valued logic and returns a
+:py:class:`~engine.RuleResult`. Its :py:class:`~engine.Verdict` is one of :py:attr:`~engine.Verdict.MATCH`,
+:py:attr:`~engine.Verdict.NO_MATCH` or :py:attr:`~engine.Verdict.INDETERMINATE`.
+
+.. code-block:: python
+
+   rule = rule_engine.Rule('limit > 0 and region == "east"')
+   rule.inspect({'limit': 0})                          # NO_MATCH (the guard is false; region is never read)
+   rule.inspect({'limit': 3})                          # INDETERMINATE (region is missing)
+   rule.inspect({'limit': 5, 'region': 'east'})       # MATCH
+
+When an actually-executed expression needs a value that is absent and the :py:class:`~engine.Context` has no
+*default_value*, the result is :py:attr:`~engine.Verdict.INDETERMINATE` instead of raising. Its
+:py:attr:`~engine.RuleResult.reasons` are :py:class:`~engine.MissingReason` records naming the missing symbol,
+attribute or item key, the AST node that accessed it and the original, location-bearing error. Short-circuiting is
+preserved, so a branch that is never selected never reads or reports missing values. Errors unrelated to a missing
+value, such as a type mismatch or an input format failure, still raise exactly as they do for
+:py:meth:`~engine.Rule.matches`.
+
+:py:meth:`~engine.Rule.inspect_all` applies :py:meth:`~engine.Rule.inspect` to a whole batch and yields
+``(thing, result)`` pairs, allowing a caller to keep the accepted and rejected items and re-send only the pending ones
+once their missing values are supplied. Each :py:class:`~engine.RuleResult` also carries an
+:py:attr:`~engine.RuleResult.accesses` trace recording every name that was resolved and where its value came from
+(``'input'``, ``'assignment'``, ``'builtin'`` or ``'default'``). When a *default_value* is configured the existing
+boolean semantics are unchanged; the trace then marks the resolved name with the ``'default'`` source.
+
 Rule Inspection
 ---------------
 There are a few techniques that can be used to inspect a rule object.

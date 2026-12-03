@@ -52,6 +52,7 @@ from ..types import DataType, _DataTypeDef
 from ..types.definitions import _original_undefined
 
 from ._attribute_resolver import _AttributeResolver
+from . import verdict as _verdict
 
 import dateutil.tz
 
@@ -223,14 +224,28 @@ class _ThreadLocalStorage(object):
     if a context is used by one or more rules that are being evaluated simultaneously in multiple threads, that the
     states are kept isolated.
     """
-    __slots__ = ('assignment_scopes', 'regex_groups')
+    __slots__ = ('assignment_scopes', 'regex_groups', 'ternary', 'accesses')
     assignment_scopes: 'collections.deque[dict[str, ast.Assignment]]'
     regex_groups: tuple[str | None, ...] | None
+    ternary: bool
+    accesses: list[_verdict.AccessTrace]
     def __init__(self) -> None:
         self.assignment_scopes = collections.deque()
         self.regex_groups = None
+        self.ternary = False
+        self.accesses = []
 
     def reset(self) -> None:
+        self.assignment_scopes.clear()
+        self.regex_groups = None
+        self.ternary = False
+        self.accesses.clear()
+
+    def reset_evaluation(self) -> None:
+        """
+        Reset the per-evaluation state (assignment scopes and regex groups) without touching the three-valued mode or
+        its access trace, which live for the whole :py:meth:`.Rule.inspect` call.
+        """
         self.assignment_scopes.clear()
         self.regex_groups = None
 
@@ -423,6 +438,36 @@ class Context(object):
         assert isinstance(storage, _ThreadLocalStorage)
         return storage
 
+    @property
+    def _ternary_enabled(self) -> bool:
+        # whether the current evaluation is running in three-valued (reasoned) mode, see Rule.inspect
+        return self._tls.ternary
+
+    @contextlib.contextmanager
+    def ternary_evaluation(self) -> Iterator[None]:
+        """
+        Enable three-valued (reasoned) evaluation for the current thread. Missing values then raise the internal
+        :py:class:`~rule_engine.errors._IndeterminateEvaluation` signal carrying :py:class:`.verdict.MissingReason`
+        records instead of propagating :py:exc:`~rule_engine.errors.EngineError`, and every symbol resolution is
+        recorded for the verdict's access trace. The state is thread-local and is always cleared on exit.
+        """
+        storage = self._tls
+        storage.ternary = True
+        storage.accesses = []
+        try:
+            yield
+        finally:
+            storage.ternary = False
+            storage.accesses = []
+
+    def _record_access(self, name: str, source: str) -> None:
+        if self._tls.ternary:
+            self._tls.accesses.append(_verdict.AccessTrace(name=name, source=source))
+
+    def _indeterminate(self, name: str, node: str, error: errors.EngineError) -> None:
+        """Raise the internal indeterminate signal carrying a single, location-bearing missing-value reason."""
+        raise errors._IndeterminateEvaluation([_verdict.MissingReason(name=name, node=node, error=error)])
+
     def resolve(self, thing: Any, name: str, scope: str | None = None) -> Any:
         """
         The method to use for resolving symbols names to values. This function must return a compatible value for the
@@ -440,12 +485,18 @@ class Context(object):
         if scope == builtins.Builtins.scope_name:
             thing = self.builtins
         if isinstance(thing, builtins.Builtins):
-            return resolve_item(thing, name)
+            value = resolve_item(thing, name)
+            self._record_access(name, 'builtin')
+            return value
         if scope is None:
             for assignments in self._tls.assignment_scopes:
                 if name in assignments:
-                    return assignments[name].value
-            return self.__resolver(thing, name)
+                    value = assignments[name].value
+                    self._record_access(name, 'assignment')
+                    return value
+            value = self.__resolver(thing, name)
+            self._record_access(name, 'input')
+            return value
         raise errors.SymbolResolutionError(name, symbol_scope=scope, thing=thing)
 
     __resolve_attribute = _AttributeResolver()

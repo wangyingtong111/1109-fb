@@ -7,6 +7,23 @@ this list is curated by the development team for note worthy changes.
 Version 5.x.x
 -------------
 
+Version 5.3.0
+^^^^^^^^^^^^^
+
+* Added three-valued (reasoned) rule evaluation through :py:meth:`~rule_engine.engine.Rule.inspect` and
+  :py:meth:`~rule_engine.engine.Rule.inspect_all`. A rule now reports a :py:class:`~rule_engine.engine.Verdict` of
+  ``MATCH``, ``NO_MATCH`` or ``INDETERMINATE`` in a :py:class:`~rule_engine.engine.RuleResult`, separating a definite
+  rejection from an item that is only undecided because an input value is missing. An indeterminate result carries
+  :py:class:`~rule_engine.engine.MissingReason` records that name the missing symbol, attribute or item key, the AST
+  node at which it was accessed and the original, location-bearing error, so a caller can re-send only the pending
+  items. Short-circuiting is preserved: values on a branch that is never selected are neither read nor reported, and an
+  independently-satisfied ``or`` disjunct still decides the whole expression. Each result also records an
+  :py:class:`~rule_engine.engine.AccessTrace` of every name that was resolved and whether its value came from the
+  input, a local assignment, a builtin or the *default_value*. The two-valued
+  :py:meth:`~rule_engine.engine.Rule.matches` and :py:meth:`~rule_engine.engine.Rule.filter` methods, and contexts that
+  define a *default_value*, keep their existing boolean semantics; errors unrelated to a missing value (such as type
+  mismatches and input format failures) still raise.
+
 Version 5.2.0
 ^^^^^^^^^^^^^
 
