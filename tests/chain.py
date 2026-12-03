@@ -42,7 +42,7 @@ import rule_engine
 import rule_engine.engine as engine
 import rule_engine.errors as errors
 
-__all__ = ('ChainEntryTests', 'ChainMutationTests', 'ChainSerializationTests', 'ChainTests')
+__all__ = ('ChainEntryTests', 'ChainMutationTests', 'ChainReceiptTests', 'ChainSerializationTests', 'ChainTests')
 
 class Action(enum.Enum):
     ACCEPT = 'accept'
@@ -395,6 +395,133 @@ class ChainEntryTests(unittest.TestCase):
         self.assertIsInstance(entry, engine.ChainEntry)
         self.assertTrue(entry.rule.matches({'port': 22}))
         self.assertIs(entry.value, Action.ACCEPT)
+
+class ChainReceiptTests(unittest.TestCase):
+    def test_receipt_keeps_snapshot_after_insert(self):
+        chain = engine.Chain([('units >= 7', 'review')], default_value='other')
+        thing = {'units': 7}
+        first = chain.evaluate(thing, receipt=True)
+        chain.insert(0, 'units > 3', 'review')
+        second = chain.evaluate(thing, receipt=True)
+        self.assertIsInstance(first, engine.ChainReceipt)
+        self.assertEqual(first.value, 'review')
+        self.assertEqual(first.entry.rule.text, 'units >= 7')
+        self.assertEqual(first.index, 0)
+        self.assertEqual(second.value, 'review')
+        self.assertEqual(second.entry.rule.text, 'units > 3')
+        self.assertEqual(second.index, 0)
+        # the two decisions have the same business value but still point at different entries
+        self.assertIsNot(first.entry, second.entry)
+        self.assertIsNot(first.entry.rule, second.entry.rule)
+        # the original receipt's position is not recomputed from the current chain
+        self.assertEqual(chain.index(first.entry), 1)
+        self.assertEqual(chain.index(first), 0)
+
+    def test_receipt_default_is_explicit(self):
+        chain = engine.Chain([('units >= 7', 'review')], default_value='review')
+        receipt = chain.evaluate({'units': 1}, receipt=True)
+        self.assertEqual(receipt.value, 'review')
+        self.assertIsNone(receipt.entry)
+        self.assertIsNone(receipt.index)
+        self.assertFalse(receipt.matched)
+        self.assertTrue(receipt.used_default)
+        self.assertEqual(receipt.reason, 'default')
+        self.assertIn('default', receipt.explanation)
+
+    def test_receipt_exhausted_raises(self):
+        chain = engine.Chain([('units >= 7', 'review')])
+        with self.assertRaises(errors.ChainExhaustedError):
+            chain.evaluate({'units': 1}, receipt=True)
+
+    def test_receipt_pickle_and_copy_are_independent(self):
+        chain = engine.Chain([('units >= 7', 'review')], default_value='other')
+        receipt = chain.evaluate({'units': 7}, receipt=True)
+        chain.insert(0, 'units > 3', 'review')
+        for other in (pickle.loads(pickle.dumps(receipt)), copy.deepcopy(receipt)):
+            self.assertEqual(other.value, 'review')
+            self.assertEqual(other.entry.rule.text, 'units >= 7')
+            self.assertEqual(other.index, 0)
+            self.assertEqual(other.evidence, receipt.evidence)
+
+    def test_receipt_does_not_recall_provider(self):
+        calls = []
+        def resolver(thing, name):
+            calls.append(name)
+            return thing[name]
+
+        chain = engine.Chain([('units >= 7', 'review')], context=engine.Context(resolver=resolver))
+        receipt = chain.evaluate({'units': 7}, receipt=True)
+        self.assertEqual(calls, ['units'])
+        # all of these are reads of the stored decision, not new evaluations
+        for _ in range(3):
+            self.assertEqual(receipt.value, 'review')
+            self.assertEqual(receipt.entry.rule.text, 'units >= 7')
+            self.assertEqual(receipt.index, 0)
+            self.assertEqual(receipt.evidence[0].source, 'units')
+            self.assertEqual(receipt.fields[0].value, 7)
+        self.assertEqual(calls, ['units'])
+
+    def test_receipt_caches_fields_across_rules(self):
+        catalog = {'units': 7}
+        calls = []
+        def resolver(thing, name):
+            calls.append(name)
+            if name == 'switch':
+                catalog['units'] = 3
+                return True
+            return catalog[name]
+
+        context = engine.Context(resolver=resolver)
+        chain = engine.Chain([
+            ('units >= 7 and switch and units >= 7', 'review'),
+        ], default_value='other', context=context)
+        receipt = chain.evaluate({}, receipt=True)
+        self.assertEqual(receipt.value, 'review')
+        self.assertEqual(calls, ['units', 'switch'])
+        self.assertEqual([field.cached for field in receipt.fields], [False, False, True])
+        self.assertEqual([field.value for field in receipt.fields], [7, True, 7])
+        # a new request sees the new directory value and no longer matches
+        self.assertEqual(chain.evaluate({}, receipt=True).value, 'other')
+
+    def test_receipt_uses_rule_specific_contexts(self):
+        DecisionPacket = collections.namedtuple('DecisionPacket', ('first_units', 'other_units'))
+        first_context = engine.Context(resolver=engine.resolve_attribute)
+        first_rule = engine.Rule('first_units >= 7', context=first_context)
+        second_context = engine.Context(resolver=lambda thing, name: getattr(thing, 'other_' + name))
+        second_rule = engine.Rule('units >= 7', context=second_context)
+        chain = engine.Chain([(first_rule, 'first'), (second_rule, 'second')], default_value='other')
+        receipt = chain.evaluate(DecisionPacket(first_units=7, other_units=0), receipt=True)
+        self.assertEqual(receipt.value, 'first')
+        self.assertIs(receipt.entry.rule, first_rule)
+        self.assertIs(receipt.entry.rule.context, first_context)
+        receipt = chain.evaluate(DecisionPacket(first_units=0, other_units=7), receipt=True)
+        self.assertEqual(receipt.value, 'second')
+        self.assertIs(receipt.entry.rule, second_rule)
+        self.assertIs(receipt.entry.rule.context, second_context)
+
+    def test_receipt_records_view_sources(self):
+        view = engine.SymbolView({'units': engine.FieldBinding('work_units')})
+        chain = engine.Chain([('units >= 7', 'review')], default_value='other').derive(view)
+        receipt = chain.evaluate({'work_units': 7}, receipt=True)
+        self.assertEqual(receipt.value, 'review')
+        self.assertEqual(receipt.evidence[0], engine.ResolutionTrace('units', 'work_units', False))
+        self.assertEqual(receipt.fields[0].source, 'work_units')
+        self.assertEqual(receipt.fields[0].value, 7)
+
+    def test_old_api_and_aliases(self):
+        chain = engine.Chain([('units >= 7', 'review')], default_value='other')
+        self.assertEqual(chain.evaluate({'units': 7}), 'review')
+        self.assertEqual(chain.find({'units': 7}).rule.text, 'units >= 7')
+        for method in (chain.evaluate_receipt, chain.evaluate_with_receipt, chain.evaluate_detailed, chain.decide, chain.receipt):
+            with self.subTest(method=method.__name__):
+                self.assertIsInstance(method({'units': 7}), engine.ChainReceipt)
+        self.assertIsInstance(chain.find({'units': 7}, receipt=True), engine.ChainReceipt)
+        no_match = chain.find({'units': 1}, receipt=True)
+        self.assertIs(no_match.value, errors.UNDEFINED)
+        self.assertFalse(no_match.used_default)
+        default_chain = engine.Chain([('units >= 7', 'review')], default_value='other', receipt=True)
+        self.assertIsInstance(default_chain.evaluate({'units': 7}), engine.ChainReceipt)
+        self.assertEqual(default_chain.evaluate({'units': 7}, receipt=False), 'review')
 
 class ChainMutationTests(unittest.TestCase):
     def test_chain_append(self):

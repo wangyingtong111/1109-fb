@@ -32,6 +32,27 @@ Classes
    :members:
    :show-inheritance:
 
+.. autoclass:: ChainReceipt
+   :members:
+   :show-inheritance:
+
+.. autoclass:: FieldBinding
+   :members:
+   :show-inheritance:
+
+.. autoclass:: FieldEvidence
+   :members:
+   :show-inheritance:
+
+.. autoclass:: ResolutionTrace
+   :members:
+   :show-inheritance:
+
+.. autoclass:: SymbolView
+   :members:
+   :show-inheritance:
+   :special-members: __init__
+
 .. autoclass:: Context
    :members:
    :show-inheritance:

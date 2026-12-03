@@ -7,6 +7,22 @@ this list is curated by the development team for note worthy changes.
 Version 5.x.x
 -------------
 
+Unreleased
+^^^^^^^^^^
+
+* Added :py:class:`~rule_engine.engine.ChainReceipt` and the optional *receipt* argument to
+  :py:meth:`~rule_engine.engine.Chain.evaluate`. A receipt captures the selected value, matching entry and its
+  position in the evaluated snapshot, whether the chain default was used, and the source of every field that was
+  actually resolved. Reading the receipt never evaluates the rules or calls a provider again.
+* Chain evaluation with a receipt caches resolved fields for the duration of that request. If a provider, directory
+  or rule-specific context changes while the chain is running, a later rule reuses the interpretation that earlier
+  rules already adopted instead of reading the same field through the newer view.
+* Added :py:class:`~rule_engine.engine.SymbolView`, :py:class:`~rule_engine.engine.FieldBinding` and
+  :py:meth:`~rule_engine.engine.Chain.derive` for deriving a trial chain that reinterprets selected symbols without
+  modifying the published chain. :py:class:`~rule_engine.engine.ResolutionTrace` records the source of each
+  resolution, and :py:meth:`~rule_engine.engine.SymbolView.trace` is available when a caller wants to collect those
+  traces outside a receipt.
+
 Version 5.2.0
 ^^^^^^^^^^^^^
 

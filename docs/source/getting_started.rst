@@ -289,6 +289,39 @@ with the entries in the slice and the same default value and context as the orig
 the chain without its last entry. Adding or removing entries in either chain afterwards does not change the other. Like
 other containers, a chain without any entries is falsy, even when it has a default value.
 
+Decision Receipts
+^^^^^^^^^^^^^^^^^
+Passing ``receipt=True`` to :py:meth:`~engine.Chain.evaluate` evaluates the chain once and returns a
+:py:class:`~engine.ChainReceipt` instead of the bare value. The receipt records the value, the matching
+:py:class:`~engine.ChainEntry`, and the entry's position in the snapshot that was evaluated. If no entry matched, the
+receipt has ``entry`` and ``index`` set to ``None`` and ``used_default`` set to ``True``, so a default result is
+distinguishable from a rule that happens to return the same value.
+
+.. code-block:: python
+
+   chain = rule_engine.Chain([('units >= 7', 'review')], default_value='other')
+   first = chain.evaluate({'units': 7}, receipt=True)
+   first.entry.rule.text
+   # => 'units >= 7'
+   first.index
+   # => 0
+
+   chain.insert(0, 'units > 3', 'review')
+   second = chain.evaluate({'units': 7}, receipt=True)
+   second.entry.rule.text
+   # => 'units > 3'
+   first.entry.rule.text
+   # => 'units >= 7'
+
+Reading a receipt does not evaluate the rules again. Its :py:attr:`~engine.ChainReceipt.evidence` records the source
+of each field that was resolved while the decision was being made. Resolutions are cached for that one evaluation, so a
+later rule cannot change how an already-read field was interpreted even if a provider or directory changes midway
+through a batch. A receipt is independent of the current chain position and can be pickled with the original business
+record.
+
+The optional :py:class:`~engine.SymbolView` and :py:meth:`~engine.Chain.derive` APIs can be used when a trial chain
+needs to reinterpret selected symbols without changing the published rules.
+
 Serialization
 ^^^^^^^^^^^^^
 A chain can be serialized with :py:mod:`pickle` as long as its context, rules and values can be. In the examples above,

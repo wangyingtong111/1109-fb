@@ -38,8 +38,22 @@ from .engine import type_resolver_from_dataclass
 from .engine import type_resolver_from_dict
 from .engine import type_resolver_from_sqlalchemy
 from .engine import Chain
+from .engine import ChainDecision
+from .engine import ChainDecisionReceipt
+from .engine import ChainEvaluation
+from .engine import ChainReceipt
+from .engine import ChainResult
+from .engine import ChainVerdict
+from .engine import DecisionReceipt
+from .engine import EvaluationReceipt
 from .engine import Context
+from .engine import FieldBinding
 from .engine import Rule
+from .engine import FieldEvidence
+from .engine import iter_rule_symbols
+from .engine import make_view_context
+from .engine import ResolutionTrace
+from .engine import SymbolView
 
 from .errors import AttributeResolutionError
 from .errors import ChainExhaustedError
@@ -53,13 +67,27 @@ from .types import DataType
 __all__ = (
     'AttributeResolutionError',
     'Chain',
+    'ChainDecision',
+    'ChainDecisionReceipt',
+    'ChainEvaluation',
+    'ChainReceipt',
+    'ChainResult',
+    'ChainVerdict',
     'ChainExhaustedError',
     'Context',
     'DataType',
+    'DecisionReceipt',
     'EngineError',
     'EvaluationError',
+    'EvaluationReceipt',
+    'FieldBinding',
+    'FieldEvidence',
+    'iter_rule_symbols',
+    'make_view_context',
     'Rule',
+    'ResolutionTrace',
     'RuleSyntaxError',
+    'SymbolView',
     'SymbolResolutionError',
     'resolve_attribute',
     'resolve_item',

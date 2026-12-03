@@ -32,4 +32,14 @@
 
 from .context import resolve_attribute, resolve_item, type_resolver_from_dataclass, type_resolver_from_dict, type_resolver_from_sqlalchemy, Context
 from .rule import Rule, DebugRule
-from .chain import Chain, ChainEntry
+from .chain import Chain, ChainEntry, ChainReceipt
+from .evidence import FieldEvidence, ResolutionTrace
+from .view import FieldBinding, SymbolView, iter_rule_symbols, make_view_context
+
+ChainDecision = ChainReceipt
+ChainDecisionReceipt = ChainReceipt
+ChainEvaluation = ChainReceipt
+ChainResult = ChainReceipt
+ChainVerdict = ChainReceipt
+DecisionReceipt = ChainReceipt
+EvaluationReceipt = ChainReceipt

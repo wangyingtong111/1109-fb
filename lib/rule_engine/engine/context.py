@@ -52,6 +52,7 @@ from ..types import DataType, _DataTypeDef
 from ..types.definitions import _original_undefined
 
 from ._attribute_resolver import _AttributeResolver
+from .evidence import _MISSING, active_session
 
 import dateutil.tz
 
@@ -423,6 +424,20 @@ class Context(object):
         assert isinstance(storage, _ThreadLocalStorage)
         return storage
 
+    @property
+    def resolver(self) -> Callable[[Any, str], Any]:
+        """
+        The callback that resolves symbol names to values for the default (``None``) scope.
+        """
+        return self.__resolver
+
+    @property
+    def type_resolver(self) -> Callable[[str], _DataTypeDef]:
+        """
+        The callback that resolves symbol names to their parse-time type.
+        """
+        return self.__type_resolver
+
     def resolve(self, thing: Any, name: str, scope: str | None = None) -> Any:
         """
         The method to use for resolving symbols names to values. This function must return a compatible value for the
@@ -445,7 +460,26 @@ class Context(object):
             for assignments in self._tls.assignment_scopes:
                 if name in assignments:
                     return assignments[name].value
-            return self.__resolver(thing, name)
+            session = active_session()
+            if session is None:
+                return self.__resolver(thing, name)
+            resolver = self.__resolver
+            if hasattr(resolver, 'resolution_key'):
+                key = resolver.resolution_key(name, scope)
+            else:
+                key = (id(resolver), name, scope)
+            cached = session.lookup(key)
+            if cached is not _MISSING:
+                return session.reuse(key, name)[0]
+            if hasattr(resolver, 'resolve_with_evidence'):
+                value, source, translated = resolver.resolve_with_evidence(thing, name)
+            else:
+                value, source, translated = resolver(thing, name), name, False
+            provider = getattr(resolver, 'provider_name', None)
+            if provider is None:
+                provider = getattr(resolver, '__qualname__', type(resolver).__name__)
+            session.remember(key, name, source, translated, value, provider)
+            return value
         raise errors.SymbolResolutionError(name, symbol_scope=scope, thing=thing)
 
     __resolve_attribute = _AttributeResolver()
