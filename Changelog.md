@@ -5,6 +5,7 @@ suggestions, ideas and improvements to FriendlyId.
 
 ## Unreleased
 
+* Add: `find_by_historical_friendly_id` to look up which record a slug (optionally within a given scope) pointed to in the past, without affecting the regular finders.
 * Add: `FriendlyId.friendly_id?` and `FriendlyId.unfriendly_id?`. ([#1051](https://github.com/norman/friendly_id/pull/1051))
 * Require Ruby >= 2.7.0. ([#1054](https://github.com/norman/friendly_id/pull/1054))
 * Fix: Correct the Babosa transliteration example; the option is `:transliterate`. ([#1027](https://github.com/norman/friendly_id/pull/1027))

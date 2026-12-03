@@ -77,6 +77,12 @@ module FriendlyId
           # Used to test :scoped and :history together
           add_column :restaurants, :city_id, :integer
 
+          # Used to test :scoped, :history and :simple_i18n together
+          add_column :pages, :team, :string
+          add_column :pages, :slug, :string
+          add_column :pages, :slug_en, :string
+          add_column :pages, :slug_fr, :string
+
           # Used to test candidates
           add_column :cities, :code, :string, limit: 3
 
@@ -108,8 +114,12 @@ module FriendlyId
           %w[authors books publishers]
         end
 
+        def i18n_scoped_tables
+          ["pages"]
+        end
+
         def tables
-          simple_tables + slugged_tables + scoped_tables + paranoid_tables
+          simple_tables + slugged_tables + scoped_tables + paranoid_tables + i18n_scoped_tables
         end
       end
     end

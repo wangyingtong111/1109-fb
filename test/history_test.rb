@@ -49,6 +49,40 @@ class HistoryTest < TestCaseClass
     end
   end
 
+  test "should find record by historical friendly id" do
+    with_instance_of(model_class) do |record|
+      old_friendly_id = record.friendly_id
+      record.name = record.name + "b"
+      record.slug = nil
+      record.save!
+
+      assert_equal record, model_class.friendly.find_by_historical_friendly_id(old_friendly_id)
+      assert_equal record, model_class.friendly.find_by_historical_friendly_id(record.friendly_id)
+      assert_nil model_class.friendly.find_by_historical_friendly_id("no-such-slug")
+    end
+  end
+
+  test "historical lookup should not change the record's current identity" do
+    with_instance_of(model_class) do |record|
+      old_friendly_id = record.friendly_id
+      record.name = record.name + "b"
+      record.slug = nil
+      record.save!
+
+      found = model_class.friendly.find_by_historical_friendly_id(old_friendly_id)
+      assert_equal record.friendly_id, found.friendly_id
+      assert_equal record.to_param, found.to_param
+    end
+  end
+
+  test "historical lookup should reject scope when model is not scoped" do
+    with_instance_of(model_class) do |record|
+      assert_raises(ArgumentError) do
+        model_class.friendly.find_by_historical_friendly_id(record.friendly_id, scope: "elsewhere")
+      end
+    end
+  end
+
   test "should create slug records on each change" do
     transaction do
       model_class.create! name: "hello"
@@ -429,6 +463,119 @@ class ScopedHistoryTest < TestCaseClass
       second_record = model_class.create! city: second_city, name: "x"
 
       assert_equal record.slug, second_record.slug
+    end
+  end
+
+  test "should find record by historical scoped slug after it moved to another scope" do
+    transaction do
+      city1 = City.create!
+      city2 = City.create!
+      record = model_class.create! city: city1, name: "x"
+      record.update! city: city2
+
+      assert_equal record, Restaurant.friendly.find_by_historical_friendly_id("x", scope: city1)
+      assert_equal record, Restaurant.friendly.find_by_historical_friendly_id("x", scope: city1.id)
+      assert_equal record, Restaurant.friendly.find_by_historical_friendly_id("x", scope: {city_id: city1.id})
+      assert_equal record, Restaurant.friendly.find_by_historical_friendly_id("x", scope: {city: city1})
+      assert_equal record, Restaurant.friendly.find_by_historical_friendly_id("x")
+
+      # the stale address does not change the record's current ownership
+      found = Restaurant.friendly.find_by_historical_friendly_id("x", scope: city1)
+      assert_equal city2, found.city
+      assert_equal "x", found.slug
+      assert_equal "x", found.to_param
+
+      # regular relation queries still only accept the current scope
+      assert_equal record, city2.restaurants.friendly.find("x")
+      assert_raises(ActiveRecord::RecordNotFound) { city1.restaurants.friendly.find("x") }
+
+      # addresses never used in a scope do not resolve there
+      assert_nil Restaurant.friendly.find_by_historical_friendly_id("x", scope: City.create!)
+    end
+  end
+
+  test "historical lookup should distinguish equal slugs in different scopes" do
+    transaction do
+      city1 = City.create!
+      city2 = City.create!
+      record1 = model_class.create! city: city1, name: "desk"
+      record2 = model_class.create! city: city2, name: "desk"
+
+      assert_equal record1, Restaurant.friendly.find_by_historical_friendly_id("desk", scope: city1)
+      assert_equal record2, Restaurant.friendly.find_by_historical_friendly_id("desk", scope: city2)
+      assert_equal record2, Restaurant.friendly.find_by_historical_friendly_id("desk")
+    end
+  end
+
+  test "historical lookup should reject incomplete scope values" do
+    transaction do
+      city = City.create!
+      record = model_class.create! city: city, name: "x"
+      assert_raises(ArgumentError) do
+        Restaurant.friendly.find_by_historical_friendly_id(record.friendly_id, scope: [city, city])
+      end
+    end
+  end
+end
+
+class Page < ActiveRecord::Base
+  extend FriendlyId
+  friendly_id :name, use: [:scoped, :history, :simple_i18n], scope: :team
+end
+
+class ScopedHistoryI18nTest < TestCaseClass
+  include FriendlyId::Test
+
+  def model_class
+    Page
+  end
+
+  test "historical lookup explains an old address after moving to another team and locale" do
+    transaction do
+      page = I18n.with_locale(:en) { model_class.create!(name: "Desk", team: "A") }
+      # another article currently holds the "desk" address in team B's English directory
+      other = I18n.with_locale(:en) { model_class.create!(name: "Desk", team: "B") }
+
+      # move the article from team A's English directory to team B's French directory
+      I18n.with_locale(:fr) { page.update!(name: "Bureau", team: "B") }
+
+      assert_equal "B", page.team
+      assert_equal "desk", page.slug_en
+      assert_equal "bureau", page.slug_fr
+
+      # the historical entry point explains who team A's old "desk" address pointed to
+      found = model_class.friendly.find_by_historical_friendly_id("desk", scope: "A")
+      assert_equal page, found
+
+      # ... and where it can be found now, without changing its ownership
+      assert_equal "B", found.team
+      assert_equal "team:B", found.serialized_scope
+      I18n.with_locale(:fr) do
+        assert_equal "bureau", found.friendly_id
+        assert_equal "bureau", found.to_param
+      end
+
+      # the same address in team B's history belongs to the other article
+      assert_equal other, model_class.friendly.find_by_historical_friendly_id("desk", scope: "B")
+      assert_equal other, model_class.friendly.find_by_historical_friendly_id("desk")
+
+      # a normal lookup cannot tell the two current holders of "desk" apart
+      assert_equal [page.id, other.id].sort, model_class.where(slug_en: "desk").pluck(:id).sort
+
+      # team B's French directory only lists the current entries
+      assert_equal [page.id, other.id].sort, model_class.where(team: "B").pluck(:id).sort
+      I18n.with_locale(:fr) do
+        assert_equal page, model_class.where(team: "B").friendly.find("bureau")
+      end
+
+      # the historical identity can be read back in other locale directories
+      I18n.with_locale(:fr) do
+        assert_equal page, model_class.friendly.find(found.friendly_id)
+      end
+
+      # addresses never used in a directory do not resolve there
+      assert_nil model_class.friendly.find_by_historical_friendly_id("bureau", scope: "A")
+      assert_nil model_class.friendly.find_by_historical_friendly_id("desk", scope: "nowhere")
     end
   end
 end
