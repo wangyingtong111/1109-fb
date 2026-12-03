@@ -1,3 +1,7 @@
+## Unreleased
+
+* `derivatives` – Make `Attacher#upload_derivatives` atomic: when uploading one of the files fails, files uploaded during that call are deleted (unless they've meanwhile been retained by another action), and a `Shrine::Plugins::Derivatives::UploadError` is raised, which carries the failed derivative path and the uploaded files (@janko)
+
 ## 3.11.1 (2026-11-22)
 
 * Allow Down 6.x (@janko)

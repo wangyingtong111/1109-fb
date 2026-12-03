@@ -515,6 +515,22 @@ derivatives #=>
 # }
 ```
 
+Uploading multiple derivatives is atomic; if uploading one of the files
+fails, files that were already uploaded during that call are deleted (unless
+they've meanwhile been retained by another action, e.g. merged into the
+current derivatives), and a `Shrine::Plugins::Derivatives::UploadError`
+exception is raised. The exception carries the path of the derivative whose
+upload failed and the files that were uploaded before the failure:
+
+```rb
+begin
+  attacher.add_derivatives(one: file_1, two: file_2)
+rescue Shrine::Plugins::Derivatives::UploadError => error
+  error.path     #=> :two (derivative whose upload failed)
+  error.uploaded #=> [#<Shrine::UploadedFile>] (uploaded files that were reclaimed)
+end
+```
+
 For uploading a single derivative, you can also use the singular
 `Attacher#upload_derivative`:
 

@@ -26,6 +26,20 @@ class Shrine
         uploader::Attacher.include(VersionsCompatibility) if versions_compatibility
       end
 
+      # Raised when uploading a derivative fails as part of uploading
+      # multiple derivatives. Carries the path of the derivative whose
+      # upload failed, and the files that were uploaded before the failure.
+      class UploadError < Error
+        attr_reader :path, :uploaded
+
+        def initialize(path, uploaded)
+          @path     = path
+          @uploaded = uploaded
+
+          super("failed to upload derivative #{path.inspect} (#{uploaded.count} already uploaded)")
+        end
+      end
+
       module AttachmentMethods
         def define_entity_methods(name)
           super if defined?(super)
@@ -241,10 +255,28 @@ class Shrine
         #
         #     hash = attacher.upload_derivatives({ thumb: thumb })
         #     hash[:thumb] #=> #<Shrine::UploadedFile>
+        #
+        # If uploading one of the files fails, files that were uploaded
+        # during this call are deleted (unless they've meanwhile been
+        # retained by another action), and a
+        # `Shrine::Plugins::Derivatives::UploadError` exception is raised,
+        # which carries the failed derivative path and the uploaded files.
         def upload_derivatives(files, **options)
+          uploaded = []
+
           map_derivative(files) do |path, file|
-            upload_derivative(path, file, **options)
+            begin
+              uploaded_file = upload_derivative(path, file, **options)
+            rescue StandardError
+              raise UploadError.new(derivative_path(path), uploaded)
+            end
+
+            uploaded << uploaded_file
+            uploaded_file
           end
+        rescue UploadError => error
+          reclaim_derivatives(error.uploaded)
+          raise
         end
 
         # Uploads the given file and deletes it afterwards.
@@ -543,6 +575,18 @@ class Shrine
             o1 + o2
           else
             o2
+          end
+        end
+
+        # Deletes files that were uploaded during a failed derivatives
+        # upload. Files that have meanwhile been retained by another action
+        # (e.g. merged into current derivatives) are left alone.
+        def reclaim_derivatives(uploaded)
+          retained = []
+          map_derivative(derivatives) { |_, derivative| retained << derivative }
+
+          uploaded.each do |uploaded_file|
+            uploaded_file.delete unless retained.include?(uploaded_file)
           end
         end
 

@@ -660,6 +660,77 @@ describe Shrine::Plugins::Derivatives do
         derivatives = @attacher.upload_derivatives({ "one" => { "two" => io } })
         assert_kind_of Shrine::UploadedFile, derivatives[:one][:two]
       end
+
+      it "reclaims uploaded files when a subsequent upload fails" do
+        @attacher.add_derivative(:public, fakeio("old"))
+        view = @attacher.derivatives
+
+        uploads = 0
+        failing_storage = Class.new(Shrine::Storage::Memory) do
+          define_method :upload do |io, id, **opts|
+            uploads += 1
+            fail Shrine::Error, "storage error" if uploads == 2
+            super(io, id, **opts)
+          end
+        end.new(@shrine.storages[:store].store)
+        @shrine.storages[:store] = failing_storage
+
+        error = assert_raises(Shrine::Plugins::Derivatives::UploadError) do
+          @attacher.add_derivatives({ preview: fakeio("draft"), sealed: fakeio("final") })
+        end
+
+        # error carries the failed path and the uploaded files
+        assert_equal :sealed, error.path
+        assert_equal 1, error.uploaded.count
+        assert_kind_of Shrine::Error, error.cause
+
+        # file uploaded during this operation was reclaimed
+        refute error.uploaded.first.exists?
+
+        # existing derivatives still point to old versions
+        assert_equal "old", @attacher.derivatives[:public].read
+        assert_nil @attacher.derivatives[:preview]
+        assert_nil @attacher.derivatives[:sealed]
+
+        # retry uploads everything again
+        @attacher.add_derivatives({ preview: fakeio("draft"), sealed: fakeio("final") })
+
+        assert_equal "draft", @attacher.derivatives[:preview].read
+        assert_equal "final", @attacher.derivatives[:sealed].read
+        assert_equal "old",   @attacher.derivatives[:public].open.read
+
+        # previously returned view still reflects the old state
+        assert_equal %i[public], view.keys
+        assert_equal "old", view[:public].open.read
+      end
+
+      it "doesn't reclaim uploaded files retained by another action" do
+        attacher = @attacher
+        shrine   = @shrine
+        uploaded_id = nil
+
+        failing_storage = Class.new(Shrine::Storage::Memory) do
+          define_method :upload do |io, id, **opts|
+            if uploaded_id
+              # simulate another action retaining the previously uploaded file
+              retained = shrine.uploaded_file(id: uploaded_id, storage: "store")
+              attacher.merge_derivatives(preview: retained)
+              fail Shrine::Error, "storage error"
+            end
+            super(io, id, **opts)
+            uploaded_id = id
+          end
+        end.new(@shrine.storages[:store].store)
+        @shrine.storages[:store] = failing_storage
+
+        error = assert_raises(Shrine::Plugins::Derivatives::UploadError) do
+          @attacher.add_derivatives({ preview: fakeio("draft"), sealed: fakeio("final") })
+        end
+
+        assert_equal 1, error.uploaded.count
+        assert_equal "draft", @attacher.derivatives[:preview].read
+        assert_nil @attacher.derivatives[:sealed]
+      end
     end
 
     describe "#upload_derivative" do
