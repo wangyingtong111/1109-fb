@@ -40,6 +40,10 @@ from .helpers import get_debug_flag
 from .helpers import get_flashed_messages
 from .helpers import get_load_dotenv
 from .helpers import send_from_directory
+from .linking import LinkResolution
+from .linking import get_link_policy
+from .linking import resolve_link as _resolve_link_engine
+from .linking import resolve_values as _resolve_link_values
 from .sansio.app import App
 from .sessions import SecureCookieSessionInterface
 from .sessions import SessionInterface
@@ -1142,6 +1146,109 @@ class Flask(App):
 
         return asgiref_async_to_sync(func)
 
+    def _url_build_context(
+        self,
+        endpoint: str,
+        _external: bool | None,
+        _scheme: str | None,
+    ) -> tuple[str, MapAdapter, bool]:
+        """Resolve the endpoint (including a leading ``.``), the URL adapter
+        and the effective ``_external`` flag for URL generation.
+
+        Shared by :meth:`url_for` and :meth:`resolve_link` so both entry
+        points honor the active request/app context identically.
+        """
+        if (ctx := _cv_app.get(None)) is not None and ctx.has_request:
+            url_adapter = ctx.url_adapter
+            blueprint_name = ctx.request.blueprint
+
+            # If the endpoint starts with "." and the request matches a
+            # blueprint, the endpoint is relative to the blueprint.
+            if endpoint[:1] == ".":
+                if blueprint_name is not None:
+                    endpoint = f"{blueprint_name}{endpoint}"
+                else:
+                    endpoint = endpoint[1:]
+
+            # When in a request, generate a URL without scheme and
+            # domain by default, unless a scheme is given.
+            if _external is None:
+                _external = _scheme is not None
+        else:
+            # If called by helpers.url_for, an app context is active,
+            # use its url_adapter. Otherwise, app.url_for was called
+            # directly, build an adapter.
+            if ctx is not None:
+                url_adapter = ctx.url_adapter
+            else:
+                url_adapter = self.create_url_adapter(None)
+
+            if url_adapter is None:
+                raise RuntimeError(
+                    "Unable to build URLs outside an active request"
+                    " without 'SERVER_NAME' configured. Also configure"
+                    " 'APPLICATION_ROOT' and 'PREFERRED_URL_SCHEME' as"
+                    " needed."
+                )
+
+            # When outside a request, generate a URL with scheme and
+            # domain by default.
+            if _external is None:
+                _external = True
+
+        if url_adapter is None:  # pragma: no cover
+            raise RuntimeError("A URL adapter is required to build URLs.")
+
+        # It is an error to set _scheme when _external=False, in order
+        # to avoid accidental insecure URLs.
+        if _scheme is not None and not _external:
+            raise ValueError("When specifying '_scheme', '_external' must be True.")
+
+        return endpoint, url_adapter, _external
+
+    def resolve_link(
+        self,
+        endpoint: str,
+        *,
+        _anchor: str | None = None,
+        _method: str | None = None,
+        _scheme: str | None = None,
+        _external: bool | None = None,
+        **values: t.Any,
+    ) -> LinkResolution:
+        """Resolve a target link with the :class:`~flask.linking.LinkPolicy`
+        contract and return a :class:`~flask.linking.LinkResolution` readback.
+
+        Unlike :meth:`url_for`, this never raises on a missing required
+        business field or a failed candidate route: the returned resolution
+        has ``ok=False`` and carries every candidate attempt, the target's
+        real rule locations and the provenance of each selected field.
+        Call :meth:`~flask.linking.LinkResolution.require_url` to get the
+        URL or raise :class:`~flask.linking.LinkBuildError`.
+
+        Explicit keyword values always take priority over request
+        inheritance and target defaults, and the caller's mapping is not
+        mutated by candidate fallback.
+
+        .. versionadded:: 3.2
+        """
+        endpoint, url_adapter, external = self._url_build_context(
+            endpoint, _external, _scheme
+        )
+        resolution = _resolve_link_engine(
+            self,
+            url_adapter,
+            endpoint,
+            values,
+            method=_method,
+            url_scheme=_scheme,
+            force_external=external,
+        )
+        if _anchor is not None and resolution.ok and resolution.url is not None:
+            anchor = _url_quote(_anchor, safe="%!#$&'()*+,/:;=?@")
+            resolution.url = f"{resolution.url}#{anchor}"
+        return resolution
+
     def url_for(
         self,
         /,
@@ -1199,53 +1306,24 @@ class Flask(App):
         .. versionadded:: 2.2
             Moved from ``flask.url_for``, which calls this method.
         """
-        if (ctx := _cv_app.get(None)) is not None and ctx.has_request:
-            url_adapter = ctx.url_adapter
-            blueprint_name = ctx.request.blueprint
+        endpoint, url_adapter, _external = self._url_build_context(
+            endpoint, _external, _scheme
+        )
 
-            # If the endpoint starts with "." and the request matches a
-            # blueprint, the endpoint is relative to the blueprint.
-            if endpoint[:1] == ".":
-                if blueprint_name is not None:
-                    endpoint = f"{blueprint_name}{endpoint}"
-                else:
-                    endpoint = endpoint[1:]
-
-            # When in a request, generate a URL without scheme and
-            # domain by default, unless a scheme is given.
-            if _external is None:
-                _external = _scheme is not None
+        link_policy = get_link_policy(self, endpoint)
+        if link_policy is not None:
+            # The declarative target contract resolves explicit values,
+            # scoped request inheritance and target defaults, and runs the
+            # classic url_defaults hook chain once with provenance tracking.
+            resolved = _resolve_link_values(
+                self, endpoint, values, policy=link_policy
+            )
+            values = resolved.values
         else:
-            # If called by helpers.url_for, an app context is active,
-            # use its url_adapter. Otherwise, app.url_for was called
-            # directly, build an adapter.
-            if ctx is not None:
-                url_adapter = ctx.url_adapter
-            else:
-                url_adapter = self.create_url_adapter(None)
-
-            if url_adapter is None:
-                raise RuntimeError(
-                    "Unable to build URLs outside an active request"
-                    " without 'SERVER_NAME' configured. Also configure"
-                    " 'APPLICATION_ROOT' and 'PREFERRED_URL_SCHEME' as"
-                    " needed."
-                )
-
-            # When outside a request, generate a URL with scheme and
-            # domain by default.
-            if _external is None:
-                _external = True
-
-        # It is an error to set _scheme when _external=False, in order
-        # to avoid accidental insecure URLs.
-        if _scheme is not None and not _external:
-            raise ValueError("When specifying '_scheme', '_external' must be True.")
-
-        self.inject_url_defaults(endpoint, values)
+            self.inject_url_defaults(endpoint, values)
 
         try:
-            rv = url_adapter.build(  # type: ignore[union-attr]
+            rv = url_adapter.build(
                 endpoint,
                 values,
                 method=_method,

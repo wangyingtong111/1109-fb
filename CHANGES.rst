@@ -30,6 +30,19 @@ Unreleased
     of only lower case file extensions. :pr:`6012`
 -   Fix parsing IPv6 with port in ``run`` and the test client. :pr:`6096`
 -   Add ``app.query`` route decorator for the HTTP QUERY method.
+-   Add target-aware link resolution contracts.  An app can register a
+    :class:`~flask.LinkPolicy` for an endpoint or blueprint group declaring
+    which fields may be inherited from the active request context and which
+    are supplied by the target's own business defaults; explicit caller
+    values always win.  :meth:`~flask.Flask.resolve_link` returns a
+    :class:`~flask.LinkResolution` readback with the selected rule and the
+    origin (``explicit``/``request``/``target``/``hook``/``rule_default``)
+    of every field, preserving source request identity for nested modules
+    that share a field name.  Policies may declare ordered route candidates
+    (for example legacy numeric and new short-code routes); a route that
+    cannot build is skipped in favour of another declared available route
+    without mutating the caller's explicit values.  Classic ``url_for`` and
+    ``url_defaults`` behavior is unchanged when no policy matches.
 
 
 Version 3.1.3

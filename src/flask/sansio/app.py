@@ -26,6 +26,9 @@ from ..helpers import _split_blueprint_path
 from ..helpers import get_debug_flag
 from ..json.provider import DefaultJSONProvider
 from ..json.provider import JSONProvider
+from ..linking import LinkCandidate
+from ..linking import LinkField
+from ..linking import LinkPolicy
 from ..logging import create_logger
 from ..templating import DispatchingJinjaLoader
 from ..templating import Environment
@@ -351,6 +354,16 @@ class App(Scaffold):
         self.url_build_error_handlers: list[
             t.Callable[[Exception, str, dict[str, t.Any]], str]
         ] = []
+
+        #: Declarative target link contracts used by
+        #: :meth:`~flask.Flask.resolve_link` and the policy-aware
+        #: :meth:`~flask.Flask.url_for` path.  Policies are matched against
+        #: the generated endpoint and describe which fields may be inherited
+        #: from the request context and which come from the target's own
+        #: business defaults.  Use :meth:`add_link_policy` to register one.
+        #:
+        #: .. versionadded:: 3.2
+        self.link_policies: list[LinkPolicy] = []
 
         #: A list of functions that are called when the application context
         #: is destroyed.  Since the application context is also torn down
@@ -958,7 +971,81 @@ class App(Scaffold):
             Response=self.response_class,  # type: ignore[arg-type]
         )
 
-    def inject_url_defaults(self, endpoint: str, values: dict[str, t.Any]) -> None:
+    def add_link_policy(self, policy: LinkPolicy) -> LinkPolicy:
+        """Register a :class:`~flask.linking.LinkPolicy` for target links.
+
+        Policies are consulted by :meth:`~flask.Flask.resolve_link` and by
+        the policy-aware branch of :meth:`~flask.Flask.url_for`.  Registration
+        order is the resolution order when several policies match an
+        endpoint; the first matching policy wins.
+
+        .. versionadded:: 3.2
+        """
+        self.link_policies.append(policy)
+        return policy
+
+    def link_policy(
+        self,
+        target: str | t.Callable[[str], bool],
+        fields: dict[str, t.Any] | None = None,
+        candidates: list[t.Any] | None = None,
+        name: str | None = None,
+    ) -> LinkPolicy:
+        """Create and register a :class:`~flask.linking.LinkPolicy`.
+
+        See :class:`~flask.linking.LinkPolicy` and
+        :class:`~flask.linking.LinkField` for the contract.  Returns the
+        registered policy so it can be kept or referenced.
+
+        .. versionadded:: 3.2
+        """
+        normalized_fields: dict[str, t.Any] = {}
+        for field_name, field in (fields or {}).items():
+            if isinstance(field, LinkField):
+                normalized_fields[field_name] = field
+            elif isinstance(field, dict):
+                normalized_fields[field_name] = LinkField(**field)
+            else:
+                normalized_fields[field_name] = field
+        policy = LinkPolicy(
+            target=target,
+            fields=normalized_fields,
+            candidates=[
+                self._normalize_link_candidate(candidate, LinkCandidate, LinkField)
+                for candidate in (candidates or [])
+            ],
+            name=name,
+        )
+        return self.add_link_policy(policy)
+
+    @staticmethod
+    def _normalize_link_candidate(
+        candidate: LinkCandidate | dict[str, t.Any],
+        link_candidate_cls: type[LinkCandidate],
+        link_field_cls: type[LinkField],
+    ) -> LinkCandidate:
+        if isinstance(candidate, link_candidate_cls):
+            return candidate
+        candidate = dict(candidate)
+        candidate_fields = candidate.get("fields")
+        if isinstance(candidate_fields, dict):
+            candidate["fields"] = {
+                name: field
+                if isinstance(field, link_field_cls)
+                else link_field_cls(**field)
+                if isinstance(field, dict)
+                else link_field_cls(default=field)
+                for name, field in candidate_fields.items()
+            }
+        return link_candidate_cls(**candidate)
+
+    def inject_url_defaults(
+        self,
+        endpoint: str,
+        values: dict[str, t.Any],
+        *,
+        _trace: list[dict[str, t.Any]] | None = None,
+    ) -> None:
         """Injects the URL defaults for the given endpoint directly into
         the values dictionary passed.  This is used internally and
         automatically called on URL building.
@@ -977,7 +1064,20 @@ class App(Scaffold):
         for name in names:
             if name in self.url_default_functions:
                 for func in self.url_default_functions[name]:
+                    before = dict(values) if _trace is not None else None
                     func(endpoint, values)
+                    if _trace is not None and before is not None:
+                        for key in set(values) | set(before):
+                            if values.get(key) != before.get(key):
+                                _trace.append(
+                                    {
+                                        "scope": name,
+                                        "func": getattr(func, "__name__", repr(func)),
+                                        "key": key,
+                                        "old": before.get(key),
+                                        "new": values.get(key),
+                                    }
+                                )
 
     def handle_url_build_error(
         self, error: BuildError, endpoint: str, values: dict[str, t.Any]

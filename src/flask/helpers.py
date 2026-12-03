@@ -22,6 +22,7 @@ from .globals import session
 from .signals import message_flashed
 
 if t.TYPE_CHECKING:  # pragma: no cover
+    from .linking import LinkResolution
     from .wrappers import Response
 
 
@@ -242,6 +243,36 @@ def url_for(
        Calls ``app.handle_url_build_error`` on build errors.
     """
     return current_app.url_for(
+        endpoint,
+        _anchor=_anchor,
+        _method=_method,
+        _scheme=_scheme,
+        _external=_external,
+        **values,
+    )
+
+
+def resolve_link(
+    endpoint: str,
+    *,
+    _anchor: str | None = None,
+    _method: str | None = None,
+    _scheme: str | None = None,
+    _external: bool | None = None,
+    **values: t.Any,
+) -> LinkResolution:
+    """Resolve a target link with the declarative link contract and return
+    a :class:`~flask.linking.LinkResolution` readback.
+
+    This calls :meth:`current_app.resolve_link
+    <flask.Flask.resolve_link>`.  See :class:`~flask.linking.LinkPolicy`
+    for declaring which fields inherit from the request context and which
+    use the target's business defaults, and for declaring fallback route
+    candidates.
+
+    .. versionadded:: 3.2
+    """
+    return current_app.resolve_link(
         endpoint,
         _anchor=_anchor,
         _method=_method,
