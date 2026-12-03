@@ -21,6 +21,27 @@ The main Document and related objects.
    :exclude-members: styles_part
 
 
+Document merging objects
+------------------------
+
+:meth:`docx.document.Document.merge` appends the block content of a source
+document, carrying over the style definitions the merged content uses. These
+objects configure and describe that operation.
+
+.. currentmodule:: docx.merge
+
+.. autoclass:: StyleConflictPolicy
+   :members:
+
+.. autoclass:: MergeReport
+   :members:
+
+.. autoexception:: MergeError
+
+.. autoexception:: MissingBaseStyleError
+   :members:
+
+
 |CoreProperties| objects
 -------------------------
 

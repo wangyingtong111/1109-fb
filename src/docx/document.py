@@ -10,6 +10,7 @@ from typing import IO, TYPE_CHECKING, Iterator, List, Sequence
 from docx.blkcntnr import BlockItemContainer
 from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_BREAK
+from docx.merge import MergeReport, StyleConflictPolicy, merge_documents
 from docx.section import Section, Sections
 from docx.shared import ElementProxy, Emu, Inches, Length
 from docx.text.run import Run
@@ -180,6 +181,33 @@ class Document(ElementProxy):
     def iter_inner_content(self) -> Iterator[Paragraph | Table]:
         """Generate each `Paragraph` or `Table` in this document in document order."""
         return self._body.iter_inner_content()
+
+    def merge(
+        self,
+        source: Document,
+        *,
+        policy: StyleConflictPolicy = StyleConflictPolicy.PRESERVE,
+    ) -> MergeReport:
+        """Append the block content of `source` to the end of this document.
+
+        Style definitions used by the merged content are carried over so the
+        incoming paragraphs and tables keep their original formatting. When an
+        incoming style collides with a style already defined in this document
+        (same style id or same name), both definitions are kept by default: the
+        incoming style is imported under a new id and only the merged content is
+        re-pointed to it; existing styles and style references in this document
+        are left untouched.
+
+        Pass ``policy=StyleConflictPolicy.REUSE_EQUIVALENT`` to declare that
+        colliding styles with fully equivalent definitions are synonymous and may
+        share the existing definition instead of importing a copy.
+
+        Returns a |MergeReport| describing the style id mapping applied. The merge
+        is atomic; on failure (e.g. |MissingBaseStyleError| for a style whose
+        declared base style is missing from the source) this document is left
+        unmodified and the merge can be retried.
+        """
+        return merge_documents(self, source, policy=policy)
 
     @property
     def paragraphs(self) -> List[Paragraph]:
