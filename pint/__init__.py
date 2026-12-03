@@ -20,11 +20,20 @@ from .errors import (  # noqa: F401
     DefinitionSyntaxError,
     DimensionalityError,
     LogarithmicUnitCalculusError,
+    NoCommonUnitError,
     OffsetUnitCalculusError,
     PintError,
     RedefinitionError,
+    UnitSelectionError,
     UndefinedUnitError,
     UnitStrippedWarning,
+)
+from .facets.plain.selection import (
+    SelectedValue,
+    SelectionConflict,
+    UnitField,
+    UnitPrecision,
+    UnitSelection,
 )
 from .formatting import register_unit_format
 from .registry import ApplicationRegistry, LazyRegistry, UnitRegistry
@@ -118,6 +127,27 @@ def get_application_registry():
     return application_registry
 
 
+def select_units(
+    values,
+    allowed_units=None,
+    *,
+    preferred_units=None,
+    precision=None,
+    groups=None,
+    fixed_units=None,
+) -> UnitSelection:
+    """Choose display units for grouped values using the application registry."""
+
+    return application_registry.select_units(
+        values,
+        allowed_units,
+        preferred_units=preferred_units,
+        precision=precision,
+        groups=groups,
+        fixed_units=fixed_units,
+    )
+
+
 # Enumerate all user-facing objects
 # Hint to intersphinx that, when building objects.inv, these objects must be registered
 # under the top-level module and not in their original submodules
@@ -138,6 +168,14 @@ __all__ = (
     "get_application_registry",
     "set_application_registry",
     "register_unit_format",
+    "select_units",
+    "UnitField",
+    "UnitPrecision",
+    "UnitSelection",
+    "SelectedValue",
+    "SelectionConflict",
+    "UnitSelectionError",
+    "NoCommonUnitError",
     "pi_theorem",
     "__version__",
     "Context",

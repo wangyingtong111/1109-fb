@@ -27,6 +27,18 @@ Most important classes
     :members:
     :inherited-members:
 
+.. autoclass:: UnitSelection
+    :members:
+
+.. autoclass:: SelectedValue
+    :members:
+
+.. autoclass:: UnitField
+    :members:
+
+.. autoclass:: UnitPrecision
+    :members:
+
 Exceptions and warnings
 -----------------------
 
@@ -54,6 +66,12 @@ Exceptions and warnings
 .. autoexception:: UnitStrippedWarning
     :members:
 
+.. autoexception:: UnitSelectionError
+    :members:
+
+.. autoexception:: NoCommonUnitError
+    :members:
+
 
 Sharing registry among packages
 -------------------------------
@@ -66,5 +84,6 @@ Other functions
 
 .. autofunction:: formatter
 .. autofunction:: register_unit_format
+.. autofunction:: select_units
 .. autofunction:: pi_theorem
 .. autoclass:: Context

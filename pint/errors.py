@@ -277,6 +277,65 @@ class UnexpectedScaleInContainer(Exception):
     pass
 
 
+class UnitSelectionError(PintError):
+    """Base class for failures while choosing a shared display unit."""
+
+
+class NoCommonUnitError(UnitSelectionError):
+    """Raised when a business group has no usable common unit.
+
+    Parameters
+    ----------
+    group:
+        Name or description of the connected group.
+    keys:
+        Field keys participating in the group.
+    constraints:
+        Constraint objects or human-readable reasons that blocked the
+        representation.
+    """
+
+    group: str
+    keys: tuple[ty.Any, ...]
+    constraints: tuple[ty.Any, ...]
+
+    def __init__(
+        self,
+        group: str,
+        keys: ty.Iterable[ty.Any],
+        constraints: ty.Iterable[ty.Any],
+    ) -> None:
+        self.group = group
+        self.keys = tuple(keys)
+        self.constraints = tuple(constraints)
+
+    @property
+    def conflicting_constraints(self) -> tuple[ty.Any, ...]:
+        """The first two constraints, when available."""
+
+        return self.constraints[:2]
+
+    def __str__(self) -> str:
+        key_text = ", ".join(repr(key) for key in self.keys)
+        reasons = [
+            getattr(constraint, "detail", str(constraint))
+            for constraint in self.constraints
+        ]
+        if len(reasons) < 2:
+            reasons.extend(
+                "the remaining group constraints do not leave a common "
+                "representable unit"
+                for _ in range(2 - len(reasons))
+            )
+        return (
+            f"No common unit for group {self.group!r} (fields: {key_text}). "
+            f"Conflicting constraints: {reasons[0]}; {reasons[1]}."
+        )
+
+    def __reduce__(self):
+        return self.__class__, (self.group, self.keys, self.constraints)
+
+
 class UndefinedBehavior(UserWarning, PintError):
     msg: str
 

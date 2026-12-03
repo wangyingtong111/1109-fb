@@ -465,3 +465,17 @@ def _get_preferred(
     # for whatever reason, a solution wasn't found
     # return the original quantity
     return quantity._units.copy()
+
+
+# Group-level selection lives next to the other preferred-unit helpers so it is
+# available from the same module as ``to_preferred``.
+from .selection import (  # noqa: E402,F401
+    SelectedValue,
+    SelectionConflict,
+    UnitField,
+    UnitPrecision,
+    UnitSelection,
+    choose_units,
+    prefer_units,
+    select_units,
+)

@@ -3,7 +3,8 @@ Pint Changelog
 
 0.26 (unreleased)
 -----------------
-Nothing changed yet.
+- Add local group-level unit selection with per-field allow-lists, shared
+  groups, verifiable output precision, and structured no-common-unit errors.
 
 
 0.25.2 (2025-11-06)

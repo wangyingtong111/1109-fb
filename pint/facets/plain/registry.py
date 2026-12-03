@@ -90,6 +90,7 @@ from .definitions import (
     UnitDefinition,
 )
 from .objects import PlainQuantity, PlainUnit
+from .selection import UnitSelection, select_units as _select_units
 
 T = TypeVar("T")
 
@@ -1037,6 +1038,35 @@ class GenericPlainRegistry(Generic[QuantityT, UnitT], metaclass=RegistryMeta):
         equiv = self._get_compatible_units(input_units)
 
         return frozenset(self.Unit(eq) for eq in equiv)
+
+    def select_units(
+        self,
+        values,
+        allowed_units=None,
+        *,
+        preferred_units=None,
+        precision=None,
+        groups=None,
+        fixed_units=None,
+    ) -> UnitSelection:
+        """Choose display units for grouped business values.
+
+        This method does not change ``default_preferred_units``, compatible
+        unit caches, or the result of future :meth:`Quantity.to` calls.
+        """
+
+        return _select_units(
+            self,
+            values,
+            allowed_units,
+            preferred_units=preferred_units,
+            precision=precision,
+            groups=groups,
+            fixed_units=fixed_units,
+        )
+
+    choose_units = select_units
+    prefer_units = select_units
 
     def _get_compatible_units(
         self, input_units: UnitsContainer, *args, **kwargs

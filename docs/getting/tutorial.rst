@@ -225,6 +225,39 @@ preferred units when producing new quantities. This is disabled by default.
 Note when there are multiple good combinations of units to reduce to, to_preferred is not guaranteed to be repeatable.
 For example, ``(1 * ureg.lbf * ureg.m).to_preferred(preferred_units)`` may return ``W s`` or ``ft lbf``.
 
+Selecting units for a group of values
+-------------------------------------
+
+When several business fields must share one display unit, use
+``UnitRegistry.select_units``.  Each field supplies its own allowed-unit list;
+the selector intersects those lists and applies the application's preferred
+unit order only inside the legal candidates.  It does not change
+``default_preferred_units``, registry caches, or later ``Quantity.to`` calls.
+
+.. code-block:: python
+
+   values = [ureg.Quantity(12, "mm"), ureg.Quantity(14, "mm")]
+   allowed = [["mm", "cm"], ["cm"]]
+   selected = ureg.select_units(values, allowed, preferred_units=["m", "cm"])
+
+   selected.unit                       # <Unit('centimeter')>
+   selected.quantities                 # 1.2 cm and 1.4 cm
+   selected.original_quantities        # the original 12 mm and 14 mm values
+
+If a third field only allows ``mm``, the group has no common candidate and
+``NoCommonUnitError`` reports the conflicting allow-lists.
+
+``precision`` can be a decimal-place count, a rounding quantum, or a
+``UnitPrecision``.  A candidate that would round a field into a value that
+cannot be checked against its original is rejected.  ``selected.displayed_quantities``
+contains the rounded values while ``selected.quantities`` keeps the exact
+conversion, and ``selected.report()`` shows both the original and current
+representation for every row.
+
+Use ``groups`` to share a unit only among explicitly linked fields.  Overlapping
+groups are solved as one connected component, and ``fixed_units`` keeps an
+already selected field from being normalized again.
+
 String parsing
 --------------
 

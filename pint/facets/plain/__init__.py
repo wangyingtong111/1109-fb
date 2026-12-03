@@ -21,6 +21,13 @@ from .definitions import (
 from .objects import PlainQuantity, PlainUnit
 from .quantity import MagnitudeT
 from .registry import GenericPlainRegistry, PlainRegistry, QuantityT, UnitT
+from .selection import (
+    SelectedValue,
+    SelectionConflict,
+    UnitField,
+    UnitPrecision,
+    UnitSelection,
+)
 
 __all__ = [
     "GenericPlainRegistry",
@@ -36,4 +43,9 @@ __all__ = [
     "QuantityT",
     "UnitT",
     "MagnitudeT",
+    "SelectedValue",
+    "SelectionConflict",
+    "UnitField",
+    "UnitPrecision",
+    "UnitSelection",
 ]
