@@ -1,0 +1,35 @@
+{
+  "id": "00-single-to-default",
+  "draft_file": "drafts/ready/00-single-to-default.eml",
+  "status": "default",
+  "sendable": true,
+  "explanation": "未指定接件身份约定，沿用 Mail.reply 默认路径：以 To 列表第一个地址作为草稿发件身份。",
+  "resolution": {
+    "status": "default",
+    "sendable": true,
+    "declared": null,
+    "declared_display_name": null,
+    "selected": "archive@example.test",
+    "selected_formatted": "archive@example.test",
+    "candidates": [
+      "archive@example.test"
+    ],
+    "envelope_addresses": [],
+    "reasons": [
+      "legacy_first_to"
+    ]
+  },
+  "thread": {
+    "to": [
+      "handler@example.test"
+    ],
+    "subject": "Re: Offline circulation notice - single archive queue",
+    "in_reply_to": "single-parent@local.test",
+    "references": "single-parent@local.test"
+  },
+  "title": "single To uses the default first/only address",
+  "fixture": "notification-single.eml",
+  "declared": null,
+  "display_name": null,
+  "envelope_evidence": null
+}

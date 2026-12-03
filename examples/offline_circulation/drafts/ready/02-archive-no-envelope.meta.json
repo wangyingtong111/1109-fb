@@ -1,0 +1,36 @@
+{
+  "id": "02-archive-no-envelope",
+  "draft_file": "drafts/ready/02-archive-no-envelope.eml",
+  "status": "selected",
+  "sendable": true,
+  "explanation": "本轮没有信封证据，按应用给出的接件候选 archive@example.test 生成草稿。",
+  "resolution": {
+    "status": "selected",
+    "sendable": true,
+    "declared": "archive@example.test",
+    "declared_display_name": null,
+    "selected": "archive@example.test",
+    "selected_formatted": "archive@example.test",
+    "candidates": [
+      "intake@example.test",
+      "archive@example.test"
+    ],
+    "envelope_addresses": [],
+    "reasons": [
+      "application_declared"
+    ]
+  },
+  "thread": {
+    "to": [
+      "handler@example.test"
+    ],
+    "subject": "Re: Offline circulation notice - archive retrieval",
+    "in_reply_to": "parent@local.test",
+    "references": "parent@local.test"
+  },
+  "title": "no envelope evidence; trust the application-declared candidate",
+  "fixture": "notification-archive.eml",
+  "declared": "archive@example.test",
+  "display_name": null,
+  "envelope_evidence": null
+}

@@ -3,6 +3,7 @@
 require 'mail/constants'
 require 'mail/utilities'
 require 'mail/yaml'
+require 'mail/receiving_identity'
 
 module Mail
   # The Message class provides a single point of access to all things to do with an
@@ -279,7 +280,37 @@ module Mail
       end
     end
 
+    # Builds a reply draft to this message.
+    #
+    # The thread headers (In-Reply-To and References) and the recipient
+    # (Reply-To or From) are derived exactly as before. The optional
+    # +receiving_identity+ convention only chooses which address from the
+    # original To header becomes the reply From, i.e. the business queue that
+    # actually handled the message.
+    #
+    # Without the convention, or when the original has a single To address,
+    # the historical default path is unchanged: the first formatted To address
+    # is used as the reply From and callers do not need to rebuild headers.
+    #
+    # Examples:
+    #
+    #   original = Mail.read('notification.eml')
+    #   # To: intake@example.test, archive@example.test
+    #   reply = original.reply(receiving_identity: 'archive@example.test')
+    #   reply.from                      #=> ['archive@example.test']
+    #   reply.to                        #=> ['handler@example.test'] # Reply-To
+    #   reply.in_reply_to               #=> 'parent@local.test'
+    #   reply.receiving_identity_status #=> :selected
+    #
+    # The selector may be an address, a local alias or a full phrase with a
+    # display name such as "档案队列 <archive@example.test>";
+    # +receiving_display_name+ disambiguates one address shown under several
+    # display names. When the declared identity is absent from the actual To
+    # candidates, or disagrees with readable envelope recipients, the draft
+    # carries a +:needs_review+ resolution and +draft_sendable?+ is false;
+    # the first To address is never substituted silently.
     def reply(*args, &block)
+      convention = Mail::ReceivingIdentity.extract_convention!(args)
       self.class.new.tap do |reply|
         if message_id
           bracketed_message_id = "<#{message_id}>"
@@ -299,15 +330,18 @@ module Mail
         if reply_to || from
           reply.to = self[reply_to ? :reply_to : :from].to_s
         end
-        if to
-          reply.from = self[:to].formatted.first.to_s
-        end
+        apply_receiving_identity(reply, convention)
 
-        unless args.empty?
-          if args.flatten.first.respond_to?(:each_pair)
-            reply.send(:init_with_hash, args.flatten.first)
+        # Convention-only keyword hashes are emptied by the extractor; drop
+        # them so they do not trigger init_with_hash and reset the thread
+        # headers built above. Genuine attribute/body arguments keep the
+        # historical processing.
+        pending_args = args.reject { |arg| arg.is_a?(Hash) && arg.empty? }
+        unless pending_args.empty?
+          if pending_args.flatten.first.respond_to?(:each_pair)
+            reply.send(:init_with_hash, pending_args.flatten.first)
           else
-            reply.send(:init_with_string, args.flatten[0].to_s.strip)
+            reply.send(:init_with_string, pending_args.flatten[0].to_s.strip)
           end
         end
 
@@ -316,6 +350,79 @@ module Mail
         end
       end
     end
+
+    # Resolution metadata for the receiving identity chosen while building
+    # this message as a reply draft; nil for messages not produced by
+    # {#reply}.
+    attr_accessor :receiving_identity_resolution
+
+    # The resolved receiving-identity status of a reply draft:
+    # +:default+, +:selected+ or +:needs_review+.
+    def receiving_identity_status
+      @receiving_identity_resolution && @receiving_identity_resolution.status
+    end
+
+    # True when the receiving identity is unmatched or conflicts with the
+    # envelope evidence, so the draft must wait for manual confirmation.
+    def draft_needs_review?
+      !!@receiving_identity_resolution && @receiving_identity_resolution.needs_review?
+    end
+
+    # Whether the draft has a trusted receiving identity. Ordinary replies
+    # and verified explicit selections are usable; pending resolutions are
+    # not. This describes the draft only; {#reply} never delivers mail.
+    def draft_sendable?
+      @receiving_identity_resolution.nil? || @receiving_identity_resolution.sendable?
+    end
+
+    # Explicitly attached SMTP envelope recipient evidence (the actual RCPT
+    # TO values), or nil when no envelope evidence was attached. Unlike
+    # {#smtp_envelope_to}, this never falls back to the To/Cc/Bcc
+    # destinations, so a missing envelope can be distinguished from
+    # evidence.
+    def smtp_envelope_recipients
+      @smtp_envelope_to
+    end
+
+    private
+
+    # Sets the reply From according to the receiving-identity convention and
+    # records the resolution on the draft. With no convention the original
+    # first-To behavior is preserved exactly.
+    def apply_receiving_identity(reply, convention)
+      candidates = Mail::ReceivingIdentity.candidates_for(self)
+      declared = convention[:declared]
+
+      if Utilities.blank?(declared)
+        reply.from = self[:to].formatted.first.to_s if to
+        reply.receiving_identity_resolution =
+          Mail::ReceivingIdentity.default_resolution(candidates)
+        return
+      end
+
+      resolution = Mail::ReceivingIdentity.resolve(
+        candidates: candidates,
+        declared: declared,
+        display_name: convention[:display_name],
+        envelope: convention[:envelope] || smtp_envelope_recipients
+      )
+      reply.receiving_identity_resolution = resolution
+
+      if resolution.selected
+        reply.from = resolution.selected.formatted
+      else
+        # The declaration has no matching candidate: keep the application's
+        # claimed identity instead of silently choosing the first To address.
+        reply.from = declared.to_s
+      end
+
+      reply['X-Receiving-Identity-Status'] = resolution.status.to_s
+      if resolution.needs_review?
+        reply['X-Receiving-Identity-Reason'] = resolution.reason_codes.join(',')
+      end
+    end
+
+    public
 
     # Provides the operator needed for sort et al.
     #

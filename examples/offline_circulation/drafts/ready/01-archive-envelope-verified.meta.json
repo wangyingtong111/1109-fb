@@ -1,0 +1,40 @@
+{
+  "id": "01-archive-envelope-verified",
+  "draft_file": "drafts/ready/01-archive-envelope-verified.eml",
+  "status": "selected",
+  "sendable": true,
+  "explanation": "应用声明的接件身份 archive@example.test 与实际信封收件人一致，草稿以该身份发出。",
+  "resolution": {
+    "status": "selected",
+    "sendable": true,
+    "declared": "archive@example.test",
+    "declared_display_name": null,
+    "selected": "archive@example.test",
+    "selected_formatted": "archive@example.test",
+    "candidates": [
+      "intake@example.test",
+      "archive@example.test"
+    ],
+    "envelope_addresses": [
+      "archive@example.test"
+    ],
+    "reasons": [
+      "envelope_verified"
+    ]
+  },
+  "thread": {
+    "to": [
+      "handler@example.test"
+    ],
+    "subject": "Re: Offline circulation notice - archive retrieval",
+    "in_reply_to": "parent@local.test",
+    "references": "parent@local.test"
+  },
+  "title": "two To queues; app declares archive; envelope confirms archive",
+  "fixture": "notification-archive.eml",
+  "declared": "archive@example.test",
+  "display_name": null,
+  "envelope_evidence": [
+    "archive@example.test"
+  ]
+}

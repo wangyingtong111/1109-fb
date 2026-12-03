@@ -1,0 +1,13 @@
+From: Author <author@example.test>
+Reply-To: Handler <handler@example.test>
+To: Intake Queue <intake@example.test>, Archive Desk <archive@example.test>, 档案队列 <archive@example.test>
+Subject: Offline circulation notice - duplicate address with display names
+Message-ID: <display-parent@local.test>
+Date: Fri, 04 Dec 2026 09:10:00 +0800
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The same archive address appears twice with different display names. The
+application selection instruction names the Chinese archive queue phrase,
+and the draft From must follow that instruction.

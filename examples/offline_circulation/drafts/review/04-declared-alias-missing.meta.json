@@ -1,0 +1,40 @@
+{
+  "id": "04-declared-alias-missing",
+  "draft_file": "drafts/review/04-declared-alias-missing.eml",
+  "status": "needs_review",
+  "sendable": false,
+  "explanation": "接件身份待核对：应用声明的别名 \"records@example.test\" 不在实际 To 候选中。按 To 顺序的实际候选为：intake@example.test, archive@example.test。该草稿不生成可发送版本，等待经办确认。",
+  "resolution": {
+    "status": "needs_review",
+    "sendable": false,
+    "declared": "records@example.test",
+    "declared_display_name": null,
+    "selected": null,
+    "selected_formatted": null,
+    "candidates": [
+      "intake@example.test",
+      "archive@example.test"
+    ],
+    "envelope_addresses": [
+      "archive@example.test"
+    ],
+    "reasons": [
+      "declared_identity_not_in_recipients"
+    ]
+  },
+  "thread": {
+    "to": [
+      "handler@example.test"
+    ],
+    "subject": "Re: Offline circulation notice - archive retrieval",
+    "in_reply_to": "parent@local.test",
+    "references": "parent@local.test"
+  },
+  "title": "declared alias absent from To candidates -> needs review",
+  "fixture": "notification-archive.eml",
+  "declared": "records@example.test",
+  "display_name": null,
+  "envelope_evidence": [
+    "archive@example.test"
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "source": "local offline spool envelope (RCPT TO) recorded when the notice was fetched",
+  "envelope_to": ["intake@example.test"]
+}

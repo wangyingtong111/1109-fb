@@ -1,0 +1,290 @@
+{
+  "generated_at": "2026-12-04T02:48:48+08:00",
+  "ruby": "4.0.7",
+  "mail_version": "2.9.1.edge",
+  "convention": "Mail::Message#reply(receiving_identity: ..., receiving_display_name: ..., envelope_to: ...)",
+  "delivery": "drafts only; no Mail#deliver call was made",
+  "all_passed": true,
+  "failures": [],
+  "probe_critical_mail_09": {
+    "main": {
+      "actual": [
+        [
+          "archive@example.test"
+        ],
+        [
+          "handler@example.test"
+        ],
+        "parent@local.test"
+      ],
+      "expected": [
+        [
+          "archive@example.test"
+        ],
+        [
+          "handler@example.test"
+        ],
+        "parent@local.test"
+      ]
+    },
+    "edge_round3": {
+      "actual": [
+        "needs_review",
+        [
+          "intake@example.test",
+          "archive@example.test"
+        ]
+      ],
+      "expected": [
+        "needs_review",
+        [
+          "intake@example.test",
+          "archive@example.test"
+        ]
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "00-single-to-default",
+      "draft_file": "drafts/ready/00-single-to-default.eml",
+      "status": "default",
+      "sendable": true,
+      "explanation": "未指定接件身份约定，沿用 Mail.reply 默认路径：以 To 列表第一个地址作为草稿发件身份。",
+      "resolution": {
+        "status": "default",
+        "sendable": true,
+        "declared": null,
+        "declared_display_name": null,
+        "selected": "archive@example.test",
+        "selected_formatted": "archive@example.test",
+        "candidates": [
+          "archive@example.test"
+        ],
+        "envelope_addresses": [],
+        "reasons": [
+          "legacy_first_to"
+        ]
+      },
+      "thread": {
+        "to": [
+          "handler@example.test"
+        ],
+        "subject": "Re: Offline circulation notice - single archive queue",
+        "in_reply_to": "single-parent@local.test",
+        "references": "single-parent@local.test"
+      },
+      "title": "single To uses the default first/only address",
+      "fixture": "notification-single.eml",
+      "declared": null,
+      "display_name": null,
+      "envelope_evidence": null
+    },
+    {
+      "id": "01-archive-envelope-verified",
+      "draft_file": "drafts/ready/01-archive-envelope-verified.eml",
+      "status": "selected",
+      "sendable": true,
+      "explanation": "应用声明的接件身份 archive@example.test 与实际信封收件人一致，草稿以该身份发出。",
+      "resolution": {
+        "status": "selected",
+        "sendable": true,
+        "declared": "archive@example.test",
+        "declared_display_name": null,
+        "selected": "archive@example.test",
+        "selected_formatted": "archive@example.test",
+        "candidates": [
+          "intake@example.test",
+          "archive@example.test"
+        ],
+        "envelope_addresses": [
+          "archive@example.test"
+        ],
+        "reasons": [
+          "envelope_verified"
+        ]
+      },
+      "thread": {
+        "to": [
+          "handler@example.test"
+        ],
+        "subject": "Re: Offline circulation notice - archive retrieval",
+        "in_reply_to": "parent@local.test",
+        "references": "parent@local.test"
+      },
+      "title": "two To queues; app declares archive; envelope confirms archive",
+      "fixture": "notification-archive.eml",
+      "declared": "archive@example.test",
+      "display_name": null,
+      "envelope_evidence": [
+        "archive@example.test"
+      ]
+    },
+    {
+      "id": "02-archive-no-envelope",
+      "draft_file": "drafts/ready/02-archive-no-envelope.eml",
+      "status": "selected",
+      "sendable": true,
+      "explanation": "本轮没有信封证据，按应用给出的接件候选 archive@example.test 生成草稿。",
+      "resolution": {
+        "status": "selected",
+        "sendable": true,
+        "declared": "archive@example.test",
+        "declared_display_name": null,
+        "selected": "archive@example.test",
+        "selected_formatted": "archive@example.test",
+        "candidates": [
+          "intake@example.test",
+          "archive@example.test"
+        ],
+        "envelope_addresses": [],
+        "reasons": [
+          "application_declared"
+        ]
+      },
+      "thread": {
+        "to": [
+          "handler@example.test"
+        ],
+        "subject": "Re: Offline circulation notice - archive retrieval",
+        "in_reply_to": "parent@local.test",
+        "references": "parent@local.test"
+      },
+      "title": "no envelope evidence; trust the application-declared candidate",
+      "fixture": "notification-archive.eml",
+      "declared": "archive@example.test",
+      "display_name": null,
+      "envelope_evidence": null
+    },
+    {
+      "id": "03-display-name-disambiguation",
+      "draft_file": "drafts/ready/03-display-name-disambiguation.eml",
+      "status": "selected",
+      "sendable": true,
+      "explanation": "本轮没有信封证据，按应用给出的接件候选 \"档案队列\" <archive@example.test> 生成草稿。",
+      "resolution": {
+        "status": "selected",
+        "sendable": true,
+        "declared": "档案队列 <archive@example.test>",
+        "declared_display_name": null,
+        "selected": "archive@example.test",
+        "selected_formatted": "\"档案队列\" <archive@example.test>",
+        "candidates": [
+          "intake@example.test",
+          "archive@example.test",
+          "archive@example.test"
+        ],
+        "envelope_addresses": [],
+        "reasons": [
+          "application_declared"
+        ]
+      },
+      "thread": {
+        "to": [
+          "handler@example.test"
+        ],
+        "subject": "Re: Offline circulation notice - duplicate address with display names",
+        "in_reply_to": "display-parent@local.test",
+        "references": "display-parent@local.test"
+      },
+      "title": "duplicate address with two display names; app phrase selects 档案队列",
+      "fixture": "notification-display-name.eml",
+      "declared": "档案队列 <archive@example.test>",
+      "display_name": null,
+      "envelope_evidence": null
+    },
+    {
+      "id": "04-declared-alias-missing",
+      "draft_file": "drafts/review/04-declared-alias-missing.eml",
+      "status": "needs_review",
+      "sendable": false,
+      "explanation": "接件身份待核对：应用声明的别名 \"records@example.test\" 不在实际 To 候选中。按 To 顺序的实际候选为：intake@example.test, archive@example.test。该草稿不生成可发送版本，等待经办确认。",
+      "resolution": {
+        "status": "needs_review",
+        "sendable": false,
+        "declared": "records@example.test",
+        "declared_display_name": null,
+        "selected": null,
+        "selected_formatted": null,
+        "candidates": [
+          "intake@example.test",
+          "archive@example.test"
+        ],
+        "envelope_addresses": [
+          "archive@example.test"
+        ],
+        "reasons": [
+          "declared_identity_not_in_recipients"
+        ]
+      },
+      "thread": {
+        "to": [
+          "handler@example.test"
+        ],
+        "subject": "Re: Offline circulation notice - archive retrieval",
+        "in_reply_to": "parent@local.test",
+        "references": "parent@local.test"
+      },
+      "title": "declared alias absent from To candidates -> needs review",
+      "fixture": "notification-archive.eml",
+      "declared": "records@example.test",
+      "display_name": null,
+      "envelope_evidence": [
+        "archive@example.test"
+      ]
+    },
+    {
+      "id": "05-envelope-conflict",
+      "draft_file": "drafts/review/05-envelope-conflict.eml",
+      "status": "needs_review",
+      "sendable": false,
+      "explanation": "接件身份待核对：应用声明 \"archive@example.test\"（候选 archive@example.test）与实际信封收件人 intake@example.test 矛盾。按 To 顺序的实际候选为：intake@example.test, archive@example.test。该草稿不生成可发送版本，等待经办确认。",
+      "resolution": {
+        "status": "needs_review",
+        "sendable": false,
+        "declared": "archive@example.test",
+        "declared_display_name": null,
+        "selected": "archive@example.test",
+        "selected_formatted": "archive@example.test",
+        "candidates": [
+          "intake@example.test",
+          "archive@example.test"
+        ],
+        "envelope_addresses": [
+          "intake@example.test"
+        ],
+        "reasons": [
+          "envelope_identity_conflict"
+        ]
+      },
+      "thread": {
+        "to": [
+          "handler@example.test"
+        ],
+        "subject": "Re: Offline circulation notice - archive retrieval",
+        "in_reply_to": "parent@local.test",
+        "references": "parent@local.test"
+      },
+      "title": "app declares archive but envelope recipients say intake -> conflict",
+      "fixture": "notification-archive.eml",
+      "declared": "archive@example.test",
+      "display_name": null,
+      "envelope_evidence": [
+        "intake@example.test"
+      ]
+    },
+    {
+      "id": "06-subject-edit-persisted",
+      "draft_file": "drafts/ready/06-subject-edit-persisted.eml",
+      "status": "selected",
+      "sendable": true,
+      "thread": {
+        "to": [
+          "handler@example.test"
+        ],
+        "subject": "Re: Offline circulation notice - archive retrieval (local subject edit)",
+        "in_reply_to": "parent@local.test"
+      }
+    }
+  ]
+}

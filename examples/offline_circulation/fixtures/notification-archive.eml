@@ -1,0 +1,20 @@
+From: Author <author@example.test>
+Reply-To: Handler <handler@example.test>
+To: intake@example.test, archive@example.test
+Subject: Offline circulation notice - archive retrieval
+Message-ID: <parent@local.test>
+Date: Fri, 04 Dec 2026 09:00:00 +0800
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The offline circulation service received a retrieval notice whose To header
+lists two business queue addresses, in this order:
+
+  intake@example.test   (intake queue, first listed candidate)
+  archive@example.test  (archive queue, the queue actually opened)
+
+The business declaration for this round states that the case is accepted by
+the archive queue. Please prepare a reply draft from the archive identity,
+addressed to the original author / Reply-To handler and linked to the
+original Message-ID. No delivery is performed by the offline draft service.

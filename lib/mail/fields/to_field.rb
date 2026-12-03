@@ -29,5 +29,26 @@ module Mail
   #  mail[:to].formatted #=> ['Mikel Lindsaar <mikel@test.lindsaar.net>', 'ada@test.lindsaar.net']
   class ToField < CommonAddressField #:nodoc:
     NAME = 'To'
+
+    require 'mail/receiving_identity'
+
+    # Ordered receiving-identity candidates carried by this To header, in
+    # header order. Each candidate exposes +position+, +address+,
+    # +display_name+ and +formatted+. The order is the address priority used
+    # by the default Mail.reply sender (the first To address).
+    #
+    #  mail[:to].receiving_candidates
+    #  #=> [#<Mail::ReceivingCandidate position=0 address="intake@example.test">,
+    #    #<Mail::ReceivingCandidate position=1 address="archive@example.test">]
+    def receiving_candidates
+      addrs.each_with_index.map do |address, index|
+        Mail::ReceivingCandidate.new(
+          index,
+          address.address,
+          address.display_name,
+          address.format
+        )
+      end
+    end
   end
 end

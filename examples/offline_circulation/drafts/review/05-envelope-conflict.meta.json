@@ -1,0 +1,40 @@
+{
+  "id": "05-envelope-conflict",
+  "draft_file": "drafts/review/05-envelope-conflict.eml",
+  "status": "needs_review",
+  "sendable": false,
+  "explanation": "接件身份待核对：应用声明 \"archive@example.test\"（候选 archive@example.test）与实际信封收件人 intake@example.test 矛盾。按 To 顺序的实际候选为：intake@example.test, archive@example.test。该草稿不生成可发送版本，等待经办确认。",
+  "resolution": {
+    "status": "needs_review",
+    "sendable": false,
+    "declared": "archive@example.test",
+    "declared_display_name": null,
+    "selected": "archive@example.test",
+    "selected_formatted": "archive@example.test",
+    "candidates": [
+      "intake@example.test",
+      "archive@example.test"
+    ],
+    "envelope_addresses": [
+      "intake@example.test"
+    ],
+    "reasons": [
+      "envelope_identity_conflict"
+    ]
+  },
+  "thread": {
+    "to": [
+      "handler@example.test"
+    ],
+    "subject": "Re: Offline circulation notice - archive retrieval",
+    "in_reply_to": "parent@local.test",
+    "references": "parent@local.test"
+  },
+  "title": "app declares archive but envelope recipients say intake -> conflict",
+  "fixture": "notification-archive.eml",
+  "declared": "archive@example.test",
+  "display_name": null,
+  "envelope_evidence": [
+    "intake@example.test"
+  ]
+}

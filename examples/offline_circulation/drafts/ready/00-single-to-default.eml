@@ -1,0 +1,13 @@
+Date: Fri, 04 Dec 2026 02:48:48 +0800
+From: archive@example.test
+To: Handler <handler@example.test>
+Message-ID: <6b11b9905455b_7dc100-4e5@qiao.mail>
+In-Reply-To: <single-parent@local.test>
+References: <single-parent@local.test>
+Subject: Re: Offline circulation notice - single archive queue
+MIME-Version: 1.0
+Content-Type: text/plain;
+ charset=UTF-8
+Content-Transfer-Encoding: 7bit
+
+Archive queue acknowledges the single-recipient notice.

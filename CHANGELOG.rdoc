@@ -11,6 +11,8 @@ Features:
 
 * Updated README to improve around sending multipart mail @kapfenho
 * Add delivery_interceptors method to Mail class to fetch registered interceptors @ghousemohamed
+* `Mail::Message#reply` accepts a `receiving_identity:` convention to choose which To queue/address becomes the draft From when several recipients are listed; thread headers and the single-To/default path are unchanged, unmatched or envelope-conflicting selections return a `needs_review` resolution instead of silently using the first To address
+* Add `Mail::ToField#receiving_candidates` and `Mail::ReceivingIdentity` resolution helpers for ordered To candidates and envelope cross-checking
 
 Code Improvements:
 

@@ -373,6 +373,63 @@ mail.decoded         #=> 'This is the body of the email...
 
 Many more methods available.
 
+### Replying to an Email and Choosing the Receiving Identity
+
+`Mail::Message#reply` builds a draft that keeps the standard threading
+behavior: `In-Reply-To` and `References` are derived from the original
+`Message-ID` / `References` / `In-Reply-To`, and the draft is addressed to
+the original `Reply-To` (falling back to `From`). The sender defaults to the
+first address in the original `To` header, which is the historical behavior
+and the only path needed when a message has a single To recipient.
+
+When a notice lists several business queue addresses in `To` (for example
+`intake@example.test` and `archive@example.test`) but the case was actually
+handled by one specific queue, pass the `receiving_identity` convention so the
+draft's `From` carries that receiving identity without changing the thread
+headers:
+
+```ruby
+notice = Mail.read('notification.eml') # To: intake@example.test, archive@example.test
+
+draft = notice.reply(receiving_identity: 'archive@example.test')
+draft.from                  #=> ['archive@example.test']
+draft.to                    #=> ['handler@example.test'] (original Reply-To)
+draft.in_reply_to           #=> 'parent@local.test'
+draft.receiving_identity_status #=> :selected
+```
+
+The selector may be an address, a local alias, or a full phrase with a
+display name such as `"档案队列 <archive@example.test>"`. When the same
+address appears with different display names, `receiving_display_name` (or
+the phrase itself) follows the application's selection instruction:
+
+```ruby
+notice.reply(
+  receiving_identity: 'archive@example.test',
+  receiving_display_name: '档案队列'
+)
+```
+
+The ordered candidates come from the `To` header via
+`mail[:to].receiving_candidates` and preserve header order (address priority).
+If an explicit selector does not match any actual To candidate, `reply` does
+not silently fall back to the first address: the returned draft has
+`receiving_identity_status == :needs_review`, `draft_sendable? == false`, and
+a `X-Receiving-Identity-Status: needs_review` header plus a
+`ReceivingIdentityResolution#explanation` describing what to check.
+
+When envelope evidence is available on the source message
+(`mail.smtp_envelope_to = [...]`, the actual RCPT TO) or passed with
+`envelope_to:`, the selected identity is checked against that envelope:
+agreement yields `:selected` with reason `envelope_verified`; with no envelope
+evidence the application candidate is used (`application_declared`); if the
+application declaration and the envelope contradict each other, the draft is
+marked `:needs_review` (`envelope_identity_conflict`) and is not sendable.
+`Mail.reply` only builds a draft object; it never reads or modifies the
+original message and never delivers mail. A runnable offline example with
+local fixtures and generated draft files lives in
+[`examples/offline_circulation`](examples/offline_circulation/README.md).
+
 ### Reading a Multipart Email
 
 ```ruby
