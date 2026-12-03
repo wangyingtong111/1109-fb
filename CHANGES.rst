@@ -30,6 +30,11 @@ Unreleased
     of only lower case file extensions. :pr:`6012`
 -   Fix parsing IPv6 with port in ``run`` and the test client. :pr:`6096`
 -   Add ``app.query`` route decorator for the HTTP QUERY method.
+-   ``stream_with_context`` now runs the wrapped generator inside a
+    ``StreamScope``. Resources can be registered lazily with
+    ``stream_scope`` and ``stream_context`` so each one is closed exactly once
+    when the stream finishes or is closed, while resources that were never
+    opened are never closed.
 
 
 Version 3.1.3

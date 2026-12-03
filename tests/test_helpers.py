@@ -324,6 +324,219 @@ class TestStreaming:
             assert rv.text == "flask"
 
 
+class TestStreamScope:
+    def _resource(self, name, events):
+        class Resource:
+            def __init__(self):
+                self.name = name
+                self.closed = 0
+
+            def close(self):
+                self.closed += 1
+                events.append(("close", self.name))
+
+        return Resource()
+
+    def test_lazy_resource_closed_when_stream_completes(self, app, client):
+        events = []
+
+        @app.route("/")
+        def index():
+            def generate():
+                first = flask.stream_scope().register(self._resource("A", events))
+                yield "first"
+                second = flask.stream_scope().register(self._resource("B", events))
+                yield "second"
+
+            return flask.Response(flask.stream_with_context(generate()))
+
+        rv = client.get("/")
+        assert rv.data == b"firstsecond"
+        assert events == [("close", "B"), ("close", "A")]
+
+    def test_early_close_only_releases_opened_resource(self, app, client):
+        events = []
+        opened_b = False
+
+        @app.route("/")
+        def index():
+            def generate():
+                first = flask.stream_scope().register(self._resource("A", events))
+                yield "first"
+                nonlocal opened_b
+                opened_b = True
+                second = flask.stream_scope().register(self._resource("B", events))
+                yield "second"
+
+            return flask.Response(flask.stream_with_context(generate()))
+
+        rv = client.get()
+        # Read only the first segment, then stop consuming and close.
+        assert next(rv.response) == b"first"
+        rv.close()
+
+        assert opened_b is False
+        assert events == [("close", "A")]
+
+    def test_resource_closed_only_once(self, app, client):
+        resources = []
+
+        @app.route("/")
+        def index():
+            def generate():
+                resource = flask.stream_scope().register(
+                    self._resource("A", [])
+                )
+                resources.append(resource)
+                yield "data"
+
+            return flask.Response(flask.stream_with_context(generate()))
+
+        rv = client.get("/")
+        assert rv.data == b"data"
+        rv.close()
+        rv.close()
+        assert resources[0].closed == 1
+
+    def test_reused_generator_function_does_not_reuse_old_resources(self, app, client):
+        events = []
+
+        @app.route("/")
+        def index():
+            def generate():
+                resource = flask.stream_scope().register(self._resource("A", events))
+                yield resource.name
+
+            return flask.Response(flask.stream_with_context(generate()))
+
+        assert client.get("/").data == b"A"
+        assert client.get("/").data == b"A"
+        # Each request opens and closes its own resource exactly once.
+        assert events == [("close", "A"), ("close", "A")]
+
+    def test_scope_unavailable_outside_stream(self, app):
+        with app.test_request_context(), pytest.raises(RuntimeError):
+            flask.stream_scope()
+
+    def test_setup_error_keeps_normal_error_entrypoint(self, app, client):
+        @app.route("/fail")
+        def fail():
+            raise werkzeug.exceptions.InternalServerError("boom")
+
+        app.register_error_handler(
+            werkzeug.exceptions.InternalServerError,
+            lambda e: ("handled", 500),
+        )
+
+        rv = client.get("/fail")
+        assert rv.status_code == 500
+        assert rv.data == b"handled"
+
+    def test_error_while_waiting_still_closes_held_resources_in_order(self, app, client):
+        events = []
+
+        def generate():
+            flask.stream_scope().register(self._resource("A", events))
+            flask.stream_scope().register(self._resource("B", events))
+            yield "before"
+            raise RuntimeError("downstream failed")
+
+        with app.test_request_context():
+            wrapped = flask.stream_with_context(generate())
+            assert next(wrapped) == "before"
+            with pytest.raises(RuntimeError, match="downstream failed"):
+                next(wrapped)
+
+        # Both held resources are settled, in reverse registration order.
+        assert events == [("close", "B"), ("close", "A")]
+
+    def test_cleanup_callback_exception_does_not_skip_other_cleanups(self, app, client):
+        order = []
+
+        class BadResource:
+            def close(self):
+                order.append("bad")
+                raise RuntimeError("bad cleanup")
+
+        def generate():
+            flask.stream_scope().register(BadResource())
+            flask.stream_scope().callback(lambda: order.append("good"))
+            yield "data"
+
+        with app.test_request_context():
+            wrapped = flask.stream_with_context(generate())
+            assert next(wrapped) == "data"
+            with pytest.raises(RuntimeError, match="bad cleanup"):
+                wrapped.close()
+
+        assert "good" in order and "bad" in order
+
+    def test_stream_context_enters_and_exits_resource(self, app, client):
+        events = []
+
+        class Managed:
+            def __enter__(self):
+                events.append("enter")
+                return self
+
+            def __exit__(self, *exc):
+                events.append("exit")
+
+        @app.route("/")
+        def index():
+            def generate():
+                with flask.stream_context() as scope:
+                    managed = scope.enter_context(Managed())
+                    yield "data"
+                    assert isinstance(managed, Managed)
+
+            return flask.Response(flask.stream_with_context(generate()))
+
+        rv = client.get("/")
+        assert rv.data == b"data"
+        assert events == ["enter", "exit"]
+
+    def test_register_with_custom_on_close(self, app, client):
+        events = []
+
+        class Plain:
+            pass
+
+        @app.route("/")
+        def index():
+            def generate():
+                resource = flask.stream_scope().register(
+                    Plain(), on_close=lambda item: events.append(("custom", item))
+                )
+                yield "data"
+
+            return flask.Response(flask.stream_with_context(generate()))
+
+        rv = client.get("/")
+        assert rv.data == b"data"
+        assert len(events) == 1
+        assert events[0][0] == "custom"
+        assert isinstance(events[0][1], Plain)
+
+    def test_request_context_restored_after_stream(self, app):
+        seen = []
+
+        @app.route("/")
+        def index():
+            def generate():
+                seen.append(flask.request.path)
+                yield "ok"
+
+            return flask.Response(flask.stream_with_context(generate()))
+
+        with app.test_client() as client:
+            rv = client.get("/")
+            assert rv.data == b"ok"
+        assert seen == ["/"]
+        # The request context created by the view is no longer active afterward.
+        assert not flask.has_request_context()
+
+
 class TestHelpers:
     @pytest.mark.parametrize(
         ("debug", "expect"),

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from contextlib import ExitStack
+from contextlib import contextmanager
+from contextvars import ContextVar
 import importlib.util
 import os
 import sys
@@ -111,7 +114,17 @@ def stream_with_context(
 
             return Response(stream_with_context(generate()))
 
+    Resources opened while streaming, such as local files or database
+    connections, can be registered with :func:`stream_scope` so they are closed
+    exactly once when the stream finishes or is closed. A resource that is only
+    opened partway through streaming is never closed if it was never opened.
+
     .. versionadded:: 0.9
+
+    .. versionchanged:: 3.2
+        The wrapped generator runs inside a :class:`StreamScope`, allowing
+        resources to be registered for deterministic cleanup with
+        :func:`stream_scope` and :func:`stream_context`.
     """
     try:
         gen = iter(generator_or_function)  # type: ignore[arg-type]
@@ -123,29 +136,200 @@ def stream_with_context(
 
         return update_wrapper(decorator, generator_or_function)  # type: ignore[arg-type]
 
-    def generator() -> t.Iterator[t.AnyStr]:
-        if (ctx := _cv_app.get(None)) is None:
-            raise RuntimeError(
-                "'stream_with_context' can only be used when a request"
-                " context is active, such as in a view function."
-            )
+    scope = StreamScope()
+    if scope.ctx is None:
+        raise RuntimeError(
+            "'stream_with_context' can only be used when a request"
+            " context is active, such as in a view function."
+        )
+    return scope.wrap(gen)
 
-        with ctx:
-            yield None  # type: ignore[misc]
+
+#: The :class:`StreamScope` for the generator currently being streamed, if any.
+#: A new scope is created for each :func:`stream_with_context` wrapper.
+_cv_stream_scope: ContextVar["StreamScope | None"] = ContextVar(
+    "flask.stream_scope", default=None
+)
+
+
+class StreamScope:
+    """Holds the request context and registered resources for a single
+    :func:`stream_with_context` generator.
+
+    A scope is created when a generator is wrapped and is entered while the
+    wrapped generator is being iterated. Resources are registered lazily from
+    inside the generator through :func:`stream_scope`, and every resource that
+    was actually registered is closed exactly once when the generator finishes
+    or is closed. Resources that are never registered are never closed.
+
+    Use :func:`stream_scope` and :func:`stream_context` rather than creating a
+    scope directly.
+
+    .. versionadded:: 3.2
+    """
+
+    def __init__(self) -> None:
+        #: The application (request) context captured when wrapping, if any.
+        self.ctx = _cv_app.get(None)
+        self._stack = ExitStack()
+        self._closed = False
+        self._previous_scope: StreamScope | None = None
+
+    def enter(self) -> None:
+        """Push the captured request context and make this scope the active
+        :func:`stream_scope` for the current :mod:`contextvars` context.
+        """
+        if self.ctx is not None:
+            self.ctx.push()
+        self._previous_scope = _cv_stream_scope.get(None)
+        _cv_stream_scope.set(self)
+
+    def exit(self) -> None:
+        """Close every registered resource exactly once and pop the captured
+        request context. Safe to call more than once.
+        """
+        if self._closed:
+            return
+
+        self._closed = True
+
+        try:
+            self._stack.close()
+        finally:
+            # Restore with ``set`` rather than ``reset`` because the wrapped
+            # generator may run in a copied context (for example an async view)
+            # where the token issued on enter is no longer valid.
+            _cv_stream_scope.set(self._previous_scope)
+            self._previous_scope = None
+            if self.ctx is not None:
+                self.ctx.pop()
+
+    def register(
+        self,
+        resource: t.Any,
+        *,
+        on_close: t.Callable[[t.Any], object] | None = None,
+    ) -> t.Any:
+        """Register an already opened resource to be closed when the stream
+        ends, returning the resource so it can be opened and registered in one
+        expression.
+
+        :param resource: The opened resource. If it defines ``close`` that
+            method is called on cleanup, unless ``on_close`` is given.
+        :param on_close: Optional callable invoked as ``on_close(resource)`` on
+            cleanup instead of calling ``resource.close()``.
+        """
+        if self._closed:
+            raise RuntimeError("Cannot register a resource on a closed stream scope.")
+
+        if on_close is None:
+            self._stack.callback(resource.close)
+        else:
+            self._stack.callback(lambda: on_close(resource))
+
+        return resource
+
+    def callback(self, callback: t.Callable[[], object]) -> None:
+        """Register a no-argument cleanup callback to run when the stream ends."""
+        if self._closed:
+            raise RuntimeError("Cannot register a resource on a closed stream scope.")
+
+        self._stack.callback(callback)
+
+    def enter_context(self, cm: t.AbstractContextManager[t.Any]) -> t.Any:
+        """Enter a context manager now and arrange for it to be exited when the
+        stream ends, returning the result of its ``__enter__`` method.
+        """
+        if self._closed:
+            raise RuntimeError("Cannot register a resource on a closed stream scope.")
+
+        return self._stack.enter_context(cm)
+
+    def wrap(self, gen: t.Iterator[t.AnyStr]) -> t.Iterator[t.AnyStr]:
+        """Wrap an iterator so it runs inside this scope."""
+
+        def generator() -> t.Iterator[t.AnyStr]:
+            self.enter()
 
             try:
+                yield None  # type: ignore[misc]
                 yield from gen
             finally:
-                # Clean up in case the user wrapped a WSGI iterator.
-                if hasattr(gen, "close"):
-                    gen.close()
+                try:
+                    self.exit()
+                finally:
+                    # Clean up in case the user wrapped a WSGI iterator.
+                    if hasattr(gen, "close"):
+                        gen.close()
 
-    # Execute the generator to the sentinel value. This captures the current
-    # context and pushes it to preserve it. Further iteration will yield from
-    # the original iterator.
-    wrapped_g = generator()
-    next(wrapped_g)
-    return wrapped_g
+        # Execute the generator to the sentinel value. This captures the current
+        # context and pushes it to preserve it. Further iteration will yield
+        # from the original iterator.
+        wrapped_g = generator()
+        next(wrapped_g)
+        return wrapped_g
+
+
+def stream_scope() -> StreamScope:
+    """Get the :class:`StreamScope` for the generator currently being
+    streamed. Only available while iterating a :func:`stream_with_context`
+    generator.
+
+    Use the returned scope to register resources opened during streaming. They
+    are closed exactly once, in reverse order of registration, when the
+    generator finishes or is closed:
+
+    .. code-block:: python
+
+        from flask import stream_with_context, stream_scope, Response
+
+        @app.get("/export")
+        def export():
+            def generate():
+                index = stream_scope().register(open("index.txt"))
+                yield index.read()
+
+                # Only opened if the client keeps reading this far.
+                material = stream_scope().register(open("material.txt"))
+                yield material.read()
+
+            return Response(stream_with_context(generate()))
+
+    .. versionadded:: 3.2
+    """
+    scope = _cv_stream_scope.get(None)
+
+    if scope is None:
+        raise RuntimeError(
+            "'stream_scope' can only be used while streaming inside"
+            " 'stream_with_context'."
+        )
+
+    return scope
+
+
+@contextmanager
+def stream_context() -> t.Iterator[StreamScope]:
+    """Context manager yielding the active :func:`stream_scope`. Any context
+    manager entered through it is exited when the stream ends rather than when
+    this block ends.
+
+    .. code-block:: python
+
+        from flask import stream_with_context, stream_context, Response
+
+        @app.get("/export")
+        def export():
+            def generate():
+                with stream_context() as scope:
+                    index = scope.enter_context(open("index.txt"))
+                    yield index.read()
+
+            return Response(stream_with_context(generate()))
+
+    .. versionadded:: 3.2
+    """
+    yield stream_scope()
 
 
 def make_response(*args: t.Any) -> Response:
