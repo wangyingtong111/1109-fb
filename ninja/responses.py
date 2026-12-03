@@ -3,14 +3,17 @@ from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
 from typing import Any, Generic, TypeVar
 
 from django.core.serializers.json import DjangoJSONEncoder
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from pydantic import AnyUrl, BaseModel
 from pydantic_core import Url
+
+from ninja.response_composition import is_receipt_header
 
 __all__ = [
     "NinjaJSONEncoder",
     "Response",
     "Status",
+    "TemporalResponse",
     "codes_1xx",
     "codes_2xx",
     "codes_3xx",
@@ -53,6 +56,51 @@ class NinjaJSONEncoder(DjangoJSONEncoder):
 class Response(JsonResponse):
     def __init__(self, data: Any, **kwargs: Any) -> None:
         super().__init__(data, encoder=NinjaJSONEncoder, safe=False, **kwargs)
+
+
+class TemporalResponse(HttpResponse):
+    """Response used to collect metadata before a view returns its result.
+
+    Controlled receipt headers are tracked as they are set.  Representation
+    headers and preview/staged state stay with the native response; use
+    :meth:`set_receipt_header` to adopt one of those names explicitly.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._ninja_compose = True
+        self._ninja_receipt_headers: set[str] = set()
+        self._ninja_deleted_headers: set[str] = set()
+
+    def __setitem__(self, header: str, value: Any) -> None:
+        super().__setitem__(header, value)
+        lower = header.lower()
+        self._ninja_deleted_headers.discard(lower)
+        if is_receipt_header(header):
+            self._ninja_receipt_headers.add(lower)
+
+    def __delitem__(self, header: str) -> None:
+        super().__delitem__(header)
+        self._ninja_deleted_headers.add(header.lower())
+
+    def set_receipt_header(self, header: str, value: Any) -> None:
+        """Mark ``header`` as controlled receipt metadata and set its value."""
+        self[header] = value
+        self._ninja_receipt_headers.add(header.lower())
+
+    register_receipt_header = set_receipt_header
+
+    def mark_receipt_header(self, header: str) -> None:
+        """Treat an already present header as controlled receipt metadata."""
+        self._ninja_receipt_headers.add(header.lower())
+
+    def delete_receipt_header(self, header: str) -> None:
+        """Remove a previously registered receipt header."""
+        del self[header]
+
+    def disable_composition(self) -> None:
+        """Return a native response untouched instead of composing metadata."""
+        self._ninja_compose = False
 
 
 def resp_codes(from_code: int, to_code: int) -> frozenset[int]:

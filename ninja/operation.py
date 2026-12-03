@@ -32,6 +32,11 @@ from ninja.errors import (
     ValidationErrorContext,
 )
 from ninja.params.models import TModels
+from ninja.response_composition import (
+    begin_header_deletion_tracking,
+    compose_response_metadata,
+    end_header_deletion_tracking,
+)
 from ninja.responses import Status
 from ninja.schema import Schema, pydantic_version
 from ninja.signature import ViewSignature, is_async
@@ -227,10 +232,24 @@ class Operation:
         try:
             temporal_response = self.api.create_temporal_response(request)
             values = self._get_values(request, kw, temporal_response)
-            result = self.view_func(request, **values)
+            token = begin_header_deletion_tracking()
+            try:
+                result = self.view_func(request, **values)
+            finally:
+                deleted_headers = end_header_deletion_tracking(token)
             if self.stream_format:
-                return self._stream_response(request, result, temporal_response)
-            return self._result_to_response(request, result, temporal_response)
+                return self._stream_response(
+                    request,
+                    result,
+                    temporal_response,
+                    deleted_headers=deleted_headers,
+                )
+            return self._result_to_response(
+                request,
+                result,
+                temporal_response,
+                deleted_headers=deleted_headers,
+            )
         except Exception as e:
             if isinstance(e, TypeError) and "required positional argument" in str(e):
                 msg = "Did you fail to use functools.wraps() in a decorator?"
@@ -267,6 +286,8 @@ class Operation:
         request: HttpRequest,
         generator: Any,
         temporal_response: HttpResponse,
+        *,
+        deleted_headers: Iterable[str] = (),
     ) -> StreamingHttpResponse:
         """Create a StreamingHttpResponse from a sync generator."""
         assert self.stream_format is not None
@@ -276,12 +297,14 @@ class Operation:
             for item in generator:
                 data = self._validate_stream_item(item, request)
                 yield fmt.format_chunk(data)
-            # Copy headers/cookies after generator completes (user may set them inside)
-            for key, value in temporal_response.items():
-                if key.lower() != "content-type":
-                    response[key] = value
-            for cookie_name, cookie in temporal_response.cookies.items():
-                response.cookies[cookie_name] = cookie
+            # Copy the remaining metadata after the generator completes
+            # (the view may register or remove it while producing items).
+            compose_response_metadata(
+                response,
+                temporal_response,
+                deleted_headers=deleted_headers,
+                include_ordinary_headers=True,
+            )
 
         response = StreamingHttpResponse(
             content_iter(),
@@ -291,6 +314,13 @@ class Operation:
         # Add format-specific headers
         for key, value in fmt.response_headers().items():
             response[key] = value
+        # Make receipt metadata available before the first chunk is produced.
+        compose_response_metadata(
+            response,
+            temporal_response,
+            deleted_headers=deleted_headers,
+            include_cookies=False,
+        )
         return response
 
     def _set_auth(
@@ -367,7 +397,12 @@ class Operation:
         return kwargs
 
     def _result_to_response(
-        self, request: HttpRequest, result: Any, temporal_response: HttpResponse
+        self,
+        request: HttpRequest,
+        result: Any,
+        temporal_response: HttpResponse,
+        *,
+        deleted_headers: Iterable[str] = (),
     ) -> HttpResponseBase:
         """
         The protocol for results
@@ -377,7 +412,12 @@ class Operation:
          - otherwise it's a body
         """
         if isinstance(result, HttpResponseBase):
-            return result
+            return self._compose_native_response(
+                request,
+                result,
+                temporal_response,
+                deleted_headers=deleted_headers,
+            )
 
         status: int = 200
         if len(self.response_models) == 1:
@@ -461,6 +501,29 @@ class Operation:
             request, result, temporal_response=temporal_response
         )
 
+    def _compose_native_response(
+        self,
+        request: HttpRequest,
+        result: HttpResponseBase,
+        temporal_response: HttpResponse,
+        *,
+        deleted_headers: Iterable[str] = (),
+    ) -> HttpResponseBase:
+        if result is temporal_response:
+            return result
+        # A route that never asks for the temporal response keeps the legacy
+        # pass-through fast path.
+        if not self.signature.response_arg:
+            return result
+        if getattr(temporal_response, "_ninja_compose", True) is False:
+            return result
+        return self.api.compose_response(
+            request,
+            cast(HttpResponse, result),
+            temporal_response,
+            deleted_headers=frozenset(deleted_headers),
+        )
+
     def _get_values(
         self, request: HttpRequest, path_params: Any, temporal_response: HttpResponse
     ) -> DictStrAny:
@@ -513,12 +576,28 @@ class AsyncOperation(Operation):
             temporal_response = self.api.create_temporal_response(request)
             values = self._get_values(request, kw, temporal_response)
             if self.stream_format:
-                result = self.view_func(request, **values)
+                token = begin_header_deletion_tracking()
+                try:
+                    result = self.view_func(request, **values)
+                finally:
+                    deleted_headers = end_header_deletion_tracking(token)
                 return await self._async_stream_response(
-                    request, result, temporal_response
+                    request,
+                    result,
+                    temporal_response,
+                    deleted_headers=deleted_headers,
                 )
-            result = await self.view_func(request, **values)
-            return self._result_to_response(request, result, temporal_response)
+            token = begin_header_deletion_tracking()
+            try:
+                result = await self.view_func(request, **values)
+            finally:
+                deleted_headers = end_header_deletion_tracking(token)
+            return self._result_to_response(
+                request,
+                result,
+                temporal_response,
+                deleted_headers=deleted_headers,
+            )
         except Exception as e:
             return self.api.on_exception(request, e)
 
@@ -527,6 +606,8 @@ class AsyncOperation(Operation):
         request: HttpRequest,
         generator: Any,
         temporal_response: HttpResponse,
+        *,
+        deleted_headers: Iterable[str] = (),
     ) -> StreamingHttpResponse:
         """Create a StreamingHttpResponse from an async generator."""
         assert self.stream_format is not None
@@ -537,13 +618,20 @@ class AsyncOperation(Operation):
                 data = self._validate_stream_item(item, request)
                 yield fmt.format_chunk(data)
 
-        return await create_streaming_response(
+        response = await create_streaming_response(
             content_gen(),
             content_type=fmt.media_type,
             status=temporal_response.status_code,
             temporal_response=temporal_response,
             extra_headers=fmt.response_headers(),
         )
+        compose_response_metadata(
+            response,
+            temporal_response,
+            deleted_headers=deleted_headers,
+            include_cookies=False,
+        )
+        return response
 
     async def _run_checks(self, request: HttpRequest) -> Optional[HttpResponse]:  # type: ignore
         "Runs security/throttle checks for each operation"

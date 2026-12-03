@@ -236,6 +236,12 @@ def moved(request):
     return redirect("/new-path")
 ```
 
+The one exception is an operation that also declares the temporal `response`
+argument: receipt metadata registered there is composed onto the returned
+response, with the returned response's own status, body, content type,
+filename, headers and cookies taking precedence. See
+[Headers, Cookies & Temporal Response](temporal-response.md#returning-an-existing-response).
+
 ## Related
 
 - To set a header, cookie, or status code on the response while still

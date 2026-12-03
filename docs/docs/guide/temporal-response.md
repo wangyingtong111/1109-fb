@@ -106,6 +106,49 @@ Headers and cookies you set on `response` are preserved either way — only
     returns any `HttpResponse` you give it as-is. See
     [Responses](responses.md) for the full return-value protocol.
 
+## Returning an existing response
+
+If a view declares the `response` argument and *also* returns its own
+`HttpResponse` (for example a `FileResponse`), **Django Ninja** composes the
+temporal receipt metadata into that response instead of dropping it:
+
+```python hl_lines="2 3 7"
+@api.get("/certificate")
+def certificate(request, response: HttpResponse):
+    response["Review-Id"] = "R7"
+    response["Retry-After"] = "8"
+    return FileResponse(open_certificate(), as_attachment=True)
+```
+
+The returned response is authoritative: its status, body, content type,
+download filename, headers and cookies are never overwritten. Receipt-style
+headers (for example `Review-Id` or `Retry-After`) are copied only when the
+returned response does not already define them, so this route can still
+return `Retry-After: 13` while preserving `Review-Id: R7`. Any spelling can
+be marked explicitly:
+
+```python
+def certificate(request, response: HttpResponse):
+    response.set_receipt_header("X-Workflow-Receipt", "R7")
+    ...
+```
+
+If the returned response explicitly removes a header, or calls
+`delete_cookie()` for a cookie registered on `response`, that final decision
+is respected. A `204`/`304` returned this way stays bodyless; composing
+headers never renders a JSON body.
+
+Routes that do **not** declare the `response` argument keep the original
+pass-through behaviour: any `HttpResponse` they return is sent untouched.
+Applications that need a different ownership rule can override
+`NinjaAPI.compose_response()`. A route that declares `response` but wants the
+returned object completely untouched can call `response.disable_composition()`.
+
+Preview/staged state headers (such as `Staged`) describe the selected body
+branch, not a portable receipt. They are only kept when the returned
+response itself has selected that branch; mark one explicitly with
+`set_receipt_header()` if it really is global receipt metadata.
+
 ## The temporal response object
 
 The object you receive is created fresh for every request, before your view

@@ -6,6 +6,7 @@ from typing import (
     Optional,
     TypeVar,
     Union,
+    cast,
     overload,
 )
 
@@ -27,6 +28,10 @@ from ninja.openapi.schema import OpenAPISchema
 from ninja.openapi.urls import get_openapi_urls, get_root_url
 from ninja.parser import Parser
 from ninja.renderers import BaseRenderer, JSONRenderer
+from ninja.response_composition import (
+    compose_response_metadata as _compose_response_metadata,
+)
+from ninja.responses import TemporalResponse
 from ninja.router import BoundRouter, Router, RouterMount
 from ninja.throttling import BaseThrottle
 from ninja.types import DictStrAny, TCallable, TSchemaClass
@@ -619,7 +624,30 @@ class NinjaAPI:
         return response
 
     def create_temporal_response(self, request: HttpRequest) -> HttpResponse:
-        return HttpResponse("", content_type=self.get_content_type())
+        return TemporalResponse("", content_type=self.get_content_type())
+
+    def compose_response(
+        self,
+        request: HttpRequest,
+        response: HttpResponse,
+        temporal_response: HttpResponse,
+        *,
+        deleted_headers: Optional[frozenset[str]] = None,
+    ) -> HttpResponse:
+        """Compose controlled temporal metadata into a native response.
+
+        The default keeps the native response authoritative and copies
+        controlled receipt metadata.  Override this hook to apply an
+        application specific composition rule.
+        """
+        return cast(
+            HttpResponse,
+            _compose_response_metadata(
+                response,
+                temporal_response,
+                deleted_headers=deleted_headers,
+            ),
+        )
 
     def get_content_type(self) -> str:
         return f"{self.renderer.media_type}; charset={self.renderer.charset}"

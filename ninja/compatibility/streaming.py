@@ -28,6 +28,8 @@ from typing import Any
 import django
 from django.http import HttpResponse, StreamingHttpResponse
 
+from ninja.response_composition import compose_response_metadata
+
 ASYNC_STREAMING = django.VERSION >= (4, 2)
 
 
@@ -35,11 +37,11 @@ def _copy_temporal_headers(
     temporal_response: HttpResponse, response: StreamingHttpResponse
 ) -> None:
     """Copy headers and cookies from temporal response, skipping Content-Type."""
-    for key, value in temporal_response.items():
-        if key.lower() != "content-type":
-            response[key] = value
-    for cookie_name, cookie in temporal_response.cookies.items():
-        response.cookies[cookie_name] = cookie
+    compose_response_metadata(
+        response,
+        temporal_response,
+        include_ordinary_headers=True,
+    )
 
 
 if ASYNC_STREAMING:
