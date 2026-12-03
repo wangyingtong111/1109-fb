@@ -168,12 +168,13 @@ module ActiveInteraction
       end
     end
 
-    # @!method compose(other, inputs = {})
+    # @!method compose(other, inputs = {}, map: nil)
     #   Run another interaction and return its result. If the other interaction
     #     fails, halt execution.
     #
     #   @param other (see ActiveInteraction::Runnable#compose)
     #   @param inputs (see ActiveInteraction::Base#initialize)
+    #   @param map (see ActiveInteraction::Runnable#compose)
     #
     #   @return (see ActiveInteraction::Base.run!)
 
@@ -196,7 +197,8 @@ module ActiveInteraction
 
     # @private
     def read_attribute_for_validation(attribute)
-      super(errors.local_attribute(attribute))
+      attribute = errors.local_attribute(attribute)
+      super(attribute) if respond_to?(attribute)
     end
 
     protected

@@ -219,5 +219,96 @@ RSpec.describe ActiveInteraction::Errors do
         expect(errors.size).to be 1
       end
     end
+
+    context 'with a map' do
+      context 'with a detailed error' do
+        before do
+          other.add(:attribute)
+        end
+
+        it 'adds the error to the mapped path' do
+          errors.merge!(other, map: { attribute: :'nested.attribute' })
+          expect(errors.details[:'nested.attribute']).to eql [{ error: :invalid, from: :attribute }]
+        end
+
+        it 'keeps the message' do
+          errors.merge!(other, map: { attribute: :'nested.attribute' })
+          expect(errors.messages[:'nested.attribute']).to eql ['is invalid']
+        end
+
+        it 'does not add the error to the original attribute' do
+          errors.merge!(other, map: { attribute: :'nested.attribute' })
+          expect(errors.details).to_not have_key(:attribute)
+        end
+
+        it 'accepts strings as keys and paths' do
+          errors.merge!(other, map: { 'attribute' => 'nested.attribute' })
+          expect(errors.details[:'nested.attribute']).to eql [{ error: :invalid, from: :attribute }]
+        end
+
+        it 'maps to a nested index path' do
+          errors.merge!(other, map: { attribute: :'array[0].attribute' })
+          expect(errors.details[:'array[0].attribute']).to eql [{ error: :invalid, from: :attribute }]
+        end
+
+        it 'does not add duplicate errors' do
+          errors.merge!(other, map: { attribute: :'nested.attribute' })
+          errors.merge!(other, map: { attribute: :'nested.attribute' })
+          expect(errors.details[:'nested.attribute']).to eql [{ error: :invalid, from: :attribute }]
+        end
+      end
+
+      context 'with a message error' do
+        let(:message) { SecureRandom.hex }
+
+        before do
+          other.add(:attribute, message)
+        end
+
+        it 'adds the error to the mapped path' do
+          errors.merge!(other, map: { attribute: :'nested.attribute' })
+          expect(errors.details[:'nested.attribute']).to eql [{ error: message, from: :attribute }]
+        end
+      end
+
+      context 'with an unmapped attribute' do
+        before do
+          other.add(:unknown)
+        end
+
+        it 'falls back to base' do
+          errors.merge!(other, map: { attribute: :'nested.attribute' })
+          expect(errors.details[:base]).to eql [{ error: 'Unknown is invalid' }]
+        end
+      end
+
+      context 'with a translated message' do
+        before do
+          I18n.backend.store_translations('en',
+            active_interaction: {
+              errors: {
+                models: {
+                  klass.name => {
+                    attributes: {
+                      attribute: {
+                        invalid: 'is not valid at all'
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          )
+
+          other.add(:attribute)
+        end
+
+        it 'keeps the mapped path and error code' do
+          errors.merge!(other, map: { attribute: :'nested.attribute' })
+          expect(errors.details[:'nested.attribute']).to eql [{ error: :invalid, from: :attribute }]
+          expect(errors.messages[:'nested.attribute']).to eql ['is not valid at all']
+        end
+      end
+    end
   end
 end

@@ -1,3 +1,13 @@
+# Unreleased
+
+## Added
+
+ - `compose` accepts a `map` of the composed interaction's input names to
+   attribute paths on the caller. Errors on mapped inputs are merged onto the
+   mapped path (nested paths and array indexes are supported) instead of
+   falling back to `base`, and the original input name is kept in the error
+   details under `:from`. `Errors#merge!` accepts the same `map` option.
+
 # [5.5.0][] (2025-02-02)
 
 ## Added

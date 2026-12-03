@@ -34,13 +34,17 @@ module ActiveInteraction
   #
   # @private
   class Interrupt < Error
-    attr_reader :errors
+    attr_reader :errors, :map
 
     # @param errors [Runnable]
-    def initialize(errors)
+    # @param map [Hash{Symbol, String => Symbol, String}, nil] An optional
+    #   mapping of the composed interaction's input names to attribute paths
+    #   on the caller, used when merging errors.
+    def initialize(errors, map = nil)
       super()
 
       @errors = errors
+      @map = map
     end
   end
   private_constant :Interrupt

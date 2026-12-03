@@ -1130,6 +1130,67 @@ end
 Note that errors in composed interactions have a few tricky cases. See [the
 errors section][] for more information about them.
 
+If the composed interaction's inputs don't line up with the caller's
+attributes, pass `map` to move errors onto the right paths. Keys are the
+composed interaction's input names and values are attribute paths on the
+caller. Nested paths and array indexes are supported, and the original input
+name is kept in the error details under `:from`.
+
+``` rb
+class CheckHours < ActiveInteraction::Base
+  time :time
+end
+
+class Settlement < ActiveInteraction::Base
+  hash :internal do
+    object :time, class: Object, default: nil
+  end
+  hash :external do
+    object :hours, class: Object, default: nil
+  end
+
+  def execute
+    compose(CheckHours, { time: internal[:time] }, map: { time: :'internal.time' })
+    compose(CheckHours, { time: external[:hours] }, map: { time: :'external.hours' })
+  end
+end
+
+outcome = Settlement.run(internal: { time: Time.now }, external: { hours: 'oops' })
+outcome.errors.details
+# => { :"external.hours" => [{ :error => :invalid_type, :type => "time", :from => :time }] }
+```
+
+Errors on inputs that aren't in the map fall back to the usual merging
+behavior. Compositions without a map are unchanged: execution halts
+immediately and errors are merged as before. Each `compose` call has its own
+map, so composing the same interaction multiple times (even across nested
+compositions) never shares mappings. To collect errors from several
+compositions instead of halting at the first failure, run the interactions
+yourself and merge their errors with a map.
+
+``` rb
+class Settlement < ActiveInteraction::Base
+  hash :internal do
+    object :time, class: Object, default: nil
+  end
+  hash :external do
+    object :hours, class: Object, default: nil
+  end
+
+  def execute
+    internal_outcome = CheckHours.run(time: internal[:time])
+    if internal_outcome.invalid?
+      errors.merge!(internal_outcome.errors, map: { time: :'internal.time' })
+    end
+
+    external_outcome = CheckHours.run(time: external[:hours])
+    if external_outcome.invalid?
+      errors.merge!(external_outcome.errors, map: { time: :'external.hours' })
+    end
+  end
+end
+```
+
 ### Defaults
 
 The default value for an input can take on many different forms. Setting the
@@ -1283,6 +1344,10 @@ Since only the inner interaction has an input called `y`, the inner error for
 that input is moved to the `base` error on the outer interaction. This results
 in a confusing error that claims the input `y` is required even though it's not
 present on the outer interaction.
+
+Both cases can be avoided by passing `map` to `compose`, which moves the
+inner errors onto explicit attribute paths on the outer interaction. See [the
+composition section][] for details.
 
 ### Forms
 
@@ -1510,6 +1575,7 @@ ActiveInteraction is licensed under [the MIT License][].
 [simple_form]: https://rubygems.org/gems/simple_form
 [the filters section]: #filters
 [the errors section]: #errors
+[the composition section]: #composition
 [the optional inputs section]: #optional-inputs
 [`with_options`]: http://api.rubyonrails.org/classes/Object.html#method-i-with_options
 [ActiveSupport::Callbacks]: https://api.rubyonrails.org/classes/ActiveSupport/Callbacks.html

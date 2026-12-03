@@ -37,6 +37,64 @@ InterruptInteraction = Class.new(TestInteraction) do
   end
 end
 
+TimeInteraction = Class.new(TestInteraction) do
+  time :time
+
+  def execute
+    time
+  end
+end
+
+MappedComposeInteraction = Class.new(TestInteraction) do
+  hash :internal do
+    object :time, class: Object, default: nil
+  end
+  hash :external do
+    object :hours, class: Object, default: nil
+  end
+
+  def execute
+    compose(TimeInteraction, { time: internal[:time] }, map: { time: :'internal.time' })
+    compose(TimeInteraction, { time: external[:hours] }, map: { time: :'external.hours' })
+  end
+end
+
+PartiallyMappedComposeInteraction = Class.new(TestInteraction) do
+  object :z, class: Object, default: nil
+
+  def execute
+    compose(AddInteraction, { y: z }, map: { y: :'external.hours' })
+  end
+end
+
+NestedMappedComposeInteraction = Class.new(TestInteraction) do
+  hash :external do
+    object :hours, class: Object, default: nil
+  end
+
+  def execute
+    compose(MappedComposeInteraction, { internal: { time: Time.now }, external: { hours: external[:hours] } },
+      map: { :'external.hours' => :'external.hours' })
+  end
+end
+
+CollectingComposeInteraction = Class.new(TestInteraction) do
+  hash :internal do
+    object :time, class: Object, default: nil
+  end
+  hash :external do
+    object :hours, class: Object, default: nil
+  end
+
+  def execute
+    internal_outcome = TimeInteraction.run(time: internal[:time])
+    errors.merge!(internal_outcome.errors, map: { time: :'internal.time' }) if internal_outcome.invalid?
+
+    external_outcome = TimeInteraction.run(time: external[:hours])
+    errors.merge!(external_outcome.errors, map: { time: :'external.hours' }) if external_outcome.invalid?
+  end
+end
+
 RSpec.describe ActiveInteraction::Base do
   subject(:interaction) { described_class.new(inputs) }
 
@@ -337,6 +395,86 @@ RSpec.describe ActiveInteraction::Base do
       rescue ActiveInteraction::InvalidInteractionError => e
         expect(e.backtrace)
           .to include(InterruptInteraction.composition_location)
+      end
+    end
+
+    context 'with an input map' do
+      let(:described_class) { MappedComposeInteraction }
+      let(:time) { Time.now }
+
+      context 'with valid inputs' do
+        let(:inputs) { { internal: { time: time }, external: { hours: time } } }
+
+        it 'is valid' do
+          expect(outcome).to be_valid
+        end
+      end
+
+      context 'with an invalid external input' do
+        let(:inputs) { { internal: { time: time }, external: { hours: 'invalid' } } }
+
+        it 'is invalid' do
+          expect(outcome).to be_invalid
+        end
+
+        it 'adds the error to the mapped path' do
+          expect(outcome.errors.details[:'external.hours'])
+            .to eql [{ error: :invalid_type, type: 'time', from: :time }]
+        end
+
+        it 'does not add errors to base or the other mapped path' do
+          expect(outcome.errors.details).to_not have_key(:base)
+          expect(outcome.errors.details).to_not have_key(:'internal.time')
+        end
+      end
+
+      context 'with an invalid internal input' do
+        let(:inputs) { { internal: { time: 'invalid' }, external: { hours: 'invalid' } } }
+
+        it 'halts before the second composition' do
+          expect(outcome.errors.details).to have_key(:'internal.time')
+          expect(outcome.errors.details).to_not have_key(:'external.hours')
+        end
+      end
+    end
+
+    context 'with a partially mapped composition' do
+      let(:described_class) { PartiallyMappedComposeInteraction }
+      let(:inputs) { { z: 'invalid' } }
+
+      it 'moves mapped errors to the mapped path' do
+        expect(outcome.errors.details[:'external.hours'])
+          .to eql [{ error: :invalid_type, type: 'float', from: :y }]
+      end
+
+      it 'moves unmapped errors to base' do
+        expect(outcome.errors.details[:base]).to eql [{ error: 'X is required' }]
+      end
+    end
+
+    context 'with nested mapped compositions' do
+      let(:described_class) { NestedMappedComposeInteraction }
+      let(:inputs) { { external: { hours: 'invalid' } } }
+
+      it 'keeps the mapped path across levels' do
+        expect(outcome.errors.details[:'external.hours'])
+          .to eql [{ error: :invalid_type, type: 'time', from: :'external.hours' }]
+      end
+    end
+
+    context 'when collecting mapped errors without halting' do
+      let(:described_class) { CollectingComposeInteraction }
+      let(:inputs) { { internal: { time: 'invalid' }, external: { hours: 'invalid' } } }
+
+      it 'is invalid' do
+        expect(outcome).to be_invalid
+      end
+
+      it 'collects errors from both compositions' do
+        expect(outcome.errors.details[:'internal.time'])
+          .to eql [{ error: :invalid_type, type: 'time', from: :time }]
+        expect(outcome.errors.details[:'external.hours'])
+          .to eql [{ error: :invalid_type, type: 'time', from: :time }]
       end
     end
   end

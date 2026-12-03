@@ -54,14 +54,23 @@ module ActiveInteraction
 
     # @param other [Class] The other interaction.
     # @param (see ClassMethods.run)
+    # @param map [Hash{Symbol, String => Symbol, String}, nil] An optional
+    #   mapping of the other interaction's input names to attribute paths on
+    #   this interaction. Errors on mapped inputs are merged onto the mapped
+    #   path (which may be nested, like `:"external.hours"` or
+    #   `:"items[0].hours"`) instead of falling back to `base`. Each call has
+    #   its own map; maps are never shared between calls.
     #
     # @return (see #result)
     #
     # @raise [Interrupt]
-    def compose(other, *args)
+    def compose(other, *args, **kwargs)
+      map = kwargs.delete(:map)
+      args << kwargs unless kwargs.empty?
+
       outcome = other.run(*args)
 
-      raise Interrupt, outcome.errors if outcome.invalid?
+      raise Interrupt.new(outcome.errors, map) if outcome.invalid?
 
       outcome.result
     end
@@ -75,7 +84,7 @@ module ActiveInteraction
         execute
       rescue Interrupt => e
         errors.backtrace = e.errors.backtrace || e.backtrace
-        errors.merge!(e.errors)
+        errors.merge!(e.errors, map: e.map)
       end
     end
 
