@@ -1072,6 +1072,153 @@ describe Shrine::Plugins::Derivatives do
       end
     end
 
+    describe "derivative withdrawals" do
+      def reload_attacher(attacher)
+        @shrine::Attacher.from_data(JSON.parse(attacher.data.to_json))
+      end
+
+      it "loads old JSON without withdrawal records" do
+        @attacher.add_derivatives({ preview: fakeio("public"), stamp: fakeio("stamp") })
+        legacy = reload_attacher(@attacher)
+
+        assert_equal "public", legacy.get(:preview).read
+        assert_equal "stamp",  legacy.get(:stamp).read
+        assert_equal({}, legacy.derivative_withdrawals)
+        assert_equal :published, legacy.derivative_state(:preview)
+        refute legacy.data.key?("derivative_withdrawals")
+
+        missing = @shrine::Attacher.from_data(
+          { "derivatives" => { "stamp" => legacy.get(:stamp).data } }
+        )
+
+        assert_equal :missing, missing.derivative_state(:preview)
+        refute missing.derivative_withdrawn?(:preview)
+        assert_nil missing.get(:preview)
+      end
+
+      it "persists explicit withdrawal and suppresses old candidate fallback" do
+        @attacher.add_derivatives({ preview: fakeio("public"), stamp: fakeio("stamp") })
+        previous    = reload_attacher(@attacher)
+        json_before = @attacher.data.to_json
+
+        record = @attacher.withdraw_derivative(:preview, reason: "operator-removed-preview")
+
+        assert_equal ["preview"], record["path"]
+        assert_equal true, record["withdrawn"]
+        refute_equal json_before, @attacher.data.to_json
+
+        reloaded = reload_attacher(@attacher)
+
+        assert reloaded.derivative_withdrawn?(:preview)
+        assert_equal :withdrawn, reloaded.derivative_state(:preview)
+        assert_equal "withdrawn", reloaded.get(:preview).read
+
+        @shrine::Attacher.default_url { "old-default-candidate" }
+        assert_nil reloaded.url(:preview)
+        assert_equal "stamp", reloaded.get(:stamp).read
+
+        candidate = if reloaded.derivative_withdrawn?(:preview)
+          nil
+        else
+          reloaded.get(:preview) || previous.get(:preview)
+        end
+        assert_nil candidate
+
+        records = JSON.parse(@attacher.data.to_json)["derivative_withdrawals"]
+        assert_equal [{
+          "path" => ["preview"],
+          "withdrawn" => true,
+          "reason" => "operator-removed-preview"
+        }], records
+      end
+
+      it "clears only the republished path's withdrawal" do
+        @attacher.add_derivatives({ preview: fakeio("public"), stamp: fakeio("stamp") })
+        @attacher.withdraw_derivatives(:preview, :stamp)
+
+        @attacher.add_derivative(:preview, fakeio("new-preview"))
+        reloaded = reload_attacher(@attacher)
+
+        assert_equal "new-preview", reloaded.get(:preview).read
+        assert_equal :published, reloaded.derivative_state(:preview)
+        refute reloaded.derivative_withdrawn?(:preview)
+        assert_nil reloaded.derivative_withdrawal_record(:preview)
+
+        assert reloaded.derivative_withdrawn?(:stamp)
+        assert_equal "withdrawn", reloaded.get(:stamp).read
+        assert_equal ["stamp"], reloaded.derivative_withdrawal_record(:stamp)["path"]
+
+        paths = JSON.parse(reloaded.data.to_json)["derivative_withdrawals"].map { |record| record["path"] }
+        assert_equal [["stamp"]], paths
+      end
+
+      it "keeps a withdrawn parent group closed except for an explicitly written child" do
+        @attacher.add_derivatives({ gallery: {
+          photo:   fakeio("old-photo"),
+          sibling: fakeio("sibling"),
+        } })
+        @attacher = reload_attacher(@attacher)
+
+        @attacher.withdraw_derivative([:gallery])
+        @attacher.add_derivatives({ gallery: { photo: fakeio("new-photo") } })
+        reloaded = reload_attacher(@attacher)
+
+        assert_equal "new-photo", reloaded.get(:gallery, :photo).read
+        assert_equal :published, reloaded.derivative_state(:gallery, :photo)
+        assert_equal reloaded.get(:gallery, :photo).url, reloaded.url(:gallery, :photo)
+
+        assert reloaded.derivative_withdrawn?(:gallery)
+        assert reloaded.derivative_withdrawn?(:gallery, :sibling)
+        assert_equal "withdrawn", reloaded.get(:gallery, :sibling).read
+        assert_nil reloaded.url(:gallery, :sibling)
+        assert_equal [:photo], reloaded.derivatives[:gallery].keys
+      end
+
+      it "models explicit null separately and preserves choices in nil merge sections" do
+        null_attacher = @shrine::Attacher.new
+        null_attacher.load_data("derivatives" => { "directory" => { "preview" => nil } })
+
+        assert_equal :empty, null_attacher.derivative_state(:directory, :preview)
+        assert_nil null_attacher.get(:directory, :preview)
+        assert_nil JSON.parse(null_attacher.data.to_json)["derivatives"]["directory"]["preview"]
+
+        @attacher.add_derivatives({ directory: {
+          preview: fakeio("chosen"),
+          kept:    fakeio("kept"),
+        } })
+        @attacher.merge_derivatives({ directory: { preview: nil } })
+        @attacher.add_derivatives({ directory: { preview: nil } })
+
+        assert_equal "chosen", @attacher.get(:directory, :preview).read
+        assert_equal "kept",   @attacher.get(:directory, :kept).read
+      end
+
+      it "loads flat path-keyed withdrawal hashes for compatibility" do
+        records = @shrine.derivative_withdrawals("preview" => { "withdrawn" => true })
+
+        assert_equal(
+          { [:preview] => { "withdrawn" => true, "path" => ["preview"] } },
+          records
+        )
+      end
+
+      it "preserves withdrawals when merging another attacher branch" do
+        @attacher.add_derivatives({ preview: fakeio("public"), stamp: fakeio("stamp") })
+        left  = reload_attacher(@attacher)
+        right = reload_attacher(@attacher)
+
+        left.remove_derivative(:preview)
+        right.add_derivative(:receipt, fakeio("receipt"))
+        right.merge_derivatives(left)
+
+        reloaded = reload_attacher(right)
+
+        assert_equal "withdrawn", reloaded.get(:preview).read
+        assert_equal "stamp",     reloaded.get(:stamp).read
+        assert_equal "receipt",   reloaded.get(:receipt).read
+      end
+    end
+
     describe "#merge_derivatives" do
       it "merges current derivatives with given derivatives" do
         @attacher.merge_derivatives @attacher.upload_derivatives({ one: fakeio })

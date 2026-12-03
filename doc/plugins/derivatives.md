@@ -707,6 +707,65 @@ attacher.derivatives[:two].exists? #=> false
 
 Derivatives are automatically deleted on `Attacher#destroy`.
 
+### Withdrawing derivatives
+
+Removing a derivative path also records an explicit withdrawal in the
+serialized attachment data. This distinction matters when an application has a
+default or previous-publication fallback for a missing derivative: a path that
+is absent from old JSON can still use the application candidate, while a path
+with a withdrawal record must not fall back to an older public derivative.
+
+```rb
+attacher.add_derivative(:preview, preview_file)
+attacher.remove_derivative(:preview)
+
+attacher.data["derivative_withdrawals"]
+#=> [{"path" => ["preview"], "withdrawn" => true}]
+
+reloaded = Shrine::Attacher.from_data(attacher.data)
+reloaded.get(:preview).read          #=> "withdrawn"
+reloaded.derivative_withdrawn?(:preview) #=> true
+reloaded.url(:preview)                  #=> nil (default URL block is skipped)
+```
+
+Use `#withdraw_derivative` when the withdrawal itself needs metadata. It
+returns the persisted record:
+
+```rb
+record = attacher.withdraw_derivative(:preview, reason: "operator removed preview")
+record["reason"] #=> "operator removed preview"
+```
+
+The record is stored under `derivative_withdrawals` as an array of path
+records. JSON written by older versions has no such key and continues to load
+with an empty withdrawal map. The path state can be inspected with
+`#derivative_state`, which returns `:missing` (no key), `:empty` (an explicit
+`null` leaf), `:published`, or `:withdrawn`.
+
+A new derivative published at the same path clears only that exact withdrawal
+record; withdrawals for adjacent paths remain untouched:
+
+```rb
+attacher.withdraw_derivatives(:preview, :stamp)
+attacher.add_derivative(:preview, new_preview_file)
+
+attacher.derivative_withdrawn?(:preview) #=> false
+attacher.derivative_withdrawn?(:stamp)    #=> true
+```
+
+Withdrawals also support nested groups. Withdrawing `[:gallery]` hides the
+whole group by prefix. Writing one child explicitly through a nested derivative
+hash makes that child readable again without reopening its siblings:
+
+```rb
+attacher.withdraw_derivative([:gallery])
+attacher.add_derivatives({ gallery: { photo: new_photo_file } })
+
+attacher.get(:gallery, :photo)   #=> #<Shrine::UploadedFile ...>
+attacher.get(:gallery, :sibling) #=> #<...::Withdrawn ...> (reads "withdrawn")
+attacher.derivative_withdrawn?([:gallery, :sibling]) #=> true
+```
+
 ## Miscellaneous
 
 ### Without original

@@ -1,3 +1,7 @@
+## Unreleased
+
+* `derivatives` – Add persistent path-level withdrawal records. Explicitly removed or withdrawn derivative paths survive JSON round-trips and nested group state, suppress old/default fallback candidates, and are cleared only when that exact path is published again. Old JSON without `derivative_withdrawals` continues to load.
+
 ## 3.11.1 (2026-11-22)
 
 * Allow Down 6.x (@janko)
