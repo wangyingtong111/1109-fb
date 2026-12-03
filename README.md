@@ -864,6 +864,23 @@ class ApplicationJob < ActiveJob::Base
 end
 ```
 
+#### Partially Deserializing Params
+
+By default, `Noticed::Coder` falls back to a whole-params error (`noticed_error` + `original_params`) when any referenced record has been deleted. If you'd rather keep reading the remaining params, opt into partial decoding:
+
+```ruby
+serialize :params, coder: Noticed::Coder::Partial
+```
+
+or call `Noticed::Coder.load_partial(params)` directly. Each top-level param is deserialized independently: readable values (including numbers, symbol keys, and times) follow the regular ActiveJob conventions, while a value that fails to decode is replaced with a `Noticed::Coder::UnreadableValue` placeholder. The placeholder keeps the `error` (a missing record and an invalid serialized type keep their own error classes) and the `original_value` (the archived serialized reference, such as the GlobalID). Since the archived params are never rewritten, you can retry a placeholder later — for example after the record is restored from a backup:
+
+```ruby
+params = Noticed::Coder.load_partial(event.params)
+params[:link] #=> #<Noticed::Coder::UnreadableValue ...>
+params[:link].to_s #=> safe error message for display
+params[:link].resolve #=> returns the record once it exists again, otherwise itself
+```
+
 ### Customizing the Database Models
 
 You can modify the database models by editing the generated migrations.

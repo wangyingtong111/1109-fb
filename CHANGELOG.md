@@ -1,5 +1,7 @@
 ### Unreleased
 
+* [NEW] Add `Noticed::Coder.load_partial` and the opt-in `Noticed::Coder::Partial` serializer. Params are decoded per top-level key so a single missing record no longer hides the rest; unreadable values are wrapped in `Noticed::Coder::UnreadableValue`, which keeps the error and original serialized value and can be retried with `resolve`
+
 ### 3.2.0
 
 * Add `--parent` option to `rails g noticed:notifier`. Set a default with `config.generators { |g| g.notifier parent: "BaseNotifier" }`
