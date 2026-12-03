@@ -85,6 +85,8 @@ norecursedirs = [
     "*.egg-info",
     "features",
     ".git",
+    ".pytest_tmp*",
+    "pytest-cache-files-*",
     "ref",
     "_scratch",
     ".tox",

@@ -110,6 +110,34 @@ A simple example is adding a comment to a paragraph::
 The API documentation for :meth:`.Document.add_comment` provides further details.
 
 
+Adding a comment to an exact character range
+---------------------------------------------
+
+An existing paragraph may store a phrase inside a single run that also contains
+surrounding text. The range-aware entry point selects a half-open character range
+inside the paragraph and splits the affected runs at those exact boundaries::
+
+    >>> paragraph = document.add_paragraph("plan R7 old")
+    >>> comment = paragraph.add_comment_range(5, 7, "confirmed", "app")
+    >>> comment.range_text
+    'R7'
+    >>> paragraph.text
+    'plan R7 old'
+
+The paragraph text is unchanged and the split runs keep the original formatting. A
+range may span adjacent runs, but it must stay in one paragraph, must not include a
+line break, and must not cross an independent container such as a hyperlink. These
+conditions are validated before any comment marker is written.
+
+The same API is available on :meth:`.Document.add_comment` using `start` and `end`
+(or one of the `start_char`, `end_char`, or `char_range` aliases), and on
+:meth:`.Document.add_comment_range`. Repeating an identical range with the same
+author and comment text returns the existing comment rather than creating a duplicate.
+After saving and reopening the document, ``Comment.range_text`` reads the referenced
+text back from the range markers, so overlapping comments remain separately addressable
+by their comment ids.
+
+
 Accessing and using the Comments collection
 -------------------------------------------
 

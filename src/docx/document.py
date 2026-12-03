@@ -40,10 +40,29 @@ class Document(ElementProxy):
 
     def add_comment(
         self,
-        runs: Run | Sequence[Run],
+        runs: Run | Sequence[Run] | Paragraph,
         text: str | None = "",
         author: str = "",
         initials: str | None = "",
+        start: int | tuple[int, int] | None = None,
+        end: int | None = None,
+        *,
+        start_char: int | None = None,
+        end_char: int | None = None,
+        char_start: int | None = None,
+        char_end: int | None = None,
+        start_offset: int | None = None,
+        end_offset: int | None = None,
+        char_range: tuple[int, int] | None = None,
+        comment_range: tuple[int, int] | None = None,
+        selection: tuple[int, int] | None = None,
+        char_span: tuple[int, int] | None = None,
+        text_range: tuple[int, int] | None = None,
+        span: tuple[int, int] | None = None,
+        offsets: tuple[int, int] | None = None,
+        range: tuple[int, int] | None = None,
+        preview: bool = False,
+        dedupe: bool = True,
     ) -> Comment:
         """Add a comment to the document, anchored to the specified runs.
 
@@ -73,9 +92,96 @@ class Document(ElementProxy):
         `initials` is optional on a comment and may be omitted by passing |None|, but Word adds an
         `initials` attribute by default and we follow that convention by using the empty string
         when no `initials` argument is provided.
+
+        A precise character range can be provided by adding `start` and `end`
+        (half-open, like a Python slice). The offsets are relative to the supplied run
+        or runs; when a |Paragraph| is supplied they are relative to the paragraph text.
+        In that case the runs intersecting the range are split at the exact character
+        boundaries and the comment markers are placed around only that text. The
+        original visible text and run formatting are preserved.
+
+        A range must be contained in one paragraph and must not include a line break or
+        traverse an independent container such as a hyperlink. When `dedupe` is |True|,
+        adding the same coordinate range again with the same author and content returns
+        the existing comment instead of creating a duplicate.
         """
+        # -- also accept the ergonomic positional form
+        # -- `add_comment(paragraph, start, end, text, author, initials)` --
+        if (
+            isinstance(text, int)
+            and not isinstance(text, bool)
+            and isinstance(author, int)
+            and not isinstance(author, bool)
+            and isinstance(initials, str)
+            and isinstance(start, str)
+            and (end is None or isinstance(end, str))
+        ):
+            positional_initials = end if isinstance(end, str) else ""
+            text, author, initials, start, end = (
+                initials,
+                start,
+                positional_initials,
+                text,
+                author,
+            )
+        elif (
+            isinstance(text, int)
+            and not isinstance(text, bool)
+            and isinstance(author, int)
+            and not isinstance(author, bool)
+            and start is None
+            and end is None
+            and isinstance(initials, str)
+        ):
+            start, end, text, author, initials = text, author, initials, "", ""
+        elif (
+            isinstance(initials, int)
+            and not isinstance(initials, bool)
+            and isinstance(start, int)
+            and not isinstance(start, bool)
+            and end is None
+        ):
+            start, end, initials = initials, start, ""
+
+        char_offsets = self._resolve_comment_offsets(
+            start,
+            end,
+            start_char,
+            end_char,
+            char_start,
+            char_end,
+            start_offset,
+            end_offset,
+            char_range,
+            comment_range,
+            selection,
+            char_span,
+            text_range,
+            span,
+            offsets,
+            range,
+        )
+
+        if char_offsets is not None:
+            return self._add_comment_for_char_range(
+                runs,
+                char_offsets[0],
+                char_offsets[1],
+                text=text or "",
+                author=author,
+                initials=initials,
+                dedupe=dedupe,
+            )
+
+        if isinstance(runs, str) or not hasattr(runs, "__iter__") and not isinstance(runs, Run):
+            raise TypeError("runs must be a Run or a sequence of Run objects")
+        if not isinstance(runs, Run) and not isinstance(runs, Sequence):
+            raise TypeError("runs must be a Run or a sequence of Run objects")
+
         # -- normalize `runs` to a sequence of runs --
         runs = [runs] if isinstance(runs, Run) else runs
+        if not runs:
+            raise ValueError("at least one run is required")
         first_run = runs[0]
         last_run = runs[-1]
 
@@ -85,6 +191,288 @@ class Document(ElementProxy):
         # -- let the first run orchestrate placement of the comment range start and end --
         first_run.mark_comment_range(last_run, comment.comment_id)
 
+        return comment
+
+    def add_comment_range(
+        self,
+        runs: Run | Sequence[Run] | Paragraph | None = None,
+        start: int | tuple[int, int] | None = None,
+        end: int | None = None,
+        text: str = "",
+        author: str = "",
+        initials: str | None = "",
+        *,
+        paragraph: Paragraph | None = None,
+        preview: bool = False,
+        dedupe: bool = True,
+    ) -> Comment:
+        """Add a comment to an exact character range.
+
+        `runs` can be a |Paragraph| or one-or-more runs. For a paragraph, `start`
+        and `end` are offsets into its text. For runs they are offsets into the
+        concatenated text of the supplied runs. The range is half-open, `[start, end)`.
+        """
+        if paragraph is not None:
+            if runs is not None:
+                raise TypeError("provide either runs or paragraph, not both")
+            runs = paragraph
+        if runs is None:
+            raise TypeError("runs must be a Paragraph, Run, or sequence of Run objects")
+        if start is None:
+            raise ValueError("start is required for a character-range comment")
+        return self.add_comment(
+            runs,
+            text=text,
+            author=author,
+            initials=initials,
+            start=start,
+            end=end,
+            preview=preview,
+            dedupe=dedupe,
+        )
+
+    def add_comment_in_range(
+        self,
+        runs: Run | Sequence[Run] | Paragraph,
+        start: int,
+        end: int,
+        text: str = "",
+        author: str = "",
+        initials: str | None = "",
+        *,
+        preview: bool = False,
+        dedupe: bool = True,
+    ) -> Comment:
+        """Alias for :meth:`add_comment_range`."""
+        return self.add_comment_range(
+            runs,
+            start,
+            end,
+            text,
+            author,
+            initials,
+            preview=preview,
+            dedupe=dedupe,
+        )
+
+    def add_range_comment(
+        self,
+        runs: Run | Sequence[Run] | Paragraph,
+        start: int,
+        end: int,
+        text: str = "",
+        author: str = "",
+        initials: str | None = "",
+        *,
+        preview: bool = False,
+        dedupe: bool = True,
+    ) -> Comment:
+        """Alias for :meth:`add_comment_range`."""
+        return self.add_comment_range(
+            runs,
+            start,
+            end,
+            text,
+            author,
+            initials,
+            preview=preview,
+            dedupe=dedupe,
+        )
+
+    def comment_range_text(self, comment_id: int) -> str:
+        """Return the document text referenced by comment `comment_id`."""
+        return self.comments.get_range_text(comment_id)
+
+    def get_comment_range_text(self, comment_id: int) -> str:
+        """Alias for :meth:`comment_range_text`."""
+        return self.comment_range_text(comment_id)
+
+    @staticmethod
+    def _resolve_comment_offsets(
+        start: int | tuple[int, int] | None,
+        end: int | None,
+        start_char: int | None,
+        end_char: int | None,
+        char_start: int | None,
+        char_end: int | None,
+        start_offset: int | None,
+        end_offset: int | None,
+        char_range: tuple[int, int] | None,
+        comment_range: tuple[int, int] | None,
+        selection: tuple[int, int] | None,
+        char_span: tuple[int, int] | None,
+        text_range: tuple[int, int] | None,
+        span: tuple[int, int] | None,
+        offsets: tuple[int, int] | None,
+        range_: tuple[int, int] | None,
+    ) -> tuple[int, int] | None:
+        """Normalize the several supported spellings of a character range."""
+        if isinstance(start, tuple):
+            if end is not None:
+                raise ValueError("start and end cannot both be provided as a tuple and scalar")
+            start, end = start
+
+        provided = [
+            value
+            for value in (
+                char_range,
+                comment_range,
+                selection,
+                char_span,
+                text_range,
+                span,
+                offsets,
+                range_,
+            )
+            if value is not None
+        ]
+        if provided:
+            if len(provided) > 1:
+                raise ValueError("provide only one character-range argument")
+            if start is not None or end is not None:
+                raise ValueError("provide either start/end or a range tuple, not both")
+            start, end = provided[0]
+
+        if start_char is not None or end_char is not None:
+            if start is not None or end is not None:
+                raise ValueError("provide either start/end or start_char/end_char, not both")
+            start, end = start_char, end_char
+
+        if char_start is not None or char_end is not None:
+            if start is not None or end is not None:
+                raise ValueError("provide either start/end or char_start/char_end, not both")
+            start, end = char_start, char_end
+
+        if start_offset is not None or end_offset is not None:
+            if start is not None or end is not None:
+                raise ValueError("provide either start/end or start_offset/end_offset, not both")
+            start, end = start_offset, end_offset
+
+        if start is None and end is None:
+            return None
+        if start is None or end is None:
+            raise ValueError("both start and end are required to specify a character range")
+        if not isinstance(start, int) or isinstance(start, bool):
+            raise TypeError("start must be an integer character offset")
+        if not isinstance(end, int) or isinstance(end, bool):
+            raise TypeError("end must be an integer character offset")
+        if start < 0 or end < 0:
+            raise ValueError("character offsets cannot be negative")
+        if start >= end:
+            raise ValueError("start must be less than end for a non-empty character range")
+        return start, end
+
+    def _add_comment_for_char_range(
+        self,
+        target: Run | Sequence[Run] | Paragraph,
+        start: int,
+        end: int,
+        text: str,
+        author: str,
+        initials: str | None,
+        dedupe: bool,
+    ) -> Comment:
+        """Add a comment anchored to exact character offsets in one paragraph."""
+        from docx.oxml.text.paragraph import CT_P
+        from docx.text.paragraph import Paragraph
+        from docx.text.range import (
+            comment_marker_ids_in_document,
+            comment_range_offsets,
+            insert_comment_boundaries,
+            iter_run_text_spans,
+            iter_text_segments,
+            split_runs_for_range,
+            validate_comment_markers,
+        )
+
+        if isinstance(target, Paragraph):
+            paragraph = target._p
+            abs_start, abs_end = start, end
+        else:
+            run_list = [target] if isinstance(target, Run) else list(target)
+            if not run_list:
+                raise ValueError("at least one run is required")
+            if not all(isinstance(run, Run) for run in run_list):
+                raise TypeError("target must be a Paragraph, Run, or sequence of Run objects")
+
+            paragraphs = [
+                run._r.xpath("ancestor::w:p[1]") for run in run_list
+            ]
+            if any(not result for result in paragraphs):
+                raise ValueError("run is not contained in a paragraph")
+            p_elm = paragraphs[0][0]
+            if any(result[0] is not p_elm for result in paragraphs):
+                raise ValueError("a character range cannot cross a paragraph boundary")
+
+            spans = list(iter_run_text_spans(p_elm))
+            target_runs = [run._r for run in run_list]
+            if any(run._r.getparent() is not p_elm for run in run_list):
+                raise ValueError(
+                    "run belongs to an independent document container and cannot be traversed"
+                )
+            try:
+                run_indices = [
+                    next(idx for idx, span in enumerate(spans) if span.r is target_r)
+                    for target_r in target_runs
+                ]
+            except StopIteration:
+                raise ValueError("could not locate a supplied run in its paragraph") from None
+            if run_indices != sorted(run_indices):
+                raise ValueError("runs must be supplied in document order")
+
+            base = spans[run_indices[0]].start
+            run_text_len = spans[run_indices[-1]].end - base
+            if not 0 <= start < end <= run_text_len:
+                raise ValueError(
+                    f"character range ({start}, {end}) is outside the supplied runs "
+                    f"(0, {run_text_len})"
+                )
+            abs_start, abs_end = base + start, base + end
+            paragraph = p_elm
+
+        if not isinstance(paragraph, CT_P):
+            raise ValueError("comment range must be anchored in a paragraph")
+
+        paragraph_text = paragraph.text
+        if not 0 <= abs_start < abs_end <= len(paragraph_text):
+            raise ValueError(
+                f"character range ({abs_start}, {abs_end}) is outside paragraph text "
+                f"(0, {len(paragraph_text)})"
+            )
+
+        selected_text = paragraph_text[abs_start:abs_end]
+        if "\n" in selected_text or "\r" in selected_text:
+            raise ValueError(
+                "character range crosses a line break; a comment range must stay on one line"
+            )
+
+        for segment in iter_text_segments(paragraph):
+            if segment.start == segment.end:
+                continue
+            if segment.end <= abs_start or segment.start >= abs_end:
+                continue
+            if segment.kind != "run":
+                raise ValueError(
+                    "character range traverses an independent business container "
+                    f"({segment.kind}); the range must be contained in plain paragraph runs"
+                )
+
+        marker_ids = comment_marker_ids_in_document(self._element)
+        validate_comment_markers(self._element, marker_ids)
+
+        if dedupe:
+            for comment_id, offsets in comment_range_offsets(paragraph).items():
+                if offsets.start != abs_start or offsets.end != abs_end:
+                    continue
+                comment = self.comments.get(comment_id)
+                if comment is None:
+                    continue
+                if comment.author == author and comment.text == text:
+                    return comment
+
+        comment = self.comments.add_comment(text=text, author=author, initials=initials)
+        split_runs_for_range(paragraph, abs_start, abs_end)
+        insert_comment_boundaries(paragraph, abs_start, abs_end, comment.comment_id)
         return comment
 
     def add_heading(self, text: str = "", level: int = 1):

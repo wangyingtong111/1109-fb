@@ -79,6 +79,21 @@ class Comments:
         comment_elm = self._comments_elm.get_comment_by_id(comment_id)
         return Comment(comment_elm, self._comments_part) if comment_elm is not None else None
 
+    def get_range_text(self, comment_id: int) -> str:
+        """Return the document text referenced by `comment_id`."""
+        comment = self.get(comment_id)
+        if comment is None:
+            raise ValueError(f"no comment with id {comment_id}")
+        return comment.range_text
+
+    def range_text(self, comment_id: int) -> str:
+        """Alias for :meth:`get_range_text`."""
+        return self.get_range_text(comment_id)
+
+    def text_range(self, comment_id: int) -> str:
+        """Alias for :meth:`get_range_text`."""
+        return self.get_range_text(comment_id)
+
 
 class Comment(BlockItemContainer):
     """Proxy for a single comment in the document.
@@ -97,6 +112,7 @@ class Comment(BlockItemContainer):
     def __init__(self, comment_elm: CT_Comment, comments_part: CommentsPart):
         super().__init__(comment_elm, comments_part)
         self._comment_elm = comment_elm
+        self._comments_part = comments_part
 
     def add_paragraph(self, text: str = "", style: str | ParagraphStyle | None = None) -> Paragraph:
         """Return paragraph newly added to the end of the content in this container.
@@ -153,6 +169,80 @@ class Comment(BlockItemContainer):
         Paragraph boundaries are indicated with a newline (`"\\\\n"`)
         """
         return "\n".join(p.text for p in self.paragraphs)
+
+    @property
+    def range_text(self) -> str:
+        """The actual document text enclosed by this comment's reference markers.
+
+        This is the text the reviewer selected, not the text of the comment itself. It
+        is read from the saved document XML by matching both range markers for this
+        comment id, so overlapping comments retain their own separate boundaries.
+
+        Raises |ValueError| when either marker is missing or the marker pair is not
+        valid. This catches a comment whose reference has been lost or partially
+        rewritten rather than silently returning surrounding text.
+        """
+        from docx.text.range import comment_range_text
+
+        package = self._comments_part.package
+        if package is None:
+            raise ValueError("comment range text is not available without a document package")
+        document = package.main_document_part.element
+        return comment_range_text(document, self.comment_id)
+
+    @property
+    def reference_text(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
+
+    @property
+    def referenced_text(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
+
+    def get_range_text(self) -> str:
+        """Return the document text referenced by this comment."""
+        return self.range_text
+
+    @property
+    def selected_text(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
+
+    @property
+    def selection_text(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
+
+    @property
+    def scope_text(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
+
+    @property
+    def anchor_text(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
+
+    @property
+    def text_range(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
+
+    @property
+    def reference(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
+
+    @property
+    def scope(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
+
+    @property
+    def range(self) -> str:
+        """Alias for :attr:`range_text`."""
+        return self.range_text
 
     @property
     def timestamp(self) -> dt.datetime | None:

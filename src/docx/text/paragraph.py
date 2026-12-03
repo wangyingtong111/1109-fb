@@ -43,6 +43,50 @@ class Paragraph(StoryChild):
             run.style = style
         return run
 
+    def add_comment_range(
+        self,
+        start: int,
+        end: int,
+        text: str = "",
+        author: str = "",
+        initials: str | None = "",
+        *,
+        dedupe: bool = True,
+    ):
+        """Add a comment anchored to exact character offsets in this paragraph.
+
+        `start` and `end` are offsets into :attr:`text` and the range is half-open.
+        Runs are split at the exact character boundaries without changing the visible
+        paragraph text or the formatting of surrounding text.
+        """
+        document = getattr(self.part, "document", None)
+        if document is None:
+            raise ValueError("comments can only be added in the main document")
+        return document.add_comment_range(
+            self, start, end, text, author, initials, dedupe=dedupe
+        )
+
+    def add_comment(
+        self,
+        text: str = "",
+        author: str = "",
+        initials: str | None = "",
+        start: int | None = None,
+        end: int | None = None,
+    ):
+        """Add a comment to this paragraph, optionally limited to a character range."""
+        document = getattr(self.part, "document", None)
+        if document is None:
+            raise ValueError("comments can only be added in the main document")
+        if start is not None or end is not None:
+            return document.add_comment(
+                self, text=text, author=author, initials=initials, start=start, end=end
+            )
+        runs = self.runs
+        if not runs:
+            raise ValueError("a paragraph must contain at least one run to add a comment")
+        return document.add_comment(runs, text=text, author=author, initials=initials)
+
     @property
     def alignment(self) -> WD_PARAGRAPH_ALIGNMENT | None:
         """A member of the :ref:`WdParagraphAlignment` enumeration specifying the

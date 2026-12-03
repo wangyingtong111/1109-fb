@@ -95,6 +95,42 @@ class Run(StoryChild):
         t = self._r.add_t(text)
         return _Text(t)
 
+    def add_comment(
+        self,
+        text: str = "",
+        author: str = "",
+        initials: str | None = "",
+        start: int | None = None,
+        end: int | None = None,
+    ):
+        """Add a comment to this run, optionally limited to a character range."""
+        document = getattr(self.part, "document", None)
+        if document is None:
+            raise ValueError("comments can only be added in the main document")
+        if start is not None or end is not None:
+            return document.add_comment(
+                self, text=text, author=author, initials=initials, start=start, end=end
+            )
+        return document.add_comment(self, text=text, author=author, initials=initials)
+
+    def add_comment_range(
+        self,
+        start: int,
+        end: int,
+        text: str = "",
+        author: str = "",
+        initials: str | None = "",
+        *,
+        dedupe: bool = True,
+    ):
+        """Add a comment anchored to exact character offsets in this run."""
+        document = getattr(self.part, "document", None)
+        if document is None:
+            raise ValueError("comments can only be added in the main document")
+        return document.add_comment_range(
+            self, start, end, text, author, initials, dedupe=dedupe
+        )
+
     @property
     def bold(self) -> bool | None:
         """Read/write tri-state value.
@@ -173,11 +209,49 @@ class Run(StoryChild):
             elif isinstance(item, CT_Drawing):  # pyright: ignore[reportUnnecessaryIsInstance]
                 yield Drawing(item, self)
 
-    def mark_comment_range(self, last_run: Run, comment_id: int) -> None:
+    def mark_comment_range(
+        self,
+        last_run: Run,
+        comment_id: int,
+        start: int | None = None,
+        end: int | None = None,
+    ) -> None:
         """Mark the range of runs from this run to `last_run` (inclusive) as belonging to a comment.
 
         `comment_id` identfies the comment that references this range.
+
+        When `start` and `end` are provided, they are character offsets relative to this
+        run's text. The run is split at those exact boundaries before the markers are
+        inserted. The default behavior, with neither offset provided, remains the
+        whole-run range boundary used by the original API.
         """
+        if start is not None or end is not None:
+            if start is None or end is None:
+                raise ValueError("both start and end are required")
+            from docx.oxml.text.paragraph import CT_P
+            from docx.text.range import (
+                insert_comment_boundaries,
+                iter_run_text_spans,
+                split_runs_for_range,
+            )
+
+            paragraphs = self._r.xpath("ancestor::w:p[1]")
+            if not paragraphs:
+                raise ValueError("run is not contained in a paragraph")
+            p_elm = paragraphs[0]
+            if not isinstance(p_elm, CT_P):
+                raise ValueError("comment range must be anchored in a paragraph")
+            spans = [span for span in iter_run_text_spans(p_elm) if span.r is self._r]
+            if not spans:
+                raise ValueError("run is inside an independent document container")
+            run_start = spans[0].start
+            if not 0 <= start < end <= spans[0].end - run_start:
+                raise ValueError("character range is outside this run")
+            abs_start, abs_end = run_start + start, run_start + end
+            split_runs_for_range(p_elm, abs_start, abs_end)
+            insert_comment_boundaries(p_elm, abs_start, abs_end, comment_id)
+            return
+
         # -- insert `w:commentRangeStart` with `comment_id` before this (first) run --
         self._r.insert_comment_range_start_above(comment_id)
 
