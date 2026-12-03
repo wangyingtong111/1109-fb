@@ -35,6 +35,7 @@ from docx.oxml.text.run import (
     CT_PTab,
     CT_Text,
 )
+from docx.oxml.text.field import CT_FldChar, CT_FldSimple, CT_InstrText
 
 # -- `OxmlElement` and `parse_xml()` are not used in this module but several downstream
 # -- "extension" packages expect to find them here and there's no compelling reason
@@ -71,6 +72,9 @@ register_element_cls("w:hyperlink", CT_Hyperlink)
 
 register_element_cls("w:br", CT_Br)
 register_element_cls("w:cr", CT_Cr)
+register_element_cls("w:fldChar", CT_FldChar)
+register_element_cls("w:fldSimple", CT_FldSimple)
+register_element_cls("w:instrText", CT_InstrText)
 register_element_cls("w:lastRenderedPageBreak", CT_LastRenderedPageBreak)
 register_element_cls("w:noBreakHyphen", CT_NoBreakHyphen)
 register_element_cls("w:ptab", CT_PTab)

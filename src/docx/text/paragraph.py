@@ -76,6 +76,77 @@ class Paragraph(StoryChild):
         """A |Hyperlink| instance for each hyperlink in this paragraph."""
         return [Hyperlink(hyperlink, self) for hyperlink in self._p.hyperlink_lst]
 
+    @property
+    def fields(self):
+        """Sequence of |Field| instances for the fields in this paragraph.
+
+        Both simple fields (`w:fldSimple`) and complex fields delimited by
+        `begin`/`separate`/`end` field characters are included. Nested fields occur
+        in document order, so the outer field precedes fields embedded in its result.
+        """
+        from docx.text.field import fields_in_paragraph
+
+        return fields_in_paragraph(self)
+
+    def get_field(self, field_identity):
+        """Return the field selected by `field_identity`.
+
+        `field_identity` can be an integer index, a field instruction string, or an
+        existing |Field| instance.
+        """
+        from docx.text.field import Field
+
+        if isinstance(field_identity, Field):
+            return field_identity
+        if isinstance(field_identity, int):
+            return self.fields[field_identity]
+        return self.fields.get(field_identity)
+
+    def field(self, field_index: int):
+        """Return the field at `field_index`."""
+        return self.fields[field_index]
+
+    def iter_fields(self):
+        """Generate the fields in this paragraph in document order."""
+        yield from self.fields
+
+    def update_field(self, field_identity, result: str | None = None):
+        """Update a field selected by `field_identity`.
+
+        When `result` is omitted the field is only marked as requesting recalculation.
+        When provided, only that field's cached display result is replaced.
+        """
+        field = self.get_field(field_identity)
+        if result is None:
+            field.request_update()
+        else:
+            field.result = result
+        return field
+
+    def set_field_result(self, field_identity, result: str):
+        """Replace the cached result of the field selected by `field_identity`."""
+        return self.update_field(field_identity, result)
+
+    def set_field_text(self, field_identity, result: str):
+        """Alias for :meth:`set_field_result`."""
+        return self.update_field(field_identity, result)
+
+    def set_field(self, field_identity, result: str):
+        """Alias for :meth:`set_field_result`."""
+        return self.update_field(field_identity, result)
+
+    def update_field_result(self, field_identity, result: str):
+        """Alias for :meth:`set_field_result`."""
+        return self.update_field(field_identity, result)
+
+    def mark_field_for_update(self, field_identity):
+        """Mark a field as requesting recalculation without changing its cache."""
+        return self.update_field(field_identity)
+
+    def request_field_update(self, field_identity):
+        """Alias for :meth:`mark_field_for_update`."""
+        return self.update_field(field_identity)
+
     def insert_paragraph_before(
         self, text: str | None = None, style: str | ParagraphStyle | None = None
     ) -> Paragraph:

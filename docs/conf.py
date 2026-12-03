@@ -109,6 +109,10 @@ rst_epilog = """
 
 .. |False| replace:: :class:`False`
 
+.. |Field| replace:: :class:`.Field`
+
+.. |Fields| replace:: :class:`.Fields`
+
 .. |float| replace:: :class:`.float`
 
 .. |Font| replace:: :class:`.Font`

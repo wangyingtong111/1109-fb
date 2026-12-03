@@ -26,6 +26,20 @@ Text-related objects
    :members:
 
 
+|Field| objects
+---------------
+
+.. autoclass:: docx.text.field.Field()
+   :members:
+
+
+|Fields| objects
+----------------
+
+.. autoclass:: docx.text.field.Fields()
+   :members:
+
+
 |Run| objects
 -------------
 

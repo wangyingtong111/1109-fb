@@ -60,6 +60,16 @@ class CT_P(BaseOxmlElement):
         return self.xpath("./w:r | ./w:hyperlink")
 
     @property
+    def fldSimple_lst(self):
+        """All `w:fldSimple` children of this paragraph."""
+        return self.xpath("./w:fldSimple")
+
+    @property
+    def fldChar_lst(self):
+        """All `w:fldChar` descendants of this paragraph, in document order."""
+        return self.xpath(".//w:fldChar")
+
+    @property
     def lastRenderedPageBreaks(self) -> List[CT_LastRenderedPageBreak]:
         """All `w:lastRenderedPageBreak` descendants of this paragraph.
 
@@ -99,7 +109,7 @@ class CT_P(BaseOxmlElement):
         Inner-content child elements like `w:r` and `w:hyperlink` are translated to
         their text equivalent.
         """
-        return "".join(e.text for e in self.xpath("w:r | w:hyperlink"))
+        return "".join(e.text for e in self.xpath("w:r | w:hyperlink | w:fldSimple"))
 
     def _insert_pPr(self, pPr: CT_PPr) -> CT_PPr:
         self.insert(0, pPr)

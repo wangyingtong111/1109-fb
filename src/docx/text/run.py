@@ -137,6 +137,22 @@ class Run(StoryChild):
         return Font(self._element)
 
     @property
+    def fields(self):
+        """Fields that occur in the same paragraph as this run."""
+        p = self._r.xpath("ancestor::w:p[1]")
+        if not p:
+            return []
+        from docx.text.field import fields_in_paragraph
+        from docx.text.paragraph import Paragraph
+
+        paragraph = (
+            self._parent
+            if isinstance(self._parent, Paragraph)
+            else Paragraph(p[0], self._parent)
+        )
+        return fields_in_paragraph(paragraph)
+
+    @property
     def italic(self) -> bool | None:
         """Read/write tri-state value.
 
