@@ -88,6 +88,64 @@ module ActiveInteraction
         # rubocop:enable Naming/MemoizedInstanceVariableName
       end
 
+      # Apply targeted sub-path patches to this interaction's filter tree.
+      #
+      # Unlike re-declaring a whole nested filter group, a patch only
+      # replaces the addressed sub-path; every sibling rule (and its
+      # description) is retained. The tree is deep-copied before patching, so
+      # the superclass or source interaction is never mutated.
+      #
+      # @example Tighten one nested field to be required
+      #   class TightAction < SharedBillingAction
+      #     patch_filters('groups.count' => { required: true })
+      #   end
+      #
+      # @example Patch several sub-paths at once
+      #   patch_filters(
+      #     'groups.count' => { required: true },
+      #     'summary.tone' => { default: 'formal' }
+      #   )
+      #
+      # @param patches [Hash{String, Symbol => Hash, Proc}] Paths mapped to
+      #   option overrides (use `required: true` to drop a default) or DSL
+      #   redeclarations.
+      #
+      # @return [Hash{Symbol => Filter}] The patched filters.
+      #
+      # @raise [FilterPatchError] If a path cannot be found.
+      def patch_filters(patches)
+        tree = Filter::Patch.apply!(Filter::Patch.copy_tree(filters), patches)
+        @_interaction_filters = tree
+        filters
+      end
+
+      # Apply a patch to a single filter sub-path.
+      #
+      # @example Change an optional nested integer into a required one
+      #   class TightAction < SharedBillingAction
+      #     patch_filter 'groups.count', required: true
+      #   end
+      #
+      # @example Re-declare the sub-path with the normal filter DSL
+      #   class TightAction < SharedBillingAction
+      #     patch_filter 'groups.count' do
+      #       integer :count
+      #     end
+      #   end
+      #
+      # @param path [String, Symbol] Dot-separated sub-path (for array
+      #   element templates use `lines.0.count`, `lines.*.count`, or
+      #   `lines[].count`).
+      # @param spec [Hash] Option overrides applied to the existing filter.
+      # @param block [Proc] DSL redeclaration evaluated at the path's parent.
+      #
+      # @return [Hash{Symbol => Filter}] The patched filters.
+      #
+      # @raise [FilterPatchError] If the path cannot be found.
+      def patch_filter(path, spec = nil, &block)
+        patch_filters(path => block || spec)
+      end
+
       private
 
       # rubocop:disable Style/MissingRespondToMissing
@@ -117,6 +175,11 @@ module ActiveInteraction
       # @option options [Array<Symbol>, nil] :only Import only these filters.
       # @option options [Array<Symbol>, nil] :except Import all filters except
       #   for these.
+      # @option options [Hash{String, Symbol => Hash, Proc}, nil] :patches
+      #   Apply targeted sub-path patches to the imported tree. Paths are
+      #   dot-separated (for example `'groups.count'`); option hashes may use
+      #   `required: true` to remove a default. Patched filters are deep
+      #   copied, so the source interaction is left unchanged.
       #
       # @return (see .filters)
       #
@@ -124,12 +187,21 @@ module ActiveInteraction
       def import_filters(klass, options = {})
         only = options[:only]
         except = options[:except]
+        patches = options[:patches]
 
         other_filters = klass.filters.dup
         other_filters.select! { |k, _| [*only].include?(k) } if only
         other_filters.reject! { |k, _| [*except].include?(k) } if except
 
-        other_filters.each_value { |filter| initialize_filter(filter) }
+        if patches.nil? || patches.empty?
+          other_filters.each_value { |filter| initialize_filter(filter) }
+        else
+          patched = Filter::Patch.apply!(
+            Filter::Patch.copy_tree(other_filters),
+            patches
+          )
+          patched.each_value { |filter| initialize_filter(filter) }
+        end
       end
 
       # @param klass [Class]

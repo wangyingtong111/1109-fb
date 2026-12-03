@@ -756,6 +756,85 @@ end
 
 A different method can be specified by providing a symbol to the `finder` option.
 
+### Reusing and patching filter groups
+
+Interactions can import the filters of another interaction with
+`.import_filters`. A plain import shares the original filter definitions and
+keeps its existing behavior. When you only need to tighten one nested field
+of a shared group — for example making `groups.count` required in a derived
+action while keeping the sibling `memo` rule — patch a specific sub-path
+instead of re-declaring the whole group. Re-declaring the group drops the
+other nested filters, while mutating an imported filter in place leaks the
+change back into the source interaction.
+
+``` rb
+class BillingAction < ActiveInteraction::Base
+  hash :groups do
+    integer :count, default: 0
+    string :memo
+  end
+
+  def execute
+    groups
+  end
+end
+
+# Inheritance: patch one sub-path in the subclass.
+class TightBillingAction < BillingAction
+  patch_filter 'groups.count', required: true
+end
+
+TightBillingAction.run(groups: { memo: 'note' }).errors.attribute_names
+# => [:"groups.count"]
+TightBillingAction.run!(groups: { memo: 'note', count: 3 })
+# => {"count"=>3, "memo"=>"note"}
+BillingAction.run!(groups: { memo: 'note' })
+# => {"count"=>0, "memo"=>"note"}
+```
+
+`required: true` removes the patched filter's `:default`, which makes it
+required. Use `.patch_filters` for several paths at once, or pass a block to
+re-declare a sub-path with the normal filter DSL:
+
+``` rb
+class ReviewAction < BillingAction
+  patch_filters(
+    'groups.count' => { required: true },
+    'groups.memo'  => { desc: 'Reviewed memo' }
+  )
+end
+
+class ReworkAction < BillingAction
+  patch_filter 'groups.count' do
+    integer :count
+  end
+end
+```
+
+For imports, pass `patches:` to `.import_filters`. The imported tree is
+deep-copied before patching, so the source class and its existing filter
+objects are left untouched:
+
+``` rb
+class InternalReviewAction < ActiveInteraction::Base
+  import_filters BillingAction, patches: { 'groups.count' => { required: true } }
+
+  def execute
+    groups
+  end
+end
+```
+
+Paths are dot-separated. Hash children use their filter names
+(`groups.count`). An array filter keeps a single element template; address a
+field inside its elements with `items.0.count`, `items.*.count`, or
+`items[].count`. A patch that addresses a missing path raises
+`ActiveInteraction::FilterPatchError` while the class is defined — before any
+instance is configured. The error lists every missing path and the children
+available at the failing segment. Copying and patching never invokes
+callable defaults, and replacing one slot preserves the descriptions of all
+other rules in the group.
+
 ## Rails
 
 ActiveInteraction plays nicely with Rails. You can use interactions to handle
