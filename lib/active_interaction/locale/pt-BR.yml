@@ -3,8 +3,13 @@ pt-BR:
     errors:
       messages:
         invalid: é inválido
+        ineligible: não é elegível
         invalid_type: não é um(a) %{type} válido(a)
         missing: é obrigatório
+        not_found: não foi encontrado
+        retry_later: está temporariamente indisponível; tente novamente mais tarde
+        temporarily_unavailable: está temporariamente indisponível
+        unavailable: está indisponível
     types:
       array: array
       boolean: boolean

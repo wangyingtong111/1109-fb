@@ -3,8 +3,13 @@ fr:
     errors:
       messages:
         invalid: est invalide
+        ineligible: n'est pas admissible
         invalid_type: a un type invalide (%{type})
         missing: est obligatoire
+        not_found: est introuvable
+        retry_later: est temporairement indisponible ; réessayez plus tard
+        temporarily_unavailable: est temporairement indisponible
+        unavailable: est indisponible
     types:
       array: tableau
       boolean: booléen

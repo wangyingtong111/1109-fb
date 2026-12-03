@@ -1,3 +1,12 @@
+# Unreleased
+
+## Added
+
+ - Record filters can map finder exceptions and missing results to explicit
+   validation error types.
+ - Successful record lookups are reused within one interaction instance when
+   the class, finder, value, and lookup options match.
+
 # [5.5.0][] (2025-02-02)
 
 ## Added

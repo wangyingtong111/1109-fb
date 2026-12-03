@@ -195,7 +195,7 @@ module ActiveInteraction
       elsif reconstantize
         send(__method__, value, context, convertize: convertize, reconstantize: false)
       elsif convertize
-        value, error = convert(value)
+        value, error = convert_with_context(value, context)
         if error
           [value, error]
         else
@@ -217,6 +217,10 @@ module ActiveInteraction
 
     def convert(value)
       [value, nil]
+    end
+
+    def convert_with_context(value, _context)
+      convert(value)
     end
 
     def klass

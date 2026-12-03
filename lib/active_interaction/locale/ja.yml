@@ -3,8 +3,13 @@ ja:
     errors:
       messages:
         invalid: は無効です
+        ineligible: は対象外です
         invalid_type: は無効な %{type} です
         missing: が必要です
+        not_found: が見つかりません
+        retry_later: は一時的に利用できません。後でもう一度お試しください
+        temporarily_unavailable: は一時的に利用できません
+        unavailable: は利用できません
     types:
       array: 配列
       boolean: ブール

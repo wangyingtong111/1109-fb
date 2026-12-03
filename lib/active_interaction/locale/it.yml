@@ -3,8 +3,13 @@ it:
     errors:
       messages:
         invalid: non è valido
+        ineligible: non è idoneo
         invalid_type: non è di tipo %{type}
         missing: è obbligatorio
+        not_found: non è stato trovato
+        retry_later: non è temporaneamente disponibile; riprova più tardi
+        temporarily_unavailable: non è temporaneamente disponibile
+        unavailable: non è disponibile
     types:
       array: array
       boolean: boolean

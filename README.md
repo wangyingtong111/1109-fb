@@ -756,6 +756,43 @@ end
 
 A different method can be specified by providing a symbol to the `finder` option.
 
+A finder can also distinguish an ordinary invalid value from a missing record
+or a record that cannot be read right now. Exceptions raised by the finder are
+only translated when they are declared in `errors`. Unmapped exceptions keep
+the normal invalid-value behavior by default; use `propagate: true` to let them
+escape to the caller.
+
+``` rb
+class ClauseLookupInteraction < ActiveInteraction::Base
+  record :clause,
+    class: Clause,
+    finder: :lookup,
+    not_found: :not_found,
+    errors: {
+      Clause::Unavailable => :temporarily_unavailable,
+      Clause::Ineligible => :ineligible
+    }
+
+  def execute
+    clause
+  end
+end
+
+> ClauseLookupInteraction.run(clause: 'does-not-exist').errors.details
+=> {clause: [{error: :not_found}]}
+
+> ClauseLookupInteraction.run(clause: 'pending-sync').errors.details
+=> {clause: [{error: :temporarily_unavailable}]}
+```
+
+Lookup failures are not cached, so the temporarily unavailable value can be
+retried. Successful lookups are reused within the same interaction instance
+when the class, finder, reference value, and lookup options match. This lets
+two role fields share one confirmed record without sharing records that came
+from different directories. Passing the correct record instance directly still
+skips the finder, and `nil` and blank strings continue to use the normal
+default-or-required behavior.
+
 ## Rails
 
 ActiveInteraction plays nicely with Rails. You can use interactions to handle
