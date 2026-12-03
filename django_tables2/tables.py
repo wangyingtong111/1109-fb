@@ -3,7 +3,7 @@ from collections import OrderedDict
 from itertools import count
 
 from django.conf import settings
-from django.core.paginator import Paginator
+from django.core.paginator import Page, Paginator
 from django.db import models
 from django.template.loader import get_template
 from django.utils.encoding import force_str
@@ -11,8 +11,51 @@ from django.utils.encoding import force_str
 from .columns import BoundColumns, Column, library
 from .config import RequestConfig
 from .data import TableData
-from .rows import BoundRows
+from .rows import BoundRows, PinnedPageRows
 from .utils import Accessor, AttributeDict, OrderBy, OrderByTuple, Sequence
+
+
+def _role_paginator_class(paginator_class, table):
+    """
+    Create a paginator class preserving the configured paginator's rules.
+
+    Counting and slicing run against the table's regular records only (the
+    ``table.business_rows`` container), so pinned/description rows never affect
+    totals, orphans handling or page cursors. Each delivered page is wrapped
+    as a role-explicit view (`PinnedPageRows`) that places top pinned rows
+    before and bottom pinned rows after the effective regular page.
+
+    The returned class is a subclass of ``paginator_class``, so ``isinstance``
+    checks (for example against `LazyPaginator`) keep working.
+    """
+
+    class RoleExplicitPaginator(paginator_class):
+        def _business_count(self):
+            try:
+                return self.count
+            except NotImplementedError:
+                # Lower-bound paginators such as LazyPaginator intentionally
+                # do not provide a total count.
+                return None
+
+        def page(self, number):
+            if self._business_count() == 0:
+                # An empty business set has no effective page; do not turn the
+                # non-empty pinned rows into a fabricated valid page.
+                return Page([], 1, self)
+            page = super().page(number)
+            return table._compose_role_page(page, number, self)
+
+        @property
+        def num_pages(self):
+            count = self._business_count()
+            if count == 0:
+                # Explicit empty business status (zero pages), even if the base
+                # paginator would otherwise allow an empty first page.
+                return 0
+            return super().num_pages
+
+    return RoleExplicitPaginator
 
 
 class DeclarativeColumnsMetaclass(type):
@@ -296,6 +339,10 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
         }
 
         self.rows = BoundRows(data=self.data, table=self, pinned_data=self.pinned_data)
+        # Regular records only. This is the container the business paginator
+        # counts and slices; pinned rows are attached separately when a page
+        # view is assembled and never share the pagination index.
+        self.business_rows = BoundRows(data=self.data, table=self)
         self.attrs = AttributeDict(attrs if attrs is not None else self._meta.attrs)
 
         for tag in ["thead", "tbody", "tfoot"]:
@@ -451,12 +498,17 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
         self.before_render(request)
         return template.render(context)
 
-    def as_values(self, exclude_columns=None):
+    def as_values(self, exclude_columns=None, include_pinned=True):
         """
         Return a row iterator of the data which would be shown in the table where the first row is the table headers.
 
         Arguments:
             exclude_columns (iterable): columns to exclude in the data iterator.
+            include_pinned (bool): include the top/bottom pinned (description)
+                rows in the full read. Defaults to ``True``, preserving the
+                previous flat form that contains the fixed rows. Pass ``False``
+                to read only the regular business records; this choice does not
+                change any pagination count.
 
         This can be used to output the table data as CSV, excel, for example using the `~.export.ExportMixin`.
 
@@ -488,7 +540,8 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
 
         yield [force_str(column.header, strings_only=True) for column in columns]
 
-        for row in self.rows:
+        row_source = self.rows if include_pinned else self.business_rows
+        for row in row_source:
             yield [
                 force_str(row.get_cell_value(column.name), strings_only=True) for column in columns
             ]
@@ -562,14 +615,45 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
             *args: passed on to the paginator.
             **kwargs: passed on to the paginator.
 
+        The paginator applies its original rules (page size, orphan tail items,
+        lower-bound/lazy behavior, ...) to the table's regular records via
+        `~.Table.business_rows`. Pinned rows supplied through
+        `get_top_pinned_data` / `get_bottom_pinned_data` are not part of that
+        count or cursor: after the effective regular page has been determined,
+        they are attached in actual delivery order (top pinned rows, regular
+        page rows, bottom pinned rows) to the role-explicit `page` view. The
+        same composed view is returned by ``self.paginator.page(number)``.
+
+        Use `~.Table.rows` (or ``as_values(include_pinned=True)``) for the flat
+        full read that still contains the fixed rows.
+
         Pagination exceptions (`~django.core.paginator.EmptyPage` and `~django.core.paginator.PageNotAnInteger`)
         may be raised from this method and should be handled by the caller.
         """
         per_page = per_page or self._meta.per_page
-        self.paginator = paginator_class(self.rows, per_page, *args, **kwargs)
+        role_paginator_class = _role_paginator_class(paginator_class, self)
+        self.paginator = role_paginator_class(self.business_rows, per_page, *args, **kwargs)
         self.page = self.paginator.page(page)
 
         return self
+
+    def _compose_role_page(self, normal_page, number, paginator):
+        """
+        Build the role-explicit delivered page around a regular-record page.
+
+        Pinned description rows are attached only when the effective business
+        page contains regular records; an empty regular page is delivered as an
+        empty view so non-empty pinned rows cannot fabricate a valid page.
+        """
+        normal_rows = normal_page.object_list
+        # Lower-bound paginators (e.g. LazyPaginator) return a materialized
+        # list, so an empty page can be detected cheaply. For sequence-backed
+        # pages the business count already proved the page is non-empty; avoid
+        # len() here because it could evaluate a QuerySet slice early.
+        if isinstance(normal_rows, list) and not normal_rows:
+            return Page([], number, paginator)
+        rows = PinnedPageRows(self, normal_rows, self.pinned_data)
+        return Page(rows, number, paginator)
 
     @property
     def per_page_field(self):

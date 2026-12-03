@@ -34,6 +34,7 @@ class ExportMixin:
     dataset_kwargs = None
 
     export_formats = (TableExport.CSV,)
+    export_include_pinned = True
 
     def get_export_filename(self, export_format):
         return f"{self.export_name}.{export_format}"
@@ -47,6 +48,7 @@ class ExportMixin:
             table=self.get_table(**self.get_table_kwargs()),
             exclude_columns=self.exclude_columns,
             dataset_kwargs=self.get_dataset_kwargs(),
+            include_pinned=self.export_include_pinned,
         )
 
         return exporter.response(filename=self.get_export_filename(export_format))

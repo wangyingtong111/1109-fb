@@ -6,6 +6,14 @@ from .columns.manytomanycolumn import ManyToManyColumn
 from .utils import A, AttributeDict, call_with_appropriate, computed_values
 
 
+class RowRole:
+    """Roles a bound row can have in a role-explicit paginated view."""
+
+    NORMAL = "normal"
+    TOP_PINNED = "top_pinned"
+    BOTTOM_PINNED = "bottom_pinned"
+
+
 class CellAccessor:
     """Access cell contents on a row object (see `BoundRow`)."""
 
@@ -77,6 +85,10 @@ class BoundRow:
             `dict`, or something else.
 
     """
+
+    #: Role of this row in a role-explicit paginated view. Regular records use
+    #: :attr:`RowRole.NORMAL`; pinned rows refine this to their position.
+    role = RowRole.NORMAL
 
     def __init__(self, record, table):
         self._record = record
@@ -231,6 +243,10 @@ class BoundRow:
 class BoundPinnedRow(BoundRow):
     """A *pinned* row in a table."""
 
+    def __init__(self, record, table, role=RowRole.TOP_PINNED):
+        super().__init__(record, table)
+        self.role = role
+
     @property
     def attrs(self):
         """
@@ -273,12 +289,13 @@ class BoundRows:
         self.table = table
         self.pinned_data = pinned_data or {}
 
-    def generator_pinned_row(self, data):
+    def generator_pinned_row(self, data, role=RowRole.TOP_PINNED):
         """
         Top and bottom pinned rows generator.
 
         Arguments:
             data: Iterable data for all records for top or bottom pinned rows.
+            role: :class:`RowRole` assigned to the generated rows.
 
         Yields:
             BoundPinnedRow: Top or bottom `BoundPinnedRow` object for single pinned record.
@@ -288,17 +305,21 @@ class BoundRows:
                 raise ValueError("The data for pinned rows must be iterable")
 
             for pinned_record in data:
-                yield BoundPinnedRow(pinned_record, table=self.table)
+                yield BoundPinnedRow(pinned_record, table=self.table, role=role)
 
     def __iter__(self):
         # Top pinned rows
-        yield from self.generator_pinned_row(self.pinned_data.get("top"))
+        yield from self.generator_pinned_row(
+            self.pinned_data.get("top"), role=RowRole.TOP_PINNED
+        )
 
         for record in self.data:
             yield BoundRow(record, table=self.table)
 
         # Bottom pinned rows
-        yield from self.generator_pinned_row(self.pinned_data.get("bottom"))
+        yield from self.generator_pinned_row(
+            self.pinned_data.get("bottom"), role=RowRole.BOTTOM_PINNED
+        )
 
     def __len__(self):
         length = len(self.data)
@@ -314,3 +335,67 @@ class BoundRows:
             return BoundRows(data=self.data[key], table=self.table, pinned_data=self.pinned_data)
         else:
             return BoundRow(record=self.data[key], table=self.table)
+
+
+class PinnedPageRows:
+    """
+    Role-explicit, ordered collection of the rows delivered on one business page.
+
+    The iteration order is the order in which the rows are actually delivered:
+
+    1. top pinned rows (for example an application/guide note shown on every page),
+    2. the regular rows belonging to the paginator's effective page,
+    3. bottom pinned rows (for example a closing/countersign note).
+
+    Pinned rows are presentation companions attached to an existing business
+    page. They are never counted as regular records and never participate in
+    pagination offsets or cursors. The collection is re-iterable, so a table
+    can be rendered more than once.
+
+    Arguments:
+        table: The `.Table` this view belongs to.
+        normal_rows: The regular rows of the effective page (a `BoundRows`
+            slice or a list of `BoundRow` objects).
+        pinned_data: Mapping with ``"top"`` and/or ``"bottom"`` pinned record
+            iterables (defaults to the table's pinned data).
+    """
+
+    def __init__(self, table, normal_rows, pinned_data=None):
+        self.table = table
+        self.normal_rows = normal_rows
+        self.pinned_data = pinned_data if pinned_data is not None else table.pinned_data
+
+    def _pinned_rows(self, position, role):
+        helper = BoundRows(data=(), table=self.table, pinned_data=self.pinned_data)
+        yield from helper.generator_pinned_row(self.pinned_data.get(position), role=role)
+
+    def __iter__(self):
+        yield from self._pinned_rows("top", RowRole.TOP_PINNED)
+        yield from self.normal_rows
+        yield from self._pinned_rows("bottom", RowRole.BOTTOM_PINNED)
+
+    def __len__(self):
+        length = len(self.normal_rows)
+        for position in ("top", "bottom"):
+            pinned = self.pinned_data.get(position)
+            if pinned is not None:
+                length += len(pinned)
+        return length
+
+    def __getitem__(self, key):
+        return list(self)[key]
+
+    @property
+    def top_pinned_rows(self):
+        """The bound top pinned rows attached to this page."""
+        return list(self._pinned_rows("top", RowRole.TOP_PINNED))
+
+    @property
+    def regular_rows(self):
+        """The bound regular records of this effective page."""
+        return list(self.normal_rows)
+
+    @property
+    def bottom_pinned_rows(self):
+        """The bound bottom pinned rows attached to this page."""
+        return list(self._pinned_rows("bottom", RowRole.BOTTOM_PINNED))

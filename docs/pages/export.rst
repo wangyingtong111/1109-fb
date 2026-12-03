@@ -116,6 +116,28 @@ If you use the ``django_tables2.export.ExportMixin``, add an ``exclude_columns``
         exclude_columns = ("buttons", )
 
 
+Pinned (description) rows in exports
+------------------------------------
+
+Tables may define fixed rows via ``get_top_pinned_data`` and
+``get_bottom_pinned_data`` (see :ref:`pinned_rows`). By default the whole-table
+export includes them, preserving the previous flat export form. Pass
+``include_pinned=False`` to `.Table.as_values` or `.TableExport` to export only
+the regular business records::
+
+    exporter = TableExport("csv", table, include_pinned=False)
+
+With the `.ExportMixin`, set the ``export_include_pinned`` attribute on the
+view::
+
+    class TableView(ExportMixin, tables.SingleTableView):
+        table_class = MyTable
+        model = Person
+        export_include_pinned = False
+
+This selection is independent of pagination: excluding pinned rows from an
+export never changes ``table.paginator.count`` or the page boundaries.
+
 Tablib Dataset Configuration
 ----------------------------
 

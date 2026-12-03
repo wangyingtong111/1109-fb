@@ -22,6 +22,12 @@ class TableExport:
 
         dataset_kwargs (dictionary): passed as `**kwargs` to `tablib.Dataset` constructor
 
+        include_pinned (bool): include the table's top/bottom pinned
+            (description) rows in the exported full read. Defaults to ``True``
+            to preserve the previous export form; pass ``False`` to export only
+            regular business records. This choice is independent of the
+            pagination count.
+
     """
 
     CSV = "csv"
@@ -44,14 +50,24 @@ class TableExport:
         YAML: "text/yaml; charset=utf-8",
     }
 
-    def __init__(self, export_format, table, exclude_columns=None, dataset_kwargs=None):
+    def __init__(
+        self,
+        export_format,
+        table,
+        exclude_columns=None,
+        dataset_kwargs=None,
+        include_pinned=True,
+    ):
         if not self.is_valid_format(export_format):
             raise TypeError(f'Export format "{export_format}" is not supported.')
 
         self.format = export_format
-        self.dataset = self.table_to_dataset(table, exclude_columns, dataset_kwargs)
+        self.include_pinned = include_pinned
+        self.dataset = self.table_to_dataset(
+            table, exclude_columns, dataset_kwargs, include_pinned=include_pinned
+        )
 
-    def table_to_dataset(self, table, exclude_columns, dataset_kwargs=None):
+    def table_to_dataset(self, table, exclude_columns, dataset_kwargs=None, include_pinned=True):
         """Transform a table to a tablib dataset."""
 
         def default_dataset_title():
@@ -63,7 +79,9 @@ class TableExport:
         kwargs = {"title": default_dataset_title()}
         kwargs.update(dataset_kwargs or {})
         dataset = Dataset(**kwargs)
-        for i, row in enumerate(table.as_values(exclude_columns=exclude_columns)):
+        for i, row in enumerate(
+            table.as_values(exclude_columns=exclude_columns, include_pinned=include_pinned)
+        ):
             if i == 0:
                 dataset.headers = row
             else:
