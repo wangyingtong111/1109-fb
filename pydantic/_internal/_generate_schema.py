@@ -22,7 +22,7 @@ from inspect import Parameter, _ParameterKind
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network, IPv6Address, IPv6Interface, IPv6Network
 from itertools import chain
 from operator import attrgetter
-from types import EllipsisType, FunctionType, LambdaType, MethodType, NoneType
+from types import EllipsisType, FunctionType, GenericAlias, LambdaType, MethodType, NoneType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -77,7 +77,15 @@ from ..warnings import (
     TypedDictExtraConfigWarning,
     UnsupportedFieldAttributeWarning,
 )
-from . import _decorators, _discriminated_union, _known_annotated_metadata, _repr, _type_refs, _typing_extra
+from . import (
+    _decorators,
+    _discriminated_union,
+    _known_annotated_metadata,
+    _repr,
+    _type_refs,
+    _typing_extra,
+    _validation_context,
+)
 from ._config import ConfigWrapper, ConfigWrapperStack
 from ._contextlib import contextmanager
 from ._core_metadata import CoreMetadata, update_core_metadata
@@ -163,6 +171,15 @@ _SIMPLE_SCHEMA_TYPES: frozenset[type[Any]] = frozenset(
 
 def _is_simple_schema_type(obj: Any) -> bool:
     return obj is None or (type(obj) is type and obj in _SIMPLE_SCHEMA_TYPES)
+
+
+def _union_choice_label(arg: Any) -> str | None:
+    """Derive the label the union would have used before adding context wrappers."""
+    if isinstance(arg, type):
+        return arg.__name__
+    if isinstance(arg, GenericAlias):
+        return str(arg).replace(', ', ',')
+    return None
 
 
 def _copy_schema_handler(schema: CoreSchema) -> Callable[[GenerateSchema, Any], CoreSchema]:
@@ -1339,6 +1356,7 @@ class GenerateSchema:
         """Generate schema for a Union."""
         args = self._get_args_resolving_forward_refs(union_type, required=True)
         choices: list[CoreSchema] = []
+        choice_args: list[Any] = []
         nullable = False
         allow_missing = False
         for arg in args:
@@ -1348,6 +1366,7 @@ class GenerateSchema:
                 allow_missing = True
             else:
                 choices.append(self.generate_schema(arg))
+                choice_args.append(arg)
 
         if not choices:
             # Only `None` and `MISSING` were present in the union (e.g. `None | MISSING`):
@@ -1356,14 +1375,30 @@ class GenerateSchema:
         elif len(choices) == 1:
             s = choices[0]
         else:
+            uses_validation_context = any(
+                _validation_context.schema_uses_validation_context(choice, self.defs._definitions)
+                for choice in choices
+            )
             choices_with_tags: list[CoreSchema | tuple[CoreSchema, str]] = []
-            for choice in choices:
+            for choice, arg in zip(choices, choice_args):
                 tag = cast(CoreMetadata, choice.get('metadata', {})).get('pydantic_internal_union_tag_key')
+                if uses_validation_context and tag is None:
+                    tag = _union_choice_label(arg)
+                if uses_validation_context:
+                    choice = core_schema.with_info_wrap_validator_function(
+                        _validation_context.union_choice_context,
+                        choice,
+                    )
                 if tag is not None:
                     choices_with_tags.append((choice, tag))
                 else:
                     choices_with_tags.append(choice)
             s = core_schema.union_schema(choices_with_tags)
+            if uses_validation_context:
+                s = core_schema.with_info_wrap_validator_function(
+                    _validation_context.union_context_transaction,
+                    s,
+                )
 
         if nullable:
             s = core_schema.nullable_schema(s)

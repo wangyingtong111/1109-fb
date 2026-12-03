@@ -663,6 +663,10 @@ print(Model.model_validate(data, context={'stopwords': ['this', 'is', 'an']}))
 #> text='example document'
 ```
 
+When the context is a mutable mapping and union members modify it, only the writes made by the
+selected union member are committed. Existing context data remains readable by every member, while
+changes made by failed or non-selected members are discarded.
+
 Similarly, you can [use a context for serialization](../concepts/serialization.md#serialization-context).
 
 ??? note "Providing context when directly instantiating a model"

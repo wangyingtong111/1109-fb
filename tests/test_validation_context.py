@@ -3,7 +3,15 @@ from typing import Annotated
 import pytest
 from typing_extensions import TypedDict
 
-from pydantic import TypeAdapter, ValidationError, ValidationInfo, ValidatorFunctionWrapHandler, WrapValidator
+from pydantic import (
+    BaseModel,
+    TypeAdapter,
+    ValidationError,
+    ValidationInfo,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    model_validator,
+)
 
 
 def test_context():
@@ -81,3 +89,83 @@ def test_context_exceptions():
         ta.validate_python('foobar', context={'error'})
     with pytest.raises(ValidationError, match=r'Value error, wrong \[type=value_error,'):
         ta.validate_json('"foobar"', context={'error'})
+
+
+def test_union_context_commits_selected_candidate_only():
+    class Draft(BaseModel):
+        reference: int
+
+        @model_validator(mode='before')
+        @classmethod
+        def note(cls, value, info: ValidationInfo):
+            info.context['trace'].append('draft')
+            return value
+
+    class Published(BaseModel):
+        value: int
+
+        @model_validator(mode='before')
+        @classmethod
+        def note(cls, value, info: ValidationInfo):
+            info.context['trace'].append('publish')
+            return value
+
+    ta = TypeAdapter(Draft | Published)
+    context = {'request_id': 17, 'trace': []}
+
+    result = ta.validate_python({'value': 3}, context=context)
+
+    assert isinstance(result, Published)
+    assert context == {'request_id': 17, 'trace': ['publish']}
+
+
+def test_nested_union_context_commits_with_outer_winner():
+    class InnerA(BaseModel):
+        a: int
+
+        @model_validator(mode='before')
+        @classmethod
+        def note(cls, value, info: ValidationInfo):
+            info.context['trace'].append('inner-a')
+            return value
+
+    class InnerB(BaseModel):
+        b: int
+
+        @model_validator(mode='before')
+        @classmethod
+        def note(cls, value, info: ValidationInfo):
+            info.context['trace'].append('inner-b')
+            return value
+
+    Inner = InnerA | InnerB
+
+    class OuterA(BaseModel):
+        a: int
+        inner: Inner
+
+        @model_validator(mode='before')
+        @classmethod
+        def note(cls, value, info: ValidationInfo):
+            info.context['trace'].append('outer-a')
+            return value
+
+    class OuterB(BaseModel):
+        b1: int
+        b2: int
+        inner: Inner
+
+        @model_validator(mode='before')
+        @classmethod
+        def note(cls, value, info: ValidationInfo):
+            info.context['trace'].append('outer-b')
+            return value
+
+    ta = TypeAdapter(OuterA | OuterB)
+    context = {'request_id': 17, 'trace': []}
+
+    result = ta.validate_python({'a': 1, 'b1': 2, 'b2': 3, 'inner': {'a': 4, 'b': 5}}, context=context)
+
+    assert isinstance(result, OuterB)
+    assert isinstance(result.inner, InnerA)
+    assert context == {'request_id': 17, 'trace': ['outer-b', 'inner-a']}
