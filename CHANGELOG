@@ -1,5 +1,7 @@
 === master
 
+* Add run_cascade plugin, allowing r.run to continue routing when a dispatched rack app explicitly declines via the x-cascade: pass header, keeping genuine 404 responses authoritative (jeremyevans)
+
 * Deprecate the params_capturing and params_capturing_restore plugins (jeremyevans)
 
 * Deprecate the padrino_render plugin (jeremyevans)
