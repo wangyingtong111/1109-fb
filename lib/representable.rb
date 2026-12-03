@@ -9,6 +9,7 @@ require "representable/declarative"
 require "representable/deserializer"
 require "representable/serializer"
 require "representable/binding"
+require "representable/as_conflict"
 require "representable/pipeline"
 require "representable/insert" # Pipeline::Insert
 require "representable/cached"
@@ -37,6 +38,7 @@ module Representable
       extend ClassMethods
       extend ForCollection
       extend Represent
+      extend Representable::AsConflict::ClassMethods
     end
   end
 
@@ -63,9 +65,31 @@ private
   end
 
   def representable_map!(doc, options, format, method)
-    options = {doc: doc, options: options, represented: represented, decorator: self}
+    env = {doc: doc, options: options, represented: represented, decorator: self}
 
-    representable_map(options, format).(method, options) # .(:uncompile_fragment, options)
+    # Per-call collision adjudication for shared `:as` keys. The session is
+    # scoped to this mapping run and never stored on contracts or bindings,
+    # so different protocols/versions never share verdicts or field order.
+    direction = method == :compile_fragment ? :render : :parse
+    session   = Representable::AsConflict::Session.new(options, representable_attrs,
+                                                       direction: direction, representer: self.class)
+    env[:direction]  = direction
+    env[:as_session] = session
+
+    session.preflight_doc!(doc) if direction == :parse
+
+    result = representable_map(env, format).(method, env) # .(:uncompile_fragment, env)
+
+    @as_conflict_last_report = session.snapshot
+    session.finish!
+
+    result
+  end
+
+  # Participation/resolution ledger of the most recent mapping run on this
+  # representer receiver (decorator instance or extended object).
+  public def as_conflict_last_report
+    @as_conflict_last_report
   end
 
   def representable_bindings_for(format, options)

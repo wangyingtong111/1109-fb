@@ -31,6 +31,10 @@ module Representable
       data = filter_wrap(data, options)
 
       update_properties_from(data, options, binding_builder)
+    rescue Representable::AsConflict::Error => error
+      raise unless as_conflict_report_requested?(options)
+
+      error.report
     end
 
     def to_hash(options={}, binding_builder=Binding)
@@ -40,12 +44,25 @@ module Representable
       return hash unless (wrap = options[:wrap] || representation_wrap(options))
 
       {wrap => hash}
+    rescue Representable::AsConflict::Error => error
+      raise unless as_conflict_report_requested?(options)
+
+      error.report
     end
 
     alias_method :render, :to_hash
     alias_method :parse, :from_hash
 
   private
+    def as_conflict_report_requested?(options)
+      return false unless options.is_a?(::Hash)
+
+      %i[conflict on_conflict as_conflict].any? do |name|
+        value = options[name]
+        value.is_a?(Symbol) ? value == :report : value.to_s == "report"
+      end
+    end
+
     def filter_wrap(data, options)
       return data if options[:wrap] == false
       return data unless (wrap = options[:wrap] || representation_wrap(options))

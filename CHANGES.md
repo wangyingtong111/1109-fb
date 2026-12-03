@@ -1,3 +1,7 @@
+# Unreleased
+
+* Add `Representable::AsConflictError` and per-run adjudication for several `:as` declarations resolving to the same external key. Ambiguous active collisions raise a diagnostic (`error.conflicts`, e.g. `{"ref" => ["id", "origin"]}`) without changing the represented object; explicit `attribution:` call options, the `as_attribution` contract DSL and `as_owner: true` select the declared source independently of field order; `conflict: :report` returns the conflict report as data and `as_report:` exposes the participation ledger. Existing `:as` and plain-property behavior is unchanged when no key collides.
+
 # 3.3.1
 
 * Remove MultiJson deprecation.

@@ -22,6 +22,21 @@ module Representable
       @options ||= {}
     end
 
+    # Contract-level adjudication for external keys shared by several `:as`
+    # declarations. Maps the external key (String) to the authoritative
+    # internal field name (String), e.g. `{ "ref" => "id" }`. The verdict is
+    # declared by the protocol, never derived from generation order.
+    def as_attribution(map = nil)
+      @as_attributions ||= {}
+      if map.is_a?(::Hash)
+        map.each { |key, value| @as_attributions[key.to_s] = value.nil? ? nil : value.to_s }
+      end
+      @as_attributions
+    end
+
+    alias_method :as_attributions, :as_attribution
+    alias_method :as_attribution=, :as_attribution
+
     def wrap=(value)
       value = value.to_s if value.is_a?(Symbol)
       @wrap = ::Representable::Option(value)

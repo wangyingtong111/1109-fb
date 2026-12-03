@@ -65,6 +65,71 @@ song = SongRepresenter.new(song).from_json(%{ {"title":"Roxanne"} })
 Note that parsing hashes per default does [require string keys](https://trailblazer.to/2.1/docs/representable.html#representable-api-symbol-keys) and does _not_ pick up symbol keys.
 
 
+## Conflicting `:as` names
+
+Different partner protocols can map several internal fields to the same external key. For example, a new contract maps both `id` and `origin` to `ref`:
+
+```ruby
+class ProofRepresenter < Representable::Decorator
+  include Representable::Hash
+
+  property :id,     as: :ref
+  property :origin, as: :ref
+end
+
+proof = Struct.new(:id, :origin).new("R1", "import")
+ProofRepresenter.new(proof).to_hash
+# raises Representable::AsConflictError
+```
+
+Without an explicit priority, representable refuses to let the value be decided by which declaration is generated last. The error carries the structured diagnosis, using the contested external key and the contending internal fields in declaration order:
+
+```ruby
+begin
+  ProofRepresenter.new(proof).to_hash
+rescue Representable::AsConflictError => error
+  error.conflicts #=> {"ref" => ["id", "origin"]}
+  error.report    #=> {"conflict" => {"ref" => ["id", "origin"]}}
+  error.message   # names "ref", "id" and "origin"
+end
+```
+
+The failed run does not modify the business object (a static parse collision is rejected before any binding writes). The same diagnosis is available without running a mapping via `ProofRepresenter.as_conflict_report`, or as a plain payload with `to_hash(conflict: :report)` / `from_hash(document, conflict: "report")`.
+
+When the protocol or the parse entry explicitly names the authoritative field, the verdict is declared instead of inferred from order. Per call:
+
+```ruby
+ProofRepresenter.new(proof).to_hash(attribution: {ref: :id}) #=> {"ref" => "R1"}
+
+target = Struct.new(:id, :origin).new
+ProofRepresenter.new(target).from_hash({"ref" => "R1"}, attribution: {ref: :id})
+target.id     #=> "R1"  (only the attributed business attribute is written)
+target.origin #=> nil
+```
+
+At the contract level, declare the source once with the `as_attribution` DSL (inherited by subclasses and scoped to that representer) or mark the owning property with `as_owner: true`:
+
+```ruby
+class ProofV2Representer < Representable::Decorator
+  include Representable::Hash
+
+  property :origin, as: :ref, as_owner: true # declaration wins regardless of order
+  property :id,     as: :ref
+end
+
+# or:
+class ProofV3Representer < Representable::Decorator
+  include Representable::Hash
+
+  property :id,     as: :ref
+  property :origin, as: :ref
+  as_attribution ref: :id
+end
+```
+
+Pass `as_report: {}` to a mapping call to inspect the per-run participation ledger (`ledger["participants"]["ref"]` lists every position that actually resolved its name, with `selected`/`suppressed` flags, and `ledger["resolutions"]` reports the adopted owner). Each mapping run keeps its own adjudication session, so two contracts (for example two frontend versions requesting the same object) never share an external-key verdict or a cached field order. Dynamic `:as` names and stage `:if` judgments are evaluated exactly once during the single mapping pass; collisions produced by runtime context are reported with the positions that actually participated. Representations without duplicate `:as` declarations keep their previous output and parsing behavior.
+
+
 ## Collections
 
 Let's add a list of composers to the song representation.

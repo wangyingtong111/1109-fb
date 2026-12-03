@@ -15,6 +15,27 @@ module Representable
       property(name, options.merge(collection: true), &block)
     end
 
+    # Declares the protocol-level attribution for an external key that several
+    # properties map to through `:as`. The value is the internal field that is
+    # the authoritative source for that key in this contract, e.g.:
+    #
+    #   property :id,     as: :ref
+    #   property :origin, as: :ref
+    #   as_attribution ref: :id
+    #
+    # The winner is declared (not inferred from declaration/generation order)
+    # and is scoped to this representer; derived or sibling contracts keep
+    # their own attribution.
+    def as_attribution(map = nil)
+      heritage.record(:as_attribution, map) if map.is_a?(::Hash)
+      definitions.as_attribution(map)
+    end
+
+    def as_attribution=(map)
+      heritage.record(:as_attribution, map)
+      definitions.as_attribution(map)
+    end
+
     def hash(name=nil, options={}, &block)
       return super() unless name  # allow Object.hash.
 
