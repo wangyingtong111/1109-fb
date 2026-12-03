@@ -19,7 +19,7 @@ import os
 import re
 import warnings
 from collections import Counter, defaultdict
-from collections.abc import Callable, Hashable, Iterable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from enum import Enum
 from re import Pattern
@@ -47,6 +47,7 @@ from ._internal import (
     _decorators,
     _mock_val_ser,
     _schema_generation_shared,
+    _type_refs,
     _typing_extra,
 )
 from .annotated_handlers import GetJsonSchemaHandler
@@ -103,6 +104,29 @@ class PydanticJsonSchemaWarning(UserWarning):
     """
 
 
+class JsonSchemaNameConflictError(PydanticUserError):
+    """Raised when versioned JSON Schema naming maps distinct definitions to one public name.
+
+    A genuine name collision is reported explicitly instead of silently overwriting a definition or
+    leaving references pointing at the wrong schema.
+
+    Attributes:
+        conflicts: Mapping of the conflicting public definition name to the distinct source identities
+            (core references or business labels) that claimed that name.
+    """
+
+    def __init__(self, message: str, *, conflicts: dict[str, list[str]] | None = None) -> None:
+        self.conflicts: dict[str, list[str]] = dict(conflicts or {})
+        detail = message
+        if self.conflicts:
+            rendered = '; '.join(
+                f'{name!r} claimed by {", ".join(sources)}'
+                for name, sources in sorted(self.conflicts.items())
+            )
+            detail = f'{message} Conflicting definition names: {rendered}.'
+        super().__init__(detail, code=None)
+
+
 NoDefault = object()
 """A sentinel value used to indicate that no default value should be used when generating a JSON Schema
 for a core schema with a default value.
@@ -127,6 +151,13 @@ JsonRef = NewType('JsonRef', str)
 
 CoreModeRef = tuple[CoreRef, JsonSchemaMode]
 JsonSchemaKeyT = TypeVar('JsonSchemaKeyT', bound=Hashable)
+
+# A callable consulted while assigning a public key to a definitions entry.
+# It receives the stable core reference of the concrete type and the JSON schema mode, and returns
+# the desired public ``$defs`` key (which may contain dots, e.g. ``"V1.Box"``), or ``None`` to keep
+# pydantic's default name generation for that reference. Names returned here are wired into the same
+# reference-remapping pass as default names, so recursive and repeated ``$ref``s are rewritten together.
+DefsNamer = Callable[[CoreRef, JsonSchemaMode], str | None]
 
 _PRIMITIVE_JSON_SCHEMA_TYPES = ('string', 'boolean', 'null', 'integer', 'number')
 
@@ -257,6 +288,10 @@ class GenerateJsonSchema:
               keyword as an array of strings, containing each type of the combination. If any of the schemas is not a primitive
               type (`string`, `boolean`, `null`, `integer` or `number`) or contains constraints/metadata, falls back to
               `any_of`.
+        defs_namer: Optional callable assigning stable public keys to definitions. It is called with the
+            core reference and mode of each referenced type and returns the desired `$defs` key (which may
+            contain dots, e.g. `"V1.Box"`), or `None` to use the default naming. Custom names participate in
+            the standard reference remapping, so recursive and repeated references stay consistent.
 
     Raises:
         JsonSchemaError: If the instance of the class is inadvertently reused after generating a schema.
@@ -273,12 +308,14 @@ class GenerateJsonSchema:
         by_alias: bool | None = None,
         ref_template: str = DEFAULT_REF_TEMPLATE,
         union_format: Literal['any_of', 'primitive_type_array'] = 'any_of',
+        defs_namer: DefsNamer | None = None,
     ) -> None:
         # `None` means "not explicitly set": aliases are used, unless disabled by the config (e.g. `validate_by_alias`)
         self._by_alias = by_alias
         self.by_alias = by_alias is not False
         self.ref_template = ref_template
         self.union_format: Literal['any_of', 'primitive_type_array'] = union_format
+        self.defs_namer = defs_namer
 
         self.core_to_json_refs: dict[CoreModeRef, JsonRef] = {}
         self.core_to_defs_refs: dict[CoreModeRef, DefsRef] = {}
@@ -289,6 +326,10 @@ class GenerateJsonSchema:
         self._config_wrapper_stack = _config.ConfigWrapperStack(_config.ConfigWrapper({}))
 
         self._mode: JsonSchemaMode = 'validation'
+
+        # Public names returned by `defs_namer`, mapped to the distinct core references that claimed them.
+        # Used to turn genuine cross-model name collisions into an explicit, inspectable error.
+        self._policy_name_claims: dict[str, set[str]] = {}
 
         # The following includes a mapping of a fully-unique defs ref choice to a list of preferred
         # alternatives, which are generally simpler, such as only including the class name.
@@ -385,6 +426,8 @@ class GenerateJsonSchema:
             self._mode = mode
             self.generate_inner(schema)
 
+        self._validate_policy_defs_names()
+
         definitions_remapping = self._build_definitions_remapping()
 
         json_schemas_map: dict[tuple[JsonSchemaKeyT, JsonSchemaMode], DefsRef] = {}
@@ -433,6 +476,7 @@ class GenerateJsonSchema:
             ref = None
 
         self._garbage_collect_definitions(json_schema)
+        self._validate_policy_defs_names()
         definitions_remapping = self._build_definitions_remapping()
 
         if self.definitions:
@@ -2479,7 +2523,7 @@ class GenerateJsonSchema:
         module_qualname_occurrence = DefsRef(f'{module_qualname}__{occurrence_index}')
         module_qualname_occurrence_mode = DefsRef(f'{module_qualname_mode}__{occurrence_index}')
 
-        self._prioritized_defsref_choices[module_qualname_occurrence_mode] = [
+        choices: list[DefsRef] = [
             name,
             name_mode,
             module_qualname,
@@ -2488,7 +2532,53 @@ class GenerateJsonSchema:
             module_qualname_occurrence_mode,
         ]
 
+        custom_name = self._get_custom_defs_name(core_ref, mode)
+        if custom_name is not None:
+            self._policy_name_claims.setdefault(custom_name, set()).add(core_ref)
+            # The business name is the preferred public key; a mode-qualified alternative is kept right
+            # after it so that validation/serialization variants of the same model stay distinct when
+            # their schemas differ (the remapping pass performs that selection deterministically).
+            choices = [DefsRef(custom_name), DefsRef(f'{custom_name}-{mode_title}'), *choices]
+
+        self._prioritized_defsref_choices[module_qualname_occurrence_mode] = choices
+
         return module_qualname_occurrence_mode
+
+    def _get_custom_defs_name(self, core_ref: CoreRef, mode: JsonSchemaMode) -> str | None:
+        """Invoke the configured `defs_namer` and validate the returned public definition name."""
+        namer = self.defs_namer
+        if namer is None:
+            return None
+        custom_name = namer(core_ref, mode)
+        if custom_name is None:
+            return None
+        if not isinstance(custom_name, str) or not custom_name.strip():
+            raise PydanticUserError(
+                '`defs_namer` must return a non-empty string or None; '
+                f'got {custom_name!r} for core reference {core_ref!r} ({mode} mode).',
+                code=None,
+            )
+        if '/' in custom_name or '~' in custom_name:
+            raise PydanticUserError(
+                f'Invalid definition name {custom_name!r}: names used in `$ref` pointers '
+                'must not contain "/" or "~" (they are JSON Pointer separator/escape characters).',
+                code=None,
+            )
+        return custom_name
+
+    def _validate_policy_defs_names(self) -> None:
+        """Raise an explicit error when distinct core types claim the same public definition name."""
+        conflicts = {
+            name: sorted(core_refs)
+            for name, core_refs in self._policy_name_claims.items()
+            if len(core_refs) > 1
+        }
+        if conflicts:
+            raise JsonSchemaNameConflictError(
+                'Versioned JSON Schema naming produced a name collision between distinct models; '
+                'give each business contract version a unique public name.',
+                conflicts=conflicts,
+            )
 
     def get_cache_defs_ref_schema(self, core_ref: CoreRef) -> tuple[DefsRef, JsonSchemaValue]:
         """This method wraps the get_defs_ref method with some cache-lookup/population logic,
@@ -2750,6 +2840,7 @@ def model_json_schema(
     union_format: Literal['any_of', 'primitive_type_array'] = 'any_of',
     schema_generator: type[GenerateJsonSchema] = GenerateJsonSchema,
     mode: JsonSchemaMode = 'validation',
+    defs_namer: DefsNamer | None = None,
 ) -> dict[str, Any]:
     """Utility function to generate a JSON Schema for a model.
 
@@ -2773,6 +2864,9 @@ def model_json_schema(
             - 'validation': Generate a JSON Schema for validating data.
             - 'serialization': Generate a JSON Schema for serializing data.
 
+        defs_namer: Optional callable that assigns stable public keys to definitions. See
+            [`GenerateJsonSchema`][pydantic.json_schema.GenerateJsonSchema] for the call signature.
+
     Returns:
         The generated JSON Schema.
     """
@@ -2781,6 +2875,8 @@ def model_json_schema(
     schema_generator_instance = schema_generator(
         by_alias=by_alias, ref_template=ref_template, union_format=union_format
     )
+    if defs_namer is not None:
+        schema_generator_instance.defs_namer = defs_namer
 
     if isinstance(cls.__pydantic_core_schema__, _mock_val_ser.MockCoreSchema):
         cls.__pydantic_core_schema__.rebuild()
@@ -2801,6 +2897,7 @@ def models_json_schema(
     ref_template: str = DEFAULT_REF_TEMPLATE,
     union_format: Literal['any_of', 'primitive_type_array'] = 'any_of',
     schema_generator: type[GenerateJsonSchema] = GenerateJsonSchema,
+    defs_namer: DefsNamer | None = None,
 ) -> tuple[dict[tuple[type[BaseModel] | type[PydanticDataclass], JsonSchemaMode], JsonSchemaValue], JsonSchemaValue]:
     """Utility function to generate a JSON Schema for multiple models.
 
@@ -2821,6 +2918,8 @@ def models_json_schema(
               type (`string`, `boolean`, `null`, `integer` or `number`) or contains constraints/metadata, falls back to
               `any_of`.
         schema_generator: The schema generator to use for generating the JSON Schema.
+        defs_namer: Optional callable that assigns stable public keys to definitions; see
+            [`GenerateJsonSchema`][pydantic.json_schema.GenerateJsonSchema] for the call signature.
 
     Returns:
         A tuple where:
@@ -2835,6 +2934,8 @@ def models_json_schema(
             cls.__pydantic_core_schema__.rebuild()
 
     instance = schema_generator(by_alias=by_alias, ref_template=ref_template, union_format=union_format)
+    if defs_namer is not None:
+        instance.defs_namer = defs_namer
     inputs: list[tuple[type[BaseModel] | type[PydanticDataclass], JsonSchemaMode, CoreSchema]] = [
         (m, mode, m.__pydantic_core_schema__) for m, mode in models
     ]
@@ -2852,6 +2953,452 @@ def models_json_schema(
 
 
 # ##### End JSON Schema Generation Functions #####
+
+
+# ##### Versioned JSON Schema exports #####
+
+
+def compute_versioned_def_name(
+    version_id: str,
+    report_name: str,
+    *,
+    separator: str = '.',
+    mode: JsonSchemaMode | None = None,
+) -> str:
+    """Compute the stable public ``$defs`` key for a business contract version.
+
+    The name is a pure, recomputable function of the original version identifier and the fixed
+    report name: ``f'{version_id}{separator}{report_name}'`` (for example ``"V1.Box"``). When a
+    mode is provided, the pydantic mode title (``Input``/``Output``) is appended.
+
+    Args:
+        version_id: The original business version identifier, e.g. ``"V1"``.
+        report_name: The fixed public report name inside the version, e.g. ``"Box"``.
+        separator: The separator between the version identifier and the report name.
+        mode: Optional schema mode used to disambiguate validation and serialization keys.
+
+    Returns:
+        The recomputable public definition name.
+    """
+    if not isinstance(version_id, str) or not version_id:
+        raise PydanticUserError('`version_id` must be a non-empty string.', code=None)
+    if not isinstance(report_name, str) or not report_name:
+        raise PydanticUserError('`report_name` must be a non-empty string.', code=None)
+    name = f'{version_id}{separator}{report_name}'
+    if mode is not None:
+        name = f'{name}-{_MODE_TITLE_MAPPING[mode]}'
+    return name
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class JsonSchemaModelBinding:
+    """Bind one model (in one schema mode) to a fixed local report name within a version.
+
+    Attributes:
+        model: The model or dataclass exported by this binding.
+        mode: The JSON schema mode used for the model.
+        name: The fixed public report name inside the version (for example ``"Box"``). When omitted,
+            the model's ``__name__`` is used.
+    """
+
+    model: type[BaseModel] | type[PydanticDataclass]
+    mode: JsonSchemaMode = 'validation'
+    name: str | None = None
+
+    @property
+    def report_name(self) -> str:
+        return self.name or self.model.__name__
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class JsonSchemaVersion:
+    """A business contract version published into a shared JSON Schema document.
+
+    A version carries a stable identifier (for example ``"V1"``) and the model bindings that make up
+    its contract. The public key of a binding is recomputed by
+    [`compute_versioned_def_name`][pydantic.json_schema.compute_versioned_def_name] as
+    ``f'{version}{separator}{binding.report_name}'`` (default ``"V1.Box"``).
+
+    Attributes:
+        version: The original, stable version identifier.
+        bindings: The model bindings included in this version.
+        separator: The separator used to join the version identifier and the report name.
+    """
+
+    version: str
+    bindings: Sequence[JsonSchemaModelBinding]
+    separator: str = '.'
+
+    def __post_init__(self) -> None:
+        if not self.version:
+            raise PydanticUserError('`JsonSchemaVersion.version` must be a non-empty string.', code=None)
+        if not self.bindings:
+            raise PydanticUserError(
+                f'JsonSchemaVersion {self.version!r} must declare at least one model binding.',
+                code=None,
+            )
+
+
+class VersionedJsonSchemaNaming:
+    """Business version definitions exposed as a [`DefsNamer`][pydantic.json_schema.DefsNamer] hook.
+
+    Build one naming policy from the versions of a developer portal and pass it as ``defs_namer`` to
+    [`models_json_schema`][pydantic.json_schema.models_json_schema] (or to a
+    [`GenerateJsonSchema`][pydantic.json_schema.GenerateJsonSchema] instance). Each bound model is
+    identified by its stable core reference, so recursive and repeated references keep pointing at the
+    actual schema of the selected model while their public keys become the stable versioned names.
+
+    Example:
+        ```python
+        naming = VersionedJsonSchemaNaming(
+            [
+                JsonSchemaVersion('V1', [JsonSchemaModelBinding(BoxInt, name='Box')]),
+                JsonSchemaVersion('V2', [JsonSchemaModelBinding(BoxStr, name='Box')]),
+            ]
+        )
+        roots, schema = models_json_schema(naming.model_entries, defs_namer=naming)
+        assert sorted(schema['$defs']) == ['V1.Box', 'V2.Box']
+        ```
+    """
+
+    def __init__(self, versions: Sequence[JsonSchemaVersion], *, fix_titles: bool = True) -> None:
+        self.versions: tuple[JsonSchemaVersion, ...] = tuple(versions)
+        self.fix_titles = fix_titles
+        self._names_by_core_mode: dict[CoreModeRef, str] = {}
+        self._local_name_by_public: dict[str, str] = {}
+        claims: dict[str, set[CoreRef]] = defaultdict(set)
+
+        for version in self.versions:
+            for binding in version.bindings:
+                core_ref = CoreRef(_type_refs.any_class_type_ref(binding.model))
+                public_name = compute_versioned_def_name(
+                    version.version, binding.report_name, separator=version.separator
+                )
+                core_mode_ref: CoreModeRef = (core_ref, binding.mode)
+                existing = self._names_by_core_mode.get(core_mode_ref)
+                if existing is not None and existing != public_name:
+                    raise JsonSchemaNameConflictError(
+                        f'Model {binding.model!r} in {binding.mode} mode is bound to two different '
+                        f'public names: {existing!r} and {public_name!r}.',
+                        conflicts={
+                            public_name: [f'{version.version}:{binding.model.__name__}'],
+                            existing: [f'{version.version}:{binding.model.__name__}'],
+                        },
+                    )
+                self._names_by_core_mode[core_mode_ref] = public_name
+                self._local_name_by_public[public_name] = binding.report_name
+                claims[public_name].add(core_ref)
+
+        conflicts = {
+            name: sorted(core_refs) for name, core_refs in claims.items() if len(core_refs) > 1
+        }
+        if conflicts:
+            raise JsonSchemaNameConflictError(
+                'Two distinct models are published under the same versioned definition name. '
+                'Adjust the version identifiers or binding names so every contract has a unique public key.',
+                conflicts=conflicts,
+            )
+
+    def __call__(self, core_ref: CoreRef, mode: JsonSchemaMode) -> str | None:
+        return self._names_by_core_mode.get((core_ref, mode))
+
+    @property
+    def model_entries(
+        self,
+    ) -> list[tuple[type[BaseModel] | type[PydanticDataclass], JsonSchemaMode]]:
+        """The `(model, mode)` entries to pass to [`models_json_schema`][pydantic.json_schema.models_json_schema]."""
+        return [(binding.model, binding.mode) for version in self.versions for binding in version.bindings]
+
+    def apply_titles(self, schema: JsonSchemaValue) -> None:
+        """Replace internal class/generic titles of versioned definitions with their fixed report names."""
+        if not self.fix_titles:
+            return
+        definitions = schema.get('$defs')
+        if not isinstance(definitions, dict):
+            return
+        mode_suffixes = tuple(_MODE_TITLE_MAPPING.values())
+        for key, definition in definitions.items():
+            if not isinstance(definition, dict) or 'title' not in definition:
+                continue
+            report_name = self._local_name_by_public.get(key)
+            if report_name is None:
+                for public_name, local_name in self._local_name_by_public.items():
+                    if any(key == f'{public_name}-{suffix}' for suffix in mode_suffixes):
+                        report_name = local_name
+                        break
+            if report_name is not None:
+                definition['title'] = report_name
+
+
+def versioned_models_json_schema(
+    versions: Sequence[JsonSchemaVersion],
+    *,
+    by_alias: bool | None = None,
+    title: str | None = None,
+    description: str | None = None,
+    ref_template: str = DEFAULT_REF_TEMPLATE,
+    union_format: Literal['any_of', 'primitive_type_array'] = 'any_of',
+    schema_generator: type[GenerateJsonSchema] = GenerateJsonSchema,
+    fix_titles: bool = True,
+) -> tuple[
+    dict[tuple[type[BaseModel] | type[PydanticDataclass], JsonSchemaMode], JsonSchemaValue],
+    JsonSchemaValue,
+]:
+    """Generate one shared JSON Schema document containing several business contract versions.
+
+    This is the generation-time entry point for versioned union exports. Each version's recursive and
+    repeated references are rewritten by the generator's standard reference remapping to the stable
+    public names computed from the original version identifiers, while ordinary single-model schema
+    generation (for example `Model.model_json_schema()`) keeps its existing behavior.
+
+    Args:
+        versions: The business version definitions to export together.
+        by_alias: See [`models_json_schema`][pydantic.json_schema.models_json_schema].
+        title: Optional title for the combined document.
+        description: Optional description for the combined document.
+        ref_template: See [`models_json_schema`][pydantic.json_schema.models_json_schema].
+        union_format: See [`models_json_schema`][pydantic.json_schema.models_json_schema].
+        schema_generator: The generator class to use; its `get_defs_ref` naming remains extensible.
+        fix_titles: When `True` (the default), versioned definition titles are set to the fixed report
+            names so internal generic dynamic names do not appear in the public document.
+
+    Returns:
+        A `(json_schemas_map, combined_schema)` tuple with the same shape as
+        [`models_json_schema`][pydantic.json_schema.models_json_schema].
+    """
+    naming = VersionedJsonSchemaNaming(versions, fix_titles=fix_titles)
+    json_schemas_map, combined_schema = models_json_schema(
+        naming.model_entries,
+        by_alias=by_alias,
+        title=title,
+        description=description,
+        ref_template=ref_template,
+        union_format=union_format,
+        schema_generator=schema_generator,
+        defs_namer=naming,
+    )
+    naming.apply_titles(combined_schema)
+    return json_schemas_map, combined_schema
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class JsonSchemaVersionDocument:
+    """A JSON Schema document generated independently for one business version.
+
+    Attributes:
+        version: The original stable version identifier, e.g. ``"V1"``.
+        schema: The document produced for the version (typically `Model.model_json_schema()`).
+        name: The fixed public report name of the version's primary contract, e.g. ``"Box"``.
+        separator: Separator used between the version identifier and the report name.
+        root_def: Explicit internal `$defs` key of the primary contract. When omitted, it is inferred
+            from the document's top-level `$ref`, or from the only definition when `name` is set.
+    """
+
+    version: str
+    schema: JsonSchemaValue
+    name: str | None = None
+    separator: str = '.'
+    root_def: str | None = None
+
+
+def merge_versioned_json_schemas(
+    documents: Sequence[JsonSchemaVersionDocument],
+    *,
+    title: str | None = None,
+    description: str | None = None,
+) -> JsonSchemaValue:
+    """Merge independently generated version schemas into one public JSON Schema document.
+
+    This is the merge-time counterpart of
+    [`versioned_models_json_schema`][pydantic.json_schema.versioned_models_json_schema]. Each
+    version's definitions are published under recomputable ``f'{version}.{name}'`` keys and every
+    internal `$ref` (including recursive self-references and repeated references) is rewritten to the
+    matching new key. References and definitions supplied by custom schemas that are not part of a
+    version's `$defs` are preserved as declared. Distinct definitions that would end up with the same
+    public key raise [`JsonSchemaNameConflictError`][pydantic.json_schema.JsonSchemaNameConflictError].
+
+    Args:
+        documents: One `JsonSchemaVersionDocument` per business version.
+        title: Optional title for the merged document.
+        description: Optional description for the merged document.
+
+    Returns:
+        The merged JSON Schema document containing all version definitions.
+    """
+    merged_definitions: dict[str, JsonSchemaValue] = {}
+    definition_sources: dict[str, str] = {}
+    conflicts: dict[str, list[str]] = defaultdict(list)
+
+    for document in documents:
+        version_id = document.version
+        schema = deepcopy(document.schema)
+        definitions = schema.get('$defs')
+
+        if isinstance(definitions, dict) and definitions:
+            rename = _build_version_document_rename(document, schema, definitions)
+            target_counts = Counter(rename.values())
+            duplicated = sorted(name for name, count in target_counts.items() if count > 1)
+            if duplicated:
+                raise JsonSchemaNameConflictError(
+                    f'Version {version_id!r} contains definitions that rename to the same public key.',
+                    conflicts={key: [f'version {version_id}: internal definition'] for key in duplicated},
+                )
+
+            renamed_definitions: dict[str, JsonSchemaValue] = {}
+            for old_key, new_key in rename.items():
+                renamed_definitions[new_key] = definitions[old_key]
+            schema['$defs'] = renamed_definitions
+            _rewrite_internal_defs_refs(schema, rename)
+
+            for old_key, new_key in rename.items():
+                _merge_definition(
+                    merged_definitions,
+                    definition_sources,
+                    conflicts,
+                    new_key,
+                    definitions[old_key],
+                    f'version {version_id}: definition {old_key!r}',
+                )
+        else:
+            public_name = compute_versioned_def_name(
+                version_id,
+                document.name or str(schema.get('title') or 'Schema'),
+                separator=document.separator,
+            )
+            _merge_definition(
+                merged_definitions,
+                definition_sources,
+                conflicts,
+                public_name,
+                schema,
+                f'version {version_id}: root schema',
+            )
+
+    if conflicts:
+        raise JsonSchemaNameConflictError(
+            'Merging versioned JSON Schemas produced genuine name collisions between distinct definitions.',
+            conflicts=dict(conflicts),
+        )
+
+    merged_schema: JsonSchemaValue = {'$defs': merged_definitions}
+    if title is not None:
+        merged_schema['title'] = title
+    if description is not None:
+        merged_schema['description'] = description
+    return merged_schema
+
+
+def _build_version_document_rename(
+    document: JsonSchemaVersionDocument,
+    schema: JsonSchemaValue,
+    definitions: dict[str, JsonSchemaValue],
+) -> dict[str, str]:
+    root_key = document.root_def
+    if root_key is None:
+        top_ref = schema.get('$ref')
+        if isinstance(top_ref, str) and top_ref.startswith('#/$defs/'):
+            candidate = top_ref[len('#/$defs/'):]
+            if candidate in definitions:
+                root_key = candidate
+    if root_key is None and document.name is not None and len(definitions) == 1:
+        root_key = next(iter(definitions))
+
+    rename: dict[str, str] = {}
+    for old_key in definitions:
+        if old_key == root_key and document.name is not None:
+            report_name = document.name
+        else:
+            report_name = old_key
+        rename[old_key] = compute_versioned_def_name(
+            document.version, report_name, separator=document.separator
+        )
+    return rename
+
+
+def _rewrite_internal_defs_refs(node: Any, rename: Mapping[str, str]) -> None:
+    if isinstance(node, dict):
+        ref = node.get('$ref')
+        if isinstance(ref, str) and ref.startswith('#/$defs/'):
+            old_key = ref[len('#/$defs/'):]
+            if old_key in rename:
+                node['$ref'] = f'#/$defs/{rename[old_key]}'
+        for value in node.values():
+            _rewrite_internal_defs_refs(value, rename)
+    elif isinstance(node, list):
+        for item in node:
+            _rewrite_internal_defs_refs(item, rename)
+
+
+def _merge_definition(
+    merged_definitions: dict[str, JsonSchemaValue],
+    definition_sources: dict[str, str],
+    conflicts: dict[str, list[str]],
+    public_name: str,
+    definition_schema: JsonSchemaValue,
+    source: str,
+) -> None:
+    if public_name in merged_definitions:
+        if merged_definitions[public_name] == definition_schema:
+            return
+        conflicts[public_name].append(definition_sources.get(public_name, '<unknown source>'))
+        conflicts[public_name].append(source)
+        return
+    merged_definitions[public_name] = definition_schema
+    definition_sources[public_name] = source
+
+
+def find_unresolved_json_schema_refs(schema: JsonSchemaValue) -> list[str]:
+    """Read a JSON Schema back and return every internal `$ref` that cannot be resolved.
+
+    This is intended for verification after versioned renaming/merging: an empty result means all
+    `#/...` references (including recursive and repeated ones) resolve within the document. External
+    references (such as `https://...`) are ignored.
+
+    Args:
+        schema: The generated (possibly renamed/merged) JSON Schema document.
+
+    Returns:
+        The list of unresolved reference strings, in traversal order.
+    """
+    unresolved: list[str] = []
+
+    def resolve_pointer(ref: str) -> Any:
+        pointer = ref[1:]
+        if pointer == '':
+            return schema
+        if not pointer.startswith('/'):
+            return _MISSING_REF
+        current: Any = schema
+        for raw_token in pointer.split('/')[1:]:
+            token = raw_token.replace('~1', '/').replace('~0', '~')
+            if isinstance(current, dict) and token in current:
+                current = current[token]
+            elif isinstance(current, list) and token.isdigit() and int(token) < len(current):
+                current = current[int(token)]
+            else:
+                return _MISSING_REF
+        return current
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            ref = node.get('$ref')
+            if isinstance(ref, str) and ref.startswith('#') and resolve_pointer(ref) is _MISSING_REF:
+                unresolved.append(ref)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(schema)
+    return unresolved
+
+
+class _MissingRefSentinel:
+    pass
+
+
+_MISSING_REF = _MissingRefSentinel()
 
 
 # Decimal JSON Schema pattern utilities.

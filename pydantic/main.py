@@ -46,7 +46,14 @@ from .aliases import AliasChoices, AliasPath
 from .annotated_handlers import GetCoreSchemaHandler, GetJsonSchemaHandler
 from .config import ConfigDict, ExtraValues
 from .errors import PydanticUndefinedAnnotation, PydanticUserError
-from .json_schema import DEFAULT_REF_TEMPLATE, GenerateJsonSchema, JsonSchemaMode, JsonSchemaValue, model_json_schema
+from .json_schema import (
+    DEFAULT_REF_TEMPLATE,
+    DefsNamer,
+    GenerateJsonSchema,
+    JsonSchemaMode,
+    JsonSchemaValue,
+    model_json_schema,
+)
 from .plugin._schema_validator import PluggableSchemaValidator
 from .version import version_short
 
@@ -578,6 +585,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
         mode: JsonSchemaMode = 'validation',
         *,
         union_format: Literal['any_of', 'primitive_type_array'] = 'any_of',
+        defs_namer: DefsNamer | None = None,
     ) -> dict[str, Any]:
         """Generates a JSON schema for a model class.
 
@@ -597,6 +605,8 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
             schema_generator: To override the logic used to generate the JSON schema, as a subclass of
                 `GenerateJsonSchema` with your desired modifications
             mode: The mode in which to generate the schema.
+            defs_namer: Optional callable that assigns stable public keys to definitions; see
+                [`pydantic.json_schema.DefsNamer`][pydantic.json_schema.DefsNamer].
 
         Returns:
             The JSON schema for the given model class.
@@ -608,6 +618,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
             union_format=union_format,
             schema_generator=schema_generator,
             mode=mode,
+            defs_namer=defs_namer,
         )
 
     @classmethod
