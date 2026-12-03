@@ -249,9 +249,13 @@ module Dry
             new(attributes.to_h, safe, &)
           end
         elsif safe
-          load(schema.call_safe(attributes) { |output = attributes| return yield output })
+          struct = load(schema.call_safe(attributes) { |output = attributes| return yield output })
+          ExtensionLayer.attach(struct, raw_input: attributes, schema: schema)
+          struct
         else
-          load(schema.call_unsafe(attributes))
+          struct = load(schema.call_unsafe(attributes))
+          ExtensionLayer.attach(struct, raw_input: attributes, schema: schema)
+          struct
         end
       rescue Types::CoercionError => exception
         raise Error, "[#{self}.new] #{exception}", exception.backtrace
@@ -350,6 +354,51 @@ module Dry
       # @param [Symbol] key Attribute name
       # @return [Boolean]
       def has_attribute?(key) = schema.key?(key)
+
+      # Marks the version of the business contract represented by this struct
+      # class. Version metadata is carried by delivery receipts so replay and
+      # cross-target handoffs can tell which contract generation declared a
+      # field.
+      #
+      # @param [String, nil] version
+      # @return [String]
+      # @example
+      #   class BodyV1 < Dry::Struct
+      #     contract_version "2026-11-01"
+      #     attribute :units, Dry::Types["coercible.integer"]
+      #   end
+      def contract_version(version = Undefined)
+        if Undefined.equal?(version)
+          @contract_version ||=
+            if superclass.respond_to?(:contract_version)
+              superclass.contract_version
+            else
+              "unversioned"
+            end
+        else
+          @contract_version = version.to_s
+        end
+      end
+
+      # Logical name of the contract chain this struct belongs to. Classes
+      # sharing a name are treated as successive versions of one contract.
+      #
+      # @param [String, nil] name
+      # @return [String]
+      def contract_name(name = Undefined)
+        if Undefined.equal?(name)
+          inherits_name = superclass.respond_to?(:contract_name) &&
+            superclass.instance_variable_defined?(:@contract_name)
+          @contract_name ||=
+            if inherits_name
+              superclass.contract_name
+            else
+              self.name || "anonymous-contract-#{object_id}"
+            end
+        else
+          @contract_name = name.to_s
+        end
+      end
 
       # Gets the list of attribute names
       #

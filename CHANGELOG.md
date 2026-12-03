@@ -9,7 +9,14 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ### Added
 
+- Added `Dry::Struct::Relay` for versioned deliveries that retain undeclared
+  nested input fields as replayable extensions, report cross-version value
+  conflicts, and expose a receipt for missing/declaring contract versions.
+
 ### Changed
+
+- Struct `#to_h` now layers preserved extension segments under the validated
+  schema values. `#attributes` and `#to_business_h` remain declared-only.
 
 ### Deprecated
 

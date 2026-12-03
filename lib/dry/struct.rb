@@ -8,6 +8,7 @@ require "dry/types"
 require "dry/struct/class_interface"
 require "dry/struct/errors"
 require "dry/struct/version"
+require "dry/struct/extension_layer"
 
 module Dry
   # Constructor method for easily creating a {Dry::Struct}.
@@ -119,12 +120,20 @@ module Dry
     abstract
 
     # @!attribute [Hash{Symbol => Object}] attributes
+    #   Validated and coerced values for the declared schema only.
     attr_reader :attributes
     alias_method :__attributes__, :attributes
+
+    # @!attribute [Hash{Symbol => Object}] extension_fragment
+    #   Original input segments that the current contract did not declare,
+    #   preserved as deep-copied version extensions keyed by their local path.
+    # @return [Hash]
+    attr_reader :extension_fragment
 
     # @param [Hash, #each] attributes
     def initialize(attributes)
       @attributes = attributes
+      @extension_fragment = ExtensionLayer::EMPTY_FRAGMENT
     end
 
     # Retrieves value of previously defined attribute by its' `name`
@@ -172,12 +181,48 @@ module Dry
     #   rom_n_roda.to_hash
     #     #=> {title: 'Web Development with ROM and Roda', subtitle: nil}
     def to_h
+      canonical = self.class.schema.each_with_object({}) do |key, result|
+        if attributes.key?(key.name)
+          result[ExtensionLayer.public_key_name(key.name)] = Hashify[attributes[key.name]]
+        end
+      end
+      ExtensionLayer.layer(canonical, extension_fragment)
+    end
+
+    # Returns only the values declared by the current contract, recursively
+    # converted to plain hashes/arrays. This is the classic filtered hash
+    # view used by code that builds strictly from the current definition.
+    #
+    # Unknown input segments are not part of this hash; they remain available
+    # separately via {#extension_fragment} and are layered back into {#to_h}.
+    #
+    # @return [Hash{Symbol => Object}]
+    def to_business_h
       self.class.schema.each_with_object({}) do |key, result|
-        result[key.name] = Hashify[self[key.name]] if attributes.key?(key.name)
+        if attributes.key?(key.name)
+          result[ExtensionLayer.public_key_name(key.name)] = business_value(attributes[key.name])
+        end
       end
     end
     # TODO: remove in 2.0
     alias_method :to_hash, :to_h
+
+    # Recursively convert declared attribute values to plain hashes/arrays
+    # WITHOUT including version extensions, so the classic filtered view stays
+    # strictly tied to the current schema.
+    def business_value(value)
+      case value
+      when Dry::Struct
+        value.to_business_h
+      when Hash
+        value.transform_values { |item| business_value(item) }
+      when Array
+        value.map { |item| business_value(item) }
+      else
+        value
+      end
+    end
+    private :business_value
 
     # Create a copy of {Dry::Struct} with overriden attributes
     #
@@ -205,7 +250,14 @@ module Dry
         skip_missing: true,
         resolve_defaults: false
       )
-      self.class.load(__attributes__.merge(new_attributes))
+      struct = self.class.load(__attributes__.merge(new_attributes))
+      ExtensionLayer.attach_copy(
+        struct,
+        source: self,
+        changeset: changeset,
+        schema: self.class.schema
+      )
+      struct
     rescue Types::SchemaError, Types::MissingKeyError, Types::UnknownKeysError => exception
       raise Error, "[#{self}.new] #{exception}"
     end
@@ -228,3 +280,4 @@ end
 require "dry/struct/extensions"
 require "dry/struct/printer"
 require "dry/struct/value"
+require "dry/struct/relay"
