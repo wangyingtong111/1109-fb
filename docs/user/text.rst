@@ -387,3 +387,49 @@ When the color type is `MSO_COLOR_TYPE.THEME`, the
 
     >>> font.color.theme_color
     ACCENT_1 (5)
+
+Replacing placeholders split across runs
+---------------------------------------
+
+A template field such as ``{case_no}`` is often split into several runs after
+the template was edited in Word, for example ``"{case"`` in one run and
+``"_no}"`` in the next. Assigning to :attr:`~.Paragraph.text` replaces the
+whole paragraph with a single run and removes all run-level formatting, so it
+is not suitable for filling an approved template while preserving its layout.
+
+Use :meth:`~.Paragraph.replace_text` to replace a literal fragment across the
+runs of one paragraph. Only the covered characters are rewritten; the
+replacement takes the direct character formatting of the first run in the
+matched range (the business fragment the field originally belonged to), while
+every other run, its bold/italic/underline formatting and the paragraph
+structure are preserved::
+
+    >>> paragraph.text
+    'fixed{ref}end'
+    >>> paragraph.replace_text("{ref}", "R7")
+    1
+    >>> paragraph.text
+    'fixedR7end'
+
+:meth:`~.Paragraph.replace_placeholder` is the single-field convenience form,
+and :meth:`~.Paragraph.replace_placeholders` accepts a mapping of placeholder
+literals to values. A batch is planned and range-validated before any XML is
+changed, so a failure on a later variable leaves the paragraph exactly as it
+was::
+
+    >>> paragraph.replace_placeholders({"{ref}": "R7", "{case_no}": "C-2026-007"})
+    {'{ref}': 1, '{case_no}': 1}
+
+:meth:`~.Document.replace_placeholders` applies the same atomic batch to the
+direct body paragraphs of a document. Matching is literal (no regular
+expressions) and scoped to one paragraph; it never crosses a paragraph
+boundary. Paragraphs inside table cells, headers and footers are separate
+declared scopes and are replaced through their own |Paragraph| objects.
+
+A placeholder whose characters span two independent hyperlinks, each with its
+own ``r:id`` package relationship, cannot be rewritten as one fragment without
+merging the two relationships. The default policy raises
+``PlaceholderBoundaryError`` (from ``docx.text.replacement``) with the involved
+boundaries and leaves the document unchanged. Pass ``boundary="skip"`` (or
+``ReplacementBoundaryPolicy.SKIP``) to leave those occurrences untouched and
+process the rest of the batch instead.

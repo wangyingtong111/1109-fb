@@ -19,6 +19,18 @@ Text-related objects
    :members:
 
 
+Fragment replacement
+--------------------
+
+Run-aware, formatting-preserving replacement of literal placeholders and text
+fragments. The :class:`~docx.text.paragraph.Paragraph` and
+:class:`~docx.document.Document` methods are the primary entry points; this
+module provides the policy, error types and planning engine.
+
+.. automodule:: docx.text.replacement
+   :members:
+
+
 |Hyperlink| objects
 -------------------
 

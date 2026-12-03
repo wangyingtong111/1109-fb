@@ -5,13 +5,17 @@
 
 from __future__ import annotations
 
-from typing import IO, TYPE_CHECKING, Iterator, List, Sequence
+from typing import IO, TYPE_CHECKING, Iterator, List, Mapping, Sequence
 
 from docx.blkcntnr import BlockItemContainer
 from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_BREAK
 from docx.section import Section, Sections
 from docx.shared import ElementProxy, Emu, Inches, Length
+from docx.text.replacement import (
+    ReplacementBoundaryPolicy,
+    replace_placeholders_in_document,
+)
 from docx.text.run import Run
 
 if TYPE_CHECKING:
@@ -189,6 +193,35 @@ class Document(ElementProxy):
         not appear in this list.
         """
         return self._body.paragraphs
+
+    def replace_placeholders(
+        self,
+        placeholders: Mapping[str, str] | Sequence[tuple[str, str]],
+        *,
+        boundary: ReplacementBoundaryPolicy | str = ReplacementBoundaryPolicy.RAISE,
+        strict: bool = False,
+    ) -> dict[str, int]:
+        """Atomically replace placeholder literals across the body paragraphs.
+
+        This is the document-level entry point for filling an approved template:
+        each mapping key is matched as an exact literal across runs within each
+        direct body paragraph, preserving run formatting, adjacent content and
+        hyperlink relationships. Every paragraph is planned and range-validated
+        before any edit is applied, so if a later variable cannot be matched
+        within its declared paragraph scope (for example because its characters
+        span two independent hyperlinks), the document tree is left unchanged.
+
+        Matching never crosses paragraph boundaries. Paragraphs inside table
+        cells, headers and footers are separate scopes; call
+        :meth:`docx.text.paragraph.Paragraph.replace_placeholders` on those
+        paragraph objects explicitly. Returns a mapping of placeholder to the
+        total number of occurrences replaced. With `strict` set to |True|, a
+        key absent from every body paragraph raises
+        :class:`docx.text.replacement.PlaceholderNotFoundError`.
+        """
+        return replace_placeholders_in_document(
+            self, placeholders, boundary=boundary, strict=strict
+        )
 
     @property
     def part(self) -> DocumentPart:

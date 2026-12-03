@@ -3,6 +3,18 @@
 Release History
 ---------------
 
+Unreleased
++++++++++
+
+- Add ``Paragraph.replace_text()``, ``Paragraph.replace_placeholder()`` and
+  ``Paragraph.replace_placeholders()`` for run-aware replacement of literal
+  fragments and split-run placeholders. Replacement preserves neighboring run
+  formatting and hyperlink relationships, batches validate atomically, and
+  matches crossing independent hyperlink boundaries raise
+  ``PlaceholderBoundaryError`` or skip under an explicit policy.
+- Add ``Document.replace_placeholders()`` for an atomic batch across the
+  direct body paragraphs.
+
 1.2.0 (2025-06-16)
 ++++++++++++++++++
 

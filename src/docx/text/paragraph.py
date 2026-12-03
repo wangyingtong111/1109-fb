@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Iterator, List, cast
+from typing import TYPE_CHECKING, Iterator, List, Mapping, Sequence, cast
 
 from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml.text.run import CT_R
@@ -11,6 +11,11 @@ from docx.styles.style import ParagraphStyle
 from docx.text.hyperlink import Hyperlink
 from docx.text.pagebreak import RenderedPageBreak
 from docx.text.parfmt import ParagraphFormat
+from docx.text.replacement import (
+    ReplacementBoundaryPolicy,
+    replace_placeholders_in_paragraph,
+    replace_text_in_paragraph,
+)
 from docx.text.run import Run
 
 if TYPE_CHECKING:
@@ -166,6 +171,81 @@ class Paragraph(StoryChild):
     def text(self, text: str | None):
         self.clear()
         self.add_run(text)
+
+    def replace_text(
+        self,
+        text: str,
+        replacement: str,
+        *,
+        boundary: ReplacementBoundaryPolicy | str = ReplacementBoundaryPolicy.RAISE,
+        count: int | None = None,
+    ) -> int:
+        """Replace literal `text` across the runs of this paragraph.
+
+        Unlike assigning to :attr:`text`, this does not rebuild the paragraph.
+        Only the characters covered by each match are rewritten, and the
+        replacement takes the direct character formatting of the first run in
+        the matched range (the business fragment the field belonged to). All
+        other runs, their bold/italic/underline formatting, hyperlinks and
+        package relationships are preserved.
+
+        The match may be split across several runs, for example ``"{re"`` and
+        ``"f}"`` together forming ``"{ref}"``. Matching is literal (no regular
+        expressions) and is scoped to this paragraph: a match cannot cross a
+        paragraph boundary. A match that spans more than one independent content
+        boundary -- such as placeholder characters split between two separate
+        ``w:hyperlink`` elements with different ``r:id`` relationships -- raises
+        ``PlaceholderBoundaryError`` (from ``docx.text.replacement``) by default,
+        because the two relationships must not be merged. Pass
+        ``boundary="skip"`` to leave those occurrences untouched instead.
+
+        `count` limits the number of occurrences replaced, counting from the
+        start of the paragraph; |None| replaces every occurrence. Returns the
+        number of replacements actually applied.
+        """
+        return replace_text_in_paragraph(
+            self, text, replacement, boundary=boundary, count=count
+        )
+
+    def replace_placeholder(
+        self,
+        placeholder: str,
+        value: str,
+        *,
+        boundary: ReplacementBoundaryPolicy | str = ReplacementBoundaryPolicy.RAISE,
+    ) -> int:
+        """Replace every literal `placeholder` with `value` in this paragraph.
+
+        Convenience form of :meth:`replace_text` for template fields such as
+        ``"{ref}"`` that may be split across runs. See :meth:`replace_text` for
+        formatting preservation and the hyperlink-boundary policy. Returns the
+        number of occurrences replaced.
+        """
+        return self.replace_text(placeholder, value, boundary=boundary)
+
+    def replace_placeholders(
+        self,
+        placeholders: Mapping[str, str] | Sequence[tuple[str, str]],
+        *,
+        boundary: ReplacementBoundaryPolicy | str = ReplacementBoundaryPolicy.RAISE,
+        strict: bool = False,
+    ) -> dict[str, int]:
+        """Atomically replace a mapping of placeholder literals in this paragraph.
+
+        Each key/value pair is planned and its character range validated before
+        any XML is changed, so a failure on a later placeholder (for example a
+        range crossing independent hyperlinks) leaves the paragraph exactly as
+        it was. Returns a mapping of each placeholder to the number of
+        occurrences replaced.
+
+        When `strict` is |True|, a placeholder that does not occur in the
+        paragraph raises ``PlaceholderNotFoundError`` (from
+        ``docx.text.replacement``). The `boundary` policy is applied to every
+        occurrence of every placeholder.
+        """
+        return replace_placeholders_in_paragraph(
+            self, placeholders, boundary=boundary, strict=strict
+        )
 
     def _insert_paragraph_before(self):
         """Return a newly created paragraph, inserted directly before this paragraph."""
