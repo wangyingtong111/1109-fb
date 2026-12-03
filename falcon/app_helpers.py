@@ -16,7 +16,9 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Iterable
+from collections.abc import Mapping
 from inspect import iscoroutinefunction
 from typing import IO, Literal, Optional, overload, Union
 
@@ -39,9 +41,13 @@ from falcon.constants import MEDIA_JSON
 from falcon.constants import MEDIA_XML
 from falcon.errors import CompatibilityError
 from falcon.errors import HTTPError
+from falcon.errors import HTTPInternalServerError
+from falcon.http_status import HTTPStatus
 from falcon.request import Request
 from falcon.response import Response
 from falcon.util.sync import _wrap_non_coroutine_unsafe
+
+_EXCEPTION_GROUP = getattr(builtins, 'ExceptionGroup', None)
 
 __all__ = (
     'prepare_middleware',
@@ -49,6 +55,81 @@ __all__ = (
     'default_serialize_error',
     'CloseableStreamIterator',
 )
+
+
+def _is_exception_group(ex: BaseException) -> bool:
+    """Return whether the given exception is a Python exception group."""
+    return _EXCEPTION_GROUP is not None and isinstance(ex, _EXCEPTION_GROUP)
+
+
+class _ErrorGroupReceipt:
+    """Collect independent handler results into one ordered receipt."""
+
+    __slots__ = ('_headers', '_items', '_status', '_status_code')
+
+    def __init__(self) -> None:
+        self._headers: dict[str, tuple[str, str]] = {}
+        self._items: list[object] = []
+        self._status: object = 200
+        self._status_code = 200
+
+    def _add_status(self, status: object) -> None:
+        status_code = util.http_status_to_code(status)
+        if status_code > self._status_code:
+            self._status = status
+            self._status_code = status_code
+
+    def _add_headers(
+        self, headers: Mapping[str, str] | Iterable[tuple[str, str]]
+    ) -> None:
+        header_items = headers.items() if isinstance(headers, Mapping) else headers
+        for name, value in header_items:
+            self._headers.setdefault(name.lower(), (name, value))
+
+    def add_response(self, response: Response) -> None:
+        """Add the body and HTTP decision produced by one branch handler."""
+        media = response.media
+        if media is not None:
+            if isinstance(media, (list, tuple)):
+                self._items.extend(media)
+            else:
+                self._items.append(media)
+        elif response.text is not None:
+            self._items.append(response.text)
+        elif response.data is not None:
+            self._items.append(response.data.decode('utf-8', errors='replace'))
+
+        self._add_status(response.status)
+        if response.headers:
+            self._add_headers(response.headers)
+
+    def add_http_error(self, error: HTTPError) -> None:
+        """Add a standard HTTP error as one receipt item."""
+        self._items.append(error.to_dict())
+        self._add_status(error.status)
+        if error.headers is not None:
+            self._add_headers(error.headers)
+
+    def add_http_status(self, status: HTTPStatus) -> None:
+        """Add an HTTPStatus-derived branch result."""
+        self._add_status(status.status)
+        if status.text is not None:
+            self._items.append(status.text)
+        if status.headers is not None:
+            self._add_headers(status.headers)
+
+    def add_generic_failure(self) -> None:
+        """Add a safe generic item when no explanation is registered."""
+        self.add_http_error(HTTPInternalServerError())
+
+    def finish(self, response: Response) -> None:
+        """Write the ordered receipt and deterministic aggregate status."""
+        if self._items:
+            response.media = self._items
+        response.status = self._status  # type: ignore[assignment]
+        for name, value in self._headers.values():
+            response.set_header(name, value)
+
 
 PreparedMiddlewareResult = tuple[
     Union[

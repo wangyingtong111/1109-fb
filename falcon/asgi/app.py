@@ -25,6 +25,7 @@ import traceback
 from typing import (
     Any,
     Callable,
+    cast,
     ClassVar,
     overload,
     TYPE_CHECKING,
@@ -48,6 +49,8 @@ from falcon._typing import AsyncMiddleware
 from falcon._typing import Resource
 from falcon._typing import SinkPrefix
 import falcon.app
+from falcon.app_helpers import _ErrorGroupReceipt
+from falcon.app_helpers import _is_exception_group
 from falcon.app_helpers import AsyncPreparedMiddlewareResult
 from falcon.app_helpers import AsyncPreparedMiddlewareWsResult
 from falcon.app_helpers import prepare_middleware
@@ -991,6 +994,14 @@ class App(falcon.app.App[_ReqT, _RespT]):
         *same* exception class, then the most recently-registered handler is
         used.
 
+        On Python 3.11+, when an exception group is raised and no handler is
+        registered for the group type itself, Falcon resolves each distinct
+        leaf exception independently. The response fragments produced by the
+        matching leaf handlers are combined in depth-first order, and the
+        highest resulting status code is used for the aggregate response. If
+        no leaf has a specific handler, the group is handled normally by the
+        matching handler for its type.
+
         For example, suppose we register error handlers as follows::
 
             app = App()
@@ -1417,6 +1428,15 @@ class App(falcon.app.App[_ReqT, _RespT]):
         derived_ex: HTTPError | HTTPStatus | None = None
 
         try:
+            if resp is not None and _is_exception_group(ex):
+                branches = self._prepare_error_group(ex)
+                if branches is not None:
+                    resp.text = resp.data = resp.media = None
+                    await self._aggregate_error_group(req, resp, params, branches)
+                    if self._report_error is not None:
+                        self._report_error(req, ex, params, True)
+                    return True
+
             err_handler = self._find_error_handler(ex)
 
             if err_handler is None:
@@ -1490,6 +1510,71 @@ class App(falcon.app.App[_ReqT, _RespT]):
         #   But it will be reachable in the future if/when we add default 500
         #   response for edge cases. We also want to keep it to avoid surprises.
         return False  # pragma: nocover
+
+    async def _aggregate_error_group(  # type: ignore[override]
+        self,
+        req: _ReqT,
+        resp: _RespT,
+        params: dict[str, Any],
+        branches: list[
+            tuple[
+                Exception,
+                type[Exception] | None,
+                AsgiErrorHandler[_ReqT, _RespT] | None,
+            ]
+        ],
+    ) -> None:
+        """Compose asynchronous branch explanations into one receipt."""
+        receipt = _ErrorGroupReceipt()
+
+        for ex, matched_type, handler in branches:
+            if matched_type is not None and matched_type is not Exception:
+                assert handler is not None
+                await self._call_error_group_branch(
+                    req, ex, params, handler, receipt, matched_type
+                )
+            elif handler is not None and not self._is_default_error_handler(
+                handler, type(self)._python_error_handler
+            ):
+                await self._call_error_group_branch(
+                    req, ex, params, handler, receipt, matched_type
+                )
+            else:
+                receipt.add_generic_failure()
+
+        receipt.finish(resp)
+
+    async def _call_error_group_branch(
+        self,
+        req: _ReqT,
+        ex: Exception,
+        params: dict[str, Any],
+        handler: AsgiErrorHandler[_ReqT, _RespT],
+        receipt: _ErrorGroupReceipt,
+        matched_type: type[Exception] | None,
+    ) -> None:
+        """Invoke one asynchronous existing handler on a scratch response."""
+        if matched_type is HTTPError and self._is_default_error_handler(
+            handler, type(self)._http_error_handler
+        ):
+            receipt.add_http_error(cast(HTTPError, ex))
+            return
+
+        if matched_type is HTTPStatus and self._is_default_error_handler(
+            handler, type(self)._http_status_handler
+        ):
+            receipt.add_http_status(cast(HTTPStatus, ex))
+            return
+
+        scratch = self._response_type(options=self.resp_options)
+        try:
+            await handler(req, scratch, ex, params)
+        except HTTPStatus as status:
+            receipt.add_http_status(status)
+        except HTTPError as error:
+            receipt.add_http_error(error)
+        else:
+            receipt.add_response(scratch)
 
     async def _ws_cleanup_on_error(self, ws: WebSocket) -> None:
         # NOTE(kgriffs): Attempt to close cleanly on our end

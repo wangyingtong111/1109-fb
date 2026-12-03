@@ -942,6 +942,14 @@ class App(Generic[_ReqT, _RespT]):
         *same* exception class, then the most recently-registered handler is
         used.
 
+        On Python 3.11+, when an exception group is raised and no handler is
+        registered for the group type itself, Falcon resolves each distinct
+        leaf exception independently. The response fragments produced by the
+        matching leaf handlers are combined in depth-first order, and the
+        highest resulting status code is used for the aggregate response. If
+        no leaf has a specific handler, the group is handled normally by the
+        matching handler for its type.
+
         For example, suppose we register error handlers as follows::
 
             app = App()
@@ -1352,6 +1360,139 @@ class App(Generic[_ReqT, _RespT]):
                 return handler
         return None
 
+    def _find_error_handler_info(
+        self, ex: Exception
+    ) -> tuple[type[Exception] | None, ErrorHandler[_ReqT, _RespT] | None]:
+        """Return the most specific registered handler type and callable."""
+        for exc_type in type(ex).__mro__[:-1]:
+            handler = self._error_handlers.get(exc_type)
+            if handler is not None:
+                return exc_type, handler
+
+        return None, None
+
+    def _iter_error_group_branches(
+        self, group: Exception
+    ) -> Iterable[
+        tuple[
+            Exception,
+            type[Exception] | None,
+            ErrorHandler[_ReqT, _RespT] | None,
+        ]
+    ]:
+        """Yield handler branches in depth-first declaration order."""
+        for child in group.exceptions:  # type: ignore[attr-defined]
+            ex = cast(Exception, child)
+            matched_type, handler = self._find_error_handler_info(ex)
+
+            if helpers._is_exception_group(ex):
+                if matched_type is not None and matched_type is not Exception:
+                    yield ex, matched_type, handler
+                else:
+                    yield from self._iter_error_group_branches(ex)
+            else:
+                yield ex, matched_type, handler
+
+    def _prepare_error_group(
+        self, ex: Exception
+    ) -> (
+        list[
+            tuple[
+                Exception,
+                type[Exception] | None,
+                ErrorHandler[_ReqT, _RespT] | None,
+            ]
+        ]
+        | None
+    ):
+        """Return aggregatable branches, or ``None`` for ordinary handling."""
+        matched_type, _ = self._find_error_handler_info(ex)
+        if matched_type is not None and matched_type is not Exception:
+            return None
+
+        branches = list(self._iter_error_group_branches(ex))
+        has_leaf_handler = any(
+            branch_type is not None and branch_type is not Exception
+            for _, branch_type, _ in branches
+        )
+        return branches if has_leaf_handler else None
+
+    def _is_default_error_handler(
+        self,
+        handler: ErrorHandler[_ReqT, _RespT] | None,
+        default_handler: Any,
+    ) -> bool:
+        """Check whether a stored handler is one of Falcon's defaults."""
+        return (
+            handler is not None
+            and getattr(handler, '__func__', None) is default_handler
+        )
+
+    def _call_error_group_branch(
+        self,
+        req: _ReqT,
+        ex: Exception,
+        params: dict[str, Any],
+        handler: ErrorHandler[_ReqT, _RespT],
+        receipt: helpers._ErrorGroupReceipt,
+        matched_type: type[Exception] | None,
+    ) -> None:
+        """Invoke one existing handler on an isolated scratch response."""
+        if matched_type is HTTPError and self._is_default_error_handler(
+            handler, type(self)._http_error_handler
+        ):
+            receipt.add_http_error(cast(HTTPError, ex))
+            return
+
+        if matched_type is HTTPStatus and self._is_default_error_handler(
+            handler, type(self)._http_status_handler
+        ):
+            receipt.add_http_status(cast(HTTPStatus, ex))
+            return
+
+        scratch = self._response_type(options=self.resp_options)
+        try:
+            handler(req, scratch, ex, params)
+        except HTTPStatus as status:
+            receipt.add_http_status(status)
+        except HTTPError as error:
+            receipt.add_http_error(error)
+        else:
+            receipt.add_response(scratch)
+
+    def _aggregate_error_group(
+        self,
+        req: _ReqT,
+        resp: _RespT,
+        params: dict[str, Any],
+        branches: list[
+            tuple[
+                Exception,
+                type[Exception] | None,
+                ErrorHandler[_ReqT, _RespT] | None,
+            ]
+        ],
+    ) -> None:
+        """Compose all branch explanations into one ordered receipt."""
+        receipt = helpers._ErrorGroupReceipt()
+
+        for ex, matched_type, handler in branches:
+            if matched_type is not None and matched_type is not Exception:
+                assert handler is not None
+                self._call_error_group_branch(
+                    req, ex, params, handler, receipt, matched_type
+                )
+            elif handler is not None and not self._is_default_error_handler(
+                handler, type(self)._python_error_handler
+            ):
+                self._call_error_group_branch(
+                    req, ex, params, handler, receipt, matched_type
+                )
+            else:
+                receipt.add_generic_failure()
+
+        receipt.finish(resp)
+
     def _handle_exception(
         self, req: _ReqT, resp: _RespT, ex: Exception, params: dict[str, Any]
     ) -> bool:
@@ -1373,6 +1514,15 @@ class App(Generic[_ReqT, _RespT]):
         derived_ex: HTTPError | HTTPStatus | None = None
 
         try:
+            if helpers._is_exception_group(ex):
+                branches = self._prepare_error_group(ex)
+                if branches is not None:
+                    resp.text = resp.data = resp.media = None
+                    self._aggregate_error_group(req, resp, params, branches)
+                    if self._report_error is not None:
+                        self._report_error(req, ex, params, True)
+                    return True
+
             err_handler = self._find_error_handler(ex)
 
             if err_handler is None:

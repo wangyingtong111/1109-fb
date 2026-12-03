@@ -1,4 +1,6 @@
+import builtins
 import io
+import sys
 
 import pytest
 
@@ -7,6 +9,8 @@ from falcon import constants
 from falcon import testing
 import falcon.asgi
 from falcon.util.deprecation import DeprecatedWarning
+
+ExceptionGroup = getattr(builtins, 'ExceptionGroup', None)
 
 
 def capture_error(req, resp, ex, params):
@@ -37,6 +41,22 @@ class CustomException(CustomBaseException):
             href='http://example.com/api/inconvenient-truth',
             href_text='Drill, baby drill!',
         )
+
+
+class GroupMissingUnit(ValueError):
+    pass
+
+
+class GroupInvalidAmount(ValueError):
+    pass
+
+
+class GroupDetailedFailure(ValueError):
+    pass
+
+
+class GroupUnregisteredFailure(ValueError):
+    pass
 
 
 class ErroredClassResource:
@@ -365,3 +385,250 @@ class TestCustomError:
         res = body_client.simulate_put('/error')
         assert res.status == falcon.HTTP_719
         assert res.content == b''
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 11), reason='ExceptionGroup requires Python 3.11+'
+)
+class TestExceptionGroupReceipt:
+    def _make_resource(self, asgi, failures):
+        if asgi:
+
+            class Row:
+                def __init__(self):
+                    self.calls = 0
+
+                async def on_get(self, req, resp):
+                    self.calls += 1
+                    raise failures
+
+        else:
+
+            class Row:  # type: ignore[no-redef]
+                def __init__(self):
+                    self.calls = 0
+
+                def on_get(self, req, resp):
+                    self.calls += 1
+                    raise failures
+
+        return Row()
+
+    def test_mixed_group_aggregates_existing_handlers(self, asgi, util):
+        app = util.create_app(asgi)
+        handled = []
+
+        def handle_missing_unit(req, resp, ex, params):
+            handled.append(ex)
+            resp.status = falcon.HTTP_422
+            resp.media = ['unit']
+
+        def handle_invalid_amount(req, resp, ex, params):
+            handled.append(ex)
+            resp.status = falcon.HTTP_409
+            resp.media = ['amount']
+
+        app.add_error_handler(GroupMissingUnit, handle_missing_unit)
+        app.add_error_handler(GroupInvalidAmount, handle_invalid_amount)
+
+        resource = self._make_resource(
+            asgi, ExceptionGroup('rows', [GroupMissingUnit(), GroupInvalidAmount()])
+        )
+        app.add_route('/row', resource)
+        result = testing.TestClient(app).simulate_get('/row')
+
+        assert result.status_code == 422
+        assert result.json == ['unit', 'amount']
+        assert resource.calls == 1
+        assert [type(ex) for ex in handled] == [
+            GroupMissingUnit,
+            GroupInvalidAmount,
+        ]
+
+    def test_status_is_independent_of_branch_order(self, asgi, util):
+        app = util.create_app(asgi)
+
+        def handle_missing_unit(req, resp, ex, params):
+            resp.status = falcon.HTTP_422
+            resp.media = ['unit']
+
+        def handle_invalid_amount(req, resp, ex, params):
+            resp.status = falcon.HTTP_409
+            resp.media = ['amount']
+
+        app.add_error_handler(GroupMissingUnit, handle_missing_unit)
+        app.add_error_handler(GroupInvalidAmount, handle_invalid_amount)
+
+        resource = self._make_resource(
+            asgi, ExceptionGroup('rows', [GroupInvalidAmount(), GroupMissingUnit()])
+        )
+        app.add_route('/row', resource)
+        result = testing.TestClient(app).simulate_get('/row')
+
+        assert result.status_code == 422
+        assert result.json == ['amount', 'unit']
+
+    def test_nested_groups_preserve_positions_and_use_app_deduplication(
+        self, asgi, util
+    ):
+        app = util.create_app(asgi)
+        handled = []
+        seen = set()
+
+        def handle_missing_unit(req, resp, ex, params):
+            handled.append(ex)
+            if id(ex) in seen:
+                return
+            seen.add(id(ex))
+            resp.status = falcon.HTTP_422
+            resp.media = ['unit']
+
+        def handle_detail(req, resp, ex, params):
+            handled.append(ex)
+            resp.status = falcon.HTTP_400
+            resp.media = ['detail']
+
+        app.add_error_handler(GroupMissingUnit, handle_missing_unit)
+        app.add_error_handler(GroupDetailedFailure, handle_detail)
+
+        repeated = GroupMissingUnit()
+        failures = ExceptionGroup(
+            'report',
+            [
+                ExceptionGroup(
+                    'left',
+                    [repeated, ExceptionGroup('deep', [GroupDetailedFailure()])],
+                ),
+                repeated,
+            ],
+        )
+        resource = self._make_resource(asgi, failures)
+        app.add_route('/row', resource)
+        result = testing.TestClient(app).simulate_get('/row')
+
+        assert result.status_code == 422
+        assert result.json == ['unit', 'detail']
+        assert handled[0] is repeated
+        assert handled[-1] is repeated
+
+    def test_unregistered_branch_uses_generic_item(self, asgi, util):
+        app = util.create_app(asgi)
+
+        def handle_missing_unit(req, resp, ex, params):
+            resp.status = falcon.HTTP_422
+            resp.media = ['unit']
+
+        app.add_error_handler(GroupMissingUnit, handle_missing_unit)
+        resource = self._make_resource(
+            asgi,
+            ExceptionGroup(
+                'rows', [GroupMissingUnit(), GroupUnregisteredFailure()]
+            ),
+        )
+        app.add_route('/row', resource)
+        result = testing.TestClient(app).simulate_get('/row')
+
+        assert result.status_code == 500
+        assert result.json == ['unit', {'title': '500 Internal Server Error'}]
+
+    def test_group_without_leaf_handlers_uses_normal_behavior(self, asgi, util):
+        app = util.create_app(asgi)
+        resource = self._make_resource(
+            asgi,
+            ExceptionGroup(
+                'rows',
+                [GroupUnregisteredFailure(), GroupUnregisteredFailure()],
+            ),
+        )
+        app.add_route('/row', resource)
+        result = testing.TestClient(app).simulate_get('/row')
+
+        assert result.status_code == 500
+        assert result.json == {'title': '500 Internal Server Error'}
+
+    def test_dedicated_group_handler_takes_precedence(self, asgi, util):
+        app = util.create_app(asgi)
+        handled = []
+
+        def handle_missing_unit(req, resp, ex, params):
+            handled.append(ex)
+            resp.status = falcon.HTTP_422
+            resp.media = ['unit']
+
+        def handle_group(req, resp, ex, params):
+            resp.status = falcon.HTTP_400
+            resp.media = {'sub_exceptions': len(ex.exceptions)}
+
+        app.add_error_handler(GroupMissingUnit, handle_missing_unit)
+        app.add_error_handler(ExceptionGroup, handle_group)
+        resource = self._make_resource(
+            asgi, ExceptionGroup('rows', [GroupMissingUnit()])
+        )
+        app.add_route('/row', resource)
+        result = testing.TestClient(app).simulate_get('/row')
+
+        assert result.status_code == 400
+        assert result.json == {'sub_exceptions': 1}
+        assert handled == []
+
+    def test_single_exception_uses_original_handler_path(self, asgi, util):
+        app = util.create_app(asgi)
+
+        def handle_missing_unit(req, resp, ex, params):
+            resp.status = falcon.HTTP_422
+            resp.media = ['unit']
+
+        app.add_error_handler(GroupMissingUnit, handle_missing_unit)
+        resource = self._make_resource(asgi, GroupMissingUnit())
+        app.add_route('/row', resource)
+        result = testing.TestClient(app).simulate_get('/row')
+
+        assert result.status_code == 422
+        assert result.json == ['unit']
+
+    def test_application_generic_handler_explains_unregistered_branch(
+        self, asgi, util
+    ):
+        app = util.create_app(asgi)
+
+        def handle_missing_unit(req, resp, ex, params):
+            resp.status = falcon.HTTP_422
+            resp.media = ['unit']
+
+        def handle_generic(req, resp, ex, params):
+            resp.status = falcon.HTTP_418
+            resp.media = {'failure_type': type(ex).__name__}
+
+        app.add_error_handler(GroupMissingUnit, handle_missing_unit)
+        app.add_error_handler(Exception, handle_generic)
+        resource = self._make_resource(
+            asgi,
+            ExceptionGroup(
+                'rows', [GroupMissingUnit(), GroupUnregisteredFailure()]
+            ),
+        )
+        app.add_route('/row', resource)
+        result = testing.TestClient(app).simulate_get('/row')
+
+        assert result.status_code == 422
+        assert result.json == [
+            'unit',
+            {'failure_type': 'GroupUnregisteredFailure'},
+        ]
+
+    def test_http_error_leaves_become_receipt_items(self, asgi, util):
+        app = util.create_app(asgi)
+        resource = self._make_resource(
+            asgi,
+            ExceptionGroup(
+                'http-errors', [falcon.HTTPNotFound(), falcon.HTTPConflict()]
+            ),
+        )
+        app.add_route('/row', resource)
+        result = testing.TestClient(app).simulate_get('/row')
+
+        assert result.status_code == 409
+        assert result.json == [
+            {'title': '404 Not Found'},
+            {'title': '409 Conflict'},
+        ]

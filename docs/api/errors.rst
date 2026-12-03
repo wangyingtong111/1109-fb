@@ -94,6 +94,32 @@ feature.
     By default, any uncaught exceptions will return an HTTP 500 response and
     log details of the exception to ``wsgi.errors``.
 
+Exception Groups
+----------------
+
+On Python 3.11 and later, Falcon can turn a raised ``ExceptionGroup`` into
+one ordered business receipt when at least one leaf exception has a
+registered handler more specific than the built-in ``Exception`` handler.
+Each matching leaf reuses its existing error handler with an isolated
+response object. Media fragments are collected in depth-first declaration
+order, and the aggregate HTTP status is the highest status produced by the
+branches. As a result, swapping branches does not change the final status
+code, while the receipt still reflects the order of the original group.
+
+A branch without an application-registered explanation contributes a safe
+generic ``500 Internal Server Error`` item. Nested groups retain their
+position in the traversal, and a nested group with its own registered
+handler is represented by that handler's result as a single item. Repeated
+references to the same exception object are passed to the matching handler
+at each reference, allowing the application to apply its own deduplication
+policy.
+
+Registering a handler for the group type or one of its group base classes
+keeps the ordinary whole-group contract: that handler receives the complete
+group and takes precedence over leaf aggregation. Groups without a
+specific leaf handler likewise continue through the normal error-handler
+selection path.
+
 Base Class
 ----------
 
