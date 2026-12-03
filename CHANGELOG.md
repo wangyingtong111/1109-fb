@@ -1,5 +1,7 @@
 ### Unreleased
 
+* Add per-recipient `wait`/`wait_until` selections. Pass a Hash keyed by recipient (optionally scoped to a delivery method) to `deliver` or to a delivery method's config to give each recipient their own schedule. A `nil` selection delivers immediately and takes precedence over configured defaults
+
 ### 3.2.0
 
 * Add `--parent` option to `rails g noticed:notifier`. Set a default with `config.generators { |g| g.notifier parent: "BaseNotifier" }`

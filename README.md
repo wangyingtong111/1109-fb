@@ -410,6 +410,17 @@ The following are evaluated in the context of the Notification so it can be cust
 * `config.wait_until` — (Should yield a specific time object) Delays the job that runs this delivery method until the specific time specified
 * `config.queue` — Sets the ActiveJob queue name to be used for the job that runs this delivery method.
 
+`config.wait` and `config.wait_until` also accept a Hash keyed by recipient to give each recipient their own schedule. Recipients missing from the Hash get no wait from that option. A `nil` value means "deliver immediately".
+
+```ruby
+class MessageNotifier < Noticed::Event
+  deliver_by :email do |config|
+    config.mailer = "UserMailer"
+    config.wait = {User.first => 5.minutes}
+  end
+end
+```
+
 When using a symbol, the matching method must be defined inside the `notification_methods` block:
 
 ```ruby
@@ -447,6 +458,26 @@ This invocation will create a single `Noticed::Event` record and a `Noticed::Not
 - An individual delivery job for `:action_cable` method to the second thread author
 - An individual delivery job for `:email` method to the second thread author
 - Etc...
+
+#### Per-recipient waits
+
+While `wait:` and `wait_until:` options passed to `deliver` normally apply to the event job itself, passing a Hash keyed by recipient turns them into per-recipient selections for the individual delivery jobs. Selections take precedence over the delivery method's configured `wait`/`wait_until` for that recipient only; everyone else keeps the configured default. A `nil` selection means "deliver immediately" and won't be overridden by a configured default.
+
+```ruby
+# Deliver to alice immediately, everyone else follows the configured wait
+CommentNotifier.deliver(User.all, wait: {alice => nil})
+
+# Selections can also be scoped to a single delivery method
+CommentNotifier.deliver(User.all, wait: {email: {alice => nil}, action_cable: {alice => 1.minute}})
+```
+
+Selections travel with the event's job, so they survive serialization and always apply to the recipients they were computed for — a selection for someone who isn't a recipient of the event simply matches nothing. You can inspect where a wait comes from with `resolve_option`, which returns the value and its source (`:recipient`, `:options`, `:config`, or `nil`):
+
+```ruby
+deliver_by = CommentNotifier.delivery_methods[:email]
+deliver_by.resolve_option(:wait, notification, wait: {alice => nil})
+# => [nil, :recipient]
+```
 
 #### Tip: Define recipients inside the notifier
 

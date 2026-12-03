@@ -85,6 +85,7 @@ module Noticed
     # CommentNotifier.deliver(User.all, queue: :low_priority)
     # CommentNotifier.deliver(User.all, wait: 5.minutes)
     # CommentNotifier.deliver(User.all, wait_until: 1.hour.from_now)
+    # CommentNotifier.deliver(User.all, wait: {User.first => nil}) # per-recipient selections
     def deliver(recipients = nil, enqueue_job: true, **options)
       recipients ||= evaluate_recipients
 
@@ -102,7 +103,10 @@ module Noticed
       end
 
       # Enqueue delivery job
-      EventJob.set(options).perform_later(self) if enqueue_job
+      if enqueue_job
+        job_options, delivery_options = extract_delivery_options(options)
+        EventJob.set(job_options).perform_later(self, delivery_options)
+      end
 
       self
     end
@@ -148,6 +152,32 @@ module Noticed
     # If a GlobalID record in params is no longer found, the params will default with a noticed_error key
     def deserialize_error?
       !!params[:noticed_error]
+    end
+
+    private
+
+    # Splits per-recipient `wait`/`wait_until` selections (Hashes keyed by recipient,
+    # optionally scoped to a delivery method) from the options applied to the event job.
+    def extract_delivery_options(options)
+      job_options = options.dup
+      delivery_options = {}
+
+      %i[wait wait_until].each do |name|
+        next unless job_options[name].is_a?(Hash)
+        delivery_options[name] = normalize_selection_keys(job_options.delete(name))
+      end
+
+      [job_options, delivery_options]
+    end
+
+    # Normalizes selection keys to GlobalID strings so per-recipient selections
+    # survive job serialization and still match reloaded records.
+    def normalize_selection_keys(selections)
+      selections.to_h do |key, value|
+        key = key.to_gid_param if key.respond_to?(:to_gid_param)
+        value = normalize_selection_keys(value) if value.is_a?(Hash)
+        [key, value]
+      end
     end
   end
 end
