@@ -143,3 +143,22 @@ def test_async_before_after_request():
     test_client.get("/bp/")
     assert bp_before_called
     assert bp_after_called
+
+
+def test_async_after_request_success_only():
+    app = Flask(__name__)
+    calls = []
+
+    @app.route("/")
+    async def index():
+        await asyncio.sleep(0)
+        return "body"
+
+    @app.after_request(success_only=True)
+    async def commit(response):
+        calls.append("commit")
+        return response
+
+    response = app.test_client().get("/")
+    assert response.status_code == 200
+    assert calls == ["commit"]

@@ -7,6 +7,7 @@ import sys
 import typing as t
 from collections import defaultdict
 from functools import update_wrapper
+from inspect import iscoroutinefunction
 
 from jinja2 import BaseLoader
 from jinja2 import FileSystemLoader
@@ -37,6 +38,35 @@ T_url_value_preprocessor = t.TypeVar(
     "T_url_value_preprocessor", bound=ft.URLValuePreprocessorCallable
 )
 T_route = t.TypeVar("T_route", bound=ft.RouteCallable)
+
+_after_request_success_only_key = "__flask_after_request_success_only__"
+
+
+def _mark_after_request_success_only(
+    f: ft.AfterRequestCallable[t.Any],
+) -> ft.AfterRequestCallable[t.Any]:
+    """Wrap an after request callback so it can be recognized as success-only."""
+    if getattr(f, _after_request_success_only_key, False):
+        return f
+
+    if iscoroutinefunction(f):
+        async_f = t.cast(t.Callable[[t.Any], t.Awaitable[t.Any]], f)
+
+        async def wrapper(response: t.Any) -> t.Any:
+            return await async_f(response)
+
+    else:
+
+        def wrapper(response: t.Any) -> t.Any:
+            return f(response)
+
+    update_wrapper(wrapper, f)
+    setattr(wrapper, _after_request_success_only_key, True)
+    return t.cast(ft.AfterRequestCallable[t.Any], wrapper)
+
+
+def _is_after_request_success_only(f: ft.AfterRequestCallable[t.Any]) -> bool:
+    return bool(getattr(f, _after_request_success_only_key, False))
 
 
 def setupmethod(f: F) -> F:
@@ -491,8 +521,23 @@ class Scaffold:
         self.before_request_funcs.setdefault(None, []).append(f)
         return f
 
+    @t.overload
+    def after_request(
+        self, f: T_after_request, *, success_only: bool = False
+    ) -> T_after_request: ...
+
+    @t.overload
+    def after_request(
+        self, f: None = None, *, success_only: bool = False
+    ) -> t.Callable[[T_after_request], T_after_request]: ...
+
     @setupmethod
-    def after_request(self, f: T_after_request) -> T_after_request:
+    def after_request(
+        self,
+        f: T_after_request | None = None,
+        *,
+        success_only: bool = False,
+    ) -> T_after_request | t.Callable[[T_after_request], T_after_request]:
         """Register a function to run after each request to this object.
 
         The function is called with the response object, and must return
@@ -508,8 +553,39 @@ class Scaffold:
         executes after every request. When used on a blueprint, this executes after
         every request that the blueprint handles. To register with a blueprint and
         execute after every request, use :meth:`.Blueprint.after_app_request`.
+
+        If ``success_only=True``, the function is only called after all regular
+        after-request callbacks have completed and the response is not an error.
+        It is not called while handling an exception, including when a regular
+        callback failed after modifying a previous response. Use this for actions
+        that should be recorded only once for a successful result. Existing
+        functions registered without this option keep their previous behavior.
+
+        During error handling, ``response.after_request_failed`` is ``True``,
+        ``response.after_request_error`` is the exception that caused recovery,
+        and ``response.after_request_stage`` is the name of the callback that
+        did not complete. These attributes are available to every regular
+        callback on both passes.
+
+        .. versionchanged:: 3.2
+            Added the ``success_only`` option and response processing state
+            attributes.
         """
-        self.after_request_funcs.setdefault(None, []).append(f)
+        if f is None:
+
+            def decorator(func: T_after_request) -> T_after_request:
+                self.after_request_funcs.setdefault(None, []).append(
+                    _mark_after_request_success_only(func)
+                    if success_only
+                    else func
+                )
+                return func
+
+            return decorator
+
+        self.after_request_funcs.setdefault(None, []).append(
+            _mark_after_request_success_only(f) if success_only else f
+        )
         return f
 
     @setupmethod

@@ -41,6 +41,7 @@ from .helpers import get_flashed_messages
 from .helpers import get_load_dotenv
 from .helpers import send_from_directory
 from .sansio.app import App
+from .sansio.scaffold import _is_after_request_success_only
 from .sessions import SecureCookieSessionInterface
 from .sessions import SessionInterface
 from .signals import appcontext_tearing_down
@@ -1076,6 +1077,9 @@ class Flask(App):
         :meta private:
         """
         response = self.make_response(rv)
+        ctx._after_request_recovery = from_error_handler or (
+            ctx._after_request_error is not None
+        )
         try:
             response = self.process_response(ctx, response)
             request_finished.send(
@@ -1455,18 +1459,74 @@ class Flask(App):
             Functions are called in reverse order of registration.
 
         """
-        for func in ctx._after_request_functions:
-            response = self.ensure_sync(func)(response)
+        if getattr(response, "_flask_after_request_processed", False):
+            return response
+
+        self._set_after_request_state(ctx, response)
+
+        funcs: list[ft.AfterRequestCallable[t.Any]] = list(
+            ctx._after_request_functions
+        )
 
         for name in chain(ctx.request.blueprints, (None,)):
             if name in self.after_request_funcs:
-                for func in reversed(self.after_request_funcs[name]):
-                    response = self.ensure_sync(func)(response)
+                funcs.extend(reversed(self.after_request_funcs[name]))
+
+        regular = [f for f in funcs if not _is_after_request_success_only(f)]
+        success_only = [f for f in funcs if _is_after_request_success_only(f)]
+
+        for func in regular:
+            response = self._call_after_request(ctx, response, func)
+
+        if (
+            success_only
+            and not ctx._after_request_recovery
+            and ctx._after_request_error is None
+            and response.status_code < 400
+        ):
+            for func in success_only:
+                response = self._call_after_request(ctx, response, func)
+
+        self._set_after_request_state(ctx, response)
 
         if not self.session_interface.is_null_session(ctx._get_session()):
-            self.session_interface.save_session(self, ctx._get_session(), response)
+            try:
+                self.session_interface.save_session(
+                    self, ctx._get_session(), response
+                )
+            except Exception as e:
+                ctx._after_request_error = e
+                ctx._after_request_failed_stage = "session"
+                raise
+
+        response._flask_after_request_processed = True
 
         return response
+
+    def _call_after_request(
+        self,
+        ctx: AppContext,
+        response: Response,
+        func: ft.AfterRequestCallable[t.Any],
+    ) -> Response:
+        self._set_after_request_state(ctx, response)
+
+        try:
+            return self.ensure_sync(func)(response)  # type: ignore[no-any-return]
+        except Exception as e:
+            ctx._after_request_error = e
+            ctx._after_request_failed_stage = getattr(
+                func, "__name__", type(func).__name__
+            )
+            raise
+
+    def _set_after_request_state(
+        self, ctx: AppContext, response: Response
+    ) -> None:
+        response.after_request_failed = ctx._after_request_error is not None
+        response.after_request_recovery = ctx._after_request_recovery
+        response.after_request_error = ctx._after_request_error
+        response.after_request_stage = ctx._after_request_failed_stage
 
     def do_teardown_request(
         self, ctx: AppContext, exc: BaseException | None = None

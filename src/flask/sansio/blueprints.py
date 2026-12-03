@@ -7,6 +7,7 @@ from functools import update_wrapper
 
 from .. import typing as ft
 from .scaffold import _endpoint_from_view_func
+from .scaffold import _mark_after_request_success_only
 from .scaffold import _sentinel
 from .scaffold import Scaffold
 from .scaffold import setupmethod
@@ -620,13 +621,46 @@ class Blueprint(Scaffold):
         )
         return f
 
+    @t.overload
+    def after_app_request(
+        self, f: T_after_request, *, success_only: bool = False
+    ) -> T_after_request: ...
+
+    @t.overload
+    def after_app_request(
+        self, f: None = None, *, success_only: bool = False
+    ) -> t.Callable[[T_after_request], T_after_request]: ...
+
     @setupmethod
-    def after_app_request(self, f: T_after_request) -> T_after_request:
+    def after_app_request(
+        self,
+        f: T_after_request | None = None,
+        *,
+        success_only: bool = False,
+    ) -> T_after_request | t.Callable[[T_after_request], T_after_request]:
         """Like :meth:`after_request`, but after every request, not only those handled
         by the blueprint. Equivalent to :meth:`.Flask.after_request`.
+
+        The ``success_only`` option has the same meaning as it does for
+        :meth:`after_request`.
         """
+        if f is None:
+
+            def decorator(func: T_after_request) -> T_after_request:
+                self.record_once(
+                    lambda s: s.app.after_request_funcs.setdefault(None, []).append(
+                        _mark_after_request_success_only(func)
+                        if success_only
+                        else func
+                    )
+                )
+                return func
+
+            return decorator
+
+        registered = _mark_after_request_success_only(f) if success_only else f
         self.record_once(
-            lambda s: s.app.after_request_funcs.setdefault(None, []).append(f)
+            lambda s: s.app.after_request_funcs.setdefault(None, []).append(registered)
         )
         return f
 

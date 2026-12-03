@@ -775,6 +775,51 @@ def test_after_request_processing(app, client):
     assert resp.headers["X-Foo"] == "a header"
 
 
+def test_after_request_process_response_is_idempotent(app):
+    app.testing = True
+    calls = []
+
+    @app.after_request(success_only=True)
+    def commit(response):
+        calls.append("commit")
+        return response
+
+    with app.test_request_context("/"):
+        ctx = app_ctx._get_current_object()
+        response = app.response_class("body")
+        first = app.process_response(ctx, response)
+        second = app.process_response(ctx, first)
+
+    assert first is second
+    assert calls == ["commit"]
+
+
+def test_after_request_success_only_failure_does_not_confirm(app, client):
+    app.testing = False
+    app.logger.disabled = True
+
+    @app.after_request
+    def receipt(response):
+        response.headers["Receipt"] = "yes"
+        response.headers["Failed"] = response.after_request_stage or "unknown"
+        return response
+
+    @app.after_request(success_only=True)
+    def confirm(response):
+        response.headers["Confirmed"] = "yes"
+        raise RuntimeError("confirmation was not committed")
+
+    @app.route("/")
+    def index():
+        return "body"
+
+    response = client.get("/")
+    assert response.status_code == 500
+    assert response.headers["Receipt"] == "yes"
+    assert response.headers["Failed"] == "confirm"
+    assert "Confirmed" not in response.headers
+
+
 def test_teardown_request_handler(app, client):
     called = []
 

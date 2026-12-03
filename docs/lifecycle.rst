@@ -141,14 +141,19 @@ parts that you can use to customize its behavior.
 #.  Any :func:`~.after_this_request` decorated functions are called, which can modify
     the response object. They are then cleared.
 #.  Any :meth:`~.Flask.after_request` decorated functions are called, which can modify
-    the response object.
+    the response object. Functions registered with ``success_only=True`` run after
+    the regular callbacks, and only if no callback raised and the response is not an
+    error.
 #.  The session is saved, persisting any modified session data using the app's
     :attr:`~.Flask.session_interface`.
 #.  The :data:`.request_finished` signal is sent.
 #.  If any step so far raised an exception, and it was not handled by an error handler
     function, it is handled now. HTTP exceptions are treated as responses with their
     corresponding status code, other exceptions are converted to a generic 500 response.
-    The :data:`.got_request_exception` signal is sent.
+    The :data:`.got_request_exception` signal is sent. Regular ``after_request``
+    functions run again with the replacement response, but ``success_only`` functions
+    do not. The response exposes the original exception, recovery state, and the name
+    of the callback that did not complete.
 #.  The response object's status, headers, and body are returned to the WSGI server.
 #.  Any :meth:`~.Flask.teardown_request` decorated functions are called.
 #.  The :data:`.request_tearing_down` signal is sent.

@@ -832,6 +832,85 @@ def test_app_request_processing(app, client):
     assert evts == ["before", "after", "teardown"] * 2
 
 
+def test_after_request_success_only_recovery(app):
+    app.testing = False
+    app.logger.disabled = True
+    bp = flask.Blueprint("bp", __name__)
+    confirmed = []
+
+    @bp.route("/")
+    def index():
+        return "body"
+
+    @app.after_request
+    def receipt(response):
+        response.headers["Receipt"] = "yes"
+
+        if response.after_request_recovery:
+            response.headers["Failed"] = response.after_request_stage or "unknown"
+
+        if app.config["FAIL_RECEIPT"] and response.status_code == 200:
+            raise RuntimeError("receipt failed")
+
+        return response
+
+    @bp.after_request(success_only=True)
+    def confirm(response):
+        confirmed.append("confirmed")
+        return response
+
+    app.register_blueprint(bp)
+    app.config["FAIL_RECEIPT"] = False
+    client = app.test_client()
+
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["Receipt"] == "yes"
+    assert confirmed == ["confirmed"]
+
+    app.config["FAIL_RECEIPT"] = True
+    response = client.get("/")
+    assert response.status_code == 500
+    assert response.headers["Receipt"] == "yes"
+    assert response.headers["Failed"] == "receipt"
+    assert confirmed == ["confirmed"]
+
+
+def test_after_request_success_only_preserves_regular_order(app, client):
+    bp = flask.Blueprint("bp", __name__)
+    events = []
+
+    @bp.route("/")
+    def index():
+        return "body"
+
+    @app.after_request
+    def app_regular(response):
+        events.append("app_regular")
+        return response
+
+    @bp.after_request
+    def bp_regular(response):
+        events.append("bp_regular")
+        return response
+
+    @app.after_request(success_only=True)
+    def app_success(response):
+        events.append("app_success")
+        return response
+
+    @bp.after_request(success_only=True)
+    def bp_success(response):
+        events.append("bp_success")
+        return response
+
+    app.register_blueprint(bp)
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert events == ["bp_regular", "app_regular", "bp_success", "app_success"]
+
+
 def test_app_url_processors(app, client):
     bp = flask.Blueprint("bp", __name__)
 

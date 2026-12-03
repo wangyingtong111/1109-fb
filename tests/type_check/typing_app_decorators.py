@@ -16,6 +16,11 @@ async def after_async(response: Response) -> Response:
     return Response()
 
 
+@app.after_request(success_only=True)
+def after_success_only(response: Response) -> Response:
+    return response
+
+
 @app.before_request
 def before_sync() -> None: ...
 

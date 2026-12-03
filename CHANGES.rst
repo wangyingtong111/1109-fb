@@ -30,6 +30,11 @@ Unreleased
     of only lower case file extensions. :pr:`6012`
 -   Fix parsing IPv6 with port in ``run`` and the test client. :pr:`6096`
 -   Add ``app.query`` route decorator for the HTTP QUERY method.
+-   ``after_request`` accepts a ``success_only`` option. Such callbacks only
+    run after regular response processing succeeds, so they are not run when
+    Flask recovers from an error with a replacement response. The response
+    exposes ``after_request_failed``, ``after_request_recovery``,
+    ``after_request_error``, and ``after_request_stage`` during error recovery.
 
 
 Version 3.1.3

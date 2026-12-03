@@ -235,9 +235,28 @@ class Response(ResponseBase):
     .. versionchanged:: 1.0
 
         Added :attr:`max_cookie_size`.
+
+    .. versionchanged:: 3.2
+
+        Added ``after_request_failed``, ``after_request_recovery``,
+        ``after_request_error``, and ``after_request_stage``.
     """
 
     default_mimetype: str | None = "text/html"
+
+    after_request_failed: bool = False
+    """Whether the response is being processed while recovering from an error."""
+
+    after_request_recovery: bool = False
+    """Whether response processing is running during error handling."""
+
+    after_request_error: BaseException | None = None
+    """The exception that triggered response processing recovery."""
+
+    after_request_stage: str | None = None
+    """The name of the response callback that did not complete."""
+
+    _flask_after_request_processed: bool = False
 
     json_module = json
 
