@@ -121,7 +121,7 @@ module FriendlyId
         relation = relation.merge(Slug.where("sluggable_id <> ?", id))
       end
       if friendly_id_config.uses?(:scoped)
-        relation = relation.where(Slug.arel_table[:scope].eq(serialized_scope))
+        relation = relation.where(Slug.arel_table[:scope].in(possible_serialized_scopes))
       end
       relation
     end
@@ -132,7 +132,7 @@ module FriendlyId
       # Allow reversion back to a previously used slug
       relation = slugs.where(slug: friendly_id)
       if friendly_id_config.uses?(:scoped)
-        relation = relation.where(scope: serialized_scope)
+        relation = relation.where(scope: possible_serialized_scopes)
       end
       relation.destroy_all unless relation.empty?
       slugs.create! do |record|
@@ -145,7 +145,14 @@ module FriendlyId
       latest_history = slugs.first
       check = latest_history.try(:slug) == friendly_id
       if friendly_id_config.uses?(:scoped)
-        check &&= latest_history.scope == serialized_scope
+        # Require the canonical serialization here. A legacy-serialized
+        # scope is ambiguous (it can not distinguish nil from an empty
+        # string, nor separator characters inside values), so it is not
+        # treated as a match for the current grouping; instead the latest
+        # history record is lazily rewritten with the precise encoding the
+        # next time the record is saved. Older legacy rows are left
+        # untouched and remain findable via #possible_serialized_scopes.
+        check &&= latest_history && latest_history.scope == serialized_scope
       end
       check
     end

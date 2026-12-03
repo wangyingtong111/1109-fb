@@ -404,18 +404,18 @@ class ScopedHistoryTest < TestCaseClass
 
         record.city = city1
         record.save!
-        assert_equal("city_id:#{city1.id}", record.slugs.reload.first.scope)
+        assert_equal(%([["city_id",#{city1.id}]]), record.slugs.reload.first.scope)
         assert_equal("x", record.slugs.reload.first.slug)
 
         record.city = city2
         record.save!
-        assert_equal("city_id:#{city2.id}", record.slugs.reload.first.scope)
+        assert_equal(%([["city_id",#{city2.id}]]), record.slugs.reload.first.scope)
 
         record.name = "y"
         record.slug = nil
         record.city = city1
         record.save!
-        assert_equal("city_id:#{city1.id}", record.slugs.reload.first.scope)
+        assert_equal(%([["city_id",#{city1.id}]]), record.slugs.reload.first.scope)
         assert_equal("y", record.slugs.reload.first.slug)
       end
     end

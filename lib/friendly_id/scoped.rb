@@ -1,3 +1,4 @@
+require "json"
 require "friendly_id/slugged"
 
 module FriendlyId
@@ -53,6 +54,33 @@ module FriendlyId
   #     end
   #
   # All supplied values will be used to determine scope.
+  #
+  # ### Scope Serialization and Legacy Records
+  #
+  # When the scoped feature is combined with {FriendlyId::History History}, the
+  # scope of each historic slug is stored in the `friendly_id_slugs.scope`
+  # column. The scope is serialized as a JSON array of `[column, value]` pairs,
+  # sorted by column name:
+  #
+  #     [["locale","en"],["team",null]]
+  #
+  # This encoding is unambiguous: a `nil` value (for example a draft that has
+  # not been assigned to a grouping yet) serializes differently from an empty
+  # string (a record explicitly assigned to a default grouping), and values are
+  # embedded literally, so text containing the legacy separators (`:` or `,`)
+  # or non-ASCII characters such as Chinese is preserved as-is.
+  #
+  # Earlier versions of FriendlyId serialized the scope as
+  # `"column:value,column:value"`. That format can not tell `nil` apart from an
+  # empty string, and a value containing `:` or `,` can produce the same string
+  # as a different, otherwise legal combination of field values. For history
+  # records written in that legacy format, the original grouping can therefore
+  # not always be determined; FriendlyId does not paper over this by mapping
+  # such values onto a shared default. Instead, lookups and conflict checks
+  # match both the current and the legacy serialization of the record's
+  # present scope, so old slugs remain findable without rewriting existing
+  # rows, and ambiguous legacy rows are treated conservatively (they may
+  # report a conflict, but never merge two distinct groupings into one).
   #
   # ### Finding Records by Friendly ID
   #
@@ -116,7 +144,28 @@ module FriendlyId
     end
 
     def serialized_scope
+      pairs = friendly_id_config.scope_columns.sort.map { |column| [column, send(column)] }
+      JSON.generate(pairs)
+    end
+
+    # The scope serialization used by earlier versions of FriendlyId, kept
+    # so that slug history records written with it remain usable.
+    #
+    # This format joins `column:value` pairs with commas. It can not
+    # distinguish `nil` from an empty string, and values containing `:` or
+    # `,` can collide with a different, otherwise legal combination of field
+    # values. For such inputs the original grouping of a legacy history
+    # record can not be determined from the stored string alone.
+    def legacy_serialized_scope
       friendly_id_config.scope_columns.sort.map { |column| "#{column}:#{send(column)}" }.join(",")
+    end
+
+    # All scope serializations under which this record's current grouping
+    # may appear in the slug history: the canonical encoding plus the
+    # legacy one. Reading code uses this so that history records written
+    # before the encoding change remain findable without being rewritten.
+    def possible_serialized_scopes
+      [serialized_scope, legacy_serialized_scope].uniq
     end
 
     def scope_for_slug_generator

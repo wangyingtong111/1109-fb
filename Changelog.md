@@ -5,6 +5,7 @@ suggestions, ideas and improvements to FriendlyId.
 
 ## Unreleased
 
+* Scoped + History: serialize slug history scopes as JSON `[column, value]` pairs so that `nil` and empty-string scope values (and values containing the legacy `:`/`,` separators or non-ASCII text) are stored distinctly and literally. Lookups and conflict checks still match the legacy `column:value,column:value` serialization, so existing history records remain findable without a data migration; the latest legacy record is lazily rewritten with the precise encoding on the next save.
 * Add: `FriendlyId.friendly_id?` and `FriendlyId.unfriendly_id?`. ([#1051](https://github.com/norman/friendly_id/pull/1051))
 * Require Ruby >= 2.7.0. ([#1054](https://github.com/norman/friendly_id/pull/1054))
 * Fix: Correct the Babosa transliteration example; the option is `:transliterate`. ([#1027](https://github.com/norman/friendly_id/pull/1027))

@@ -77,6 +77,10 @@ module FriendlyId
           # Used to test :scoped and :history together
           add_column :restaurants, :city_id, :integer
 
+          # Used to test multi-column scopes with nil/empty/separator values
+          add_column :artifacts, :team, :string
+          add_column :artifacts, :locale, :string
+
           # Used to test candidates
           add_column :cities, :code, :string, limit: 3
 
@@ -101,7 +105,7 @@ module FriendlyId
         end
 
         def scoped_tables
-          ["restaurants"]
+          ["restaurants", "artifacts"]
         end
 
         def simple_tables
