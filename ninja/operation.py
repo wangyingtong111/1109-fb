@@ -199,7 +199,11 @@ class Operation:
         cloned.operation_id = self.operation_id
         cloned.summary = self.summary
         cloned.description = self.description
-        cloned.tags = list(self.tags) if self.tags else None
+        # Preserve the three tag states: None (not declared), [] (explicit
+        # clear) and a non-empty list (declared override/extension). Using a
+        # truthiness check here would turn an explicit [] into None and make
+        # the clone re-inherit parent tags.
+        cloned.tags = list(self.tags) if self.tags is not None else None
         cloned.deprecated = self.deprecated
         cloned.include_in_schema = self.include_in_schema
         cloned.openapi_extra = dict(self.openapi_extra) if self.openapi_extra else None

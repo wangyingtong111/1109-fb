@@ -154,8 +154,11 @@ router = Router(tags=["events"])
 api.add_router("/events/", router, tags=["events"])
 ```
 
-An operation's own `tags` argument always takes priority over the router's. See
-[Routers](routers.md) for more on router-level configuration.
+An operation's own `tags` argument always takes priority over the router's:
+omit it (`None`) to inherit the mount chain, pass `tags=[]` to explicitly
+clear inherited groups for that operation, or pass a non-empty list to override
+the directory tags. See [Routers](routers.md) for the full inheritance, clear
+and replacement rules, including ordering and de-duplication.
 
 ### `summary`
 

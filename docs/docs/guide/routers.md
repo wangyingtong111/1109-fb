@@ -130,10 +130,51 @@ or override it for a specific mount:
 api.add_router("/events/", events_router, tags=["events"])
 ```
 
-Tags passed to `add_router()` **replace** the router's own tags for that mount rather
-than merging with them. Tags set on the `Router` itself, on the other hand,
-accumulate with tags inherited from a parent router when the router is nested. An
-operation's own `tags=` argument always wins over both.
+Tags follow the concrete mount tree. Every `tags=` declaration is in one of
+three states:
+
+* **not declared** (`tags=None`, the default) - inherit the tags resolved from
+  the outer mounts;
+* **explicitly empty** (`tags=[]`) - clear the inherited group for that scope.
+  Passing it to `add_router()` detaches the whole mounted subtree from the
+  parent directory's tags; passing it to an operation detaches just that
+  operation;
+* **a list of names** - declare tags. At an `add_router(..., tags=...)` mount
+  edge the list is a local **replacement** of the inherited directory group
+  (and supersedes the mounted `Router`'s own constructor tags for that mount).
+  Tags set on the `Router(tags=[...])` constructor instead **extend** the chain
+  inherited from parent routers when the mount edge does not declare tags.
+
+The resolved list keeps the order in which declarations appear along the mount
+chain (outer directory first, then inner router and leaf declarations) and
+collapses equal tag names to a single entry. An operation's own `tags=`
+argument is the leaf declaration and always wins: `None` inherits the mount
+chain, `[]` opts the operation out of the directory group, and a non-empty
+list overrides the directory tags.
+
+```python
+archive = Router()
+
+
+@archive.get("/records")
+def list_records(request):
+    return []  # documented under "Archive"
+
+
+@archive.get("/audit", tags=[])
+def audit_entry(request):
+    return {}  # explicitly detached from "Archive"
+
+
+api.add_router("/archive", archive, tags=["Archive"])
+```
+
+Resolution is computed per mount occurrence and never writes back to the
+shared `Router` template. Mounting the same router under two parents - for
+example an `Archive` service and an `Insights` service - therefore produces
+independent documents: the `Archive` mount keeps its own grouping and order
+after the `Insights` mount is registered, and a later mount never borrows the
+ordering decided for an earlier document generation.
 
 ## Nested routers
 

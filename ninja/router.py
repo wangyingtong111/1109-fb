@@ -1,5 +1,5 @@
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import (
     TYPE_CHECKING,
@@ -27,7 +27,142 @@ if TYPE_CHECKING:
     from ninja import NinjaAPI  # pragma: no cover
 
 
-__all__ = ["Router", "RouterMount", "BoundRouter"]
+__all__ = [
+    "Router",
+    "RouterMount",
+    "BoundRouter",
+    "TagLayer",
+    "dedupe_tags",
+    "resolve_tag_chain",
+    "resolve_operation_tags",
+]
+
+
+@dataclass(frozen=True)
+class TagLayer:
+    """
+    A single tag declaration on one concrete mount in a router tree.
+
+    The three declaration states are encoded by ``tags``:
+
+    * ``None``  - the argument was not declared (the layer is transparent);
+    * ``[]``    - an explicit empty list: this mount opts out of every
+      tag group inherited from outer mounts (a *clear*);
+    * ``[...]`` - declared tag names.
+
+    ``kind`` describes how the declaration combines with outer layers:
+
+    * ``"mount"``  - the ``tags=`` argument of an ``add_router()`` call.
+      A non-empty list is a local *replacement* of the inherited directory
+      group (the parent category assigned to this mount);
+    * ``"router"`` - the ``tags=`` constructor argument of the ``Router``
+      template. Its labels *extend* the chain inherited from parent mounts
+      (the historical accumulation behavior for router-owned tags).
+
+    ``path`` is the real normalized mount path the declaration belongs to,
+    so resolution diagnostics can always point at the concrete route tree
+    rather than at a shared router class or name.
+    """
+
+    path: str
+    kind: str
+    tags: Optional[list[str]]
+    source: str = ""
+
+    @property
+    def state(self) -> str:
+        if self.tags is None:
+            return "unset"
+        if not self.tags:
+            return "clear"
+        return "replace" if self.kind == "mount" else "extend"
+
+
+def dedupe_tags(tags: Iterable[str]) -> list[str]:
+    """Return tag names in author-declaration order without repeating a name."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for tag in tags:
+        if tag not in seen:
+            seen.add(tag)
+            result.append(tag)
+    return result
+
+
+def coerce_tag_declaration(tags: Any, *, path: str, scope: str) -> Optional[list[str]]:
+    """
+    Validate a tag declaration and return a fresh list copy.
+
+    ``None`` is the unset state; an empty list is the explicit-clear state.
+    Invalid declarations raise ``ConfigError`` whose message names the real
+    mount/route path, so tag configuration errors can be traced to the actual
+    mount tree instead of a shared router template.
+    """
+    if tags is None:
+        return None
+    if isinstance(tags, str) or not isinstance(tags, (list, tuple)):
+        raise ConfigError(
+            f"Invalid tags declaration at {path} ({scope}): expected a list of "
+            f"strings, an empty list to clear inherited tags, or None; got "
+            f"{type(tags).__name__}."
+        )
+    normalized = list(tags)
+    for index, tag in enumerate(normalized):
+        if not isinstance(tag, str):
+            raise ConfigError(
+                f"Invalid tag at {path} ({scope})[{index}]: every tag must be a "
+                f"string, got {type(tag).__name__}."
+            )
+    return normalized
+
+
+def canonical_mount_path(prefix: str) -> str:
+    """Normalize a mount prefix to a leading-slash path used in diagnostics."""
+    return normalize_path("/" + (prefix or "")) or "/"
+
+
+def resolve_tag_chain(layers: Iterable[TagLayer]) -> list[str]:
+    """
+    Resolve an outer-to-inner chain of mount tag declarations.
+
+    Unset layers leave the current group untouched (inheritance); an explicit
+    empty layer clears the group inherited from every outer mount; a mount
+    declaration with names replaces the group at that point; a router's own
+    tags extend the group. Equal tag names are collapsed while preserving the
+    order in which authors declared them. The result is always a fresh list
+    that never aliases a declaration stored on a shared Router template.
+    """
+    effective: list[str] = []
+    for layer in layers:
+        declared = layer.tags
+        if declared is None:
+            continue
+        if len(declared) == 0:
+            effective = []
+        elif layer.kind == "mount":
+            effective = dedupe_tags(declared)
+        else:
+            effective = dedupe_tags([*effective, *declared])
+    return effective
+
+
+def resolve_operation_tags(
+    directory_tags: Optional[list[str]], operation_tags: Optional[list[str]]
+) -> list[str]:
+    """
+    Resolve the final tags of one compiled operation.
+
+    The operation's own ``tags=`` argument is the leaf declaration and keeps
+    the historical precedence: ``None`` inherits the resolved mount chain,
+    ``[]`` explicitly detaches the operation from the directory group, and a
+    non-empty list overrides the inherited group. The result is de-duplicated
+    and kept in declaration order.
+    """
+    if operation_tags is None:
+        return list(directory_tags or [])
+    if len(operation_tags) == 0:
+        return []
+    return dedupe_tags(operation_tags)
 
 
 @dataclass
@@ -53,6 +188,9 @@ class RouterMount:
     inherited_auth: Any = NOT_SET
     inherited_throttle: Any = NOT_SET
     inherited_tags: Optional[list[str]] = None
+    # Full outer-to-inner tag declaration chain for this concrete mount,
+    # including this node's own mount/router declaration.
+    tag_layers: list[TagLayer] = field(default_factory=list)
 
 
 class BoundRouter:
@@ -92,21 +230,44 @@ class BoundRouter:
         else:
             self.throttle = NOT_SET
 
-        # Tags handling (issue #794):
-        # - mount.tags (from add_router call) = explicit override, use as-is
-        # - Otherwise, accumulate: inherited tags + template's own tags
-        self.tags: Optional[list[str]]
-        if mount.tags is not None:
-            # Explicit tags from add_router() call - use as override
-            self.tags = mount.tags
+        # Tags are resolved from the full concrete mount chain (the API
+        # registration, every nested add_router edge and this router's own
+        # constructor declaration). The chain belongs to this mount occurrence
+        # only: reusing the same Router template under another parent builds a
+        # separate BoundRouter and never borrows this resolution or order.
+        if mount.tag_layers:
+            self.tag_layers: list[TagLayer] = list(mount.tag_layers)
         else:
-            # Accumulate inherited tags with template's own tags
-            accumulated_tags: list[str] = []
-            if mount.inherited_tags is not None:
-                accumulated_tags.extend(mount.inherited_tags)
-            if mount.template.tags is not None:
-                accumulated_tags.extend(mount.template.tags)
-            self.tags = accumulated_tags or None
+            # Compatibility path for RouterMount objects constructed directly
+            # (without the chain built by Router.build_routers): preserve the
+            # previous mount-override / accumulated-tags resolution.
+            legacy_layers: list[TagLayer] = []
+            legacy_path = canonical_mount_path(mount.prefix)
+            if mount.tags is not None:
+                legacy_layers.append(
+                    TagLayer(legacy_path, "mount", list(mount.tags), "mount.tags")
+                )
+            else:
+                if mount.inherited_tags:
+                    legacy_layers.append(
+                        TagLayer(
+                            legacy_path,
+                            "router",
+                            list(mount.inherited_tags),
+                            "inherited_tags",
+                        )
+                    )
+                if mount.template.tags is not None:
+                    legacy_layers.append(
+                        TagLayer(
+                            legacy_path,
+                            "router",
+                            list(mount.template.tags),
+                            "Router(tags=...)",
+                        )
+                    )
+            self.tag_layers = legacy_layers
+        self.tags: list[str] = resolve_tag_chain(self.tag_layers)
 
         # Clone operations and apply decorators
         self.path_operations: dict[str, PathView] = {}
@@ -119,6 +280,17 @@ class BoundRouter:
         )
 
         for path, path_view in self.template.path_operations.items():
+            # Validate the author declarations against the real route paths
+            # before cloning, so malformed tag values surface as a
+            # path-annotated ConfigError instead of failing inside the clone.
+            for template_operation in path_view.operations:
+                route_path = normalize_path("/" + self.prefix + template_operation.path)
+                coerce_tag_declaration(
+                    template_operation.tags,
+                    path=route_path,
+                    scope=f"operation {template_operation.methods} tags=",
+                )
+
             cloned_view = path_view.clone()
 
             for operation in cloned_view.operations:
@@ -149,9 +321,13 @@ class BoundRouter:
                             or throttle  # type: ignore
                         )
 
-                # Apply tags inheritance
-                if operation.tags is None and self.tags is not None:  # type: ignore[has-type]
-                    operation.tags = self.tags  # type: ignore[has-type]
+                # Resolve the leaf tag state. The cloned operation carries the
+                # validated declaration (None = not declared, [] = explicit
+                # clear, list = override); the mount chain supplies the
+                # inherited directory tags. This writes only to the per-mount
+                # clone, so the shared template and sibling mounts keep their
+                # own declarations and order.
+                operation.tags = resolve_operation_tags(self.tags, operation.tags)
 
                 # Apply decorators (fresh application - no tracking needed)
                 for decorator, mode in effective_decorators:
@@ -165,6 +341,32 @@ class BoundRouter:
                         )  # pragma: no cover
 
             self.path_operations[path] = cloned_view
+
+    def explain_tags(self) -> dict[str, Any]:
+        """
+        Explain how this mount's directory tags were resolved.
+
+        The returned trace lists every declaration layer from the outermost
+        API mount down to this router, each with its real normalized mount
+        path and its inheritance/clear/replace/extend state. It is intended
+        for diagnostics (for example when a tag grouping looks unexpected):
+        the explanation always points at the concrete mount path instead of
+        the shared router template or its class name.
+        """
+        return {
+            "mount_path": canonical_mount_path(self.prefix),
+            "directory_tags": list(self.tags),
+            "layers": [
+                {
+                    "path": layer.path,
+                    "kind": layer.kind,
+                    "state": layer.state,
+                    "tags": list(layer.tags) if layer.tags is not None else None,
+                    "source": layer.source,
+                }
+                for layer in self.tag_layers
+            ],
+        }
 
     def urls_paths(self, prefix: str) -> Iterator[URLPattern]:
         """Generate URL patterns for this bound router."""
@@ -689,6 +891,8 @@ class Router:
         inherited_tags: Optional[list[str]] = None,
         mount_auth: Any = NOT_SET,
         mount_throttle: Any = NOT_SET,
+        mount_tags: Optional[list[str]] = None,
+        tag_layers: Optional[list[TagLayer]] = None,
     ) -> list[RouterMount]:
         """
         Build mount configurations for this router and all child routers.
@@ -704,6 +908,11 @@ class Router:
             inherited_tags: Tags inherited from parent routers
             mount_auth: Auth override from add_router() for this mount; beats self.auth
             mount_throttle: Throttle override from add_router() for this mount
+            mount_tags: Tags declaration from the add_router() call that mounts
+                this router (None = not declared, [] = explicit clear, list =
+                local replacement of the inherited directory group)
+            tag_layers: Outer-to-inner tag declaration chain from ancestor
+                mounts; extended with this node's declaration and passed down
 
         Returns:
             List of RouterMount configurations for this router and all descendants
@@ -711,6 +920,38 @@ class Router:
         if inherited_decorators is None:
             inherited_decorators = []
 
+        # Build the full tag chain for this concrete mount. ``tag_layers``
+        # carries the ancestor declarations; this node contributes exactly one
+        # layer: the mounting edge's tags when add_router(tags=...) was used
+        # (mount scope: replace/clear and it supersedes the Router constructor
+        # tags for this mount), otherwise the Router's own constructor tags
+        # (router scope: extend/clear the inherited chain).
+        node_tag_layers: list[TagLayer] = list(tag_layers or [])
+        mount_path = canonical_mount_path(prefix)
+        declared_mount_tags = coerce_tag_declaration(
+            mount_tags, path=mount_path, scope="add_router(tags=...) mount"
+        )
+        declared_router_tags = coerce_tag_declaration(
+            self.tags, path=mount_path, scope="Router(tags=...) constructor"
+        )
+        if declared_mount_tags is not None:
+            node_tag_layers.append(
+                TagLayer(
+                    path=mount_path,
+                    kind="mount",
+                    tags=declared_mount_tags,
+                    source=f"add_router({prefix!r}, tags=...)",
+                )
+            )
+        elif declared_router_tags is not None:
+            node_tag_layers.append(
+                TagLayer(
+                    path=mount_path,
+                    kind="router",
+                    tags=declared_router_tags,
+                    source=f"Router(tags=...) mounted at {prefix!r}",
+                )
+            )
         # Create mount configuration for this router
         mount = RouterMount(
             template=self,
@@ -719,12 +960,14 @@ class Router:
             inherited_auth=inherited_auth,
             inherited_throttle=inherited_throttle,
             inherited_tags=inherited_tags,
+            tags=declared_mount_tags,
+            tag_layers=node_tag_layers,
         )
 
         # Calculate values to pass to children
         child_decorators = inherited_decorators + self._decorators
 
-        # For auth/throttle/tags, effective value is used for children:
+        # For auth/throttle, the effective value is used for children:
         # priority: mount override > this router's own setting > inherited
         child_auth = next(
             (a for a in (mount_auth, self.auth) if a is not NOT_SET), inherited_auth
@@ -733,7 +976,6 @@ class Router:
             (t for t in (mount_throttle, self.throttle) if t is not NOT_SET),
             inherited_throttle,
         )
-        child_tags = self.tags if self.tags is not None else inherited_tags
 
         # Build mounts for child routers
         child_mounts: list[RouterMount] = []
@@ -747,17 +989,16 @@ class Router:
                 child_decorators,
                 child_auth,
                 child_throttle,
-                child_tags,
                 mount_auth=child_mount_auth,
                 mount_throttle=child_mount_throttle,
+                mount_tags=child_mount_tags,
+                tag_layers=node_tag_layers,
             )
             # Apply mount-level overrides to the first mount (the child router itself)
             if child_mount_auth is not NOT_SET:
                 mounts[0].auth = child_mount_auth
             if child_mount_throttle is not NOT_SET:
                 mounts[0].throttle = child_mount_throttle
-            if child_mount_tags is not None:
-                mounts[0].tags = child_mount_tags
             child_mounts.extend(mounts)
 
         return [mount, *child_mounts]
