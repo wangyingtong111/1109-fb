@@ -21,6 +21,7 @@ require 'uri'
 # other files we need
 require 'sinatra/indifferent_hash'
 require 'sinatra/show_exceptions'
+require 'sinatra/settings_lineage'
 require 'sinatra/version'
 
 require_relative 'middleware/logger'
@@ -969,6 +970,7 @@ module Sinatra
     include Rack::Utils
     include Helpers
     include Templates
+    extend Sinatra::SettingsLineage
 
     URI_INSTANCE = defined?(URI::RFC2396_PARSER) ? URI::RFC2396_PARSER : URI::RFC2396_Parser.new
 
@@ -994,6 +996,7 @@ module Sinatra
       @request  = Request.new(env)
       @response = Response.new
       @pinned_response = nil
+      @settings_snapshot = self.class.request_snapshot
       template_cache.clear if settings.reload_templates
 
       invoke { dispatch! }
@@ -1885,6 +1888,7 @@ module Sinatra
 
       def inherited(subclass)
         subclass.reset!
+        setup_lineage_for_subclass(subclass)
         subclass.set :app_file, caller_files.first unless subclass.app_file?
         super
       end
@@ -2150,6 +2154,7 @@ module Sinatra
   def self.new(base = Base, &block)
     base = Class.new(base)
     base.class_eval(&block) if block_given?
+    base.establish_initial_lineage! if base.respond_to?(:establish_initial_lineage!)
     base
   end
 
