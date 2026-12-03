@@ -29,13 +29,22 @@ from ninja.errors import (
     AuthenticationError,
     ConfigError,
     Throttled,
+    ValidationError,
     ValidationErrorContext,
 )
 from ninja.params.models import TModels
 from ninja.responses import Status
 from ninja.schema import Schema, pydantic_version
 from ninja.signature import ViewSignature, is_async
-from ninja.streaming import StreamFormat, _serialize_item, _StreamAlias
+from ninja.streaming import (
+    StreamFormat,
+    _end_envelope,
+    _item_envelope,
+    _serialize_item,
+    _stream_error_details,
+    _StreamAlias,
+    _unwrap_stream_item,
+)
 from ninja.throttling import BaseThrottle
 from ninja.types import DictStrAny
 from ninja.utils import is_async_callable
@@ -44,6 +53,50 @@ if TYPE_CHECKING:
     from ninja import NinjaAPI  # pragma: no cover
 
 __all__ = ["Operation", "PathView", "ResponseObject"]
+
+
+def _close_stream_source(source: Any) -> None:
+    close = getattr(source, "close", None)
+    if callable(close):
+        close()
+
+
+async def _aclose_stream_source(source: Any) -> None:
+    aclose = getattr(source, "aclose", None)
+    if aclose is not None:
+        await aclose()
+
+
+class _CheckedStreamContent:
+    """Iterable wrapper for checked streams with exactly-once cleanup.
+
+    ``StreamingHttpResponse`` registers ``close()`` as a resource closer, so
+    the source generator is closed exactly once whether the stream is fully
+    consumed, abandoned midway, or never read at all.
+    """
+
+    def __init__(self, source: Any) -> None:
+        self._source = source
+        self._chunks: Any = None
+        self._source_closed = False
+
+    def set_chunks(self, chunks: Any) -> None:
+        self._chunks = chunks
+
+    def __iter__(self) -> Any:
+        return iter(self._chunks)
+
+    def close_source(self) -> None:
+        if not self._source_closed:
+            self._source_closed = True
+            _close_stream_source(self._source)
+
+    def close(self) -> None:
+        try:
+            if self._chunks is not None:
+                self._chunks.close()
+        finally:
+            self.close_source()
 
 
 async def _await_coroutine(coroutine: Coroutine[Any, Any, Any]) -> Any:
@@ -114,9 +167,11 @@ class Operation:
 
         self.stream_format: Optional[type[StreamFormat]] = None
         self.stream_item_model: Optional[type[Schema]] = None
+        self.stream_checked: bool = False
         self.response_models: dict[Any, Any]
         if isinstance(response, _StreamAlias):
             self.stream_format = response.format_cls
+            self.stream_checked = response.is_checked
             self.stream_item_model = self._create_response_model(response.item_type)
             self.response_models = {200: self.stream_item_model}
         elif response is NOT_SET:
@@ -191,6 +246,7 @@ class Operation:
         # Copy streaming attributes
         cloned.stream_format = self.stream_format
         cloned.stream_item_model = self.stream_item_model
+        cloned.stream_checked = self.stream_checked
 
         # Copy response models (dict copy for isolation)
         cloned.response_models = dict(self.response_models)
@@ -238,8 +294,8 @@ class Operation:
                 e.args = (msg,) + e.args[1:]
             return self.api.on_exception(request, e)
 
-    def _validate_stream_item(self, item: Any, request: HttpRequest) -> str:
-        """Validate a single stream item and return serialized JSON string."""
+    def _validate_stream_item_data(self, item: Any, request: HttpRequest) -> Any:
+        """Validate a single stream item and return the serialized data."""
         assert self.stream_item_model is not None
         resp_object = ResponseObject(item)
         validated = self.stream_item_model.model_validate(
@@ -260,7 +316,11 @@ class Operation:
             exclude_none=self.exclude_none,
             **model_dump_kwargs,
         )["response"]
-        return _serialize_item(result)
+        return result
+
+    def _validate_stream_item(self, item: Any, request: HttpRequest) -> str:
+        """Validate a single stream item and return serialized JSON string."""
+        return _serialize_item(self._validate_stream_item_data(item, request))
 
     def _stream_response(
         self,
@@ -271,6 +331,8 @@ class Operation:
         """Create a StreamingHttpResponse from a sync generator."""
         assert self.stream_format is not None
         fmt = self.stream_format
+        if self.stream_checked:
+            return self._checked_stream_response(request, generator, temporal_response)
 
         def content_iter() -> Any:
             for item in generator:
@@ -285,6 +347,109 @@ class Operation:
 
         response = StreamingHttpResponse(
             content_iter(),
+            content_type=fmt.media_type,
+            status=temporal_response.status_code,
+        )
+        # Add format-specific headers
+        for key, value in fmt.response_headers().items():
+            response[key] = value
+        return response
+
+    def _checked_stream_response(
+        self,
+        request: HttpRequest,
+        generator: Any,
+        temporal_response: HttpResponse,
+    ) -> StreamingHttpResponse:
+        """Create a checked StreamingHttpResponse from a sync iterable.
+
+        The first item is pulled eagerly so that material broken from the
+        start produces a normal (non-streaming) Ninja error response; items
+        delivered after that are wrapped in cursor envelopes and the stream
+        always terminates with an explicit end receipt.
+        """
+        assert self.stream_format is not None
+        fmt = self.stream_format
+
+        iterator = iter(generator)
+        has_first = True
+        try:
+            first = next(iterator)
+        except StopIteration:
+            has_first = False
+            first = None
+
+        first_cursor: Any = None
+        first_payload: Any = None
+        if has_first:
+            first_data, first_cursor = _unwrap_stream_item(first, 0)
+            try:
+                first_payload = self._validate_stream_item_data(first_data, request)
+            except pydantic.ValidationError as exc:
+                _close_stream_source(generator)
+                raise ValidationError(_stream_error_details(exc)) from exc
+
+        content = _CheckedStreamContent(generator)
+
+        def chunks() -> Any:
+            try:
+                delivered = 0
+                last_cursor: Any = None
+                receipt = None
+                try:
+                    if has_first:
+                        yield fmt.format_chunk(
+                            _serialize_item(_item_envelope(first_payload, first_cursor))
+                        )
+                        delivered = 1
+                        last_cursor = first_cursor
+                    index = delivered
+                    for item in iterator:
+                        data, cursor = _unwrap_stream_item(item, index)
+                        index += 1
+                        try:
+                            payload = self._validate_stream_item_data(data, request)
+                        except pydantic.ValidationError as exc:
+                            receipt = _end_envelope(
+                                delivered,
+                                last_cursor,
+                                error={
+                                    "cursor": cursor,
+                                    "detail": _stream_error_details(exc),
+                                },
+                            )
+                            break
+                        yield fmt.format_chunk(
+                            _serialize_item(_item_envelope(payload, cursor))
+                        )
+                        delivered += 1
+                        last_cursor = cursor
+                except Exception as exc:
+                    receipt = _end_envelope(
+                        delivered,
+                        last_cursor,
+                        error={
+                            "cursor": None,
+                            "detail": [
+                                {"type": exc.__class__.__name__, "msg": str(exc)}
+                            ],
+                        },
+                    )
+                if receipt is None:
+                    receipt = _end_envelope(delivered, last_cursor)
+                yield fmt.format_chunk(_serialize_item(receipt))
+                # Copy headers/cookies after completion (user may set them inside)
+                for key, value in temporal_response.items():
+                    if key.lower() != "content-type":
+                        response[key] = value
+                for cookie_name, cookie in temporal_response.cookies.items():
+                    response.cookies[cookie_name] = cookie
+            finally:
+                content.close_source()
+
+        content.set_chunks(chunks())
+        response = StreamingHttpResponse(
+            content,
             content_type=fmt.media_type,
             status=temporal_response.status_code,
         )
@@ -531,11 +696,106 @@ class AsyncOperation(Operation):
         """Create a StreamingHttpResponse from an async generator."""
         assert self.stream_format is not None
         fmt = self.stream_format
+        if self.stream_checked:
+            return await self._async_checked_stream_response(
+                request, generator, temporal_response
+            )
 
         async def content_gen() -> Any:
             async for item in generator:
                 data = self._validate_stream_item(item, request)
                 yield fmt.format_chunk(data)
+
+        return await create_streaming_response(
+            content_gen(),
+            content_type=fmt.media_type,
+            status=temporal_response.status_code,
+            temporal_response=temporal_response,
+            extra_headers=fmt.response_headers(),
+        )
+
+    async def _async_checked_stream_response(
+        self,
+        request: HttpRequest,
+        generator: Any,
+        temporal_response: HttpResponse,
+    ) -> StreamingHttpResponse:
+        """Create a checked StreamingHttpResponse from an async iterable.
+
+        Follows the same error contract as the sync checked stream: early
+        failures become normal error responses, later failures become a
+        terminal error receipt, and the source is closed exactly once.
+        """
+        assert self.stream_format is not None
+        fmt = self.stream_format
+
+        aiterator = generator.__aiter__()
+        has_first = True
+        try:
+            first = await aiterator.__anext__()
+        except StopAsyncIteration:
+            has_first = False
+            first = None
+
+        first_cursor: Any = None
+        first_payload: Any = None
+        if has_first:
+            first_data, first_cursor = _unwrap_stream_item(first, 0)
+            try:
+                first_payload = self._validate_stream_item_data(first_data, request)
+            except pydantic.ValidationError as exc:
+                await _aclose_stream_source(generator)
+                raise ValidationError(_stream_error_details(exc)) from exc
+
+        async def content_gen() -> Any:
+            try:
+                delivered = 0
+                last_cursor: Any = None
+                receipt = None
+                try:
+                    if has_first:
+                        yield fmt.format_chunk(
+                            _serialize_item(_item_envelope(first_payload, first_cursor))
+                        )
+                        delivered = 1
+                        last_cursor = first_cursor
+                    index = delivered
+                    async for item in aiterator:
+                        data, cursor = _unwrap_stream_item(item, index)
+                        index += 1
+                        try:
+                            payload = self._validate_stream_item_data(data, request)
+                        except pydantic.ValidationError as exc:
+                            receipt = _end_envelope(
+                                delivered,
+                                last_cursor,
+                                error={
+                                    "cursor": cursor,
+                                    "detail": _stream_error_details(exc),
+                                },
+                            )
+                            break
+                        yield fmt.format_chunk(
+                            _serialize_item(_item_envelope(payload, cursor))
+                        )
+                        delivered += 1
+                        last_cursor = cursor
+                except Exception as exc:
+                    receipt = _end_envelope(
+                        delivered,
+                        last_cursor,
+                        error={
+                            "cursor": None,
+                            "detail": [
+                                {"type": exc.__class__.__name__, "msg": str(exc)}
+                            ],
+                        },
+                    )
+                if receipt is None:
+                    receipt = _end_envelope(delivered, last_cursor)
+                yield fmt.format_chunk(_serialize_item(receipt))
+            finally:
+                await _aclose_stream_source(generator)
 
         return await create_streaming_response(
             content_gen(),

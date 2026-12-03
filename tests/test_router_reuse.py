@@ -416,6 +416,7 @@ class TestCloneCompleteness:
             # Streaming
             "stream_format",
             "stream_item_model",
+            "stream_checked",
             # OpenAPI metadata
             "operation_id",
             "summary",

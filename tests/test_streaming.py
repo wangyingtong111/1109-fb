@@ -1,9 +1,16 @@
+import asyncio
+import gc
 import json
+from typing import Optional
 
 import pytest
 from django.http import HttpResponse
+from django.test import AsyncRequestFactory
+from django.test import Client as DjangoClient
+from django.test import override_settings
+from django.urls import get_resolver, path
 
-from ninja import NinjaAPI, Schema
+from ninja import NinjaAPI, Schema, StreamItem
 from ninja.streaming import JSONL, SSE, StreamFormat
 from ninja.testing import TestAsyncClient, TestClient
 
@@ -285,3 +292,357 @@ class TestMultipleMethods:
             "name": "deleted",
             "price": 0.0,
         }
+
+
+# --- Checked streams (cursor envelopes + terminal receipt) ---
+
+
+class Stat(Schema):
+    id: str
+    count: int
+
+
+checked_api = NinjaAPI()
+
+stats_data: list = []
+cleanup_log: list = []
+
+
+@checked_api.get("/checked/stats", response=JSONL[Stat].checked())
+def checked_stats(request, cursor: Optional[str] = None):
+    resume = cursor is None
+    for record in stats_data:
+        if not resume:
+            resume = record["id"] == cursor
+            continue
+        yield StreamItem(dict(record), cursor=record["id"])
+
+
+@checked_api.get("/checked/cleanup", response=JSONL[Stat].checked())
+def checked_cleanup(request):
+    try:
+        for i, ident in enumerate("ABC"):
+            yield {"id": ident, "count": i}
+    finally:
+        cleanup_log.append("closed")
+
+
+@checked_api.get("/checked/cleanup-error", response=JSONL[Stat].checked())
+def checked_cleanup_error(request):
+    try:
+        yield {"id": "A", "count": 1}
+        yield {"id": "B", "count": 2}
+        yield {"id": "C", "count": "oops"}
+    finally:
+        cleanup_log.append("closed")
+
+
+@checked_api.get("/checked/boom", response=JSONL[Stat].checked())
+def checked_boom(request):
+    yield StreamItem({"id": "A", "count": 1}, cursor="A")
+    raise RuntimeError("material lost")
+
+
+@checked_api.get("/checked/broken-source", response=JSONL[Stat].checked())
+def checked_broken_source(request):
+    raise RuntimeError("cannot open material")
+    yield  # pragma: no cover
+
+
+@checked_api.exception_handler(RuntimeError)
+def checked_runtime_error(request, exc):
+    return checked_api.create_response(request, {"detail": str(exc)}, status=500)
+
+
+@checked_api.get("/checked/sse-stats", response=SSE[Stat].checked())
+def checked_sse_stats(request):
+    yield StreamItem({"id": "A", "count": 1}, cursor="A")
+    yield StreamItem({"id": "B", "count": "oops"}, cursor="B")
+
+
+checked_client = TestClient(checked_api)
+
+
+@pytest.fixture
+def stats():
+    data = [
+        {"id": "A", "count": 1},
+        {"id": "B", "count": 2},
+        {"id": "C", "count": 3},
+    ]
+    stats_data[:] = data
+    async_stats_data[:] = data
+    yield data
+    stats_data[:] = []
+    async_stats_data[:] = []
+
+
+def _jsonl_lines(response):
+    return [json.loads(line) for line in response.content.decode().strip().split("\n")]
+
+
+class TestCheckedSync:
+    def test_success_ends_with_ok_receipt(self, stats):
+        response = checked_client.get("/checked/stats")
+        assert response.status_code == 200
+        entries = _jsonl_lines(response)
+        assert len(entries) == 4
+        assert entries[0] == {"data": {"id": "A", "count": 1}, "cursor": "A"}
+        assert entries[1]["data"] == {"id": "B", "count": 2}
+        assert entries[2]["data"] == {"id": "C", "count": 3}
+        receipt = entries[3]
+        # The end marker is not a normal item entry
+        assert "data" not in receipt
+        assert receipt == {"end": True, "status": "ok", "delivered": 3, "cursor": "C"}
+
+    def test_midstream_error_receipt_keeps_cursor_at_last_good(self, stats):
+        stats[2]["count"] = "oops"
+        response = checked_client.get("/checked/stats")
+        assert response.status_code == 200
+        entries = _jsonl_lines(response)
+        assert len(entries) == 3
+        # Previously delivered items stay valid item envelopes
+        assert entries[0]["data"]["id"] == "A"
+        assert entries[1]["data"]["id"] == "B"
+        receipt = entries[2]
+        assert receipt["end"] is True
+        assert receipt["status"] == "error"
+        assert receipt["delivered"] == 2
+        assert receipt["cursor"] == "B"  # resume position
+        assert receipt["error"]["cursor"] == "C"  # failing item
+        assert receipt["error"]["detail"][0]["loc"] == ["count"]
+
+    def test_resume_after_fix_skips_delivered_items(self, stats):
+        stats[2]["count"] = "oops"
+        first = checked_client.get("/checked/stats")
+        receipt = _jsonl_lines(first)[-1]
+        assert receipt["cursor"] == "B"
+
+        stats[2]["count"] = 3
+        resumed = checked_client.get("/checked/stats?cursor=B")
+        entries = _jsonl_lines(resumed)
+        # A and B are not delivered again
+        assert [entry["data"]["id"] for entry in entries[:-1]] == ["C"]
+        assert entries[-1] == {
+            "end": True,
+            "status": "ok",
+            "delivered": 1,
+            "cursor": "C",
+        }
+
+    def test_retry_same_cursor_is_idempotent(self, stats):
+        first = checked_client.get("/checked/stats?cursor=B")
+        second = checked_client.get("/checked/stats?cursor=B")
+        assert first.content == second.content
+        entries = _jsonl_lines(first)
+        assert [entry["data"]["id"] for entry in entries[:-1]] == ["C"]
+
+    def test_first_item_error_is_normal_error_response(self, stats):
+        stats[0]["count"] = "oops"
+        response = checked_client.get("/checked/stats")
+        assert response.status_code == 422
+        assert response.streaming is False
+        assert response["Content-Type"].startswith("application/json")
+        detail = response.json()["detail"]
+        assert detail[0]["loc"] == ["count"]
+
+    def test_broken_source_is_normal_error_response(self):
+        response = checked_client.get("/checked/broken-source")
+        assert response.status_code == 500
+        assert response.json() == {"detail": "cannot open material"}
+
+    def test_midstream_source_error_becomes_error_receipt(self):
+        response = checked_client.get("/checked/boom")
+        assert response.status_code == 200
+        entries = _jsonl_lines(response)
+        assert entries[0]["data"]["id"] == "A"
+        receipt = entries[-1]
+        assert receipt["status"] == "error"
+        assert receipt["delivered"] == 1
+        assert receipt["cursor"] == "A"
+        assert receipt["error"]["detail"][0]["type"] == "RuntimeError"
+
+    def test_empty_stream_is_single_ok_receipt(self):
+        stats_data[:] = []
+        response = checked_client.get("/checked/stats")
+        entries = _jsonl_lines(response)
+        assert entries == [
+            {"end": True, "status": "ok", "delivered": 0, "cursor": None}
+        ]
+
+    def test_sse_checked_uses_same_contract(self):
+        response = checked_client.get("/checked/sse-stats")
+        assert response.status_code == 200
+        events = [
+            json.loads(event[len("data: ") :])
+            for event in response.content.decode().strip().split("\n\n")
+        ]
+        assert events[0] == {"data": {"id": "A", "count": 1}, "cursor": "A"}
+        receipt = events[1]
+        assert receipt["end"] is True
+        assert receipt["status"] == "error"
+        assert receipt["cursor"] == "A"
+        assert receipt["error"]["cursor"] == "B"
+        assert receipt["error"]["detail"][0]["loc"] == ["count"]
+
+
+class TestCheckedCleanupSync:
+    def test_full_consumption_closes_source_once(self):
+        cleanup_log.clear()
+        response = checked_client.get("/checked/cleanup")
+        assert response.status_code == 200
+        assert cleanup_log == ["closed"]
+
+    def test_midstream_error_closes_source_once(self):
+        cleanup_log.clear()
+        response = checked_client.get("/checked/cleanup-error")
+        entries = _jsonl_lines(response)
+        assert entries[-1]["status"] == "error"
+        assert cleanup_log == ["closed"]
+
+
+# --- Async checked streams ---
+
+async_checked_api = NinjaAPI()
+
+async_stats_data: list = []
+async_cleanup_log: list = []
+
+
+@async_checked_api.get("/checked/stats", response=JSONL[Stat].checked())
+async def async_checked_stats(request, cursor: Optional[str] = None):
+    resume = cursor is None
+    for record in async_stats_data:
+        if not resume:
+            resume = record["id"] == cursor
+            continue
+        yield StreamItem(dict(record), cursor=record["id"])
+
+
+@async_checked_api.get("/checked/cleanup", response=JSONL[Stat].checked())
+async def async_checked_cleanup(request):
+    try:
+        for i, ident in enumerate("ABC"):
+            yield {"id": ident, "count": i}
+    finally:
+        async_cleanup_log.append("closed")
+
+
+async_checked_client = TestAsyncClient(async_checked_api)
+
+
+@pytest.mark.asyncio
+class TestCheckedAsync:
+    async def test_success_ends_with_ok_receipt(self, stats):
+        response = await async_checked_client.get("/checked/stats")
+        assert response.status_code == 200
+        entries = _jsonl_lines(response)
+        assert [entry["data"]["id"] for entry in entries[:-1]] == ["A", "B", "C"]
+        assert entries[-1] == {
+            "end": True,
+            "status": "ok",
+            "delivered": 3,
+            "cursor": "C",
+        }
+
+    async def test_midstream_error_receipt_matches_sync_contract(self, stats):
+        stats[2]["count"] = "oops"
+        response = await async_checked_client.get("/checked/stats")
+        entries = _jsonl_lines(response)
+        assert [entry["data"]["id"] for entry in entries[:-1]] == ["A", "B"]
+        receipt = entries[-1]
+        assert receipt["end"] is True
+        assert receipt["status"] == "error"
+        assert receipt["delivered"] == 2
+        assert receipt["cursor"] == "B"
+        assert receipt["error"]["cursor"] == "C"
+        assert receipt["error"]["detail"][0]["loc"] == ["count"]
+
+    async def test_resume_after_fix_skips_delivered_items(self, stats):
+        stats[2]["count"] = 3
+        response = await async_checked_client.get("/checked/stats?cursor=B")
+        entries = _jsonl_lines(response)
+        assert [entry["data"]["id"] for entry in entries[:-1]] == ["C"]
+
+    async def test_first_item_error_is_normal_error_response(self, stats):
+        stats[0]["count"] = "oops"
+        response = await async_checked_client.get("/checked/stats")
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["count"]
+
+    async def test_full_consumption_closes_source_once(self):
+        async_cleanup_log.clear()
+        response = await async_checked_client.get("/checked/cleanup")
+        assert response.status_code == 200
+        assert async_cleanup_log == ["closed"]
+
+    async def test_caller_cancel_closes_source_once(self):
+        async_cleanup_log.clear()
+        request = AsyncRequestFactory().get("/checked/cleanup")
+        view = get_resolver(_CheckedUrlConf()).resolve(
+            "/async-api/checked/cleanup"
+        ).func
+        response = await view(request)
+        stream = response.streaming_content
+        first = await stream.__aiter__().__anext__()
+        assert json.loads(first)["data"]["id"] == "A"
+        # Caller cancels: the server acloses the iterator and drops the response
+        await stream.aclose()
+        del stream, response
+        gc.collect()
+        for _ in range(50):
+            if async_cleanup_log:
+                break
+            await asyncio.sleep(0.01)
+        assert async_cleanup_log == ["closed"]
+
+
+class _CheckedUrlConf:
+    urlpatterns = [
+        path("api/", checked_api.urls),
+        path("async-api/", async_checked_api.urls),
+    ]
+
+
+class TestCheckedCallerCancelSync:
+    pytestmark = pytest.mark.django_db
+
+    def test_cancel_midstream_closes_source_once(self):
+        cleanup_log.clear()
+        with override_settings(ROOT_URLCONF=_CheckedUrlConf()):
+            client = DjangoClient()
+            response = client.get("/api/checked/cleanup")
+            stream = iter(response.streaming_content)
+            first = json.loads(next(stream))
+            assert first["data"]["id"] == "A"
+            response.close()
+            assert cleanup_log == ["closed"]
+            # A second close must not run cleanup again
+            response.close()
+        assert cleanup_log == ["closed"]
+
+    def test_never_read_closes_source_once(self):
+        cleanup_log.clear()
+        with override_settings(ROOT_URLCONF=_CheckedUrlConf()):
+            client = DjangoClient()
+            response = client.get("/api/checked/cleanup")
+            # Connection established, but no chunk is ever read
+            response.close()
+        assert cleanup_log == ["closed"]
+
+
+class TestCheckedOpenAPI:
+    def test_checked_jsonl_openapi(self):
+        schema = checked_api.get_openapi_schema()
+        resp = schema["paths"]["/api/checked/stats"]["get"]["responses"][200]
+        chunk_schema = resp["content"]["application/jsonl"]["schema"]
+        assert "oneOf" in chunk_schema
+        envelope, receipt = chunk_schema["oneOf"]
+        assert set(envelope["properties"]) == {"data", "cursor"}
+        assert "end" in receipt["properties"]
+
+    def test_checked_sse_openapi(self):
+        schema = checked_api.get_openapi_schema()
+        resp = schema["paths"]["/api/checked/sse-stats"]["get"]["responses"][200]
+        sse_schema = resp["content"]["text/event-stream"]["schema"]
+        assert "oneOf" in sse_schema["properties"]["data"]

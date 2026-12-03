@@ -30,7 +30,7 @@ from ninja.patch_dict import PatchDict
 from ninja.responses import Status
 from ninja.router import Router
 from ninja.schema import Schema
-from ninja.streaming import JSONL, SSE
+from ninja.streaming import JSONL, SSE, StreamItem
 
 __all__ = [
     "Field",
@@ -62,5 +62,6 @@ __all__ = [
     "PatchDict",
     "SSE",
     "JSONL",
+    "StreamItem",
     "Status",
 ]

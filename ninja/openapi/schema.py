@@ -377,9 +377,16 @@ class OpenAPISchema(dict):
                     model, by_alias=operation.by_alias, mode="serialization"
                 )[0]
                 if operation.stream_format is not None:
-                    details[status]["content"] = (
-                        operation.stream_format.openapi_content_schema(schema)
-                    )
+                    if operation.stream_checked:
+                        details[status]["content"] = (
+                            operation.stream_format.openapi_checked_content_schema(
+                                schema
+                            )
+                        )
+                    else:
+                        details[status]["content"] = (
+                            operation.stream_format.openapi_content_schema(schema)
+                        )
                 else:
                     details[status]["content"] = {
                         self.api.renderer.media_type: {"schema": schema}
