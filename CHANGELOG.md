@@ -1,5 +1,7 @@
 ### Unreleased
 
+* Delivery method configurations are inherited lazily, can be partially overridden or explicitly cleared by subclasses without changing parents or siblings, report their effective source, and are captured by prepared delivery jobs.
+
 ### 3.2.0
 
 * Add `--parent` option to `rails g noticed:notifier`. Set a default with `config.generators { |g| g.notifier parent: "BaseNotifier" }`

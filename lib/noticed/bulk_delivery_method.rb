@@ -2,6 +2,7 @@ module Noticed
   class BulkDeliveryMethod < Noticed.parent_class.constantize
     include ApiClient
     include RequiredOptions
+    include ConfigSnapshot
 
     extend ActiveModel::Callbacks
 
@@ -15,8 +16,9 @@ module Noticed
       # Ephemeral notifications
       @event = event.is_a?(String) ? event.constantize.new_with_params(recipient, params).event : event
 
-      # Look up config from Notifier and merge overrides
-      @config = @event.bulk_delivery_methods.fetch(delivery_method_name).config.merge(overrides)
+      # Look up config from the notifier and merge overrides. If the job was
+      # prepared earlier, prefer the configuration captured at that time.
+      @config = resolved_config(@event.bulk_delivery_methods.fetch(delivery_method_name).config.to_h).merge(overrides)
 
       return false if config.has_key?(:if) && !evaluate_option(:if)
       return false if config.has_key?(:unless) && evaluate_option(:unless)

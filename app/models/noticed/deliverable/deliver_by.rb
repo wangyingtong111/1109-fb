@@ -1,10 +1,95 @@
+require_relative "config"
+
 module Noticed
   module Deliverable
     class DeliverBy
-      attr_reader :name, :config, :bulk
+      attr_reader :name, :config, :bulk, :parent
+      attr_accessor :declared_by
 
-      def initialize(name, config, bulk: false)
-        @name, @config, @bulk = name, config, bulk
+      def initialize(name, config = {}, bulk: false, parent: nil, owner: nil, declared_by: nil)
+        @name, @bulk = name, bulk
+        @parent = parent
+        @declared_by = declared_by || owner
+        @config = if config.is_a?(Config)
+          config
+        else
+          Config.new(config, parent: parent&.config, owner: owner)
+        end
+      end
+
+      def inherited_for(owner)
+        self.class.new(name, {}, bulk: bulk, parent: self, owner: owner, declared_by: declared_by)
+      end
+
+      def redeclare!(owner, options = {})
+        config.merge!(options)
+        yield config if block_given?
+        self.declared_by = owner
+        self
+      end
+
+      def owner
+        config.owner
+      end
+
+      def overridden?(*key)
+        config.overridden?(*key)
+      end
+
+      def overridden_keys
+        config.overridden_keys
+      end
+
+      def overridden_paths
+        config.overridden_paths
+      end
+
+      def cleared?(*key)
+        config.cleared?(*key)
+      end
+
+      def cleared_paths
+        config.cleared_paths
+      end
+
+      def cleared_keys
+        config.cleared_keys
+      end
+
+      def local_keys
+        config.local_keys
+      end
+
+      def inherited_keys
+        config.inherited_keys
+      end
+
+      def source(*key)
+        config.source(*key)
+      end
+
+      def source_type(*key)
+        config.source_type(*key)
+      end
+
+      def source_class(*key)
+        config.source_class(*key)
+      end
+
+      def sources
+        config.sources
+      end
+
+      def overrides
+        config.overrides
+      end
+
+      def effective_config
+        config.to_h
+      end
+
+      def snapshot
+        config.snapshot
       end
 
       def constant
@@ -20,7 +105,9 @@ module Noticed
 
       # Builds the delivery job without enqueuing it, so jobs can be enqueued in bulk
       def job(event_or_notification, options = {})
-        constant.new(name, event_or_notification).set(computed_options(options, event_or_notification))
+        delivery = constant.new(name, event_or_notification).set(computed_options(options, event_or_notification))
+        delivery.noticed_config_snapshot = snapshot if delivery.respond_to?(:noticed_config_snapshot=)
+        delivery
       end
 
       def perform_later(event_or_notification, options = {})

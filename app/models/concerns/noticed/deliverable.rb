@@ -11,22 +11,34 @@ module Noticed
 
     class_methods do
       def inherited(base)
-        base.bulk_delivery_methods = bulk_delivery_methods.dup
-        base.delivery_methods = delivery_methods.dup
+        base.bulk_delivery_methods = bulk_delivery_methods.transform_values { |deliver_by| deliver_by.inherited_for(base) }
+        base.delivery_methods = delivery_methods.transform_values { |deliver_by| deliver_by.inherited_for(base) }
         base.required_param_names = required_param_names.dup
         super
       end
 
       def bulk_deliver_by(name, options = {})
-        raise ArgumentError, "#{name} has already been used for this Notifier." if bulk_delivery_methods.has_key?(name)
+        name = name.to_sym
+        existing = bulk_delivery_methods[name]
+        if existing && existing.declared_by == self
+          raise ArgumentError, "#{name} has already been used for this Notifier."
+        end
 
-        config = ActiveSupport::OrderedOptions.new.merge(options)
-        yield config if block_given?
-        bulk_delivery_methods[name] = DeliverBy.new(name, config, bulk: true)
+        if existing
+          existing.redeclare!(self, options) { |config| yield config if block_given? }
+        else
+          config = Config.new(options, owner: self)
+          yield config if block_given?
+          bulk_delivery_methods[name] = DeliverBy.new(name, config, bulk: true, owner: self, declared_by: self)
+        end
       end
 
       def deliver_by(name, options = {})
-        raise ArgumentError, "#{name} has already been used for this Notifier." if delivery_methods.has_key?(name)
+        name = name.to_sym
+        existing = delivery_methods[name]
+        if existing && existing.declared_by == self
+          raise ArgumentError, "#{name} has already been used for this Notifier."
+        end
 
         if name == :database
           Noticed.deprecator.warn <<-WARNING.squish
@@ -35,9 +47,13 @@ module Noticed
           return
         end
 
-        config = ActiveSupport::OrderedOptions.new.merge(options)
-        yield config if block_given?
-        delivery_methods[name] = DeliverBy.new(name, config)
+        if existing
+          existing.redeclare!(self, options) { |config| yield config if block_given? }
+        else
+          config = Config.new(options, owner: self)
+          yield config if block_given?
+          delivery_methods[name] = DeliverBy.new(name, config, owner: self, declared_by: self)
+        end
       end
 
       def recipients(option = nil, &block)

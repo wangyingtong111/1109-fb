@@ -99,6 +99,7 @@ end
   - [Translations](#translations)
   - [Tip: Capture User Preferences](#tip-capture-user-preferences)
   - [Tip: Extracting Delivery Method Configurations](#tip-extracting-delivery-method-configurations)
+  - [Inheriting and Overriding Delivery Method Configurations](#inheriting-and-overriding-delivery-method-configurations)
   - [Shared Delivery Method Options](#shared-delivery-method-options)
 - [Sending Notifications](#-sending-notifications)
 - [Custom Noticed Model Methods](#custom-noticed-model-methods)
@@ -381,6 +382,42 @@ module IosNotifier
     end
   end
 end
+```
+
+#### Inheriting and Overriding Delivery Method Configurations
+
+Delivery methods are inherited by subclasses. A subclass can change only the entries it needs by declaring the delivery method again:
+
+```ruby
+class BaseNotifier < Noticed::Event
+  deliver_by :archive, format: {revision: "A"}, wait: 10.minutes
+end
+
+class RegionalNotifier < BaseNotifier
+  deliver_by :archive, format: {revision: "B"}
+  # `wait` is still inherited, while `format[:revision]` is overridden.
+end
+```
+
+The override is local to the subclass. The parent, its existing notifications, and sibling subclasses keep their original configuration. Nested hashes are merged entry by entry, so an override of `format[:revision]` does not discard the other keys in `format`.
+
+Configuration is resolved lazily. If the parent later adds an entry the child has not overridden, new child jobs see it. Each delivery job captures the effective configuration when it is built, so changing a parent policy afterwards does not alter jobs that were already prepared.
+
+Explicitly clearing an inherited entry uses `nil` (or `delete` / `clear_option`) and is retained by deeper subclasses:
+
+```ruby
+class CompactNotifier < RegionalNotifier
+  deliver_by :archive, format: {revision: nil}
+end
+```
+
+Use `config.remove_override(:format, :revision)` (or `delete` on an existing local entry) to remove a local override and fall back to the inherited value. `source`, `source_type`, `overridden?`, and `cleared?` report which class supplied an entry:
+
+```ruby
+config = RegionalNotifier.delivery_methods[:archive].config
+config.source(:format, :revision)       # => RegionalNotifier
+config.source_type(:wait)               # => :inherited
+config.overridden_paths                 # => [[:format, :revision]]
 ```
 
 #### Shared Delivery Method Options
