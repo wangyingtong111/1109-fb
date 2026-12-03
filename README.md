@@ -1130,6 +1130,49 @@ end
 Note that errors in composed interactions have a few tricky cases. See [the
 errors section][] for more information about them.
 
+### Precheck and confirm
+
+Sometimes the world changes between the moment inputs are validated and the
+moment the work actually runs. `precheck` validates the inputs and evaluates
+declared conditions without executing anything, and registers a credential.
+`confirm` re-evaluates everything against current state before executing, so
+stale choices are rejected before any work happens.
+
+```ruby
+class RegisterEntry < ActiveInteraction::Base
+  string :area
+
+  precheck_condition :area do
+    office = Office.find_by(area: area)
+    errors.add(:area, :not_accepting) unless office&.accepting?
+    { office_status: office&.status }
+  end
+
+  def execute
+    Entry.create!(area: area)
+  end
+end
+
+precheck = RegisterEntry.precheck(area: 'west')
+precheck.token # => "d7d0..." (nil if the precheck failed)
+
+# ...later, possibly after external state changed...
+confirmation = RegisterEntry.confirm(precheck.token)
+if confirmation.valid?
+  confirmation.receipt.result  # the entry
+  confirmation.receipt.context # the conditions as last confirmed
+else
+  confirmation.stale_conditions # => [:area] needs a new precheck
+end
+```
+
+A condition block runs in the interaction instance. Errors added inside it
+fail the precheck or the confirmation, and its return value is captured into
+the precheck and receipt contexts. Confirming executes at most once per
+credential: repeating a confirmation returns the original receipt. Unknown
+and cancelled (`precheck.cancel`) credentials produce a clear invalid result.
+`run` and `run!` are unaffected and keep executing directly.
+
 ### Defaults
 
 The default value for an input can take on many different forms. Setting the

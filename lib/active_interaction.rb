@@ -13,9 +13,13 @@ end
 require_relative 'active_interaction/version'
 require_relative 'active_interaction/exceptions'
 require_relative 'active_interaction/errors'
+require_relative 'active_interaction/precheck'
+require_relative 'active_interaction/receipt'
+require_relative 'active_interaction/confirmation'
 
 require_relative 'active_interaction/concerns/active_modelable'
 require_relative 'active_interaction/concerns/active_recordable'
+require_relative 'active_interaction/concerns/confirmable'
 require_relative 'active_interaction/concerns/hashable'
 require_relative 'active_interaction/concerns/missable'
 require_relative 'active_interaction/concerns/runnable'

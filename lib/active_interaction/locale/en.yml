@@ -5,6 +5,8 @@ en:
         invalid: is invalid
         invalid_type: is not a valid %{type}
         missing: is required
+        precheck_cancelled: precheck was cancelled
+        precheck_not_found: precheck not found
     types:
       array: array
       boolean: boolean

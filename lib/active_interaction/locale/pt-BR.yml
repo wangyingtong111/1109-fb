@@ -5,6 +5,8 @@ pt-BR:
         invalid: é inválido
         invalid_type: não é um(a) %{type} válido(a)
         missing: é obrigatório
+        precheck_cancelled: a verificação prévia foi cancelada
+        precheck_not_found: verificação prévia não encontrada
     types:
       array: array
       boolean: boolean

@@ -5,6 +5,8 @@ ja:
         invalid: は無効です
         invalid_type: は無効な %{type} です
         missing: が必要です
+        precheck_cancelled: 事前チェックはキャンセルされました
+        precheck_not_found: 事前チェックが見つかりません
     types:
       array: 配列
       boolean: ブール

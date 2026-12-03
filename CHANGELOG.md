@@ -1,3 +1,13 @@
+# Unreleased
+
+## Added
+
+ - Two-phase precheck/confirm flow. `precheck` validates inputs and evaluates
+   declared `precheck_condition`s without executing, registering a credential.
+   `confirm` re-checks everything against current state before executing at
+   most once per credential, and returns a receipt tying the confirmed
+   conditions to the result.
+
 # [5.5.0][] (2025-02-02)
 
 ## Added

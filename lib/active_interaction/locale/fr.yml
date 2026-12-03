@@ -5,6 +5,8 @@ fr:
         invalid: est invalide
         invalid_type: a un type invalide (%{type})
         missing: est obligatoire
+        precheck_cancelled: le pré-contrôle a été annulé
+        precheck_not_found: pré-contrôle introuvable
     types:
       array: tableau
       boolean: booléen

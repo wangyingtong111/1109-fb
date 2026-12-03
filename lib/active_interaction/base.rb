@@ -28,6 +28,7 @@ module ActiveInteraction
   class Base
     include ActiveModelable
     include ActiveRecordable
+    include Confirmable
     include Runnable
 
     define_callbacks :filter
