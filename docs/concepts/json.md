@@ -224,6 +224,43 @@ Using the string caching feature results in performance improvements, but increa
     3. There is some overhead to looking up the cache, which is normally worth it to avoid constructing strings.
     However, if you know there will be very few repeated strings in your data, you might get a performance boost by disabling this setting with `cache_strings=False`.
 
+### Incremental Array Receipts
+
+Use [`TypeAdapter.json_array_stream()`][pydantic.type_adapter.TypeAdapter.json_array_stream] when a JSON array is produced in local chunks and the final record can be truncated.
+The reader keeps the accumulated text, identifies top-level record boundaries without descending into nested arrays or objects, and validates each confirmed prefix with the same `TypeAdapter`.
+
+Unlike `experimental_allow_partial`, a complete but business-invalid record is not silently omitted:
+
+```python
+from pydantic import TypeAdapter
+
+archive = TypeAdapter(list[int]).json_array_stream()
+
+receipt = archive.feed('[1,2,')
+print(receipt.status, receipt.accepted, receipt.pending_index)
+#> pending [1, 2] 2
+
+receipt = archive.feed('3]')
+print(receipt.status, receipt.accepted, receipt.added)
+#> valid [1, 2, 3] ((2, 3),)
+```
+
+The `added` field contains only records newly accepted by that update, so a later chunk does not rewrite the already accepted prefix.
+A complete invalid record is reported at its stable top-level index:
+
+```python
+invalid_archive = TypeAdapter(list[int]).json_array_stream()
+receipt = invalid_archive.feed('[1,2,"bad"]')
+print(receipt.status, receipt.accepted, receipt.invalid_index)
+#> invalid [1, 2] 2
+print(receipt.records[2].error_type)
+#> int_parsing
+```
+
+Call `JsonArrayStream.close()` when the input ends to obtain a final `valid`, `invalid`, or `incomplete` receipt.
+An explicitly failed row can be replaced with `JsonArrayStream.revise()`; earlier receipts remain available in `JsonArrayStream.history`.
+The regular [`TypeAdapter.validate_json()`][pydantic.type_adapter.TypeAdapter.validate_json] behavior remains unchanged for complete messages.
+
 ## JSON Serialization
 
 ??? api "API Documentation"

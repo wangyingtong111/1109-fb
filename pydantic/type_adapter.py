@@ -25,6 +25,7 @@ from pydantic.main import BaseModel, IncEx
 from ._internal import _config, _generate_schema, _mock_val_ser, _namespace_utils, _repr, _typing_extra, _utils
 from .config import ConfigDict, ExtraValues
 from .errors import PydanticUndefinedAnnotation
+from .json_array_stream import JsonArrayStream
 from .json_schema import (
     DEFAULT_REF_TEMPLATE,
     GenerateJsonSchema,
@@ -469,6 +470,42 @@ class TypeAdapter(Generic[T]):
             extra=extra,
             context=context,
             allow_partial=experimental_allow_partial,
+            by_alias=by_alias,
+            by_name=by_name,
+        )
+
+    def json_array_stream(
+        self,
+        *,
+        strict: bool | None = None,
+        extra: ExtraValues | None = None,
+        context: Any | None = None,
+        by_alias: bool | None = None,
+        by_name: bool | None = None,
+    ) -> JsonArrayStream[T]:
+        """Create a stateful incremental reader for a JSON array archive.
+
+        Use this instead of [`validate_json`][pydantic.type_adapter.TypeAdapter.validate_json]
+        when array records arrive in chunks and the final record may be truncated.
+        Each receipt exposes the validated prefix, the stable top-level boundary
+        index, and the unaccepted partial text. Complete records are validated by
+        this adapter with the same options as `validate_json`.
+
+        Args:
+            strict: Whether to strictly check types.
+            extra: Whether to ignore, allow, or forbid extra data during model validation.
+            context: Additional context to use during validation.
+            by_alias: Whether to use the field's alias when validating against the provided input data.
+            by_name: Whether to use the field's name when validating against the provided input data.
+
+        Returns:
+            A `JsonArrayStream` bound to this adapter and validation options.
+        """
+        return JsonArrayStream(
+            self,
+            strict=strict,
+            extra=extra,
+            context=context,
             by_alias=by_alias,
             by_name=by_name,
         )

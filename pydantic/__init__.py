@@ -43,6 +43,7 @@ if TYPE_CHECKING:
         field_validator,
         model_validator,
     )
+    from .json_array_stream import JsonArrayReceipt, JsonArrayRecord, JsonArrayStream
     from .json_schema import WithJsonSchema
     from .main import *
     from .networks import *
@@ -199,6 +200,9 @@ __all__ = (
     'FailFast',
     # type_adapter
     'TypeAdapter',
+    'JsonArrayStream',
+    'JsonArrayReceipt',
+    'JsonArrayRecord',
     # version
     '__version__',
     'VERSION',
@@ -360,6 +364,9 @@ _dynamic_imports: 'dict[str, tuple[str, str]]' = {
     'FailFast': (__spec__.parent, '.types'),
     # type_adapter
     'TypeAdapter': (__spec__.parent, '.type_adapter'),
+    'JsonArrayStream': (__spec__.parent, '.json_array_stream'),
+    'JsonArrayReceipt': (__spec__.parent, '.json_array_stream'),
+    'JsonArrayRecord': (__spec__.parent, '.json_array_stream'),
     # warnings
     'PydanticDeprecatedSince20': (__spec__.parent, '.warnings'),
     'PydanticDeprecatedSince211': (__spec__.parent, '.warnings'),
