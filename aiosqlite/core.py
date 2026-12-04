@@ -19,7 +19,7 @@ from warnings import warn
 from .context import contextmanager
 from .cursor import Cursor
 
-__all__ = ["connect", "Connection", "Cursor"]
+__all__ = ["connect", "Connection", "Cursor", "Transaction"]
 
 AuthorizerCallback = Callable[[int, str, str, str, str], int]
 
@@ -89,6 +89,14 @@ class Connection:
         self._iter_chunk_size = iter_chunk_size
         self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
 
+        # Explicit transaction scope state. While a scope is active, the owning
+        # task runs its statements inside the transaction, and operations from
+        # any other task are deferred until the scope completes.
+        self._tx_owner: Optional[asyncio.Task] = None
+        self._tx_stack: list[str] = []
+        self._tx_seq = 0
+        self._tx_cond: Optional[asyncio.Condition] = None
+
         if loop is not None:
             warn(
                 "aiosqlite.Connection no longer uses the `loop` parameter",
@@ -138,6 +146,21 @@ class Connection:
 
         return self._connection
 
+    def _check_manual_transaction(self, operation: str) -> None:
+        """Forbid manual transaction control from within a transaction scope."""
+        owner = self._tx_owner
+        if owner is not None and owner is asyncio.current_task():
+            raise RuntimeError(
+                f"cannot {operation} while a transaction scope is active; "
+                "exit the scope from `Connection.transaction()` instead"
+            )
+
+    def _transaction_cond(self) -> asyncio.Condition:
+        """Lazily create the condition variable within a running event loop."""
+        if self._tx_cond is None:
+            self._tx_cond = asyncio.Condition()
+        return self._tx_cond
+
     def _execute_insert(self, sql: str, parameters: Any) -> Optional[sqlite3.Row]:
         cursor = self._conn.execute(sql, parameters)
         cursor.execute("SELECT last_insert_rowid()")
@@ -149,6 +172,22 @@ class Connection:
 
     async def _execute(self, fn, *args, **kwargs):
         """Queue a function with the given arguments for execution."""
+        if not self._running or not self._connection:
+            raise ValueError("Connection closed")
+
+        owner = self._tx_owner
+        if owner is not None and owner is not asyncio.current_task():
+            # Another task owns an active transaction scope. Defer this
+            # operation until the scope completes so that its statements are
+            # not interleaved into the owner's transaction.
+            cond = self._transaction_cond()
+            async with cond:
+                await cond.wait_for(lambda: self._tx_owner is None)
+
+        return await self._execute_ungated(fn, *args, **kwargs)
+
+    async def _execute_ungated(self, fn, *args, **kwargs):
+        """Queue a function for execution without transaction scope checks."""
         if not self._running or not self._connection:
             raise ValueError("Connection closed")
 
@@ -190,11 +229,33 @@ class Connection:
 
     async def commit(self) -> None:
         """Commit the current transaction."""
+        self._check_manual_transaction("commit")
         await self._execute(self._conn.commit)
 
     async def rollback(self) -> None:
         """Roll back the current transaction."""
+        self._check_manual_transaction("rollback")
         await self._execute(self._conn.rollback)
+
+    def transaction(self) -> "Transaction":
+        """
+        Create an explicit transaction scope for this connection.
+
+        The scope is an async context manager. Statements executed by the
+        owning task while the scope is active become part of the transaction,
+        while operations from other tasks are deferred until the scope
+        completes. Scopes opened by the same owning task nest via savepoints:
+        an inner scope that fails rolls back only its own statements, and the
+        outer scope may continue. Exiting the outermost scope commits on
+        success, or rolls back everything if an exception is raised.
+
+        Example::
+
+            async with db.transaction():
+                await db.execute("insert into foo values (?)", (1,))
+                # committed here on clean exit, rolled back on exception
+        """
+        return Transaction(self)
 
     async def close(self) -> None:
         """Complete queued queries/cursors and close the connection."""
@@ -437,6 +498,106 @@ class Connection:
             progress=progress,
             name=name,
             sleep=sleep,
+        )
+
+
+class Transaction:
+    """
+    An explicit transaction scope on a shared connection.
+
+    Obtained from `Connection.transaction()`. While the scope is active, the
+    owning task's statements execute inside the transaction, and operations
+    submitted by other tasks are deferred until the scope completes. Scopes
+    nest per owning task using savepoints, so an inner scope can fail and roll
+    back without aborting the outer scope.
+    """
+
+    def __init__(self, conn: Connection) -> None:
+        self._conn = conn
+        self._savepoint: Optional[str] = None
+        self._active = False
+
+    def __repr__(self) -> str:
+        return f"<Transaction {self._savepoint} active={self._active}>"
+
+    @property
+    def active(self) -> bool:
+        """Whether the transaction scope is currently open."""
+        return self._active
+
+    async def __aenter__(self) -> "Transaction":
+        conn = self._conn
+        task = asyncio.current_task()
+        if conn._tx_owner is not task:
+            # Wait for any active scope owned by another task to complete,
+            # then claim ownership of the transaction for this task.
+            cond = conn._transaction_cond()
+            async with cond:
+                await cond.wait_for(lambda: conn._tx_owner is None)
+                conn._tx_owner = task
+
+        name = f"aiosqlite_tx_{conn._tx_seq}"
+        conn._tx_seq += 1
+        conn._tx_stack.append(name)
+        try:
+            await conn._execute_ungated(conn._conn.execute, f"SAVEPOINT {name}")
+        except BaseException:
+            conn._tx_stack.pop()
+            if not conn._tx_stack:
+                conn._tx_owner = None
+                cond = conn._transaction_cond()
+                async with cond:
+                    cond.notify_all()
+            raise
+
+        self._savepoint = name
+        self._active = True
+        return self
+
+    async def __aexit__(self, exc_type, exc_value, exc_tb) -> None:
+        conn = self._conn
+        name = self._savepoint
+        self._active = False
+        try:
+            if exc_type is None:
+                await conn._execute_ungated(
+                    conn._conn.execute, f"RELEASE SAVEPOINT {name}"
+                )
+            else:
+                # Roll back only this scope's statements; enclosing scopes
+                # owned by the same task remain usable.
+                await conn._execute_ungated(
+                    conn._conn.execute, f"ROLLBACK TO SAVEPOINT {name}"
+                )
+                await conn._execute_ungated(
+                    conn._conn.execute, f"RELEASE SAVEPOINT {name}"
+                )
+        finally:
+            if name in conn._tx_stack:
+                conn._tx_stack.remove(name)
+            if not conn._tx_stack:
+                conn._tx_owner = None
+                cond = conn._transaction_cond()
+                async with cond:
+                    cond.notify_all()
+
+    async def execute_fetchall(
+        self, sql: str, parameters: Optional[Iterable[Any]] = None
+    ) -> Iterable[sqlite3.Row]:
+        """
+        Execute a query as part of this transaction group and return all rows.
+
+        Unlike `Connection.execute_fetchall`, this may be awaited from any
+        task, including tasks other than the transaction owner. Cooperating
+        coroutines that explicitly wait on the group can use this to read
+        rows written by the group before the scope completes.
+        """
+        if not self._active:
+            raise RuntimeError("transaction scope is no longer active")
+        if parameters is None:
+            parameters = []
+        return await self._conn._execute_ungated(
+            self._conn._execute_fetchall, sql, parameters
         )
 
 
