@@ -89,4 +89,64 @@ RSpec.describe "Active Record WINDOW Query inspection" do
       end
     end
   end
+
+  describe "merging relations with window definitions" do
+    let(:report_one) do
+      Tag
+        .define_window(:current).partition_by(:user_id, order_by: :id)
+        .select_window(:row_number, over: :current, as: :id_position)
+    end
+
+    let(:report_two) do
+      Tag
+        .define_window(:current).partition_by(:user_id, order_by: :tag_number)
+        .select_window(:row_number, over: :current, as: :number_position)
+    end
+
+    context "when both relations share a window name with different definitions" do
+      let(:query) { report_one.merge(report_two).to_sql }
+
+      it "renames the incoming window and keeps both definitions" do
+        expect(query).to end_with("WINDOW current AS (PARTITION BY user_id ORDER BY id), current_1 AS (PARTITION BY user_id ORDER BY tag_number)")
+      end
+
+      it "points each projection at its own window" do
+        expect(query).to include('(ROW_NUMBER() OVER current) AS "id_position"')
+        expect(query).to include('(ROW_NUMBER() OVER current_1) AS "number_position"')
+      end
+
+      it "does not mutate either of the merged relations" do
+        report_one.merge(report_two)
+
+        expect(report_one.to_sql).to end_with("WINDOW current AS (PARTITION BY user_id ORDER BY id)")
+        expect(report_one.to_sql).to include('(ROW_NUMBER() OVER current) AS "id_position"')
+        expect(report_two.to_sql).to end_with("WINDOW current AS (PARTITION BY user_id ORDER BY tag_number)")
+        expect(report_two.to_sql).to include('(ROW_NUMBER() OVER current) AS "number_position"')
+      end
+
+      it "stays consistent when the merged query is nested under a query alias" do
+        nested_query = Tag.select("*").from(report_one.merge(report_two), :tags).to_sql
+
+        expect(nested_query).to include('(ROW_NUMBER() OVER current_1) AS "number_position"')
+        expect(nested_query).to include("current_1 AS (PARTITION BY user_id ORDER BY tag_number)")
+      end
+    end
+
+    context "when both relations share an identical window definition" do
+      it "reuses the definition and declares the window only once" do
+        query = report_one.merge(report_one).to_sql
+
+        expect(query.scan("current AS (").size).to eq(1)
+        expect(query.scan("ROW_NUMBER() OVER current").size).to eq(1)
+      end
+    end
+
+    context "when a single relation redeclares a window name" do
+      it "only declares the window name once" do
+        query = Tag.define_window(:w).partition_by(:user_id).define_window(:w).partition_by(:id).to_sql
+
+        expect(query.scan("w AS (").size).to eq(1)
+      end
+    end
+  end
 end

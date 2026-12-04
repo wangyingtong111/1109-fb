@@ -928,6 +928,32 @@ FROM "users"
 WINDOW number_window AS (PARTITION BY number ORDER BY id DESC)
 ```
 
+#### Merging Window Queries
+
+When two relations that each define a window are merged together, identical window
+definitions are reused and declared only once. If both relations happen to use the
+same window name for different definitions, the incoming window is automatically
+renamed (ex: `current` becomes `current_1`) and its `OVER` references are updated,
+so each projection keeps its own partition/order and neither relation is mutated.
+
+```ruby
+report_one = User.define_window(:current).partition_by(:number, order_by: :id)
+                 .select_window(:row_number, over: :current, as: :id_position)
+report_two = User.define_window(:current).partition_by(:number, order_by: { id: :desc })
+                 .select_window(:row_number, over: :current, as: :reverse_position)
+
+report_one.merge(report_two)
+```
+
+Query Output
+```sql
+SELECT (ROW_NUMBER() OVER current)   AS "id_position",
+       (ROW_NUMBER() OVER current_1) AS "reverse_position"
+FROM "users"
+WINDOW current   AS (PARTITION BY number ORDER BY id),
+       current_1 AS (PARTITION BY number ORDER BY id DESC)
+```
+
 ## License
 
 The gem is available as open source under the terms of the [MIT License](https://opensource.org/licenses/MIT).

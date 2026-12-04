@@ -22,6 +22,8 @@ module ActiveRecordExtended
           merge_union!
           merge_windows!
           super
+          rewrite_merged_window_selects!
+          relation
         end
 
         def merge_union!
@@ -35,7 +37,13 @@ module ActiveRecordExtended
         def merge_windows!
           return unless other.window_values?
 
-          relation.window_values |= other.window_values
+          @window_renames = relation.merge_window_values!(other.window_values)
+        end
+
+        def rewrite_merged_window_selects!
+          return if @window_renames.blank?
+
+          relation.rewrite_window_references!(other.select_values, @window_renames)
         end
 
         def merge_ctes!

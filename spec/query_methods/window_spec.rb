@@ -65,5 +65,42 @@ RSpec.describe "Active Record Window Function Query Methods" do
         expect(base_results).to match(other_results)
       end
     end
+
+    context "when merging two reports that define the same window name" do
+      let(:report_one) do
+        Tag
+          .define_window(:current).partition_by(:user_id, order_by: :id)
+          .select_window(:row_number, over: :current, as: :id_position)
+      end
+
+      let(:report_two) do
+        Tag
+          .define_window(:current).partition_by(:user_id, order_by: { tag_number: :desc })
+          .select_window(:row_number, over: :current, as: :number_position)
+      end
+
+      it "computes each projection against its own window definition" do
+        results = report_one.merge(report_two).select(:id).index_by(&:id)
+
+        expect(results[tag_one.id].id_position).to eq(1)
+        expect(results[tag_one.id].number_position).to eq(2)
+        expect(results[tag_three.id].id_position).to eq(2)
+        expect(results[tag_three.id].number_position).to eq(1)
+
+        expect(results[tag_two.id].id_position).to eq(1)
+        expect(results[tag_two.id].number_position).to eq(2)
+        expect(results[tag_four.id].id_position).to eq(2)
+        expect(results[tag_four.id].number_position).to eq(1)
+      end
+
+      it "keeps the first relation's own structure when compiled alone" do
+        report_one.merge(report_two).to_a
+
+        results = report_one.select(:id).index_by(&:id)
+        expect(results[tag_one.id].id_position).to eq(1)
+        expect(results[tag_three.id].id_position).to eq(2)
+        expect(results[tag_one.id].attributes).not_to have_key("number_position")
+      end
+    end
   end
 end
