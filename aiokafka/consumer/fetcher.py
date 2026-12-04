@@ -54,7 +54,9 @@ class OffsetResetStrategy:
 
 
 class FetchResult:
-    def __init__(self, tp, *, assignment, partition_records, backoff):
+    def __init__(
+        self, tp, *, assignment, partition_records, backoff, fetch_generation=None
+    ):
         self._topic_partition = tp
         self._partition_records = partition_records
 
@@ -62,6 +64,9 @@ class FetchResult:
         self._backoff = backoff
 
         self._assignment = assignment
+        # The relocation generation this result belongs to. ``None`` means
+        # the result is not bound to any particular generation.
+        self._fetch_generation = fetch_generation
 
     def calculate_backoff(self):
         lifetime = time.monotonic() - self._created
@@ -82,6 +87,14 @@ class FetchResult:
             tp = self._topic_partition
             tp_state = assignment.state_value(tp)
             if tp_state.paused:
+                return_result = False
+            elif (
+                self._fetch_generation is not None
+                and tp_state.fetch_generation != self._fetch_generation
+            ):
+                # The partition was relocated after this result was
+                # buffered. Only data fetched for the new request may be
+                # delivered or move the position.
                 return_result = False
             else:
                 position = tp_state.position
@@ -732,6 +745,23 @@ class Fetcher:
 
     async def _proc_fetch_request(self, assignment, node_id, request):
         needs_wakeup = False
+        # Capture the requested offsets together with the current relocation
+        # generation of each partition *before* the request is sent. If the
+        # partition is relocated (`seek` with `force_refresh`) while the
+        # request is in flight, the response must be discarded even if the
+        # fetch offset still matches the position: only a fetch issued after
+        # the relocation may confirm it.
+        fetch_offsets = {}
+        fetch_generations = {}
+        for topic, partitions in request.topics:
+            for partition, offset, _ in partitions:
+                tp = TopicPartition(topic, partition)
+                fetch_offsets[tp] = offset
+                tp_state = assignment.state_value(tp)
+                fetch_generations[tp] = (
+                    tp_state.fetch_generation if tp_state is not None else None
+                )
+
         try:
             response = await self._client.send(node_id, request)
         except Errors.KafkaError as err:
@@ -753,11 +783,6 @@ class Fetcher:
                 "Discarding fetch response since the assignment changed during fetch"
             )
             return False
-
-        fetch_offsets = {}
-        for topic, partitions in request.topics:
-            for partition, offset, _ in partitions:
-                fetch_offsets[TopicPartition(topic, partition)] = offset
 
         now_ms = int(1000 * time.time())
         # KIP-392 is only meaningful when the client advertises a rack and the
@@ -789,6 +814,14 @@ class Fetcher:
                         "position",
                         tp,
                         fetch_offset,
+                    )
+                    continue
+                if tp_state.fetch_generation != fetch_generations[tp]:
+                    log.debug(
+                        "Discarding fetch response for partition %s "
+                        "since it was relocated while the fetch was in "
+                        "flight",
+                        tp,
                     )
                     continue
 
@@ -844,6 +877,7 @@ class Fetcher:
                             partition_records=partition_records,
                             assignment=assignment,
                             backoff=self._prefetch_backoff,
+                            fetch_generation=fetch_generations[tp],
                         )
 
                         # We added at least 1 successful record
@@ -1299,11 +1333,18 @@ class Fetcher:
 
         return asyncio.gather(*waiters)
 
-    def seek_to(self, tp, offset):
+    def seek_to(self, tp, offset, *, force_refresh=False):
         """Force a position change to specific offset. Called from
         `Consumer.seek()` API.
+
+        If ``force_refresh`` is set, the partition is treated as relocated
+        even when ``offset`` equals the current position: buffered records
+        for this partition are dropped and any fetch already in flight will
+        be discarded, so the next records are guaranteed to come from a
+        fetch issued after this call. Only this partition is affected,
+        buffered data of other partitions is preserved.
         """
-        self._subscriptions.seek(tp, offset)
+        self._subscriptions.seek(tp, offset, force_refresh=force_refresh)
         if tp in self._records:
             del self._records[tp]
 

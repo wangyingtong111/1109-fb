@@ -144,6 +144,30 @@ async def test_seek(subscription_state):
     assert assignment.state_value(tp).position == 1000
 
 
+async def test_seek_force_refresh(subscription_state):
+    tp = TopicPartition("topic1", 0)
+    subscription_state.assign_from_user({tp})
+
+    assignment = subscription_state.subscription.assignment
+    tp_state = assignment.state_value(tp)
+
+    subscription_state.seek(tp, 1000)
+    assert tp_state.position == 1000
+    assert tp_state.fetch_generation == 0
+
+    # Plain seek to the same offset does not count as a relocation
+    subscription_state.seek(tp, 1000)
+    assert tp_state.fetch_generation == 0
+
+    # Explicit relocation is tracked even if the offset did not change
+    subscription_state.seek(tp, 1000, force_refresh=True)
+    assert tp_state.position == 1000
+    assert tp_state.fetch_generation == 1
+
+    subscription_state.seek(tp, 1000, force_refresh=True)
+    assert tp_state.fetch_generation == 2
+
+
 async def test_assigned_partitions(subscription_state):
     assert subscription_state.assigned_partitions() == set()
     subscription_state.subscribe(topics={"tp1"})

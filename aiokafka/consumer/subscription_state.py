@@ -229,13 +229,18 @@ class SubscriptionState:
 
     # Fetcher callable API:
 
-    def seek(self, tp: TopicPartition, offset: int):
+    def seek(self, tp: TopicPartition, offset: int, *, force_refresh: bool = False):
         """Force reset of position to the specified offset.
+
+        If ``force_refresh`` is set the partition is treated as relocated
+        even when ``offset`` equals the current position: any data fetched
+        before this call is considered stale and only a fetch issued after
+        it may confirm the new position.
 
         Caller: Consumer, Fetcher
         Affects: TopicPartitionState.position
         """
-        self._assigned_state(tp).seek(offset)
+        self._assigned_state(tp).seek(offset, force_refresh=force_refresh)
 
     # Waiters
 
@@ -462,6 +467,11 @@ class TopicPartitionState:
         self.timestamp = None  # timestamp of last poll
         self._position = None  # The current position of the topic
         self._position_fut = asyncio.get_running_loop().create_future()
+        # Incremented on every explicit relocation request (`seek` with
+        # `force_refresh`). Allows the Fetcher to tell apart fetch responses
+        # issued before and after the relocation, even if the fetch offset
+        # did not change.
+        self._fetch_generation = 0
 
         # Will be set by `seek_to_beginning` or `seek_to_end` if called by user
         # or by Fetcher after confirming that current position is no longer
@@ -490,6 +500,12 @@ class TopicPartitionState:
     def position(self) -> int:
         assert self._position is not None
         return self._position
+
+    @property
+    def fetch_generation(self) -> int:
+        """Monotonic counter of explicit relocation requests for this
+        partition."""
+        return self._fetch_generation
 
     @property
     def awaiting_reset(self):
@@ -542,11 +558,13 @@ class TopicPartitionState:
         if not self._position_fut.done():
             self._position_fut.set_result(None)
 
-    def seek(self, position: int):
+    def seek(self, position: int, *, force_refresh: bool = False):
         """Called by Consumer to force position to a specific offset"""
         self._position = position
         self._reset_strategy = None
         self._status = PartitionStatus.CONSUMING
+        if force_refresh:
+            self._fetch_generation += 1
         if not self._position_fut.done():
             self._position_fut.set_result(None)
 

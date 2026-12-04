@@ -372,6 +372,181 @@ class TestFetcher(unittest.TestCase):
         return fetcher, tp1, tp2, messages
 
     @run_until_complete
+    async def test_proc_fetch_request_force_refresh(self):
+        client = AIOKafkaClient(bootstrap_servers=[])
+        subscriptions = SubscriptionState()
+        fetcher = Fetcher(client, subscriptions, auto_offset_reset="latest")
+        self.add_cleanup(fetcher.close)
+
+        tp = TopicPartition("test", 0)
+        tp2 = TopicPartition("test", 1)
+
+        def make_batch(offset, value):
+            builder = DefaultRecordBatchBuilder(
+                magic=2,
+                compression_type=0,
+                batch_size=99999999,
+                is_transactional=0,
+                producer_id=-1,
+                producer_epoch=-1,
+                base_sequence=0,
+            )
+            builder.append(
+                offset=offset, value=value, key=None, timestamp=None, headers=[]
+            )
+            return bytes(builder.build())
+
+        req = FetchRequest(
+            -1,  # replica_id
+            100,
+            100,
+            [(tp.topic, [(tp.partition, 4, 100000)])],
+        )
+        req2 = FetchRequest(
+            -1,  # replica_id
+            100,
+            100,
+            [(tp2.topic, [(tp2.partition, 0, 100000)])],
+        )
+
+        fetch_response = FetchResponse(
+            [("test", [(0, 0, 9, make_batch(4, b"first"))])]
+        )
+
+        async def send(node, request):
+            return fetch_response
+
+        client.send = mock.MagicMock()
+        client.send.side_effect = send
+
+        subscriptions.assign_from_user({tp, tp2})
+        assignment = subscriptions.subscription.assignment
+
+        # The partition already has a first buffer fetched at offset 4
+        subscriptions.seek(tp, 4)
+        needs_wakeup = await fetcher._proc_fetch_request(assignment, 0, req)
+        self.assertTrue(needs_wakeup)
+        self.assertIn(tp, fetcher._records)
+
+        # Explicit relocation to the same offset drops the local buffer...
+        fetcher.seek_to(tp, 4, force_refresh=True)
+        self.assertNotIn(tp, fetcher._records)
+
+        # ...and a fetch that was still in flight from before the relocation
+        # is discarded, even though its offset matches the new position
+        send_started = asyncio.Event()
+        send_release = asyncio.Event()
+
+        async def gated_send(node, request):
+            send_started.set()
+            await send_release.wait()
+            return fetch_response
+
+        client.send.side_effect = gated_send
+        stale_task = asyncio.create_task(
+            fetcher._proc_fetch_request(assignment, 0, req)
+        )
+        await send_started.wait()
+        fetcher.seek_to(tp, 4, force_refresh=True)
+        send_release.set()
+        needs_wakeup = await stale_task
+        self.assertFalse(needs_wakeup)
+        self.assertNotIn(tp, fetcher._records)
+
+        # Only a fetch issued after the relocation confirms the new position
+        client.send.side_effect = send
+        needs_wakeup = await fetcher._proc_fetch_request(assignment, 0, req)
+        self.assertTrue(needs_wakeup)
+        buf = fetcher._records[tp]
+        self.assertEqual(buf.getone().value, b"first")
+
+        # A buffered result is bound to its relocation generation: if the
+        # partition is relocated underneath it, it neither delivers data nor
+        # moves the position
+        fetcher.seek_to(tp, 4)
+        needs_wakeup = await fetcher._proc_fetch_request(assignment, 0, req)
+        self.assertTrue(needs_wakeup)
+        buf = fetcher._records[tp]
+        subscriptions.seek(tp, 5, force_refresh=True)
+        self.assertIsNone(buf.getone())
+        tp_state = assignment.state_value(tp)
+        self.assertEqual(tp_state.position, 5)
+        fetcher._records.clear()
+
+        # Plain seek to the same offset keeps the old behaviour: an
+        # in-flight fetch at the same offset is still accepted
+        fetcher.seek_to(tp, 4)
+        send_started.clear()
+        send_release.clear()
+        client.send.side_effect = gated_send
+        compat_task = asyncio.create_task(
+            fetcher._proc_fetch_request(assignment, 0, req)
+        )
+        await send_started.wait()
+        fetcher.seek_to(tp, 4)
+        send_release.set()
+        needs_wakeup = await compat_task
+        self.assertTrue(needs_wakeup)
+        self.assertIn(tp, fetcher._records)
+        fetcher._records.clear()
+
+        # Relocation mid-consumption: part of the buffer was consumed, the
+        # rest is dropped and stale in-flight data is discarded as well
+        fetch_response = FetchResponse(
+            [("test", [(0, 0, 9, make_batch(4, b"again"))])]
+        )
+        client.send.side_effect = send
+        fetcher.seek_to(tp, 4, force_refresh=True)
+        needs_wakeup = await fetcher._proc_fetch_request(assignment, 0, req)
+        self.assertTrue(needs_wakeup)
+        buf = fetcher._records[tp]
+        self.assertEqual(buf.getone().value, b"again")
+        self.assertEqual(tp_state.position, 5)
+        fetcher.seek_to(tp, 4, force_refresh=True)
+        self.assertNotIn(tp, fetcher._records)
+
+        # Relocating one partition does not affect unread data of others
+        subscriptions.seek(tp2, 0)
+        fetch_response = FetchResponse(
+            [("test", [(1, 0, 9, make_batch(0, b"other"))])]
+        )
+        needs_wakeup = await fetcher._proc_fetch_request(assignment, 0, req2)
+        self.assertTrue(needs_wakeup)
+        self.assertIn(tp2, fetcher._records)
+        fetcher.seek_to(tp, 4, force_refresh=True)
+        self.assertIn(tp2, fetcher._records)
+        self.assertEqual(fetcher._records[tp2].getone().value, b"other")
+
+        # Consecutive relocations: only the fetch bound to the last one is
+        # accepted, every intermediate round is discarded
+        fetch_response = FetchResponse(
+            [("test", [(0, 0, 9, make_batch(4, b"latest"))])]
+        )
+        gates = []
+
+        async def queued_send(node, request):
+            gate = asyncio.Event()
+            gates.append(gate)
+            await gate.wait()
+            return fetch_response
+
+        client.send.side_effect = queued_send
+        fetcher.seek_to(tp, 4, force_refresh=True)
+        task1 = asyncio.create_task(fetcher._proc_fetch_request(assignment, 0, req))
+        while len(gates) < 1:
+            await asyncio.sleep(0.01)
+        fetcher.seek_to(tp, 4, force_refresh=True)
+        task2 = asyncio.create_task(fetcher._proc_fetch_request(assignment, 0, req))
+        while len(gates) < 2:
+            await asyncio.sleep(0.01)
+        gates[0].set()
+        self.assertFalse(await task1)
+        self.assertNotIn(tp, fetcher._records)
+        gates[1].set()
+        self.assertTrue(await task2)
+        self.assertEqual(fetcher._records[tp].getone().value, b"latest")
+
+    @run_until_complete
     async def test_fetched_records_error_after_data(self):
         # Test error after some data. fetched_records should not discard data.
         fetcher, _tp1, tp2, messages = self._setup_error_after_data()

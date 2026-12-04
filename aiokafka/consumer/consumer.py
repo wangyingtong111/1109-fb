@@ -761,13 +761,20 @@ class AIOKafkaConsumer:
         assignment = self._subscription.subscription.assignment
         return assignment.state_value(partition).timestamp
 
-    def seek(self, partition, offset):
+    def seek(self, partition, offset, *, force_refresh=False):
         """Manually specify the fetch offset for a :class:`.TopicPartition`.
 
         Overrides the fetch offsets that the consumer will use on the next
         :meth:`getmany`/:meth:`getone` call. If this API is invoked for the same
         partition more than once, the latest offset will be used on the next
         fetch.
+
+        If ``force_refresh`` is set, the partition is treated as relocated
+        even when ``offset`` equals the current position: records already
+        buffered or in flight for this partition are discarded and the next
+        records are guaranteed to come from a new fetch issued after this
+        call. Only the specified partition is affected; unread data of other
+        partitions keeps being consumed in the existing order.
 
         Note:
             You may lose data if this API is arbitrarily used in the middle
@@ -777,6 +784,9 @@ class AIOKafkaConsumer:
         Arguments:
             partition (TopicPartition): partition for seek operation
             offset (int): message offset in partition
+            force_refresh (bool): discard locally fetched data for the
+                partition and re-fetch from the broker, even if ``offset``
+                equals the current position. Default: False.
 
         Raises:
             ValueError: if offset is not a positive integer
@@ -791,7 +801,7 @@ class AIOKafkaConsumer:
         if not isinstance(offset, int) or offset < 0:
             raise ValueError("Offset must be a positive integer")
         log.debug("Seeking to offset %s for partition %s", offset, partition)
-        self._fetcher.seek_to(partition, offset)
+        self._fetcher.seek_to(partition, offset, force_refresh=force_refresh)
 
     async def seek_to_beginning(self, *partitions):
         """Seek to the oldest available offset for partitions.
