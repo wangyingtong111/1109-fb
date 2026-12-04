@@ -167,6 +167,33 @@ $ dotenv run -- python foo.py
 
 Run `dotenv --help` for more information about the options and subcommands.
 
+#### Cancelling inherited variables
+
+A key-only line without an `=` (for example `COLOR`) represents a missing
+value and is ignored by `dotenv run` by default, so the command keeps
+inheriting `COLOR` from the parent environment. Pass `--unset-bare-keys` to
+opt into explicit cancel-inheritance semantics: every key-only declaration
+is treated as an unset marker and the named variable is removed from the
+environment snapshot passed to the command. The calling (parent) process and
+its environment are never modified.
+
+An empty assignment such as `ZONE=` is still passed through as an empty
+string. Variable expansion evaluates against the synthesized snapshot, so a
+reference whose key was canceled falls back to its default: with
+`COLOR` canceled, `DEPENDENT=${COLOR:-fallback}` expands to `fallback`.
+
+On Windows environment keys compare case-insensitively, so a `COLOR`
+declaration also removes any inherited `Color` (or other case variant) from
+the command snapshot; on other platforms keys stay case-sensitive and only
+the exact spelling is removed. The CLI writes a notice to stderr when the
+mode is in effect. The flag is opt-in: the historical behavior of key-only
+lines, the `--override`/`--no-override` switch, and all other invocations
+remain unchanged.
+
+```shell
+$ dotenv run --unset-bare-keys -- python foo.py
+```
+
 ## File format
 
 The format is not formally specified and still improves over time. That being
@@ -211,6 +238,11 @@ such variables.
 
 This shouldn't be confused with `FOO=`, in which case the variable is associated
 with the empty string.
+
+For `dotenv run`, key-only lines stay ignored unless `--unset-bare-keys` is
+passed; with that flag they explicitly remove the matching inherited variable
+from the command environment instead. See
+[Cancelling inherited variables](#cancelling-inherited-variables) above.
 
 ### Variable expansion
 

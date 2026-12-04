@@ -333,8 +333,33 @@ def unset_key(
 def resolve_variables(
     values: Iterable[Tuple[str, Optional[str]]],
     override: bool,
+    *,
+    unset_keys: Optional[Iterable[str]] = None,
+    case_insensitive_unset: bool = False,
 ) -> Mapping[str, Optional[str]]:
+    """Resolve variable references in parsed ``(key, value)`` bindings.
+
+    ``unset_keys`` lists key-only declarations (``None`` values) that an
+    explicit run mode treats as cancellations of inherited variables.
+    Such keys are removed from the expansion view before references are
+    evaluated, so defaults (for example ``${COLOR:-fallback}``) follow the
+    synthesized environment instead of seeing a ``None`` marker.
+
+    When ``case_insensitive_unset`` is true, matching uses the platform's
+    case-folding rules (Windows): a ``COLOR`` declaration also cancels an
+    inherited ``Color`` key. On case-sensitive platforms callers leave this
+    false so only the exact spelling is removed.
+    """
     new_values: Dict[str, Optional[str]] = {}
+    canceled_keys = set(unset_keys or ())
+
+    def is_canceled(name: str) -> bool:
+        if name in canceled_keys:
+            return True
+        if case_insensitive_unset:
+            folded_name = name.casefold()
+            return any(key.casefold() == folded_name for key in canceled_keys)
+        return False
 
     for name, value in values:
         if value is None:
@@ -348,6 +373,13 @@ def resolve_variables(
             else:
                 env.update(new_values)
                 env.update(os.environ)  # type: ignore
+
+            # Cancellation markers precede evaluation: drop every spelling
+            # that the target platform treats as the canceled key.
+            for env_key in list(env):
+                if is_canceled(env_key):
+                    del env[env_key]
+
             result = "".join(atom.resolve(env) for atom in atoms)
 
         new_values[name] = result

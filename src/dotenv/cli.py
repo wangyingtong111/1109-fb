@@ -18,7 +18,7 @@ except ImportError:
     )
     sys.exit(1)
 
-from .main import DotEnv, dotenv_values, set_key, unset_key
+from .main import DotEnv, dotenv_values, resolve_variables, set_key, unset_key
 from .version import __version__
 
 
@@ -34,6 +34,23 @@ def enumerate_env() -> Optional[str]:
         return None
     path = os.path.join(cwd, ".env")
     return path
+
+
+def remove_env_key(env: Dict[str, str], key: str, *, case_insensitive: bool) -> None:
+    """Remove ``key`` from a copied environment mapping.
+
+    Environment variables compare case-insensitively on Windows, so a
+    cancellation declaration spelled ``COLOR`` must also remove an inherited
+    ``Color`` entry. On case-sensitive platforms only the exact spelling is
+    removed.
+    """
+    if case_insensitive:
+        folded_key = key.casefold()
+        for existing_key in list(env):
+            if existing_key.casefold() == folded_key:
+                del env[existing_key]
+    else:
+        env.pop(key, None)
 
 
 @click.group()
@@ -190,39 +207,98 @@ def unset(ctx: click.Context, key: Any) -> None:
     default=True,
     help="Override variables from the environment file with those from the .env file.",
 )
+@click.option(
+    "--unset-bare-keys",
+    "--unset-bare",
+    "--bare-keys-unset",
+    "--cancel-inherited",
+    "unset_bare_keys",
+    is_flag=True,
+    default=False,
+    help=(
+        "Treat key-only lines without an '=' (for example 'COLOR') as explicit "
+        "unset declarations: the named variable is removed from the environment "
+        "snapshot passed to the command, cancelling inheritance from the parent "
+        "process. An empty assignment such as 'ZONE=' still passes an empty value. "
+        "Disabled by default, so key-only lines keep being ignored."
+    ),
+)
 @click.argument("commandline", nargs=-1, type=click.UNPROCESSED)
-def run(ctx: click.Context, override: bool, commandline: tuple[str, ...]) -> None:
+def run(
+    ctx: click.Context,
+    override: bool,
+    unset_bare_keys: bool,
+    commandline: tuple[str, ...],
+) -> None:
     """Run command with environment variables present."""
     file = ctx.obj["FILE"]
     if not os.path.isfile(file):
         raise click.BadParameter(
             f"Invalid value for '-f' \"{file}\" does not exist.", ctx=ctx
         )
-    dotenv_as_dict = {
-        k: v
-        for (k, v) in DotEnv(file, override=override, encoding="utf-8").dict().items()
-        if v is not None and (override or k not in os.environ)
-    }
+
+    dotenv_as_dict: Dict[str, Optional[str]] = {}
+    if not unset_bare_keys:
+        # Historical behavior: key-only declarations parse to None and are
+        # ignored; only assigned values are added to the command environment.
+        for key, value in DotEnv(
+            file, override=override, encoding="utf-8"
+        ).dict().items():
+            if value is not None and (override or key not in os.environ):
+                dotenv_as_dict[key] = value
+    else:
+        # Explicit cancel-inheritance mode. Key-only lines become deletion
+        # markers (None) that run_command applies to the copied snapshot.
+        # Resolution runs against the same synthesized view so references to
+        # a canceled key fall back to their defaults.
+        dotenv_file = DotEnv(file, override=override, encoding="utf-8")
+        raw_values = list(dotenv_file.parse())
+        canceled_keys = [key for key, value in raw_values if value is None]
+        resolved = resolve_variables(
+            raw_values,
+            override=override,
+            unset_keys=canceled_keys,
+            case_insensitive_unset=(sys.platform == "win32"),
+        )
+        for key, value in resolved.items():
+            if value is None:
+                dotenv_as_dict[key] = None
+            elif override or key not in os.environ:
+                dotenv_as_dict[key] = value
 
     if not commandline:
         click.echo("No command given.")
         sys.exit(1)
 
+    marker_keys = [key for key, value in dotenv_as_dict.items() if value is None]
+    if marker_keys:
+        click.echo(
+            "dotenv run: unset-bare-keys is active; key-only declaration(s) "
+            "are unset for this command only: " + ", ".join(marker_keys),
+            err=True,
+        )
+
     run_command([*commandline, *ctx.args], dotenv_as_dict)
 
 
-def run_command(command: List[str], env: Dict[str, str]) -> None:
+def run_command(command: List[str], env: Dict[str, Optional[str]]) -> None:
     """Replace the current process with the specified command.
 
     Replaces the current process with the specified command and the variables from `env`
     added in the current environment variables.
+
+    A value of ``None`` in ``env`` is an explicit unset marker: the matching
+    key is removed from the environment snapshot. On Windows environment keys
+    compare case-insensitively, so every spelling variant is removed; on
+    other platforms only the exact key is removed.
 
     Parameters
     ----------
     command: List[str]
         The command and it's parameters
     env: Dict
-        The additional environment variables
+        The additional environment variables, or ``None`` markers for keys
+        that must not be inherited by the command
 
     Returns
     -------
@@ -230,10 +306,15 @@ def run_command(command: List[str], env: Dict[str, str]) -> None:
         This function does not return any value. It replaces the current process with the new one.
 
     """
-    # copy the current environment variables and add the vales from
-    # `env`
+    # Copy the current environment so the calling process (and its parent
+    # environment) is never modified by the run.
     cmd_env = os.environ.copy()
-    cmd_env.update(env)
+    case_insensitive_keys = sys.platform == "win32"
+    for key, value in env.items():
+        if value is None:
+            remove_env_key(cmd_env, key, case_insensitive=case_insensitive_keys)
+        else:
+            cmd_env[key] = value
 
     if sys.platform == "win32":
         # Resolve the command as suggested in Python's docs
