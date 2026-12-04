@@ -129,6 +129,140 @@ def set_flag(request: HttpRequest, flag_name: str, active: bool | None = True, s
     request.waffles[flag_name] = [active, session_only]
 
 
+_MISSING = object()
+
+
+class FlagScope:
+    """Temporarily override flag values on a request.
+
+    Applies the given values with ``set_flag`` when entered and, unless
+    ``commit()`` is called, restores exactly its own selections on exit:
+    previously known values are put back, and names that had no prior
+    selection are removed again. Values set by other code (permanent
+    ``set_flag`` calls or other scopes) are left alone.
+
+    Scopes nest. A committed scope hands its selections to the currently
+    active parent scope, which then owns their final fate; a scope
+    committed without a parent leaves its values on the request
+    permanently, so the middleware will persist them like any other
+    ``set_flag`` decision.
+
+    The scope object lets callers verify what happened on the request:
+    ``selections`` lists the values this scope is responsible for,
+    ``committed`` and ``finalized`` report its lifecycle, and ``restored``
+    records what each name was reset to when the scope exited.
+    """
+
+    def __init__(
+        self,
+        request: HttpRequest,
+        flags: dict[str, bool | None] | None = None,
+        session_only: bool = False,
+        **overrides: bool | None,
+    ) -> None:
+        self.request = request
+        self.session_only = session_only
+        self.overrides: dict[str, bool | None] = dict(flags or {})
+        self.overrides.update(overrides)
+        self._prior: dict[str, Any] = {}
+        self._selections: dict[str, list] = {}
+        self._restored: dict[str, Any] | None = None
+        self.committed = False
+        self.finalized = False
+        self._entered = False
+
+    def __enter__(self) -> FlagScope:
+        if self._entered:
+            raise RuntimeError('FlagScope cannot be re-entered')
+        self._entered = True
+        self._stack().append(self)
+        for name, active in self.overrides.items():
+            self._apply(name, [active, self.session_only])
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        stack = self._stack()
+        if self in stack:
+            stack.remove(self)
+        if self.committed:
+            if stack:
+                stack[-1]._adopt(self)
+            # Without a parent scope the selections simply stay on the
+            # request, becoming permanent decisions.
+        else:
+            self._revert()
+        self.finalized = True
+
+    def commit(self) -> None:
+        """Keep this scope's selections instead of reverting them on exit.
+
+        The selections are handed to the currently active parent scope,
+        or made permanent on the request if there is none.
+        """
+        self.committed = True
+
+    @property
+    def selections(self) -> dict[str, list]:
+        """Values this scope is responsible for, as ``[active, session_only]``."""
+        return {name: list(value) for name, value in self._selections.items()}
+
+    @property
+    def restored(self) -> dict[str, Any] | None:
+        """Prior values put back on exit, ``None`` for removed names.
+
+        ``None`` if the scope has not exited or was committed.
+        """
+        if self._restored is None:
+            return None
+        return dict(self._restored)
+
+    def _stack(self) -> list[FlagScope]:
+        stack = getattr(self.request, 'waffle_flag_scopes', None)
+        if stack is None:
+            stack = self.request.waffle_flag_scopes = []
+        return stack
+
+    def _apply(self, name: str, value: list) -> None:
+        waffles = getattr(self.request, 'waffles', {})
+        if name not in self._prior:
+            self._prior[name] = waffles.get(name, _MISSING)
+        set_flag(self.request, name, value[0], value[1])
+        self._selections[name] = value
+
+    def _adopt(self, child: FlagScope) -> None:
+        for name, prior in child._prior.items():
+            self._prior.setdefault(name, prior)
+        self._selections.update(child._selections)
+
+    def _revert(self) -> None:
+        waffles = getattr(self.request, 'waffles', {})
+        self._restored = {}
+        for name, prior in self._prior.items():
+            if prior is _MISSING:
+                waffles.pop(name, None)
+                self._restored[name] = None
+            else:
+                waffles[name] = prior
+                self._restored[name] = prior
+
+
+def temporary_flags(
+    request: HttpRequest,
+    flags: dict[str, bool | None] | None = None,
+    session_only: bool = False,
+    **overrides: bool | None,
+) -> FlagScope:
+    """Create a ``FlagScope`` temporarily overriding flag values on a request.
+
+    Example usage::
+
+        with temporary_flags(request, next=True) as preview:
+            ...
+
+    """
+    return FlagScope(request, flags=flags, session_only=session_only, **overrides)
+
+
 class AbstractBaseFlag(BaseModel):
     """A feature flag.
 
