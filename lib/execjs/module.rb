@@ -7,6 +7,14 @@ module ExecJS
   class ProgramError              < Error; end
   class RuntimeUnavailable < RuntimeError; end
 
+  class Error
+    attr_accessor :source_locations, :javascript_backtrace
+
+    def source_location
+      source_locations&.first
+    end
+  end
+
   class << self
     def runtime=(runtime)
       raise RuntimeUnavailable, "#{runtime.name} is unavailable on this system" unless runtime.available?

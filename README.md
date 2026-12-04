@@ -55,6 +55,43 @@ EXECJS_RUNTIME=Node ruby ...
 
 You can find the list of possible runtimes in [`lib/execjs/runtimes.rb`](https://github.com/rails/execjs/blob/master/lib/execjs/runtimes.rb).
 
+# Source labels and error locations
+
+When a context is compiled from a multi-line configuration and later evaluates
+temporary input, label each input with a stable logical name. The label is used
+in rewritten Ruby backtraces instead of the temporary generated file path:
+
+```ruby
+context = ExecJS.compile(config_source, filename: "config/base.js")
+
+context.call("configure")
+context.exec(temporary_source, filename: "scratch.js")
+context.eval(expression_source, label: "expression.js")
+```
+
+`filename`, `label`, `source_label`, `source_name`, and `name` are accepted as
+label options. Errors keep their normal `ExecJS::RuntimeError` or
+`ExecJS::ProgramError` class and the appended Ruby caller backtrace. User frames
+are reported as `label:line:column`; runtime wrapper frames remain marked with
+`(execjs)` and `[ExecJS runtime helper]`.
+
+The raised exception also provides mapped locations:
+
+```ruby
+begin
+  context.exec(source, filename: "scratch.js")
+rescue ExecJS::Error => error
+  error.backtrace              # Rewritten JavaScript frames plus Ruby callers
+  error.source_location        # First user-facing ExecJS::SourceLocation
+  error.source_locations       # All mapped user frames, top-most first
+  error.javascript_backtrace   # Original JavaScript stack frames
+end
+```
+
+Each location includes `line`, `column` (Unicode character column),
+`codepoint_column`, `byte_column` (columns in the original source encoding),
+`encoding`, and the generated runtime coordinates.
+
 # Installation
 
 ```
