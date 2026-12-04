@@ -24,11 +24,51 @@ module AfterCommitEverywhere
     end
 
     def committed!(*)
-      @handlers[:after_commit]&.call
+      if @handlers.key?(:on_commit)
+        transaction_committed!
+      else
+        @handlers[:after_commit]&.call
+      end
     end
 
-    def rolledback!(*)
-      @handlers[:after_rollback]&.call
+    # ActiveRecord calls this with positional arguments on Rails < 7 and with
+    # keyword arguments on newer versions, so accept both shapes.
+    def rolledback!(*arguments, **options)
+      if options.empty?
+        force_restore_state, should_run_callbacks = arguments
+      else
+        force_restore_state = options.fetch(:force_restore_state, false)
+        should_run_callbacks = options.fetch(:should_run_callbacks, true)
+      end
+      return unless should_run_callbacks
+
+      if @handlers.key?(:on_outer_rollback)
+        # A boundary wrap lives on the outermost transaction, hence its
+        # rollback is always the final outer rollback.
+        transaction_rolledback!
+      elsif @handlers.key?(:on_savepoint_rollback)
+        # A local wrap only reports savepoint rollbacks. When the whole
+        # outermost transaction is rolled back (+force_restore_state+) the
+        # boundary wrap is solely responsible for reporting the final state.
+        savepoint_rolledback! unless force_restore_state
+      else
+        @handlers[:after_rollback]&.call
+      end
+    end
+
+    # Fires when the savepoint this wrap is registered on is rolled back while
+    # the outermost transaction stays open.
+    def savepoint_rolledback!
+      @handlers[:on_savepoint_rollback]&.call
+    end
+
+    # Fires when the outermost transaction reaches its final boundary.
+    def transaction_committed!
+      @handlers[:on_commit]&.call
+    end
+
+    def transaction_rolledback!
+      @handlers[:on_outer_rollback]&.call
     end
 
     # Required for +transaction(requires_new: true)+

@@ -5,6 +5,7 @@ require "active_support/core_ext/module/delegation"
 
 require "after_commit_everywhere/version"
 require "after_commit_everywhere/wrap"
+require "after_commit_everywhere/transaction_event"
 
 # Module allowing to use ActiveRecord transactional callbacks outside of
 # ActiveRecord models, literally everywhere in your application.
@@ -13,7 +14,8 @@ require "after_commit_everywhere/wrap"
 module AfterCommitEverywhere
   class NotInTransaction < RuntimeError; end
 
-  delegate :after_commit, :before_commit, :after_rollback, to: AfterCommitEverywhere
+  delegate :after_commit, :before_commit, :after_rollback, :after_transaction,
+    to: AfterCommitEverywhere
   delegate :in_transaction?, :in_transaction, to: AfterCommitEverywhere
 
   # Causes {before_commit} and {after_commit} to raise an exception when
@@ -99,6 +101,86 @@ module AfterCommitEverywhere
       )
     end
 
+    # Observes both the local registration boundary and the final boundary of
+    # the outermost transaction for database +connection+.
+    #
+    # Unlike {after_rollback}, which fires its single callback whenever the
+    # transaction (or savepoint) it was registered on is rolled back, this
+    # method reports every relevant boundary as a {TransactionEvent} passed to
+    # the provided callback:
+    #
+    # - A {TransactionEvent} with +savepoint_rollback?+ equal to +true+ is fired
+    #   immediately when the savepoint in which the observer was registered is
+    #   rolled back, while the outermost transaction stays open. This is the
+    #   point at which resources acquired within that savepoint (e.g. attachment
+    #   quota) must be released.
+    # - Exactly one event with +transaction_commit?+ or
+    #   +transaction_rollback?+ equal to +true+ is fired when the outermost
+    #   transaction reaches its final state. A savepoint rollback that has
+    #   already been reported is never reported again as the outer rollback.
+    #
+    # @example
+    #   after_transaction do |event|
+    #     release_quota if event.savepoint_rollback?
+    #     report_result(event.outcome) if event.scope == TransactionEvent::SCOPE_TRANSACTION
+    #   end
+    #
+    # @param connection [ActiveRecord::ConnectionAdapters::AbstractAdapter] Database connection to operate in. Defaults to +ActiveRecord::Base.connection+
+    # @param callback   [#call] Callback receiving a {TransactionEvent}
+    # @return           void
+    # @raise            [NotInTransaction] if called outside transaction.
+    def after_transaction(connection: nil, &callback)
+      raise ArgumentError, "Provide callback to #{__method__}" unless callback
+      unless in_transaction?(connection)
+        raise NotInTransaction, "#{__method__} is useless outside transaction"
+      end
+
+      connection ||= default_connection
+
+      savepoint_event = TransactionEvent.new(
+        scope: TransactionEvent::SCOPE_SAVEPOINT,
+        outcome: TransactionEvent::OUTCOME_ROLLBACK,
+      )
+      commit_event = TransactionEvent.new(
+        scope: TransactionEvent::SCOPE_TRANSACTION,
+        outcome: TransactionEvent::OUTCOME_COMMIT,
+      )
+      rollback_event = TransactionEvent.new(
+        scope: TransactionEvent::SCOPE_TRANSACTION,
+        outcome: TransactionEvent::OUTCOME_ROLLBACK,
+      )
+
+      outermost_transaction = outermost_joinable_transaction(connection)
+
+      if outermost_transaction == connection.current_transaction
+        # Registered directly in the outermost transaction: the only boundary
+        # that can be observed here is the final one.
+        wrap = Wrap.new(
+          connection: connection,
+          on_commit: -> { callback.call(commit_event) },
+          on_outer_rollback: -> { callback.call(rollback_event) },
+        )
+        connection.add_transaction_record(wrap)
+      else
+        # Registered inside a savepoint. A local wrap reports the immediate
+        # savepoint rollback, while a boundary wrap attached straight to the
+        # outermost transaction survives savepoint rollbacks and reports the
+        # final outer commit/rollback exactly once.
+        local_wrap = Wrap.new(
+          connection: connection,
+          on_savepoint_rollback: -> { callback.call(savepoint_event) },
+        )
+        connection.add_transaction_record(local_wrap)
+
+        boundary_wrap = Wrap.new(
+          connection: connection,
+          on_commit: -> { callback.call(commit_event) },
+          on_outer_rollback: -> { callback.call(rollback_event) },
+        )
+        outermost_transaction.add_record(boundary_wrap)
+      end
+    end
+
     # @api private
     def register_callback(connection: nil, name:, without_tx:, callback:)
       raise ArgumentError, "Provide callback to #{name}" unless callback
@@ -156,6 +238,22 @@ module AfterCommitEverywhere
 
     def default_connection
       ActiveRecord::Base.connection
+    end
+
+    # Returns the outermost joinable transaction on the connection's stack,
+    # i.e. the real database transaction whose commit or rollback marks the
+    # final boundary visible to other DBMS clients.
+    def outermost_joinable_transaction(connection)
+      manager = connection.transaction_manager
+      stack =
+        if manager.respond_to?(:stack)
+          manager.stack
+        elsif manager.instance_variable_defined?(:@stack)
+          manager.instance_variable_get(:@stack)
+        end
+
+      transactions = stack.is_a?(Array) ? stack : []
+      transactions.find { |transaction| transaction.joinable? } || connection.current_transaction
     end
   end
 end

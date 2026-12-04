@@ -113,6 +113,29 @@ If called outside transaction will raise an exception!
 
 Please keep in mind ActiveRecord's [limitations for rolling back nested transactions](http://api.rubyonrails.org/classes/ActiveRecord/Transactions/ClassMethods.html#module-ActiveRecord::Transactions::ClassMethods-label-Nested+transactions). See [`in_transaction`](#in_transaction) for a workaround to this limitation. 
 
+#### `after_transaction`
+
+Observes **both** the local registration boundary and the final boundary of the outermost transaction. The callback receives an `AfterCommitEverywhere::TransactionEvent` whose `scope` tells the two kinds of boundaries apart:
+
+- `AfterCommitEverywhere::TransactionEvent::SCOPE_SAVEPOINT` — fired once, immediately, when the savepoint (`requires_new: true` nested transaction) in which the observer was registered is rolled back while the outermost transaction stays open. Use `event.savepoint_rollback?` to release resources acquired only inside that savepoint (e.g. reserved attachment quota).
+- `AfterCommitEverywhere::TransactionEvent::SCOPE_TRANSACTION` — fired exactly once when the outermost transaction reaches its final state, with `event.transaction_commit?` or `event.transaction_rollback?` telling you how it ended. Both `event.scope` and `event.outcome` are available for inspection.
+
+It raises an exception if called outside a transaction.
+
+```ruby
+after_transaction do |event|
+  # Runs right at the rolled-back savepoint, so the quota is given back at once.
+  release_attachment_quota if event.savepoint_rollback?
+
+  # Runs once, when the outermost transaction finally commits or rolls back.
+  notify_outer_result(event.outcome) if event.scope == AfterCommitEverywhere::TransactionEvent::SCOPE_TRANSACTION
+end
+```
+
+A savepoint rollback is reported through the savepoint-scoped event only. If the outermost transaction is later rolled back, the observer still receives a single transaction-scoped rollback event describing that final state, but the already-released savepoint quota is never released again. Callers therefore don't have to guess from outside the transaction when a particular savepoint went away.
+
+The existing [`after_rollback`](#after_rollback) keeps its original behavior: a single callback fired whenever the transaction or savepoint it was registered on is rolled back. Prefer `after_transaction` when you need to distinguish a local savepoint rollback from the final outer outcome.
+
 ### Available helper methods
 
 #### `in_transaction`

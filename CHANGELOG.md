@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- `after_transaction` callback that distinguishes a local savepoint rollback from the final outcome of the outermost transaction.
+
+  The callback receives an `AfterCommitEverywhere::TransactionEvent`. An event with `savepoint_rollback?` equal to `true` is fired immediately when the savepoint in which the observer was registered is rolled back (so resources such as attachment quota can be released right away), while a single transaction-scoped event with `transaction_commit?` or `transaction_rollback?` equal to `true` reports the final state of the outermost transaction.
+
+  A savepoint rollback is never reported again as the outer rollback, and the observer still learns the outer transaction's final result. The existing `after_rollback` callback keeps its original trigger timing unchanged.
+
 ## 1.3.0 (2022-10-28)
 
 ### Added
