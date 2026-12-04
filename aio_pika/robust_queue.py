@@ -1,6 +1,7 @@
 import asyncio
 import uuid
 import warnings
+from dataclasses import dataclass
 from typing import (
     Literal,
     overload,
@@ -8,8 +9,8 @@ from typing import (
     Awaitable,
     Callable,
     Dict,
+    List,
     Optional,
-    Tuple,
     Union,
     cast,
 )
@@ -36,11 +37,34 @@ from .queue import Queue, QueueIterator
 log = get_logger(__name__)
 
 
+@dataclass(frozen=True)
+class RobustQueueBinding:
+    """A queue binding remembered for robust restoration.
+
+    ``routing_key`` stores the value actually announced to the broker.
+    ``default_routing_key`` marks bindings where the caller omitted the
+    routing key: the key is then derived from the queue name and must
+    follow a server generated name when it changes on re-declaration.
+    """
+
+    exchange: Union[AbstractExchange, str]
+    routing_key: str
+    arguments: Arguments = None
+    default_routing_key: bool = False
+
+
 class RobustQueue(Queue, AbstractRobustQueue):
-    __slots__ = ("_consumers", "_bindings")
+    __slots__ = (
+        "_consumers",
+        "_consumer_generations",
+        "_bindings",
+        "_declaration_generation",
+        "_restore_failed",
+    )
 
     _consumers: Dict[ConsumerTag, Dict[str, Any]]
-    _bindings: Dict[Tuple[Union[AbstractExchange, str], str], Dict[str, Any]]
+    _consumer_generations: Dict[ConsumerTag, int]
+    _bindings: List[RobustQueueBinding]
 
     def __init__(
         self,
@@ -64,7 +88,98 @@ class RobustQueue(Queue, AbstractRobustQueue):
         )
 
         self._consumers = {}
-        self._bindings = {}
+        self._consumer_generations = {}
+        self._bindings = []
+        self._declaration_generation = 0
+        self._restore_failed = 0
+
+    @property
+    def declaration_generation(self) -> int:
+        """How many times the queue has been (re-)declared.
+
+        A server named queue receives a fresh name on every declaration,
+        so this value identifies the current generation of :attr:`name`.
+        """
+        return self._declaration_generation
+
+    @property
+    def restore_failed(self) -> int:
+        """Declaration generation whose last restoration did not finish.
+
+        ``0`` means the current generation is fully restored. Otherwise
+        the queue reached this generation (its name already changed) while
+        bindings or consumers still have to be retried, so an updated name
+        must never be read as a completed restoration round.
+        """
+        return self._restore_failed
+
+    @property
+    def consume_generation(self) -> Optional[int]:
+        """Newest generation with at least one consumer (re-)activated.
+
+        ``None`` means no consumer is registered. Compare this value with
+        :attr:`declaration_generation` to see whether the consumers of the
+        current generation were actually started.
+        """
+        if not self._consumer_generations:
+            return None
+        return max(self._consumer_generations.values())
+
+    async def declare(
+        self,
+        timeout: TimeoutType = None,
+    ) -> aiormq.spec.Queue.DeclareOk:
+        previous_name = self.name
+        result = await super().declare(timeout=timeout)
+        if self.name != previous_name:
+            self._declaration_generation += 1
+        return result
+
+    def _remember_binding(
+        self,
+        exchange: ExchangeParamType,
+        routing_key: str,
+        arguments: Arguments,
+        default_routing_key: bool,
+    ) -> None:
+        exchange_name = get_exchange_name(exchange)
+        self._bindings = [
+            binding
+            for binding in self._bindings
+            if not (
+                get_exchange_name(binding.exchange) == exchange_name
+                and binding.routing_key == routing_key
+            )
+        ]
+        self._bindings.append(
+            RobustQueueBinding(
+                exchange=exchange,
+                routing_key=routing_key,
+                arguments=arguments,
+                default_routing_key=default_routing_key,
+            ),
+        )
+
+    def _rebind_default_key(
+        self,
+        binding: RobustQueueBinding,
+        routing_key: str,
+    ) -> None:
+        # A default key follows the queue name: replace the remembered
+        # binding in place instead of leaving the stale generation behind.
+        self._bindings = [
+            (
+                RobustQueueBinding(
+                    exchange=binding.exchange,
+                    routing_key=routing_key,
+                    arguments=binding.arguments,
+                    default_routing_key=True,
+                )
+                if stored is binding
+                else stored
+            )
+            for stored in self._bindings
+        ]
 
     async def restore(self, channel: Any = None) -> None:
         if channel is not None:
@@ -74,15 +189,51 @@ class RobustQueue(Queue, AbstractRobustQueue):
                 DeprecationWarning,
             )
 
+        # A new declaration may assign a new server generated name. Mark the
+        # in-flight generation as failed and only clear it once every binding
+        # and consumer of that generation has been rebuilt successfully.
         await self.declare()
-        bindings = tuple(self._bindings.items())
-        consumers = tuple(self._consumers.items())
+        target_generation = self._declaration_generation
+        self._restore_failed = target_generation
 
-        for (exchange, routing_key), kwargs in bindings:
-            await self.bind(exchange, routing_key, **kwargs)
+        try:
+            bindings = tuple(self._bindings)
+            consumers = tuple(self._consumers.items())
 
-        for consumer_tag, kwargs in consumers:
-            await self.consume(consumer_tag=consumer_tag, **kwargs)
+            for binding in bindings:
+                routing_key = (
+                    self.name
+                    if binding.default_routing_key
+                    else binding.routing_key
+                )
+                # Replay through the base class so the remembered intent is
+                # neither re-derived nor overwritten while rebuilding.
+                await Queue.bind(
+                    self,
+                    binding.exchange,
+                    routing_key,
+                    arguments=binding.arguments,
+                )
+                if (
+                    binding.default_routing_key
+                    and routing_key != binding.routing_key
+                ):
+                    self._rebind_default_key(binding, routing_key)
+
+            for consumer_tag, kwargs in consumers:
+                await Queue.consume(
+                    self,
+                    consumer_tag=consumer_tag,
+                    **kwargs,
+                )
+                self._consumer_generations[
+                    consumer_tag
+                ] = target_generation
+        except BaseException:
+            self._restore_failed = target_generation
+            raise
+
+        self._restore_failed = 0
 
     async def _probe(self, channel: aiormq.abc.AbstractChannel) -> None:
         await channel.queue_declare(
@@ -94,13 +245,18 @@ class RobustQueue(Queue, AbstractRobustQueue):
             passive=self.passive,
             timeout=5,
         )
-        for (exchange, routing_key), kwargs in tuple(self._bindings.items()):
+        for binding in tuple(self._bindings):
+            routing_key = (
+                self.name
+                if binding.default_routing_key
+                else binding.routing_key
+            )
             await channel.queue_bind(
                 queue=self.name,
-                exchange=get_exchange_name(exchange),
+                exchange=get_exchange_name(binding.exchange),
                 routing_key=routing_key,
                 timeout=5,
-                **kwargs,
+                arguments=binding.arguments,
             )
 
     async def delete(
@@ -111,6 +267,7 @@ class RobustQueue(Queue, AbstractRobustQueue):
         timeout: TimeoutType = None,
     ) -> aiormq.spec.Queue.DeleteOk:
         self._consumers.clear()
+        self._consumer_generations.clear()
         return await self.channel.queue_delete(
             self.name,
             if_unused=if_unused,
@@ -127,7 +284,8 @@ class RobustQueue(Queue, AbstractRobustQueue):
         timeout: TimeoutType = None,
         robust: bool = True,
     ) -> aiormq.spec.Queue.BindOk:
-        if routing_key is None:
+        default_routing_key = routing_key is None
+        if default_routing_key:
             routing_key = self.name
 
         result = await super().bind(
@@ -138,8 +296,11 @@ class RobustQueue(Queue, AbstractRobustQueue):
         )
 
         if robust:
-            self._bindings[(exchange, routing_key)] = dict(
-                arguments=arguments,
+            self._remember_binding(
+                exchange,
+                routing_key,
+                arguments,
+                default_routing_key,
             )
 
         return result
@@ -151,7 +312,8 @@ class RobustQueue(Queue, AbstractRobustQueue):
         arguments: Arguments = None,
         timeout: TimeoutType = None,
     ) -> aiormq.spec.Queue.UnbindOk:
-        if routing_key is None:
+        default_routing_key = routing_key is None
+        if default_routing_key:
             routing_key = self.name
 
         result = await super().unbind(
@@ -161,12 +323,14 @@ class RobustQueue(Queue, AbstractRobustQueue):
             timeout,
         )
         exchange_name = get_exchange_name(exchange)
-        for bound_exchange, bound_key in tuple(self._bindings):
-            if (
-                get_exchange_name(bound_exchange) == exchange_name
-                and bound_key == routing_key
-            ):
-                self._bindings.pop((bound_exchange, bound_key), None)
+        self._bindings = [
+            binding
+            for binding in self._bindings
+            if not (
+                get_exchange_name(binding.exchange) == exchange_name
+                and binding.routing_key == routing_key
+            )
+        ]
 
         return result
 
@@ -196,6 +360,9 @@ class RobustQueue(Queue, AbstractRobustQueue):
                 exclusive=exclusive,
                 arguments=arguments,
             )
+            self._consumer_generations[
+                consumer_tag
+            ] = self._declaration_generation
 
         return consumer_tag
 
@@ -232,6 +399,7 @@ class RobustQueue(Queue, AbstractRobustQueue):
         # A requested cancellation must also prevent restoration if the RPC
         # times out or is cancelled before Basic.CancelOk arrives.
         self._consumers.pop(consumer_tag, None)
+        self._consumer_generations.pop(consumer_tag, None)
         return await super().cancel(consumer_tag, timeout, nowait)
 
     def iterator(self, **kwargs: Any) -> AbstractQueueIterator:
@@ -365,7 +533,7 @@ class RobustQueueIterator(QueueIterator):
             # Queue is empty - check if this is a reconnection scenario
             channel = self._amqp_queue.channel
             if hasattr(channel, "ready"):
-                # This is a RobustChannel - check if connection is still alive
+                # This is a RobustChannel - check if connection is alive
                 if hasattr(channel, "_connection"):
                     connection = channel._connection
                     # Only wait for reconnection if connection wasn't

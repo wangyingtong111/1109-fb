@@ -256,6 +256,9 @@ class RobustChannel(Channel, AbstractRobustChannel):
                             timeout=5,
                             **kwargs,
                         )
+                        queue._consumer_generations[
+                            tag
+                        ] = queue._declaration_generation
                         if queue._consumers.get(tag) is not kwargs:
                             await channel.basic_cancel(tag)
                 except Exception:

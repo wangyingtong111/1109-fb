@@ -996,6 +996,24 @@ class AbstractConnection(PoolInstance, ABC):
 class AbstractRobustQueue(AbstractQueue):
     __slots__ = ()
 
+    @property
+    @abstractmethod
+    def declaration_generation(self) -> int:
+        """Number of queue declarations; identifies the name generation."""
+        raise NotImplementedError
+
+    @property
+    @abstractmethod
+    def restore_failed(self) -> int:
+        """Generation whose last restoration round did not finish, else 0."""
+        raise NotImplementedError
+
+    @property
+    @abstractmethod
+    def consume_generation(self) -> Optional[int]:
+        """Newest generation with an activated consumer, else None."""
+        raise NotImplementedError
+
     @abstractmethod
     def restore(self) -> Awaitable[None]:
         raise NotImplementedError
