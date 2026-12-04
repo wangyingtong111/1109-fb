@@ -1,5 +1,7 @@
 import hashlib
+import logging
 import os
+import struct
 from time import sleep
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -44,6 +46,13 @@ class CustomSerializerCache(FileSystemCache):
 class CustomHashingMethodCache(FileSystemCache):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, hash_method=hashlib.sha256, **kwargs)
+
+
+class LRUFileSystemCache(FileSystemCache):
+    """A cache configured for usage based eviction."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, eviction_policy="lru", **kwargs)
 
 
 @pytest.fixture(
@@ -212,3 +221,146 @@ class TestFileSystemCache(CommonTests, ClearTests, HasTests, SerializerTests):
         cache.set("expiring", "value", timeout=1)
         sleep(2)
         assert cache.has("expiring") is False
+
+    def _frozen_clock(self, monkeypatch, start=1_000_000):
+        clock = {"now": float(start)}
+        monkeypatch.setattr("cachelib.file.time", lambda: clock["now"])
+        return clock
+
+    def test_lru_evicts_idle_entry_before_recently_read(self, tmpdir, monkeypatch):
+        clock = self._frozen_clock(monkeypatch)
+        cache = LRUFileSystemCache(tmpdir, threshold=2)
+        cache.set("idle", 1, timeout=1000)
+        clock["now"] += 10
+        cache.set("read", 2, timeout=1000)
+        clock["now"] += 10
+        # the entry nearer its deadline was just read from another instance
+        assert cache.get("read") == 2
+        clock["now"] += 1
+        cache._threshold = 1
+        cache.set("new", 3, timeout=1000)
+        assert cache.get("idle") is None
+        assert cache.get("read") == 2
+        assert cache.get("new") == 3
+
+    def test_lru_read_never_extends_expiration(self, tmpdir, monkeypatch):
+        clock = self._frozen_clock(monkeypatch)
+        cache = LRUFileSystemCache(tmpdir, threshold=5)
+        cache.set("key", "value", timeout=100)
+        filename = cache._get_filename("key")
+        with open(filename, "rb") as f:
+            original_expiry = struct.unpack("I", f.read(4))[0]
+        clock["now"] += 50
+        assert cache.get("key") == "value"
+        with open(filename, "rb") as f:
+            assert struct.unpack("I", f.read(4))[0] == original_expiry
+        # it still invalidates at the original deadline, not a renewed one
+        clock["now"] = original_expiry + 1
+        assert cache.get("key") is None
+        assert cache.has("key") is False
+
+    def test_lru_expired_entries_removed_first(self, tmpdir, monkeypatch):
+        clock = self._frozen_clock(monkeypatch)
+        cache = LRUFileSystemCache(tmpdir, threshold=1)
+        cache.set("expired", 1, timeout=10)
+        clock["now"] += 5
+        cache.set("fresh", 2, timeout=1000)
+        clock["now"] += 50
+        cache.set("new", 3, timeout=1000)
+        assert cache.get("expired") is None
+        assert cache.get("fresh") == 2
+        assert cache.get("new") == 3
+
+    def test_lru_spares_resident_entries(self, tmpdir, monkeypatch):
+        clock = self._frozen_clock(monkeypatch)
+        cache = LRUFileSystemCache(tmpdir, threshold=1)
+        cache.set("resident", "stay", timeout=0)
+        clock["now"] += 5
+        cache.set("temp1", "t1", timeout=1000)
+        clock["now"] += 5
+        cache.set("temp2", "t2", timeout=1000)
+        assert cache.get("resident") == "stay"
+
+    def test_lru_has_refreshes_heat_like_get(self, tmpdir, monkeypatch):
+        clock = self._frozen_clock(monkeypatch)
+        cache = LRUFileSystemCache(tmpdir, threshold=1)
+        cache.set("idle", 1, timeout=1000)
+        clock["now"] += 10
+        cache.set("checked", 2, timeout=1000)
+        clock["now"] += 10
+        assert cache.has("checked") is True
+        clock["now"] += 1
+        cache.set("new", 3, timeout=1000)
+        assert cache.get("idle") is None
+        assert cache.has("checked") is True
+
+    def test_eviction_policy_defaults_to_timestamp(self, tmpdir):
+        cache = FileSystemCache(tmpdir)
+        assert cache._eviction_policy == "timestamp"
+
+    def test_invalid_eviction_policy_rejected(self, tmpdir):
+        with pytest.raises(ValueError):
+            FileSystemCache(tmpdir, eviction_policy="unknown")
+
+    def test_timestamp_policy_keeps_legacy_header_order(self, tmpdir, monkeypatch):
+        clock = self._frozen_clock(monkeypatch)
+        cache = FileSystemCache(tmpdir, threshold=1)
+        cache.set("old", 1, timeout=100)
+        clock["now"] += 5
+        cache.set("new", 2, timeout=1000)
+        clock["now"] += 1
+        cache.set("newer", 3, timeout=1000)
+        assert cache.get("old") is None
+        assert cache.get("new") == 2
+        # legacy writes keep the single four byte expiration header
+        with open(cache._get_filename("new"), "rb") as f:
+            assert len(f.read()) >= 5
+
+    def test_lru_instances_share_directory_order(self, tmpdir, monkeypatch):
+        clock = self._frozen_clock(monkeypatch)
+        first = LRUFileSystemCache(tmpdir, threshold=5)
+        first.set("a", 1, timeout=1000)
+        clock["now"] += 10
+        first.set("b", 2, timeout=1000)
+        second = LRUFileSystemCache(tmpdir, threshold=1)
+        clock["now"] += 10
+        assert second.get("b") == 2
+        clock["now"] += 1
+        second.set("c", 3, timeout=1000)
+        assert second.get("a") is None
+        assert second.get("b") == 2
+        assert first.get("a") is None
+        assert first.get("b") == 2
+
+    def test_lru_reads_legacy_timestamp_files(self, tmpdir, monkeypatch):
+        legacy = FileSystemCache(tmpdir, threshold=10)
+        legacy.set("old", {"x": 1}, timeout=1000)
+        lru = LRUFileSystemCache(tmpdir, threshold=10)
+        assert lru.get("old") == {"x": 1}
+        assert lru.has("old") is True
+        assert lru.get("old") == {"x": 1}
+
+    def test_lru_repeated_pruning_is_stable(self, tmpdir, monkeypatch):
+        clock = self._frozen_clock(monkeypatch)
+        cache = LRUFileSystemCache(tmpdir, threshold=3)
+        for key in ("a", "b", "c", "d", "e"):
+            cache.set(key, key, timeout=1000)
+            clock["now"] += 1
+        while cache._over_threshold():
+            cache._prune()
+        surviving = {key for key in ("a", "b", "c", "d", "e") if cache.has(key)}
+        assert surviving == {"c", "d", "e"}
+        cache._prune()
+        cache._prune()
+        assert {key for key in ("a", "b", "c", "d", "e") if cache.has(key)} == surviving
+
+    def test_lru_eviction_reasons_are_logged(self, tmpdir, monkeypatch, caplog):
+        clock = self._frozen_clock(monkeypatch)
+        cache = LRUFileSystemCache(tmpdir, threshold=1)
+        cache.set("expired", 1, timeout=10)
+        clock["now"] += 5
+        cache.set("resident", 2, timeout=0)
+        clock["now"] += 50
+        with caplog.at_level(logging.DEBUG):
+            cache.set("fresh", 3, timeout=1000)
+        assert any("expired" in record.getMessage() for record in caplog.records)

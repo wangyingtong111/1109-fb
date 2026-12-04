@@ -1,6 +1,7 @@
 import datetime as dt
 import errno
 import hashlib
+import io
 import logging
 import os
 import platform
@@ -42,12 +43,37 @@ class FileSystemCache(BaseCache):
         exist are considered successfully deleted and do not raise.
 
         .. versionadded:: 0.16.0
+    :param eviction_policy: selects how entries are chosen for removal once
+        the ``threshold`` is exceeded. ``"timestamp"`` (the default) keeps
+        the historical behaviour and deletes the files whose expiration
+        header holds the oldest values first. ``"lru"`` first deletes the
+        entries that are confirmed to be expired and, for the remaining
+        entries, deletes the least recently used ones based on the time of
+        their last successful :meth:`get` or :meth:`has`. Reading an entry
+        never changes its expiration, so an entry still becomes invalid at
+        its original deadline even after it was just read. Entries without
+        a timeout are never removed by the usage based pass.
+
+        .. versionadded:: 0.18.0
     """
 
     #: used for temporary files by the FileSystemCache
     _fs_transaction_suffix = ".__wz_cache"
     #: keep amount of files in a cache element
     _fs_count_file = "__wz_cache_count"
+    #: historical policy: order candidates by the value in the file header
+    _eviction_timestamp = "timestamp"
+    #: usage based policy: prefer confirmed expired, then least recently used
+    _eviction_lru = "lru"
+    #: marker stored after the two headers of usage formatted cache files.
+    #: ``WZLR`` as a big endian unsigned integer. Pickle streams start with a
+    #: protocol opcode and custom serializers write their own payloads, so a
+    #: fixed marker keeps the new layout distinguishable from legacy files.
+    _usage_magic = struct.unpack(">I", b"WZLR")[0]
+    #: expiration header, access header and magic marker
+    _usage_header_size = 12
+    #: legacy files only carry the expiration header
+    _legacy_header_size = 4
 
     serializer = FileSystemSerializer()
 
@@ -59,6 +85,7 @@ class FileSystemCache(BaseCache):
         mode: int | None = None,
         hash_method: _t.Any = hashlib.sha256,
         ignore_delete_many_errors: bool = True,
+        eviction_policy: str = _eviction_timestamp,
     ):
         BaseCache.__init__(
             self, default_timeout, ignore_delete_many_errors=ignore_delete_many_errors
@@ -66,6 +93,13 @@ class FileSystemCache(BaseCache):
         self._path = cache_dir
         self._threshold = threshold
         self._hash_method = hash_method
+        if eviction_policy not in (self._eviction_timestamp, self._eviction_lru):
+            raise ValueError(
+                "eviction_policy must be either "
+                f"{self._eviction_timestamp!r} or {self._eviction_lru!r}, "
+                f"got {eviction_policy!r}"
+            )
+        self._eviction_policy = eviction_policy
 
         # Mode set by user takes precedence. If no mode has
         # been given, we need to set the correct default based
@@ -123,56 +157,113 @@ class FileSystemCache(BaseCache):
             if not self._is_mgmt(fn)
         )
 
+    def _read_headers(self, fname: str) -> tuple[int, int, bool] | None:
+        """Read the ``(expires, last_used, is_usage_format)`` header.
+
+        Usage formatted files hold an expiration, a last access time and a
+        magic marker. Legacy files only hold the expiration header; for
+        those the access time is derived from the expiration so the
+        historical ordering is preserved until the file is read.
+        """
+        try:
+            with self._safe_stream_open(fname, "rb") as f:
+                header = f.read(self._usage_header_size)
+            if len(header) < self._legacy_header_size:
+                raise EOFError
+            expires = struct.unpack("I", header[:4])[0]
+            is_usage_format = (
+                len(header) >= self._usage_header_size
+                and struct.unpack(">I", header[8:12])[0] == self._usage_magic
+            )
+            if is_usage_format:
+                last_used = struct.unpack("I", header[4:8])[0]
+            else:
+                last_used = expires
+            return expires, last_used, is_usage_format
+        except FileNotFoundError:
+            return None
+        except (OSError, EOFError, struct.error):
+            logging.warning(
+                "Exception raised while handling cache file '%s'",
+                fname,
+                exc_info=True,
+            )
+            return None
+
     def _over_threshold(self) -> bool:
         return self._threshold != 0 and self._file_count > self._threshold
 
     def _remove_expired(self, now: float) -> None:
         for fname in self._list_dir():
-            try:
-                with self._safe_stream_open(fname, "rb") as f:
-                    expires = struct.unpack("I", f.read(4))[0]
-                if expires != 0 and expires < now:
-                    os.remove(fname)
-                    self._update_count(delta=-1)
-            except FileNotFoundError:
-                pass
-            except (OSError, EOFError, struct.error):
-                logging.warning(
-                    "Exception raised while handling cache file '%s'",
-                    fname,
-                    exc_info=True,
-                )
+            headers = self._read_headers(fname)
+            if headers is None:
+                continue
+            expires, _last_used, _is_usage = headers
+            if expires != 0 and expires < now:
+                self._delete_cache_file(fname, reason="expired")
+
+    def _delete_cache_file(self, fname: str, reason: str) -> bool:
+        try:
+            os.remove(fname)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            logging.warning(
+                "Exception raised while handling cache file '%s'",
+                fname,
+                exc_info=True,
+            )
+            return False
+        self._update_count(delta=-1)
+        logging.debug("Removed cache file '%s' (%s)", fname, reason)
+        return True
+
+    def _collect_eviction_candidates(
+        self,
+    ) -> list[tuple[int, int, str, bool]]:
+        candidates: list[tuple[int, int, str, bool]] = []
+        for fname in self._list_dir():
+            headers = self._read_headers(fname)
+            if headers is None:
+                continue
+            expires, last_used, is_usage = headers
+            candidates.append((expires, last_used, fname, is_usage))
+        return candidates
 
     def _remove_older(self) -> bool:
-        exp_fname_tuples = []
-        for fname in self._list_dir():
-            try:
-                with self._safe_stream_open(fname, "rb") as f:
-                    timestamp = struct.unpack("I", f.read(4))[0]
-                    exp_fname_tuples.append((timestamp, fname))
-            except FileNotFoundError:
-                pass
-            except (OSError, EOFError, struct.error):
-                logging.warning(
-                    "Exception raised while handling cache file '%s'",
-                    fname,
-                    exc_info=True,
-                )
-        fname_sorted = (
-            fname for _, fname in sorted(exp_fname_tuples, key=lambda item: item[0])
+        if self._eviction_policy == self._eviction_lru:
+            return self._remove_least_recently_used()
+        return self._remove_by_header_timestamp()
+
+    def _remove_by_header_timestamp(self) -> bool:
+        candidates = self._collect_eviction_candidates()
+        ordered = (
+            fname
+            for _expires, _last_used, fname, _is_usage in sorted(
+                candidates, key=lambda item: item[0]
+            )
         )
-        for fname in fname_sorted:
-            try:
-                os.remove(fname)
-                self._update_count(delta=-1)
-            except FileNotFoundError:
-                pass
-            except OSError:
-                logging.warning(
-                    "Exception raised while handling cache file '%s'",
-                    fname,
-                    exc_info=True,
-                )
+        for fname in ordered:
+            if not self._delete_cache_file(fname, reason="oldest header timestamp"):
+                return False
+            if not self._over_threshold():
+                break
+        return True
+
+    def _remove_least_recently_used(self) -> bool:
+        # Entries without a timeout (expires == 0) are resident and must not
+        # be reclaimed by the usage based pass.
+        candidates = [
+            (last_used, fname)
+            for expires, last_used, fname, _is_usage in (
+                self._collect_eviction_candidates()
+            )
+            if expires != 0
+        ]
+        for last_used, fname in sorted(candidates, key=lambda item: item[0]):
+            if not self._delete_cache_file(
+                fname, reason=f"least recently used ({last_used})"
+            ):
                 return False
             if not self._over_threshold():
                 break
@@ -185,6 +276,104 @@ class FileSystemCache(BaseCache):
         # if still over threshold
         if self._over_threshold():
             self._remove_older()
+
+    def _load_entry(
+        self, f: _t.BinaryIO
+    ) -> tuple[_t.Any, bool, int, bytes | None]:
+        """Load a value from an open cache file.
+
+        Returns ``(value, is_usage_format, expires, legacy_payload)``.
+        Usage formatted files store an expiration, a last access time and a
+        magic marker (twelve header bytes) while legacy files only store the
+        expiration header. The magic marker identifies the layout without
+        guessing during deserialization. The raw legacy payload is returned
+        as well so the caller can upgrade the file without deserializing it
+        a second time.
+        """
+        position = f.tell()
+        expires, is_usage_format = self._read_header_prefix(f)
+        if is_usage_format:
+            f.seek(position + self._usage_header_size)
+            return self.serializer.load(f), True, expires, None
+        f.seek(position + self._legacy_header_size)
+        legacy_payload = f.read()
+        value = self.serializer.load(io.BytesIO(legacy_payload))
+        return value, False, expires, legacy_payload
+
+    def _read_header_prefix(self, f: _t.BinaryIO) -> tuple[int, bool]:
+        """Read only the expiration header and detect the file layout.
+
+        This avoids deserializing the payload for cheap existence checks.
+        """
+        position = f.tell()
+        header = f.read(self._usage_header_size)
+        f.seek(position)
+        if len(header) < self._legacy_header_size:
+            raise EOFError
+        expires = struct.unpack("I", header[:4])[0]
+        is_usage_format = (
+            len(header) >= self._usage_header_size
+            and struct.unpack(">I", header[8:12])[0] == self._usage_magic
+        )
+        return expires, is_usage_format
+
+    def _rewrite_legacy_entry(
+        self, filename: str, expires: int, payload: bytes, now: int
+    ) -> None:
+        try:
+            fd, tmp = tempfile.mkstemp(
+                suffix=self._fs_transaction_suffix, dir=self._path
+            )
+            with os.fdopen(fd, "wb") as f:
+                f.write(struct.pack("I", expires))
+                f.write(struct.pack("I", now))
+                f.write(struct.pack(">I", self._usage_magic))
+                f.write(payload)
+            self._run_safely(os.replace, tmp, filename)
+            self._run_safely(os.chmod, filename, self._mode)
+        except OSError:
+            logging.warning(
+                "Exception raised while handling cache file '%s'",
+                filename,
+                exc_info=True,
+            )
+
+    def _record_access(self, filename: str, is_usage_format: bool) -> None:
+        """Refresh the usage ordering after a successful read.
+
+        The expiration header is left untouched, so reading never extends
+        the lifetime of an entry. Legacy files are upgraded to the two
+        header layout once, while usage formatted files are updated in
+        place.
+        """
+        now = int(time())
+        if is_usage_format:
+            try:
+                with self._safe_stream_open(filename, "r+b") as f:
+                    f.seek(4)
+                    f.write(struct.pack("I", now))
+            except (OSError, EOFError, struct.error):
+                logging.warning(
+                    "Exception raised while handling cache file '%s'",
+                    filename,
+                    exc_info=True,
+                )
+            return
+        try:
+            with self._safe_stream_open(filename, "rb") as f:
+                header = f.read(4)
+                if len(header) < 4:
+                    raise EOFError
+                expires = struct.unpack("I", header)[0]
+                payload = f.read()
+        except (OSError, EOFError, struct.error):
+            logging.warning(
+                "Exception raised while handling cache file '%s'",
+                filename,
+                exc_info=True,
+            )
+            return
+        self._rewrite_legacy_entry(filename, expires, payload, now)
 
     def clear(self) -> bool:
         for i, fname in enumerate(self._list_dir()):
@@ -215,9 +404,11 @@ class FileSystemCache(BaseCache):
         filename = self._get_filename(key)
         try:
             with self._safe_stream_open(filename, "rb") as f:
-                pickle_time = struct.unpack("I", f.read(4))[0]
-                if pickle_time == 0 or pickle_time >= time():
-                    return self.serializer.load(f)
+                value, is_usage_format, pickle_time, _legacy = self._load_entry(f)
+            if pickle_time == 0 or pickle_time >= time():
+                if self._eviction_policy == self._eviction_lru:
+                    self._record_access(filename, is_usage_format)
+                return value
         except FileNotFoundError:
             pass
         except (OSError, EOFError, struct.error):
@@ -260,6 +451,9 @@ class FileSystemCache(BaseCache):
             )
             with os.fdopen(fd, "wb") as f:
                 f.write(struct.pack("I", normalized_timeout))
+                if self._eviction_policy == self._eviction_lru:
+                    f.write(struct.pack("I", int(time())))
+                    f.write(struct.pack(">I", self._usage_magic))
                 self.serializer.dump(value, f)
 
             self._run_safely(os.replace, tmp, filename)
@@ -297,11 +491,12 @@ class FileSystemCache(BaseCache):
         filename = self._get_filename(key)
         try:
             with self._safe_stream_open(filename, "rb") as f:
-                pickle_time = struct.unpack("I", f.read(4))[0]
-                if pickle_time == 0 or pickle_time >= time():
-                    return True
-                else:
-                    return False
+                pickle_time, is_usage_format = self._read_header_prefix(f)
+            if pickle_time == 0 or pickle_time >= time():
+                if self._eviction_policy == self._eviction_lru:
+                    self._record_access(filename, is_usage_format)
+                return True
+            return False
         except FileNotFoundError:  # if there is no file there is no key
             return False
         except (OSError, EOFError, struct.error):

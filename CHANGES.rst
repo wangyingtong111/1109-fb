@@ -1,3 +1,18 @@
+Version 0.18.0
+--------------
+
+Unreleased
+
+- Add an ``eviction_policy`` parameter to ``FileSystemCache``. The default
+  ``"timestamp"`` policy keeps the historical behavior that removes entries
+  by the value stored in the file header. The new ``"lru"`` policy first
+  removes entries that are confirmed to be expired and then removes the
+  least recently used entries based on successful ``get``/``has`` reads.
+  Reads never extend an entry's expiration, entries without a timeout are
+  spared by the usage based pass, and files written by either policy remain
+  readable from instances using the other policy.
+
+
 Version 0.17.2
 --------------
 
