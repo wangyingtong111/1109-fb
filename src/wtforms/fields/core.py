@@ -1,5 +1,7 @@
 import inspect
 import itertools
+from dataclasses import dataclass
+from dataclasses import field
 
 from markupsafe import escape
 from markupsafe import Markup
@@ -11,6 +13,48 @@ from wtforms.validators import StopValidation
 from wtforms.validators import ValidationError
 
 
+@dataclass
+class Attempt:
+    """The outcome of a single binding round for one field.
+
+    Every time a field is (re)bound through :meth:`Field.process`, a fresh
+    attempt records what the operator submitted during that round, separately
+    from the field's last *valid* :attr:`Field.data`. A failed conversion
+    therefore never overwrites the previously validated draft value.
+
+    :param raw_data:
+        The untouched valuelist taken from the submitted formdata for this
+        round, or ``None`` when no formdata was involved. Kept identical to
+        :attr:`Field.raw_data` so rendering can echo the operator's text.
+    :param data:
+        The value produced by this round's conversion and filters. On a
+        failed conversion it is left as ``None``; the field's last valid
+        value remains available through :attr:`Field.data`.
+    :param errors:
+        Conversion and filter errors raised while processing this round, in
+        order. The field's :attr:`Field.process_errors` mirrors this list.
+    """
+
+    raw_data: list | None = None
+    data: object = None
+    errors: list = field(default_factory=list)
+
+    @property
+    def present(self) -> bool:
+        """Whether a value for the field was present in the formdata.
+
+        ``False`` covers a binding without formdata and a field omitted from
+        the submitted form; an explicitly submitted (even empty) value yields
+        ``True``.
+        """
+        return bool(self.raw_data)
+
+    @property
+    def valid(self) -> bool:
+        """Whether this round converted without errors."""
+        return not self.errors
+
+
 class Field:
     """
     Field base class
@@ -19,11 +63,29 @@ class Field:
     errors = tuple()
     process_errors = tuple()
     raw_data = None
+    attempt = None
     validators = tuple()
     widget = None
     _formfield = True
     _translations = DummyTranslations()
     do_not_call_in_templates = True  # Allow Django 1.4 traversal
+
+    @property
+    def raw_data(self):
+        """The raw valuelist submitted during the current binding round.
+
+        Mirrors :attr:`Attempt.raw_data` so the operator's original text is
+        always available alongside the round's converted value and errors.
+        """
+        if self.attempt is None:
+            return None
+        return self.attempt.raw_data
+
+    @raw_data.setter
+    def raw_data(self, value):
+        if self.attempt is None:
+            self.attempt = Attempt()
+        self.attempt.raw_data = value
 
     def __new__(cls, *args, **kwargs):
         if "_form" in kwargs:
@@ -135,6 +197,12 @@ class Field:
 
         if widget is not None:
             self.widget = widget
+
+        self.attempt = Attempt()
+        self.process_errors = self.attempt.errors
+        data_attr = getattr(self.__class__, "data", None)
+        if not isinstance(data_attr, property) or data_attr.fset is not None:
+            self.data = None
 
         self._datalist = None
         if datalist is not None:
@@ -273,6 +341,15 @@ class Field:
         :return: True if validation was stopped, False otherwise.
         """
         for validator in validators:
+            # A failed conversion produced no usable value this round. Only
+            # validators explicitly marked to run on invalid input (such as
+            # Optional) participate; ordinary and composite validators never
+            # evaluate the stale, previously valid value.
+            if self.process_errors and not getattr(
+                validator, "runs_on_invalid", False
+            ):
+                return True
+
             try:
                 validator(form, self)
             except StopValidation as e:
@@ -317,9 +394,15 @@ class Field:
         special advanced processing, such as when a field encapsulates many
         inputs.
 
+        Each binding creates a fresh :class:`Attempt` which records the raw
+        submission, the converted value and any conversion errors for this
+        round. The last valid value stays in :attr:`data` when a conversion
+        fails, so an invalid submission never clobbers a validated draft.
+
         :param extra_filters: A sequence of extra filters to run.
         """
-        self.process_errors = []
+        self.attempt = Attempt()
+        self.process_errors = self.attempt.errors
         if data is unset_value:
             try:
                 data = self.default()
@@ -331,24 +414,31 @@ class Field:
         try:
             self.process_data(data)
         except ValueError as e:
-            self.process_errors.append(e.args[0])
+            self._record_process_error(e)
 
         if formdata is not None:
             if self.name in formdata:
-                self.raw_data = formdata.getlist(self.name)
+                self.attempt.raw_data = formdata.getlist(self.name)
             else:
-                self.raw_data = []
+                self.attempt.raw_data = []
 
             try:
-                self.process_formdata(self.raw_data)
+                self.process_formdata(self.attempt.raw_data)
             except ValueError as e:
-                self.process_errors.append(e.args[0])
+                self._record_process_error(e)
 
-        try:
-            for filter in itertools.chain(self.filters, extra_filters or []):
-                self.data = filter(self.data)
-        except ValueError as e:
-            self.process_errors.append(e.args[0])
+        if not self.process_errors:
+            try:
+                for filter in itertools.chain(self.filters, extra_filters or []):
+                    self.data = filter(self.data)
+            except ValueError as e:
+                self._record_process_error(e)
+
+        self.attempt.data = None if self.process_errors else self.data
+
+    def _record_process_error(self, exc):
+        """Store a conversion/filter error on the current round's attempt."""
+        self.process_errors.append(exc.args[0])
 
     def post_process(self, formdata=None):
         """Hook called after every field in the enclosing form has been processed.

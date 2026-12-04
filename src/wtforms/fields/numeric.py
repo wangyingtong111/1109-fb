@@ -81,7 +81,6 @@ class IntegerField(Field):
         try:
             self.data = int(value)
         except (ValueError, TypeError) as exc:
-            self.data = None
             raise ValueError(
                 self.invalid_value_message or self.gettext("Not a valid integer value.")
             ) from exc
@@ -93,7 +92,6 @@ class IntegerField(Field):
         try:
             self.data = int(valuelist[0])
         except (ValueError, TypeError) as exc:
-            self.data = None
             raise ValueError(
                 self.invalid_value_message or self.gettext("Not a valid integer value.")
             ) from exc
@@ -178,7 +176,6 @@ class DecimalField(LocaleAwareNumberField):
             else:
                 self.data = decimal.Decimal(valuelist[0])
         except (decimal.InvalidOperation, ValueError, TypeError) as exc:
-            self.data = None
             raise ValueError(
                 self.invalid_value_message or self.gettext("Not a valid decimal value.")
             ) from exc
@@ -215,7 +212,6 @@ class FloatField(Field):
         try:
             self.data = float(valuelist[0])
         except (ValueError, TypeError) as exc:
-            self.data = None
             raise ValueError(
                 self.invalid_value_message or self.gettext("Not a valid float value.")
             ) from exc

@@ -68,7 +68,7 @@ class DateTimeField(Field):
                 self.data = datetime.datetime.strptime(date_str, format)
                 return
             except (ValueError, TypeError):
-                self.data = None
+                continue
 
         raise ValueError(
             self.invalid_value_message or self.gettext("Not a valid datetime value.")
@@ -109,7 +109,7 @@ class DateField(DateTimeField):
                 self.data = datetime.datetime.strptime(date_str, format).date()
                 return
             except (ValueError, TypeError):
-                self.data = None
+                continue
 
         raise ValueError(
             self.invalid_value_message or self.gettext("Not a valid date value.")
@@ -150,7 +150,7 @@ class TimeField(DateTimeField):
                 self.data = datetime.datetime.strptime(time_str, format).time()
                 return
             except (ValueError, TypeError):
-                self.data = None
+                continue
 
         raise ValueError(
             self.invalid_value_message or self.gettext("Not a valid time value.")
@@ -212,7 +212,7 @@ class WeekField(DateField):
                     self.data = datetime.datetime.strptime(time_str, format).date()
                 return
             except (ValueError, TypeError):
-                self.data = None
+                continue
 
         raise ValueError(
             self.invalid_value_message or self.gettext("Not a valid week value.")

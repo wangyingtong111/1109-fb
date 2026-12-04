@@ -1,5 +1,6 @@
 import itertools
 
+from wtforms.fields.core import Attempt
 from wtforms.utils import unset_value
 
 from .. import widgets
@@ -98,6 +99,12 @@ class FieldList(Field):
         while len(self.entries) < self.min_entries:
             self._add_entry(formdata)
 
+        self.attempt = Attempt()
+        self.process_errors = self.attempt.errors
+        for entry in self.entries:
+            self.process_errors.extend(entry.process_errors)
+        self.attempt.data = None if self.process_errors else self.data
+
     def _extract_indices(self, prefix, formdata):
         """
         Yield indices of any keys with given prefix.
@@ -135,8 +142,11 @@ class FieldList(Field):
         if not any(x for x in self.errors):
             self.errors = []
 
-        chain = itertools.chain(self.validators, extra_validators)
-        self._run_validation_chain(form, chain)
+        # Entries that failed to convert produce no usable value this round,
+        # so the list's own composite validators must not run against them.
+        if not self.process_errors:
+            chain = itertools.chain(self.validators, extra_validators)
+            self._run_validation_chain(form, chain)
 
         return len(self.errors) == 0
 

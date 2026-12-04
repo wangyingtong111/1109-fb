@@ -187,6 +187,17 @@ class BaseForm:
         return {name: f.data for name, f in self._fields.items()}
 
     @property
+    def attempts(self):
+        """The current binding round's :class:`~wtforms.fields.Attempt` for
+        each field, keyed by the same field paths as :attr:`errors`.
+
+        Reading the mapping never reprocesses input or invokes field
+        defaults: it only reports the attempts captured by the last
+        :meth:`process` call, so it can be inspected repeatedly.
+        """
+        return {name: field.attempt for name, field in self._fields.items()}
+
+    @property
     def errors(self):
         errors = {name: f.errors for name, f in self._fields.items() if f.errors}
         if self.form_errors:

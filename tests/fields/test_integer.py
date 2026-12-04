@@ -1,4 +1,5 @@
 from tests.common import DummyPostData
+from wtforms import validators
 from wtforms.fields import IntegerField
 from wtforms.form import Form
 
@@ -12,6 +13,10 @@ def test_integer_field():
     form = F(DummyPostData(a=["v"], b=["-15"]))
     assert form.a.data is None
     assert form.a.raw_data == ["v"]
+    assert form.a.attempt.raw_data == ["v"]
+    assert form.a.attempt.data is None
+    assert form.a.attempt.valid is False
+    assert form.a.attempt.errors == ["Not a valid integer value."]
     assert form.a() == """<input id="a" name="a" type="number" value="v">"""
     assert form.b.data == -15
     assert form.b() == """<input id="b" name="b" type="number" value="-15">"""
@@ -20,8 +25,12 @@ def test_integer_field():
     form = F(DummyPostData(a=[], b=[""]))
     assert form.a.data is None
     assert form.a.raw_data == []
-    assert form.b.data is None
+    # An invalid submission keeps the previously valid default draft.
+    assert form.b.data == 48
     assert form.b.raw_data == [""]
+    assert form.b.attempt.raw_data == [""]
+    assert form.b.attempt.data is None
+    assert form.b.attempt.valid is False
     assert not form.validate()
     assert len(form.b.process_errors) == 1
     assert len(form.b.errors) == 1
@@ -36,6 +45,31 @@ def test_integer_field():
     assert not form.validate()
     assert len(form.b.process_errors) == 1
     assert len(form.b.errors) == 1
+
+
+def test_invalid_submission_keeps_last_valid_draft():
+    """The read-only valid draft survives an invalid conversion attempt."""
+
+    class OrderForm(Form):
+        quantity = IntegerField(validators=[validators.NumberRange(min=1)])
+
+    # Start from the last validated draft of 5.
+    form = OrderForm(DummyPostData(quantity=["unknown"]), quantity=5)
+    assert form.quantity.data == 5
+    assert form.quantity.raw_data == ["unknown"]
+    assert form.quantity.attempt.raw_data == ["unknown"]
+    assert form.quantity.attempt.data is None
+    assert form.quantity.attempt.errors == ["Not a valid integer value."]
+    assert form.quantity.attempt.valid is False
+    assert not form.validate()
+
+    # The valid draft is still 5; a fresh binding with 8 promotes it.
+    form = OrderForm(DummyPostData(quantity=["8"]), quantity=5)
+    assert form.quantity.data == 8
+    assert form.quantity.attempt.data == 8
+    assert form.quantity.attempt.errors == []
+    assert form.quantity.attempt.valid is True
+    assert form.validate()
 
 
 def test_invalid_value_message():

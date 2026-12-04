@@ -357,6 +357,9 @@ class Optional:
             self.string_check = lambda s: s
 
         self.field_flags = {"optional": True}
+        # Allowed to run when the round already failed to convert, so it can
+        # clear the processing error on empty input and stop the chain.
+        self.runs_on_invalid = True
 
     def __call__(self, form, field):
         if (

@@ -6,6 +6,7 @@ from wtforms.fields.choices import SelectChoice
 from wtforms.fields.choices import SelectField
 from wtforms.fields.choices import SelectFieldBase
 from wtforms.fields.choices import SelectMultipleField
+from wtforms.fields.core import Attempt
 from wtforms.fields.core import Field
 from wtforms.fields.core import Flags
 from wtforms.fields.core import Label
@@ -39,6 +40,7 @@ from wtforms.fields.simple import URLField
 from wtforms.utils import unset_value as _unset_value
 
 __all__ = [
+    "Attempt",
     "Field",
     "Flags",
     "Label",

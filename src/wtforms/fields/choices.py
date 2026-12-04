@@ -10,6 +10,7 @@ from typing import NamedTuple
 from wtforms import widgets
 from wtforms._compat import get_signature
 from wtforms.fields.core import Field
+from wtforms.utils import unset_value
 from wtforms.validators import ValidationError
 
 __all__ = (
@@ -465,11 +466,17 @@ class SelectField(SelectFieldBase):
             self._choices_stale = True
 
     def process_data(self, value):
+        if value is None or value is unset_value:
+            self.data = None
+            return
         try:
             # If value is None, don't coerce to a value
-            self.data = self.coerce(value) if value is not None else None
+            self.data = self.coerce(value)
         except (ValueError, TypeError):
-            self.data = None
+            raise ValueError(
+                self.invalid_value_message
+                or self.gettext("Invalid Choice: could not coerce.")
+            )
 
     def process_formdata(self, valuelist):
         if not valuelist:
@@ -566,10 +573,18 @@ class SelectMultipleField(SelectField):
             )
 
     def process_data(self, value):
+        if value is None or value is unset_value:
+            self.data = None
+            return
         try:
             self.data = list(self.coerce(v) for v in value)
         except (ValueError, TypeError):
-            self.data = None
+            raise ValueError(
+                self.invalid_value_message
+                or self.gettext(
+                    "Invalid choice(s): one or more data inputs could not be coerced."
+                )
+            )
 
     def process_formdata(self, valuelist):
         try:

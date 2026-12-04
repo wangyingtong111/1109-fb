@@ -22,8 +22,12 @@ def test_float_field():
     form = F(DummyPostData(a=[], b=[""]))
     assert form.a.data is None
     assert form.a._value() == ""
-    assert form.b.data is None
+    # An invalid submission keeps the previously valid default draft.
+    assert form.b.data == 48.0
     assert form.b.raw_data == [""]
+    assert form.b.attempt.raw_data == [""]
+    assert form.b.attempt.data is None
+    assert form.b.attempt.valid is False
     assert not form.validate()
     assert len(form.b.process_errors) == 1
     assert len(form.b.errors) == 1

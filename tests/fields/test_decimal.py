@@ -16,14 +16,19 @@ def test_decimal_field():
     form = F(DummyPostData(a="2.1"))
     assert form.a.data == Decimal("2.1")
     assert form.a._value() == "2.1"
-    form.a.raw_data = None
+    form.a.attempt.raw_data = None
     assert form.a._value() == "2.10"
     assert form.validate()
     form = F(DummyPostData(a="2,1"), a=Decimal(5))
-    assert form.a.data is None
+    # The invalid attempt does not clobber the last valid draft.
+    assert form.a.data == Decimal("5")
     assert form.a.raw_data == ["2,1"]
+    assert form.a.attempt.raw_data == ["2,1"]
+    assert form.a.attempt.data is None
+    assert form.a.attempt.valid is False
     assert not form.validate()
     form = F(DummyPostData(a="asdf"), a=Decimal(".21"))
+    assert form.a.data == Decimal(".21")
     assert form.a._value() == "asdf"
     assert not form.validate()
 

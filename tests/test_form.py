@@ -61,8 +61,7 @@ def test_baseform_field_adding():
     form["test"] = IntegerField()
     assert isinstance(form["test"], IntegerField)
     assert len(list(form)) == 2
-    with pytest.raises(AttributeError):
-        form["test"].data  # noqa: B018
+    assert form["test"].data is None
     form.process(DummyPostData(test=["1"]))
     assert form["test"].data == 1
     assert form["foo"].data is None

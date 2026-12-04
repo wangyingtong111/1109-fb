@@ -79,6 +79,35 @@ The Field base class
         If form data is processed, is the valuelist given from the formdata
         wrapper. Otherwise, `raw_data` will be `None`.
 
+    .. attribute:: attempt
+
+        The :class:`Attempt` recorded for the most recent binding round. Each
+        call to :meth:`process` starts a fresh attempt, so rebinding the same
+        draft never mixes two rounds together. It bundles three things for the
+        same subfield:
+
+        - ``attempt.raw_data``: the operator's untouched submitted text (the
+          same valuelist as :attr:`raw_data`).
+        - ``attempt.data``: this round's converted value, or ``None`` when
+          conversion failed.
+        - ``attempt.errors``: the conversion/filter errors for this round
+          (also available as :attr:`process_errors`).
+
+        ``attempt.valid`` reports whether the round converted without errors,
+        and ``attempt.present`` whether a value was submitted (a field omitted
+        from the form is not present, while an explicitly submitted empty
+        value is). On a failed round :attr:`data` keeps the last *valid*
+        value, so a read-only "recent valid draft" reader never receives the
+        broken input. Forms expose the same mapping for every field through
+        ``form.attempts``, keyed by the same paths as :attr:`Form.errors`.
+
+    .. class:: Attempt
+
+        The immutable-style record of a single binding round. Validators only
+        run for a round whose attempt is valid; a failed conversion short
+        circuits validation so composite rules cannot treat the stale valid
+        value as this round's accepted input.
+
     .. attribute:: object_data
 
         This is the data passed from an object or from kwargs to the field,

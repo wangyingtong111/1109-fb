@@ -1,3 +1,4 @@
+from wtforms.fields.core import Attempt
 from wtforms.utils import unset_value
 
 from .. import widgets
@@ -69,6 +70,12 @@ class FormField(Field):
                 prefix=prefix,
                 meta={"_parent_form": self._form},
             )
+
+        self.attempt = Attempt()
+        self.process_errors = self.attempt.errors
+        for subfield in self.form:
+            self.process_errors.extend(subfield.process_errors)
+        self.attempt.data = None if self.process_errors else self.data
 
     def post_process(self, formdata=None):
         self.form.post_process(formdata)

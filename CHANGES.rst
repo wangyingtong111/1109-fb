@@ -5,6 +5,12 @@ Version 3.3.3
 
 Unreleased
 
+- Add :class:`~fields.Attempt`, exposed on each field as ``field.attempt``
+  and on a form as ``form.attempts``. A binding round records its raw
+  submission, converted value and conversion errors together. A failed
+  conversion no longer overwrites the last valid ``field.data``, and
+  validators (including inline ``validate_<field>`` composite rules) only
+  run for rounds that converted successfully.
 - Fix :class:`~fields.SelectField` shorthand ``{value: label}`` choices
   with lazy labels, such as Flask-Babel's ``lazy_gettext``. Each character
   of the label was rendered as an option of an optgroup.

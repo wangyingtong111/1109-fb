@@ -67,11 +67,21 @@ def test_with_data():
 
 def test_coerce_fail():
     form = F(b=["a"])
-    assert form.validate()
+    # An uncoercable Python value is reported instead of being silently
+    # dropped, and leaves no valid value for the round.
+    assert not form.validate()
     assert form.b.data is None
+    assert form.b.attempt.valid is False
+    assert form.b.process_errors == [
+        "Invalid choice(s): one or more data inputs could not be coerced."
+    ]
     form = F(DummyPostData(b=["fake"]))
     assert not form.validate()
+    # The invalid submission keeps the previously valid default draft.
     assert form.b.data == [1, 3]
+    assert form.b.attempt.raw_data == ["fake"]
+    assert form.b.attempt.data is None
+    assert form.b.attempt.valid is False
 
 
 def test_callable_choices():
