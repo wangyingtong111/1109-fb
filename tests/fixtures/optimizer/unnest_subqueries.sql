@@ -10,10 +10,27 @@ SELECT * FROM x LEFT JOIN (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_0 ON x.a =
 SELECT * FROM x WHERE x.a = ANY (SELECT y.a AS a FROM y);
 SELECT * FROM x LEFT JOIN (SELECT y.a AS a FROM y GROUP BY y.a) AS _u_0 ON x.a = _u_0.a WHERE NOT _u_0.a IS NULL;
 
-# title: projected IN preserves UNKNOWN
+# title: projected IN is unnested while preserving TRUE, FALSE and UNKNOWN
 # execute: true
 SELECT x.a, x.a IN (SELECT y.b AS b FROM y) AS r FROM x;
-SELECT x.a, x.a IN (SELECT y.b AS b FROM y) AS r FROM x;
+SELECT x.a, CASE WHEN NOT _u_0.b IS NULL THEN TRUE WHEN _u_1._row_count = 0 THEN FALSE WHEN x.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE FALSE END AS r FROM x LEFT JOIN (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_0 ON x.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_2) AS _u_1;
+
+# title: negated projected IN is unnested while preserving TRUE, FALSE and UNKNOWN
+# execute: true
+SELECT x.a, x.a NOT IN (SELECT y.b AS b FROM y) AS r FROM x;
+SELECT x.a, CASE WHEN NOT _u_0.b IS NULL THEN FALSE WHEN _u_1._row_count = 0 THEN TRUE WHEN x.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE TRUE END AS r FROM x LEFT JOIN (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_0 ON x.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_2) AS _u_1;
+
+# title: parenthesized projected IN is unnested
+SELECT x.a, (x.a IN (SELECT y.b AS b FROM y)) AS r FROM x;
+SELECT x.a, (CASE WHEN NOT _u_0.b IS NULL THEN TRUE WHEN _u_1._row_count = 0 THEN FALSE WHEN x.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE FALSE END) AS r FROM x LEFT JOIN (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_0 ON x.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_2) AS _u_1;
+
+# title: parenthesized negated projected IN is unnested
+SELECT x.a, (x.a NOT IN (SELECT y.b AS b FROM y)) AS r FROM x;
+SELECT x.a, (CASE WHEN NOT _u_0.b IS NULL THEN FALSE WHEN _u_1._row_count = 0 THEN TRUE WHEN x.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE TRUE END) AS r FROM x LEFT JOIN (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_0 ON x.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_2) AS _u_1;
+
+# title: NOT around a parenthesized projected IN is unnested
+SELECT x.a, NOT (x.a IN (SELECT y.b AS b FROM y)) AS r FROM x;
+SELECT x.a, CASE WHEN NOT _u_0.b IS NULL THEN FALSE WHEN _u_1._row_count = 0 THEN TRUE WHEN x.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE TRUE END AS r FROM x LEFT JOIN (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_0 ON x.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_2) AS _u_1;
 
 # title: projected ANY preserves UNKNOWN
 # execute: true
@@ -664,3 +681,65 @@ SELECT x.a, (SELECT (SELECT y.b > 1) AS _col_0 FROM y WHERE y.a = x.a) AS r FROM
 # title: Correlated scalar subquery projecting an aliased nested subquery stays correlated
 SELECT x.a, (SELECT (SELECT y.b > 1) AS c FROM y WHERE y.a = x.a) AS r FROM x;
 SELECT x.a, (SELECT (SELECT y.b > 1) AS c FROM y WHERE y.a = x.a) AS r FROM x;
+
+# title: projected IN over duplicate and NULL rows keeps every outer row and its UNKNOWN result
+# execute: true
+SELECT t.a,
+       t.a IN (SELECT s.b AS b FROM (VALUES (1), (1), (NULL)) AS s(b)) AS in_res,
+       t.a NOT IN (SELECT s.b AS b FROM (VALUES (1), (1), (NULL)) AS s(b)) AS not_in_res
+FROM (VALUES (1), (2), (NULL)) AS t(a)
+ORDER BY t.a NULLS LAST;
+SELECT t.a, CASE WHEN NOT _u_0.b IS NULL THEN TRUE WHEN _u_1._row_count = 0 THEN FALSE WHEN t.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE FALSE END AS in_res, CASE WHEN NOT _u_3.b IS NULL THEN FALSE WHEN _u_4._row_count = 0 THEN TRUE WHEN t.a IS NULL OR _u_4._has_null = 1 THEN NULL ELSE TRUE END AS not_in_res FROM (VALUES (1), (2), (NULL)) AS t(a) LEFT JOIN (SELECT s.b AS b FROM (VALUES (1), (1), (NULL)) AS s(b) GROUP BY s.b) AS _u_0 ON t.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT s.b AS b FROM (VALUES (1), (1), (NULL)) AS s(b) GROUP BY s.b) AS _u_2) AS _u_1 LEFT JOIN (SELECT s.b AS b FROM (VALUES (1), (1), (NULL)) AS s(b) GROUP BY s.b) AS _u_3 ON t.a = _u_3.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_5.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT s.b AS b FROM (VALUES (1), (1), (NULL)) AS s(b) GROUP BY s.b) AS _u_5) AS _u_4 ORDER BY t.a NULLS LAST;
+
+# title: projected IN over an empty subquery is FALSE and its negation is TRUE
+# execute: true
+SELECT t.a,
+       t.a IN (SELECT s.b AS b FROM (SELECT 1 AS b WHERE FALSE) AS s) AS in_res,
+       t.a NOT IN (SELECT s.b AS b FROM (SELECT 1 AS b WHERE FALSE) AS s) AS not_in_res
+FROM (VALUES (1), (2), (NULL)) AS t(a)
+ORDER BY t.a NULLS LAST;
+SELECT t.a, CASE WHEN NOT _u_0.b IS NULL THEN TRUE WHEN _u_1._row_count = 0 THEN FALSE WHEN t.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE FALSE END AS in_res, CASE WHEN NOT _u_3.b IS NULL THEN FALSE WHEN _u_4._row_count = 0 THEN TRUE WHEN t.a IS NULL OR _u_4._has_null = 1 THEN NULL ELSE TRUE END AS not_in_res FROM (VALUES (1), (2), (NULL)) AS t(a) LEFT JOIN (SELECT s.b AS b FROM (SELECT 1 AS b WHERE FALSE) AS s GROUP BY s.b) AS _u_0 ON t.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT s.b AS b FROM (SELECT 1 AS b WHERE FALSE) AS s GROUP BY s.b) AS _u_2) AS _u_1 LEFT JOIN (SELECT s.b AS b FROM (SELECT 1 AS b WHERE FALSE) AS s GROUP BY s.b) AS _u_3 ON t.a = _u_3.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_5.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT s.b AS b FROM (SELECT 1 AS b WHERE FALSE) AS s GROUP BY s.b) AS _u_5) AS _u_4 ORDER BY t.a NULLS LAST;
+
+# title: projected IN over a non-empty NULL-free subquery keeps SQL three-valued semantics
+# execute: true
+SELECT t.a,
+       t.a IN (SELECT s.b AS b FROM (VALUES (1)) AS s(b)) AS in_res,
+       t.a NOT IN (SELECT s.b AS b FROM (VALUES (1)) AS s(b)) AS not_in_res
+FROM (VALUES (1), (2), (NULL)) AS t(a)
+ORDER BY t.a NULLS LAST;
+SELECT t.a, CASE WHEN NOT _u_0.b IS NULL THEN TRUE WHEN _u_1._row_count = 0 THEN FALSE WHEN t.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE FALSE END AS in_res, CASE WHEN NOT _u_3.b IS NULL THEN FALSE WHEN _u_4._row_count = 0 THEN TRUE WHEN t.a IS NULL OR _u_4._has_null = 1 THEN NULL ELSE TRUE END AS not_in_res FROM (VALUES (1), (2), (NULL)) AS t(a) LEFT JOIN (SELECT s.b AS b FROM (VALUES (1)) AS s(b) GROUP BY s.b) AS _u_0 ON t.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT s.b AS b FROM (VALUES (1)) AS s(b) GROUP BY s.b) AS _u_2) AS _u_1 LEFT JOIN (SELECT s.b AS b FROM (VALUES (1)) AS s(b) GROUP BY s.b) AS _u_3 ON t.a = _u_3.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_5.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT s.b AS b FROM (VALUES (1)) AS s(b) GROUP BY s.b) AS _u_5) AS _u_4 ORDER BY t.a NULLS LAST;
+
+# title: generated helper columns do not overwrite user aliases in a projected IN
+# execute: true
+SELECT t.a,
+       t.a IN (SELECT s.b AS b FROM (VALUES (1)) AS s(b)) AS b,
+       t.a NOT IN (SELECT s.b AS b FROM (VALUES (1)) AS s(b)) AS _u_0
+FROM (VALUES (1), (2), (NULL)) AS t(a)
+ORDER BY t.a NULLS LAST;
+SELECT t.a, CASE WHEN NOT _u_0.b IS NULL THEN TRUE WHEN _u_1._row_count = 0 THEN FALSE WHEN t.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE FALSE END AS b, CASE WHEN NOT _u_3.b IS NULL THEN FALSE WHEN _u_4._row_count = 0 THEN TRUE WHEN t.a IS NULL OR _u_4._has_null = 1 THEN NULL ELSE TRUE END AS _u_0 FROM (VALUES (1), (2), (NULL)) AS t(a) LEFT JOIN (SELECT s.b AS b FROM (VALUES (1)) AS s(b) GROUP BY s.b) AS _u_0 ON t.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT s.b AS b FROM (VALUES (1)) AS s(b) GROUP BY s.b) AS _u_2) AS _u_1 LEFT JOIN (SELECT s.b AS b FROM (VALUES (1)) AS s(b) GROUP BY s.b) AS _u_3 ON t.a = _u_3.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_5.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT s.b AS b FROM (VALUES (1)) AS s(b) GROUP BY s.b) AS _u_5) AS _u_4 ORDER BY t.a NULLS LAST;
+
+# title: a correlated membership in a projection stays original next to an unnested one
+# execute: true
+SELECT x.a,
+       x.a IN (SELECT y.b AS b FROM y) AS safe,
+       x.a IN (SELECT y.a AS a FROM y WHERE y.c = x.c) AS correlated
+FROM x AS x;
+SELECT x.a, CASE WHEN NOT _u_0.b IS NULL THEN TRUE WHEN _u_1._row_count = 0 THEN FALSE WHEN x.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE FALSE END AS safe, x.a IN (SELECT y.a AS a FROM y WHERE y.c = x.c) AS correlated FROM x AS x LEFT JOIN (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_0 ON x.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_2) AS _u_1;
+
+# title: a projection with an anonymous evaluation stays original next to an unnested membership
+SELECT x.a,
+       x.a IN (SELECT y.b AS b FROM y) AS safe,
+       x.a IN (SELECT FAVG(y.b) AS b FROM y) AS reordered
+FROM x AS x;
+SELECT x.a, CASE WHEN NOT _u_0.b IS NULL THEN TRUE WHEN _u_1._row_count = 0 THEN FALSE WHEN x.a IS NULL OR _u_1._has_null = 1 THEN NULL ELSE FALSE END AS safe, x.a IN (SELECT FAVG(y.b) AS b FROM y) AS reordered FROM x AS x LEFT JOIN (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_0 ON x.a = _u_0.b CROSS JOIN (SELECT COUNT(*) AS _row_count, COALESCE(MAX(CASE WHEN _u_2.b IS NULL THEN 1 ELSE 0 END), 0) AS _has_null FROM (SELECT y.b AS b FROM y GROUP BY y.b) AS _u_2) AS _u_1;
+
+# title: projected IN subqueries with LIMIT or OFFSET stay original
+SELECT x.a,
+       x.a IN (SELECT y.b AS b FROM y LIMIT 3) AS limited,
+       x.a IN (SELECT y.b AS b FROM y OFFSET 2) AS offset_
+FROM x AS x;
+SELECT x.a, x.a IN (SELECT y.b AS b FROM y LIMIT 3) AS limited, x.a IN (SELECT y.b AS b FROM y OFFSET 2) AS offset_ FROM x AS x;
+
+# title: a membership consumed by another projected expression stays original
+SELECT x.a, (x.a IN (SELECT y.b AS b FROM y)) = TRUE AS consumed FROM x AS x;
+SELECT x.a, (x.a IN (SELECT y.b AS b FROM y)) = TRUE AS consumed FROM x AS x;

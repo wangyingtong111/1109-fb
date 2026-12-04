@@ -166,35 +166,43 @@ def unnest(select, parent_select, next_alias_name):
         if not isinstance(predicate, exp.EQ) or parent_select is not predicate.parent_select:
             return
 
-    # Filters and searched CASE conditions treat UNKNOWN like FALSE, including through AND/OR.
-    child = predicate
-    ancestor = predicate.parent
-    while isinstance(ancestor, (exp.And, exp.Or, exp.Paren)):
-        # Moving a predicate from ON to WHERE is only safe for an inner-join conjunct.
-        if isinstance(ancestor, exp.Or) and isinstance(clause, exp.Join):
-            return
-        child = ancestor
-        ancestor = ancestor.parent
-    if (
-        isinstance(ancestor, exp.If)
-        and ancestor.this is child
-        and isinstance(ancestor.parent, exp.Case)
-        and ancestor.parent.this is None
-    ):
-        # ON hoisting would discard ELSE rows; other clauses can be evaluated after aggregation.
-        if not isinstance(clause, exp.Where):
-            return
-    elif not isinstance(ancestor, (exp.Where, exp.Join)) or ancestor is not clause:
-        return
+    # A membership predicate projected in the SELECT list must preserve the three-valued
+    # result of IN / NOT IN, so it can't be hoisted into a filter like the WHERE cases below.
+    negated, projected_target = _projection_membership(predicate, clause)
+    is_projection = projected_target is not None
 
-    if isinstance(clause, exp.Join):
-        # Later joins can pad or pair rows before the hoisted WHERE filters them.
-        joins = parent_select.args.get("joins") or []
-        if any(
-            join.side in ("RIGHT", "FULL") or join.method == "POSITIONAL" or join.kind == "PASTE"
-            for join in joins[joins.index(clause) + 1 :]
+    if not is_projection:
+        # Filters and searched CASE conditions treat UNKNOWN like FALSE, including through AND/OR.
+        child = predicate
+        ancestor = predicate.parent
+        while isinstance(ancestor, (exp.And, exp.Or, exp.Paren)):
+            # Moving a predicate from ON to WHERE is only safe for an inner-join conjunct.
+            if isinstance(ancestor, exp.Or) and isinstance(clause, exp.Join):
+                return
+            child = ancestor
+            ancestor = ancestor.parent
+        if (
+            isinstance(ancestor, exp.If)
+            and ancestor.this is child
+            and isinstance(ancestor.parent, exp.Case)
+            and ancestor.parent.this is None
         ):
+            # ON hoisting would discard ELSE rows; other clauses can be evaluated after aggregation.
+            if not isinstance(clause, exp.Where):
+                return
+        elif not isinstance(ancestor, (exp.Where, exp.Join)) or ancestor is not clause:
             return
+
+        if isinstance(clause, exp.Join):
+            # Later joins can pad or pair rows before the hoisted WHERE filters them.
+            joins = parent_select.args.get("joins") or []
+            if any(
+                join.side in ("RIGHT", "FULL")
+                or join.method == "POSITIONAL"
+                or join.kind == "PASTE"
+                for join in joins[joins.index(clause) + 1 :]
+            ):
+                return
 
     column = _other_operand(predicate)
     if column is None or column.find(exp.Subquery):
@@ -205,10 +213,10 @@ def unnest(select, parent_select, next_alias_name):
     join_key = exp.column(value.alias, alias)
     join_key_not_null = join_key.is_(exp.null()).not_()
 
-    if isinstance(clause, exp.Join):
+    if not is_projection and isinstance(clause, exp.Join):
         _replace(predicate, exp.true())
         parent_select.where(join_key_not_null, copy=False)
-    else:
+    elif not is_projection:
         _replace(predicate, join_key_not_null)
 
     group = select.args.get("group")
@@ -226,13 +234,25 @@ def unnest(select, parent_select, next_alias_name):
             group_key = group_key + exp.Literal.number(0)
         select = select.group_by(group_key, copy=False)
 
-    parent_select.join(
-        select,
-        on=column.eq(join_key),
-        join_type="LEFT",
-        join_alias=alias,
-        copy=False,
-    )
+    if is_projection:
+        _unnest_projected_membership(
+            parent_select,
+            select,
+            column,
+            value,
+            alias,
+            next_alias_name,
+            projected_target,
+            negated,
+        )
+    else:
+        parent_select.join(
+            select,
+            on=column.eq(join_key),
+            join_type="LEFT",
+            join_alias=alias,
+            copy=False,
+        )
 
 
 def decorrelate(select, parent_select, external_columns, next_alias_name):
@@ -727,3 +747,113 @@ def _other_operand(expression: object) -> exp.Expr | None:
         return expression.this
 
     return None
+
+
+def _projection_membership(
+    predicate: exp.Condition, clause: exp.Expression
+) -> tuple[bool, exp.Expression | None]:
+    """
+    Detect an uncorrelated IN / NOT IN predicate that is itself projected by a SELECT.
+
+    Returns whether the membership is negated and the node that has to be replaced, or
+    ``(False, None)`` when the predicate belongs to a filter or another expression.
+    """
+    if not isinstance(clause, exp.Select) or not isinstance(predicate, exp.In):
+        return False, None
+
+    node = predicate
+    while node.parent is not clause:
+        if not isinstance(node.parent, (exp.Paren, exp.Not, exp.Alias)):
+            return False, None
+        node = node.parent
+
+    membership = node.unalias()
+    while isinstance(membership, exp.Paren):
+        membership = membership.this
+
+    negated = False
+    target = predicate
+    if isinstance(membership, exp.Not):
+        inner = membership.this
+        while isinstance(inner, exp.Paren):
+            inner = inner.this
+        if not isinstance(inner, exp.In) or inner is not predicate:
+            return False, None
+        negated = True
+        target = membership
+    elif not isinstance(membership, exp.In) or membership is not predicate:
+        return False, None
+
+    return negated, target
+
+
+def _unnest_projected_membership(
+    parent_select: exp.Select,
+    select: exp.Select,
+    column: exp.Expression,
+    value: exp.Alias,
+    alias: str,
+    next_alias_name,
+    target: exp.Expression,
+    negated: bool,
+) -> None:
+    """
+    Rewrite a projected IN / NOT IN into a LEFT JOIN while keeping TRUE, FALSE and UNKNOWN apart.
+
+    The de-duplicated subquery values are LEFT JOINed on the membership operand. A single-row
+    aggregate helper additionally records whether the subquery is empty and whether it contains
+    a NULL, since a missing join match alone cannot distinguish FALSE from UNKNOWN.
+    """
+    join_key = exp.column(value.alias, alias)
+
+    meta_alias = next_alias_name()
+    non_empty_column = exp.column("_row_count", meta_alias)
+    has_null_column = exp.column("_has_null", meta_alias)
+
+    source_alias = next_alias_name()
+    source_column = exp.column(value.alias, source_alias)
+
+    meta_select = (
+        exp.select(
+            exp.alias_(exp.Count(this=exp.Star()), "_row_count", quoted=False),
+            exp.alias_(
+                exp.Coalesce(
+                    this=exp.Max(
+                        this=exp.Case()
+                        .when(source_column.is_(exp.null()), exp.Literal.number(1))
+                        .else_(exp.Literal.number(0))
+                    ),
+                    expressions=[exp.Literal.number(0)],
+                ),
+                "_has_null",
+                quoted=False,
+            ),
+        )
+        .from_(select.subquery(source_alias, copy=False), copy=False)
+    )
+
+    unknown = column.is_(exp.null()).or_(has_null_column.eq(1))
+    matched = join_key.is_(exp.null()).not_()
+    membership = (
+        exp.Case()
+        .when(matched, exp.false() if negated else exp.true())
+        .when(non_empty_column.eq(0), exp.true() if negated else exp.false())
+        .when(unknown, exp.null())
+        .else_(exp.true() if negated else exp.false())
+    )
+
+    _replace(target, membership)
+
+    parent_select.join(
+        select,
+        on=column.eq(join_key),
+        join_type="LEFT",
+        join_alias=alias,
+        copy=False,
+    )
+    parent_select.join(
+        meta_select,
+        join_type="CROSS",
+        join_alias=meta_alias,
+        copy=False,
+    )
