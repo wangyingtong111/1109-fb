@@ -87,6 +87,75 @@ following:
        ...  # do stuff
        return "your favorite food is now set to {}".format(args["favorite_food"])
 
+Fallback-Aware Body Location
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``json_or_form`` location is convenient, but it cannot tell an *explicit*
+empty JSON body (``{}``, used to clear auto-recommended fields) apart from a
+request that simply carried no body at all, because it only inspects whether
+the loaded JSON object is present.
+
+The ``json_or_form_with_fallback`` location draws that boundary explicitly. The
+decision is made from the request's media type and body *before* schema
+loading -- never by checking whether the parsed result happens to be empty:
+
+- A parseable JSON body always wins, including an explicit ``{}``. An empty
+  object is a real, confirmed empty body and is preserved instead of being
+  replaced by a suggestion.
+- A syntactically invalid JSON body raises through the normal JSON error path
+  (HTTP 400 by default) rather than silently being swapped for form data.
+- Form values are only considered when no JSON body was present.
+- If a request sends *both* an explicit JSON body and form values, the
+  parser's :meth:`~webargs.core.Parser.resolve_body_conflict` hook makes the
+  ruling instead of guessing. The default honors the JSON body; override the
+  hook to apply your own policy.
+- With no business body at all, the parser's
+  :meth:`~webargs.core.Parser.load_fallback` suggestion is used. If that also
+  returns ``missing``, an empty body is handed to the schema so that field
+  ``load_default`` values apply as usual.
+
+Provide a suggestion by overriding ``load_fallback`` (or registering a
+``"fallback"`` location loader):
+
+.. code-block:: python
+
+    from webargs import missing
+    from webargs.flaskparser import FlaskParser
+
+
+    class RecommendationParser(FlaskParser):
+        def load_fallback(self, req, schema):
+            recommendation = get_recommendation(req)  # application-specific
+            return recommendation or missing
+
+
+    parser = RecommendationParser()
+
+
+    @parser.use_args(ProfileSchema(), location="json_or_form_with_fallback")
+    def update_profile(args):
+        ...
+
+Provenance: which source actually won
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+After a parse, the parser records what was actually adopted so an application
+can distinguish the media type, field-provided values, and its own backup
+suggestion:
+
+- :attr:`~webargs.core.Parser.parsed_source` is one of ``"json"``,
+  ``"form"``, ``"fallback"``, or ``"empty"`` (``None`` for the pre-existing
+  locations, whose behavior is unchanged).
+- :attr:`~webargs.core.Parser.parsed_location_data` is the data actually handed
+  to the schema, recorded after the missing-body-to-``{}`` normalization.
+
+This keeps two different "default" mechanisms separate. When the whole body
+comes from ``load_fallback``, ``parsed_source == "fallback"`` and the adopted
+data is the suggestion itself. When only an individual field is absent, it is
+filled by that field's ``load_default`` inside the schema; the field never
+appears in ``parsed_location_data`` and a legitimate empty object is never
+overwritten by the fallback suggestion.
+
 marshmallow Integration
 -----------------------
 

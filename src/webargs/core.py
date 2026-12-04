@@ -31,6 +31,10 @@ __all__ = [
     "Parser",
     "missing",
     "parse_json",
+    "SOURCE_JSON",
+    "SOURCE_FORM",
+    "SOURCE_FALLBACK",
+    "SOURCE_EMPTY",
 ]
 
 
@@ -54,6 +58,17 @@ ErrorHandlerT = typing.TypeVar("ErrorHandlerT", bound="ErrorHandler")
 _UNKNOWN_DEFAULT_PARAM = "_default"
 
 DEFAULT_VALIDATION_STATUS: int = 422
+
+#: Provenance recorded when the request carried a JSON body which was parsed.
+SOURCE_JSON: str = "json"
+#: Provenance recorded when the request carried a form body which was parsed.
+SOURCE_FORM: str = "form"
+#: Provenance recorded when no business body was present and the application's
+#: configured fallback suggestion was used instead.
+SOURCE_FALLBACK: str = "fallback"
+#: Provenance recorded when the request provided no data for the location at
+#: all and no fallback suggestion was configured, so an empty payload was used.
+SOURCE_EMPTY: str = "empty"
 
 
 def _record_arg_name(f: typing.Callable[..., typing.Any], argname: str | None) -> None:
@@ -129,6 +144,24 @@ def _ensure_list_of_callables(obj: typing.Any) -> CallableList:
     return validators
 
 
+class _LocatedData:
+    """Internal carrier which binds a location's data to the provenance of how
+    it was selected.
+
+    It lets a location loader communicate the chosen source (media type,
+    field-provided values, or an application fallback) without changing the
+    object handed to ``Schema.load`` or the dictionary returned by
+    :meth:`Parser.parse`. Only the new fallback-aware location emits it; the
+    pre-existing locations keep returning plain data and are unaffected.
+    """
+
+    __slots__ = ("data", "source")
+
+    def __init__(self, data: typing.Any, source: str) -> None:
+        self.data = data
+        self.source = source
+
+
 class Parser(typing.Generic[Request]):
     """Base parser class that provides high-level implementation for parsing
     a request.
@@ -153,6 +186,8 @@ class Parser(typing.Generic[Request]):
         "json": None,
         "form": None,
         "json_or_form": None,
+        "fallback": ma.EXCLUDE,
+        "json_or_form_with_fallback": None,
         "querystring": ma.EXCLUDE,
         "query": ma.EXCLUDE,
         "headers": ma.EXCLUDE,
@@ -181,6 +216,8 @@ class Parser(typing.Generic[Request]):
         "cookies": "load_cookies",
         "files": "load_files",
         "json_or_form": "load_json_or_form",
+        "fallback": "load_fallback",
+        "json_or_form_with_fallback": "load_json_or_form_with_fallback",
     }
 
     def __init__(
@@ -195,6 +232,11 @@ class Parser(typing.Generic[Request]):
         self.error_callback: ErrorHandler | None = _callable_or_raise(error_handler)
         self.schema_class = schema_class or self.DEFAULT_SCHEMA_CLASS
         self.unknown = unknown
+        # Provenance of the data most recently handed to a schema. Reset on
+        # every parse so that a fresh request without a fallback-aware location
+        # does not inherit a stale value.
+        self.parsed_source: str | None = None
+        self.parsed_location_data: typing.Any = missing
 
     def _makeproxy(
         self,
@@ -368,11 +410,26 @@ class Parser(typing.Generic[Request]):
         # this is how it is processed
         # (shared between sync and async variants)
 
+        # A fallback-aware location wraps its payload together with provenance.
+        # Unwrap it before the rest of the pipeline runs and remember both the
+        # source which actually won and the data it supplied. Plain data from
+        # the long-standing locations is left untouched for backwards
+        # compatibility.
+        if isinstance(location_data, _LocatedData):
+            self.parsed_source = location_data.source
+            location_data = location_data.data
+        else:
+            self.parsed_source = None
+
         # when the desired location is empty (no data), provide an empty
         # dict as the default so that optional arguments in a location
         # (e.g. optional JSON body) work smoothly
         if location_data is missing:
             location_data = {}
+        # Remember the data actually handed to the schema. This is recorded
+        # after the missing->{} normalization so that an absent body reads
+        # back as the empty body that was loaded, rather than as `missing`.
+        self.parsed_location_data = location_data
 
         # precedence order: explicit, instance setting, default per location
         unknown = (
@@ -820,6 +877,83 @@ class Parser(typing.Generic[Request]):
         if data is not missing:
             return data
         return self.load_form(req, schema)
+
+    def load_fallback(self, req: Request, schema: ma.Schema) -> typing.Any:
+        """Return the application's configured fallback suggestion, or
+        `missing` when no alternative source is configured.
+
+        Override this method (or register a ``"fallback"`` location loader via
+        :meth:`location_loader`) to provide the suggested body used when a
+        request carries no business body at all. Returning `missing` opts out
+        of the fallback for that request.
+        """
+        return missing
+
+    def resolve_body_conflict(
+        self,
+        *,
+        json_data: typing.Any,
+        form_data: typing.Any,
+        req: Request,
+        schema: ma.Schema,
+    ) -> tuple[typing.Any, str]:
+        """Resolve the ambiguous case where a request both *explicitly* sent a
+        JSON body and carried form values.
+
+        Return a tuple of the data to use and its provenance. The default
+        implementation honors the explicit JSON body, including an explicit
+        empty object, because JSON is the primary media type for this location.
+        Override it to let an application make its own ruling.
+        """
+        return json_data, SOURCE_JSON
+
+    def load_json_or_form_with_fallback(
+        self, req: Request, schema: ma.Schema
+    ) -> _LocatedData:
+        """Load a JSON or form body while keeping an explicit empty JSON body
+        distinct from "no body supplied".
+
+        Selection rules, decided *before* schema loading and therefore never
+        based on whether the parsed result happens to be empty:
+
+        * A parseable JSON body wins outright (``{}`` is a real, explicit
+          empty body and is preserved rather than replaced by a suggestion).
+        * A syntactically invalid JSON body raises through the usual JSON error
+          path instead of silently being swapped for form data.
+        * Only when no JSON body was present are form values considered.
+        * If a JSON body and form values are both present, the application's
+          :meth:`resolve_body_conflict` makes the ruling.
+        * With no business body at all, the configured fallback suggestion from
+          :meth:`load_fallback` is used. With no suggestion either, an empty
+          body is used and schema defaults apply.
+
+        The returned :class:`_LocatedData` records which source was selected so
+        the provenance survives schema loading.
+        """
+        json_data = self.load_json(req, schema)
+        if json_data is not missing:
+            form_data = self.load_form(req, schema)
+            if form_data is not missing and len(form_data) > 0:
+                chosen, source = self.resolve_body_conflict(
+                    json_data=json_data,
+                    form_data=form_data,
+                    req=req,
+                    schema=schema,
+                )
+                return _LocatedData(chosen, source)
+            return _LocatedData(json_data, SOURCE_JSON)
+
+        form_data = self.load_form(req, schema)
+        if form_data is not missing and len(form_data) > 0:
+            return _LocatedData(form_data, SOURCE_FORM)
+
+        # go through the location map so an application-registered
+        # "fallback" location loader takes part in the selection
+        fallback_data = self._get_loader("fallback")(req, schema)
+        if fallback_data is not missing:
+            return _LocatedData(fallback_data, SOURCE_FALLBACK)
+
+        return _LocatedData(missing, SOURCE_EMPTY)
 
     # Abstract Methods
 

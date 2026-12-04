@@ -22,6 +22,7 @@ Example: ::
 
 from __future__ import annotations
 
+import inspect
 import typing
 
 from aiohttp import web, web_exceptions
@@ -95,6 +96,37 @@ class AIOHTTPParser(core.Parser[web.Request]):
         if data is not core.missing:
             return data
         return await self.load_form(req, schema)
+
+    async def load_json_or_form_with_fallback(self, req, schema: Schema):
+        """Async variant of the core fallback-aware location.
+
+        Mirrors `core.Parser.load_json_or_form_with_fallback` while awaiting
+        the aiohttp-specific JSON and form loaders.
+        """
+        json_data = await self.load_json(req, schema)
+        if json_data is not core.missing:
+            form_data = await self.load_form(req, schema)
+            if form_data is not core.missing and len(form_data) > 0:
+                chosen, source = self.resolve_body_conflict(
+                    json_data=json_data,
+                    form_data=form_data,
+                    req=req,
+                    schema=schema,
+                )
+                return core._LocatedData(chosen, source)
+            return core._LocatedData(json_data, core.SOURCE_JSON)
+
+        form_data = await self.load_form(req, schema)
+        if form_data is not core.missing and len(form_data) > 0:
+            return core._LocatedData(form_data, core.SOURCE_FORM)
+
+        fallback_data = self._get_loader("fallback")(req, schema)
+        if inspect.isawaitable(fallback_data):
+            fallback_data = await fallback_data
+        if fallback_data is not core.missing:
+            return core._LocatedData(fallback_data, core.SOURCE_FALLBACK)
+
+        return core._LocatedData(core.missing, core.SOURCE_EMPTY)
 
     async def load_json(self, req, schema: Schema):
         """Return a parsed json payload from the request."""

@@ -9,6 +9,13 @@ Features:
 * *Backwards-incompatible*: Remove ``__version__``, ``__parsed_version__``, and
   ``__version_info__`` constants from ``__init__.py`` file. Users should use
   ``importlib.metadata`` instead (:pr:`1024`).
+* Add the ``json_or_form_with_fallback`` location, which keeps an explicit
+  empty JSON body distinct from a missing body, falls back to an
+  application-provided suggestion (``Parser.load_fallback``) only when no
+  business body is present, defers JSON/form conflicts to
+  ``Parser.resolve_body_conflict``, and records the adopted source on
+  ``Parser.parsed_source`` / ``Parser.parsed_location_data``. The pre-existing
+  ``json``, ``form``, and ``json_or_form`` locations are unchanged.
 
 Other changes:
 
