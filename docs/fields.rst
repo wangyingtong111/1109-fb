@@ -292,6 +292,10 @@ Choice Fields
 
 .. autoclass:: Choice
 
+.. autoclass:: Selection
+
+.. autofunction:: resolve_choice
+
 .. autoclass:: RadioField(default field arguments, choices=None, coerce=str)
 
     .. code-block:: jinja
@@ -349,6 +353,43 @@ Choice Fields
             ])
 
     Use :class:`SelectChoice` to assign an option to an ``<optgroup>``.
+
+    **Disambiguating options with the same value across groups**
+
+    Two options in different groups can use values that ``coerce`` to the same
+    business value; for example the legacy string ``"07"`` and the integer
+    ``7`` both coerce to ``7`` with ``coerce=int``. A plain submission only
+    carries the value, so it cannot tell which group was chosen. Wrap the
+    value in :class:`~wtforms.fields.Selection` with its ``source`` group to
+    declare the origin explicitly::
+
+        class RosterForm(Form):
+            shift = SelectField(
+                coerce=int,
+                choices=[
+                    SelectChoice("07", "Morning", optgroup="morning"),
+                    SelectChoice(7, "Evening", optgroup="evening"),
+                ],
+            )
+
+        # Declares the evening option; data is still the integer 7.
+        form = RosterForm(shift=Selection(7, source="evening"))
+        form.shift.data  # 7
+        form.shift.source  # "evening"
+
+    A sourced selection only matches the option from that group, so an option
+    from another group — even one that coerces to the same value — can never
+    satisfy it. The field stores the coerced value as ``data`` and the bound
+    group separately as ``source``, and only the matching option is marked
+    selected when rendering.
+
+    A selection without a source group keeps the legacy behavior: every
+    option whose coerced value matches is treated as selected and ``source``
+    stays ``None``. Pass ``strict_groups=True`` to instead reject an
+    ungrouped value that is available from more than one group with a
+    validation error; naming the source group still resolves it. Use
+    :func:`~wtforms.fields.resolve_choice` to apply the same resolution logic
+    outside of a form.
 
     **Select fields with dynamic choice values**::
 

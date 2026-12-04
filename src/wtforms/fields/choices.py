@@ -1,4 +1,5 @@
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
 from dataclasses import replace
@@ -18,6 +19,8 @@ __all__ = (
     "SelectChoice",
     "SelectMultipleField",
     "RadioField",
+    "Selection",
+    "resolve_choice",
 )
 
 
@@ -47,6 +50,28 @@ class Choice(NamedTuple):
     label: str
     selected: bool
     render_kw: dict
+
+
+class Selection(NamedTuple):
+    """
+    A submitted selection that may carry the source group of the chosen
+    option.
+
+    :class:`~wtforms.fields.SelectField` keeps :attr:`value` as its
+    ``data`` (after running ``coerce``) and stores :attr:`source` (the
+    :class:`SelectChoice` ``optgroup``) separately. Pass a ``Selection``
+    where a plain value is accepted to disambiguate options from different
+    groups whose raw values coerce to the same business value.
+
+    :param value:
+        The submitted value, before ``coerce`` runs.
+    :param source:
+        The ``optgroup`` the chosen option belongs to, or ``None`` for an
+        ungrouped, legacy selection.
+    """
+
+    value: object
+    source: str | None = None
 
 
 @dataclass
@@ -225,6 +250,68 @@ def _normalize_iter_choice(choice):
     )
 
 
+class AmbiguousChoiceError(ValueError):
+    """Raised when an ungrouped selection matches more than one option.
+
+    This only happens for grouped fields where distinct options carry values
+    that ``coerce`` to the same business value (for example the string
+    ``"07"`` and the integer ``7``). A :class:`Selection` carrying the
+    source group removes the ambiguity.
+    """
+
+
+def _as_selection(value):
+    """Normalize a submitted value into a :class:`Selection`."""
+    if isinstance(value, Selection):
+        return value
+    if isinstance(value, Mapping) and "value" in value:
+        return Selection(value=value["value"], source=value.get("source"))
+    return Selection(value=value, source=None)
+
+
+def resolve_choice(selection, choices, coerce, *, strict=False):
+    """Resolve a submitted :class:`Selection` against declared choices.
+
+    ``selection`` may be a :class:`Selection`, a plain value, or a mapping
+    with ``value`` and optional ``source`` keys. ``choices`` is the list of
+    :class:`SelectChoice` declared on the field, and ``coerce`` is the
+    field's ``coerce`` callable.
+
+    When the selection names a source group, only the option in that group
+    whose on-the-wire value is exactly the submitted value is considered: an
+    option from another group, or a sibling whose value merely coerces to the
+    same business value (for example the string ``"07"`` versus the integer
+    ``7``), can never satisfy it. Without a source group, every option with a
+    matching coerced value is a candidate.
+
+    Returns the matched :class:`SelectChoice`. Raises :class:`ValueError`
+    when the value cannot be coerced or no option matches, and
+    :class:`AmbiguousChoiceError` when an ungrouped selection matches more
+    than one option and ``strict`` is true.
+    """
+    selection = _as_selection(selection)
+    normalized = [
+        c for c in (SelectChoice.from_input(c) for c in choices)
+        if selection.source is None or c.optgroup == selection.source
+    ]
+
+    try:
+        wanted = coerce(selection.value)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(str(selection.value)) from exc
+
+    if selection.source is not None:
+        matches = [c for c in normalized if c.value == selection.value]
+    else:
+        matches = [c for c in normalized if coerce(c.value) == wanted]
+
+    if not matches:
+        raise ValueError(str(selection.value))
+    if strict and selection.source is None and len(matches) > 1:
+        raise AmbiguousChoiceError(str(selection.value))
+    return matches[0]
+
+
 class SelectFieldBase(Field):
     option_widget = widgets.Option()
 
@@ -384,12 +471,16 @@ class SelectField(SelectFieldBase):
         coerce=str,
         choices=None,
         validate_choice=True,
+        strict_groups=False,
         invalid_value_message=None,
         invalid_choice_message=None,
         **kwargs,
     ):
         super().__init__(label, validators, **kwargs)
         self.coerce = coerce
+        self.strict_groups = strict_groups
+        self.source = None
+        self._submitted_value = None
         if callable(choices):
             self._choices_callable = choices
             self._choices_stale = True
@@ -433,7 +524,7 @@ class SelectField(SelectFieldBase):
             Choice(
                 value=c.value,
                 label=c.label,
-                selected=self.coerce(c.value) == self.data,
+                selected=self._is_selected(c),
                 render_kw=c.render_kw,
             )
             for c in choices
@@ -452,12 +543,44 @@ class SelectField(SelectFieldBase):
                     Choice(
                         value=c.value,
                         label=c.label,
-                        selected=self.coerce(c.value) == self.data,
+                        selected=self._is_selected(c),
                         render_kw=c.render_kw,
                     )
                     for c in group
                 ],
             )
+
+    def _is_selected(self, choice):
+        """Whether a declared option represents the current selection.
+
+        A selection carrying a source group only matches the option from
+        that group, so duplicate values coerced to the same business value
+        in another group stay unselected. Ungrouped selections keep the
+        legacy behavior of matching every option with the same value.
+        """
+        if self.data is None or self.coerce(choice.value) != self.data:
+            return False
+        if self.source is None:
+            return True
+        return (
+            choice.optgroup == self.source
+            and choice.value == self._submitted_value
+        )
+
+    def _store_selection(self, value):
+        """Coerce a submitted value or :class:`Selection` into ``data`` and
+        remember the declared source group.
+        """
+        if value is None:
+            self.data = None
+            self.source = None
+            self._submitted_value = None
+            return
+
+        selection = _as_selection(value)
+        self.data = self.coerce(selection.value)
+        self.source = selection.source
+        self._submitted_value = selection.value
 
     def post_process(self, formdata=None):
         super().post_process(formdata)
@@ -467,17 +590,26 @@ class SelectField(SelectFieldBase):
     def process_data(self, value):
         try:
             # If value is None, don't coerce to a value
-            self.data = self.coerce(value) if value is not None else None
+            if value is None:
+                self.data = None
+                self.source = None
+                self._submitted_value = None
+            else:
+                self._store_selection(value)
         except (ValueError, TypeError):
             self.data = None
+            self.source = None
+            self._submitted_value = None
 
     def process_formdata(self, valuelist):
         if not valuelist:
             return
 
         try:
-            self.data = self.coerce(valuelist[0])
+            self._store_selection(valuelist[0])
         except (ValueError, TypeError) as exc:
+            self.source = None
+            self._submitted_value = None
             raise ValueError(
                 self.invalid_value_message
                 or self.gettext("Invalid Choice: could not coerce.")
@@ -493,10 +625,48 @@ class SelectField(SelectFieldBase):
         if self.choices is None:
             raise TypeError(self.gettext("Choices cannot be None."))
 
-        if not any(choice.selected for choice in self._iter_choices_normalized()):
-            raise ValidationError(
-                self.invalid_choice_message or self.gettext("Not a valid choice.")
-            )
+        choices = self._choices_from_input(self.choices) or []
+        if self.strict_groups or self.source is not None:
+            try:
+                matched = resolve_choice(
+                    Selection(self._raw_value(), self.source),
+                    choices,
+                    self.coerce,
+                    strict=self.strict_groups,
+                )
+            except AmbiguousChoiceError as exc:
+                raise ValidationError(
+                    self.invalid_choice_message
+                    or self.gettext(
+                        "Not a valid choice: value is available from more "
+                        "than one group, submit the source group as well."
+                    )
+                ) from exc
+            except ValueError as exc:
+                raise ValidationError(
+                    self.invalid_choice_message
+                    or self.gettext("Not a valid choice.")
+                ) from exc
+            if self.source is not None:
+                self.source = matched.optgroup
+        else:
+            # Legacy path: a bare value is accepted whenever any rendered
+            # option matches, keeping subclass ``iter_choices`` contracts.
+            rendered = list(self._iter_choices_normalized())
+            if not any(choice.selected for choice in rendered):
+                raise ValidationError(
+                    self.invalid_choice_message
+                    or self.gettext("Not a valid choice.")
+                )
+
+    def _raw_value(self):
+        """The on-the-wire value used to re-resolve the current selection."""
+        raw = self.raw_data[0] if self.raw_data else self._submitted_value
+        if isinstance(raw, Selection) or (
+            isinstance(raw, Mapping) and "value" in raw
+        ):
+            return _as_selection(raw).value
+        return self.data if raw is None else raw
 
 
 class SelectMultipleField(SelectField):

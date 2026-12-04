@@ -5,6 +5,15 @@ Version 3.3.3
 
 Unreleased
 
+- Add source-group-aware selection to
+  :class:`~fields.SelectField` and :class:`~fields.RadioField`. A
+  :class:`~fields.Selection` carrying a ``source`` group resolves options
+  whose values ``coerce`` to the same business value (for example the
+  string ``"07"`` and the integer ``7``) to the option from the declared
+  group; the coerced value stays in ``data`` while the bound group is
+  stored separately as ``source``. Ungrouped submissions keep the legacy
+  behavior, and ``strict_groups`` reports an ambiguity error instead. Use
+  :func:`~fields.resolve_choice` for the same logic standalone.
 - Fix :class:`~fields.SelectField` shorthand ``{value: label}`` choices
   with lazy labels, such as Flask-Babel's ``lazy_gettext``. Each character
   of the label was rendered as an option of an optgroup.

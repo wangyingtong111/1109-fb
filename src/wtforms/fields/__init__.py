@@ -2,6 +2,8 @@ from wtforms.fields.choices import Choice
 from wtforms.fields.choices import enum_choices
 from wtforms.fields.choices import enum_coerce
 from wtforms.fields.choices import RadioField
+from wtforms.fields.choices import resolve_choice
+from wtforms.fields.choices import Selection
 from wtforms.fields.choices import SelectChoice
 from wtforms.fields.choices import SelectField
 from wtforms.fields.choices import SelectFieldBase
@@ -44,6 +46,8 @@ __all__ = [
     "Label",
     "Choice",
     "SelectChoice",
+    "Selection",
+    "resolve_choice",
     "SelectField",
     "SelectMultipleField",
     "SelectFieldBase",
