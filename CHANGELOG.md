@@ -10,6 +10,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Add support for Python 3.15.
+- Add `dotenv_values_layered` for resolving ordered configuration inputs with
+  per-layer forward references, layer-scoped overrides, cycle reports, and
+  read-only environment lookups. The original declaration-order behavior
+  remains available through `dotenv_values_sequential`.
 
 ### Fixed
 

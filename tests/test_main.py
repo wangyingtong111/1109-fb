@@ -948,3 +948,201 @@ def test_dotenv_values_empty_value_with_inline_comment(string, expected):
     result = dotenv.dotenv_values(stream=io.StringIO(string))
 
     assert result == expected
+
+
+def test_dotenv_values_resolves_forward_reference_within_scope():
+    result = dotenv.dotenv_values(
+        stream=io.StringIO("LABEL=${COLOR}-label\nCOLOR=blue\n")
+    )
+
+    assert result == {"LABEL": "blue-label", "COLOR": "blue"}
+
+
+def test_dotenv_values_infers_layer_boundary_from_redeclaration():
+    result = dotenv.dotenv_values(
+        stream=io.StringIO(
+            "LABEL=${COLOR}-label\n"
+            "COLOR=blue\n"
+            "COLOR=red\n"
+            "LABEL2=${COLOR}-label\n"
+        )
+    )
+
+    assert result == {
+        "LABEL": "blue-label",
+        "COLOR": "red",
+        "LABEL2": "red-label",
+    }
+
+
+def test_dotenv_values_layered_resolves_each_source_in_order():
+    base = io.StringIO("LABEL=${COLOR}-label\nCOLOR=blue\n")
+    project = io.StringIO("COLOR=red\nLABEL2=${COLOR}-label\n")
+
+    result = dotenv.dotenv_values_layered(base, project)
+
+    assert result == {
+        "LABEL": "blue-label",
+        "COLOR": "red",
+        "LABEL2": "red-label",
+    }
+    assert result.sources["LABEL"].layer == 0
+    assert result.sources["LABEL2"].layer == 1
+
+
+def test_dotenv_values_layered_reads_paths(tmp_path):
+    base = tmp_path / ".env.shared"
+    project = tmp_path / ".env.local"
+    base.write_text("LABEL=${COLOR}-label\nCOLOR=blue\n")
+    project.write_text("COLOR=red\nLABEL2=${COLOR}-label\n")
+
+    result = dotenv.dotenv_values_layered(base, project)
+
+    assert result["LABEL"] == "blue-label"
+    assert result["LABEL2"] == "red-label"
+
+
+def test_dotenv_values_separate_reads_keep_layer_snapshots(tmp_path):
+    base_path = tmp_path / ".env.shared"
+    project_path = tmp_path / ".env.local"
+    base_path.write_text("LABEL=${COLOR}-label\nCOLOR=blue\n")
+    project_path.write_text("COLOR=red\nLABEL2=${COLOR}-label\n")
+
+    config = {
+        **dotenv.dotenv_values(base_path),
+        **dotenv.dotenv_values(project_path),
+    }
+
+    assert config["LABEL"] == "blue-label"
+    assert config["COLOR"] == "red"
+    assert config["LABEL2"] == "red-label"
+
+
+def test_dotenv_values_layered_accepts_mappings_and_declarations():
+    result = dotenv.dotenv_values_layered(
+        {"LABEL": "${COLOR}-label", "COLOR": "blue"},
+        [("COLOR", "red"), ("LABEL2", "${COLOR}-label")],
+    )
+
+    assert result["LABEL"] == "blue-label"
+    assert result["LABEL2"] == "red-label"
+
+
+def test_dotenv_values_layered_with_empty_layers_is_empty():
+    result = dotenv.dotenv_values_layered(layers=[])
+
+    assert result == {}
+    assert result.layer_count == 0
+
+
+def test_dotenv_values_layered_infers_layers_in_a_single_stream():
+    result = dotenv.dotenv_values_layered(
+        io.StringIO(
+            "LABEL=${COLOR}-label\n"
+            "COLOR=blue\n"
+            "COLOR=red\n"
+            "LABEL2=${COLOR}-label\n"
+        )
+    )
+
+    assert result["LABEL"] == "blue-label"
+    assert result["LABEL2"] == "red-label"
+
+
+def test_dotenv_values_layers_keyword_accepts_a_list():
+    base = io.StringIO("LABEL=${COLOR}-label\nCOLOR=blue\n")
+    project = io.StringIO("COLOR=red\nLABEL2=${COLOR}-label\n")
+
+    result = dotenv.dotenv_values(stream=base, layers=[project])
+
+    assert result["LABEL"] == "blue-label"
+    assert result["LABEL2"] == "red-label"
+
+
+def test_dotenv_values_explicit_layers_do_not_leak_forward_values():
+    base = io.StringIO("BASE_LABEL=${PROJECT_ONLY}\n")
+    project = io.StringIO("PROJECT_ONLY=red\nPROJECT_LABEL=${PROJECT_ONLY}\n")
+
+    result = dotenv.dotenv_values(stream=base, layers=[project])
+
+    assert result["BASE_LABEL"] == ""
+    assert result["PROJECT_ONLY"] == "red"
+    assert result["PROJECT_LABEL"] == "red"
+
+
+def test_dotenv_values_layered_reports_cycle_and_resolves_independent_keys(
+    caplog,
+):
+    source = io.StringIO("A=${B}\nB=${A}\nC=${D}\nD=ok\n")
+
+    with caplog.at_level(logging.WARNING, logger="dotenv.main"):
+        result = dotenv.dotenv_values_layered(source)
+
+    assert result["A"] == ""
+    assert result["B"] == ""
+    assert result["C"] == "ok"
+    assert result["D"] == "ok"
+    assert result.cycles[0].keys == ("A", "B")
+    assert [(item.key, item.line) for item in result.cycles[0].declarations] == [
+        ("A", 1),
+        ("B", 2),
+    ]
+    assert "A (line 1)" in str(result.cycles[0])
+    assert "B (line 2)" in str(result.cycles[0])
+    assert "variable cycle" in caplog.text
+
+
+def test_dotenv_values_layered_preserves_empty_and_missing_values():
+    source = io.StringIO(
+        "EMPTY=\n"
+        "BARE\n"
+        "FROM_EMPTY=${EMPTY:-fallback}\n"
+        "FROM_BARE=${BARE:-fallback}\n"
+        "FROM_MISSING=${MISSING:-fallback}\n"
+    )
+
+    result = dotenv.dotenv_values_layered(source)
+
+    assert result == {
+        "EMPTY": "",
+        "BARE": None,
+        "FROM_EMPTY": "",
+        "FROM_BARE": "",
+        "FROM_MISSING": "fallback",
+    }
+
+
+def test_dotenv_values_layered_can_use_existing_environment_precedence():
+    source = io.StringIO("COLOR=blue\nLABEL=${COLOR}\n")
+
+    file_wins = dotenv.dotenv_values_layered(
+        source, environ={"COLOR": "green"}, override=True
+    )
+    environment_wins = dotenv.dotenv_values_layered(
+        io.StringIO(source.getvalue()),
+        environ={"COLOR": "green"},
+        override=False,
+    )
+
+    assert file_wins["LABEL"] == "blue"
+    assert environment_wins["LABEL"] == "green"
+
+
+def test_dotenv_values_layered_does_not_mutate_environ(monkeypatch):
+    monkeypatch.setenv("COLOR", "green")
+    before = dict(os.environ)
+
+    result = dotenv.dotenv_values_layered(
+        io.StringIO("COLOR=blue\nLABEL=${COLOR}\n")
+    )
+
+    assert result["LABEL"] == "blue"
+    assert dict(os.environ) == before
+
+
+def test_dotenv_values_sequential_keeps_original_order():
+    source = io.StringIO("A=${B}\nB=z\nA=x\nA=y\n")
+
+    result = dotenv.dotenv_values(stream=source, sequential=True)
+
+    assert result == {"A": "y", "B": "z"}

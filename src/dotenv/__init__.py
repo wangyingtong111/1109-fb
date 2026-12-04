@@ -1,6 +1,20 @@
 from typing import Any, Optional
 
-from .main import dotenv_values, find_dotenv, get_key, load_dotenv, set_key, unset_key
+from .main import (
+    LayeredValues,
+    LayerCycle,
+    LayerDeclaration,
+    dotenv_values,
+    dotenv_values_for_layers,
+    dotenv_values_layered,
+    dotenv_values_sequential,
+    find_dotenv,
+    get_key,
+    load_dotenv,
+    resolve_dotenv_layers,
+    set_key,
+    unset_key,
+)
 
 
 def load_ipython_extension(ipython: Any) -> None:
@@ -43,6 +57,13 @@ __all__ = [
     "get_cli_string",
     "load_dotenv",
     "dotenv_values",
+    "dotenv_values_layered",
+    "dotenv_values_sequential",
+    "dotenv_values_for_layers",
+    "resolve_dotenv_layers",
+    "LayeredValues",
+    "LayerCycle",
+    "LayerDeclaration",
     "get_key",
     "set_key",
     "unset_key",

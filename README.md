@@ -10,6 +10,7 @@ environment variables. It helps in the development of applications following the
 - [Getting Started](#getting-started)
 - [Other Use Cases](#other-use-cases)
   - [Load configuration without altering the environment](#load-configuration-without-altering-the-environment)
+  - [Layered configuration](#layered-configuration)
   - [Parse configuration as a stream](#parse-configuration-as-a-stream)
   - [Load .env files in IPython](#load-env-files-in-ipython)
 - [Command-line Interface](#command-line-interface)
@@ -101,6 +102,49 @@ config = {
     **os.environ,  # override loaded values with environment variables
 }
 ```
+
+### Layered configuration
+
+Use `dotenv_values_layered` when one input is a shared baseline and later
+inputs override it. Inputs are resolved from lower to higher priority:
+
+```python
+from dotenv import dotenv_values_layered
+
+config = dotenv_values_layered(".env.shared", ".env.local")
+```
+
+Each input can refer to declarations visible in its own layer, including ones
+written later in that same layer. Derived values are fixed after their layer
+is resolved, so a later override of the referenced variable does not rewrite
+them:
+
+```dotenv
+# .env.shared
+LABEL=${COLOR}-label
+COLOR=blue
+
+# .env.local
+COLOR=red
+LABEL2=${COLOR}-label
+```
+
+Here `LABEL` is `blue-label` and `LABEL2` is `red-label`. A flat stream with
+the same declarations also works with `dotenv_values`; a repeated key starts
+the next inferred layer. Pass `sequential=True` to `dotenv_values` (or call
+`dotenv_values_sequential`) for the original declaration-order behavior.
+
+`dotenv_values_layered` accepts paths, streams, mappings, and `(key, value)`
+declaration iterables. It only reads the environment unless you pass an
+explicit read-only `environ` mapping; it never mutates it. Set
+`override=False` to prefer existing environment values while expanding
+references.
+
+If declarations form a cycle within one layer, unrelated values are still
+returned. The result's `cycles` attribute and a warning identify the affected
+keys and source lines. An explicitly empty value such as `EMPTY=` remains
+distinct from an absent variable when `${EMPTY:-fallback}` is expanded: the
+explicit empty value wins over the fallback.
 
 ### Parse configuration as a stream
 

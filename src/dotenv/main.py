@@ -7,16 +7,69 @@ import sys
 import tempfile
 from collections import OrderedDict
 from contextlib import contextmanager
-from typing import IO, Dict, Iterable, Iterator, Mapping, Optional, Tuple, Union
+from typing import (
+    IO,
+    Any,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from .parser import Binding, parse_stream
-from .variables import parse_variables
+from .variables import Literal, Variable, parse_variables
 
 # A type alias for a string path to be used for the paths in this file.
 # These paths may flow to `open()` and `os.replace()`.
 StrPath = Union[str, "os.PathLike[str]"]
 
 logger = logging.getLogger(__name__)
+
+
+class LayerDeclaration(NamedTuple):
+    key: str
+    value: Optional[str]
+    line: Optional[int]
+    layer: int
+
+
+class LayerCycle(NamedTuple):
+    layer: int
+    keys: Tuple[str, ...]
+    declarations: Tuple[LayerDeclaration, ...]
+
+    def __str__(self) -> str:
+        details = ", ".join(
+            f"{declaration.key} (line {declaration.line})"
+            if declaration.line is not None
+            else declaration.key
+            for declaration in self.declarations
+        )
+        return f"variable cycle in layer {self.layer}: {details}"
+
+
+class LayeredValues(OrderedDict[str, Optional[str]]):
+    """Resolved values with layer provenance and non-fatal cycle reports."""
+
+    def __init__(
+        self,
+        values: Optional[Mapping[str, Optional[str]]] = None,
+        *,
+        cycles: Iterable[LayerCycle] = (),
+        sources: Optional[Mapping[str, LayerDeclaration]] = None,
+        layer_count: int = 0,
+    ) -> None:
+        super().__init__(values or {})
+        self.cycles: Tuple[LayerCycle, ...] = tuple(cycles)
+        self.sources: Dict[str, LayerDeclaration] = dict(sources or {})
+        self.layer_count = layer_count
 
 
 def _load_dotenv_disabled() -> bool:
@@ -92,11 +145,16 @@ class DotEnv:
 
         return self._dict
 
-    def parse(self) -> Iterator[Tuple[str, Optional[str]]]:
+    def bindings(self) -> Iterator[Binding]:
+        """Yield parsed declarations, including their original source positions."""
         with self._get_stream() as stream:
             for mapping in with_warn_for_invalid_lines(parse_stream(stream)):
                 if mapping.key is not None:
-                    yield mapping.key, mapping.value
+                    yield mapping
+
+    def parse(self) -> Iterator[Tuple[str, Optional[str]]]:
+        for mapping in self.bindings():
+            yield mapping.key, mapping.value
 
     def set_as_environment_variables(self) -> bool:
         """
@@ -355,6 +413,322 @@ def resolve_variables(
     return new_values
 
 
+LayerSource = Union[
+    StrPath,
+    IO[str],
+    Mapping[str, Optional[str]],
+    Iterable[Any],
+    None,
+]
+
+
+def _declarations_from_bindings(
+    bindings: Iterable[Binding],
+    layer: int,
+) -> List[LayerDeclaration]:
+    declarations: List[LayerDeclaration] = []
+    for binding in with_warn_for_invalid_lines(iter(bindings)):
+        if binding.key is None:
+            continue
+        declarations.append(
+            LayerDeclaration(
+                key=binding.key,
+                value=binding.value,
+                line=binding.original.line,
+                layer=layer,
+            )
+        )
+    return declarations
+
+
+def _declarations_from_source(
+    source: LayerSource,
+    layer: int,
+    *,
+    encoding: Optional[str],
+    verbose: bool,
+) -> List[LayerDeclaration]:
+    if source is None:
+        return []
+
+    if isinstance(source, Mapping):
+        return [
+            LayerDeclaration(key=key, value=value, line=None, layer=layer)
+            for key, value in source.items()
+        ]
+
+    if isinstance(source, (str, os.PathLike)):
+        path = os.path.expanduser(os.fspath(source))
+        if not _is_file_or_fifo(path):
+            if verbose:
+                logger.info(
+                    "python-dotenv could not find configuration file %s.", path
+                )
+            return []
+        with open(path, encoding=encoding) as stream:
+            return _declarations_from_bindings(parse_stream(stream), layer)
+
+    if hasattr(source, "read"):
+        return _declarations_from_bindings(parse_stream(source), layer)
+
+    declarations: List[LayerDeclaration] = []
+    for item in source:
+        if isinstance(item, Binding):
+            if item.key is not None:
+                declarations.append(
+                    LayerDeclaration(
+                        key=item.key,
+                        value=item.value,
+                        line=item.original.line,
+                        layer=layer,
+                    )
+                )
+        else:
+            try:
+                key, value = item
+            except (TypeError, ValueError) as error:
+                raise TypeError(
+                    "layers must contain streams, paths, mappings, "
+                    "or (key, value) declarations"
+                ) from error
+            declarations.append(
+                LayerDeclaration(key=key, value=value, line=None, layer=layer)
+            )
+    return declarations
+
+
+def _collapse_declarations(
+    declarations: Iterable[LayerDeclaration],
+) -> "OrderedDict[str, LayerDeclaration]":
+    assignments: "OrderedDict[str, LayerDeclaration]" = OrderedDict()
+    for declaration in declarations:
+        assignments[declaration.key] = declaration
+    return assignments
+
+
+def _strongly_connected_components(
+    graph: Mapping[str, Set[str]],
+) -> List[List[str]]:
+    index = 0
+    indices: Dict[str, int] = {}
+    lowlinks: Dict[str, int] = {}
+    stack: List[str] = []
+    on_stack: Set[str] = set()
+    components: List[List[str]] = []
+
+    def visit(node: str) -> None:
+        nonlocal index
+        indices[node] = index
+        lowlinks[node] = index
+        index += 1
+        stack.append(node)
+        on_stack.add(node)
+
+        for neighbor in graph[node]:
+            if neighbor not in indices:
+                visit(neighbor)
+                lowlinks[node] = min(lowlinks[node], lowlinks[neighbor])
+            elif neighbor in on_stack:
+                lowlinks[node] = min(lowlinks[node], indices[neighbor])
+
+        if lowlinks[node] == indices[node]:
+            component: List[str] = []
+            while True:
+                member = stack.pop()
+                on_stack.remove(member)
+                component.append(member)
+                if member == node:
+                    break
+            components.append(component)
+
+    for node in graph:
+        if node not in indices:
+            visit(node)
+
+    return components
+
+
+def _find_layer_cycles(
+    assignments: Mapping[str, LayerDeclaration],
+    layer: int,
+) -> Tuple[LayerCycle, ...]:
+    graph: Dict[str, Set[str]] = {}
+    for key, declaration in assignments.items():
+        dependencies: Set[str] = set()
+        if declaration.value is not None:
+            for atom in parse_variables(declaration.value):
+                if (
+                    isinstance(atom, Variable)
+                    and atom.name in assignments
+                    and atom.name != key
+                ):
+                    dependencies.add(atom.name)
+        graph[key] = dependencies
+
+    cycles: List[LayerCycle] = []
+    for component in _strongly_connected_components(graph):
+        if len(component) < 2:
+            continue
+        keys = tuple(key for key in assignments if key in component)
+        declarations = tuple(assignments[key] for key in keys)
+        cycles.append(LayerCycle(layer=layer, keys=keys, declarations=declarations))
+    return tuple(cycles)
+
+
+def _resolve_layer(
+    declarations: Iterable[LayerDeclaration],
+    *,
+    previous: Mapping[str, Optional[str]],
+    environ: Mapping[str, Optional[str]],
+    override: bool,
+    interpolate: bool,
+    layer: int,
+) -> Tuple["OrderedDict[str, Optional[str]]", Tuple[LayerCycle, ...]]:
+    assignments = _collapse_declarations(declarations)
+    cycles = _find_layer_cycles(assignments, layer) if interpolate else ()
+    cycle_keys = {key for cycle in cycles for key in cycle.keys}
+    resolved: Dict[str, Optional[str]] = {}
+
+    def lookup(name: str, declaring: str) -> Tuple[bool, Optional[str]]:
+        current = assignments.get(name)
+        if not override and name in environ:
+            return True, environ[name]
+
+        if current is not None and name != declaring and name not in cycle_keys:
+            return True, resolve(name)
+
+        if name in previous:
+            return True, previous[name]
+
+        # A cyclic declaration is still present. References to it fall back to
+        # the last layer where a value was established, or to the environment,
+        # instead of recursively reading itself.
+        if current is not None and name != declaring and name in cycle_keys:
+            if override and name in environ:
+                return True, environ[name]
+            return False, None
+
+        if override and name in environ:
+            return True, environ[name]
+        return False, None
+
+    def resolve(key: str) -> Optional[str]:
+        if key in resolved:
+            return resolved[key]
+
+        declaration = assignments[key]
+        if declaration.value is None:
+            result: Optional[str] = None
+        elif not interpolate:
+            result = declaration.value
+        else:
+            parts: List[str] = []
+            for atom in parse_variables(declaration.value):
+                if isinstance(atom, Literal):
+                    parts.append(atom.value)
+                    continue
+
+                present, value = lookup(atom.name, key)
+                if not present:
+                    parts.append(atom.default if atom.default is not None else "")
+                elif value is not None:
+                    parts.append(value)
+            result = "".join(parts)
+
+        resolved[key] = result
+        return result
+
+    values: "OrderedDict[str, Optional[str]]" = OrderedDict(
+        (key, resolve(key)) for key in assignments
+    )
+    return values, cycles
+
+
+def _infer_declaration_layers(
+    declarations: Iterable[LayerDeclaration],
+) -> List[List[LayerDeclaration]]:
+    layers: List[List[LayerDeclaration]] = []
+    current: List[LayerDeclaration] = []
+    current_keys: Set[str] = set()
+
+    for declaration in declarations:
+        if declaration.key in current_keys:
+            layers.append(current)
+            current = []
+            current_keys = set()
+        current.append(declaration)
+        current_keys.add(declaration.key)
+
+    if current:
+        layers.append(current)
+    return layers
+
+
+def _resolve_layered_declarations(
+    layers: Sequence[Sequence[LayerDeclaration]],
+    *,
+    environ: Mapping[str, Optional[str]],
+    override: bool,
+    interpolate: bool,
+) -> LayeredValues:
+    values: "OrderedDict[str, Optional[str]]" = OrderedDict()
+    sources: "OrderedDict[str, LayerDeclaration]" = OrderedDict()
+    cycles: List[LayerCycle] = []
+
+    for layer_index, declarations in enumerate(layers):
+        layer_values, layer_cycles = _resolve_layer(
+            declarations,
+            previous=values,
+            environ=environ,
+            override=override,
+            interpolate=interpolate,
+            layer=layer_index,
+        )
+        values.update(layer_values)
+        assignments = _collapse_declarations(declarations)
+        for key, declaration in assignments.items():
+            sources[key] = declaration
+        cycles.extend(layer_cycles)
+
+    for cycle in cycles:
+        logger.warning("python-dotenv found a %s", cycle)
+
+    return LayeredValues(
+        values,
+        cycles=cycles,
+        sources=sources,
+        layer_count=len(layers),
+    )
+
+
+def _normalise_layer_sources(
+    sources: Iterable[LayerSource],
+) -> List[LayerSource]:
+    source_list = list(sources)
+    if len(source_list) != 1:
+        return source_list
+
+    only = source_list[0]
+    if not isinstance(only, (list, tuple)):
+        return source_list
+
+    items = list(only)
+    if not items:
+        return [only]
+
+    if all(
+        isinstance(item, Binding)
+        or (
+            isinstance(item, (tuple, list))
+            and len(item) == 2
+            and isinstance(item[0], str)
+        )
+        for item in items
+    ):
+        return [items]
+    return items
+
+
 def _walk_to_root(path: str) -> Iterator[str]:
     """
     Yield directories starting from the given directory up to the root
@@ -485,6 +859,11 @@ def dotenv_values(
     verbose: bool = False,
     interpolate: bool = True,
     encoding: Optional[str] = "utf-8",
+    *,
+    override: bool = True,
+    environ: Optional[Mapping[str, Optional[str]]] = None,
+    sequential: bool = False,
+    layers: Optional[Iterable[LayerSource]] = None,
 ) -> Dict[str, Optional[str]]:
     """
     Parse a .env file and return its content as a dict.
@@ -500,10 +879,128 @@ def dotenv_values(
         verbose: Whether to output a warning if the .env file is missing.
         interpolate: Whether to interpolate variables using POSIX variable expansion.
         encoding: Encoding to be used to read the file.
+        override: Whether variables in the input take precedence over values in
+            `environ` while expanding references.
+        environ: Read-only environment used for lookups. Defaults to
+            `os.environ`. This function never writes to it.
+        sequential: Use the original single-file, declaration-order resolution.
+        layers: Additional lower-to-higher-priority inputs. When provided, the
+            `dotenv_path` or `stream` is treated as the first layer.
 
     If both `dotenv_path` and `stream` are `None`, `find_dotenv()` is used to find the
     .env file.
     """
+    if sequential:
+        if layers:
+            raise ValueError("layers cannot be combined with sequential parsing")
+        return dotenv_values_sequential(
+            dotenv_path=dotenv_path,
+            stream=stream,
+            verbose=verbose,
+            interpolate=interpolate,
+            override=override,
+            encoding=encoding,
+        )
+
+    source_list: List[LayerSource] = []
+    if dotenv_path is not None:
+        source_list.append(dotenv_path)
+    elif stream is not None:
+        source_list.append(stream)
+
+    if layers is not None:
+        source_list.extend(_normalise_layer_sources(layers))
+
+    if not source_list and layers is None:
+        source_list = [find_dotenv()]
+
+    declaration_layers = [
+        _declarations_from_source(
+            source,
+            index,
+            encoding=encoding,
+            verbose=verbose,
+        )
+        for index, source in enumerate(source_list)
+    ]
+
+    if layers is None:
+        flat_declarations = [
+            declaration
+            for layer_declarations in declaration_layers
+            for declaration in layer_declarations
+        ]
+        declaration_layers = _infer_declaration_layers(flat_declarations)
+
+    return _resolve_layered_declarations(
+        declaration_layers,
+        environ=os.environ if environ is None else environ,
+        override=override,
+        interpolate=interpolate,
+    )
+
+
+def dotenv_values_layered(
+    *sources: LayerSource,
+    layers: Optional[Iterable[LayerSource]] = None,
+    verbose: bool = False,
+    interpolate: bool = True,
+    encoding: Optional[str] = "utf-8",
+    override: bool = True,
+    environ: Optional[Mapping[str, Optional[str]]] = None,
+) -> LayeredValues:
+    """Resolve lower-to-higher-priority .env inputs without mutating the environment.
+
+    Each input is resolved against values from earlier layers and declarations
+    visible in its own layer. Once a layer is resolved, derived values are fixed:
+    later layers may override the source variables, but not retroactively change
+    derived values from an earlier layer.
+
+    A cycle inside one layer is reported on the returned mapping's `cycles`
+    attribute, and through a warning. Other declarations in that layer still
+    resolve normally.
+    """
+    if sources and layers is not None:
+        raise ValueError("pass layers either positionally or by keyword")
+
+    source_list = _normalise_layer_sources(sources if layers is None else layers)
+    if not source_list and layers is None:
+        source_list = [find_dotenv()]
+
+    declaration_layers = [
+        _declarations_from_source(
+            source,
+            index,
+            encoding=encoding,
+            verbose=verbose,
+        )
+        for index, source in enumerate(source_list)
+    ]
+    if len(declaration_layers) == 1:
+        declaration_layers = _infer_declaration_layers(declaration_layers[0])
+
+    return _resolve_layered_declarations(
+        declaration_layers,
+        environ=os.environ if environ is None else environ,
+        override=override,
+        interpolate=interpolate,
+    )
+
+
+dotenv_values_for_layers = dotenv_values_layered
+resolve_dotenv_layers = dotenv_values_layered
+
+
+def dotenv_values_sequential(
+    dotenv_path: Optional[StrPath] = None,
+    stream: Optional[IO[str]] = None,
+    verbose: bool = False,
+    interpolate: bool = True,
+    encoding: Optional[str] = "utf-8",
+    *,
+    override: bool = True,
+) -> Dict[str, Optional[str]]:
+    """Parse one input using the original declaration-order resolution."""
     if dotenv_path is None and stream is None:
         dotenv_path = find_dotenv()
 
@@ -512,7 +1009,7 @@ def dotenv_values(
         stream=stream,
         verbose=verbose,
         interpolate=interpolate,
-        override=True,
+        override=override,
         encoding=encoding,
     ).dict()
 
