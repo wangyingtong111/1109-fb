@@ -16,7 +16,7 @@ from .columns import (
 from .config import RequestConfig
 from .paginators import LazyPaginator
 from .tables import Table, table_factory
-from .utils import A
+from .utils import A, Resolution, ResolutionContext
 from .views import MultiTableMixin, SingleTableMixin, SingleTableView
 
 __version__ = "3.0.1"
@@ -39,6 +39,8 @@ __all__ = (
     "URLColumn",
     "RequestConfig",
     "A",
+    "Resolution",
+    "ResolutionContext",
     "SingleTableMixin",
     "SingleTableView",
     "MultiTableMixin",

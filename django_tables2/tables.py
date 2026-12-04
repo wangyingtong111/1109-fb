@@ -493,6 +493,50 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
                 force_str(row.get_cell_value(column.name), strings_only=True) for column in columns
             ]
 
+    def as_resolutions(self, exclude_columns=None):
+        """
+        Yield `.Resolution` objects describing the *source* state of every cell.
+
+        This is the export-oriented counterpart of `.as_values`. Where
+        `.as_values` returns the rendered value (collapsing a missing group and
+        an explicitly empty field into the same placeholder), `.as_resolutions`
+        keeps them apart:
+
+         * `.Resolution.MISSING` -- a component of the accessor path does not
+           exist on the record;
+         * `.Resolution.EMPTY` -- the leaf exists but its value is in the
+           column's ``empty_values``;
+         * `.Resolution.DEFAULT` -- an intermediate value was `None`, so the
+           leaf could not be reached;
+         * `.Resolution.ERROR` -- a callable on the path raised; the original
+           exception is retained on the resolution;
+         * `.Resolution.RESOLVED` -- a real value was reached (including ``0``).
+
+        Each row is read through a single fresh `.ResolutionContext`, so columns
+        sharing an accessor prefix reuse the same lazily resolved objects: a
+        provider is requested at most once per row and an error it raises is
+        reported, with the same exception instance, at every dependent leaf.
+
+        The first yielded row contains the column headers, matching
+        `.as_values`; subsequent rows contain one `.Resolution` per column.
+        """
+        if exclude_columns is None:
+            exclude_columns = ()
+
+        columns = [
+            column
+            for column in self.columns.iterall()
+            if not (column.column.exclude_from_export or column.name in exclude_columns)
+        ]
+
+        yield [force_str(column.header, strings_only=True) for column in columns]
+
+        for row in self.rows:
+            context = row.get_resolution_context()
+            yield [
+                row.get_cell_resolution(column.name, context=context) for column in columns
+            ]
+
     def has_footer(self):
         """Return True if any of the columns define a ``_footer`` attribute or a ``render_footer()`` method."""
         return self.show_footer and any(column.has_footer() for column in self.columns)

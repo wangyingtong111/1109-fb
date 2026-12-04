@@ -9,6 +9,21 @@ API Reference
 .. autoclass:: django_tables2.utils.Accessor
 
 
+`.Resolution`
+-------------
+
+.. autoclass:: django_tables2.utils.Resolution
+    :members: value, path, status, error, ok, is_resolved, is_empty,
+              is_missing, is_default, is_error
+
+
+`.ResolutionContext`
+--------------------
+
+.. autoclass:: django_tables2.utils.ResolutionContext
+    :members: resolve
+
+
 `.RequestConfig`
 ----------------
 
@@ -20,7 +35,8 @@ API Reference
 
 .. autoclass:: django_tables2.tables.Table
     :members: paginate, as_html, as_values, get_column_class_names,
-              before_render, get_top_pinned_data, get_bottom_pinned_data
+              as_resolutions, before_render, get_top_pinned_data,
+              get_bottom_pinned_data
 
 
 `.Table.Meta`

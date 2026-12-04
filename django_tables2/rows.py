@@ -3,7 +3,14 @@ from django.db import models
 
 from .columns.linkcolumn import BaseLinkColumn
 from .columns.manytomanycolumn import ManyToManyColumn
-from .utils import A, AttributeDict, call_with_appropriate, computed_values
+from .utils import (
+    A,
+    AttributeDict,
+    Resolution,
+    ResolutionContext,
+    call_with_appropriate,
+    computed_values,
+)
 
 
 class CellAccessor:
@@ -201,6 +208,48 @@ class BoundRow:
         return self._get_and_render_with(
             self.table.columns[name], render_func=self._call_value, default=None
         )
+
+    def get_cell_resolution(self, name, context=None):
+        """
+        Resolve a column's accessor against this row's record without rendering.
+
+        Unlike `.get_cell_value`, this returns a `.Resolution` describing the
+        *source* state while the accessor is being resolved. It distinguishes a
+        structure that is missing entirely (`.Resolution.MISSING`) from a field
+        that exists but holds an explicitly empty value (`.Resolution.EMPTY`),
+        keeps real values such as the integer ``0``, records the concrete leaf
+        path and retains any error a lazy callable raised.
+
+        Pass a shared `.ResolutionContext` (see `.get_resolution_context`) to
+        reuse already resolved intermediate objects across the columns of a row.
+        """
+        bound_column = self.table.columns[name]
+        empty_values = bound_column.column.empty_values
+
+        resolution = (
+            context.resolve(bound_column.accessor)
+            if context is not None
+            else ResolutionContext(self.record, empty_values=empty_values).resolve(
+                bound_column.accessor
+            )
+        )
+
+        # Reclassify a reached leaf against this column's own empty_values, since
+        # a shared memoizing context cannot know the per-column configuration.
+        if resolution.status == Resolution.RESOLVED and resolution.value in empty_values:
+            resolution.status = Resolution.EMPTY
+
+        return resolution
+
+    def get_resolution_context(self):
+        """
+        Return a fresh `.ResolutionContext` for this row.
+
+        Use one context per read of a row so the columns in that read share
+        lazily resolved objects. Request another context for the next read to
+        pick up data that was added in the meantime.
+        """
+        return ResolutionContext(self.record)
 
     def _call_value(self, bound_column, value=None):
         """Call the column's value method with appropriate kwargs."""

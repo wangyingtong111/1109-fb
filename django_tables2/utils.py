@@ -450,6 +450,270 @@ class Accessor(str):
 A = Accessor  # alias
 
 
+class Resolution:
+    """
+    The outcome of resolving an `.Accessor` against a record, keeping the
+    information that a plain resolved value cannot express.
+
+    Unlike `.Accessor.resolve` -- which smothers a missing path and an
+    explicitly empty leaf into the same `None` -- a `Resolution` records:
+
+     * the original *value* found at the leaf (or `None` when nothing was
+       reached);
+     * the concrete *path* actually traversed. Indexed lookups keep the index
+       that was used, so ``items__0__name`` reports ``("items", 0, "name")``;
+     * a *status* describing why resolution ended where it did;
+     * the *error* raised by a callable along the path, if any.
+
+    The status is one of:
+
+     * `Resolution.RESOLVED` -- every component was traversed and a leaf value
+       was reached;
+     * `Resolution.EMPTY` -- a leaf was reached, but its value is one of the
+       column's *empty_values* (e.g. an explicitly stored `None` or ``""``);
+     * `Resolution.MISSING` -- a component did not exist on the structure
+       (a missing key/attribute/index);
+     * `Resolution.DEFAULT` -- traversal stopped on an intermediate `None`
+       before the leaf was reached, so a default value applies;
+     * `Resolution.ERROR` -- a callable on the path raised an exception.
+
+    The four "needs attention" statuses (`EMPTY`, `MISSING`, `DEFAULT` and
+    `ERROR`) give an export protocol distinct, retryable reasons instead of a
+    single rendered placeholder.
+    """
+
+    RESOLVED = "resolved"
+    EMPTY = "empty"
+    MISSING = "missing"
+    DEFAULT = "default"
+    ERROR = "error"
+
+    __slots__ = ("accessor", "value", "path", "status", "error")
+
+    def __init__(self, accessor, value=None, path=(), status=None, error=None):
+        self.accessor = accessor
+        self.value = value
+        # a tuple of the concrete components that were traversed
+        self.path = tuple(path)
+        self.status = self.RESOLVED if status is None else status
+        self.error = error
+
+    def __repr__(self):
+        return (
+            f"Resolution(accessor={str(self.accessor)!r}, value={self.value!r}, "
+            f"path={self.path!r}, status={self.status!r}, error={self.error!r})"
+        )
+
+    @property
+    def ok(self):
+        """`True` when the leaf was reached, whether its value is empty or not."""
+        return self.status in (self.RESOLVED, self.EMPTY)
+
+    @property
+    def is_resolved(self):
+        return self.status == self.RESOLVED
+
+    @property
+    def is_empty(self):
+        return self.status == self.EMPTY
+
+    @property
+    def is_missing(self):
+        return self.status == self.MISSING
+
+    @property
+    def is_default(self):
+        return self.status == self.DEFAULT
+
+    @property
+    def is_error(self):
+        return self.status == self.ERROR
+
+
+class _Node:
+    """A memoized outcome for a single traversed component."""
+
+    __slots__ = ("value", "path_bit", "terminal", "status", "error")
+
+    def __init__(self, value, path_bit, terminal=False, status=None, error=None):
+        self.value = value
+        self.path_bit = path_bit
+        # terminal nodes end resolution (a missing key, an error or None)
+        self.terminal = terminal
+        self.status = status
+        self.error = error
+
+
+class ResolutionContext:
+    """
+    Resolve accessors against a single record while memoizing every step.
+
+    A context represents one read of one record. Accessors sharing a common
+    prefix reuse the same intermediate objects and -- crucially -- the result
+    of any callable encountered along the way. A lazily provided object is
+    therefore requested at most once, even when several columns depend on it,
+    and an exception it raises is retained (the same instance is returned to
+    every dependent leaf) instead of triggering another call.
+
+    A fresh context must be used for the next read so that data added between
+    reads is resolved again rather than served from a stale cache.
+    """
+
+    def __init__(self, record, empty_values=(None, "")):
+        self.record = record
+        self.empty_values = tuple(empty_values)
+        # cache maps symbolic path tuple (the original accessor bits) -> _Node.
+        # Accessors sharing a prefix reuse the same entry; concrete (indexed)
+        # path bits live on the node itself.
+        self._cache = {}
+
+    def resolve(self, accessor):
+        """Resolve *accessor* against the record, returning a `.Resolution`."""
+        accessor = Accessor(accessor)
+
+        # Mirror Accessor.resolve(): a dict containing a key with the exact
+        # accessor name is returned right away.
+        if isinstance(self.record, dict) and accessor in self.record:
+            value = self.record[accessor]
+            return self._build(accessor, value, (), Resolution.RESOLVED)
+
+        current = self.record
+        concrete_path = ()
+        bits = tuple(accessor.bits)
+
+        # Walk through any prefix a previous accessor already resolved, reusing
+        # the memoized intermediate objects (and any callable results) without
+        # touching the record again.
+        index = 0
+        while index < len(bits):
+            node = self._cache.get(bits[: index + 1])
+            if node is None:
+                break
+            if node.terminal:
+                return self._from_node(accessor, node, concrete_path + (node.path_bit,))
+            current = node.value
+            concrete_path += (node.path_bit,)
+            index += 1
+
+        # Resolve whatever is left of the accessor for the first time.
+        for offset, bit in enumerate(bits[index:]):
+            remaining = len(bits) - index - offset - 1
+            node = self._step(current, bit, remaining)
+            concrete_path += (node.path_bit,)
+            self._cache[bits[: index + offset + 1]] = node
+
+            if node.terminal:
+                return self._from_node(accessor, node, concrete_path)
+
+            current = node.value
+
+        return self._build(accessor, current, concrete_path, Resolution.RESOLVED)
+
+    def _step(self, current, bit, remaining):
+        """
+        Resolve a single component *bit* starting from *current*.
+
+        *remaining* is the number of components still to traverse after this
+        one; a `None` is only treated as an intermediate stop (`DEFAULT`) when
+        there is more path left, otherwise the `None` is the actual leaf and
+        gets classified against *empty_values*.
+        """
+        try:  # dictionary lookup
+            value = current[bit]
+            path_bit = bit
+        except (TypeError, AttributeError, KeyError):
+            try:  # attribute lookup
+                value = getattr(current, bit)
+                path_bit = bit
+            except (TypeError, AttributeError):
+                # list-index lookup. A non-integer bit (ValueError) has no
+                # concrete index, so its path bit stays the symbolic string.
+                try:
+                    index = int(bit)
+                except (ValueError, TypeError):
+                    return _Node(
+                        value=None,
+                        path_bit=bit,
+                        terminal=True,
+                        status=Resolution.MISSING,
+                    )
+                try:
+                    value = current[index]
+                    path_bit = index
+                except (
+                    IndexError,  # list index out of range
+                    KeyError,  # dict without `index` key
+                    TypeError,  # unsubscriptable object
+                ):
+                    return _Node(
+                        value=None,
+                        path_bit=index,
+                        terminal=True,
+                        status=Resolution.MISSING,
+                    )
+
+        if callable(value):
+            if getattr(value, "alters_data", False):
+                error = ValueError(
+                    Accessor.ALTERS_DATA_ERROR_FMT.format(method=getattr(value, "__name__", bit))
+                )
+                return _Node(
+                    value=None,
+                    path_bit=path_bit,
+                    terminal=True,
+                    status=Resolution.ERROR,
+                    error=error,
+                )
+            if not getattr(value, "do_not_call_in_templates", False):
+                try:
+                    value = value()
+                except Exception as error:  # noqa: BLE001 - retained, not swallowed
+                    return _Node(
+                        value=None,
+                        path_bit=path_bit,
+                        terminal=True,
+                        status=Resolution.ERROR,
+                        error=error,
+                    )
+
+        if value is None:
+            if remaining > 0:
+                # an intermediate None blocks the rest of the path.
+                return _Node(
+                    value=None,
+                    path_bit=path_bit,
+                    terminal=True,
+                    status=Resolution.DEFAULT,
+                )
+            # the leaf itself is None; let empty_values decide the status.
+            return _Node(value=None, path_bit=path_bit)
+
+        # the node stores the call result (when *value* was callable), so other
+        # accessors sharing this prefix reuse it without triggering another call.
+        return _Node(value=value, path_bit=path_bit)
+
+    def _from_node(self, accessor, node, path):
+        """Build a Resolution from a terminal cached/created node."""
+        if node.status == Resolution.ERROR:
+            return Resolution(
+                accessor,
+                value=None,
+                path=path,
+                status=Resolution.ERROR,
+                error=node.error,
+            )
+        if node.status == Resolution.MISSING:
+            return Resolution(accessor, value=None, path=path, status=Resolution.MISSING)
+        # node.status == Resolution.DEFAULT (intermediate None)
+        return Resolution(accessor, value=None, path=path, status=Resolution.DEFAULT)
+
+    def _build(self, accessor, value, path, status):
+        """Classify a reached leaf, honouring the column's empty_values."""
+        if status == Resolution.RESOLVED and value in self.empty_values:
+            status = Resolution.EMPTY
+        return Resolution(accessor, value=value, path=path, status=status)
+
+
 class AttributeDict(OrderedDict):
     """
     A wrapper around `collections.OrderedDict` that knows how to render itself

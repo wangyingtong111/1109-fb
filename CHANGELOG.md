@@ -1,6 +1,15 @@
 # Change log
 
 ## unreleased
+- Add `Table.as_resolutions()`, `BoundRow.get_cell_resolution()` and the
+  `Resolution`/`ResolutionContext` types. They expose the source state of each
+  cell while an accessor is resolved, letting an export protocol distinguish a
+  missing structure (`Resolution.MISSING`) from an explicitly empty field
+  (`Resolution.EMPTY`), an intermediate `None` (`Resolution.DEFAULT`) and a
+  failing callable (`Resolution.ERROR`). Real values such as `0` are preserved,
+  concrete (including indexed) leaf paths are reported, and lazily resolved
+  objects are memoized per row so shared providers run at most once. The
+  existing rendering and `as_values()` behaviour is unchanged.
 - Restore the previous `table.context` after `{% render_table %}` instead of deleting it,
   fixing an `AttributeError` when the tag is used on the same table instance twice in the same rendering pass.
 - Add trove classifier for Django 6.1

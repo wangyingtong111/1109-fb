@@ -81,6 +81,56 @@ If your custom column produces HTML, you should override this method and return
 the actual value.
 
 
+Distinguishing missing data from explicitly empty values
+---------------------------------------------------------
+
+`Table.as_values()` renders every cell through the column's `value_foo`/`value`
+machinery, so a *missing* structure and an *explicitly empty* field can end up
+looking identical (both become the table's empty/default placeholder). That is
+convenient for display, but an export protocol sometimes needs to tell them
+apart and to know the actual path that was resolved.
+
+Use `Table.as_resolutions()` for that. It mirrors `Table.as_values()` -- the
+first yielded row holds the headers -- but every data cell is a
+`.Resolution` object describing the *source* state rather than a rendered value:
+
+    >>> table = Table([
+    ...     {},                                   # the "approval" group is missing
+    ...     {"approval": {"date": None}},         # the group exists, date is empty
+    ...     {"approval": {"date": "ready"}},      # a real value
+    ... ])
+    >>> header, missing, empty, ready = table.as_resolutions()  # doctest: +SKIP
+    >>> missing[0].status
+    'missing'
+    >>> missing[0].path
+    ('approval',)
+    >>> empty[0].status
+    'empty'
+    >>> empty[0].path
+    ('approval', 'date')
+    >>> ready[0].status, ready[0].value
+    ('resolved', 'ready')
+
+The possible statuses are:
+
+* `~.Resolution.RESOLVED` -- the leaf was reached and holds a real value
+  (including meaningful falsy values such as the integer ``0``);
+* `~.Resolution.EMPTY` -- the leaf exists but its value is in the column's
+  ``empty_values``;
+* `~.Resolution.MISSING` -- a component of the accessor path does not exist;
+* `~.Resolution.DEFAULT` -- an intermediate value was `None`, so the leaf could
+  not be reached and a default would normally be shown;
+* `~.Resolution.ERROR` -- a callable on the path raised; the original exception
+  is kept on ``Resolution.error`` and is never re-raised or retried.
+
+Each row is read through a single `.ResolutionContext`. Columns that share an
+accessor prefix reuse the same lazily resolved intermediate objects, so a
+callable providing, say, an approval object is invoked at most once per row.
+If that callable raises, every dependent leaf receives the *same* exception
+instance, while unrelated columns in the row keep resolving normally. Use a
+fresh context (the method does this automatically for each row) when re-reading
+data that may have changed, so a previously missing item is resolved again.
+
 Including and excluding columns
 -------------------------------
 
