@@ -365,3 +365,196 @@ class TestMessageAccumulator(unittest.TestCase):
         self.assertEqual(batch.retry_count, 3)
         self.assertFalse(ma._pending_batches)
         self.assertFalse(ma._batches)
+
+    def _make_quota_accumulator(self, leaders, node_send_quotas):
+        cluster = ClusterMetadata(metadata_max_age_ms=10000)
+        cluster.leader_for_partition = mock.MagicMock(
+            side_effect=lambda tp: leaders[tp]
+        )
+        return MessageAccumulator(
+            cluster,
+            1000,
+            0,
+            30,
+            node_send_quotas=node_send_quotas,
+        )
+
+    @staticmethod
+    def _drained_tps(nodes):
+        tps = []
+        for node_batches in nodes.values():
+            tps.extend(node_batches.keys())
+        return tps
+
+    @run_until_complete
+    async def test_node_quota_fair_rotation(self):
+        # One broker, two partitions, quota of one: the hot partition that is
+        # refilled every round must alternate with the waiting one.
+        hot = TopicPartition("test-topic", 0)
+        cold = TopicPartition("test-topic", 1)
+        leaders = {hot: 0, cold: 0}
+        ma = self._make_quota_accumulator(leaders, {0: 1})
+
+        await ma.add_message(hot, None, b"v", timeout=2)
+        await ma.add_message(cold, None, b"v", timeout=2)
+
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertEqual(self._drained_tps(nodes), [hot])
+
+        # The hot partition gets fresh data immediately before the next round.
+        await ma.add_message(hot, None, b"v", timeout=2)
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertEqual(self._drained_tps(nodes), [cold])
+        # The partition that just left has no waiting opportunity left.
+        self.assertNotIn(cold, ma._deferral_counts)
+
+        await ma.add_message(hot, None, b"v", timeout=2)
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertEqual(self._drained_tps(nodes), [hot])
+
+    @run_until_complete
+    async def test_node_quota_bounded_wait(self):
+        # A partition deferred once must get the quota within a bounded number
+        # of rounds despite a continuously refilled hot partition.
+        hot = TopicPartition("test-topic", 0)
+        cold = TopicPartition("test-topic", 1)
+        leaders = {hot: 0, cold: 0}
+        ma = self._make_quota_accumulator(leaders, {0: 1})
+
+        await ma.add_message(hot, None, b"v", timeout=2)
+        await ma.add_message(cold, None, b"v", timeout=2)
+
+        picked = []
+        rounds = 0
+        while cold not in picked and rounds < 10:
+            nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+            tps = self._drained_tps(nodes)
+            picked.extend(tps)
+            for tp in tps:
+                if tp == hot:
+                    await ma.add_message(hot, None, b"v", timeout=2)
+            rounds += 1
+
+        self.assertIn(cold, picked)
+        self.assertLessEqual(rounds, 2)
+
+    @run_until_complete
+    async def test_node_quota_keeps_deferred_batch_intact(self):
+        # Being deferred must not split or lose the messages merged into the
+        # partition's batch; they still leave together and in order.
+        hot = TopicPartition("test-topic", 0)
+        cold = TopicPartition("test-topic", 1)
+        leaders = {hot: 0, cold: 0}
+        ma = self._make_quota_accumulator(leaders, {0: 1})
+
+        await ma.add_message(hot, None, b"v", timeout=2)
+        f1 = await ma.add_message(cold, None, b"one", timeout=2)
+        f2 = await ma.add_message(cold, None, b"two", timeout=2)
+        f3 = await ma.add_message(cold, None, b"three", timeout=2)
+
+        ma.drain_by_nodes(ignore_nodes=[])  # hot leaves, cold deferred
+        await ma.add_message(hot, None, b"v", timeout=2)
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+
+        cold_batch = nodes[0][cold]
+        self.assertEqual(cold_batch.record_count, 3)
+        self.assertFalse(f1.done())
+        self.assertFalse(f2.done())
+        self.assertFalse(f3.done())
+        cold_batch.done(base_offset=100)
+        results = await asyncio.gather(f1, f2, f3)
+        self.assertEqual([r.offset for r in results], [100, 101, 102])
+
+    @run_until_complete
+    async def test_node_quota_independent_broker_rounds(self):
+        # A slow/in-flight broker keeps its own round while another broker is
+        # still drained, and waiting opportunities are not reset by skipping.
+        hot = TopicPartition("test-topic", 0)
+        cold = TopicPartition("test-topic", 1)
+        other = TopicPartition("test-topic", 2)
+        leaders = {hot: 0, cold: 0, other: 1}
+        ma = self._make_quota_accumulator(leaders, {0: 1, 1: 1})
+
+        await ma.add_message(hot, None, b"v", timeout=2)
+        await ma.add_message(cold, None, b"v", timeout=2)
+        await ma.add_message(other, None, b"v", timeout=2)
+
+        nodes, _ = ma.drain_by_nodes(ignore_nodes={0})
+        self.assertNotIn(0, nodes)
+        self.assertEqual(self._drained_tps(nodes), [other])
+
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertEqual(self._drained_tps(nodes), [hot])
+
+    @run_until_complete
+    async def test_node_quota_survives_leader_change(self):
+        # The accumulated waiting opportunity follows the partition and must
+        # not be reset to zero when the leader moves to another broker.
+        hot = TopicPartition("test-topic", 0)
+        cold = TopicPartition("test-topic", 1)
+        leaders = {hot: 0, cold: 0}
+        ma = self._make_quota_accumulator(leaders, {0: 1, 1: 1})
+
+        await ma.add_message(hot, None, b"v", timeout=2)
+        await ma.add_message(cold, None, b"v", timeout=2)
+        ma.drain_by_nodes(ignore_nodes=[])  # hot leaves, cold deferred once
+        self.assertEqual(ma._deferral_counts[cold], 1)
+
+        new_leaders = {hot: 1, cold: 1}
+        ma._cluster.leader_for_partition = mock.MagicMock(
+            side_effect=lambda tp: new_leaders[tp]
+        )
+        await ma.add_message(hot, None, b"v", timeout=2)
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertEqual(self._drained_tps(nodes), [cold])
+
+    @run_until_complete
+    async def test_node_quota_empty_round_and_unmapped_broker(self):
+        # A round with nothing sendable does not consume the next quota, and a
+        # broker missing from the mapping stays unlimited.
+        hot = TopicPartition("test-topic", 0)
+        cold = TopicPartition("test-topic", 1)
+        ma = self._make_quota_accumulator({hot: 0, cold: 0}, {0: 1})
+
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertEqual(dict(nodes), {})
+
+        await ma.add_message(hot, None, b"v", timeout=2)
+        await ma.add_message(cold, None, b"v", timeout=2)
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertEqual(self._drained_tps(nodes), [hot])
+
+        ma = self._make_quota_accumulator({hot: 1, cold: 1}, {0: 1})
+        await ma.add_message(hot, None, b"v", timeout=2)
+        await ma.add_message(cold, None, b"v", timeout=2)
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertEqual(set(self._drained_tps(nodes)), {hot, cold})
+
+    @run_until_complete
+    async def test_node_quota_scalar_applies_to_all_brokers(self):
+        hot = TopicPartition("test-topic", 0)
+        cold = TopicPartition("test-topic", 1)
+        other = TopicPartition("test-topic", 2)
+        leaders = {hot: 0, cold: 0, other: 1}
+        ma = self._make_quota_accumulator(leaders, 1)
+
+        await ma.add_message(hot, None, b"v", timeout=2)
+        await ma.add_message(cold, None, b"v", timeout=2)
+        await ma.add_message(other, None, b"v", timeout=2)
+
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertEqual(set(self._drained_tps(nodes)), {hot, other})
+        self.assertEqual(ma._deferral_counts[cold], 1)
+
+    @run_until_complete
+    async def test_no_quota_keeps_legacy_grouping(self):
+        hot = TopicPartition("test-topic", 0)
+        cold = TopicPartition("test-topic", 1)
+        ma = self._make_quota_accumulator({hot: 0, cold: 0}, None)
+
+        await ma.add_message(hot, None, b"v", timeout=2)
+        await ma.add_message(cold, None, b"v", timeout=2)
+        nodes, _ = ma.drain_by_nodes(ignore_nodes=[])
+
+        self.assertEqual(set(self._drained_tps(nodes)), {hot, cold})
+        self.assertEqual(ma._deferral_counts, {})

@@ -55,12 +55,16 @@ class Sender:
         message_accumulator,
         retry_backoff_ms,
         request_timeout_ms,
+        node_send_quotas=None,
     ):
         self.client = client
         self._txn_manager = txn_manager
         self._acks = acks
 
         self._message_accumulator = message_accumulator
+        # Per-broker cap on partitions dispatched per drain round. ``None``
+        # preserves the legacy behaviour of sending every ready partition.
+        self._node_send_quotas = node_send_quotas
         self._sender_task = None
         self._in_flight = set()
         self._muted_partitions = set()
@@ -139,6 +143,7 @@ class Sender:
                 ) = self._message_accumulator.drain_by_nodes(
                     ignore_nodes=self._in_flight,
                     muted_partitions=muted_partitions,
+                    node_send_quotas=self._node_send_quotas,
                 )
 
                 # create produce task for every batch

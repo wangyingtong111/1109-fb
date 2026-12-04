@@ -3,7 +3,7 @@ import collections
 import copy
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from aiokafka.errors import (
     KafkaTimeoutError,
@@ -400,6 +400,7 @@ class MessageAccumulator:
         loop=None,
         linger_ms=0,
         listeners=(),
+        node_send_quotas=None,
     ):
         if loop is None:
             loop = asyncio.get_running_loop()
@@ -427,6 +428,15 @@ class MessageAccumulator:
         )
 
         self._exception = None  # Critical exception
+        # Optional per-broker cap on how many partitions may be handed to the
+        # sender in a single ``drain_by_nodes`` round. ``None`` keeps the
+        # legacy behaviour of draining every ready partition at once. A plain
+        # int applies the same cap to every broker, a mapping sets it per node.
+        self._node_send_quotas = node_send_quotas
+        # Number of consecutive rounds a ready partition was held back because
+        # its leader's round quota was already spent. Keyed by topic-partition
+        # so the accumulated waiting opportunity survives leader changes.
+        self._deferral_counts = {}
 
     async def flush(self):
         waiters = [
@@ -566,11 +576,31 @@ class MessageAccumulator:
         self._pending_batches.remove(batch)
         batch.reset_drain()
 
-    def drain_by_nodes(self, ignore_nodes, muted_partitions=frozenset()):
-        """Group batches by leader to partition nodes."""
+    def drain_by_nodes(
+        self,
+        ignore_nodes,
+        muted_partitions=frozenset(),
+        *,
+        node_send_quotas=None,
+    ):
+        """Group batches by leader to partition nodes.
+
+        When per-broker send quotas are configured each leader hands out at
+        most its quota of partitions per round. Partitions held back because
+        the quota was spent keep their place and are picked first on a later
+        round, giving already queued partitions a fair chance against a hot
+        partition that is continuously refilled. Without quotas every ready
+        partition is drained in a single round, as before.
+        """
         nodes = collections.defaultdict(dict)
         unknown_leaders_exist = False
         remaining_linger_time = None
+
+        # Leader -> ready partitions that can be sent this round. Built in
+        # deterministic iteration order and only reordered when a quota limits
+        # how many of them may be dispatched.
+        ready_by_node = collections.defaultdict(list)
+
         for tp in list(self._batches.keys()):
             # Just ignoring by node is not enough, as leader can change during
             # the cycle
@@ -602,16 +632,17 @@ class MessageAccumulator:
                 )
                 continue
 
-            batch = self._pop_batch(tp)
-            # We can get an empty batch here if all `append()` calls failed
-            # with validation...
-            if not batch.is_empty():
-                nodes[leader][tp] = batch
-                batch.mark_dispatched()
-            else:
-                # XXX: use something more graceful. We just want to trigger
-                # delivery future here, no message futures.
-                batch.done_noack()
+            ready_by_node[leader].append(tp)
+
+        quotas = (
+            node_send_quotas
+            if node_send_quotas is not None
+            else self._node_send_quotas
+        )
+        self._select_partitions(ready_by_node, quotas)
+        for leader, selected in ready_by_node.items():
+            for tp in selected:
+                self._dispatch_partition(tp, leader, nodes)
 
         # all batches are drained from accumulator
         # so create "wait" future again for waiting new data/linger expired in send
@@ -632,6 +663,72 @@ class MessageAccumulator:
             )
 
         return nodes, unknown_leaders_exist
+
+    def _resolve_quota(self, node_id, quotas):
+        if quotas is None:
+            return None
+        if isinstance(quotas, Mapping):
+            quota = quotas.get(node_id)
+        else:
+            quota = quotas
+        if isinstance(quota, int) and quota > 0:
+            return quota
+        return None
+
+    def _select_partitions(self, ready_by_node, quotas):
+        """Mutate ``ready_by_node`` in place to keep only the partitions that
+        each leader is allowed to send this round.
+
+        A leader with no configured quota, or one whose quota does not bind
+        this round, keeps all of its partitions. Deferral state is keyed by
+        topic-partition, so it follows the partition across leader changes
+        instead of being reset.
+        """
+        if quotas is None:
+            return
+
+        any_quota = False
+        for leader, tps in ready_by_node.items():
+            quota = self._resolve_quota(leader, quotas)
+            if quota is None:
+                # Nothing was deferred on this leader's behalf.
+                for tp in tps:
+                    self._deferral_counts.pop(tp, None)
+                continue
+            any_quota = True
+
+            # Partitions that have already waited the longest go first so a
+            # continuously refilled hot partition cannot starve the others.
+            tps.sort(key=lambda tp: (-self._deferral_counts.get(tp, 0),))
+
+            for tp in tps[:quota]:
+                # The waiting opportunity is consumed only when the partition
+                # is actually handed over; its batch is untouched otherwise.
+                self._deferral_counts.pop(tp, None)
+            for tp in tps[quota:]:
+                self._deferral_counts[tp] = self._deferral_counts.get(tp, 0) + 1
+
+            del tps[quota:]
+
+        if any_quota:
+            # Drop counters for partitions that left the accumulator so the
+            # bookkeeping does not grow without bound.
+            for tp in [
+                tp for tp in self._deferral_counts if tp not in self._batches
+            ]:
+                del self._deferral_counts[tp]
+
+    def _dispatch_partition(self, tp, leader, nodes):
+        batch = self._pop_batch(tp)
+        # We can get an empty batch here if all `append()` calls failed
+        # with validation...
+        if not batch.is_empty():
+            nodes[leader][tp] = batch
+            batch.mark_dispatched()
+        else:
+            # XXX: use something more graceful. We just want to trigger
+            # delivery future here, no message futures.
+            batch.done_noack()
 
     @staticmethod
     def _wakeup(fut):

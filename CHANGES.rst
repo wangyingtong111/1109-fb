@@ -7,6 +7,12 @@ Changelog
 
 New features:
 
+* Add optional ``node_send_quotas`` to ``AIOKafkaProducer`` (and the sender /
+  accumulator drain path) to cap how many partitions each broker may dispatch
+  per drain round. Partitions deferred because the quota was spent keep their
+  place and are selected first on later rounds, including across leader
+  changes, without splitting or losing merged batches. With no quota
+  configured the previous unlimited grouping is unchanged.
 * Introduce ``ProducerListener`` in ``aiokafka.listeners`` and allow multiple
   producer event listeners through ``listeners=[...]``. Preserve batch callback
   arguments and synchronous delivery (pr #1213 by @Gleb-Shipilov).

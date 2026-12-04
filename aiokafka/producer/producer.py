@@ -181,6 +181,15 @@ class AIOKafkaProducer:
         listeners (Iterable[ProducerListener]): Optional event listeners.
             Defaults to an empty tuple. See :ref:`listeners` for the listener
             registration and callback semantics.
+        node_send_quotas (int, Mapping[int, int]): Optional per-broker limit on
+            how many partitions the background sender may dispatch in a single
+            drain round. A plain int applies the same limit to every broker,
+            while a mapping sets it per broker node id. Brokers without a
+            positive limit keep draining every ready partition as before.
+            Partitions held back because the quota was spent retain their
+            place and are selected first on a later round, so a continuously
+            refilled hot partition cannot starve the other partitions on the
+            same broker. Default: :data:`None` (no limit).
 
     Note:
         Many configuration parameters are taken from the Java client:
@@ -231,6 +240,7 @@ class AIOKafkaProducer:
         sasl_oauth_token_provider=None,
         listeners: Iterable[ProducerListener] = (),
         receive_message_max_bytes=DEFAULT_RECEIVE_MESSAGE_MAX_BYTES,
+        node_send_quotas=None,
     ):
         if loop is None:
             loop = asyncio.get_running_loop()
@@ -331,6 +341,7 @@ class AIOKafkaProducer:
             loop=loop,
             linger_ms=linger_ms,
             listeners=listeners,
+            node_send_quotas=node_send_quotas,
         )
         self._sender = Sender(
             self.client,
@@ -339,6 +350,7 @@ class AIOKafkaProducer:
             retry_backoff_ms=retry_backoff_ms,
             message_accumulator=self._message_accumulator,
             request_timeout_ms=request_timeout_ms,
+            node_send_quotas=node_send_quotas,
         )
 
         self._closed = False
