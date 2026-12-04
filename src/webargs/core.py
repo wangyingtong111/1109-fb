@@ -167,6 +167,16 @@ class Parser(typing.Generic[Request]):
     DEFAULT_VALIDATION_MESSAGE: str = "Invalid value."
     #: field types which should always be treated as if they set `is_multiple=True`
     KNOWN_MULTI_FIELDS: list[type] = [ma.fields.List, ma.fields.Tuple]
+    #: name of the container used by grouped multi-value input keys
+    GROUP_KEY: str | None = "groups"
+    #: schema fields which opt into grouped multi-value loading
+    GROUPED_FIELDS: tuple[str, ...] = ()
+    #: extra group fields which may be accepted by every grouped field
+    GROUPED_ALLOW_EXTRA: typing.Any = ()
+    #: repeated grouped values which may be accepted (defaults to ambiguity)
+    GROUPED_ALLOW_MULTIPLE: typing.Any = False
+    #: require every declared grouped field to be present in each group
+    GROUPED_REQUIRE_ALL: bool = True
     #: set use_args to use a positional argument (rather than a keyword argument)
     #  defaults to True, but will become False in a future major version
     USE_ARGS_POSITIONAL: bool = True
@@ -204,7 +214,16 @@ class Parser(typing.Generic[Request]):
         cls: type[MultiDictProxyT] | type[MultiDictProxy] = MultiDictProxy,
     ) -> MultiDictProxyT | MultiDictProxy:
         """Create a multidict proxy object with options from the current parser"""
-        return cls(multidict, schema, known_multi_fields=tuple(self.KNOWN_MULTI_FIELDS))
+        return cls(
+            multidict,
+            schema,
+            known_multi_fields=tuple(self.KNOWN_MULTI_FIELDS),
+            grouped_fields=self.GROUPED_FIELDS or None,
+            group_key=self.GROUP_KEY,
+            allow_extra=self.GROUPED_ALLOW_EXTRA,
+            allow_multiple=self.GROUPED_ALLOW_MULTIPLE,
+            require_all=self.GROUPED_REQUIRE_ALL,
+        )
 
     def _get_loader(self, location: str) -> typing.Callable:
         """Get the loader function for the given location.

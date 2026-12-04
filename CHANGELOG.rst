@@ -6,6 +6,11 @@ Changelog
 
 Features:
 
+* ``MultiDictProxy`` can load explicitly grouped multi-value fields with
+  ``load_grouped()``. Group identifiers, missing fields, duplicate-value
+  conflicts, and per-group extra values are preserved without changing the
+  existing ``List``/``Tuple`` behavior for plain repeated values.
+
 * *Backwards-incompatible*: Remove ``__version__``, ``__parsed_version__``, and
   ``__version_info__`` constants from ``__init__.py`` file. Users should use
   ``importlib.metadata`` instead (:pr:`1024`).

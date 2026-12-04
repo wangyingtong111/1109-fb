@@ -623,6 +623,58 @@ be detected as a list when unpacking query string data:
     def show_foos(foo): ...
 
 
+Grouped Multi-Value Fields
+--------------------------
+
+Plain repeated values, such as ``?page=1&page=2``, are still loaded as one
+multi-value field. When a request explicitly identifies groups, for example::
+
+    ?groups[2][material]=A&groups[8][material]=B&groups[8][limit]=7
+
+the proxy can resolve those records without shifting a value from a later
+group into an earlier one. Mark the fields which participate in grouping with
+``metadata={"grouped": True}`` (or pass them in ``grouped_fields``)::
+
+    from marshmallow import Schema
+    from webargs import fields
+    from webargs.multidictproxy import MultiDictProxy
+
+    class ChecklistSchema(Schema):
+        material = fields.List(fields.Str(), metadata={"grouped": True})
+        limit = fields.List(fields.Int(), metadata={"grouped": True})
+
+    proxy = MultiDictProxy(request_multidict, ChecklistSchema())
+    result = proxy.load_grouped()
+
+In the example above, group 2 is missing ``limit`` while group 8 is complete.
+``result`` contains only the complete groups plus independent diagnostics::
+
+    {
+        "groups": [["B", 7]],
+        "missing": ["2.limit"],
+    }
+
+The original group key is available on each group as ``group.id`` (and in
+``result.group_ids``). Values from a group which is missing a field remain
+available through ``result.partial_groups`` instead of being silently paired
+with a value from another group.
+
+The following key spellings are understood:
+
+* ``groups[2][material]`` (the default container name)
+* ``material[2]``
+* ``2[material]``
+* ``groups.2.material``
+
+``Parser.GROUP_KEY`` can be changed to use another container name. Repeated
+values for one grouped field are treated as ambiguous by default; use
+``allow_multiple`` (globally, per grouped field, or per group) when a group
+intentionally accepts them. Extra keys can likewise be accepted with
+``allow_extra``. Diagnostics are scoped to their group: a bad key or duplicate
+value in one group does not prevent the other complete groups from being
+returned.
+
+
 Mixing Locations
 ----------------
 
