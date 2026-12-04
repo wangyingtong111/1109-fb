@@ -3,6 +3,12 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
+  - Add `ReaderWriterLock.transition_write_to_read()` and
+    `ReaderWriterLock.write_to_read_lock()` for an atomic writer-to-reader
+    handoff that preserves the publisher's observation window and writer FIFO
+    fairness. The new `WriteToReadReport` distinguishes a successful handoff
+    from an ordinary read reacquisition and reports remaining reentrant write
+    layers.
 
 ## [0.20]
   - InterProcessLock now catches OSError and handles BlockingIOError correctly.

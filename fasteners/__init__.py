@@ -23,6 +23,7 @@ from __future__ import absolute_import
 from fasteners.lock import locked
 from fasteners.lock import read_locked
 from fasteners.lock import ReaderWriterLock
+from fasteners.lock import WriteToReadReport
 from fasteners.lock import try_lock
 from fasteners.lock import write_locked
 from fasteners.process_lock import interprocess_locked
@@ -38,6 +39,7 @@ __all__ = [
     'locked',
     'read_locked',
     'ReaderWriterLock',
+    'WriteToReadReport',
     'try_lock',
     'write_locked',
     'interprocess_locked',

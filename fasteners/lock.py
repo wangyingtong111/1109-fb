@@ -26,6 +26,94 @@ from typing import Optional
 from fasteners import _utils
 
 
+class WriteToReadReport(object):
+    """Result of a read acquisition or a write-to-read handoff.
+
+    Attributes:
+        kind:
+            One of :attr:`HANDOFF` or :attr:`REACQUIRED`.
+        transferred:
+            ``True`` when an active write lease was atomically converted into
+            the retained read window; ``False`` for an ordinary read
+            acquisition.
+        owner:
+            Thread identity returned by the lock's current-thread functor.
+        read_count:
+            Number of read occurrences held by the owner after acquisition.
+        write_entries:
+            Number of write occurrences still held by the owner after the
+            acquisition. This is nonzero when an outer write scope remains.
+        sequence:
+            Monotonic report sequence for this lock instance.
+        reason:
+            Optional caller-supplied reason for a handoff.
+    """
+
+    HANDOFF = "write_to_read_handoff"
+    REACQUIRED = "read_reacquired"
+
+    _FIELDS = (
+        "kind", "transferred", "owner", "read_count",
+        "write_entries", "sequence", "reason",
+    )
+
+    def __init__(self, kind, transferred, owner, read_count, write_entries,
+                 sequence, reason=None):
+        self.kind = kind
+        self.transferred = bool(transferred)
+        self.owner = owner
+        self.read_count = read_count
+        self.write_entries = write_entries
+        self.sequence = sequence
+        self.reason = reason
+
+    @property
+    def handed_off(self):
+        """Whether this report represents a successful write-to-read handoff."""
+        return self.transferred
+
+    @property
+    def converted(self):
+        """Alias for :attr:`transferred`."""
+        return self.transferred
+
+    def as_dict(self):
+        """Return the report as a plain dictionary."""
+        return {field: getattr(self, field) for field in self._FIELDS}
+
+    def __getitem__(self, key):
+        if key in self._FIELDS:
+            return getattr(self, key)
+        raise KeyError(key)
+
+    def __contains__(self, key):
+        return key in self._FIELDS
+
+    def get(self, key, default=None):
+        return getattr(self, key, default) if key in self._FIELDS else default
+
+    def __bool__(self):
+        return True
+
+    def __repr__(self):
+        return ("<WriteToReadReport kind=%r transferred=%r sequence=%d>"
+                % (self.kind, self.transferred, self.sequence))
+
+
+# Descriptive alias for callers that prefer the transition-centric name.
+ReadTransitionReport = WriteToReadReport
+
+
+class _WriteLease(object):
+    """One reentrant write acquisition owned by the active writer."""
+
+    __slots__ = ("owner", "converted")
+
+    def __init__(self, owner):
+        self.owner = owner
+        self.converted = False
+
+
 class ReaderWriterLock(object):
     """An inter-thread readers writer lock."""
 
@@ -49,6 +137,28 @@ class ReaderWriterLock(object):
         self._readers = {}
         self._cond = condition_cls()
         self._current_thread = current_thread_functor
+        self._write_leases = []
+        self._report_sequence = 0
+        self._last_read_report = None
+
+    @property
+    def last_read_report(self) -> Optional[WriteToReadReport]:
+        """Report from the most recent read acquisition or handoff."""
+        return self._last_read_report
+
+    def _record_read_report_locked(self, me, transferred, kind, reason=None):
+        self._report_sequence += 1
+        report = WriteToReadReport(
+            kind=kind,
+            transferred=transferred,
+            owner=me,
+            read_count=self._readers.get(me, 0),
+            write_entries=self._writer_entries if self._writer == me else 0,
+            sequence=self._report_sequence,
+            reason=reason,
+        )
+        self._last_read_report = report
+        return report
 
     @property
     def has_pending_writers(self) -> bool:
@@ -73,9 +183,9 @@ class ReaderWriterLock(object):
         if self._writer == me:
             return True
         if check_pending:
-            return me in self._pending_writers
-        else:
-            return False
+            with self._cond:
+                return me in self._pending_writers
+        return False
 
     def is_reader(self) -> bool:
         """Check if caller is a reader.
@@ -100,16 +210,25 @@ class ReaderWriterLock(object):
             return self.READER
         return None
 
-    def acquire_read_lock(self):
+    def acquire_read_lock(self, write_to_read: bool = False,
+                          *, downgrade: bool = False):
         """Acquire a read lock.
 
         Will wait until no active or pending writers.
 
         Raises:
             RuntimeError: if a pending writer tries to acquire a read lock.
+
+        Returns:
+            A :class:`WriteToReadReport` describing this acquisition.
+            Ordinary calls report ``transferred=False``. Pass
+            ``write_to_read=True`` or ``downgrade=True`` to atomically convert
+            the caller's active write lease into the retained read window.
         """
         me = self._current_thread()
-        self._acquire_read_lock(me)
+        if write_to_read or downgrade:
+            return self.transition_write_to_read()
+        return self._acquire_read_lock(me)
 
     def release_read_lock(self):
         """Release a read lock.
@@ -121,11 +240,11 @@ class ReaderWriterLock(object):
         self._release_read_lock(me)
 
     def _acquire_read_lock(self, me):
-        if me in self._pending_writers:
-            raise RuntimeError("Writer %s can not acquire a read lock"
-                               " while waiting for the write lock"
-                               % me)
         with self._cond:
+            if me in self._pending_writers:
+                raise RuntimeError("Writer %s can not acquire a read lock"
+                                   " while waiting for the write lock"
+                                   % me)
             while True:
                 # No active writer, or we are the writer;
                 # Also no pending writers;
@@ -134,10 +253,12 @@ class ReaderWriterLock(object):
                     if me in self._readers:
                         # ok to get a lock if current thread already has one
                         self._readers[me] = self._readers[me] + 1
-                        break
+                        return self._record_read_report_locked(
+                            me, False, WriteToReadReport.REACQUIRED)
                     elif (self._writer == me) or not self.has_pending_writers:
                         self._readers[me] = 1
-                        break
+                        return self._record_read_report_locked(
+                            me, False, WriteToReadReport.REACQUIRED)
                 # An active or pending writer; guess we have to wait.
                 self._cond.wait()
 
@@ -157,6 +278,89 @@ class ReaderWriterLock(object):
                 if raise_on_not_owned:
                     raise RuntimeError(f"Thread {me} does not own a read lock")
             self._cond.notify_all()
+
+    def transition_write_to_read(self, reason: Optional[str] = None):
+        """Atomically convert the current delivery write lease into a read window.
+
+        The caller must be the active writer. The most recent write occurrence
+        (the call layer that makes the delivery decision) is consumed and one
+        read occurrence is granted in the same condition-lock critical section.
+        Pending writers remain in FIFO order and cannot be bypassed by other
+        readers; the retained read occurrence keeps the published observation
+        window until :meth:`release_read_lock` is called.
+
+        If outer reentrant write occurrences remain, the active writer identity
+        and those outer write layers are preserved. The returned report's
+        ``write_entries`` tells the caller how many outer write occurrences
+        remain.
+
+        Args:
+            reason: Optional diagnostic reason recorded in the report.
+
+        Returns:
+            WriteToReadReport: ``transferred`` is ``True`` on success.
+
+        Raises:
+            RuntimeError: if the current thread does not own the active write
+                lock. No ownership state is changed in that case.
+        """
+        me = self._current_thread()
+        with self._cond:
+            if self._writer != me:
+                raise RuntimeError("Thread %s does not own the active write"
+                                   " lock and cannot transition it to a read"
+                                   " window" % me)
+
+            if self._write_leases:
+                lease = self._write_leases.pop()
+                lease.converted = True
+            self._writer_entries = max(0, self._writer_entries - 1)
+
+            # This is the retained observation read. It is released through the
+            # normal read path, so existing read accounting and notifications
+            # continue to apply.
+            self._readers[me] = self._readers.get(me, 0) + 1
+            report = self._record_read_report_locked(
+                me, True, WriteToReadReport.HANDOFF, reason=reason)
+
+            if self._writer_entries == 0:
+                self._writer = None
+                self._writer_entries = 0
+                self._write_leases.clear()
+
+            # Wake waiters to re-evaluate the unchanged FIFO queue. A pending
+            # writer still sees this owner's retained read and waits for it.
+            self._cond.notify_all()
+            return report
+
+    def downgrade(self, reason: Optional[str] = None):
+        """Alias for :meth:`transition_write_to_read`."""
+        return self.transition_write_to_read(reason=reason)
+
+    def downgrade_write_lock(self, reason: Optional[str] = None):
+        """Alias for :meth:`transition_write_to_read`."""
+        return self.transition_write_to_read(reason=reason)
+
+    def write_to_read(self, reason: Optional[str] = None):
+        """Alias for :meth:`transition_write_to_read`."""
+        return self.transition_write_to_read(reason=reason)
+
+    @contextlib.contextmanager
+    def write_to_read_lock(self, reason: Optional[str] = None):
+        """Context manager for an atomic write-to-read observation window.
+
+        On entry the current write delivery layer is converted to a read lease
+        and the resulting :class:`WriteToReadReport` is yielded. On exit the
+        retained read occurrence is released with the ordinary read path, even
+        if the body raises. Enclosing reentrant ``write_lock`` scopes keep
+        their own remaining write layers and are not released early.
+        """
+        me = self._current_thread()
+        report = self.transition_write_to_read(reason=reason)
+        try:
+            yield report
+        finally:
+            self._release_read_lock(me, raise_on_not_owned=False)
 
     @contextlib.contextmanager
     def read_lock(self):
@@ -181,20 +385,38 @@ class ReaderWriterLock(object):
 
         with self._cond:
             self._pending_writers.append(me)
+            lease = _WriteLease(me)
             while True:
                 # No readers, and no active writer, am I next??
                 if len(self._readers) == 0 and self._writer is None:
                     if self._pending_writers[0] == me:
                         self._writer = self._pending_writers.popleft()
                         self._writer_entries = 1
-                        break
+                        self._write_leases = [lease]
+                        return lease
                 self._cond.wait()
 
     def _release_write_lock(self, me, raise_on_not_owned=True):
         with self._cond:
             self._writer = None
             self._writer_entries = 0
+            self._write_leases.clear()
             self._cond.notify_all()
+
+    def _release_write_lease(self, me, lease):
+        """Release the exact write lease owned by a ``write_lock`` scope."""
+        with self._cond:
+            try:
+                self._write_leases.remove(lease)
+            except ValueError:
+                # The lease was consumed by an explicit write-to-read handoff.
+                return
+            self._writer_entries = max(0, self._writer_entries - 1)
+            if self._writer_entries == 0 or not self._write_leases:
+                self._writer = None
+                self._writer_entries = 0
+                self._write_leases.clear()
+                self._cond.notify_all()
 
     def acquire_write_lock(self):
         """Acquire a write lock.
@@ -205,12 +427,19 @@ class ReaderWriterLock(object):
 
         Raises:
             RuntimeError: if an active reader attempts to acquire a lock.
+
+        Returns:
+            An internal write lease used by :meth:`write_lock` to pair each
+            context scope with its own reentrant occurrence.
         """
         me = self._current_thread()
-        if self._writer == me:
-            self._writer_entries += 1
-        else:
-            self._acquire_write_lock(me)
+        with self._cond:
+            if self._writer == me:
+                self._writer_entries += 1
+                lease = _WriteLease(me)
+                self._write_leases.append(lease)
+                return lease
+        return self._acquire_write_lock(me)
 
     def release_write_lock(self):
         """Release a write lock.
@@ -219,12 +448,17 @@ class ReaderWriterLock(object):
             RuntimeError: if the current thread does not own a write lock.
         """
         me = self._current_thread()
-        if self._writer == me:
-            self._writer_entries -= 1
+        with self._cond:
+            if self._writer != me:
+                raise RuntimeError(f"Thread {me} does not own a write lock")
+            if self._write_leases:
+                self._write_leases.pop()
+            self._writer_entries = max(0, self._writer_entries - 1)
             if self._writer_entries == 0:
-                self._release_write_lock(me)
-        else:
-            raise RuntimeError(f"Thread {me} does not own a write lock")
+                self._writer = None
+                self._writer_entries = 0
+                self._write_leases.clear()
+                self._cond.notify_all()
 
     @contextlib.contextmanager
     def write_lock(self):
@@ -238,18 +472,11 @@ class ReaderWriterLock(object):
             RuntimeError: if an active reader attempts to acquire a lock.
         """
         me = self._current_thread()
-        if self.is_writer(check_pending=False):
-            self._writer_entries += 1
-            try:
-                yield self
-            finally:
-                self._writer_entries -= 1
-        else:
-            self._acquire_write_lock(me)
-            try:
-                yield self
-            finally:
-                self._release_write_lock(me)
+        lease = self.acquire_write_lock()
+        try:
+            yield self
+        finally:
+            self._release_write_lease(me, lease)
 
 
 def locked(*args, **kwargs):
