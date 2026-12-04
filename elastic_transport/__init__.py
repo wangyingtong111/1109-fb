@@ -31,7 +31,15 @@ from ._exceptions import (
     TransportError,
     TransportWarning,
 )
-from ._models import ApiResponseMeta, HttpHeaders, NodeConfig, SniffOptions
+from ._models import (
+    ApiResponseMeta,
+    HttpHeaders,
+    NodeConfig,
+    SniffCommit,
+    SniffOptions,
+    SniffResult,
+    SniffSource,
+)
 from ._node import (
     AiohttpHttpNode,
     BaseAsyncNode,
@@ -91,7 +99,10 @@ __all__ = [
     "SerializationError",
     "Serializer",
     "SerializerCollection",
+    "SniffCommit",
     "SniffOptions",
+    "SniffResult",
+    "SniffSource",
     "SniffingError",
     "TextApiResponse",
     "TextSerializer",

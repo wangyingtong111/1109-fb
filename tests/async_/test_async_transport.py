@@ -38,6 +38,8 @@ from elastic_transport import (
     RequestsHttpNode,
     SniffingError,
     SniffOptions,
+    SniffResult,
+    SniffSource,
     TransportError,
     TransportWarning,
     Urllib3HttpNode,
@@ -619,6 +621,86 @@ async def test_sniffed_nodes_added_to_pool(async_sniff_callback):
     assert len(t.node_pool.all()) == 2
     assert len(t.node_pool) == 2
     assert set(sniffed_nodes) == {node.config for node in t.node_pool.all()}
+
+
+@pytest.mark.asyncio
+async def test_sniff_result_partial_then_complete_snapshot():
+    seed = NodeConfig("http", "localhost", 80)
+    node_a = NodeConfig("http", "localhost", 81)
+    node_b = NodeConfig("http", "localhost", 82)
+    node_c = NodeConfig("http", "localhost", 83)
+    rounds = [
+        SniffResult([node_a, node_b], is_complete=True, name="full-a"),
+        SniffResult([node_a], is_complete=False, name="partial-a"),
+        SniffResult(
+            [
+                SniffSource([node_a], is_complete=True, name="source-a"),
+                SniffSource([node_c], is_complete=False, name="source-c"),
+            ]
+        ),
+    ]
+
+    async def sniff_callback(*_):
+        return rounds.pop(0)
+
+    t = AsyncTransport(
+        [seed],
+        randomize_nodes_in_pool=False,
+        node_class=AsyncDummyNode,
+        min_delay_between_sniffing=0,
+        sniff_before_requests=True,
+        sniff_callback=sniff_callback,
+    )
+
+    await t.sniff()
+    first = await t._sniffing_task
+    await t.sniff()
+    partial = await t._sniffing_task
+    await t.sniff()
+    complete = await t._sniffing_task
+
+    assert first is not None and first.is_complete is True
+    assert partial is not None and partial.is_complete is False
+    assert complete is not None and complete.is_complete is True
+    assert [source.name for source in complete.complete_sources] == ["source-a"]
+    assert set(t.node_pool.active_node_configs()) == {seed, node_a, node_c}
+
+
+@pytest.mark.asyncio
+async def test_sniff_failure_allows_retry():
+    seed = NodeConfig("http", "localhost", 80)
+    node_a = NodeConfig("http", "localhost", 81)
+
+    class FailingThenComplete:
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, *_):
+            self.calls += 1
+            if self.calls == 1:
+                raise TransportError("temporary failure")
+            return SniffResult([node_a], is_complete=True)
+
+    callback = FailingThenComplete()
+    t = AsyncTransport(
+        [seed],
+        randomize_nodes_in_pool=False,
+        node_class=AsyncDummyNode,
+        min_delay_between_sniffing=0,
+        sniff_before_requests=True,
+        sniff_callback=callback,
+    )
+
+    await t.sniff()
+    with pytest.raises(TransportError, match="temporary failure"):
+        await t._sniffing_task
+    assert t._last_sniffed_at == 0.0
+
+    await t.sniff()
+    retry = await t._sniffing_task
+    assert retry is not None
+    assert retry.revision == 1
+    assert set(t.node_pool.active_node_configs()) == {seed, node_a}
 
 
 @pytest.mark.asyncio

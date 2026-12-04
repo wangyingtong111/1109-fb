@@ -21,6 +21,7 @@ import threading
 import time
 from collections import defaultdict
 from queue import Empty, PriorityQueue
+from threading import RLock
 from typing import (
     TYPE_CHECKING,
     Dict,
@@ -34,8 +35,7 @@ from typing import (
     overload,
 )
 
-from ._compat import Lock
-from ._models import NodeConfig
+from ._models import NodeConfig, SniffCommit, SniffResult
 from ._node import BaseNode
 
 if TYPE_CHECKING:
@@ -187,8 +187,10 @@ class NodePool:
         for node_config in node_configs:
             self._all_nodes[node_config] = self._node_class(node_config)
 
-        # Lock that is used to protect writing to 'all_nodes'
-        self._all_nodes_write_lock = Lock()
+        # Lock that protects the node collections during selection and
+        # discovery commits. It is re-entrant so internal helpers can be
+        # called while a transaction is in progress.
+        self._all_nodes_write_lock = RLock()
         # Flag which tells NodePool.get() that there's only one node
         # which allows for optimizations. Setting this flag is also
         # protected by the above write lock.
@@ -204,6 +206,10 @@ class NodePool:
 
         # Nodes that have been marked as 'removed' to be thread-safe.
         self._removed_nodes: Set[NodeConfig] = set()
+
+        # Metadata for atomically committed discovery results.
+        self._sniff_revision = 0
+        self._last_sniff_commit: Optional[SniffCommit] = None
 
         # default timeout after which to try resurrecting a connection
         self._dead_node_backoff_factor = dead_node_backoff_factor
@@ -232,26 +238,29 @@ class NodePool:
         :arg node: The failed node.
         """
         now: float = _now if _now is not None else time.time()
-        try:
-            del self._alive_nodes[node.config]
-        except KeyError:
-            pass
-        consecutive_failures = self._dead_consecutive_failures[node.config] + 1
-        self._dead_consecutive_failures[node.config] = consecutive_failures
-        try:
-            timeout = min(
-                self._dead_node_backoff_factor * (2 ** (consecutive_failures - 1)),
-                self._max_dead_node_backoff,
+        with self._all_nodes_write_lock:
+            self._alive_nodes.pop(node.config, None)
+            # A node retired by a complete discovery must not be queued
+            # for resurrection after an in-flight request reports failure.
+            if node.config in self._removed_nodes:
+                return
+            consecutive_failures = self._dead_consecutive_failures[node.config] + 1
+            self._dead_consecutive_failures[node.config] = consecutive_failures
+            try:
+                timeout = min(
+                    self._dead_node_backoff_factor
+                    * (2 ** (consecutive_failures - 1)),
+                    self._max_dead_node_backoff,
+                )
+            except OverflowError:
+                timeout = self._max_dead_node_backoff
+            self._dead_nodes.put((now + timeout, node))
+            _logger.warning(
+                "Node %r has failed for %i times in a row, putting on %i second timeout",
+                node,
+                consecutive_failures,
+                timeout,
             )
-        except OverflowError:
-            timeout = self._max_dead_node_backoff
-        self._dead_nodes.put((now + timeout, node))
-        _logger.warning(
-            "Node %r has failed for %i times in a row, putting on %i second timeout",
-            node,
-            consecutive_failures,
-            timeout,
-        )
 
     def mark_live(self, node: BaseNode) -> None:
         """
@@ -259,17 +268,20 @@ class NodePool:
 
         :arg node: The ``BaseNode`` instance to mark as alive.
         """
-        try:
-            del self._dead_consecutive_failures[node.config]
-        except KeyError:
-            # race condition, safe to ignore
-            pass
-        else:
-            self._alive_nodes.setdefault(node.config, node)
-            _logger.warning(
-                "Node %r has been marked alive after a successful request",
-                node,
-            )
+        with self._all_nodes_write_lock:
+            if node.config in self._removed_nodes:
+                return
+            try:
+                del self._dead_consecutive_failures[node.config]
+            except KeyError:
+                # race condition, safe to ignore
+                pass
+            else:
+                self._alive_nodes.setdefault(node.config, node)
+                _logger.warning(
+                    "Node %r has been marked alive after a successful request",
+                    node,
+                )
 
     @overload
     def resurrect(self, force: "Literal[True]" = ...) -> BaseNode: ...
@@ -287,57 +299,91 @@ class NodePool:
             when we have no live nodes). If force is 'True'' resurrect
             always returns a node.
         """
-        node: Optional[BaseNode]
+        with self._all_nodes_write_lock:
+            return self._resurrect(force)
+
+    def _resurrect(self, force: bool) -> Optional[BaseNode]:
+        node: Optional[BaseNode] = None
         mark_node_alive_after: float = 0.0
+
         try:
             # Try to resurrect a dead node if any.
-            mark_node_alive_after, node = self._dead_nodes.get(block=False)
+            mark_node_alive_after, candidate = self._dead_nodes.get(block=False)
         except Empty:  # No dead nodes.
-            if force:
-                # If we're being forced to return a node we randomly
-                # pick between alive and dead nodes.
-                return random.choice(list(self._all_nodes.values()))
-            node = None
+            candidate = None
 
-        if node is not None and not force and mark_node_alive_after > time.time():
-            # return it back if not eligible and not forced
-            self._dead_nodes.put((mark_node_alive_after, node))
-            node = None
+        # Removed nodes can still be present in the priority queue. Drain
+        # those entries before considering an eligible live candidate.
+        while candidate is not None and candidate.config in self._removed_nodes:
+            try:
+                mark_node_alive_after, candidate = self._dead_nodes.get(block=False)
+            except Empty:
+                candidate = None
 
-        # either we were forced or the node is eligible to be retried
+        if candidate is not None:
+            if not force and mark_node_alive_after > time.time():
+                # return it back if not eligible and not forced
+                self._dead_nodes.put((mark_node_alive_after, candidate))
+            else:
+                node = candidate
+
         if node is not None:
             self._alive_nodes[node.config] = node
             _logger.info("Resurrected node %r (force=%s)", node, force)
-        return node
+            return node
+
+        if force:
+            # If we're being forced to return a node we randomly pick from
+            # current members, never from retired ones.
+            candidates = [
+                candidate
+                for node_config, candidate in self._all_nodes.items()
+                if node_config not in self._removed_nodes
+            ]
+            if candidates:
+                node = random.choice(candidates)
+                self._alive_nodes[node.config] = node
+                _logger.info("Resurrected node %r (force=%s)", node, force)
+                return node
+        return None
 
     def add(self, node_config: NodeConfig) -> None:
-        try:  # If the node was previously removed we mark it as "in the pool"
-            self._removed_nodes.remove(node_config)
-        except KeyError:
-            pass
-
         with self._all_nodes_write_lock:
-            # We don't error when trying to add a duplicate node
-            # to the pool because threading+sniffing can call
-            # .add() on the same NodeConfig.
-            if node_config not in self._all_nodes:
+            self._add(node_config)
+
+    def _add(self, node_config: NodeConfig, node: Optional[BaseNode] = None) -> None:
+        was_removed = node_config in self._removed_nodes
+        self._removed_nodes.discard(node_config)
+
+        # We don't error when trying to add a duplicate node
+        # to the pool because threading+sniffing can call
+        # .add() on the same NodeConfig.
+        if node_config not in self._all_nodes:
+            if node is None:
                 node = self._node_class(node_config)
-                self._all_nodes[node.config] = node
+            self._all_nodes[node.config] = node
 
-                # Update the flag to disable optimizations. Also ensures that
-                # .resurrect() starts getting called so our added node makes
-                # it way into the alive nodes.
-                self._all_nodes_len_1 = False
+            # Update the flag to disable optimizations. Also ensures that
+            # .resurrect() starts getting called so our added node makes
+            # it way into the alive nodes.
+            self._all_nodes_len_1 = False
 
-                # Start the node as dead because 'dead_nodes' is thread-safe.
-                # The node will be resurrected on the next call to .get()
-                self._dead_consecutive_failures[node.config] = 0
-                self._dead_nodes.put((time.time(), node))
+            # Start the node as dead because 'dead_nodes' is thread-safe.
+            # The node will be resurrected on the next call to .get()
+            self._dead_consecutive_failures[node.config] = 0
+            self._dead_nodes.put((time.time(), node))
+        elif was_removed and node_config not in self._alive_nodes:
+            node = self._all_nodes[node_config]
+            self._dead_consecutive_failures[node.config] = 0
+            self._dead_nodes.put((time.time(), node))
 
     def remove(self, node_config: NodeConfig) -> None:
         # Can't mark a seed node as removed.
         if node_config not in self._seed_nodes:
-            self._removed_nodes.add(node_config)
+            with self._all_nodes_write_lock:
+                self._removed_nodes.add(node_config)
+                self._alive_nodes.pop(node_config, None)
+                self._dead_consecutive_failures.pop(node_config, None)
 
     def get(self) -> BaseNode:
         """
@@ -347,37 +393,165 @@ class NodePool:
         no nodes are available and passes the list of live nodes to
         the selector instance to choose from.
         """
-        # Even with the optimization below we want to participate in the
-        # dead/alive cycle in case more nodes join after sniffing, for example.
-        self.resurrect()
+        with self._all_nodes_write_lock:
+            # Even with the optimization below we want to participate in the
+            # dead/alive cycle in case more nodes join after sniffing, for example.
+            self.resurrect()
 
-        # Flag that short-circuits the extra logic if we have only one node.
-        # The only way this flag can be set to 'True' is if there were only
-        # one node defined within 'seed_nodes' so we know this good to do.
-        if self._all_nodes_len_1:
-            return self._all_nodes[self._seed_nodes[0]]
+            # Flag that short-circuits the extra logic if we have only one node.
+            # The only way this flag can be set to 'True' is if there were only
+            # one node defined within 'seed_nodes' so we know this good to do.
+            if self._all_nodes_len_1:
+                return self._all_nodes[self._seed_nodes[0]]
 
-        # Filter nodes in 'alive_nodes' to ones not marked as removed.
-        nodes = [
-            node
-            for node_config, node in self._alive_nodes.items()
-            if node_config not in self._removed_nodes
-        ]
+            # Filter nodes in 'alive_nodes' to ones not marked as removed.
+            nodes = [
+                node
+                for node_config, node in self._alive_nodes.items()
+                if node_config not in self._removed_nodes
+            ]
 
-        # No live nodes, resurrect one by force and return it
-        if not nodes:
-            return self.resurrect(force=True)
+            # No live nodes, resurrect one by force and return it
+            if not nodes:
+                forced_node = self.resurrect(force=True)
+                if forced_node is None:
+                    raise ValueError("No nodes are available in the NodePool")
+                return forced_node
+            node_snapshot = tuple(nodes)
 
-        # Only call selector if we have a choice to make
-        if len(nodes) > 1:
-            return self._node_selector.select(nodes)
-        return nodes[0]
+        # Only call selector if we have a choice to make. The selector is
+        # called outside the lock so custom selectors can safely call back
+        # into the pool without dead-locking.
+        if len(node_snapshot) > 1:
+            return self._node_selector.select(node_snapshot)
+        return node_snapshot[0]
 
     def all(self) -> List[BaseNode]:
-        return list(self._all_nodes.values())
+        with self._all_nodes_write_lock:
+            return list(self._all_nodes.values())
+
+    def active_node_configs(self) -> List[NodeConfig]:
+        """NodeConfigs which may currently be selected."""
+
+        with self._all_nodes_write_lock:
+            return [
+                node_config
+                for node_config in self._all_nodes
+                if node_config not in self._removed_nodes
+            ]
+
+    def update_sniff_result(
+        self, result: SniffResult, *, probe_id: Optional[str] = None
+    ) -> SniffCommit:
+        """Atomically apply one discovery round to the pool.
+
+        All additions are prepared before the pool is changed. A complete
+        result also retires non-seed nodes that are absent from the combined
+        result. Partial results only add or re-enable the nodes they contain.
+        """
+
+        if not isinstance(result, SniffResult):
+            raise TypeError("NodePool must be passed a SniffResult instance")
+        if probe_id is not None and not isinstance(probe_id, str):
+            raise TypeError("'probe_id' must be of type str or None")
+
+        node_configs = result.node_configs
+        with self._all_nodes_write_lock:
+            known_configs = set(self._all_nodes)
+
+        # Instantiate outside the commit critical section so a constructor
+        # failure cannot leave a partially-applied result behind.
+        prepared_nodes = {
+            node_config: self._node_class(node_config)
+            for node_config in node_configs
+            if node_config not in known_configs
+        }
+
+        with self._all_nodes_write_lock:
+            active_before = {
+                node_config
+                for node_config in self._all_nodes
+                if node_config not in self._removed_nodes
+            }
+            result_configs = set(node_configs)
+            added: List[NodeConfig] = []
+            removed: List[NodeConfig] = []
+            retained: List[NodeConfig] = []
+
+            for node_config in node_configs:
+                was_active = node_config in active_before
+                self._add(node_config, prepared_nodes.get(node_config))
+                if was_active:
+                    retained.append(node_config)
+                else:
+                    added.append(node_config)
+
+            if result.is_complete:
+                for node_config in active_before:
+                    if (
+                        node_config not in result_configs
+                        and node_config not in self._seed_nodes
+                    ):
+                        self._removed_nodes.add(node_config)
+                        self._alive_nodes.pop(node_config, None)
+                        self._dead_consecutive_failures.pop(node_config, None)
+                        removed.append(node_config)
+
+            self._sniff_revision += 1
+            effective_probe_id = (
+                result.probe_id
+                or probe_id
+                or f"node-pool-{id(self)}-{self._sniff_revision}"
+            )
+            committed_result = (
+                result
+                if result.probe_id is not None
+                else SniffResult(result.sources, probe_id=effective_probe_id)
+            )
+            commit = SniffCommit(
+                probe_id=effective_probe_id,
+                revision=self._sniff_revision,
+                result=committed_result,
+                added=tuple(added),
+                removed=tuple(removed),
+                retained=tuple(retained),
+            )
+            self._last_sniff_commit = commit
+            _logger.debug(
+                "Committed sniff result %r (complete=%s, added=%d, "
+                "removed=%d, retained=%d)",
+                effective_probe_id,
+                result.is_complete,
+                len(added),
+                len(removed),
+                len(retained),
+            )
+            return commit
+
+    def update(
+        self,
+        node_configs: Sequence[NodeConfig],
+        *,
+        is_complete: bool = False,
+        probe_id: Optional[str] = None,
+    ) -> SniffCommit:
+        """Convenience wrapper for applying a single-source result."""
+
+        return self.update_sniff_result(
+            SniffResult(node_configs, is_complete=is_complete),
+            probe_id=probe_id,
+        )
+
+    @property
+    def last_sniff_commit(self) -> Optional[SniffCommit]:
+        """The most recent discovery result committed by this pool."""
+
+        with self._all_nodes_write_lock:
+            return self._last_sniff_commit
 
     def __repr__(self) -> str:
         return "<NodePool>"
 
     def __len__(self) -> int:
-        return len(self._all_nodes)
+        with self._all_nodes_write_lock:
+            return len(self._all_nodes)

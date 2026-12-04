@@ -26,6 +26,7 @@ from typing import (
     List,
     Mapping,
     Optional,
+    Sequence,
     Tuple,
     Type,
     Union,
@@ -40,7 +41,16 @@ from ._exceptions import (
     SniffingError,
     TransportError,
 )
-from ._models import DEFAULT, DefaultType, HttpHeaders, NodeConfig, SniffOptions
+from ._models import (
+    DEFAULT,
+    DefaultType,
+    HttpHeaders,
+    NodeConfig,
+    SniffCommit,
+    SniffOptions,
+    SniffResult,
+    SniffSource,
+)
 from ._node import AiohttpHttpNode, BaseAsyncNode
 from ._node_pool import NodePool, NodeSelector
 from ._otel import OpenTelemetrySpan
@@ -51,6 +61,7 @@ from ._transport import (
     Transport,
     TransportApiResponse,
     backoff_time,
+    normalize_sniff_result,
     validate_sniffing_options,
 )
 from .client_utils import resolve_default
@@ -90,7 +101,20 @@ class AsyncTransport(Transport):
         sniff_callback: Optional[
             Callable[
                 ["AsyncTransport", "SniffOptions"],
-                Union[List[NodeConfig], Awaitable[List[NodeConfig]]],
+                Union[
+                    Sequence[NodeConfig],
+                    SniffSource,
+                    SniffResult,
+                    Sequence[SniffSource],
+                    Awaitable[
+                        Union[
+                            Sequence[NodeConfig],
+                            SniffSource,
+                            SniffResult,
+                            Sequence[SniffSource],
+                        ]
+                    ],
+                ],
             ]
         ] = None,
         meta_header: bool = True,
@@ -142,8 +166,12 @@ class AsyncTransport(Transport):
             Defaults to 10 seconds.
         :arg sniff_callback: Function that is passed a :class:`elastic_transport.Transport` and
             :class:`elastic_transport.SniffOptions` and should do node discovery and
-            return a list of :class:`elastic_transport.NodeConfig` instances or a coroutine
-            that returns the list.
+            return a :class:`elastic_transport.SniffResult`, a list of
+            :class:`elastic_transport.SniffSource` instances, or a list of
+            :class:`elastic_transport.NodeConfig` instances. A coroutine may
+            return any of those forms. The bare list form is additive unless it
+            combines a retained non-seed node with a newly discovered node,
+            in which case it is treated as a complete refresh.
         """
 
         # Since we don't pass all the sniffing options to super().__init__()
@@ -412,7 +440,9 @@ class AsyncTransport(Transport):
                         max_retries,
                     )
 
-    async def sniff(self, is_initial_sniff: bool = False) -> None:  # type: ignore[override]
+    async def sniff(  # type: ignore[override]
+        self, is_initial_sniff: bool = False
+    ) -> Optional[SniffCommit]:
         if sniffio.current_async_library() == "trio":
             raise ValueError(
                 f"Asynchronous sniffing is not supported with the 'trio' library, got {sniffio.current_async_library}"
@@ -423,7 +453,8 @@ class AsyncTransport(Transport):
         # Only block on the task if this is the initial sniff.
         # Otherwise we do the sniffing in the background.
         if is_initial_sniff and task:
-            await task
+            return await task
+        return None
 
     async def close(self) -> None:  # type: ignore[override]
         """
@@ -444,9 +475,11 @@ class AsyncTransport(Transport):
         if self._sniffing_task:
             if not self._sniffing_task.done():
                 return False
-            # If there was a previous run we collect the sniffing task's
-            # result as it could have failed with an exception.
-            self._sniffing_task.result()
+            # Retrieve the exception, if any, so it isn't reported as
+            # unhandled. A failed probe resets '_last_sniffed_at' in the task
+            # implementation, allowing the next probe to retry immediately.
+            self._sniffing_task.exception()
+            self._sniffing_task = None
 
         return (
             time.monotonic() - self._last_sniffed_at >= self._min_delay_between_sniffing
@@ -464,7 +497,7 @@ class AsyncTransport(Transport):
             self._sniffing_task = task
         return task
 
-    async def _sniffing_task_impl(self, is_initial_sniff: bool) -> None:
+    async def _sniffing_task_impl(self, is_initial_sniff: bool) -> SniffCommit:
         """Implementation of the sniffing task"""
         previously_sniffed_at = self._last_sniffed_at
         try:
@@ -473,26 +506,29 @@ class AsyncTransport(Transport):
                 is_initial_sniff=is_initial_sniff, sniff_timeout=self._sniff_timeout
             )
             assert self._sniff_callback is not None
-            node_configs = await await_if_coro(self._sniff_callback(self, options))
-            if not node_configs and is_initial_sniff:
+            raw_result = await await_if_coro(self._sniff_callback(self, options))
+            probe_id = self._next_sniff_probe_id()
+            result = normalize_sniff_result(
+                raw_result, node_pool=self.node_pool, probe_id=probe_id
+            )
+            if not result.node_configs and is_initial_sniff:
                 raise SniffingError(
                     "No viable nodes were discovered on the initial sniff attempt"
                 )
 
-            prev_node_pool_size = len(self.node_pool)
-            for node_config in node_configs:
-                self.node_pool.add(node_config)
+            commit = self.node_pool.update_sniff_result(result, probe_id=probe_id)
+            self._last_sniff_commit = commit
 
-            # Do some math to log which nodes are new/existing
-            sniffed_nodes = len(node_configs)
-            new_nodes = sniffed_nodes - (len(self.node_pool) - prev_node_pool_size)
-            existing_nodes = sniffed_nodes - new_nodes
+            sniffed_nodes = len(result.node_configs)
+            new_nodes = len(commit.added)
+            existing_nodes = len(commit.retained)
             _logger.debug(
                 "Discovered %d nodes during sniffing (%d new nodes, %d already in pool)",
                 sniffed_nodes,
                 new_nodes,
                 existing_nodes,
             )
+            return commit
 
         # If sniffing failed for any reason we
         # want to allow retrying immediately.

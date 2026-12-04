@@ -31,6 +31,7 @@ from typing import (
     Mapping,
     NamedTuple,
     Optional,
+    Sequence,
     Tuple,
     Type,
     Union,
@@ -51,7 +52,10 @@ from ._models import (
     DefaultType,
     HttpHeaders,
     NodeConfig,
+    SniffCommit,
     SniffOptions,
+    SniffResult,
+    SniffSource,
 )
 from ._node import (
     AiohttpHttpNode,
@@ -96,6 +100,64 @@ def backoff_time(attempts: int, base: float = 1, cap: float = 60) -> float:
     return temp + random.uniform(0, temp)
 
 
+def normalize_sniff_result(
+    result: Union[
+        Sequence[NodeConfig], SniffSource, SniffResult, Sequence[SniffSource]
+    ],
+    *,
+    node_pool: NodePool,
+    probe_id: str,
+) -> SniffResult:
+    """Normalize a callback result without changing the pool.
+
+    Bare ``NodeConfig`` sequences are additive. To remain compatible with
+    clients which only return an aggregate refresh, a legacy result that both
+    re-confirms a non-seed member and introduces a new member is also treated
+    as a complete refresh.
+    """
+
+    if isinstance(result, SniffResult):
+        return SniffResult(
+            result.sources,
+            probe_id=result.probe_id or probe_id,
+        )
+    if isinstance(result, SniffSource):
+        return SniffResult(result, probe_id=probe_id)
+
+    try:
+        items = tuple(result)
+    except TypeError:
+        raise TypeError(
+            "Sniff callback must return NodeConfig instances or a SniffResult"
+        ) from None
+
+    if any(isinstance(item, SniffSource) for item in items):
+        return SniffResult(items, probe_id=probe_id)  # type: ignore[arg-type]
+    if any(not isinstance(item, NodeConfig) for item in items):
+        raise TypeError(
+            "Sniff callback must return NodeConfig instances or a SniffResult"
+        )
+
+    node_configs = items  # type: ignore[assignment]
+    known_configs = {node.config for node in node_pool.all()}
+    active_configs = set(node_pool.active_node_configs())
+    new_nodes = {
+        node_config for node_config in node_configs if node_config not in known_configs
+    }
+    retained_discovered_nodes = {
+        node_config
+        for node_config in node_configs
+        if node_config in active_configs
+        and node_config not in node_pool._seed_nodes
+    }
+    is_complete = bool(new_nodes and retained_discovered_nodes)
+    return SniffResult(
+        node_configs,
+        is_complete=is_complete,
+        probe_id=probe_id,
+    )
+
+
 class Transport:
     """
     Encapsulation of transport-related to logic. Handles instantiation of the
@@ -128,7 +190,12 @@ class Transport:
         sniff_callback: Optional[
             Callable[
                 ["Transport", "SniffOptions"],
-                Union[List[NodeConfig], List[NodeConfig]],
+                Union[
+                    Sequence[NodeConfig],
+                    SniffSource,
+                    SniffResult,
+                    Sequence[SniffSource],
+                ],
             ]
         ] = None,
         meta_header: bool = True,
@@ -180,7 +247,11 @@ class Transport:
             Defaults to 10 seconds.
         :arg sniff_callback: Function that is passed a :class:`elastic_transport.Transport` and
             :class:`elastic_transport.SniffOptions` and should do node discovery and
-            return a list of :class:`elastic_transport.NodeConfig` instances.
+            return a :class:`elastic_transport.SniffResult`, a list of
+            :class:`elastic_transport.SniffSource` instances, or a list of
+            :class:`elastic_transport.NodeConfig` instances. The latter form is
+            additive unless it combines a retained non-seed node with a newly
+            discovered node, in which case it is treated as a complete refresh.
         :arg meta_header: If set to False the ``X-Elastic-Client-Meta`` HTTP header won't be sent.
             Defaults to True.
         :arg client_meta_service: Key-value pair for the service field of the client metadata header.
@@ -274,6 +345,8 @@ class Transport:
         self._sniffing_lock = Lock()  # Used to track whether we're currently sniffing.
         self._min_delay_between_sniffing = min_delay_between_sniffing
         self._last_sniffed_at = 0.0
+        self._sniff_probe_count = 0
+        self._last_sniff_commit: Optional[SniffCommit] = None
 
         if sniff_on_start:
             self.sniff(True)
@@ -494,9 +567,10 @@ class Transport:
                         max_retries,
                     )
 
-    def sniff(self, is_initial_sniff: bool = False) -> None:
+    def sniff(self, is_initial_sniff: bool = False) -> Optional[SniffCommit]:
         previously_sniffed_at = self._last_sniffed_at
         should_sniff = self._should_sniff(is_initial_sniff)
+        commit: Optional[SniffCommit] = None
         try:
             if should_sniff:
                 _logger.info("Started sniffing for additional nodes")
@@ -506,20 +580,22 @@ class Transport:
                     is_initial_sniff=is_initial_sniff, sniff_timeout=self._sniff_timeout
                 )
                 assert self._sniff_callback is not None
-                node_configs = self._sniff_callback(self, options)
-                if not node_configs and is_initial_sniff:
+                raw_result = self._sniff_callback(self, options)
+                probe_id = self._next_sniff_probe_id()
+                result = normalize_sniff_result(
+                    raw_result, node_pool=self.node_pool, probe_id=probe_id
+                )
+                if not result.node_configs and is_initial_sniff:
                     raise SniffingError(
                         "No viable nodes were discovered on the initial sniff attempt"
                     )
 
-                prev_node_pool_size = len(self.node_pool)
-                for node_config in node_configs:
-                    self.node_pool.add(node_config)
+                commit = self.node_pool.update_sniff_result(result, probe_id=probe_id)
+                self._last_sniff_commit = commit
 
-                # Do some math to log which nodes are new/existing
-                sniffed_nodes = len(node_configs)
-                new_nodes = sniffed_nodes - (len(self.node_pool) - prev_node_pool_size)
-                existing_nodes = sniffed_nodes - new_nodes
+                sniffed_nodes = len(result.node_configs)
+                new_nodes = len(commit.added)
+                existing_nodes = len(commit.retained)
                 _logger.debug(
                     "Discovered %d nodes during sniffing (%d new nodes, %d already in pool)",
                     sniffed_nodes,
@@ -538,6 +614,17 @@ class Transport:
         finally:
             if should_sniff:
                 self._sniffing_lock.release()
+        return commit
+
+    @property
+    def last_sniff_commit(self) -> Optional[SniffCommit]:
+        """The last successfully committed discovery round."""
+
+        return self._last_sniff_commit
+
+    def _next_sniff_probe_id(self) -> str:
+        self._sniff_probe_count += 1
+        return f"{id(self)}-{self._sniff_probe_count}"
 
     def close(self) -> None:
         """

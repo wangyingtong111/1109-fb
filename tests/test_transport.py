@@ -34,6 +34,8 @@ from elastic_transport import (
     RequestsHttpNode,
     SniffingError,
     SniffOptions,
+    SniffResult,
+    SniffSource,
     Transport,
     TransportError,
     TransportWarning,
@@ -537,6 +539,106 @@ def test_sniff_on_node_failure():
     transport, sniff_options = calls[0]
     assert transport is t
     assert sniff_options == SniffOptions(is_initial_sniff=False, sniff_timeout=0.5)
+
+
+def test_sniff_result_partial_then_complete_snapshot():
+    seed = NodeConfig("http", "localhost", 9200)
+    node_a = NodeConfig("http", "localhost", 9201)
+    node_b = NodeConfig("http", "localhost", 9202)
+    node_c = NodeConfig("http", "localhost", 9203)
+    rounds = [
+        SniffResult([node_a, node_b], is_complete=True, name="full-a"),
+        SniffResult([node_a], is_complete=False, name="partial-a"),
+        SniffResult([node_a, node_c], is_complete=True, name="full-c"),
+    ]
+
+    def sniff_callback(*_):
+        return rounds.pop(0)
+
+    t = Transport(
+        [seed],
+        randomize_nodes_in_pool=False,
+        node_class=DummyNode,
+        min_delay_between_sniffing=0,
+        sniff_before_requests=True,
+        sniff_callback=sniff_callback,
+    )
+
+    first = t.sniff()
+    partial = t.sniff()
+    complete = t.sniff()
+
+    assert first is not None and first.is_complete is True
+    assert partial is not None and partial.is_complete is False
+    assert complete is not None and complete.is_complete is True
+    assert set(complete.complete_sources[0].node_configs) == {node_a, node_c}
+    assert set(t.node_pool.active_node_configs()) == {seed, node_a, node_c}
+    assert t.last_sniff_commit is complete
+    assert complete.probe_id != partial.probe_id
+
+
+def test_sniff_result_from_multiple_sources():
+    seed = NodeConfig("http", "localhost", 9200)
+    node_a = NodeConfig("http", "localhost", 9201)
+    node_b = NodeConfig("http", "localhost", 9202)
+    t = Transport(
+        [seed],
+        randomize_nodes_in_pool=False,
+        node_class=DummyNode,
+        min_delay_between_sniffing=0,
+        sniff_before_requests=True,
+        sniff_callback=lambda *_: SniffResult(
+            [
+                SniffSource([node_a], is_complete=True, name="source-a"),
+                SniffSource([node_b], is_complete=False, name="source-b"),
+            ]
+        ),
+    )
+
+    commit = t.sniff()
+
+    assert commit is not None
+    assert [source.name for source in commit.complete_sources] == ["source-a"]
+    assert set(t.node_pool.active_node_configs()) == {seed, node_a, node_b}
+
+
+def test_sniff_failure_keeps_pool_state_and_allows_retry():
+    seed = NodeConfig("http", "localhost", 9200)
+    node_a = NodeConfig("http", "localhost", 9201)
+
+    class FailingThenComplete:
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, *_):
+            self.calls += 1
+            if self.calls == 1:
+                return SniffResult([node_a], is_complete=True)
+            if self.calls == 2:
+                raise SniffingError("temporary failure")
+            return SniffResult([node_a], is_complete=False)
+
+    callback = FailingThenComplete()
+    t = Transport(
+        [seed],
+        randomize_nodes_in_pool=False,
+        node_class=DummyNode,
+        min_delay_between_sniffing=0,
+        sniff_before_requests=True,
+        sniff_callback=callback,
+    )
+
+    first = t.sniff()
+    assert first is not None
+    with pytest.raises(SniffingError, match="temporary failure"):
+        t.sniff()
+
+    assert t.last_sniff_commit is first
+    assert set(t.node_pool.active_node_configs()) == {seed, node_a}
+
+    retry = t.sniff()
+    assert retry is not None
+    assert retry.revision == first.revision + 1
 
 
 @pytest.mark.parametrize(

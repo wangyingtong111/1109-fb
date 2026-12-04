@@ -22,7 +22,13 @@ import time
 
 import pytest
 
-from elastic_transport import NodeConfig, NodePool, Urllib3HttpNode
+from elastic_transport import (
+    NodeConfig,
+    NodePool,
+    SniffResult,
+    SniffSource,
+    Urllib3HttpNode,
+)
 
 
 def test_node_pool_repr():
@@ -229,6 +235,79 @@ def test_add_node_after_sniffing():
     # The old node is still on timeout so we should only get the new one.
     for _ in range(10):
         assert pool.get() is new_node
+
+
+def test_sniff_partial_result_does_not_retire_nodes():
+    seed = NodeConfig("http", "localhost", 9200)
+    node_a = NodeConfig("http", "localhost", 9201)
+    node_b = NodeConfig("http", "localhost", 9202)
+    pool = NodePool([seed], node_class=Urllib3HttpNode, randomize_nodes=False)
+
+    pool.update_sniff_result(SniffResult([node_a, node_b], is_complete=True))
+    result = pool.update_sniff_result(SniffResult([node_a], is_complete=False))
+
+    assert result.is_complete is False
+    assert set(pool.active_node_configs()) == {seed, node_a, node_b}
+
+
+def test_sniff_complete_result_retires_only_non_seed_nodes():
+    seed = NodeConfig("http", "localhost", 9200)
+    node_a = NodeConfig("http", "localhost", 9201)
+    node_b = NodeConfig("http", "localhost", 9202)
+    node_c = NodeConfig("http", "localhost", 9203)
+    pool = NodePool([seed], node_class=Urllib3HttpNode, randomize_nodes=False)
+
+    pool.update_sniff_result(SniffResult([node_a, node_b], is_complete=True))
+    result = pool.update_sniff_result(
+        SniffResult([node_a, node_c], is_complete=True), probe_id="second-probe"
+    )
+
+    assert set(result.added) == {node_c}
+    assert set(result.removed) == {node_b}
+    assert set(pool.active_node_configs()) == {seed, node_a, node_c}
+    assert pool.last_sniff_commit is not None
+    assert pool.last_sniff_commit.probe_id == "second-probe"
+    assert pool.last_sniff_commit.revision == 2
+
+
+def test_sniff_result_with_multiple_sources_exposes_complete_source():
+    seed = NodeConfig("http", "localhost", 9200)
+    node_a = NodeConfig("http", "localhost", 9201)
+    node_b = NodeConfig("http", "localhost", 9202)
+    pool = NodePool([seed], node_class=Urllib3HttpNode, randomize_nodes=False)
+
+    result = SniffResult(
+        [
+            SniffSource([node_a], is_complete=True, name="source-a"),
+            SniffSource([node_b], is_complete=False, name="source-b"),
+        ]
+    )
+    commit = pool.update_sniff_result(result)
+
+    assert commit.is_complete is True
+    assert [source.name for source in commit.complete_sources] == ["source-a"]
+    assert set(pool.active_node_configs()) == {seed, node_a, node_b}
+
+
+def test_sniff_construction_failure_does_not_partially_apply():
+    seed = NodeConfig("http", "localhost", 9200)
+    node_a = NodeConfig("http", "localhost", 9201)
+    node_b = NodeConfig("http", "localhost", 9202, _extras={"fail": True})
+    pool = NodePool([seed], node_class=Urllib3HttpNode, randomize_nodes=False)
+
+    class FailingNode(Urllib3HttpNode):
+        def __init__(self, node_config):
+            if node_config._extras.get("fail"):
+                raise ValueError("cannot construct")
+            super().__init__(node_config)
+
+    pool._node_class = FailingNode
+
+    with pytest.raises(ValueError, match="cannot construct"):
+        pool.update_sniff_result(SniffResult([node_a, node_b], is_complete=True))
+
+    assert set(pool.active_node_configs()) == {seed}
+    assert pool.last_sniff_commit is None
 
 
 @pytest.mark.parametrize("pool_size", [1, 8])

@@ -30,10 +30,12 @@ from typing import (
     Mapping,
     MutableMapping,
     Optional,
+    Sequence,
     Tuple,
     TypeVar,
     Union,
     ValuesView,
+    cast,
 )
 
 if TYPE_CHECKING:
@@ -393,3 +395,153 @@ class SniffOptions:
 
     is_initial_sniff: bool
     sniff_timeout: Optional[float]
+
+
+@dataclass(frozen=True)
+class SniffSource:
+    """Nodes reported by one discovery source.
+
+    ``is_complete`` means that the source observed the full set of nodes
+    available at that address. A partial source only confirms the nodes it
+    returned; nodes missing from a partial result must not be retired.
+    """
+
+    node_configs: Sequence[NodeConfig]
+    is_complete: bool = False
+    name: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        node_configs = tuple(self.node_configs)
+        if any(not isinstance(node_config, NodeConfig) for node_config in node_configs):
+            raise TypeError(
+                "SniffSource must be passed a sequence of NodeConfig instances"
+            )
+        object.__setattr__(self, "node_configs", node_configs)
+        if not isinstance(self.is_complete, bool):
+            raise TypeError("'is_complete' must be of type bool")
+        if self.name is not None and not isinstance(self.name, str):
+            raise TypeError("'name' must be of type str or None")
+
+
+@dataclass(frozen=True, init=False)
+class SniffResult:
+    """Result returned by a sniff callback.
+
+    A result can contain one or more :class:`SniffSource` instances. Nodes
+    from all sources are combined into one candidate set. If any source
+    declares itself complete, nodes missing from the combined result may be
+    retired. A bare sequence of ``NodeConfig`` is accepted for compatibility
+    with callbacks that predate explicit source metadata.
+    """
+
+    sources: Tuple[SniffSource, ...]
+    probe_id: Optional[str]
+
+    def __init__(
+        self,
+        sources: Union[Sequence[NodeConfig], SniffSource, Sequence[SniffSource]],
+        *,
+        is_complete: Optional[bool] = None,
+        name: Optional[str] = None,
+        probe_id: Optional[str] = None,
+    ) -> None:
+        if is_complete is not None and not isinstance(is_complete, bool):
+            raise TypeError("'is_complete' must be of type bool or None")
+        if name is not None and not isinstance(name, str):
+            raise TypeError("'name' must be of type str or None")
+        sniff_sources: Tuple[SniffSource, ...]
+        if isinstance(sources, SniffSource):
+            sniff_sources = (sources,)
+        else:
+            items = tuple(sources)
+            if any(isinstance(item, SniffSource) for item in items):
+                if any(not isinstance(item, SniffSource) for item in items):
+                    raise TypeError(
+                        "SniffResult sources must all be SniffSource instances"
+                    )
+                sniff_sources = tuple(cast(SniffSource, item) for item in items)
+            else:
+                sniff_sources = (
+                    SniffSource(
+                        cast(Sequence[NodeConfig], items),
+                        is_complete=bool(is_complete),
+                        name=name,
+                    ),
+                )
+
+        if is_complete is not None:
+            if len(sniff_sources) != 1:
+                raise ValueError(
+                    "'is_complete' can only be used with a single sniff source"
+                )
+            source = sniff_sources[0]
+            sniff_sources = (
+                SniffSource(
+                    source.node_configs,
+                    is_complete=is_complete,
+                    name=source.name if name is None else name,
+                ),
+            )
+        if probe_id is not None and not isinstance(probe_id, str):
+            raise TypeError("'probe_id' must be of type str or None")
+
+        object.__setattr__(self, "sources", tuple(sniff_sources))
+        object.__setattr__(self, "probe_id", probe_id)
+
+    @property
+    def node_configs(self) -> Tuple[NodeConfig, ...]:
+        """All reported nodes, de-duplicated in source order."""
+
+        node_configs: Dict[NodeConfig, None] = {}
+        for source in self.sources:
+            for node_config in source.node_configs:
+                node_configs.setdefault(node_config, None)
+        return tuple(node_configs)
+
+    @property
+    def nodes(self) -> Tuple[NodeConfig, ...]:
+        """Alias for :attr:`node_configs`."""
+
+        return self.node_configs
+
+    @property
+    def is_complete(self) -> bool:
+        """Whether any source declared this result to be complete."""
+
+        return any(source.is_complete for source in self.sources)
+
+    @property
+    def complete_sources(self) -> Tuple[SniffSource, ...]:
+        """Sources which declared a complete observation."""
+
+        return tuple(source for source in self.sources if source.is_complete)
+
+    @property
+    def source_names(self) -> Tuple[Optional[str], ...]:
+        """Names of all sources, in declaration order."""
+
+        return tuple(source.name for source in self.sources)
+
+
+@dataclass(frozen=True)
+class SniffCommit:
+    """A sniff result that was atomically committed to a NodePool."""
+
+    probe_id: str
+    revision: int
+    result: SniffResult
+    added: Tuple[NodeConfig, ...]
+    removed: Tuple[NodeConfig, ...]
+    retained: Tuple[NodeConfig, ...]
+
+    @property
+    def is_complete(self) -> bool:
+        return self.result.is_complete
+
+    @property
+    def sources(self) -> Tuple[SniffSource, ...]:
+        return self.result.sources
+
+    @property
+    def complete_sources(self) -> Tuple[SniffSource, ...]:
+        return self.result.complete_sources
