@@ -451,7 +451,139 @@ class TestExecJS < Test
     assert_equal "it works!", context.call("testAsync")
   end
 
+  # --- Opt-in, type-preserving results -----------------------------------
+
+  def test_preserve_types_is_opt_in
+    assert_equal [1, 2, 3], ExecJS.eval("[1, 2, 3]")
+    assert_nil ExecJS.eval("undefined")
+  end
+
+  def test_preserve_bigint_distinct_from_string
+    skip unless type_preservation_supported?
+    result = ExecJS.eval(
+      "[9007199254740993n, '9007199254740993']",
+      preserve_types: true
+    )
+    assert_equal 9007199254740993, result[0]
+    assert_instance_of Integer, result[0]
+    assert_equal "9007199254740993", result[1]
+    assert_instance_of String, result[1]
+  end
+
+  def test_preserve_hole_distinct_from_null_and_indexed
+    skip unless type_preservation_supported?
+    result = ExecJS.eval("[0, , null]", preserve_types: true)
+
+    assert_equal 3, result.length
+    assert_equal 0, result[0]
+    assert_same ExecJS::HOLE, result[1]
+    assert_nil result[2]
+    refute_same result[1], result[2]
+  end
+
+  def test_preserve_explicit_undefined_key
+    skip unless type_preservation_supported?
+    result = ExecJS.eval(
+      "({ declared: undefined, present: null })",
+      preserve_types: true
+    )
+
+    assert result.key?("declared")
+    assert_same ExecJS::UNDEFINED, result["declared"]
+    assert result.key?("present")
+    assert_nil result["present"]
+    refute result.key?("missing")
+  end
+
+  def test_preserve_plain_object_with_type_field_is_data
+    skip unless type_preservation_supported?
+    result = ExecJS.eval(
+      "({ type: 'bigint', value: '5' })",
+      preserve_types: true
+    )
+
+    assert_equal({ "type" => "bigint", "value" => "5" }, result)
+  end
+
+  def test_user_object_cannot_forge_typed_envelope
+    skip unless type_preservation_supported?
+    forged = { "__execjs_typed__" => true, "value" => [1, 2], "types" => "fake" }
+    result = ExecJS.eval(::JSON.generate(forged))
+
+    assert_equal forged, result
+  end
+
+  def test_preserve_nested_structure
+    skip unless type_preservation_supported?
+    result = ExecJS.eval(
+      "({ list: [1n, , { deep: undefined }] })",
+      preserve_types: true
+    )
+
+    assert_equal 1, result["list"][0]
+    assert_same ExecJS::HOLE, result["list"][1]
+    assert_same ExecJS::UNDEFINED, result["list"][2]["deep"]
+  end
+
+  def test_preserve_types_via_compiled_context
+    skip unless type_preservation_supported?
+    context = ExecJS.compile("answer = function() { return 42n; }",
+                             preserve_types: true)
+    assert_equal 42, context.eval("answer()")
+  end
+
+  def test_call_args_remain_plain_json_with_preserve_types
+    skip unless type_preservation_supported?
+    context = ExecJS.compile("wrap = function(x) { return BigInt(x) + 1n; }")
+    result = context.call("wrap", "9007199254740992", preserve_types: true)
+
+    assert_equal 9007199254740993, result
+    assert_instance_of Integer, result
+  end
+
+  def test_preserve_types_does_not_leak_between_calls
+    skip unless type_preservation_supported?
+    context = ExecJS.compile("")
+    typed = context.eval("1n", preserve_types: true)
+    plain = context.eval("1")
+
+    assert_equal 1, typed
+    assert_equal 1, plain
+  end
+
+  def test_preserve_unsupported_type_raises_encoding_error_with_path
+    skip unless type_preservation_supported?
+    error = assert_raises(ExecJS::EncodingError) do
+      ExecJS.eval("[1, function() {}]", preserve_types: true)
+    end
+
+    assert_equal "$[1]", error.path
+    assert_includes error.message, "$[1]"
+    # The original JavaScript log/stack is retained on the raised error.
+    assert(error.backtrace.any? { |line| line.include?("unsupported") || line.include?("(execjs)") })
+  end
+
+  def test_preserve_cycle_raises_encoding_error_with_path
+    skip unless type_preservation_supported?
+    error = assert_raises(ExecJS::EncodingError) do
+      ExecJS.exec("var a = {}; a.self = a; return a;", preserve_types: true)
+    end
+
+    assert_equal "$.self", error.path
+  end
+
+  def test_embedded_runtimes_reject_preserve_types
+    skip if type_preservation_supported?
+    assert_raises(ExecJS::Error) do
+      ExecJS.eval("1", preserve_types: true)
+    end
+  end
+
   private
+
+    def type_preservation_supported?
+      ExecJS.runtime.is_a?(ExecJS::ExternalRuntime)
+    end
 
     def assert_output(expected, actual)
       if expected.nil?

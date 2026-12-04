@@ -1,11 +1,46 @@
 require "execjs/version"
 require "rbconfig"
+require "singleton"
 
 module ExecJS
   class Error           < ::StandardError; end
   class RuntimeError              < Error; end
   class ProgramError              < Error; end
   class RuntimeUnavailable < RuntimeError; end
+  class EncodingError       < Error
+    attr_accessor :path
+  end
+
+  # Sentinel for a value that was declared in JavaScript but had no value
+  # (an explicit +undefined+). Distinct from an actual +null+.
+  class Undefined
+    include Singleton
+
+    def inspect
+      "undefined"
+    end
+
+    def to_s
+      "undefined"
+    end
+  end
+
+  # Sentinel for an empty slot (a "hole") in a JavaScript sparse array. It is
+  # distinct from both +nil+ (an explicit +null+) and {Undefined}.
+  class Hole
+    include Singleton
+
+    def inspect
+      "(hole)"
+    end
+
+    def to_s
+      ""
+    end
+  end
+
+  UNDEFINED = Undefined.instance
+  HOLE      = Hole.instance
 
   class << self
     def runtime=(runtime)

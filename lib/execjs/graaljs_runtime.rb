@@ -4,6 +4,7 @@ module ExecJS
   class GraalJSRuntime < Runtime
     class Context < Runtime::Context
       def initialize(runtime, source = "", options = {})
+        ensure_type_preservation_supported!(options)
         @context = Polyglot::InnerContext.new
         @context.eval('js', 'delete this.console')
         @js_object = @context.eval('js', 'Object')
@@ -17,6 +18,7 @@ module ExecJS
       end
 
       def exec(source, options = {})
+        ensure_type_preservation_supported!(options)
         source = source.encode(Encoding::UTF_8)
         source = "(function(){#{source}})()" if /\S/.match?(source)
 
@@ -26,6 +28,7 @@ module ExecJS
       end
 
       def eval(source, options = {})
+        ensure_type_preservation_supported!(options)
         source = source.encode(Encoding::UTF_8)
         source = "(#{source})" if /\S/.match?(source)
 
@@ -34,7 +37,8 @@ module ExecJS
         end
       end
 
-      def call(source, *args)
+      def call(source, *args, preserve_types: false)
+        ensure_type_preservation_supported!(preserve_types: preserve_types)
         source = source.encode(Encoding::UTF_8)
         source = "(#{source})" if /\S/.match?(source)
 

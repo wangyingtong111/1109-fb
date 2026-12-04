@@ -5,6 +5,7 @@ module ExecJS
   class RubyRhinoRuntime < Runtime
     class Context < Runtime::Context
       def initialize(runtime, source = "", options = {})
+        ensure_type_preservation_supported!(options)
         source = source.encode(Encoding::UTF_8)
 
         @rhino_context = ::Rhino::Context.new
@@ -15,6 +16,7 @@ module ExecJS
       end
 
       def exec(source, options = {})
+        ensure_type_preservation_supported!(options)
         source = source.encode(Encoding::UTF_8)
 
         if /\S/ =~ source
@@ -23,6 +25,7 @@ module ExecJS
       end
 
       def eval(source, options = {})
+        ensure_type_preservation_supported!(options)
         source = source.encode(Encoding::UTF_8)
 
         if /\S/ =~ source
@@ -32,7 +35,8 @@ module ExecJS
         raise wrap_error(e)
       end
 
-      def call(properties, *args)
+      def call(properties, *args, preserve_types: false)
+        ensure_type_preservation_supported!(preserve_types: preserve_types)
         # Might no longer be necessary if therubyrhino handles Symbols directly:
         # https://github.com/rubyjs/therubyrhino/issues/43
         converted_args = JSON.parse(JSON.generate(args))

@@ -5,6 +5,7 @@ module ExecJS
   class DuktapeRuntime < Runtime
     class Context < Runtime::Context
       def initialize(runtime, source = "", options = {})
+        ensure_type_preservation_supported!(options)
         @ctx = Duktape::Context.new(complex_object: nil)
         @ctx.exec_string(source.encode(Encoding::UTF_8), '(execjs)')
       rescue Exception => e
@@ -12,6 +13,7 @@ module ExecJS
       end
 
       def exec(source, options = {})
+        ensure_type_preservation_supported!(options)
         return unless /\S/ =~ source
         @ctx.eval_string("(function(){#{source.encode(Encoding::UTF_8)}})()", '(execjs)')
       rescue Exception => e
@@ -19,13 +21,15 @@ module ExecJS
       end
 
       def eval(source, options = {})
+        ensure_type_preservation_supported!(options)
         return unless /\S/ =~ source
         @ctx.eval_string("(#{source.encode(Encoding::UTF_8)})", '(execjs)')
       rescue Exception => e
         raise wrap_error(e)
       end
 
-      def call(identifier, *args)
+      def call(identifier, *args, preserve_types: false)
+        ensure_type_preservation_supported!(preserve_types: preserve_types)
         @ctx.exec_string("__execjs_duktape_call = #{identifier}", '(execjs)')
         @ctx.call_prop("__execjs_duktape_call", *args)
       rescue Exception => e

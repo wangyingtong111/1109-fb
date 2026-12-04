@@ -31,6 +31,19 @@ module ExecJS
       def call(source, *args)
         raise NotImplementedError
       end
+
+      protected
+
+      # Embedded runtimes return values through their own bridge, which has no
+      # channel for out-of-band type information. External (subprocess)
+      # runtimes support type preservation; everything else must say so rather
+      # than silently dropping the requested behavior.
+      def ensure_type_preservation_supported!(options)
+        if options && options[:preserve_types]
+          raise ExecJS::Error,
+            "#{self.class.name} does not support preserve_types; use an external runtime (e.g. Node)"
+        end
+      end
     end
 
     def name

@@ -61,6 +61,45 @@ You can find the list of possible runtimes in [`lib/execjs/runtimes.rb`](https:/
 $ gem install execjs
 ```
 
+# Preserving JavaScript types
+
+By default results are read back as plain JSON, so values that JSON cannot
+represent are folded together: a JavaScript `BigInt` and the same-looking
+string both arrive as a Ruby `String`, an empty array slot and an explicit
+`null` both become `nil`, and a key holding `undefined` disappears.
+
+Pass `preserve_types: true` to keep those distinctions. It is strictly
+opt-in — ordinary `eval`, `exec` and `call` results keep their existing
+shape. Call arguments are still sent as plain JSON.
+
+```ruby
+result = ExecJS.eval(
+  "[9007199254740993n, '9007199254740993', , null, { a: undefined }]",
+  preserve_types: true
+)
+
+result[0].class # => Integer (a real Ruby big integer)
+result[1].class # => String  (the identical-looking text stays a string)
+result[2]       # => ExecJS::HOLE (an empty slot, index preserved)
+result[3]       # => nil (an explicit null, distinct from a hole)
+result[4].key?("a")        # => true (the key really was present)
+result[4]["a"]             # => ExecJS::UNDEFINED
+```
+
+Type information travels out of band in a parallel structure, so a plain
+object that happens to define its own `type` field is returned as ordinary
+data and never confused with a type marker.
+
+Values the current runtime cannot represent (functions, symbols, circular
+references) raise `ExecJS::EncodingError`. The error's `path` is the JSON
+path of the offending value (for example `$[1]` or `$.a.b`), and the original
+JavaScript message and stack are retained.
+
+Type preservation is supported by the external (subprocess) runtimes such as
+Node, Bun, JavaScriptCore, SpiderMonkey, V8 and JScript. Embedded runtimes
+(MiniRacer, Duktape, Rhino, Graal.js) raise an explicit error when asked for
+it because their bridge has no channel for the extra type information.
+
 # FAQ
 
 **Why can't I use CommonJS `require()` inside ExecJS?**
