@@ -10,6 +10,7 @@ module ActiveRecordExtended
             :either_join, :either_joins, :either_order, :either_orders
           ] +
           ActiveRecordExtended::QueryMethods::Unionize::UNIONIZE_METHODS +
+          ActiveRecordExtended::QueryMethods::Unionize::UNION_GROUP_METHODS +
           ActiveRecordExtended::QueryMethods::Json::JSON_QUERY_METHODS
         ).freeze
 
@@ -30,6 +31,7 @@ module ActiveRecordExtended
           relation.union_values          += other.union_values
           relation.union_operations      += other.union_operations
           relation.union_ordering_values += other.union_ordering_values
+          relation.union_grouped          = relation.union_grouped? || other.union_grouped?
         end
 
         def merge_windows!

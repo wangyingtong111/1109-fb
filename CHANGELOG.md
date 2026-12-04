@@ -1,3 +1,7 @@
+# Unreleased
+
+- Added `union_group` (and `union.group`) for grouping union operands as a single expression.
+
 # 3.4.0 - October 6th 2025
 
 - Added Rails 8.0 support

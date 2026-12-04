@@ -41,6 +41,51 @@ RSpec.describe "Union SQL Queries" do
     end
   end
 
+  describe ".union_group" do
+    context "when grouping multiple union statements" do
+      subject(:described_method) do
+        User.union_group(user, other_user).to_union_sql
+      end
+
+      it "wraps the whole union in a grouping" do
+        expect(described_method).to eq("(( (#{user.to_sql}) UNION (#{other_user.to_sql}) ))")
+      end
+    end
+
+    context "when the grouped union contains an except" do
+      subject(:described_method) do
+        User.union_group(
+          User.where(id: 1..2),
+          User.union_except(User.where(id: 2..3), User.where(id: 2))
+        ).order_union(id: :asc).to_sql
+      end
+
+      it "keeps the grouped except inside the outer union" do
+        expect(described_method).to match(/UNION .*\(\( .*EXCEPT .*\)\) AS users.*ORDER BY id ASC/)
+      end
+    end
+
+    context "when the group has its own ordering and the outer relation is paginated" do
+      subject(:described_method) do
+        User.union_group(user, other_user).order_union(id: :asc).limit(1).to_sql
+      end
+
+      it "keeps the group's ordering inside its parentheses" do
+        expect(described_method).to match(/FROM \(.*UNION.*ORDER BY id ASC\) users LIMIT 1$/)
+      end
+    end
+
+    context "when a branch has its own limit" do
+      subject(:described_method) do
+        User.union_group(user, User.order(:id).limit(2)).to_sql
+      end
+
+      it "keeps the branch limit inside the union" do
+        expect(described_method).to match(/UNION \(SELECT .*ORDER BY .*id.* ASC LIMIT 2\)/)
+      end
+    end
+  end
+
   describe ".union.all" do
     subject(:described_method) { User.union.all(user, other_user).to_union_sql }
 

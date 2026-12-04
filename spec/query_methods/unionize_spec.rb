@@ -79,6 +79,42 @@ RSpec.describe "Active Record Union Methods" do
     end
   end
 
+  describe ".union_group" do
+    it_behaves_like "standard set of errors" do
+      let(:misaligned_cmd)    { User.union_group(user_one_query, user_two_query) }
+      let(:lacking_union_cmd) { User.union_group(user_one_query) }
+    end
+
+    it "keeps the grouped right-hand union independent from the left-hand union" do
+      first_group  = User.where(id: [user_one.id, user_three.id])
+      second_group = User.union_except(
+        User.where(id: [user_two.id, user_three.id]),
+        User.where(id: user_three.id)
+      )
+
+      query = User.union_group(first_group, second_group).order_union(id: :asc)
+
+      expect(query.pluck(:id)).to eq([user_one.id, user_two.id, user_three.id].sort)
+      expect(first_group.pluck(:id)).to contain_exactly(user_one.id, user_three.id)
+      expect(second_group.pluck(:id)).to contain_exactly(user_two.id)
+    end
+
+    it "can use the chain grouping syntax" do
+      query = User.union.group(User.where(id: user_one.id), User.where(id: user_two.id))
+
+      expect(query).to contain_exactly(user_one, user_two)
+    end
+
+    it "keeps a branch limit and allows outer pagination" do
+      limited_branch = User.order(:id).limit(2)
+      query          = User.union_group(User.where(id: user_one.id), limited_branch).order_union(id: :asc)
+      expected_ids   = (limited_branch.pluck(:id) + [user_one.id]).uniq.sort
+
+      expect(query.limit(1).pluck(:id)).to eq([user_one.id])
+      expect(query.limit(2).pluck(:id)).to eq(expected_ids)
+    end
+  end
+
   describe ".union.all" do
     it_behaves_like "standard set of errors" do
       let(:misaligned_cmd)    { User.union.all(user_one_query, user_two_query) }

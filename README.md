@@ -30,6 +30,7 @@
     - [JSON/B Build Literal](#jsonb-build-literal)
   - [Unionization](#unionization)
     - [Union](#union)
+    - [Union Group](#union-group)
     - [Union ALL](#union-all)
     - [Union Except](#union-except)
     - [Union Intersect](#union-intersect)
@@ -670,6 +671,27 @@ SELECT "people".*
     WHERE "people"."id" BETWEEN 1 AND 3
   ) )) people
 ```
+
+#### Union Group
+Group a set of union operands so they are treated as one expression by an outer union.
+This is useful when a grouped union contains its own `EXCEPT` or `INTERSECT` operations.
+
+```ruby
+first_group  = Person.where(id: 1..2)
+second_group = Person.union_except(Person.where(id: 2..3), Person.where(id: 2))
+
+Person.union_group(first_group, second_group).order_union(id: :asc)
+```
+
+The chain form is also available:
+
+```ruby
+Person.union.group(first_group, second_group).order_union(id: :asc)
+```
+
+An existing union relation can also be marked as a group with `.union_group`.
+
+The returned relation can still be ordered, paginated, or extended with more union operations.
 
 
 #### Union ALL
