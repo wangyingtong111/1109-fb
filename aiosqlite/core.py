@@ -13,13 +13,13 @@ from functools import partial
 from pathlib import Path
 from queue import Empty, Queue, SimpleQueue
 from threading import Thread
-from typing import Any, Callable, Literal, Optional, Union
+from typing import Any, Callable, Literal, Optional, Tuple, Union
 from warnings import warn
 
 from .context import contextmanager
 from .cursor import Cursor
 
-__all__ = ["connect", "Connection", "Cursor"]
+__all__ = ["connect", "Connection", "Cursor", "InsertResult", "InsertReceipt"]
 
 AuthorizerCallback = Callable[[int, str, str, str, str], int]
 
@@ -27,6 +27,61 @@ LOG = logging.getLogger("aiosqlite")
 
 
 IsolationLevel = Optional[Literal["DEFERRED", "IMMEDIATE", "EXCLUSIVE"]]
+
+
+class InsertResult(list):
+    """
+    Explicit rows produced by an ``INSERT ... RETURNING`` statement.
+
+    When the returning clause has one expression, the sequence contains the
+    scalar value from each row. With multiple expressions, each item is a
+    tuple of all returned values. The raw ``sqlite3.Row`` objects remain
+    available through :attr:`rows`.
+
+    An empty result is a successful statement that inserted no target rows,
+    such as an ``INSERT OR IGNORE`` conflict. The result only describes the
+    statement that produced it; it does not commit or roll back the
+    surrounding transaction.
+    """
+
+    __slots__ = ("rows", "rowcount", "lastrowid", "returning")
+
+    def __init__(
+        self,
+        rows: Iterable[sqlite3.Row],
+        *,
+        returning: str,
+        rowcount: int = -1,
+        lastrowid: Optional[int] = None,
+    ) -> None:
+        raw_rows = tuple(rows)
+        self.rows = raw_rows
+        self.rowcount = rowcount
+        self.lastrowid = lastrowid
+        self.returning = returning
+
+        if raw_rows and len(raw_rows[0]) == 1:
+            super().__init__(row[0] for row in raw_rows)
+        else:
+            super().__init__(tuple(row) for row in raw_rows)
+
+    @property
+    def keys(self) -> list:
+        """The returned key values as a plain list."""
+        return list(self)
+
+    @property
+    def ids(self) -> list:
+        """Alias for :attr:`keys`."""
+        return self.keys
+
+    @property
+    def rowids(self) -> list:
+        """Alias for :attr:`keys`."""
+        return self.keys
+
+
+InsertReceipt = InsertResult
 
 
 def set_result(fut: asyncio.Future, result: Any) -> None:
@@ -39,6 +94,139 @@ def set_exception(fut: asyncio.Future, e: BaseException) -> None:
     """Set the exception of a future if it hasn't been set already."""
     if not fut.done():
         fut.set_exception(e)
+
+
+def _insert_returning_sql(sql: str, returning: str) -> Tuple[str, bool]:
+    """
+    Add a returning clause to an INSERT statement, or detect an existing one.
+
+    SQLite only accepts one statement per ``Connection.execute`` call. This
+    scanner keeps semicolons, quotes, comments, and nested parentheses out of
+    the decision so a trailing semicolon/comment does not turn the returning
+    clause into a second statement or a comment.
+    """
+    length = len(sql)
+    index = 0
+    depth = 0
+    words = []
+    significant_end = 0
+    last_semicolon = -1
+
+    while index < length:
+        char = sql[index]
+
+        if char in "'\"`":
+            quote = char
+            index += 1
+            while index < length:
+                if sql[index] == quote:
+                    if quote in "'\"" and index + 1 < length and sql[index + 1] == quote:
+                        index += 2
+                        continue
+                    index += 1
+                    break
+                index += 1
+            significant_end = index
+            continue
+
+        if char == "[":
+            end = sql.find("]", index + 1)
+            index = length if end < 0 else end + 1
+            significant_end = index
+            continue
+
+        if char == "-" and index + 1 < length and sql[index + 1] == "-":
+            end = sql.find("\n", index + 2)
+            index = length if end < 0 else end + 1
+            continue
+
+        if char == "/" and index + 1 < length and sql[index + 1] == "*":
+            end = sql.find("*/", index + 2)
+            index = length if end < 0 else end + 2
+            continue
+
+        if char == "(":
+            depth += 1
+            index += 1
+            significant_end = index
+            continue
+
+        if char == ")":
+            depth = max(0, depth - 1)
+            index += 1
+            significant_end = index
+            continue
+
+        if char == ";":
+            if depth == 0:
+                last_semicolon = index
+            index += 1
+            significant_end = index
+            continue
+
+        if char.isspace():
+            index += 1
+            continue
+
+        if char.isalnum() or char in "_$":
+            end = index + 1
+            while end < length and (sql[end].isalnum() or sql[end] in "_$"):
+                end += 1
+            if depth == 0:
+                words.append(sql[index:end].upper())
+            index = end
+            significant_end = index
+            continue
+
+        index += 1
+        significant_end = index
+
+    if "RETURNING" in words:
+        return sql, True
+
+    insert_at = significant_end
+    if last_semicolon >= 0 and last_semicolon == significant_end - 1:
+        insert_at = last_semicolon
+
+    return f"{sql[:insert_at]} RETURNING {returning}{sql[insert_at:]}", False
+
+
+def _resolve_returning(returning: Any, flags: dict) -> Optional[str]:
+    aliases = {
+        "return_receipt",
+        "return_receipts",
+        "return_keys",
+        "return_ids",
+        "return_rowids",
+        "return_rows",
+    }
+    unknown = set(flags) - aliases
+    if unknown:
+        name = sorted(unknown)[0]
+        raise TypeError(
+            f"execute_insert() got an unexpected keyword argument {name!r}"
+        )
+
+    if returning is None:
+        if flags.get("return_rows"):
+            return "*"
+        if any(bool(value) for value in flags.values()):
+            return "rowid"
+        return None
+
+    if isinstance(returning, bool):
+        return "rowid" if returning else None
+    if isinstance(returning, str):
+        expression = returning.strip()
+        if not expression:
+            raise ValueError("returning expression must not be empty")
+        return expression
+    if isinstance(returning, (tuple, list)):
+        expressions = [str(value).strip() for value in returning]
+        if not expressions or any(not value for value in expressions):
+            raise ValueError("returning expressions must not be empty")
+        return ", ".join(expressions)
+    raise TypeError("returning must be a bool, string, or sequence of strings")
 
 
 _STOP_RUNNING_SENTINEL = object()
@@ -143,6 +331,19 @@ class Connection:
         cursor.execute("SELECT last_insert_rowid()")
         return cursor.fetchone()
 
+    def _execute_insert_returning(
+        self, sql: str, parameters: Any, returning: str
+    ) -> InsertResult:
+        statement, _ = _insert_returning_sql(sql, returning)
+        cursor = self._conn.execute(statement, parameters)
+        rows = cursor.fetchall()
+        return InsertResult(
+            rows,
+            returning=returning,
+            rowcount=cursor.rowcount,
+            lastrowid=cursor.lastrowid,
+        )
+
     def _execute_fetchall(self, sql: str, parameters: Any) -> Iterable[sqlite3.Row]:
         cursor = self._conn.execute(sql, parameters)
         return cursor.fetchall()
@@ -225,12 +426,57 @@ class Connection:
 
     @contextmanager
     async def execute_insert(
-        self, sql: str, parameters: Optional[Iterable[Any]] = None
-    ) -> Optional[sqlite3.Row]:
-        """Helper to insert and get the last_insert_rowid."""
+        self,
+        sql: str,
+        parameters: Optional[Iterable[Any]] = None,
+        *,
+        returning: Union[None, bool, str, Iterable[str]] = None,
+        **kwargs: Any,
+    ) -> Union[Optional[sqlite3.Row], InsertResult]:
+        """
+        Helper to insert and get the last_insert_rowid.
+
+        Pass ``returning=True`` to receive an :class:`InsertResult` containing
+        the rowids of all rows actually inserted by this statement. A
+        ``returning`` expression such as ``"id"`` reports that column instead,
+        and a sequence of expressions reports tuples of those values. An
+        ignored or otherwise empty insert produces an empty result.
+
+        For compatibility, calls without an explicit returning result still
+        return the row from ``SELECT last_insert_rowid()``. No form of this
+        helper commits or rolls back; that remains the transaction owner's
+        responsibility.
+        """
         if parameters is None:
             parameters = []
-        return await self._execute(self._execute_insert, sql, parameters)
+        expression = _resolve_returning(returning, kwargs)
+        if expression is None:
+            return await self._execute(self._execute_insert, sql, parameters)
+        return await self._execute(
+            self._execute_insert_returning, sql, parameters, expression
+        )
+
+    @contextmanager
+    async def execute_insert_rows(
+        self,
+        sql: str,
+        parameters: Optional[Iterable[Any]] = None,
+        *,
+        returning: Union[bool, str, Iterable[str]] = "rowid",
+    ) -> InsertResult:
+        """Execute an INSERT and return every row produced by the statement."""
+        if parameters is None:
+            parameters = []
+        return await self._execute(
+            self._execute_insert_returning,
+            sql,
+            parameters,
+            _resolve_returning(returning, {}),
+        )
+
+    execute_insert_receipt = execute_insert_rows
+    execute_insert_receipts = execute_insert_rows
+    execute_insert_returning = execute_insert_rows
 
     @contextmanager
     async def execute_fetchall(

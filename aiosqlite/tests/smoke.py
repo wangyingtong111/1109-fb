@@ -271,6 +271,101 @@ class SmokeTest(IsolatedAsyncioTestCase):
             rows = await cursor.fetchall()
             self.assertEqual(rows, [(10,), (24,), (16,)])
 
+    async def test_execute_insert_returns_actual_statement_rows(self):
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("create table main_t (id integer primary key)")
+            await db.execute("create table aux (id integer)")
+            await db.execute("insert into main_t values (4)")
+            await db.execute(
+                "create trigger log_attempt before insert on main_t "
+                "begin insert into aux values (new.id); end"
+            )
+
+            ignored = await db.execute_insert(
+                "insert or ignore into main_t values (4)", return_receipt=True
+            )
+            self.assertEqual(ignored, [])
+            self.assertEqual(ignored.rows, ())
+
+            inserted = await db.execute_insert(
+                "insert or ignore into main_t values (8), (4), (6)",
+                returning=True,
+            )
+            self.assertEqual(inserted, [8, 6])
+            self.assertEqual(inserted.keys, [8, 6])
+            self.assertEqual(inserted.rowids, [8, 6])
+
+            aux_rows = await db.execute_fetchall("select id from aux")
+            self.assertEqual(aux_rows, [(4,), (8,), (4,), (6,)])
+
+    async def test_execute_insert_returning_expression_and_trailing_sql(self):
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute(
+                "create table named_t (id integer primary key, value text)"
+            )
+
+            inserted = await db.execute_insert(
+                "insert into named_t (id, value) values (2, 'two'), (1, 'one'); "
+                "-- keep the original statement ending",
+                returning="id, value",
+            )
+            self.assertEqual(inserted, [(2, "two"), (1, "one")])
+
+            existing = await db.execute_insert(
+                "insert into named_t (id, value) values (3, 'three') returning id",
+                return_keys=True,
+            )
+            self.assertEqual(existing, [3])
+
+    async def test_execute_insert_legacy_lastrowid_stays_compatible(self):
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("create table legacy_t (id integer primary key)")
+            await db.execute("insert into legacy_t values (4)")
+            result = await db.execute_insert("insert into legacy_t values (9)")
+            self.assertEqual(result[0], 9)
+
+            ignored = await db.execute_insert(
+                "insert or ignore into legacy_t values (9)"
+            )
+            self.assertEqual(ignored[0], 9)
+
+    async def test_execute_insert_receipt_does_not_commit(self):
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("create table pending_t (id integer primary key)")
+            await db.commit()
+
+            inserted = await db.execute_insert(
+                "insert into pending_t values (7)", returning=True
+            )
+            self.assertEqual(inserted, [7])
+            self.assertTrue(db.in_transaction)
+            await db.rollback()
+
+        async with aiosqlite.connect(self.db) as db:
+            rows = await db.execute_fetchall("select id from pending_t")
+            self.assertEqual(rows, [])
+
+    async def test_execute_insert_receipts_are_per_statement_on_shared_connection(
+        self,
+    ):
+        async with aiosqlite.connect(self.db) as db:
+            await db.execute("create table concurrent_t (id integer primary key)")
+            await db.commit()
+
+            async def insert_one(value):
+                result = await db.execute_insert(
+                    "insert into concurrent_t values (?)",
+                    [value],
+                    return_receipt=True,
+                )
+                return value, result
+
+            results = await asyncio.gather(
+                *[insert_one(value) for value in (31, 17, 45, 23)]
+            )
+            for value, result in results:
+                self.assertEqual(result, [value])
+
     async def test_enable_load_extension(self):
         """Assert that after enabling extension loading, they can be loaded"""
         async with aiosqlite.connect(self.db) as db:
