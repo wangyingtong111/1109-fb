@@ -32,7 +32,8 @@ module Git
   #     │       └─> Git::TimeoutError
   #     ├─> Git::ProcessIOError
   #     ├─> Git::UnexpectedResultError
-  #     └─> Git::VersionError
+  #     ├─> Git::VersionError
+  #     └─> Git::WorktreeNotFoundError
   # ```
   #
   # | Error Class | Description |
@@ -45,6 +46,7 @@ module Git
   # | `ProcessIOError` | An error was encountered reading or writing to a subprocess. |
   # | `UnexpectedResultError` | The command line ran without error but did not return the expected results. |
   # | `VersionError` | The installed git version does not meet the requirements of the git gem or a specific command. |
+  # | `WorktreeNotFoundError` | A worktree reference no longer resolves to a worktree registered in the repository. |
   #
   # @example Rescuing a generic error
   #   begin
@@ -300,4 +302,16 @@ module Git
       end
     end
   end
+
+  # Raised when a worktree reference no longer resolves to a registered worktree
+  #
+  # A {Git::WorktreeReference} tracks a worktree by the identity git registers
+  # under `$GIT_DIR/worktrees`, which survives the worktree being moved to
+  # another directory. Once the registration itself is removed (by
+  # `git worktree remove` or `git worktree prune`), resolving the reference
+  # raises this error.
+  #
+  # @api public
+  #
+  class WorktreeNotFoundError < Git::Error; end
 end

@@ -2,7 +2,9 @@
 
 require 'git/commands/worktree'
 require 'git/parsers/worktree'
+require 'git/system_call_guard'
 require 'git/worktree_info'
+require 'git/worktree_reference'
 
 module Git
   class Repository
@@ -262,6 +264,108 @@ module Git
       #
       def worktree_prune
         Git::Commands::Worktree::Prune.new(@execution_context).call.stdout
+      end
+
+      # Returns a trackable reference to a registered linked worktree
+      #
+      # The reference identifies the worktree by the name git registered for it
+      # under `$GIT_DIR/worktrees`, so it keeps resolving to the same worktree
+      # after the worktree is moved to another directory, even when the
+      # original directory is reused for a different worktree. See
+      # {Git::WorktreeReference}.
+      #
+      # @example Reference a worktree and follow it across a move
+      #   ref = repo.worktree_reference(repo.worktree_add('/tmp/feature'))
+      #   repo.worktree_move(ref, '/tmp/feature-moved')
+      #   ref.path #=> "/tmp/feature-moved"
+      #
+      # @param worktree [String, Git::WorktreeInfo] the path of the worktree to
+      #   reference, or its entry from {#worktree_list}
+      #
+      # @return [Git::WorktreeReference] a reference that resolves against this
+      #   repository
+      #
+      # @raise [ArgumentError] if `worktree` is not a worktree of this
+      #   repository, or has no registered name (the main worktree is not
+      #   registered under `$GIT_DIR/worktrees`)
+      #
+      # @raise [Git::FailedError] if git exits with a non-zero exit status
+      #
+      # @see https://git-scm.com/docs/git-worktree git-worktree documentation
+      #
+      def worktree_reference(worktree)
+        path = worktree.respond_to?(:path) ? worktree.path : worktree.to_s
+        entry = worktree_list.find { |info| File.identical?(info.path, path) }
+        raise ArgumentError, "not a worktree of this repository: #{path}" if entry.nil?
+
+        name = worktree_registered_name(entry.path)
+        raise ArgumentError, "not a registered linked worktree: #{path}" if name.nil?
+
+        Git::WorktreeReference.new(repository: self, name: name)
+      end
+
+      # Resolve a worktree reference to the worktree's current entry
+      #
+      # Matches the reference's registered name against the `.git` pointer of
+      # each entry of {#worktree_list}, so the worktree is found by identity:
+      # a change in list order or another worktree checked out at the same
+      # HEAD cannot be resolved in its place.
+      #
+      # @example
+      #   repo.worktree_resolve(ref).path #=> "/tmp/feature-moved"
+      #
+      # @param reference [Git::WorktreeReference] the reference to resolve
+      #
+      # @return [Git::WorktreeInfo] the entry {#worktree_list} currently
+      #   reports for the referenced worktree
+      #
+      # @raise [Git::WorktreeNotFoundError] if no worktree is registered under
+      #   the reference's name, which happens once the worktree's
+      #   administrative files are removed by `git worktree remove` or
+      #   `git worktree prune`
+      #
+      # @raise [Git::FailedError] if git exits with a non-zero exit status
+      #
+      # @see https://git-scm.com/docs/git-worktree git-worktree documentation
+      #
+      def worktree_resolve(reference)
+        name = reference.name
+        worktree_list.each do |info|
+          return info if worktree_registered_name(info.path) == name
+        end
+
+        raise Git::WorktreeNotFoundError, "no worktree registered as #{name.inspect} in #{git_dir}"
+      end
+
+      private
+
+      # The name git registered for the worktree at `path`, or nil
+      #
+      # Reads the worktree's `.git` pointer file and takes the name of the
+      # administrative directory it points to under `$GIT_DIR/worktrees`.
+      # Returns nil when `path` has no `.git` pointer file (the main worktree
+      # has a `.git` directory instead) or the pointer does not target a
+      # `worktrees` directory.
+      #
+      # @param path [String] the worktree path as git reports it
+      #
+      # @return [String, nil] the registered worktree name
+      #
+      # @raise [Git::Error] if the `.git` pointer file cannot be read
+      #
+      # @api private
+      #
+      def worktree_registered_name(path)
+        pointer = File.join(path, '.git')
+        return nil unless File.file?(pointer)
+
+        content = Git::SystemCallGuard.call('Failed to read the gitdir pointer file') { File.read(pointer) }.strip
+        return nil unless content.start_with?('gitdir: ')
+
+        target = File.expand_path(content.sub(/\Agitdir: /, ''), path)
+        return nil unless File.basename(File.dirname(target)) == 'worktrees'
+
+        File.basename(target)
       end
     end
   end

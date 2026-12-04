@@ -117,6 +117,7 @@ require 'git/tag_info'
 require 'git/url'
 require 'git/version'
 require 'git/worktree_info'
+require 'git/worktree_reference'
 
 # The Git module provides the basic functions to open a git
 # reference to work with. You can open a working directory,

@@ -21,6 +21,11 @@ require 'git/repository/worktree_operations'
 # worktree_remove, worktree_move, worktree_lock, worktree_unlock, and
 # worktree_repair accept a Git::WorktreeInfo in place of a path; their integration
 # tests verify that a Git::WorktreeInfo argument reaches git as the worktree path.
+#
+# worktree_reference and worktree_resolve track a worktree by the name git
+# registered for it; their integration tests verify that the reference follows
+# the worktree across a move while the original directory is reused for another
+# worktree, and that resolution fails once the registration is removed.
 
 RSpec.describe Git::Repository::WorktreeOperations, :integration do
   include_context 'in an empty repository'
@@ -379,6 +384,75 @@ RSpec.describe Git::Repository::WorktreeOperations, :integration do
         described_instance.worktree_prune
 
         expect(described_instance.worktree_list.size).to eq(1)
+      end
+    end
+  end
+
+  describe '#worktree_reference and #worktree_resolve' do
+    let(:worktree_path) { new_worktree_path }
+    let(:moved_path) { new_worktree_path }
+    let(:spaced_path) { File.join(File.dirname(repo_dir), "worktree with spaces #{SecureRandom.hex(4)}") }
+
+    after do
+      FileUtils.rm_rf(worktree_path)
+      FileUtils.rm_rf(moved_path)
+      FileUtils.rm_rf(spaced_path)
+    end
+
+    it 'follows the worktree across a move while the original directory is reused' do
+      info = described_instance.worktree_add(worktree_path)
+      reference = described_instance.worktree_reference(info)
+
+      described_instance.worktree_move(reference, moved_path)
+      repo.branch_new('reused')
+      described_instance.worktree_add(worktree_path, 'reused')
+
+      # The reference tracks the registered worktree, not the directory
+      expect(reference.path).to eq(File.realpath(moved_path))
+      expect(reference.branch).to eq("refs/heads/#{File.basename(worktree_path)}")
+
+      # Opening the original directory by path sees the new worktree there
+      opened = Git.open(worktree_path)
+      expect(opened.current_branch).to eq('reused')
+      expect(opened.dir.to_s).to eq(File.realpath(worktree_path))
+
+      # worktree_list still cross-checks both registrations against the work area
+      listed = described_instance.worktree_list
+      expect(listed.map(&:path)).to include(File.realpath(moved_path), File.realpath(worktree_path))
+
+      # Both worktrees share one HEAD; resolution is by registered name, so
+      # neither order nor the common HEAD mixes them up
+      expect(listed.map(&:head).uniq.size).to eq(1)
+      expect(described_instance.worktree_resolve(reference).path).to eq(File.realpath(moved_path))
+    end
+
+    it 'resolves a worktree whose directory name contains spaces' do
+      repo.branch_new('spaced')
+      described_instance.worktree_add(spaced_path, 'spaced')
+
+      reference = described_instance.worktree_reference(spaced_path)
+
+      expect(reference.path).to eq(File.realpath(spaced_path))
+      expect(reference.branch).to eq('refs/heads/spaced')
+    end
+
+    it 'raises Git::WorktreeNotFoundError once the worktree registration is removed' do
+      info = described_instance.worktree_add(worktree_path)
+      reference = described_instance.worktree_reference(info)
+
+      described_instance.worktree_remove(reference)
+
+      expect { described_instance.worktree_resolve(reference) }.to raise_error(Git::WorktreeNotFoundError)
+      expect { reference.path }.to raise_error(Git::WorktreeNotFoundError)
+    end
+
+    it 'raises ArgumentError for the main worktree, which has no registered name' do
+      expect { described_instance.worktree_reference(repo_dir) }.to raise_error(ArgumentError, /not a registered/)
+    end
+
+    it 'raises ArgumentError for a directory that is not a worktree of the repository' do
+      Dir.mktmpdir do |other_dir|
+        expect { described_instance.worktree_reference(other_dir) }.to raise_error(ArgumentError, /not a worktree/)
       end
     end
   end

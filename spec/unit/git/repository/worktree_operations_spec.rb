@@ -12,6 +12,8 @@ require 'git/repository/worktree_operations'
 #   up by its resolved path), and worktree_remove, worktree_move, worktree_lock,
 #   worktree_unlock, and worktree_repair (a Git::WorktreeInfo argument reaching
 #   git) are covered in spec/integration/git/repository/worktree_operations_spec.rb.
+#   worktree_reference and worktree_resolve (matching a registered name against
+#   real `.git` pointer files) are covered there too.
 
 RSpec.describe Git::Repository::WorktreeOperations do
   let(:execution_context) { instance_double(Git::ExecutionContext::Repository) }
@@ -406,6 +408,128 @@ RSpec.describe Git::Repository::WorktreeOperations do
 
     it 'returns the stdout string' do
       expect(result).to eq('')
+    end
+  end
+
+  describe '#worktree_reference' do
+    subject(:result) { described_instance.worktree_reference(worktree) }
+
+    let(:worktree) { worktree_path }
+    let(:worktree_path) { '/tmp/feature' }
+    let(:list_command) { instance_double(Git::Commands::Worktree::List) }
+    let(:list_result) { command_result('porcelain output') }
+    let(:listed_worktrees) { [main_info, linked_info] }
+    let(:linked_pointer) { File.join(linked_info.path, '.git') }
+
+    before do
+      allow(Git::Commands::Worktree::List).to receive(:new).with(execution_context).and_return(list_command)
+      allow(list_command).to receive(:call).with(porcelain: true).and_return(list_result)
+      allow(Git::Parsers::Worktree).to receive(:parse_list).with('porcelain output').and_return(listed_worktrees)
+      allow(File).to receive(:identical?).and_return(false)
+      allow(File).to receive(:identical?).with(linked_info.path, worktree_path).and_return(true)
+      allow(File).to receive(:file?).and_call_original
+      allow(File).to receive(:file?).with(linked_pointer).and_return(true)
+      allow(File).to receive(:read).and_call_original
+      allow(File).to receive(:read).with(linked_pointer)
+                                   .and_return("gitdir: /path/to/main/.git/worktrees/feature\n")
+    end
+
+    it 'returns a Git::WorktreeReference to the worktree registered at the path' do
+      expect(result).to eq(Git::WorktreeReference.new(repository: described_instance, name: 'feature'))
+    end
+
+    context 'when given a Git::WorktreeInfo' do
+      let(:worktree) { linked_info }
+
+      it 'references the worktree at the entry path' do
+        expect(result).to eq(Git::WorktreeReference.new(repository: described_instance, name: 'feature'))
+      end
+    end
+
+    context 'when the path is not a worktree of this repository' do
+      before { allow(File).to receive(:identical?).with(linked_info.path, worktree_path).and_return(false) }
+
+      it 'raises ArgumentError' do
+        expect { result }.to raise_error(ArgumentError, %r{not a worktree of this repository: /tmp/feature})
+      end
+    end
+
+    context 'when the worktree is the main worktree' do
+      let(:worktree_path) { main_info.path }
+
+      before do
+        allow(File).to receive(:identical?).with(main_info.path, worktree_path).and_return(true)
+      end
+
+      it 'raises ArgumentError because the main worktree is not registered' do
+        expect { result }.to raise_error(ArgumentError, /not a registered linked worktree/)
+      end
+    end
+
+    context 'when the .git pointer does not target a worktrees directory' do
+      before do
+        allow(File).to receive(:read).with(linked_pointer)
+                                     .and_return("gitdir: /path/to/modules/sub/.git\n")
+      end
+
+      it 'raises ArgumentError' do
+        expect { result }.to raise_error(ArgumentError, /not a registered linked worktree/)
+      end
+    end
+  end
+
+  describe '#worktree_resolve' do
+    subject(:result) { described_instance.worktree_resolve(reference) }
+
+    let(:reference) { Git::WorktreeReference.new(repository: described_instance, name: 'feature') }
+    let(:list_command) { instance_double(Git::Commands::Worktree::List) }
+    let(:list_result) { command_result('porcelain output') }
+    let(:listed_worktrees) { [main_info, linked_info] }
+    let(:linked_pointer) { File.join(linked_info.path, '.git') }
+
+    before do
+      allow(Git::Commands::Worktree::List).to receive(:new).with(execution_context).and_return(list_command)
+      allow(list_command).to receive(:call).with(porcelain: true).and_return(list_result)
+      allow(Git::Parsers::Worktree).to receive(:parse_list).with('porcelain output').and_return(listed_worktrees)
+      allow(File).to receive(:file?).and_call_original
+      allow(File).to receive(:file?).with(linked_pointer).and_return(true)
+      allow(File).to receive(:read).and_call_original
+      allow(File).to receive(:read).with(linked_pointer)
+                                   .and_return("gitdir: /path/to/main/.git/worktrees/feature\n")
+    end
+
+    it 'returns the entry whose registered name matches the reference' do
+      expect(result).to eq(linked_info)
+    end
+
+    context 'when two worktrees have the same HEAD' do
+      let(:other_info) do
+        worktree_info(
+          path: '/tmp/other', head: linked_info.head, branch: 'refs/heads/other'
+        )
+      end
+      let(:listed_worktrees) { [main_info, other_info, linked_info] }
+      let(:other_pointer) { File.join(other_info.path, '.git') }
+
+      before do
+        allow(File).to receive(:file?).with(other_pointer).and_return(true)
+        allow(File).to receive(:read).with(other_pointer)
+                                     .and_return("gitdir: /path/to/main/.git/worktrees/other\n")
+      end
+
+      it 'resolves by registered name, not by HEAD' do
+        expect(result).to eq(linked_info)
+      end
+    end
+
+    context 'when no worktree is registered under the reference name' do
+      let(:reference) { Git::WorktreeReference.new(repository: described_instance, name: 'gone') }
+
+      before { allow(execution_context).to receive(:git_dir).and_return('/path/to/main/.git') }
+
+      it 'raises Git::WorktreeNotFoundError naming the registration' do
+        expect { result }.to raise_error(Git::WorktreeNotFoundError, /"gone"/)
+      end
     end
   end
 end
