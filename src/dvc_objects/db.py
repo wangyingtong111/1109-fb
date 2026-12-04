@@ -209,6 +209,56 @@ class ObjectDB:
     def oid_to_path(self, oid) -> str:
         return self.fs.join(self.path, *self._oid_parts(oid))
 
+    def staging_path(self, transaction: str) -> str:
+        """Return the private staging root used for a group publish.
+
+        It lives next to the object tree but never under the two-level object
+        layout, so staged objects are invisible to the regular read path until
+        they are explicitly published.
+        """
+        return self.fs.join(self.path, f".staging-{transaction}")
+
+    def staging_oid_to_path(self, transaction: str, oid: str) -> str:
+        return self.fs.join(self.staging_path(transaction), *self._oid_parts(oid))
+
+    def add_staged_bytes(
+        self, transaction: str, oid: str, data: Union[bytes, BinaryIO]
+    ) -> None:
+        if self.read_only:
+            raise ObjectDBPermissionError("Cannot add to read-only ODB")
+
+        if isinstance(data, bytes):
+            fobj: BinaryIO = BytesIO(data)
+            size: Optional[int] = len(data)
+        else:
+            fobj = data
+            size = cast("Optional[int]", getattr(fobj, "size", None))
+
+        path = self.staging_oid_to_path(transaction, oid)
+        self.fs.makedirs(self.fs.parent(path), exist_ok=True)
+        self.fs.put_file(fobj, path, size=size)
+
+    def commit_staged(self, transaction: str, oid: str) -> None:
+        """Publish one staged object into the readable object tree.
+
+        An object that already exists at the destination is never overwritten.
+        """
+        if self.read_only:
+            raise ObjectDBPermissionError("Cannot add to read-only ODB")
+
+        if self.exists(oid):
+            return
+
+        staged_path = self.staging_oid_to_path(transaction, oid)
+        self._init(self._oid_parts(oid)[0])
+        self.fs.move(staged_path, self.oid_to_path(oid))
+
+    def discard_staging(self, transaction: str) -> None:
+        """Remove the private staging area without touching published objects."""
+        path = self.staging_path(transaction)
+        with suppress(FileNotFoundError):
+            self.fs.rm(path, recursive=True)
+
     def _list_prefixes(
         self,
         prefixes: Optional[Iterable[str]] = None,
