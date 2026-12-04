@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "pathname"
+require "http/form_data/file/slice"
 
 module HTTP
   module FormData
@@ -29,6 +30,9 @@ module HTTP
       # @example
       #   File.new("/path/to/file.txt")
       #
+      # @example Restrict an attachment to a byte range
+      #   File.new(io, offset: 10, length: 20)
+      #
       # @api public
       # @see DEFAULT_MIME
       # @param [String, Pathname, IO] path_or_io Filename or IO instance
@@ -38,13 +42,27 @@ module HTTP
       # @option opts [#to_s] :filename
       #   When `path_or_io` is a String, Pathname or File, defaults to basename.
       #   When `path_or_io` is a IO, defaults to `"stream-{object_id}"`
+      # @option opts [Integer] :offset
+      #   Byte offset where the attachment starts. Defaults to the current
+      #   position of an existing IO, or zero for a path.
+      # @option opts [Integer, nil] :length
+      #   Number of bytes in the attachment. Defaults to the rest of the IO.
       def initialize(path_or_io, opts = nil) # rubocop:disable Lint/MissingSuper
         opts = FormData.ensure_hash(opts)
 
-        @io           = make_io(path_or_io)
+        source        = make_io(path_or_io)
         @autoclose    = path_or_io.is_a?(String) || path_or_io.is_a?(Pathname)
         @content_type = opts.fetch(:content_type, DEFAULT_MIME).to_s
-        @filename     = opts.fetch(:filename, filename_for(@io))
+        @filename     = opts.fetch(:filename, filename_for(source))
+        offset        = opts[:offset]
+        offset        = position_for(source) if offset.nil?
+        @io           = Slice.new(
+          source,
+          offset:   offset,
+          length:   opts[:length],
+          filename: @filename
+        )
+        @source = source
       end
 
       # Closes the underlying IO if it was opened by this instance
@@ -62,7 +80,38 @@ module HTTP
       # @api public
       # @return [void]
       def close
-        @io.close if @autoclose
+        @source.close if @autoclose
+      end
+
+      # Returns the attachment's source byte offset.
+      #
+      # @return [Integer]
+      def offset
+        @io.offset
+      end
+
+      # Returns the attachment's declared byte length.
+      #
+      # @return [Integer, nil]
+      def length
+        @io.length
+      end
+
+      # Returns an independently positioned view of the same attachment.
+      #
+      # The original File remains responsible for the source handle's
+      # lifetime; borrowed views only share its read-only bytes.
+      #
+      # @api public
+      # @return [File]
+      def borrow
+        copy = dup
+        copy.instance_variable_set(
+          :@io,
+          Slice.new(@source, offset: @io.offset, length: @io.length, filename: @filename)
+        )
+        copy.instance_variable_set(:@autoclose, false)
+        copy
       end
 
       private
@@ -91,6 +140,15 @@ module HTTP
         else
           "stream-#{io.object_id}"
         end
+      end
+
+      # Determines the default starting point of an attachment.
+      #
+      # @api private
+      # @param [IO] io
+      # @return [Integer]
+      def position_for(io)
+        io.respond_to?(:pos) ? io.pos : 0
       end
     end
   end

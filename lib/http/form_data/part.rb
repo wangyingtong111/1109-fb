@@ -47,6 +47,17 @@ module HTTP
         @content_type = content_type
         @filename = filename
       end
+
+      # Returns an independently readable view of this part.
+      #
+      # String-backed parts have no external cursor, so they can use
+      # themselves directly. Subclasses that borrow an IO override this.
+      #
+      # @api public
+      # @return [Part]
+      def borrow
+        self
+      end
     end
   end
 end

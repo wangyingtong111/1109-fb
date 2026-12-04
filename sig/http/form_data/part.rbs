@@ -11,6 +11,9 @@ module HTTP
 
       # Creates a new Part with the given body and options
       def initialize: (_ToS body, ?content_type: String?, ?filename: String?) -> void
+
+      # Returns an independently readable view of this part
+      def borrow: () -> Part
     end
   end
 end

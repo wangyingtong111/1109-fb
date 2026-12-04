@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "http/form_data/error"
 require "http/form_data/part"
 require "http/form_data/file"
 require "http/form_data/multipart"
@@ -30,9 +31,6 @@ module HTTP
   module FormData
     # CRLF
     CRLF = "\r\n"
-
-    # Generic FormData error.
-    class Error < StandardError; end
 
     class << self
       # Selects encoder type based on given data

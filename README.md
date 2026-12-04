@@ -56,6 +56,19 @@ form = HTTP::FormData.create({
 })
 ```
 
+Attachments can also borrow one IO at independent byte ranges. Each range has
+its own read position, so forms can be streamed in any order and replayed
+without moving the source handle:
+
+``` ruby
+archive = File.open("archive.bin", "rb")
+
+form = HTTP::FormData::Multipart.new([
+  ["first",  HTTP::FormData::File.new(archive, offset: 0, length: 2)],
+  ["second", HTTP::FormData::File.new(archive, offset: 2, length: 2)]
+])
+```
+
 ## Supported Ruby Versions
 
 This library aims to support and is [tested against][ci] the following Ruby

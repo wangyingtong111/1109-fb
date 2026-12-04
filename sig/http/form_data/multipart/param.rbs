@@ -10,6 +10,9 @@ module HTTP
         # Initializes body part with headers and data
         def initialize: (untyped name, untyped value) -> void
 
+        # Reads this part, annotating attachment errors with the field name
+        def read: (?Integer? length, ?String? outbuf) -> String?
+
         private
 
         # Builds the MIME header for this part

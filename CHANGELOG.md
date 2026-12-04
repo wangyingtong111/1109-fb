@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `FormData::File` accepts explicit `offset:` and `length:` options for
+  attachment byte ranges. Ranges over the same IO have independent read
+  positions and can be read, replayed, or interleaved without moving the
+  source handle. Short ranges raise `FormData::AttachmentError` with the
+  attachment location.
+
 ### Fixed
 
 - `FormData::File` raised `NameError` on Ruby 3.4 and older when nothing

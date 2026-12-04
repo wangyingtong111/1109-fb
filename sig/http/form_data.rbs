@@ -7,6 +7,19 @@ module HTTP
     class Error < StandardError
     end
 
+    class AttachmentError < Error
+      attr_reader filename: String?
+      attr_reader offset: Integer
+      attr_reader length: Integer?
+
+      def initialize: (
+        String message,
+        ?filename: String?,
+        ?offset: Integer?,
+        ?length: Integer?
+      ) -> void
+    end
+
     type formdata = Multipart | Urlencoded
 
     # Selects encoder type based on given data

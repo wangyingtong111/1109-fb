@@ -3,13 +3,54 @@ module HTTP
     class File < Part
       DEFAULT_MIME: String
 
+      class Slice
+        @source: untyped
+        @offset: Integer
+        @length: Integer?
+        @filename: String?
+        @position: Integer
+
+        attr_reader offset: Integer
+        attr_reader length: Integer?
+
+        def initialize: (untyped source, offset: Integer, length: Integer?, filename: String?) -> void
+        def read: (?Integer? length, ?String? outbuf) -> String?
+        def size: () -> Integer
+        def rewind: () -> void
+
+        private
+
+        FALLBACK_LOCK: Thread::Mutex
+
+        def ensure_open: () -> void
+        def eof: (Integer? length, String? outbuf) -> String?
+        def read_from: (Integer? length, String? outbuf) -> String
+        def check_length!: (String chunk, Integer wanted) -> void
+        def short_error_message: (Integer? available) -> String
+        def pread: (Integer length) -> String
+        def pread_source: (Integer length) -> String
+        def restore_and_read: (Integer length) -> String
+        def available_length: () -> Integer?
+      end
+
       @autoclose: bool
+      @source: untyped
+      @io: Slice
 
       # Creates a new File from a path or IO object
       def initialize: (String | Pathname | untyped path_or_io, ?Hash[Symbol, untyped]? opts) -> void
 
       # Closes the underlying IO if it was opened by this instance
       def close: () -> void
+
+      # Returns the attachment's source byte offset
+      def offset: () -> Integer
+
+      # Returns the attachment's declared byte length
+      def length: () -> Integer?
+
+      # Returns an independently positioned view of the same attachment
+      def borrow: () -> File
 
       private
 
@@ -18,6 +59,9 @@ module HTTP
 
       # Determines filename for the given IO
       def filename_for: (untyped io) -> String
+
+      # Determines the default starting point of an attachment
+      def position_for: (untyped io) -> Integer
     end
   end
 end

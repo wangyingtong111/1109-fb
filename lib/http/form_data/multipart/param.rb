@@ -31,8 +31,26 @@ module HTTP
         # @return [Param]
         def initialize(name, value)
           @name = name.to_s
-          @part = value.is_a?(Part) ? value : Part.new(value)
+          @part = value.is_a?(Part) ? value.borrow : Part.new(value)
           @io   = CompositeIO.new [header, @part, CRLF]
+        end
+
+        # Reads this part, annotating attachment errors with the field name.
+        #
+        # @api public
+        # @param [Integer, nil] length
+        # @param [String, nil] outbuf
+        # @return [String, nil]
+        def read(length = nil, outbuf = nil)
+          super
+        rescue AttachmentError => e
+          annotated = e.class.new(
+            "field #{@name.inspect}: #{e.message}",
+            filename: e.filename,
+            offset:   e.offset,
+            length:   e.length
+          )
+          raise annotated
         end
 
         private

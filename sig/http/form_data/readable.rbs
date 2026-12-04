@@ -1,7 +1,7 @@
 module HTTP
   module FormData
     module Readable
-      @io: StringIO | CompositeIO
+      @io: untyped
 
       # Returns IO content as a String
       def to_s: () -> String

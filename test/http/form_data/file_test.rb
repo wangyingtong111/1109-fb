@@ -219,6 +219,193 @@ class FormDataFileTest < Minitest::Test
     assert_equal "", form_file.read
   end
 
+  # --- Byte-range attachments ---
+
+  def test_offset_and_length_select_a_range
+    form_file = HTTP::FormData::File.new(StringIO.new("ABCD"), offset: 1, length: 2, filename: "range.bin")
+
+    assert_equal 1, form_file.offset
+    assert_equal 2, form_file.length
+    assert_equal 2, form_file.size
+    assert_equal "BC", form_file.to_s
+  end
+
+  def test_range_defaults_to_current_io_position_and_remaining_bytes
+    source = StringIO.new("head:body")
+    source.pos = 5
+    form_file = HTTP::FormData::File.new(source, filename: "body.bin")
+
+    assert_equal 5, form_file.offset
+    assert_equal 4, form_file.length
+    assert_equal "body", form_file.to_s
+    assert_equal 5, source.pos
+  end
+
+  def test_offset_without_length_runs_to_end
+    form_file = HTTP::FormData::File.new(StringIO.new("ABCD"), offset: 2)
+
+    assert_equal 2, form_file.size
+    assert_equal "CD", form_file.to_s
+  end
+
+  def test_length_without_offset_starts_at_current_position
+    source = StringIO.new("ABCD")
+    source.seek(1)
+    form_file = HTTP::FormData::File.new(source, length: 2)
+
+    assert_equal "BC", form_file.to_s
+  end
+
+  def test_ranges_over_one_source_have_independent_positions
+    source = StringIO.new("ABCD")
+    left = HTTP::FormData::File.new(source, offset: 0, length: 2, filename: "left")
+    right = HTTP::FormData::File.new(source, offset: 2, length: 2, filename: "right")
+
+    assert_equal "A", left.read(1)
+    assert_equal "C", right.read(1)
+    assert_equal "B", left.read(1)
+    assert_equal "D", right.read(1)
+    assert_nil left.read(1)
+    assert_nil right.read(1)
+  end
+
+  def test_range_read_does_not_move_the_source_position
+    source = StringIO.new("ABCD")
+    source.pos = 1
+    form_file = HTTP::FormData::File.new(source, offset: 0, length: 2, filename: "range.bin")
+
+    form_file.read
+    form_file.rewind
+    form_file.read
+
+    assert_equal 1, source.pos
+  end
+
+  def test_range_rewind_only_resets_the_view
+    source = StringIO.new("ABCD")
+    form_file = HTTP::FormData::File.new(source, offset: 2, length: 2, filename: "range.bin")
+    form_file.read
+    form_file.rewind
+
+    assert_equal "CD", form_file.read
+  end
+
+  def test_range_read_with_outbuf
+    source = StringIO.new("ABCD")
+    form_file = HTTP::FormData::File.new(source, offset: 1, length: 2)
+    outbuf = +"previous"
+
+    assert_equal "BC", form_file.read(2, outbuf)
+    assert_equal "BC", outbuf
+    assert_nil form_file.read(1, outbuf)
+  end
+
+  def test_range_read_zero
+    form_file = HTTP::FormData::File.new(StringIO.new("ABCD"), offset: 1, length: 2)
+    outbuf = +"previous"
+
+    assert_equal "", form_file.read(0)
+    assert_equal "", form_file.read(0, outbuf)
+    assert_equal "", outbuf
+  end
+
+  def test_range_exhausted_without_length_returns_empty_string
+    form_file = HTTP::FormData::File.new(StringIO.new("ABCD"), offset: 1, length: 2)
+    form_file.read
+
+    assert_equal "", form_file.read
+  end
+
+  def test_short_range_raises_attachment_error
+    source = StringIO.new("AB")
+    form_file = HTTP::FormData::File.new(source, offset: 1, length: 5, filename: "truncated.bin")
+
+    error = assert_raises(HTTP::FormData::AttachmentError) { form_file.to_s }
+
+    assert_equal "truncated.bin", error.filename
+    assert_equal 1, error.offset
+    assert_equal 5, error.length
+    assert_includes error.message, "truncated.bin"
+    assert_includes error.message, "declares 5 bytes"
+    assert_includes error.message, "only 1 byte is available"
+  end
+
+  def test_short_range_uses_plural_available_count
+    form_file = HTTP::FormData::File.new(StringIO.new("AB"), offset: 0, length: 5, filename: "truncated.bin")
+
+    error = assert_raises(HTTP::FormData::AttachmentError) { form_file.to_s }
+
+    assert_includes error.message, "only 2 bytes are available"
+  end
+
+  def test_short_range_with_unknown_source_size_uses_generic_error
+    source = Class.new do
+      def initialize(data) = @data = StringIO.new(data)
+      def pos = @data.pos
+      def seek(*args) = @data.seek(*args)
+      def read(length = nil) = @data.read(length)
+    end.new("AB")
+    form_file = HTTP::FormData::File.new(source, offset: 1, length: 5, filename: "unknown.bin")
+
+    error = assert_raises(HTTP::FormData::AttachmentError) { form_file.to_s }
+
+    assert_includes error.message, "unknown number of bytes"
+  end
+
+  def test_source_without_position_starts_at_zero
+    source = Class.new do
+      def initialize(data) = @data = StringIO.new(data)
+      def seek(*args) = @data.seek(*args)
+      def read(length = nil) = @data.read(length)
+      def size = @data.size
+    end.new("ABCD")
+    form_file = HTTP::FormData::File.new(source, length: 2)
+
+    assert_equal 0, form_file.offset
+    assert_equal 2, form_file.size
+  end
+
+  def test_source_without_position_or_size_has_unknown_default_length
+    source = Class.new do
+      def read(length = nil) = StringIO.new("ABCD").read(length)
+    end.new
+    form_file = HTTP::FormData::File.new(source)
+
+    assert_equal 0, form_file.offset
+    assert_nil form_file.length
+    assert_equal 0, form_file.size
+  end
+
+  def test_range_falls_back_when_source_has_no_pread
+    source = Class.new do
+      def initialize(data)
+        @data = StringIO.new(data)
+      end
+
+      def pos = @data.pos
+      def seek(*args) = @data.seek(*args)
+      def read(length = nil) = @data.read(length)
+      def size = @data.size
+    end.new("ABCD")
+    source.seek(1)
+    form_file = HTTP::FormData::File.new(source, offset: 2, length: 2, filename: "fallback.bin")
+
+    assert_equal "CD", form_file.to_s
+    assert_equal 1, source.pos
+  end
+
+  def test_negative_offset_is_rejected
+    assert_raises(ArgumentError) do
+      HTTP::FormData::File.new(StringIO.new("ABCD"), offset: -1, length: 2)
+    end
+  end
+
+  def test_negative_length_is_rejected
+    assert_raises(ArgumentError) do
+      HTTP::FormData::File.new(StringIO.new("ABCD"), offset: 0, length: -1)
+    end
+  end
+
   # --- File#close ---
 
   def test_close_with_string_path_closes_io

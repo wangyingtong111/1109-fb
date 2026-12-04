@@ -22,6 +22,10 @@ class MultipartTest < Minitest::Test
     "Content-Disposition: form-data; #{params}"
   end
 
+  def body_segments(body, boundary)
+    body.scan(/\r\n\r\n(.*?)\r\n--#{Regexp.escape(boundary)}/m).flatten
+  end
+
   public
 
   # --- Multipart body generation ---
@@ -160,6 +164,68 @@ class MultipartTest < Minitest::Test
 
   def test_read_returns_multipart_data
     assert_equal @form_data.to_s, @form_data.read
+  end
+
+  def test_two_forms_read_independent_ranges_from_one_io
+    source = StringIO.new("ABCD")
+    left = HTTP::FormData::File.new(source, offset: 0, length: 2, filename: "left")
+    right = HTTP::FormData::File.new(source, offset: 2, length: 2, filename: "right")
+    left_form = HTTP::FormData::Multipart.new([["entry", left]], boundary: "draftboundary")
+    right_form = HTTP::FormData::Multipart.new([["entry", right]], boundary: "draftboundary")
+
+    left_length = left_form.content_length
+    right_length = right_form.content_length
+    header_length = left_form.read.index("\r\n\r\n") + 4
+    left_form.rewind
+    right_header_length = right_form.read.index("\r\n\r\n") + 4
+    right_form.rewind
+
+    left_form.read(header_length)
+    first = left_form.read(1)
+    right_form.read(right_header_length)
+    middle = right_form.read(2)
+    last = left_form.read(1)
+
+    assert_equal %w[AB CD], [first + last, middle]
+    assert_equal 0, source.pos
+    assert_equal left_length, left_form.to_s.bytesize
+    assert_equal right_length, right_form.to_s.bytesize
+
+    left_form.rewind
+    assert_equal "AB", body_segments(left_form.to_s, "draftboundary").first
+  end
+
+  def test_repeated_field_name_uses_independent_ranges
+    source = StringIO.new("ABCD")
+    params = [
+      ["entry", HTTP::FormData::File.new(source, offset: 0, length: 2, filename: "first")],
+      ["entry", HTTP::FormData::File.new(source, offset: 2, length: 2, filename: "second")]
+    ]
+    form_data = HTTP::FormData::Multipart.new(params, boundary: "draftboundary")
+
+    assert_equal %w[AB CD], body_segments(form_data.to_s, "draftboundary")
+    assert_equal 0, source.pos
+  end
+
+  def test_reusing_one_file_value_gives_each_occurrence_its_own_position
+    source = StringIO.new("ABCD")
+    file = HTTP::FormData::File.new(source, offset: 1, length: 2, filename: "shared")
+    form_data = HTTP::FormData::Multipart.new([["entry", file], ["entry", file]], boundary: "draftboundary")
+
+    assert_equal %w[BC BC], body_segments(form_data.to_s, "draftboundary")
+    assert_equal 0, source.pos
+  end
+
+  def test_short_attachment_range_error_names_the_attachment
+    source = StringIO.new("AB")
+    file = HTTP::FormData::File.new(source, offset: 1, length: 5, filename: "short.bin")
+    form_data = HTTP::FormData::Multipart.new([["entry", file]], boundary: "draftboundary")
+
+    error = assert_raises(HTTP::FormData::AttachmentError) { form_data.to_s }
+
+    assert_equal "short.bin", error.filename
+    assert_includes error.message, "entry"
+    assert_includes error.message, "short.bin"
   end
 
   def test_rewind
