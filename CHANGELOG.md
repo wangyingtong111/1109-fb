@@ -3,6 +3,9 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
+  - Add an opt-in reentrant mode to `InterProcessLock`. Reentrant acquisitions
+    by the same thread share one underlying interprocess lock, including when
+    made through equivalent relative and absolute paths.
 
 ## [0.20]
   - InterProcessLock now catches OSError and handles BlockingIOError correctly.

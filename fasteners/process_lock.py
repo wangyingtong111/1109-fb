@@ -34,6 +34,43 @@ from fasteners.process_mechanism import _interprocess_reader_writer_mechanism
 LOG = logging.getLogger(__name__)
 
 
+def _lock_path_key(path):
+    """Return a process-local key identifying a lock file.
+
+    The path is made absolute (and case-normalized where the platform does
+    so) so that equivalent spellings of a path share one reentrant state.
+    """
+    canonical = _utils.canonicalize_path(path)
+    return os.path.normcase(os.path.abspath(canonical))
+
+
+class _ReentrantLockState:
+    """Process-local state shared by reentrant locks for the same path."""
+
+    def __init__(self):
+        self.condition = threading.Condition()
+        self.owner = None
+        self.acquiring = None
+        self.depth = 0
+        self.lockfile = None
+
+
+_REENTRANT_STATES = {}
+_REENTRANT_STATES_LOCK = threading.Lock()
+
+
+def _get_reentrant_state(path_key):
+    # Include the pid so states inherited by a forked child never make the
+    # child believe it owns a lock held by its parent.
+    key = (os.getpid(), path_key)
+    with _REENTRANT_STATES_LOCK:
+        state = _REENTRANT_STATES.get(key)
+        if state is None:
+            state = _ReentrantLockState()
+            _REENTRANT_STATES[key] = state
+        return state
+
+
 def _ensure_tree(path):
     """Create a directory (and any ancestor directories required).
 
@@ -64,7 +101,8 @@ class InterProcessLock:
     def __init__(self,
                  path: Union[Path, str],
                  sleep_func: Callable[[float], None] = time.sleep,
-                 logger: Optional[logging.Logger] = None):
+                 logger: Optional[logging.Logger] = None,
+                 reentrant: bool = False):
         """
         args:
             path:
@@ -73,12 +111,21 @@ class InterProcessLock:
                 Optional function to use for sleeping.
             logger:
                 Optional logger to use for logging.
+            reentrant:
+                Whether to make acquisitions by the same thread reentrant.
+                Reentrant locks for equivalent paths in the same process
+                share one underlying interprocess lock.
         """
         self.lockfile = None
         self.path = _utils.canonicalize_path(path)
         self.acquired = False
         self.sleep_func = sleep_func
         self.logger = _utils.pick_first_not_none(logger, LOG)
+        self.reentrant = reentrant
+        self._reentrant_key = (_lock_path_key(path)
+                               if reentrant else None)
+        self._reentrant_owner = None
+        self._reentrant_depth = 0
 
     def _try_acquire(self, blocking, watch):
         try:
@@ -141,6 +188,9 @@ class InterProcessLock:
             raise ValueError("Timeout must be greater than or equal to zero")
         if delay >= max_delay:
             max_delay = delay
+        if self.reentrant:
+            return self._acquire_reentrant(blocking, delay, max_delay,
+                                           timeout)
         self._do_open()
         watch = _utils.StopWatch(duration=timeout)
         r = _utils.Retry(delay, max_delay,
@@ -156,6 +206,108 @@ class InterProcessLock:
                             " attempts were required]", self.path,
                             watch.elapsed(), r.attempts)
             return True
+
+    def _get_reentrant_state(self):
+        return _get_reentrant_state(self._reentrant_key)
+
+    def _do_open_reentrant(self, state):
+        basedir = os.path.dirname(self.path)
+        if basedir:
+            made_basedir = _ensure_tree(basedir)
+            if made_basedir:
+                self.logger.log(_utils.BLATHER,
+                                'Created lock base path `%s`', basedir)
+        if state.lockfile is None or state.lockfile.closed:
+            state.lockfile = open(self.path, 'a')
+        self.lockfile = state.lockfile
+
+    def _do_close_reentrant(self, state):
+        if state.lockfile is not None:
+            try:
+                state.lockfile.close()
+            except IOError:
+                self.logger.exception("Could not close the file handle"
+                                      " opened on `%s`", self.path)
+            finally:
+                state.lockfile = None
+        self.lockfile = None
+
+    def _acquire_reentrant(self, blocking, delay, max_delay, timeout):
+        state = self._get_reentrant_state()
+        ident = threading.get_ident()
+        watch = _utils.StopWatch(duration=timeout)
+        r = _utils.Retry(delay, max_delay,
+                         sleep_func=self.sleep_func, watch=watch)
+        with watch:
+            with state.condition:
+                if state.owner == ident:
+                    return self._reenter(state, ident)
+
+            while True:
+                with state.condition:
+                    if state.owner == ident:
+                        return self._reenter(state, ident)
+
+                    if state.owner is None and state.acquiring is None:
+                        state.acquiring = ident
+                        try:
+                            self._do_open_reentrant(state)
+                        except Exception:
+                            state.acquiring = None
+                            state.condition.notify_all()
+                            raise
+                        break
+
+                    if not blocking:
+                        return False
+
+                    remaining = watch.leftover()
+                    if remaining is not None and remaining <= 0:
+                        return False
+                    state.condition.wait(remaining)
+
+            try:
+                gotten = r(self._try_acquire, blocking, watch)
+            except Exception:
+                with state.condition:
+                    self._do_close_reentrant(state)
+                    state.acquiring = None
+                    state.condition.notify_all()
+                raise
+
+            with state.condition:
+                if gotten:
+                    state.owner = ident
+                    state.depth = 1
+                    self._reentrant_owner = ident
+                    self._reentrant_depth = 1
+                    self.acquired = True
+                else:
+                    self._do_close_reentrant(state)
+                state.acquiring = None
+                state.condition.notify_all()
+
+            if not gotten:
+                return False
+
+            self.logger.log(
+                _utils.BLATHER,
+                "Acquired file lock `%s` after waiting %0.3fs [%s"
+                " attempts were required]", self.path,
+                watch.elapsed(), r.attempts)
+            return True
+
+    def _reenter(self, state, ident):
+        state.depth += 1
+        self._reentrant_owner = ident
+        self._reentrant_depth += 1
+        self.acquired = True
+        self.lockfile = state.lockfile
+        self.logger.log(
+            _utils.BLATHER,
+            "Reentered file lock `%s` at depth %s",
+            self.path, state.depth)
+        return True
 
     def _do_close(self):
         if self.lockfile is not None:
@@ -173,6 +325,8 @@ class InterProcessLock:
 
     def release(self):
         """Release the previously acquired lock."""
+        if self.reentrant:
+            return self._release_reentrant()
         if not self.acquired:
             raise threading.ThreadError("Unable to release an unacquired lock")
         try:
@@ -189,6 +343,47 @@ class InterProcessLock:
                 self.logger.exception("Could not close the file handle"
                                       " opened on `%s`", self.path)
             else:
+                self.logger.log(_utils.BLATHER,
+                                "Unlocked and closed file lock open on"
+                                " `%s`", self.path)
+
+    def _release_reentrant(self):
+        ident = threading.get_ident()
+        if (not self.acquired or self._reentrant_owner != ident
+                or self._reentrant_depth <= 0):
+            raise threading.ThreadError(
+                "Unable to release a lock not held by the current thread")
+
+        state = self._get_reentrant_state()
+        with state.condition:
+            if (state.owner != ident
+                    or state.depth <= 0
+                    or self._reentrant_owner != ident
+                    or self._reentrant_depth <= 0):
+                raise threading.ThreadError(
+                    "Unable to release a lock not held by the current thread")
+
+            final_hold = state.depth == 1
+            if final_hold:
+                try:
+                    self.unlock()
+                except Exception as e:
+                    msg = ("Could not unlock the acquired lock opened on `%s`"
+                           % self.path)
+                    self.logger.exception(msg)
+                    raise threading.ThreadError(msg) from e
+
+            state.depth -= 1
+            self._reentrant_depth -= 1
+            if self._reentrant_depth == 0:
+                self._reentrant_owner = None
+                self.acquired = False
+                self.lockfile = None
+
+            if final_hold:
+                state.owner = None
+                self._do_close_reentrant(state)
+                state.condition.notify_all()
                 self.logger.log(_utils.BLATHER,
                                 "Unlocked and closed file lock open on"
                                 " `%s`", self.path)

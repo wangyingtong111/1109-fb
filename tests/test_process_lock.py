@@ -20,6 +20,7 @@ import errno
 import multiprocessing
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -31,6 +32,60 @@ from fasteners import process_lock as pl
 from fasteners.process_mechanism import _interprocess_mechanism
 
 WIN32 = os.name == 'nt'
+
+REENTRANT_CHILD_CODE = """
+import sys
+
+from fasteners import process_lock as pl
+
+lock = pl.InterProcessLock(sys.argv[1], reentrant=True)
+got = lock.acquire(blocking=False)
+if got:
+    lock.release()
+sys.exit(0 if got else 1)
+"""
+
+
+def _child_can_acquire_reentrant(lock_file):
+    result = subprocess.run(
+        [sys.executable, '-c', REENTRANT_CHILD_CODE, lock_file],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+    assert result.returncode in (0, 1), result.stderr.decode()
+    return result.returncode == 0
+
+
+def _thread_can_acquire(lock):
+    result = []
+
+    def attempt():
+        result.append(lock.acquire(blocking=False))
+        if result[-1]:
+            lock.release()
+
+    thread = threading.Thread(target=attempt)
+    thread.start()
+    thread.join(10)
+    assert not thread.is_alive()
+    return result[0]
+
+
+@pytest.fixture()
+def mechanism_calls(monkeypatch):
+    calls = {'trylock': 0, 'unlock': 0}
+    old_trylock = _interprocess_mechanism.trylock
+    old_unlock = _interprocess_mechanism.unlock
+
+    def trylock(lockfile):
+        old_trylock(lockfile)
+        calls['trylock'] += 1
+
+    def unlock(lockfile):
+        old_unlock(lockfile)
+        calls['unlock'] += 1
+
+    monkeypatch.setattr(_interprocess_mechanism, 'trylock', trylock)
+    monkeypatch.setattr(_interprocess_mechanism, 'unlock', unlock)
+    return calls
 
 
 @contextlib.contextmanager
@@ -284,3 +339,126 @@ def test_lock_twice(lock_dir):
 
     # should release without crashing
     lock.release()
+
+
+def test_reentrant_same_object(lock_dir, mechanism_calls):
+    lock_file = os.path.join(lock_dir, 'lock')
+    lock = pl.InterProcessLock(lock_file, reentrant=True)
+
+    with lock:
+        with lock:
+            assert lock.acquired
+        assert lock.acquired
+
+    assert not lock.acquired
+    assert mechanism_calls == {'trylock': 1, 'unlock': 1}
+
+
+def test_reentrant_nested_objects_and_inner_exception(lock_dir,
+                                                      mechanism_calls):
+    lock_file = os.path.join(lock_dir, 'lock')
+    relative_file = os.path.relpath(lock_file)
+    outer = pl.InterProcessLock(lock_file, reentrant=True)
+    inner = pl.InterProcessLock(relative_file, reentrant=True)
+
+    with outer:
+        with pytest.raises(RuntimeError):
+            with inner:
+                raise RuntimeError('inner failure')
+
+        assert outer.acquired
+        assert not inner.acquired
+        assert not _child_can_acquire_reentrant(lock_file)
+        assert not _thread_can_acquire(
+            pl.InterProcessLock(relative_file, reentrant=True))
+
+    assert mechanism_calls == {'trylock': 1, 'unlock': 1}
+    assert _child_can_acquire_reentrant(lock_file)
+
+    waiter = pl.InterProcessLock(lock_file, reentrant=True)
+    assert _thread_can_acquire(waiter)
+    assert mechanism_calls == {'trylock': 2, 'unlock': 2}
+
+
+def test_reentrant_release_is_object_and_thread_local(lock_dir,
+                                                     mechanism_calls):
+    lock_file = os.path.join(lock_dir, 'lock')
+    owner = pl.InterProcessLock(lock_file, reentrant=True)
+    other = pl.InterProcessLock(os.path.relpath(lock_file), reentrant=True)
+    errors = []
+
+    owner.acquire()
+
+    def release_from_other_thread():
+        try:
+            owner.release()
+        except threading.ThreadError as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=release_from_other_thread)
+    thread.start()
+    thread.join(10)
+    assert not thread.is_alive()
+    assert len(errors) == 1
+    assert not _child_can_acquire_reentrant(lock_file)
+
+    owner.release()
+    with pytest.raises(threading.ThreadError):
+        owner.release()
+
+    other.acquire()
+    with pytest.raises(threading.ThreadError):
+        owner.release()
+
+    def release_other_from_other_thread():
+        try:
+            other.release()
+        except threading.ThreadError as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=release_other_from_other_thread)
+    thread.start()
+    thread.join(10)
+    assert not thread.is_alive()
+    assert len(errors) == 2
+    assert not _child_can_acquire_reentrant(lock_file)
+
+    other.release()
+    assert _child_can_acquire_reentrant(lock_file)
+    assert mechanism_calls == {'trylock': 2, 'unlock': 2}
+
+
+def test_reentrant_in_process_wait_uses_timeout(lock_dir):
+    lock_file = os.path.join(lock_dir, 'lock')
+    owner = pl.InterProcessLock(lock_file, reentrant=True)
+    contender = pl.InterProcessLock(lock_file, reentrant=True)
+    result = []
+
+    owner.acquire()
+
+    def attempt():
+        start = time.monotonic()
+        result.append(contender.acquire(timeout=0.2))
+        result.append(time.monotonic() - start)
+
+    thread = threading.Thread(target=attempt)
+    thread.start()
+    thread.join(10)
+    assert not thread.is_alive()
+    assert result[0] is False
+    assert 0.15 <= result[1] < 1.5
+    owner.release()
+
+
+def test_reentrant_paths_are_independent(lock_dir, mechanism_calls):
+    first_file = os.path.join(lock_dir, 'first-lock')
+    second_file = os.path.join(lock_dir, 'second-lock')
+    first = pl.InterProcessLock(first_file, reentrant=True)
+    second = pl.InterProcessLock(second_file, reentrant=True)
+
+    with first:
+        assert _thread_can_acquire(second)
+        assert not _thread_can_acquire(
+            pl.InterProcessLock(first_file, reentrant=True))
+
+    assert mechanism_calls == {'trylock': 2, 'unlock': 2}

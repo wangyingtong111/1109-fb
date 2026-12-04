@@ -81,7 +81,7 @@ As a result, if used cross-platform it guarantees an intersection of their featu
 |------|-----------|-----------|
 | fcntl                        | ✘ | ✘ |
 | _locking                     | ✔ | ✔ |
-| fasteners.InterProcessLock   | ✘ | ✘ |
+| fasteners.InterProcessLock   | opt-in | ✘ |
 
 
 The `fasteners.InterProcessReaderWriterLock` also uses fcntl on Unix-like systems and 

@@ -46,6 +46,33 @@ lock.acquire_write_lock(timeout=10)
 lock.release_write_lock()
 ```
 
+## Reentrant mode
+
+`InterProcessLock` is non-reentrant by default. Pass `reentrant=True` to opt in
+to reentrant behavior for acquisitions made by the same thread:
+
+```python
+import fasteners
+
+lock = fasteners.InterProcessLock(
+    'path/to/lock.file', reentrant=True)
+
+with lock:
+    with lock:
+        ...  # the same underlying file lock is held
+```
+
+Reentrant locks created for equivalent paths in the same process share one
+underlying interprocess lock. This includes relative and absolute spellings of
+the same path. A nested acquisition may use the same object or a different
+object pointing at that path. The underlying file lock is acquired when the
+first hold starts and released after the last hold ends.
+
+Ownership is thread-local. Another thread in the same process does not inherit
+the lock and must wait until every hold owned by the acquiring thread has been
+released. Each object only releases holds that it acquired in the current
+thread.
+
 ## Decorators
 
 For extra sugar, a function that always needs exclusive / read / write access
@@ -80,8 +107,9 @@ should always assume that:
 * Locks can be unintentionally released by simply opening and closing the file
   descriptor, so lock files must be accessed only using provided abstractions.
 
-* Locks are not [reentrant]. An attempt to acquire a lock multiple times can
-  result in a deadlock or a crash upon a release of the lock.
+* Locks are not [reentrant] unless explicitly constructed with
+  `reentrant=True`. Without that option, an attempt to acquire a lock multiple
+  times can result in a deadlock or a crash upon a release of the lock.
 
 * Reader writer locks are not [upgradeable]. An attempt to get a reader's lock
   while holding a writer's lock (or vice versa) can result in a deadlock or a
