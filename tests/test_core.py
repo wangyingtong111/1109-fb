@@ -2,6 +2,7 @@
 
 import copy
 import itertools
+from collections.abc import Mapping
 
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -620,6 +621,79 @@ class AsValuesTest(TestCase):
         expected = [["Name", "Country"]] + [[r.get("name"), r.get("country")] for r in data]
         table = Table(data)
         self.assertEqual(list(table.as_values()), expected)
+
+    def test_as_values_adds_columns_from_row_keys(self):
+        class ReviewTable(tables.Table):
+            code = tables.Column()
+
+        data = [{"code": "A"}, {"code": "B", "confirm": "done"}]
+        table = ReviewTable(data, extra_columns=[])
+
+        self.assertEqual(list(table.columns.names()), ["code", "confirm"])
+        self.assertEqual(
+            list(table.as_values()),
+            [["Code", "Confirm"], ["A", ""], ["B", "done"]],
+        )
+        self.assertEqual(
+            list(table.as_values()),
+            [["Code", "Confirm"], ["A", ""], ["B", "done"]],
+        )
+
+    def test_as_values_does_not_restore_explicitly_excluded_row_key(self):
+        class ReviewTable(tables.Table):
+            code = tables.Column()
+
+        table = ReviewTable(
+            [{"code": "A", "confirm": "done"}],
+            extra_columns=[("confirm", None)],
+        )
+        self.assertEqual(list(table.as_values()), [["Code"], ["A"]])
+
+    def test_as_values_row_columns_are_instance_scoped(self):
+        class ReviewTable(tables.Table):
+            code = tables.Column()
+
+        with_confirm = ReviewTable(
+            [{"code": "B", "confirm": "done"}],
+            extra_columns=[],
+        )
+        without_confirm = ReviewTable([{"code": "C"}], extra_columns=[])
+
+        self.assertEqual(list(with_confirm.columns.names()), ["code", "confirm"])
+        self.assertEqual(list(without_confirm.columns.names()), ["code"])
+        self.assertEqual(list(ReviewTable.base_columns), ["code"])
+
+    def test_as_values_does_not_access_unselected_row_values(self):
+        accessed = []
+
+        class Record(Mapping):
+            def __init__(self, data):
+                self.data = data
+
+            def keys(self):
+                return self.data.keys()
+
+            def __getitem__(self, key):
+                accessed.append(key)
+                return self.data[key]
+
+            def __iter__(self):
+                return iter(self.data)
+
+            def __len__(self):
+                return len(self.data)
+
+        table = tables.Table(
+            [Record({"code": "A", "confirm": "done"})],
+            extra_columns=[("code", tables.Column())],
+        )
+
+        self.assertEqual(accessed, [])
+        self.assertEqual(
+            list(table.as_values(exclude_columns=("confirm",))),
+            [["Code"], ["A"]],
+        )
+        self.assertEqual(accessed, ["code"])
 
     def test_render_FOO_exception(self):
         message = "Custom render-method fails"

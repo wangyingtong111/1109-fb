@@ -1,5 +1,6 @@
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponse
+from django.utils.encoding import force_str
 
 try:
     from tablib import Dataset
@@ -63,11 +64,19 @@ class TableExport:
         kwargs = {"title": default_dataset_title()}
         kwargs.update(dataset_kwargs or {})
         dataset = Dataset(**kwargs)
-        for i, row in enumerate(table.as_values(exclude_columns=exclude_columns)):
-            if i == 0:
-                dataset.headers = row
-            else:
+        if hasattr(table, "get_export_columns") and hasattr(table, "as_row_values"):
+            columns = table.get_export_columns(exclude_columns=exclude_columns)
+            dataset.headers = [
+                force_str(column.header, strings_only=True) for column in columns
+            ]
+            for row in table.as_row_values(exclude_columns=exclude_columns):
                 dataset.append(row)
+        else:
+            for i, row in enumerate(table.as_values(exclude_columns=exclude_columns)):
+                if i == 0:
+                    dataset.headers = row
+                else:
+                    dataset.append(row)
         return dataset
 
     @classmethod

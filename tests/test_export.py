@@ -110,6 +110,19 @@ class TableExportTest(TestCase):
         )
         self.assertEqual(exporter.export(), CSV_SEP.join(expected) + CSV_SEP)
 
+    def test_export_infers_columns_from_all_rows(self):
+        class ReviewTable(tables.Table):
+            code = tables.Column()
+
+        table = ReviewTable(
+            [{"code": "A"}, {"code": "B", "confirm": "done"}],
+            extra_columns=[],
+        )
+        exporter = TableExport("csv", table)
+
+        expected = ("Code,Confirm", "A,", "B,done")
+        self.assertEqual(exporter.export(), CSV_SEP.join(expected) + CSV_SEP)
+
     def test_export_dataset_kwargs(self):
         table = Table(
             [

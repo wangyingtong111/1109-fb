@@ -4,6 +4,8 @@
 - Restore the previous `table.context` after `{% render_table %}` instead of deleting it,
   fixing an `AttributeError` when the tag is used on the same table instance twice in the same rendering pass.
 - Add trove classifier for Django 6.1
+- When an `extra_columns` catalog is supplied, discover additional export columns from
+  list-of-dicts row keys and keep the resulting column order stable across exports.
 
 ## 3.0.1 (2026-08-29)
 - Add support for Django 6.1

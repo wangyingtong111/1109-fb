@@ -80,6 +80,30 @@ By default, it just calls the `render()` method on that column.
 If your custom column produces HTML, you should override this method and return
 the actual value.
 
+Columns which only appear on some rows can also be exported. When an
+application supplies an ``extra_columns`` catalog (including an empty one), for
+list-of-dicts data, column names which are not covered by a declared column are
+discovered from the row keys and appended to the catalog in first-seen order.
+Only the keys are inspected, not their values, so columns excluded from an
+export do not evaluate their cells. Missing values in these discovered columns
+are exported as empty strings::
+
+    class ReviewTable(tables.Table):
+        code = tables.Column()
+
+    table = ReviewTable([
+        {"code": "A"},
+        {"code": "B", "confirm": "done"},
+    ], extra_columns=[])
+
+    # The catalog is ["code", "confirm"], independent of the number of rows read
+    # before the header is written.
+    exporter = TableExport("csv", table)
+
+Declared columns keep their existing defaults and custom `value_FOO` methods.
+To prevent a row key from becoming a column, remove it with
+``extra_columns=[("confirm", None)]`` or exclude it from the export.
+
 
 Including and excluding columns
 -------------------------------

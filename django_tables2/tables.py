@@ -1,5 +1,6 @@
 import copy
 from collections import OrderedDict
+from collections.abc import Mapping
 from itertools import count
 
 from django.conf import settings
@@ -10,7 +11,7 @@ from django.utils.encoding import force_str
 
 from .columns import BoundColumns, Column, library
 from .config import RequestConfig
-from .data import TableData
+from .data import TableData, TableListData
 from .rows import BoundRows
 from .utils import Accessor, AttributeDict, OrderBy, OrderByTuple, Sequence
 
@@ -316,13 +317,17 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
         # definition. Note that this is different from forms, where the
         # copy is made available in a ``fields`` attribute.
         base_columns = copy.deepcopy(type(self).base_columns)
+        excluded_columns = set(self.exclude)
 
         if extra_columns is not None:
             for name, column in extra_columns:
-                if column is None and name in base_columns:
-                    del base_columns[name]
+                if column is None:
+                    excluded_columns.add(name)
+                    base_columns.pop(name, None)
                 else:
                     base_columns[name] = column
+
+            self._add_columns_from_rows(base_columns, excluded_columns=excluded_columns)
 
         # Keep fully expanded ``sequence`` at _sequence so it's easily accessible
         # during render. The priority is as follows:
@@ -366,6 +371,38 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
             RequestConfig(request).configure(self)
 
         self._counter = count()
+
+    def _add_columns_from_rows(self, base_columns, excluded_columns=()):
+        """
+        Add columns for mapping keys which are present in the data but not covered by a declared column.
+
+        This is enabled when the application supplies an ``extra_columns`` catalog. Only the keys
+        are inspected, values are never evaluated here. The resulting columns are part of this
+        table instance's column catalog, so repeated rendering and exports share the same column
+        order.
+        """
+        if not base_columns or not isinstance(self.data, TableListData):
+            return
+
+        known_names = set(base_columns)
+        covered_roots = set()
+        for column in base_columns.values():
+            accessor = column.accessor
+            if isinstance(accessor, str):
+                covered_roots.add(accessor.partition(Accessor.SEPARATOR)[0])
+
+        for record in self.data.data:
+            if not isinstance(record, Mapping):
+                continue
+            for name in record.keys():
+                if not isinstance(name, str):
+                    continue
+                if name in known_names or name in covered_roots or name in excluded_columns:
+                    continue
+                column = Column(default="", orderable=False)
+                column._inferred_from_rows = True
+                base_columns[name] = column
+                known_names.add(name)
 
     def get_top_pinned_data(self):
         """
@@ -451,6 +488,30 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
         self.before_render(request)
         return template.render(context)
 
+    def get_export_columns(self, exclude_columns=None):
+        """Return the columns included in the export, in their declared order."""
+        if exclude_columns is None:
+            exclude_columns = ()
+
+        return [
+            column
+            for column in self.columns.iterall()
+            if not (column.column.exclude_from_export or column.name in exclude_columns)
+        ]
+
+    def as_row_values(self, exclude_columns=None):
+        """Return an iterator over the data rows included in the export."""
+        columns = self.get_export_columns(exclude_columns=exclude_columns)
+
+        for row in self.rows:
+            values = []
+            for column in columns:
+                value = row.get_cell_value(column.name)
+                if value is None and getattr(column.column, "_inferred_from_rows", False):
+                    value = ""
+                values.append(force_str(value, strings_only=True))
+            yield values
+
     def as_values(self, exclude_columns=None):
         """
         Return a row iterator of the data which would be shown in the table where the first row is the table headers.
@@ -477,21 +538,9 @@ class Table(metaclass=DeclarativeColumnsMetaclass):
 
         Note that any invisible columns will be part of the row iterator.
         """
-        if exclude_columns is None:
-            exclude_columns = ()
-
-        columns = [
-            column
-            for column in self.columns.iterall()
-            if not (column.column.exclude_from_export or column.name in exclude_columns)
-        ]
-
+        columns = self.get_export_columns(exclude_columns=exclude_columns)
         yield [force_str(column.header, strings_only=True) for column in columns]
-
-        for row in self.rows:
-            yield [
-                force_str(row.get_cell_value(column.name), strings_only=True) for column in columns
-            ]
+        yield from self.as_row_values(exclude_columns=exclude_columns)
 
     def has_footer(self):
         """Return True if any of the columns define a ``_footer`` attribute or a ``render_footer()`` method."""
