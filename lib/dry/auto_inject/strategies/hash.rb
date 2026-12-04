@@ -24,13 +24,25 @@ module Dry
         def define_initialize(klass)
           super_params = MethodParameters.of(klass, :initialize).first
           super_pass = super_params.empty? ? "" : "options"
-          assignments = dependency_map.names.map do |name|
-            <<~RUBY
-              if options.key?(:#{name}) || !instance_variable_defined?(:'@#{name}')
-                @#{name} = options[:#{name}]
+          assignments =
+            if dependency_map.isolated?
+              dependency_map.names.map do |name|
+                ivar = dependency_map.isolated_ivar(name)
+                <<~RUBY
+                  if options.key?(:#{name}) || !instance_variable_defined?(:'#{ivar}')
+                    #{ivar} = options[:#{name}]
+                  end
+                RUBY
               end
-            RUBY
-          end
+            else
+              dependency_map.names.map do |name|
+                <<~RUBY
+                  if options.key?(:#{name}) || !instance_variable_defined?(:'@#{name}')
+                    @#{name} = options[:#{name}]
+                  end
+                RUBY
+              end
+            end
           body = assignments.join("\n")
 
           instance_mod.class_eval <<-RUBY, __FILE__, __LINE__ + 1

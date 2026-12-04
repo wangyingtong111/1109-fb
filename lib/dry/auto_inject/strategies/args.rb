@@ -37,7 +37,12 @@ module Dry
         def define_initialize_with_params
           initialize_args = dependency_map.names.join(", ")
 
-          assignment = dependency_map.names.map { "@#{_1} = #{_1}" }.join("\n")
+          assignment =
+            if dependency_map.isolated?
+              dependency_map.names.map { "#{dependency_map.isolated_ivar(_1)} = #{_1}" }.join("\n")
+            else
+              dependency_map.names.map { "@#{_1} = #{_1}" }.join("\n")
+            end
 
           instance_mod.class_eval <<-RUBY, __FILE__, __LINE__ + 1
             def initialize(#{initialize_args})  # def initialize(dep)
@@ -55,9 +60,16 @@ module Dry
               "*args.take(#{super_parameters.length})"
             end
 
-          assignments = dependency_map.names.map.with_index do |name, idx|
-            "@#{name} = args[#{idx}]"
-          end
+          assignments =
+            if dependency_map.isolated?
+              dependency_map.names.map.with_index do |name, idx|
+                "#{dependency_map.isolated_ivar(name)} = args[#{idx}]"
+              end
+            else
+              dependency_map.names.map.with_index do |name, idx|
+                "@#{name} = args[#{idx}]"
+              end
+            end
           body = assignments.join("\n")
 
           instance_mod.class_eval <<-RUBY, __FILE__, __LINE__ + 1

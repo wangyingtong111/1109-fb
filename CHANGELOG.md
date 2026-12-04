@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Add an explicit **dependency isolation** opt-in for inheritance chains where a
+  parent and a derived class declare the same public alias (for example both
+  call it `repo`). Use `Inject.isolated[:repo]` (or
+  `Dry::AutoInject(container, isolated: true)[repo:]`, and the
+  `isolation`/`isolate` aliases) on the derived declaration to store each
+  declaration's value in a private slot and resolve its own provider, so the
+  parent's behavior keeps reading the parent's source while the child's public
+  reader reads the child's source. An explicit value passed to the child's
+  alias only overrides the child slot. The default behavior is unchanged: a
+  derived declaration without the opt-in still intentionally overrides the
+  parent's alias. Provider failures are annotated with the declaring
+  class/alias/registry id while preserving the original exception class, and
+  Ruby construction errors (such as `ArgumentError`) keep their original type.
+
 ### Changed
 
 ### Deprecated
