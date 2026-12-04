@@ -80,7 +80,7 @@ class Node:
 
 @t.overload
 def lineage(
-    column: str | exp.Column, sql: str | exp.Expr, schema: dict | Schema, **kwargs: t.Any
+    column: str | exp.Column | int, sql: str | exp.Expr, schema: dict | Schema, **kwargs: t.Any
 ) -> Node: ...
 
 
@@ -91,7 +91,7 @@ def lineage(
 
 
 def lineage(
-    column: str | exp.Column | None,
+    column: str | exp.Column | int | None,
     sql: str | exp.Expr,
     schema: dict | Schema,
     sources: Mapping[str, str | exp.Query] | None = None,
@@ -109,7 +109,10 @@ def lineage(
     to its lineage Node (with a shared cache so cross-column work is deduplicated).
 
     Args:
-        column: The column to build the lineage for. Pass None to get all output columns.
+        column: The column to build the lineage for. It can be a column name or
+            `exp.Column`, resolved by name, or a zero-based output position (an
+            `int`), resolved positionally so projections that share a name stay
+            distinguishable. Pass None to get all output columns.
         sql: The SQL string or expression.
         schema: The schema of tables.
         sources: A mapping of queries which will be used to continue building lineage.
@@ -160,12 +163,34 @@ def lineage(
     scope_meta: dict[int, tuple[bool, dict[str, exp.Expr]]] = {}
 
     if column is not None:
-        column_name = normalize_identifiers.normalize_identifiers(column, dialect=dialect).name
-        if not any(select.alias_or_name == column_name for select in selectable.selects):
-            raise SqlglotError(f"Cannot find column '{column_name}' in query.")
+        if isinstance(column, int):
+            if column < 0 or column >= len(selectable.selects):
+                raise SqlglotError(
+                    f"Cannot find column's source with index {column} in query: "
+                    f"{selectable.sql(dialect=dialect)}"
+                )
+            selected: str | int = column
+        else:
+            column_name = normalize_identifiers.normalize_identifiers(
+                column, dialect=dialect
+            ).name
+            matching = [
+                index
+                for index, select in enumerate(selectable.selects)
+                if select.alias_or_name == column_name
+            ]
+            if not matching:
+                raise SqlglotError(f"Cannot find column '{column_name}' in query.")
+            if len(matching) > 1:
+                raise SqlglotError(
+                    _ambiguous_column_message(column_name, selectable.selects, matching, dialect)
+                )
+            # Keep tracing by name so the resulting Node carries the caller-facing
+            # label; the ambiguity check above guarantees the name is unique here.
+            selected = column_name
 
         return to_node(
-            column_name,
+            selected,
             scope,
             dialect,
             trim_selects=trim_selects,
@@ -176,13 +201,24 @@ def lineage(
         )
 
     result: dict[str, Node] = {}
-    for sel in selectable.selects:
+    duplicates: dict[str, list[int]] = {}
+    for index, sel in enumerate(selectable.selects):
         name = sel.alias_or_name
         if not name:
             raise SqlglotError(
                 f"Cannot fetch lineage for unnamed projection: {sel.sql(dialect=dialect)}."
             )
+        duplicates.setdefault(name, []).append(index)
 
+    duplicate_names = next(
+        ((name, positions) for name, positions in duplicates.items() if len(positions) > 1),
+        None,
+    )
+    if duplicate_names:
+        name, positions = duplicate_names
+        raise SqlglotError(_ambiguous_column_message(name, selectable.selects, positions, dialect))
+
+    for name in duplicates:
         result[name] = to_node(
             name,
             scope,
@@ -195,6 +231,18 @@ def lineage(
         )
 
     return result
+
+
+def _ambiguous_column_message(
+    column: str, selects: t.Sequence[exp.Expr], positions: t.Sequence[int], dialect: DialectType
+) -> str:
+    references = ", ".join(
+        f"position {position} ({selects[position].sql(dialect=dialect)})" for position in positions
+    )
+    return (
+        f"Column '{column}' is ambiguous: it names {len(positions)} output projections at "
+        f"{references}. Resolve it positionally by passing its zero-based output index instead."
+    )
 
 
 def to_node(
@@ -222,8 +270,9 @@ def to_node(
     # Find the specific select clause that is the source of the column we want.
     # This can either be a specific, named select or a generic `*` clause.
     selectable = t.cast(exp.Selectable, scope.expression)
+    position = column if isinstance(column, int) else None
     if isinstance(column, int):
-        if column >= len(selectable.selects):
+        if column < 0 or column >= len(selectable.selects):
             raise SqlglotError(
                 f"Cannot find column's source with index {column} in query: {selectable.sql(dialect=dialect)}"
             )
@@ -250,8 +299,23 @@ def to_node(
 
     if isinstance(scope.expression, exp.Subquery):
         for inner_scope in scope.subquery_scopes:
+            # Carry the outer projection position across the boundary only while it
+            # stays in range and the name is ambiguous inside the inner scope. With
+            # unique names, resolve by name so narrower outer projections still trace.
+            inner_column: str | int = column
+            if position is not None and isinstance(inner_scope.expression, exp.Selectable):
+                inner_selects = inner_scope.expression.selects
+                if position < len(inner_selects):
+                    inner_name = inner_selects[position].alias_or_name
+                    same_named = sum(
+                        1
+                        for inner_select in inner_selects
+                        if inner_select.alias_or_name == inner_name
+                    )
+                    if same_named > 1:
+                        inner_column = position
             result = to_node(
-                column,
+                inner_column,
                 scope=inner_scope,
                 dialect=dialect,
                 upstream=upstream,
@@ -418,8 +482,25 @@ def to_node(
                 reference_node_name = selected_node.name if selected_node else None
 
             # The table itself came from a more specific scope. Recurse into that one using the unaliased column name.
+            next_column: str | int = c.name
+            if (
+                position is not None
+                and isinstance(col_source.expression, exp.Selectable)
+                and position < len(col_source.expression.selects)
+            ):
+                source_selects = col_source.expression.selects
+                name_positions = [
+                    index
+                    for index, source_select in enumerate(source_selects)
+                    if source_select.alias_or_name == c.name
+                ]
+                # The name is ambiguous inside the source scope, so keep tracing by
+                # position: the outer projection and the source's outputs line up one
+                # to one across a derived-table / CTE boundary.
+                if len(name_positions) > 1:
+                    next_column = position
             to_node(
-                c.name,
+                next_column,
                 scope=col_source,
                 dialect=dialect,
                 scope_name=table,

@@ -1388,3 +1388,115 @@ class TestLineage(unittest.TestCase):
                 seen.add(id(node))
         for nid in seen:
             self.assertEqual(counts.get(nid, 0), 1)
+
+    def test_lineage_duplicate_output_names_positional(self) -> None:
+        # Two sources each expose `value`; both projections are renamed to
+        # `output`. Reading by position keeps each one's true source distinct.
+        schema = {"t1": {"id": "int", "value": "int"}, "t2": {"id": "int", "value": "int"}}
+        sql = (
+            "SELECT t1.value AS output, t2.value AS output "
+            "FROM t1 JOIN t2 ON t1.id = t2.id"
+        )
+
+        first = lineage(0, sql, schema=schema)
+        second = lineage(1, sql, schema=schema)
+
+        self.assertEqual([node.name for node in first.walk()], ["0", "t1.value"])
+        self.assertEqual([node.name for node in second.walk()], ["1", "t2.value"])
+
+    def test_lineage_positional_through_derived_table(self) -> None:
+        # The local JOIN lives inside a derived table; the outer query repeats
+        # its output name. Positional tracing still reaches each base table.
+        schema = {"t1": {"id": "int", "value": "int"}, "t2": {"id": "int", "value": "int"}}
+        sql = (
+            "SELECT output, output FROM ("
+            "SELECT t1.value AS output, t2.value AS output "
+            "FROM t1 JOIN t2 ON t1.id = t2.id"
+            ") AS sub"
+        )
+
+        first = lineage(0, sql, schema=schema)
+        second = lineage(1, sql, schema=schema)
+
+        self.assertEqual([node.name for node in first.walk()], ["0", "sub.0", "t1.value"])
+        self.assertEqual([node.name for node in second.walk()], ["1", "sub.1", "t2.value"])
+
+    def test_lineage_positional_through_cte(self) -> None:
+        schema = {"t1": {"id": "int", "value": "int"}, "t2": {"id": "int", "value": "int"}}
+        sql = (
+            "WITH joined AS ("
+            "SELECT t1.value AS output, t2.value AS output "
+            "FROM t1 JOIN t2 ON t1.id = t2.id"
+            ") SELECT output, output FROM joined"
+        )
+
+        first = lineage(0, sql, schema=schema)
+        second = lineage(1, sql, schema=schema)
+
+        self.assertEqual([node.name for node in first.walk()], ["0", "joined.0", "t1.value"])
+        self.assertEqual([node.name for node in second.walk()], ["1", "joined.1", "t2.value"])
+
+    def test_lineage_positional_through_sources(self) -> None:
+        # The original SQL/Schema read entry point stays usable; a multi-input
+        # route supplied through `sources` is traced positionally as well.
+        schema = {"t1": {"id": "int", "value": "int"}, "t2": {"id": "int", "value": "int"}}
+        join_sql = (
+            "SELECT t1.value AS output, t2.value AS output "
+            "FROM t1 JOIN t2 ON t1.id = t2.id"
+        )
+
+        first = lineage(
+            0, "SELECT output, output FROM z", schema=schema, sources={"z": join_sql}
+        )
+        second = lineage(
+            1, "SELECT output, output FROM z", schema=schema, sources={"z": join_sql}
+        )
+
+        self.assertEqual([node.name for node in first.walk()], ["0", "z.0", "t1.value"])
+        self.assertEqual([node.name for node in second.walk()], ["1", "z.1", "t2.value"])
+
+    def test_lineage_ambiguous_name_raises(self) -> None:
+        schema = {"t1": {"id": "int", "value": "int"}, "t2": {"id": "int", "value": "int"}}
+        sql = (
+            "SELECT t1.value AS output, t2.value AS output "
+            "FROM t1 JOIN t2 ON t1.id = t2.id"
+        )
+
+        # A by-name lookup of a duplicated column must report which references
+        # collide instead of silently returning the first same-named projection.
+        with self.assertRaises(sqlglot.errors.SqlglotError) as ctx:
+            lineage("output", sql, schema=schema)
+        message = str(ctx.exception)
+        self.assertIn("output", message)
+        self.assertIn("position 0", message)
+        self.assertIn("position 1", message)
+
+        # The all-columns (column=None) mode refuses to collapse them into one key.
+        with self.assertRaises(sqlglot.errors.SqlglotError):
+            lineage(None, sql, schema=schema)
+
+    def test_lineage_unique_name_lookup_unchanged(self) -> None:
+        # Legacy callers resolving a uniquely-named output by name keep working.
+        schema = {"t1": {"id": "int", "value": "int"}}
+        node = lineage("output", "SELECT t1.value AS output FROM t1", schema=schema)
+        self.assertEqual(node.name, "output")
+        self.assertEqual([child.name for child in node.downstream], ["t1.value"])
+
+    def test_lineage_positional_index_out_of_range(self) -> None:
+        schema = {"t1": {"a": "int", "b": "int"}}
+        sql = "SELECT a, b FROM t1"
+        for invalid in (-1, 2):
+            with self.assertRaises(sqlglot.errors.SqlglotError):
+                lineage(invalid, sql, schema=schema)
+
+    def test_lineage_positional_set_operation(self) -> None:
+        schema = {"x": {"a": "int", "b": "int"}, "y": {"a": "int", "b": "int"}}
+        node = lineage(
+            1, "SELECT a, b FROM x UNION ALL SELECT a, b FROM y", schema=schema
+        )
+        leaves = sorted(
+            leaf.name
+            for leaf in node.walk()
+            if isinstance(leaf.expression, sqlglot.exp.Table)
+        )
+        self.assertEqual(leaves, ["x.b", "y.b"])
