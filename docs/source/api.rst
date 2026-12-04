@@ -130,6 +130,29 @@ API
         MyNode.objects.move(node, target=node2, pos='sorted-child')
         MyNode.objects.move(node, target=node2, pos='prev-sibling')
 
+  .. automethod:: bulk_move
+
+     Proposals use the same positioning values as ``move``. A ``(node, target)``
+     pair moves the node under the target as its last child, while a
+     ``(node, target, pos)`` triple allows any position supported by ``move``.
+     The whole batch is atomic and returns a receipt ordered by the submitted
+     proposals. Relationships are validated against the final tree, so proposals
+     that temporarily point back at an ancestor are accepted when a later
+     proposal moves that ancestor away.
+
+     Examples:
+
+     .. code-block:: python
+
+        result = MyNode.objects.bulk_move([
+            (node, parent, "last-child"),
+            (parent, grandparent, "last-child"),
+        ])
+
+        if not result.committed:
+            for item in result.failed:
+                print(item.proposal, item.error)
+
   .. automethod:: get_tree
 
   .. automethod:: get_first_root_node

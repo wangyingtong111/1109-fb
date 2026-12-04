@@ -29,3 +29,28 @@ class PathOverflow(Exception):
     can be added (see :attr:`~treebeard.MP_Node.path` and
     :attr:`~treebeard.MP_Node.alphabet` for more info)
     """
+
+
+class BatchMoveError(Exception):
+    """Base error for a rejected batch move."""
+
+    def __init__(self, message, *, result=None, proposal=None, cause=None):
+        super().__init__(message)
+        self.result = result
+        self.proposal = proposal
+        self.cause = cause
+
+
+class BatchMoveConflict(BatchMoveError):
+    """A batch move could not be applied because the tree changed concurrently."""
+
+
+class BatchMoveLocateError(BatchMoveError):
+    """A node or target referenced by a batch move could not be located."""
+
+
+BulkMoveError = BatchMoveError
+BatchMoveException = BatchMoveError
+InvalidBatchMove = BatchMoveError
+BulkMoveConflict = BatchMoveConflict
+BulkMoveLocateError = BatchMoveLocateError
