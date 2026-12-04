@@ -10,6 +10,7 @@ API Reference
    exceptions
    logging
    transport
+   request_bodies
    node_pool
    serializers
    client_utils

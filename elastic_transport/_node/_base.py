@@ -19,8 +19,19 @@ import asyncio
 import logging
 import os
 import ssl
-from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
+from typing import (
+    Any,
+    AsyncIterable,
+    ClassVar,
+    Iterable,
+    List,
+    NamedTuple,
+    Optional,
+    Tuple,
+    Union,
+)
 
+from .._body import receipt_for_body
 from .._exceptions import TlsError
 from .._models import ApiResponseMeta, HttpHeaders, NodeConfig
 from .._utils import is_ipaddress
@@ -183,7 +194,7 @@ class BaseNode:
         self,
         method: str,
         target: str,
-        body: Optional[bytes] = None,
+        body: Optional[Union[bytes, Iterable[bytes]]] = None,
         headers: Optional[HttpHeaders] = None,
         request_timeout: Union[DefaultType, Optional[float]] = DEFAULT,
     ) -> NodeApiResponse:  # pragma: nocover
@@ -191,7 +202,9 @@ class BaseNode:
 
         :param method: HTTP method
         :param target: HTTP request target, typically path+query
-        :param body: Optional HTTP request body encoded as bytes
+        :param body: Optional HTTP request body encoded as bytes or an
+            iterable of byte blocks (a tracked :class:`~elastic_transport.RequestBody`
+            send view)
         :param headers: Optional HTTP headers to send in addition to
             the headers already configured.
         :param request_timeout: Amount of time to wait for the first
@@ -215,7 +228,7 @@ class BaseNode:
         method: str,
         target: str,
         headers: Optional[HttpHeaders],
-        body: Optional[bytes],
+        body: Optional[Union[bytes, Iterable[bytes], AsyncIterable[bytes]]],
         meta: Optional[ApiResponseMeta] = None,
         response: Optional[bytes] = None,
         exception: Optional[Exception] = None,
@@ -228,10 +241,22 @@ class BaseNode:
                 for header, value in sorted(headers._dict_hide_auth().items()):
                     lines.append(f"> {header.title()}: {value}")
             if body is not None:
-                try:
-                    body_encoded = body.decode("utf-8", "surrogatepass")
-                except UnicodeError:
-                    body_encoded = repr(body)
+                if isinstance(body, (bytes, bytearray, memoryview)):
+                    try:
+                        body_encoded = bytes(body).decode("utf-8", "surrogatepass")
+                    except UnicodeError:
+                        body_encoded = repr(bytes(body))
+                else:
+                    # A streamed/tracked body must not be consumed for logging;
+                    # summarize the receipt instead of reading the source again.
+                    receipt = receipt_for_body(body)
+                    if receipt is not None:
+                        body_encoded = (
+                            f"<stream body phase={receipt.phase.value} "
+                            f"chunks={receipt.chunks} accepted={receipt.accepted}>"
+                        )
+                    else:
+                        body_encoded = repr(body)
                 log_args.append(body_encoded)
                 lines.append("> %s")
 

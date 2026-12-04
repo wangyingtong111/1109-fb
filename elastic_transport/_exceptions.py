@@ -15,9 +15,14 @@
 #  specific language governing permissions and limitations
 #  under the License.
 
-from typing import Any, Tuple
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from ._models import ApiResponseMeta
+
+if TYPE_CHECKING:
+    from ._body import SendReceipt
 
 
 class TransportWarning(Warning):
@@ -43,6 +48,9 @@ class TransportError(Exception):
         super().__init__(message)
         self.errors = tuple(errors)
         self.message = message
+        #: Send-phase receipt for the failed attempt, when the transport or a
+        #: node could observe delivery progress. ``None`` for legacy errors.
+        self.send_receipt: Optional[SendReceipt] = None
 
     def __repr__(self) -> str:
         parts = [repr(self.message)]

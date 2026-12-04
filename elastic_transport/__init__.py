@@ -20,6 +20,12 @@
 import logging
 
 from ._async_transport import AsyncTransport as AsyncTransport
+from ._body import (
+    RequestBody as RequestBody,
+    RetryPolicy as RetryPolicy,
+    SendPhase as SendPhase,
+    SendReceipt as SendReceipt,
+)
 from ._exceptions import (
     ApiError,
     ConnectionError,
@@ -85,9 +91,13 @@ __all__ = [
     "ObjectApiResponse",
     "OpenTelemetrySpan",
     "RandomSelector",
+    "RequestBody",
     "RequestsHttpNode",
+    "RetryPolicy",
     "RoundRobinSelector",
     "SecurityWarning",
+    "SendPhase",
+    "SendReceipt",
     "SerializationError",
     "Serializer",
     "SerializerCollection",

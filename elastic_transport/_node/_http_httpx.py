@@ -20,8 +20,9 @@ import os.path
 import ssl
 import time
 import warnings
-from typing import Literal, Optional, Union
+from typing import AsyncIterable, Iterable, Literal, Optional, Union
 
+from .._body import attach_send_receipt
 from .._compat import warn_stacklevel
 from .._exceptions import ConnectionError, ConnectionTimeout, SecurityWarning, TlsError
 from .._models import ApiResponseMeta, HttpHeaders, NodeConfig
@@ -125,7 +126,7 @@ class HttpxHttpNode(BaseNode):
         self,
         method: str,
         target: str,
-        body: Optional[bytes] = None,
+        body: Optional[Union[bytes, Iterable[bytes]]] = None,
         headers: Optional[HttpHeaders] = None,
         request_timeout: Union[DefaultType, Optional[float]] = DEFAULT,
     ) -> NodeApiResponse:
@@ -134,9 +135,11 @@ class HttpxHttpNode(BaseNode):
             resolved_headers.update(headers)
 
         if body:
-            if self._http_compress:
+            if self._http_compress and isinstance(
+                body, (bytes, bytearray, memoryview)
+            ):
                 resolved_body = gzip.compress(
-                    body, compresslevel=self._http_compress_level
+                    bytes(body), compresslevel=self._http_compress_level
                 )
                 resolved_headers["content-encoding"] = "gzip"
             else:
@@ -183,6 +186,7 @@ class HttpxHttpNode(BaseNode):
                     err = ConnectionError(str(e), errors=(e,))
             else:
                 err = ConnectionError(str(e), errors=(e,))
+            attach_send_receipt(err, body)
             self._log_request(
                 method=method,
                 target=target,
@@ -282,7 +286,7 @@ class HttpxAsyncHttpNode(BaseAsyncNode):
         self,
         method: str,
         target: str,
-        body: Optional[bytes] = None,
+        body: Optional[Union[bytes, Iterable[bytes], AsyncIterable[bytes]]] = None,
         headers: Optional[HttpHeaders] = None,
         request_timeout: Union[DefaultType, Optional[float]] = DEFAULT,
     ) -> NodeApiResponse:
@@ -291,9 +295,11 @@ class HttpxAsyncHttpNode(BaseAsyncNode):
             resolved_headers.update(headers)
 
         if body:
-            if self._http_compress:
+            if self._http_compress and isinstance(
+                body, (bytes, bytearray, memoryview)
+            ):
                 resolved_body = gzip.compress(
-                    body, compresslevel=self._http_compress_level
+                    bytes(body), compresslevel=self._http_compress_level
                 )
                 resolved_headers["content-encoding"] = "gzip"
             else:
@@ -340,6 +346,7 @@ class HttpxAsyncHttpNode(BaseAsyncNode):
                     err = ConnectionError(str(e), errors=(e,))
             else:
                 err = ConnectionError(str(e), errors=(e,))
+            attach_send_receipt(err, body)
             self._log_request(
                 method=method,
                 target=target,

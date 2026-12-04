@@ -15,7 +15,7 @@
 #  specific language governing permissions and limitations
 #  under the License.
 
-from typing import Optional, Union
+from typing import AsyncIterable, Iterable, Optional, Union
 
 from .._models import HttpHeaders
 from ..client_utils import DEFAULT, DefaultType
@@ -29,7 +29,7 @@ class BaseAsyncNode(BaseNode):
         self,
         method: str,
         target: str,
-        body: Optional[bytes] = None,
+        body: Optional[Union[bytes, Iterable[bytes], AsyncIterable[bytes]]] = None,
         headers: Optional[HttpHeaders] = None,
         request_timeout: Union[DefaultType, Optional[float]] = DEFAULT,
     ) -> NodeApiResponse:

@@ -20,10 +20,11 @@ import ssl
 import threading
 import time
 import warnings
-from typing import Any, Optional, Union
+from typing import Any, Iterable, Optional, Union
 
 import urllib3
 
+from .._body import attach_send_receipt
 from .._compat import warn_stacklevel
 from .._exceptions import ConnectionError, ConnectionTimeout, SecurityWarning, TlsError
 from .._models import ApiResponseMeta, HttpHeaders, NodeConfig
@@ -218,7 +219,7 @@ class RequestsHttpNode(BaseNode):
         self,
         method: str,
         target: str,
-        body: Optional[bytes] = None,
+        body: Optional[Union[bytes, Iterable[bytes]]] = None,
         headers: Optional[HttpHeaders] = None,
         request_timeout: Union[DefaultType, Optional[float]] = DEFAULT,
     ) -> NodeApiResponse:
@@ -229,11 +230,13 @@ class RequestsHttpNode(BaseNode):
         if headers:
             request_headers.update(headers)
 
-        body_to_send: Optional[bytes]
+        body_to_send: Optional[Union[bytes, Iterable[bytes]]]
         if body:
-            if self._http_compress:
+            if self._http_compress and isinstance(
+                body, (bytes, bytearray, memoryview)
+            ):
                 body_to_send = gzip.compress(
-                    body, compresslevel=self._http_compress_level
+                    bytes(body), compresslevel=self._http_compress_level
                 )
                 request_headers["content-encoding"] = "gzip"
             else:
@@ -279,6 +282,7 @@ class RequestsHttpNode(BaseNode):
                 raise
             else:
                 err = ConnectionError(str(e), errors=(e,))
+            attach_send_receipt(err, body)
             self._log_request(
                 method=method,
                 target=target,

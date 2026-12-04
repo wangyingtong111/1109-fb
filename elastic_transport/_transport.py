@@ -37,6 +37,13 @@ from typing import (
     cast,
 )
 
+from ._body import (
+    RequestBody,
+    RetryPolicy,
+    SendReceipt,
+    decide_connection_retry,
+    normalize_retry_policy,
+)
 from ._compat import Lock, warn_stacklevel
 from ._exceptions import (
     ConnectionError,
@@ -120,6 +127,7 @@ class Transport:
         retry_on_timeout: bool = False,
         retry_backoff_base: float = 0,
         retry_backoff_cap: float = 0,
+        retry_policy: Union[RetryPolicy, str] = RetryPolicy.AUTO,
         sniff_on_start: bool = False,
         sniff_before_requests: bool = False,
         sniff_on_node_failure: bool = False,
@@ -167,6 +175,17 @@ class Transport:
             ``retry_backoff_base``. Note that ``retry_backoff_base`` and
             ``retry_backoff_cap`` must both be greater than zero for backoff delays
             to be used. The default value for this argument is 0.
+        :arg retry_policy: How connection errors and the request body send
+            stage decide retries. ``RetryPolicy.AUTO`` (default) retries a
+            connection error unless a send receipt confirms the body already
+            started being delivered; when progress cannot be determined it
+            keeps the historical connection-error retry behavior.
+            ``RetryPolicy.NOT_STARTED`` retries only when delivery is confirmed
+            not to have started and returns a conservative terminal result for
+            indeterminate progress. ``RetryPolicy.CONNECTION`` keeps the legacy
+            strategy of retrying connection errors regardless of send stage;
+            a streamed source must allow replay for the resend to carry the
+            same content.
         :arg sniff_on_start: If ``True`` will sniff for additional nodes as soon
             as possible, guaranteed before the first request.
         :arg sniff_on_node_failure: If ``True`` will sniff for additional nodees
@@ -250,6 +269,7 @@ class Transport:
         self.retry_on_timeout = retry_on_timeout
         self.retry_backoff_base = retry_backoff_base
         self.retry_backoff_cap = retry_backoff_cap
+        self.retry_policy = normalize_retry_policy(retry_policy)
 
         # Build the NodePool from all the options
         node_pool_kwargs: Dict[str, Any] = {}
@@ -290,6 +310,7 @@ class Transport:
         retry_on_timeout: Union[bool, DefaultType] = DEFAULT,
         retry_backoff_base: Union[float, DefaultType] = DEFAULT,
         retry_backoff_cap: Union[float, DefaultType] = DEFAULT,
+        retry_policy: Union[RetryPolicy, str, DefaultType] = DEFAULT,
         request_timeout: Union[Optional[float], DefaultType] = DEFAULT,
         client_meta: Union[Tuple[Tuple[str, str], ...], DefaultType] = DEFAULT,
         otel_span: Union[OpenTelemetrySpan, DefaultType] = DEFAULT,
@@ -331,6 +352,9 @@ class Transport:
             retry_backoff_base, self.retry_backoff_base
         )
         retry_backoff_cap = resolve_default(retry_backoff_cap, self.retry_backoff_cap)
+        retry_policy = normalize_retry_policy(
+            resolve_default(retry_policy, self.retry_policy)
+        )
         otel_span = resolve_default(otel_span, OpenTelemetrySpan(None))
 
         if self.meta_header:
@@ -340,19 +364,24 @@ class Transport:
                 + resolve_default(client_meta, ())
             )
 
-        # Serialize the request body to bytes based on the given mimetype.
-        request_body: Optional[bytes]
+        # Prepare the request body. Plain values are serialized to bytes once
+        # (the historical path). A RequestBody keeps its one-pass source and
+        # opens a tracked send view per attempt so the retry decision can use
+        # the actual send-phase receipt instead of guessing from the error.
+        request_body: Optional[bytes] = None
+        request_capability: Optional[RequestBody] = (
+            body if isinstance(body, RequestBody) else None
+        )
         if body is not None:
             if "content-type" not in request_headers:
                 raise ValueError(
                     "Must provide a 'Content-Type' header to requests with bodies"
                 )
-            request_body = self.serializers.dumps(
-                body, mimetype=request_headers["content-type"]
-            )
-            otel_span.set_db_statement(request_body)
-        else:
-            request_body = None
+            if request_capability is None:
+                request_body = self.serializers.dumps(
+                    body, mimetype=request_headers["content-type"]
+                )
+                otel_span.set_db_statement(request_body)
 
         # Errors are stored from (oldest->newest)
         errors: List[Exception] = []
@@ -368,6 +397,19 @@ class Transport:
             last_response: Optional[TransportApiResponse] = None
             node = self.node_pool.get()
             start_time = time.time()
+            send_receipt = SendReceipt(
+                replayable=(
+                    request_capability.replayable
+                    if request_capability is not None
+                    else True
+                )
+            )
+            if request_capability is not None:
+                node_body = request_capability.open(
+                    send_receipt, self.serializers
+                )
+            else:
+                node_body = request_body
             try:
                 otel_span.set_node_metadata(
                     node.host, node.port, node.base_url, target, method
@@ -375,10 +417,11 @@ class Transport:
                 resp = node.perform_request(
                     method,
                     target,
-                    body=request_body,
+                    body=node_body,
                     headers=request_headers,
                     request_timeout=request_timeout,
                 )
+                send_receipt.mark_complete()
                 _logger.info(
                     "%s %s%s [status:%s duration:%.3fs]"
                     % (
@@ -419,6 +462,12 @@ class Transport:
                 elif isinstance(e, ConnectionError):
                     retry = True
                     node_failure = True
+                    retry, send_receipt = decide_connection_retry(
+                        policy=retry_policy,
+                        error=e,
+                        receipt=send_receipt,
+                        legacy_retry=True,
+                    )
 
                 # If the error was determined to be a node failure
                 # we mark it dead in the node pool to allow for
@@ -442,7 +491,11 @@ class Transport:
                     if last_response is not None:
                         return last_response
 
-                    e.errors = tuple(errors)
+                    e.send_receipt = send_receipt
+                    if errors:
+                        # History of earlier attempts; on a terminal first
+                        # failure keep the node's own wrapped cause chain.
+                        e.errors = tuple(errors)
                     raise
                 else:
                     sleep_time = backoff_time(
