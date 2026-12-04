@@ -9,7 +9,12 @@ from waffle.utils import get_setting
 from django.apps import apps as django_apps
 
 if TYPE_CHECKING:
-    from waffle.models import AbstractBaseFlag, AbstractBaseSample, AbstractBaseSwitch
+    from waffle.models import (
+        AbstractBaseFlag,
+        AbstractBaseSample,
+        AbstractBaseSwitch,
+        AssignmentReceipt,
+    )
 
 __version__ = '5.0.0'
 
@@ -27,6 +32,18 @@ def switch_is_active(switch_name: str) -> bool:
 def sample_is_active(sample_name: str) -> bool:
     sample = get_waffle_sample_model().get(sample_name)
     return sample.is_active()
+
+
+def experiment_is_active(request: HttpRequest, experiment_name: str) -> bool:
+    """Simple boolean check: did this request adopt any candidate?"""
+    from waffle.models import resolve_experiment
+    return resolve_experiment(request, experiment_name).adopted
+
+
+def get_experiment_receipt(request: HttpRequest, experiment_name: str) -> AssignmentReceipt:
+    """Return the receipt recording this request's experiment decision."""
+    from waffle.models import resolve_experiment
+    return resolve_experiment(request, experiment_name)
 
 
 def get_waffle_flag_model() -> type[AbstractBaseFlag]:

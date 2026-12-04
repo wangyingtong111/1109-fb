@@ -2,6 +2,13 @@
 Waffle Changelog
 ================
 
+Unreleased
+==========
+- Added mutually exclusive Experiments: flag variants owning
+  non-overlapping bucket intervals, per-request assignment receipts,
+  admin validation of overlapping ratios, and an
+  ``override_experiment_bucket`` test helper
+
 v5.0.0
 ======
 - Updated documentation

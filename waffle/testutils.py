@@ -9,7 +9,12 @@ from waffle import (
 )
 
 
-__all__ = ['override_flag', 'override_sample', 'override_switch']
+__all__ = [
+    'override_experiment_bucket',
+    'override_flag',
+    'override_sample',
+    'override_switch',
+]
 
 _T = TypeVar("_T")
 
@@ -120,3 +125,30 @@ class override_sample(_overrider[Union[bool, float]]):
         if p == 0.0:
             return False
         return p
+
+
+class override_experiment_bucket(TestContextDecorator):
+    """
+    override_experiment_bucket is a contextmanager for fixing the
+    experiment bucket locally, so candidates and the control group can
+    be checked without real traffic. Example usage::
+
+        with override_experiment_bucket(36):
+            ...
+
+    It can also act as a decorator. Alternatively, set
+    ``request.waffle_bucket`` directly on a single request.
+
+    """
+    def __init__(self, bucket: int):
+        super().__init__()
+        self.bucket = bucket
+
+    def enable(self) -> None:
+        import waffle.models
+        self._previous = waffle.models._bucket_override
+        waffle.models._bucket_override = self.bucket
+
+    def disable(self) -> None:
+        import waffle.models
+        waffle.models._bucket_override = self._previous

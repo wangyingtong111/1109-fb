@@ -13,3 +13,4 @@ Waffle supports three types of feature flippers:
    flag
    switch
    sample
+   experiment

@@ -13,6 +13,10 @@ SAMPLE_CACHE_KEY = 'sample:%s'
 ALL_SAMPLES_CACHE_KEY = 'samples:all'
 SWITCH_CACHE_KEY = 'switch:%s'
 ALL_SWITCHES_CACHE_KEY = 'switches:all'
+EXPERIMENT_CACHE_KEY = 'experiment:%s'
+ALL_EXPERIMENTS_CACHE_KEY = 'experiments:all'
+EXPERIMENT_VARIANTS_CACHE_KEY = 'experiment:%s:variants'
+EXPERIMENT_FLAG_MAP_CACHE_KEY = 'experiments:flag-map'
 
 FLAG_DEFAULT = False
 SAMPLE_DEFAULT = False

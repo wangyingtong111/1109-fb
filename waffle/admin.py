@@ -6,11 +6,20 @@ from django.contrib import admin
 from django.contrib.admin.models import LogEntry, CHANGE, DELETION
 from django.contrib.admin.widgets import ManyToManyRawIdWidget
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
+from django.forms.models import BaseInlineFormSet
 from django.http import HttpRequest
 from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
 
-from waffle.models import Flag, Sample, Switch
+from waffle.models import (
+    Experiment,
+    ExperimentVariant,
+    Flag,
+    Sample,
+    Switch,
+    validate_experiment_variants,
+)
 from waffle.utils import get_setting
 
 
@@ -143,7 +152,47 @@ class SampleAdmin(BaseAdmin):
     ordering = ('-id',)
 
 
+class ExperimentVariantInlineFormSet(BaseInlineFormSet):
+    """Validate the whole variant set before switching an experiment over.
+
+    Overlapping ratio intervals, missing dependencies, or a
+    configuration without any valid candidate are rejected with
+    explicit reasons; the new configuration only takes effect (and is
+    only published to the caches) as a whole.
+    """
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        variants = []
+        for form in self.forms:
+            if not hasattr(form, 'cleaned_data'):
+                continue
+            if form.cleaned_data.get('DELETE'):
+                continue
+            if not form.cleaned_data.get('flag_name'):
+                continue
+            variants.append(form.instance)
+        try:
+            validate_experiment_variants(variants)
+        except ValidationError as exc:
+            raise ValidationError(exc.messages) from exc
+
+
+class ExperimentVariantInline(admin.TabularInline):
+    model = ExperimentVariant
+    formset = ExperimentVariantInlineFormSet
+    extra = 1
+
+
+class ExperimentAdmin(BaseAdmin):
+    inlines = [ExperimentVariantInline]
+    list_display = ('name', 'note', 'created', 'modified')
+    ordering = ('-id',)
+
+
 if get_setting('ENABLE_ADMIN_PAGES'):
     admin.site.register(Flag, FlagAdmin)
     admin.site.register(Sample, SampleAdmin)
     admin.site.register(Switch, SwitchAdmin)
+    admin.site.register(Experiment, ExperimentAdmin)

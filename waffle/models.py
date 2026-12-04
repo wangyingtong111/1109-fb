@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import random
+from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, TypeVar
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, Group
+from django.core.exceptions import ValidationError
 from django.db import models, router, transaction
 from django.http import HttpRequest
 from django.utils import timezone
@@ -282,6 +286,11 @@ class AbstractBaseFlag(BaseModel):
         return None
 
     def is_active(self, request: HttpRequest, read_only: bool = False) -> bool | None:
+        experiment_name = get_experiment_name_for_flag(self.name)
+        if experiment_name is not None:
+            receipt = resolve_experiment(request, experiment_name)
+            return receipt.variant == self.name
+
         if not self.pk:
             log_level = get_setting('LOG_MISSING_FLAGS')
             if log_level:
@@ -616,3 +625,361 @@ class Sample(AbstractBaseSample):
         swappable = 'WAFFLE_SAMPLE_MODEL'
         verbose_name = _('Sample')
         verbose_name_plural = _('Samples')
+
+
+REASON_ASSIGNED = 'assigned'
+REASON_CONTROL = 'control'
+REASON_VARIANT_UNAVAILABLE = 'variant_unavailable'
+REASON_NO_VALID_CANDIDATE = 'no_valid_candidate'
+REASON_MISSING = 'missing'
+
+
+@dataclass(frozen=True)
+class AssignmentReceipt:
+    """Record of a single experiment assignment decision.
+
+    Captures the bucket, the chosen variant (or None when no candidate
+    was adopted), the reason for the outcome, and a snapshot of the
+    ratio configuration that was used, so a decision can be verified
+    later even if the configuration changes afterwards.
+
+    """
+    experiment: str
+    bucket: int | None
+    variant: str | None
+    reason: str
+    variants: tuple[tuple[str, str, str, bool], ...]
+    modified: datetime | None
+
+    @property
+    def adopted(self) -> bool:
+        return self.variant is not None
+
+
+_bucket_override: int | None = None
+
+
+def get_experiment_bucket(request: HttpRequest, experiment_name: str) -> int:
+    """Return the bucket (0-99) for this request within an experiment.
+
+    The bucket is deterministic per experiment and per identity, so the
+    same user keeps their assignment while different experiments bucket
+    the same user independently. A fixed bucket can be forced locally
+    (without real traffic) by setting ``request.waffle_bucket``.
+
+    """
+    override = getattr(request, 'waffle_bucket', None)
+    if override is None:
+        override = _bucket_override
+    if override is not None:
+        return int(override) % 100
+
+    identity = None
+    user = getattr(request, 'user', None)
+    if user is not None and getattr(user, 'is_authenticated', False):
+        identity = f'user:{user.pk}'
+    else:
+        session = getattr(request, 'session', None)
+        session_key = getattr(session, 'session_key', None)
+        if session_key:
+            identity = f'session:{session_key}'
+    if identity is None:
+        return random.randint(0, 99)
+    digest = hashlib.md5(f'{experiment_name}:{identity}'.encode('utf-8')).hexdigest()
+    return int(digest, 16) % 100
+
+
+def resolve_experiment(request: HttpRequest, experiment_name: str) -> AssignmentReceipt:
+    """Resolve the assignment for an experiment on this request.
+
+    The decision is made at most once per request and experiment; the
+    receipt (including the configuration snapshot) is cached on the
+    request, so repeated reads and reads of sibling variants always
+    observe the same assignment, even if the configuration changes
+    mid-request.
+
+    """
+    receipts = getattr(request, 'waffle_experiments', None)
+    if receipts is None:
+        receipts = {}
+        request.waffle_experiments = receipts
+    if experiment_name not in receipts:
+        receipts[experiment_name] = Experiment.get(experiment_name).resolve(request)
+    return receipts[experiment_name]
+
+
+def get_experiment_name_for_flag(flag_name: str) -> str | None:
+    """Return the experiment a flag belongs to, or None.
+
+    Flags not participating in the mutual-exclusion protocol are not
+    affected by experiment resolution at all.
+
+    """
+    cache = get_cache()
+    cache_key = get_setting('EXPERIMENT_FLAG_MAP_CACHE_KEY')
+    mapping = cache.get(cache_key)
+    if mapping is None:
+        mapping = dict(
+            ExperimentVariant.objects.values_list('flag_name', 'experiment__name')
+        )
+        cache.add(cache_key, mapping)
+    return mapping.get(flag_name)
+
+
+def validate_experiment_variants(variants: list[ExperimentVariant]) -> None:
+    """Validate a set of variants before switching an experiment over.
+
+    Rejects configurations with overlapping ratio intervals or without
+    any valid (enabled) candidate, with explicit reasons.
+
+    """
+    errors = []
+    variants = list(variants)
+    if not any(v.enabled for v in variants):
+        errors.append(ValidationError(
+            _('Experiment has no valid candidate: at least one variant must be enabled.'),
+            code='no_valid_candidate',
+        ))
+    for variant in variants:
+        if (variant.range_start < 0 or variant.range_end > 100
+                or variant.range_start >= variant.range_end):
+            errors.append(ValidationError(
+                _('Variant %(flag)s has an invalid range [%(start)s, %(end)s): '
+                  'ranges must satisfy 0 <= start < end <= 100.'),
+                code='invalid_range',
+                params={
+                    'flag': variant.flag_name,
+                    'start': variant.range_start,
+                    'end': variant.range_end,
+                },
+            ))
+    for index, first in enumerate(variants):
+        for second in variants[index + 1:]:
+            if first.range_start < second.range_end and second.range_start < first.range_end:
+                errors.append(ValidationError(
+                    _('Variants %(first)s and %(second)s have overlapping ratio '
+                      'intervals; each bucket must belong to at most one candidate.'),
+                    code='overlapping_ranges',
+                    params={'first': first.flag_name, 'second': second.flag_name},
+                ))
+    if errors:
+        raise ValidationError(errors)
+
+
+class Experiment(BaseModel):
+    """A mutually exclusive experiment over a set of flag variants.
+
+    Each variant owns a non-overlapping bucket interval. A request
+    falling outside every interval stays in the control group, and a
+    request landing on an unavailable variant adopts no candidate;
+    those buckets are never transferred to another variant.
+
+    """
+    name = models.CharField(
+        max_length=100,
+        unique=True,
+        help_text=_('The human/computer readable name.'),
+        verbose_name=_('Name'),
+    )
+    note = models.TextField(
+        blank=True,
+        help_text=_('Note where this Experiment is used.'),
+        verbose_name=_('Note'),
+    )
+    created = models.DateTimeField(
+        default=timezone.now,
+        db_index=True,
+        help_text=_('Date when this Experiment was created.'),
+        verbose_name=_('Created'),
+    )
+    modified = models.DateTimeField(
+        default=timezone.now,
+        help_text=_('Date when this Experiment was last modified.'),
+        verbose_name=_('Modified'),
+    )
+
+    SINGLE_CACHE_KEY = 'EXPERIMENT_CACHE_KEY'
+    ALL_CACHE_KEY = 'ALL_EXPERIMENTS_CACHE_KEY'
+
+    class Meta:
+        verbose_name = _('Experiment')
+        verbose_name_plural = _('Experiments')
+
+    def get_variants(self) -> list[ExperimentVariant]:
+        if not self.pk:
+            return []
+        cache = get_cache()
+        cache_key = keyfmt(get_setting('EXPERIMENT_VARIANTS_CACHE_KEY'), self.name)
+        cached = cache.get(cache_key)
+        if cached == CACHE_EMPTY:
+            return []
+        if cached is not None:
+            return cached
+
+        variants = list(self.variants.all())
+        if not variants:
+            cache.add(cache_key, CACHE_EMPTY)
+            return []
+
+        cache.add(cache_key, variants)
+        return variants
+
+    def clean(self) -> None:
+        super().clean()
+        if self.pk:
+            validate_experiment_variants(list(self.variants.all()))
+
+    def resolve(self, request: HttpRequest) -> AssignmentReceipt:
+        variants = self.get_variants()
+        snapshot = tuple(
+            (v.flag_name, str(v.range_start), str(v.range_end), v.enabled)
+            for v in variants
+        )
+        if not self.pk:
+            return AssignmentReceipt(
+                experiment=self.name, bucket=None, variant=None,
+                reason=REASON_MISSING, variants=snapshot, modified=None,
+            )
+        bucket = get_experiment_bucket(request, self.name)
+        if not any(v.enabled for v in variants):
+            return AssignmentReceipt(
+                experiment=self.name, bucket=bucket, variant=None,
+                reason=REASON_NO_VALID_CANDIDATE, variants=snapshot,
+                modified=self.modified,
+            )
+        owner = next(
+            (v for v in variants if v.range_start <= bucket < v.range_end),
+            None,
+        )
+        if owner is None:
+            return AssignmentReceipt(
+                experiment=self.name, bucket=bucket, variant=None,
+                reason=REASON_CONTROL, variants=snapshot,
+                modified=self.modified,
+            )
+        if not owner.enabled:
+            return AssignmentReceipt(
+                experiment=self.name, bucket=bucket, variant=None,
+                reason=REASON_VARIANT_UNAVAILABLE, variants=snapshot,
+                modified=self.modified,
+            )
+        return AssignmentReceipt(
+            experiment=self.name, bucket=bucket, variant=owner.flag_name,
+            reason=REASON_ASSIGNED, variants=snapshot,
+            modified=self.modified,
+        )
+
+    def flush(self) -> None:
+        cache = get_cache()
+        keys = [
+            self._cache_key(self.name),
+            get_setting(self.ALL_CACHE_KEY),
+            keyfmt(get_setting('EXPERIMENT_VARIANTS_CACHE_KEY'), self.name),
+            get_setting('EXPERIMENT_FLAG_MAP_CACHE_KEY'),
+        ]
+        cache.delete_many(keys)
+
+
+class ExperimentVariant(models.Model):
+    """One candidate of an experiment, owning a bucket interval.
+
+    ``flag_name`` references the flag readers ask about; a flag may be
+    claimed by at most one experiment so a result is never handed to
+    another activity based on query order.
+
+    """
+    experiment = models.ForeignKey(
+        Experiment,
+        related_name='variants',
+        on_delete=models.CASCADE,
+        verbose_name=_('Experiment'),
+    )
+    flag_name = models.CharField(
+        max_length=100,
+        unique=True,
+        help_text=_('The flag readers check for this candidate.'),
+        verbose_name=_('Flag name'),
+    )
+    range_start = models.DecimalField(
+        max_digits=4,
+        decimal_places=1,
+        help_text=_('Start (inclusive) of the bucket interval, 0.0-100.0.'),
+        verbose_name=_('Range start'),
+    )
+    range_end = models.DecimalField(
+        max_digits=4,
+        decimal_places=1,
+        help_text=_('End (exclusive) of the bucket interval, 0.0-100.0.'),
+        verbose_name=_('Range end'),
+    )
+    enabled = models.BooleanField(
+        default=True,
+        help_text=_('Whether this candidate is currently available. '
+                    'Buckets of an unavailable candidate adopt nothing.'),
+        verbose_name=_('Enabled'),
+    )
+
+    class Meta:
+        verbose_name = _('Experiment variant')
+        verbose_name_plural = _('Experiment variants')
+
+    def __str__(self) -> str:
+        return f'{self.experiment_id}: {self.flag_name}'
+
+    def clean(self) -> None:
+        super().clean()
+        errors = []
+        if self.flag_name:
+            flag_model = get_waffle_flag_model()
+            if not flag_model.objects.filter(name=self.flag_name).exists():
+                errors.append(ValidationError({
+                    'flag_name': ValidationError(
+                        _('Flag %(flag)s does not exist; this dependency has '
+                          'been cancelled or was never created.'),
+                        code='missing_flag',
+                        params={'flag': self.flag_name},
+                    ),
+                }))
+            other = ExperimentVariant.objects.filter(flag_name=self.flag_name)
+            if self.pk:
+                other = other.exclude(pk=self.pk)
+            claimed = other.select_related('experiment').first()
+            if claimed is not None:
+                errors.append(ValidationError({
+                    'flag_name': ValidationError(
+                        _('Flag %(flag)s is already claimed by experiment '
+                          '%(experiment)s.'),
+                        code='flag_claimed',
+                        params={
+                            'flag': self.flag_name,
+                            'experiment': claimed.experiment.name,
+                        },
+                    ),
+                }))
+        if errors:
+            raise ValidationError(errors)
+
+    def flush(self) -> None:
+        cache = get_cache()
+        keys = [get_setting('EXPERIMENT_FLAG_MAP_CACHE_KEY')]
+        experiment = getattr(self, 'experiment', None)
+        if experiment is not None:
+            keys.append(keyfmt(get_setting('EXPERIMENT_VARIANTS_CACHE_KEY'),
+                               experiment.name))
+        cache.delete_many(keys)
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        ret = super().save(*args, **kwargs)
+        if hasattr(transaction, 'on_commit'):
+            transaction.on_commit(self.flush)
+        else:
+            self.flush()
+        return ret
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        ret = super().delete(*args, **kwargs)
+        if hasattr(transaction, 'on_commit'):
+            transaction.on_commit(self.flush)
+        else:
+            self.flush()
+        return ret
