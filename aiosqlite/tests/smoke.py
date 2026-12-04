@@ -426,6 +426,69 @@ class SmokeTest(IsolatedAsyncioTestCase):
                 ],
             )
 
+    async def test_iterdump_bounded_early_close(self):
+        seen = []
+
+        class ObservedConnection(sqlite3.Connection):
+            def iterdump(self):
+                try:
+                    for i in range(24):
+                        seen.append(i)
+                        yield str(i)
+                finally:
+                    seen.append("closed")
+
+        async with aiosqlite.connect(":memory:", factory=ObservedConnection) as db:
+            dump = db.iterdump()
+            self.assertEqual(await dump.__anext__(), "0")
+            await asyncio.sleep(0.05)
+            self.assertLessEqual(len(seen), 3)
+
+            await dump.aclose()
+            self.assertIn("closed", seen)
+
+            rows = await asyncio.wait_for(db.execute_fetchall("select 1"), timeout=1.0)
+            self.assertEqual(rows, [(1,)])
+
+    async def test_iterdump_max_queue_size_drain(self):
+        seen = []
+
+        class BoundedConnection(sqlite3.Connection):
+            def iterdump(self):
+                for i in range(40):
+                    seen.append(i)
+                    yield f"line-{i}"
+
+        async with aiosqlite.connect(":memory:", factory=BoundedConnection) as db:
+            dump = db.iterdump(max_queue_size=2)
+            self.assertEqual(await dump.__anext__(), "line-0")
+            await asyncio.sleep(0.05)
+            self.assertLessEqual(len(seen), 4)
+
+            lines = [line async for line in dump]
+            self.assertEqual(lines, [f"line-{i}" for i in range(1, 40)])
+            self.assertEqual(seen, list(range(40)))
+
+    async def test_iterdump_error_propagation(self):
+        class FailingConnection(sqlite3.Connection):
+            def iterdump(self):
+                yield "BEGIN TRANSACTION;"
+                raise sqlite3.DatabaseError("dump failed")
+
+        async with aiosqlite.connect(":memory:", factory=FailingConnection) as db:
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "dump failed"):
+                async for _ in db.iterdump():
+                    pass
+
+            self.assertEqual(await db.execute_fetchall("select 1"), [(1,)])
+
+    async def test_iterdump_invalid_max_queue_size(self):
+        async with aiosqlite.connect(":memory:") as db:
+            for bad_size in (0, -1, "10", True):
+                with self.assertRaises(ValueError):
+                    async for _ in db.iterdump(max_queue_size=bad_size):
+                        pass
+
     async def test_cursor_on_closed_connection(self):
         db = await aiosqlite.connect(self.db)
 

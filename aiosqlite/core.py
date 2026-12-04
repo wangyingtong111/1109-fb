@@ -11,7 +11,7 @@ import sqlite3
 from collections.abc import AsyncIterator, Generator, Iterable
 from functools import partial
 from pathlib import Path
-from queue import Empty, Queue, SimpleQueue
+from queue import SimpleQueue
 from threading import Thread
 from typing import Any, Callable, Literal, Optional, Union
 from warnings import warn
@@ -43,6 +43,24 @@ def set_exception(fut: asyncio.Future, e: BaseException) -> None:
 
 _STOP_RUNNING_SENTINEL = object()
 _TxQueue = SimpleQueue[tuple[Optional[asyncio.Future], Callable[[], Any]]]
+_DUMP_EXHAUSTED = object()
+_DUMP_END = object()
+_DEFAULT_DUMP_QUEUE_SIZE = 1
+
+
+def _advance_dump(dump_iterator: Generator[str, None, None]) -> Any:
+    """Advance a native ``iterdump`` generator by one line on the worker thread."""
+    try:
+        return next(dump_iterator)
+    except StopIteration:
+        return _DUMP_EXHAUSTED
+
+
+def _close_dump(dump_iterator: Generator[str, None, None]) -> None:
+    """Close a native ``iterdump`` generator on the worker thread."""
+    close = getattr(dump_iterator, "close", None)
+    if callable(close):
+        close()
 
 
 def _connection_worker_thread(tx: _TxQueue):
@@ -371,47 +389,90 @@ class Connection:
         """
         await self._execute(self._conn.set_authorizer, authorizer_callback)
 
-    async def iterdump(self) -> AsyncIterator[str]:
+    async def iterdump(
+        self, max_queue_size: Optional[int] = None
+    ) -> AsyncIterator[str]:
         """
         Return an async iterator to dump the database in SQL text format.
+
+        The native SQLite ``iterdump`` generator is created once and advanced
+        one line at a time on the connection's worker thread, preserving the
+        exact line format and the single export's read view.
+
+        ``max_queue_size`` bounds how many produced lines may wait in the
+        delivery buffer before the consumer reads them.  Production pauses
+        while the buffer is full, so a slow consumer cannot cause a large
+        export to accumulate in memory.  If the iterator is closed early,
+        the native dump generator is closed promptly and the worker thread
+        is released for other operations; remaining export lines are never
+        drained into memory.  When reading to the end, any error raised by
+        the SQLite dump generator is delivered to the caller.
+
+        When ``max_queue_size`` is omitted, a small one-line buffer is used.
+        Existing calls without the argument keep working unchanged.
 
         Example::
 
             async for line in db.iterdump():
                 ...
 
+            async for line in db.iterdump(max_queue_size=100):
+                ...
+
         """
-        dump_queue: Queue = Queue()
+        if max_queue_size is None:
+            max_queue_size = _DEFAULT_DUMP_QUEUE_SIZE
+        elif (
+            isinstance(max_queue_size, bool)
+            or not isinstance(max_queue_size, int)
+            or max_queue_size < 1
+        ):
+            raise ValueError("max_queue_size must be a positive integer")
 
-        def dumper():
-            try:
-                for line in self._conn.iterdump():
-                    dump_queue.put_nowait(line)
-                dump_queue.put_nowait(None)
+        dump_iterator = await self._execute(self._conn.iterdump)
+        dump_queue = asyncio.Queue(maxsize=max_queue_size)
+        producer = asyncio.ensure_future(
+            self._dump_produce(dump_iterator, dump_queue)
+        )
 
-            except Exception:
-                LOG.exception("exception while dumping db")
-                dump_queue.put_nowait(None)
-                raise
+        try:
+            while True:
+                item = await dump_queue.get()
+                if item is _DUMP_END:
+                    break
+                if isinstance(item, BaseException):
+                    raise item
+                yield item
+        finally:
+            producer.cancel()
+            await asyncio.gather(producer, return_exceptions=True)
 
-        fut = self._execute(dumper)
-        task = asyncio.ensure_future(fut)
+            # Reclaim the native generator on the worker thread so the dump
+            # stops immediately and the connection can serve other calls.
+            if self._running and self._connection is not None:
+                try:
+                    await self._execute(_close_dump, dump_iterator)
+                except Exception:
+                    LOG.exception("error while closing iterdump generator")
 
+    async def _dump_produce(
+        self,
+        dump_iterator: Generator[str, None, None],
+        dump_queue: asyncio.Queue,
+    ) -> None:
+        """Advance the native dump generator and feed the bounded queue."""
         while True:
             try:
-                line: Optional[str] = dump_queue.get_nowait()
-                if line is None:
-                    break
-                yield line
+                line = await self._execute(_advance_dump, dump_iterator)
+            except Exception as exc:
+                await dump_queue.put(exc)
+                return
 
-            except Empty:
-                if task.done():
-                    LOG.warning("iterdump completed unexpectedly")
-                    break
+            if line is _DUMP_EXHAUSTED:
+                await dump_queue.put(_DUMP_END)
+                return
 
-                await asyncio.sleep(0.01)
-
-        await task
+            await dump_queue.put(line)
 
     async def backup(
         self,
