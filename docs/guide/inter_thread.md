@@ -21,6 +21,41 @@ with rw_lock.read_lock():
     ...  # read access
 ```
 
+## Cancellable write waits
+
+A write wait can be abandoned from another thread by passing a
+`fasteners.CancellationToken`. On cancellation the request leaves the FIFO
+queue, so the remaining readers and writers no longer wait on it, and
+`acquire_write_lock` raises `fasteners.LockWaitCancelled` carrying the exact
+reason recorded by `cancel`. If the write lock had already been granted when
+the cancellation arrived, the call returns normally and the caller still owns
+(and must release) the lock. Omitting the token keeps the original,
+non-cancellable behaviour.
+
+```python
+import fasteners
+
+rw_lock = fasteners.ReaderWriterLock()
+token = fasteners.CancellationToken()
+
+# from another thread, e.g. when shutting down:
+# token.cancel("shutdown")
+
+try:
+    rw_lock.acquire_write_lock(token=token)
+except fasteners.LockWaitCancelled as exc:
+    print("gave up waiting:", exc.reason)
+else:
+    try:
+        ...  # write access
+    finally:
+        rw_lock.release_write_lock()
+
+# the same token works with the context manager
+with rw_lock.write_lock(token=token):
+    ...
+```
+
 ## (Lack of) Features
 
 Fasteners inter-thread readers writer lock is

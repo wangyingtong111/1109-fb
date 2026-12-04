@@ -3,6 +3,12 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
+  - Add a cancellable wait to the inter-thread `ReaderWriterLock`. Pass a
+    `fasteners.CancellationToken` to `acquire_write_lock` (or `write_lock`) to
+    abandon the wait from another thread; a cancelled request leaves the FIFO
+    queue and raises `fasteners.LockWaitCancelled` carrying the recorded
+    reason. Waits without a token keep the original behaviour, and a lock that
+    was already granted when cancellation arrives stays owned by the caller.
 
 ## [0.20]
   - InterProcessLock now catches OSError and handles BlockingIOError correctly.

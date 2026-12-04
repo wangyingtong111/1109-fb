@@ -21,6 +21,8 @@
 from __future__ import absolute_import
 
 from fasteners.lock import locked
+from fasteners.lock import CancellationToken
+from fasteners.lock import LockWaitCancelled
 from fasteners.lock import read_locked
 from fasteners.lock import ReaderWriterLock
 from fasteners.lock import try_lock
@@ -35,6 +37,8 @@ from fasteners.version import _VERSION as __version__
 
 __all__ = [
     '__version__',
+    'CancellationToken',
+    'LockWaitCancelled',
     'locked',
     'read_locked',
     'ReaderWriterLock',
