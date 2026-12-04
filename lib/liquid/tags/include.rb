@@ -59,21 +59,25 @@ module Liquid
         context.template_name = partial.name
         context.partial = true
 
-        context.stack do
-          @attributes.each do |key, value|
-            context[key] = context.evaluate(value)
-          end
+        collector = context.fragment_collector
+        render_partial = -> do
+          context.stack do
+            @attributes.each do |key, value|
+              context[key] = context.evaluate(value)
+            end
 
-          if variable.is_a?(Array)
-            variable.each do |var|
-              context[context_variable_name] = var
+            if variable.is_a?(Array)
+              variable.each do |var|
+                context[context_variable_name] = var
+                partial.render_to_output_buffer(context, output)
+              end
+            else
+              context[context_variable_name] = variable
               partial.render_to_output_buffer(context, output)
             end
-          else
-            context[context_variable_name] = variable
-            partial.render_to_output_buffer(context, output)
           end
         end
+        collector ? collector.with_partial(partial.name, &render_partial) : render_partial.call
       ensure
         context.template_name = old_template_name
         context.partial       = old_partial

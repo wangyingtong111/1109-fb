@@ -109,9 +109,21 @@ module Liquid
     end
 
     def render_to_output_buffer(context, output)
+      collector = context.fragment_collector
       obj = render(context)
-      render_obj_to_output(obj, output)
+
+      if collector
+        text = render_obj_to_s(obj)
+        output << text
+        collector.record(self, context, obj, text)
+      else
+        render_obj_to_output(obj, output)
+      end
+
       output
+    rescue => error
+      collector&.record_error(self, context, error)
+      raise
     end
 
     def render_obj_to_output(obj, output)
@@ -124,6 +136,34 @@ module Liquid
         end
       else
         output << Liquid::Utils.to_s(obj)
+      end
+    end
+
+    # Structured-only: the identity used to name the fragment this output
+    # delivers. Root variable outputs use their lookup path. Literal
+    # expressions (e.g. `{{ 'x' }}`) are namespaced separately so they never
+    # collide with assigned variables.
+    def fragment_key
+      @fragment_key ||=
+        if @name.is_a?(VariableLookup)
+          ([@name.name] + @name.lookups).map(&:to_s).reject(&:empty?).join('.')
+        else
+          "literal:#{@markup.strip}"
+        end
+    end
+
+    private
+
+    def render_obj_to_s(obj)
+      case obj
+      when NilClass
+        +''
+      when Array
+        result = +''
+        obj.each { |item| result << render_obj_to_s(item) }
+        result
+      else
+        Liquid::Utils.to_s(obj)
       end
     end
 

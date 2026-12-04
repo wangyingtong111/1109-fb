@@ -141,6 +141,105 @@ module Liquid
     def render(*args)
       return '' if @root.nil?
 
+      context, output = prepare_render(args)
+
+      # Retrying a render resets resource usage
+      context.resource_limits.reset
+
+      if @profiling && context.profiler.nil?
+        @profiler = context.profiler = Liquid::Profiler.new
+      end
+
+      context.template_name ||= name
+
+      previous_error_mode = context.registers.static[:template_error_mode]
+      context.registers.static[:template_error_mode] = @error_mode
+
+      begin
+        # render the nodelist.
+        @root.render_to_output_buffer(context, output || +'')
+      rescue Liquid::MemoryError => e
+        context.handle_error(e)
+      ensure
+        if previous_error_mode
+          context.registers.static[:template_error_mode] = previous_error_mode
+        else
+          context.registers.static.delete(:template_error_mode)
+        end
+        @errors = context.errors
+      end
+    end
+
+    # Structured counterpart of {#render}.
+    #
+    # It performs the exact same render as {#render} and returns the identical
+    # text in {FragmentRenderResult#output}, but additionally captures each
+    # output expression as a {Fragment} that retains the raw Ruby value
+    # (arrays stay arrays, empty values stay present). Opting in here is the
+    # only thing that changes behavior; plain {#render} remains string-only.
+    #
+    #   result = template.render_fragments('tasks' => ['A|B', 'C'], 'status' => 'ok')
+    #   result.output                       # => same string as template.render(...)
+    #   result.value('tasks')               # => ['A|B', 'C']
+    #
+    def render_fragments(*args)
+      return FragmentRenderResult.new(
+        output: +'', collector: FragmentCollector.new, errors: []
+      ) if @root.nil?
+
+      context, output_buffer = prepare_render(args)
+      collector = FragmentCollector.new
+      context.registers.static[FragmentCollector::REGISTER_KEY] = collector
+
+      context.resource_limits.reset
+
+      if @profiling && context.profiler.nil?
+        @profiler = context.profiler = Liquid::Profiler.new
+      end
+
+      context.template_name ||= name
+
+      previous_error_mode = context.registers.static[:template_error_mode]
+      context.registers.static[:template_error_mode] = @error_mode
+
+      output = output_buffer || +''
+      begin
+        @root.render_to_output_buffer(context, output)
+      rescue Liquid::MemoryError => e
+        context.handle_error(e)
+      ensure
+        if previous_error_mode
+          context.registers.static[:template_error_mode] = previous_error_mode
+        else
+          context.registers.static.delete(:template_error_mode)
+        end
+        @errors = context.errors
+      end
+
+      FragmentRenderResult.new(output: output, collector: collector, errors: context.errors.dup)
+    end
+
+    def render!(*args)
+      @rethrow_errors = true
+      render(*args)
+    end
+
+    def render_fragments!(*args)
+      @rethrow_errors = true
+      render_fragments(*args)
+    end
+
+    def render_to_output_buffer(context, output)
+      render(context, output: output)
+    end
+
+    private
+
+    # Builds the render context from the same argument shapes accepted by
+    # {#render} and returns it together with the caller supplied output buffer
+    # (if any). Shared by the text and structured render entry points so both
+    # observe identical variable, filter and register semantics.
+    def prepare_render(args)
       context = case args.first
       when Liquid::Context
         c = args.shift
@@ -180,43 +279,8 @@ module Liquid
         context.add_filters(args.pop)
       end
 
-      # Retrying a render resets resource usage
-      context.resource_limits.reset
-
-      if @profiling && context.profiler.nil?
-        @profiler = context.profiler = Liquid::Profiler.new
-      end
-
-      context.template_name ||= name
-
-      previous_error_mode = context.registers.static[:template_error_mode]
-      context.registers.static[:template_error_mode] = @error_mode
-
-      begin
-        # render the nodelist.
-        @root.render_to_output_buffer(context, output || +'')
-      rescue Liquid::MemoryError => e
-        context.handle_error(e)
-      ensure
-        if previous_error_mode
-          context.registers.static[:template_error_mode] = previous_error_mode
-        else
-          context.registers.static.delete(:template_error_mode)
-        end
-        @errors = context.errors
-      end
+      [context, output]
     end
-
-    def render!(*args)
-      @rethrow_errors = true
-      render(*args)
-    end
-
-    def render_to_output_buffer(context, output)
-      render(context, output: output)
-    end
-
-    private
 
     def configure_options(options)
       if (profiling = options[:profile])

@@ -82,6 +82,13 @@ module Liquid
       global_filter.nil? ? obj : global_filter.call(obj)
     end
 
+    # @return [Liquid::FragmentCollector, nil] the structured fragment
+    #   collector installed for a {Template#render_fragments} call, or nil for
+    #   an ordinary render.
+    def fragment_collector
+      registers.static[FragmentCollector::REGISTER_KEY]
+    end
+
     # are there any not handled interrupts?
     def interrupt?
       !@interrupts.empty?

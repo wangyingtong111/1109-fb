@@ -52,6 +52,48 @@ For standard use you can just pass it the content of a file and call render with
 @template.render('name' => 'tobi')                # => "hi tobi"
 ```
 
+### Structured fragment rendering
+
+`render` always returns the concatenated render output as a string. When an
+application also needs the structured values behind individual outputs (for
+example handing a list of task strings to a downstream job without re-parsing
+the rendered text), use `render_fragments`.
+
+It is opt-in: the same template renders to the exact same string, exposed as
+`output`, while each output expression is additionally captured as a fragment
+that retains its raw Ruby value. Arrays are preserved as arrays—elements are
+never flattened or split on a separator—and empty arrays and `nil` stay
+distinguishable from an output that never ran.
+
+```ruby
+template = Liquid::Template.parse("Tasks: {{ tasks }} | Status: {{ status }}")
+result   = template.render_fragments('tasks' => ['A|B', 'C'], 'status' => 'ok')
+
+result.output              # => "Tasks: A|BC | Status: ok" (same as #render)
+result.paths               # => ["tasks", "status"]
+result.value('tasks')      # => ["A|B", "C"]
+result.value('status')     # => "ok"
+result.fragment('tasks').type # => "array"
+```
+
+Asking for a path that no output produced raises
+`Liquid::FragmentNotFound`, rather than inferring a default from blank text:
+
+```ruby
+result = template.render_fragments('items' => [])
+result.produced?('items')        # => true
+result.value('items')            # => []
+result.produced?('never_used')   # => false
+result.value('never_used')       # => raises Liquid::FragmentNotFound
+```
+
+Outputs inside `{% capture %}` build their string but are not delivered as
+fragments; only the explicit output of the captured variable is recorded.
+Outputs produced by `{% render %}`/`{% include %}` partials are namespaced
+under the snippet name, and repeated outputs (loops or rendering the same
+snippet twice) receive unique paths while keeping their original value and
+order.
+
 ### Concept of Environments
 
 In Liquid, a "Environment" is a scoped environment that encapsulates custom tags, filters, and other configurations. This allows you to define and isolate different sets of functionality for different contexts, avoiding global overrides that can lead to conflicts and unexpected behavior.

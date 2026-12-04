@@ -51,7 +51,8 @@ module Liquid
 
     def render_to_output_buffer(context, output)
       context.resource_limits.with_capture do
-        capture_output = render(context)
+        collector = context.fragment_collector
+        capture_output = collector ? collector.with_capture { render(context) } : render(context)
         context.scopes.last[@to] = capture_output
       end
       output

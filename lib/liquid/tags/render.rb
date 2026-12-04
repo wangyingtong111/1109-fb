@@ -69,7 +69,14 @@ module Liquid
           inner_context[key] = context.evaluate(value)
         end
         inner_context[context_variable_name] = var unless var.nil?
-        partial.render_to_output_buffer(inner_context, output)
+        collector = context.fragment_collector
+        if collector
+          collector.with_partial(partial.name) do
+            partial.render_to_output_buffer(inner_context, output)
+          end
+        else
+          partial.render_to_output_buffer(inner_context, output)
+        end
         forloop&.send(:increment!)
       }
 
