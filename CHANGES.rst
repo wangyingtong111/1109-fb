@@ -5,6 +5,17 @@ Version 3.3.3
 
 Unreleased
 
+- :class:`~fields.SelectField` callable ``choices`` now follow a scoped
+  snapshot convention. The callable result is materialized once per form
+  processing cycle on first read and reused by every later read (rendering,
+  validation and explanation), so a one-shot generator is consumed at most
+  once per cycle. A callable raising while building its options no longer
+  leaves a half-populated candidate list; resolution is retried from scratch
+  on the next cycle or refresh, while a failed refresh keeps the previous
+  snapshot readable. Add :meth:`~fields.SelectField.refresh_choices` to start
+  a new snapshot scope for a single field without re-reading the form's other
+  choice providers. Static choices and directly assigned ``choices`` are
+  unchanged.
 - Fix :class:`~fields.SelectField` shorthand ``{value: label}`` choices
   with lazy labels, such as Flask-Babel's ``lazy_gettext``. Each character
   of the label was rendered as an option of an optgroup.

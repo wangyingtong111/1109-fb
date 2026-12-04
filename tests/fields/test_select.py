@@ -11,6 +11,8 @@ from wtforms.fields import Choice
 from wtforms.fields import enum_choices
 from wtforms.fields import enum_coerce
 from wtforms.fields import Field
+from wtforms.fields import FieldList
+from wtforms.fields import FormField
 from wtforms.fields import SelectChoice
 from wtforms.fields import SelectField
 from wtforms.fields import StringField
@@ -985,3 +987,309 @@ def test_invalid_value_type():
     assert form.a.data is None
     assert not form.validate()
     assert form.a.errors == ["Invalid Choice: could not coerce."]
+
+
+# ---------------------------------------------------------------------------
+# Scoped snapshot convention for callable ``choices``
+# ---------------------------------------------------------------------------
+
+
+def test_callable_generator_consumed_once_per_scope():
+    """A one-shot generator is materialized once and reused for every read
+    (rendering, validation, explanation) within the same scope."""
+    consumed = []
+
+    def gen_choices(form, field):
+        for value in ("e", "w"):
+            consumed.append(value)
+            yield value
+
+    F = make_form(a=SelectField(choices=gen_choices))
+    form = F(DummyPostData(a=["w"]))
+
+    first = form.a.choices
+    assert first == ["e", "w"]
+    # Rendering, validation and another read all reuse the same snapshot.
+    assert [c.value for c in form.a.iter_choices()] == ["e", "w"]
+    assert form.validate()
+    assert form.a.choices is first
+    assert consumed == ["e", "w"]
+
+
+def test_refresh_choices_rebuilds_snapshot_and_consumes_generator_again():
+    """Each snapshot scope consumes its own generator exactly once; the first
+    explanation keeps reading the old snapshot after a scoped refresh."""
+    rounds = []
+
+    def region_choices(form, field):
+        rounds.append(form.region.data)
+        value = form.region.data
+        yield value
+
+    F = make_form(
+        region=StringField(),
+        measure=SelectField(choices=region_choices),
+    )
+    form = F(DummyPostData(region=["east"], measure=["east"]))
+
+    first_snapshot = form.measure.choices
+    assert first_snapshot == ["east"]
+    first_explanation = list(form.measure.iter_choices())
+
+    # A corrected precondition invalidates only this field's snapshot.
+    form.region.data = "west"
+    form.measure.refresh_choices()
+
+    # The first explanation still renders against the snapshot it was built on.
+    assert [c.value for c in first_explanation] == ["east"]
+
+    second_snapshot = form.measure.choices
+    assert second_snapshot == ["west"]
+    assert second_snapshot is not first_snapshot
+    assert form.measure.data == "east"
+    # Validation and rendering now use the W snapshot.
+    assert not form.validate()
+    form.measure.data = "west"
+    assert form.validate()
+    assert [c.value for c in form.measure.iter_choices()] == ["west"]
+    assert rounds == ["east", "west"]
+
+
+def test_refresh_choices_does_not_touch_other_providers():
+    """Refreshing one field leaves another callable provider's snapshot and
+    its generator untouched."""
+    other_calls = {"n": 0}
+
+    def other(form, field):
+        other_calls["n"] += 1
+        return ["x", "y"]
+
+    F = make_form(
+        a=SelectField(choices=lambda: ["a", "b"]),
+        b=SelectField(choices=other),
+    )
+    form = F()
+    assert form.a.choices == ["a", "b"]
+    assert form.b.choices == ["x", "y"]
+
+    form.a.refresh_choices()
+    assert form.a.choices == ["a", "b"]
+    assert form.b.choices == ["x", "y"]
+    assert other_calls["n"] == 1
+
+
+def test_refresh_choices_is_lazy_and_keeps_old_snapshot_until_read():
+    """``refresh_choices`` only marks the snapshot pending: the callable runs
+    on the next read and the old snapshot stays available in the meantime."""
+    calls = {"n": 0}
+
+    def choices(form, field):
+        calls["n"] += 1
+        return [calls["n"]]
+
+    F = make_form(a=SelectField(choices=choices))
+    form = F()
+    old = form.a.choices
+    assert old == [1]
+
+    form.a.refresh_choices()
+    assert calls["n"] == 1
+    assert form.a.choices == [2]
+
+
+def test_refresh_choices_ignores_static_and_assigned_choices():
+    """Plain static choices and directly assigned choices keep working and are
+    not turned into callable snapshots by ``refresh_choices``."""
+    F = make_form(
+        static=SelectField(choices=[SelectChoice("s")]),
+        assigned=SelectField(choices=lambda: ["old"]),
+    )
+    form = F()
+    form.assigned.choices = ["new"]
+
+    form.static.refresh_choices()
+    form.assigned.refresh_choices()
+
+    assert form.static.choices == [SelectChoice("s")]
+    assert form.assigned.choices == ["new"]
+
+
+def test_callable_exception_retries_without_half_snapshot():
+    """A callable raising while producing a generator leaves no partial
+    candidate list; after the business input is fixed the next read retries."""
+    attempts = []
+
+    def flaky(form, field):
+        attempts.append(list(form.tags.data))
+        yield "keep"
+        if form.tags.data == ("boom",):
+            raise RuntimeError("missing prerequisite")
+        yield "done"
+
+    F = make_form(
+        tags=StringField(),
+        a=SelectField(choices=flaky),
+    )
+    form = F()
+    form.tags.data = ("boom",)
+
+    with pytest.raises(RuntimeError, match="missing prerequisite"):
+        form.a.choices
+    # The half-consumed generator never became the published snapshot.
+    assert form.a._choices_snapshot is None
+
+    # Correct the prerequisite and retry: the generator runs a fresh round.
+    form.tags.data = ("ok",)
+    assert form.a.choices == ["keep", "done"]
+    assert attempts == [["boom"], ["ok"]]
+
+
+def test_callable_exception_keeps_previous_snapshot_readable():
+    """When a refresh fails, the snapshot from the previous scope stays
+    readable until a later resolution succeeds."""
+    state = {"fail": False}
+
+    def choices(form, field):
+        if state["fail"]:
+            raise RuntimeError("backend down")
+        return ["a", "b"]
+
+    F = make_form(a=SelectField(choices=choices))
+    form = F()
+    previous = form.a.choices
+    assert previous == ["a", "b"]
+
+    state["fail"] = True
+    form.a.refresh_choices()
+    with pytest.raises(RuntimeError, match="backend down"):
+        form.a.choices
+    assert form.a.choices is previous
+
+    state["fail"] = False
+    assert form.a.choices == ["a", "b"]
+
+
+def test_cleared_value_is_distinct_from_stale_value():
+    """An explicit ``None`` (cleared) must not be confused with a stale value
+    that merely dropped out of the refreshed list; neither auto-selects the
+    first candidate."""
+
+    def choices(form, field):
+        return form.allowed.data
+
+    class ScopeForm(Form):
+        allowed = StringField()
+        a = SelectField(choices=choices)
+
+    form = ScopeForm(DummyPostData(allowed=[], a=["old"]))
+    form.allowed.data = ["old", "new"]
+    assert form.a.choices == ["old", "new"]
+
+    # The option disappears, but the bound value is preserved, not reset.
+    form.allowed.data = ["new"]
+    form.a.refresh_choices()
+    assert form.a.choices == ["new"]
+    assert form.a.data == "old"
+    assert not form.validate()
+    assert form.a.errors == ["Not a valid choice."]
+    assert not any(c.selected for c in form.a.iter_choices())
+
+    # Explicitly clearing the value is a separate, recognizable state.
+    form.a.data = None
+    assert form.a.data is None
+    assert not any(c.selected for c in form.a.iter_choices())
+
+
+def test_snapshots_are_scoped_per_field_and_refresh_is_targeted():
+    """Two providers sharing one dictionary source keep independent snapshots:
+    changing one sub-table only refreshes that field, the other keeps its
+    bound explanation."""
+    dictionary = {
+        "east": ["E1", "E2"],
+        "west": ["W1", "W2"],
+    }
+
+    def project_choices(form, field):
+        return list(dictionary[form.region.data])
+
+    def row_choices(form, field):
+        # The allowed values additionally depend on the row's own project.
+        selected_project = form.project.data
+        return [
+            value
+            for value in dictionary[form.region.data]
+            if value != selected_project
+        ]
+
+    F = make_form(
+        region=StringField(),
+        project=SelectField(choices=project_choices),
+        row=SelectField(choices=row_choices),
+    )
+    form = F(DummyPostData(region=["east"], project=["E1"], row=["E2"]))
+
+    bound_project = form.project.choices
+    bound_row = form.row.choices
+    assert bound_project == ["E1", "E2"]
+    assert bound_row == ["E2"]
+
+    # Outer department changes; only the refreshed provider re-enumerates.
+    form.region.data = "west"
+    form.project.refresh_choices()
+    assert form.project.choices == ["W1", "W2"]
+    # The other sub-table still explains itself against its old dependencies.
+    assert form.row.choices is bound_row
+    assert form.row.choices == ["E2"]
+
+
+def test_new_fieldlist_entry_snapshots_current_dictionary_then_row_filter():
+    """A freshly added sub-table entry first resolves the dictionary applicable
+    to this round, then confirms the row-specific allowed values; unconfirmed
+    background choices never swap the selection to the first candidate."""
+    dictionary = {"p1": ["a", "b"], "p2": ["c"]}
+
+    def allowed_for_row(form, field):
+        project = form.project.data
+        return list(dictionary.get(project, ()))
+
+    RowForm = make_form(
+        project=StringField(),
+        pick=SelectField(choices=allowed_for_row),
+    )
+    F = make_form(rows=FieldList(FormField(RowForm)))
+    form = F()
+
+    entry = form.rows.append_entry(data={"project": "p1", "pick": "b"})
+    assert entry.form.pick.choices == ["a", "b"]
+    assert entry.form.pick.data == "b"
+    # The bound value is kept even though "a" is the first candidate.
+    selected = [c for c in entry.form.pick.iter_choices() if c.selected]
+    assert [c.value for c in selected] == ["b"]
+
+    other = form.rows.append_entry(data={"project": "p2", "pick": "c"})
+    assert other.form.pick.choices == ["c"]
+    # Entries hold independent snapshots; the first one is untouched.
+    assert entry.form.pick.choices == ["a", "b"]
+
+
+def test_post_process_refresh_failure_remains_retryable():
+    """A failing callable during a post_process-driven round still retries
+    cleanly after the prerequisite input is supplied, with no half snapshot."""
+    state = {"ready": False}
+
+    def choices(form, field):
+        if not state["ready"]:
+            raise ValueError("prerequisite missing")
+        yield "only"
+
+    F = make_form(a=SelectField(choices=choices))
+    form = F()
+    form.post_process()
+
+    with pytest.raises(ValueError, match="prerequisite missing"):
+        form.a.choices
+    assert form.a._choices_snapshot is None
+
+    state["ready"] = True
+    assert form.a.choices == ["only"]
+

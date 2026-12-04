@@ -363,8 +363,25 @@ Choice Fields
             form = UserDetails(request.POST, obj=user)
 
     Note we passed a callable to `choices` rather than a static list; it
-    produces fresh options per request. Its result is cached. Calling
-    :meth:`~wtforms.form.BaseForm.post_process` again refreshes it.
+    produces fresh options per request.
+
+    **Callable choices are scoped snapshots.** The callable runs once per form
+    processing cycle, the first time the choices are read, and its result is
+    materialized into a snapshot. Every later read in that cycle — rendering,
+    ``pre_validate`` and any explanation you build from the choices — reuses
+    the same snapshot. This makes one-shot generators safe: the iterable is
+    consumed at most once per cycle instead of being exhausted by the first
+    read. The result is fully built before it is published, so a callable that
+    raises leaves no half-populated candidate list; the next cycle (or an
+    explicit refresh) retries it from scratch after the missing business input
+    has been supplied.
+
+    Call :meth:`~wtforms.fields.SelectField.refresh_choices` on a single field
+    to start a new snapshot scope for that field only, for example after a
+    prerequisite field has been corrected. Other choice providers keep their
+    current snapshot and are not re-read. Calling
+    :meth:`~wtforms.form.BaseForm.post_process` again marks every callable
+    choice field pending, which likewise re-resolves lazily on its next read.
 
     If the choices depend on data only available in the view, you can instead
     assign `form.group_id.choices` after instantiation. A list assigned this

@@ -392,40 +392,116 @@ class SelectField(SelectFieldBase):
         self.coerce = coerce
         if callable(choices):
             self._choices_callable = choices
-            self._choices_stale = True
-            self._choices = None
+            self._choices_pending = True
+            self._choices_failed = False
+            self._choices_snapshot = None
         else:
             self._choices_callable = None
-            self._choices_stale = False
+            self._choices_pending = False
+            self._choices_failed = False
             if choices is None:
-                self._choices = None
+                self._choices_snapshot = None
             else:
                 self._warn_legacy_choices(choices)
-                self._choices = (
+                self._choices_snapshot = (
                     dict(choices) if isinstance(choices, dict) else list(choices)
                 )
+        self._choices_resolving = False
         self.validate_choice = validate_choice
         self.invalid_value_message = invalid_value_message
         self.invalid_choice_message = invalid_choice_message
 
     @property
     def choices(self):
-        """The field's choices, resolved from the callable on first read."""
-        if self._choices_stale:
-            self._choices_stale = False
-            self._choices = self._invoke_choices_callback(self._choices_callable)
-        return self._choices
+        """The field's choices.
+
+        When ``choices`` is a callable, its result is resolved once and kept
+        as an immutable snapshot for the current scope (a form processing
+        cycle). Every later read — rendering, ``pre_validate`` and any
+        explanation receipt — reuses that same snapshot, so a one-shot
+        generator is consumed at most once per scope. The callable output is
+        materialized before the snapshot is published, so a callable raising
+        mid-iteration leaves no half-built candidate list behind. The first
+        failed scope re-raises on every read until the input is fixed and the
+        scope is retried; a failed *refresh* keeps the previous snapshot
+        readable.
+
+        Call :meth:`refresh_choices` to start a new snapshot scope for this
+        field only; other choice providers keep their current snapshot.
+        """
+        if self._choices_pending and self._choices_callable is not None:
+            self._resolve_choices()
+        elif self._choices_failed:
+            # The first scope never produced a snapshot: surface the failure
+            # on every read so the missing business input is not hidden.
+            self._resolve_choices()
+        return self._choices_snapshot
 
     @choices.setter
     def choices(self, value):
         if callable(value):
             self._choices_callable = value
-            self._choices_stale = True
-            self._choices = None
+            self._choices_pending = True
+            self._choices_failed = False
+            self._choices_snapshot = None
         else:
             self._choices_callable = None
-            self._choices_stale = False
-            self._choices = value
+            self._choices_pending = False
+            self._choices_failed = False
+            self._choices_snapshot = value
+        self._choices_resolving = False
+
+    def _resolve_choices(self):
+        """Invoke the callable and publish an atomic, materialized snapshot.
+
+        The callable output is fully materialized before the snapshot is
+        published, so a failure leaves no half-built candidate list. On
+        failure the pending flag is cleared: with no previous snapshot the
+        failure re-raises on every read, while a refresh failure falls back
+        to the previous snapshot. Marking the field pending again (via
+        :meth:`refresh_choices` or :meth:`post_process`) retries the whole
+        resolution. A callable re-entering ``choices`` while its own
+        resolution is in flight gets the current snapshot instead of
+        recursing.
+        """
+        if self._choices_resolving:
+            return
+        self._choices_resolving = True
+        try:
+            resolved = self._invoke_choices_callback(self._choices_callable)
+            snapshot = self._materialize_choices(resolved)
+        except BaseException:
+            self._choices_pending = False
+            self._choices_failed = self._choices_snapshot is None
+            self._choices_resolving = False
+            raise
+        self._choices_snapshot = snapshot
+        self._choices_pending = False
+        self._choices_failed = False
+        self._choices_resolving = False
+
+    @staticmethod
+    def _materialize_choices(choices):
+        """Consume any one-shot iterable once into a reusable container."""
+        if choices is None or isinstance(
+            choices, (list, tuple, dict, str, bytes)
+        ):
+            return choices
+        return list(choices)
+
+    def refresh_choices(self):
+        """Mark this field's callable ``choices`` for a scoped re-resolution.
+
+        The callable is not invoked here; it runs again on the next read of
+        :attr:`choices`, producing a fresh snapshot without re-reading any
+        other choice provider on the form. Already-published snapshots of
+        other fields stay valid. Fields whose ``choices`` are a plain value
+        rather than a callable are unaffected.
+        """
+        if self._choices_callable is not None:
+            self._choices_pending = True
+            self._choices_failed = False
+            self._choices_resolving = False
 
     def iter_choices(self):
         choices = self._choices_from_input(self.choices) or []
@@ -462,7 +538,9 @@ class SelectField(SelectFieldBase):
     def post_process(self, formdata=None):
         super().post_process(formdata)
         if self._choices_callable is not None:
-            self._choices_stale = True
+            self._choices_pending = True
+            self._choices_failed = False
+            self._choices_resolving = False
 
     def process_data(self, value):
         try:
