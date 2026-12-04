@@ -6,8 +6,19 @@ import stat
 import sys
 import tempfile
 from collections import OrderedDict
+from collections.abc import MutableMapping
 from contextlib import contextmanager
-from typing import IO, Dict, Iterable, Iterator, Mapping, Optional, Tuple, Union
+from typing import (
+    IO,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    Mapping,
+    Optional,
+    Tuple,
+    Union,
+)
 
 from .parser import Binding, parse_stream
 from .variables import parse_variables
@@ -17,6 +28,68 @@ from .variables import parse_variables
 StrPath = Union[str, "os.PathLike[str]"]
 
 logger = logging.getLogger(__name__)
+
+
+def _normalizer_for_target(target: Optional[str]) -> Optional[Callable[[str], str]]:
+    """
+    Return the function normalizing variable names for the given target
+    platform, or `None` for the historical case-sensitive behavior.
+
+    Windows compares environment variable names case-insensitively, with an
+    upper-case mapping (as does `os.environ` on that platform).
+
+    The target is always chosen by the caller; it is never inferred from the
+    platform this code runs on, so a preview produced on one machine matches
+    what another machine will observe.
+    """
+    if target is None or target == "posix":
+        return None
+    if target == "windows":
+        return str.upper
+    raise ValueError(f"Unknown target: {target!r} (expected 'posix' or 'windows')")
+
+
+class _NormalizedMapping(MutableMapping[str, Optional[str]]):
+    """
+    A mapping comparing keys after normalization, used to resolve variables
+    the way the target platform would.
+    """
+
+    def __init__(self, normalize: Callable[[str], str]) -> None:
+        self._normalize = normalize
+        self._data: Dict[str, Optional[str]] = {}
+
+    def __getitem__(self, key: str) -> Optional[str]:
+        return self._data[self._normalize(key)]
+
+    def __setitem__(self, key: str, value: Optional[str]) -> None:
+        self._data[self._normalize(key)] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self._data[self._normalize(key)]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._data)
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+
+def _log_target_override(
+    target: Optional[str],
+    name: str,
+    line: Optional[int],
+    previous: str,
+    previous_line: Optional[int],
+) -> None:
+    logger.info(
+        "python-dotenv: target %s treats %s from line %s as overriding %s from line %s",
+        target,
+        name,
+        line,
+        previous,
+        previous_line,
+    )
 
 
 def _load_dotenv_disabled() -> bool:
@@ -48,6 +121,7 @@ class DotEnv:
         encoding: Optional[str] = None,
         interpolate: bool = True,
         override: bool = True,
+        target: Optional[str] = None,
     ) -> None:
         self.dotenv_path: Optional[StrPath] = dotenv_path
         if isinstance(dotenv_path, str):
@@ -60,6 +134,8 @@ class DotEnv:
         self.encoding: Optional[str] = encoding
         self.interpolate: bool = interpolate
         self.override: bool = override
+        self.target: Optional[str] = target
+        self._normalize = _normalizer_for_target(target)
 
     @contextmanager
     def _get_stream(self) -> Iterator[IO[str]]:
@@ -81,22 +157,33 @@ class DotEnv:
         if self._dict is not None:
             return self._dict
 
-        raw_values = self.parse()
+        raw_values = self._parse_with_lines()
 
         if self.interpolate:
-            self._dict = OrderedDict(
-                resolve_variables(raw_values, override=self.override)
+            resolved = resolve_variables(
+                raw_values,
+                override=self.override,
+                target=self.target,
+                verbose=self.verbose,
             )
         else:
-            self._dict = OrderedDict(raw_values)
+            resolved = _merge_declarations(
+                raw_values, target=self.target, verbose=self.verbose
+            )
+
+        self._dict = OrderedDict(resolved)
 
         return self._dict
 
     def parse(self) -> Iterator[Tuple[str, Optional[str]]]:
+        for key, value, _line in self._parse_with_lines():
+            yield key, value
+
+    def _parse_with_lines(self) -> Iterator[Tuple[str, Optional[str], int]]:
         with self._get_stream() as stream:
             for mapping in with_warn_for_invalid_lines(parse_stream(stream)):
                 if mapping.key is not None:
-                    yield mapping.key, mapping.value
+                    yield mapping.key, mapping.value, mapping.original.line
 
     def set_as_environment_variables(self) -> bool:
         """
@@ -117,7 +204,13 @@ class DotEnv:
         """ """
         data = self.dict()
 
-        if key in data:
+        normalize = self._normalize
+        if normalize is not None:
+            normalized = normalize(key)
+            for name, value in data.items():
+                if normalize(name) == normalized:
+                    return value
+        elif key in data:
             return data[key]
 
         if self.verbose:
@@ -331,17 +424,36 @@ def unset_key(
 
 
 def resolve_variables(
-    values: Iterable[Tuple[str, Optional[str]]],
+    values: Iterable[Tuple[str, Optional[str], Optional[int]]],
     override: bool,
+    target: Optional[str] = None,
+    verbose: bool = False,
 ) -> Mapping[str, Optional[str]]:
-    new_values: Dict[str, Optional[str]] = {}
+    """
+    Interpolate variables in declaration order and return the layered values.
 
-    for name, value in values:
+    `values` yields `(name, value, line)` triples; the line is only used to
+    point back to the source declaration in verbose logs. With a case-
+    insensitive `target`, declarations are merged and the original spelling
+    and line of the winning declaration are kept for the result and the log.
+    """
+    normalize = _normalizer_for_target(target)
+    new_values: Dict[str, Optional[str]] = {}
+    spellings: Dict[str, str] = {}
+    lines: Dict[str, Optional[int]] = {}
+
+    for item in values:
+        name, value = item[0], item[1]
+        line = item[2] if len(item) > 2 else None
         if value is None:
             result = None
         else:
             atoms = parse_variables(value)
-            env: Dict[str, Optional[str]] = {}
+            env: MutableMapping[str, Optional[str]]
+            if normalize is None:
+                env = {}
+            else:
+                env = _NormalizedMapping(normalize)
             if override:
                 env.update(os.environ)  # type: ignore
                 env.update(new_values)
@@ -350,9 +462,56 @@ def resolve_variables(
                 env.update(os.environ)  # type: ignore
             result = "".join(atom.resolve(env) for atom in atoms)
 
-        new_values[name] = result
+        if normalize is None:
+            new_values[name] = result
+        else:
+            normalized = normalize(name)
+            if normalized in new_values and verbose:
+                _log_target_override(
+                    target, name, line, spellings[normalized], lines[normalized]
+                )
+            new_values[normalized] = result
+            spellings[normalized] = name
+            lines[normalized] = line
 
-    return new_values
+    if normalize is None:
+        return new_values
+
+    return OrderedDict(
+        (spellings[normalized], value) for normalized, value in new_values.items()
+    )
+
+
+def _merge_declarations(
+    values: Iterable[Tuple[str, Optional[str], Optional[int]]],
+    target: Optional[str],
+    verbose: bool,
+) -> Iterator[Tuple[str, Optional[str]]]:
+    """
+    Yield declarations after applying the target platform's comparison rules:
+    declarations whose names are equal under those rules are merged, and the
+    last declaration wins with its original spelling preserved.
+    """
+    normalize = _normalizer_for_target(target)
+    if normalize is None:
+        for item in values:
+            yield item[0], item[1]
+        return
+
+    merged: Dict[str, Tuple[str, Optional[str]]] = {}
+    lines: Dict[str, Optional[int]] = {}
+    for item in values:
+        name, value = item[0], item[1]
+        line = item[2] if len(item) > 2 else None
+        normalized = normalize(name)
+        if normalized in merged and verbose:
+            _log_target_override(
+                target, name, line, merged[normalized][0], lines[normalized]
+            )
+        merged[normalized] = (name, value)
+        lines[normalized] = line
+
+    yield from merged.values()
 
 
 def _walk_to_root(path: str) -> Iterator[str]:
@@ -485,6 +644,7 @@ def dotenv_values(
     verbose: bool = False,
     interpolate: bool = True,
     encoding: Optional[str] = "utf-8",
+    target: Optional[str] = None,
 ) -> Dict[str, Optional[str]]:
     """
     Parse a .env file and return its content as a dict.
@@ -500,6 +660,14 @@ def dotenv_values(
         verbose: Whether to output a warning if the .env file is missing.
         interpolate: Whether to interpolate variables using POSIX variable expansion.
         encoding: Encoding to be used to read the file.
+        target: Platform whose comparison rules are applied to variable names,
+            both when interpolating and when layering declarations. With
+            `"windows"`, names are compared case-insensitively and the last
+            declaration wins, keeping its original spelling; with `"posix"`
+            (the default), names are case-sensitive and different spellings
+            coexist. The platform of the machine running this code is never
+            taken into account, so the returned dict can be passed as-is to a
+            subprocess on the target platform.
 
     If both `dotenv_path` and `stream` are `None`, `find_dotenv()` is used to find the
     .env file.
@@ -514,6 +682,7 @@ def dotenv_values(
         interpolate=interpolate,
         override=True,
         encoding=encoding,
+        target=target,
     ).dict()
 
 

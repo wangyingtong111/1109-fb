@@ -93,12 +93,24 @@ def stream_file(path: os.PathLike) -> Iterator[IO[str]]:
     help="The format in which to display the list. Default format is simple, "
     "which displays name=value without quotes.",
 )
-def list_values(ctx: click.Context, output_format: str) -> None:
+@click.option(
+    "--target",
+    "target",
+    default=None,
+    type=click.Choice(["posix", "windows"]),
+    help="Platform whose comparison rules are applied to variable names. "
+    "With 'windows', names differing only in case are merged and the last "
+    "declaration wins. Defaults to case-sensitive 'posix' behavior, "
+    "regardless of the platform this command runs on.",
+)
+def list_values(
+    ctx: click.Context, output_format: str, target: Optional[str]
+) -> None:
     """Display all the stored key/value."""
     file = ctx.obj["FILE"]
 
     with stream_file(file) as stream:
-        values = dotenv_values(stream=stream)
+        values = dotenv_values(stream=stream, target=target)
 
     if output_format == "json":
         click.echo(json.dumps(values, indent=2, sort_keys=True))
@@ -190,17 +202,33 @@ def unset(ctx: click.Context, key: Any) -> None:
     default=True,
     help="Override variables from the environment file with those from the .env file.",
 )
+@click.option(
+    "--target",
+    "target",
+    default=None,
+    type=click.Choice(["posix", "windows"]),
+    help="Platform whose comparison rules are applied to variable names. "
+    "With 'windows', names differing only in case are merged and the last "
+    "declaration wins. Defaults to case-sensitive 'posix' behavior, "
+    "regardless of the platform this command runs on.",
+)
 @click.argument("commandline", nargs=-1, type=click.UNPROCESSED)
-def run(ctx: click.Context, override: bool, commandline: tuple[str, ...]) -> None:
+def run(
+    ctx: click.Context,
+    override: bool,
+    target: Optional[str],
+    commandline: tuple[str, ...],
+) -> None:
     """Run command with environment variables present."""
     file = ctx.obj["FILE"]
     if not os.path.isfile(file):
         raise click.BadParameter(
             f"Invalid value for '-f' \"{file}\" does not exist.", ctx=ctx
         )
+    dotenv_file = DotEnv(file, override=override, encoding="utf-8", target=target)
     dotenv_as_dict = {
         k: v
-        for (k, v) in DotEnv(file, override=override, encoding="utf-8").dict().items()
+        for (k, v) in dotenv_file.dict().items()
         if v is not None and (override or k not in os.environ)
     }
 

@@ -948,3 +948,137 @@ def test_dotenv_values_empty_value_with_inline_comment(string, expected):
     result = dotenv.dotenv_values(stream=io.StringIO(string))
 
     assert result == expected
+
+
+def test_dotenv_values_target_windows_merges_case_insensitively():
+    with mock.patch.dict(os.environ, {}, clear=True):
+        result = dotenv.dotenv_values(
+            stream=io.StringIO("Mode=first\nMODE=second\nDERIVED=${Mode}\n"),
+            target="windows",
+        )
+
+    assert result == {"MODE": "second", "DERIVED": "second"}
+
+
+@pytest.mark.parametrize("target", [None, "posix"])
+def test_dotenv_values_case_sensitive_target_keeps_spellings_separate(target):
+    with mock.patch.dict(os.environ, {}, clear=True):
+        result = dotenv.dotenv_values(
+            stream=io.StringIO("Mode=first\nMODE=second\nDERIVED=${Mode}\n"),
+            target=target,
+        )
+
+    assert result == {"Mode": "first", "MODE": "second", "DERIVED": "first"}
+
+
+def test_dotenv_values_unknown_target_rejected():
+    with pytest.raises(ValueError, match="Unknown target"):
+        dotenv.dotenv_values(stream=io.StringIO("a=b\n"), target="amiga")
+
+
+def test_dotenv_values_target_windows_matches_environment_case_insensitively():
+    # The platform of the machine running the preview must not matter: the
+    # environment is looked up with the target's comparison rules.
+    with mock.patch.dict(os.environ, {"MODE": "from-env"}, clear=True):
+        result = dotenv.dotenv_values(
+            stream=io.StringIO("a=${Mode}\n"), target="windows"
+        )
+
+    assert result == {"a": "from-env"}
+
+
+def test_dotenv_values_target_windows_file_wins_over_environment():
+    with mock.patch.dict(os.environ, {"mode": "from-env"}, clear=True):
+        result = dotenv.dotenv_values(
+            stream=io.StringIO("MODE=from-file\na=${mode}\n"), target="windows"
+        )
+
+    assert result == {"MODE": "from-file", "a": "from-file"}
+
+
+def test_dotenv_target_windows_no_override_environment_wins():
+    with mock.patch.dict(os.environ, {"MODE": "from-env"}, clear=True):
+        result = DotEnv(
+            None,
+            stream=io.StringIO("Mode=from-file\na=${Mode}\n"),
+            override=False,
+            target="windows",
+        ).dict()
+
+    assert result == {"Mode": "from-file", "a": "from-env"}
+
+
+def test_dotenv_values_target_windows_without_interpolation():
+    result = dotenv.dotenv_values(
+        stream=io.StringIO("Mode=first\nMODE=second\n"),
+        interpolate=False,
+        target="windows",
+    )
+
+    assert result == {"MODE": "second"}
+
+
+def test_dotenv_values_target_windows_valueless_declaration():
+    result = dotenv.dotenv_values(
+        stream=io.StringIO("MODE=second\nMode\n"), target="windows"
+    )
+
+    assert result == {"Mode": None}
+
+
+def test_dotenv_get_target_windows_case_insensitive(dotenv_path):
+    dotenv_path.write_text("Mode=first\nMODE=second\n")
+    dotenv_obj = DotEnv(dotenv_path, target="windows")
+
+    assert dotenv_obj.get("mode") == "second"
+    assert dotenv_obj.get("MODE") == "second"
+    assert dotenv_obj.get("missing") is None
+
+
+def test_dotenv_values_target_windows_logs_override_provenance(caplog):
+    with caplog.at_level(logging.INFO, logger="dotenv.main"):
+        dotenv.dotenv_values(
+            stream=io.StringIO("Mode=first\nMODE=second\n"),
+            verbose=True,
+            target="windows",
+        )
+
+    assert caplog.messages == [
+        "python-dotenv: target windows treats MODE from line 2 "
+        "as overriding Mode from line 1"
+    ]
+
+
+def test_dotenv_values_target_windows_not_verbose_no_log(caplog):
+    with caplog.at_level(logging.INFO, logger="dotenv.main"):
+        dotenv.dotenv_values(
+            stream=io.StringIO("Mode=first\nMODE=second\n"), target="windows"
+        )
+
+    assert caplog.messages == []
+
+
+def test_dotenv_values_target_windows_map_passed_to_subprocess(tmp_path):
+    # The synthesized map decided by the preview is handed to the child
+    # process as-is; the parent never touches its own os.environ.
+    with mock.patch.dict(os.environ, {}, clear=True):
+        values = dotenv.dotenv_values(
+            stream=io.StringIO("Mode=first\nMODE=second\nDERIVED=${Mode}\n"),
+            target="windows",
+        )
+
+    env = {k: v for k, v in values.items() if v is not None}
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import os; print(os.environ['MODE']); print(os.environ['DERIVED'])",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert result.stdout == "second\nsecond\n"
+    assert "MODE" not in os.environ

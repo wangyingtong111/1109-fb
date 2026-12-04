@@ -232,6 +232,39 @@ values defined in the following list:
 - Default value, if provided.
 - Empty string.
 
+### Target platform
+
+When the configuration is generated for another machine, `dotenv_values`
+accepts a `target` parameter (`"posix"` or `"windows"`) so that variable
+names are compared the way the target platform compares them, no matter which
+platform the code runs on.
+
+With `target="windows"`, names are case-insensitive: declarations that differ
+only in case refer to the same variable, the last declaration wins (keeping
+its original spelling), and interpolation resolves names case-insensitively.
+With `target="posix"` (the default), names are case-sensitive and different
+spellings coexist:
+
+```python
+import io
+
+from dotenv import dotenv_values
+
+config = dotenv_values(
+    stream=io.StringIO("Mode=first\nMODE=second\nDERIVED=${Mode}\n"),
+    target="windows",
+)
+# config = {"MODE": "second", "DERIVED": "second"}
+```
+
+The returned dict can be passed as-is to a subprocess on the target platform,
+without modifying `os.environ` of the current process. With `verbose=True`,
+the log records which declaration won and on which line each declaration
+appeared.
+
+The `dotenv list` and `dotenv run` commands accept the same `--target`
+option.
+
 ## Related Projects
 
 - [environs](https://github.com/sloria/environs)

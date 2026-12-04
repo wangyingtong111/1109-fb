@@ -60,6 +60,33 @@ def test_list_no_file(cli):
     assert (result.exit_code, result.output) == (1, "")
 
 
+def test_list_target_windows(cli, dotenv_path):
+    dotenv_path.write_text("Mode=first\nMODE=second\nDERIVED=${Mode}\n")
+
+    result = cli.invoke(
+        dotenv_cli,
+        ["--file", str(dotenv_path), "list", "--target", "windows", "--format", "json"],
+    )
+
+    assert (result.exit_code, result.output) == (
+        0,
+        '{\n  "DERIVED": "second",\n  "MODE": "second"\n}\n',
+    )
+
+
+def test_list_default_target_keeps_spellings_separate(cli, dotenv_path):
+    dotenv_path.write_text("Mode=first\nMODE=second\nDERIVED=${Mode}\n")
+
+    result = cli.invoke(
+        dotenv_cli, ["--file", str(dotenv_path), "list", "--format", "json"]
+    )
+
+    assert (result.exit_code, result.output) == (
+        0,
+        '{\n  "DERIVED": "first",\n  "MODE": "second",\n  "Mode": "first"\n}\n',
+    )
+
+
 def test_get_existing_value(cli, dotenv_path):
     dotenv_path.write_text("a=b")
 
@@ -303,6 +330,24 @@ def test_run_with_none_value(tmp_path):
     result = run_dotenv(["run", "printenv", "A"], cwd=tmp_path)
 
     check_process(result, exit_code=0, stdout="x\n")
+
+
+def test_run_target_windows(tmp_path):
+    (tmp_path / ".env").write_text("Mode=first\nMODE=second\nDERIVED=${Mode}\n")
+
+    result = run_dotenv(
+        [
+            "run",
+            "--target",
+            "windows",
+            sys.executable,
+            "-c",
+            "import os; print(os.environ['MODE']); print(os.environ['DERIVED'])",
+        ],
+        cwd=tmp_path,
+    )
+
+    check_process(result, exit_code=0, stdout="second\nsecond\n")
 
 
 def test_run_with_other_env(dotenv_path, tmp_path):

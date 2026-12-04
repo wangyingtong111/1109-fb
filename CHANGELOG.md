@@ -10,6 +10,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Add support for Python 3.15.
+- `dotenv_values` and the `dotenv list`/`dotenv run` commands now accept a `target` platform (`posix` or `windows`) so variable names are compared and interpolated with the rules of the machine the configuration is generated for, not the machine reading the file. With `windows`, declarations differing only in case are merged (the last declaration wins and keeps its original spelling), and verbose mode logs which declaration won with the line of each declaration.
 
 ### Fixed
 
