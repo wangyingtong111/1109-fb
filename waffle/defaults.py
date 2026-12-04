@@ -13,6 +13,8 @@ SAMPLE_CACHE_KEY = 'sample:%s'
 ALL_SAMPLES_CACHE_KEY = 'samples:all'
 SWITCH_CACHE_KEY = 'switch:%s'
 ALL_SWITCHES_CACHE_KEY = 'switches:all'
+GROUP_VERSION_CACHE_KEY = 'group:%s:version'
+GROUP_SNAPSHOT_CACHE_KEY = 'group:%s:snapshot:%s'
 
 FLAG_DEFAULT = False
 SAMPLE_DEFAULT = False

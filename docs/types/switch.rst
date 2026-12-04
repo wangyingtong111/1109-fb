@@ -115,3 +115,45 @@ Whether or not you enabled :ref:`Auto Create Missing Switch <types-switch-auto-c
 it can be practical to be informed that a switch was or is missing.
 If you'd like waffle to log a warning, error, ... you can set :ref:`WAFFLE_LOG_MISSING_FLAGS
 <starting-configuring>` to any level known by Python default logger.
+
+
+.. _types-switch-groups:
+
+Switch Groups
+=============
+
+Sometimes several switches must change together. Publishing a new report,
+for example, may require one switch that selects the report format and
+another that selects the partner handling, and neither may be visible
+without the other. ``waffle.groups.SwitchGroup`` links a fixed set of
+switch names into one consistent commit and read view. Only the linked
+switches are pinned; unrelated switches keep their normal behavior.
+
+.. code-block:: python
+
+    from waffle.groups import SwitchGroup, use_group, is_active
+
+    # Publishing: all linked switches change atomically. If any save
+    # fails, none of the new values are served.
+    SwitchGroup('report-release', ['version-a', 'version-b']).commit({
+        'version-a': True,
+        'version-b': True,
+    })
+
+    # Reading: a request pins the group version at first use. Values it
+    # has already read are never refreshed, and switches read after a
+    # concurrent commit come from the snapshot of the pinned version, so
+    # one request never observes half of a published change.
+    group = SwitchGroup('report-release', ['version-a', 'version-b'])
+    with use_group(group):
+        if is_active('version-a'):
+            ...
+
+Each successful :meth:`commit` publishes a new group version. The next
+request reads the published result, while ``group.selected()`` reconciles
+what a request actually used: every linked switch name mapped to its
+recorded value and selected version. ``group.cancel()`` (or switching the
+active group via ``activate_group``) returns that same view.
+
+Versions and snapshots are stored in the waffle cache; use a persistent
+cache backend if pinned reads must survive cache eviction.
