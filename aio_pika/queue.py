@@ -44,6 +44,74 @@ from .tools import (
 log = get_logger(__name__)
 
 
+class QueueIteratorCloseError(Exception):
+    """A buffered message could not be returned to the queue on close.
+
+    The affected message is available as :attr:`message` and the original
+    settlement failure as :attr:`reason`. The close path settles every
+    buffered message at most once, so a failure only needs targeted follow-up
+    for this delivery instead of rerunning the whole buffer (which would send
+    return commands for messages that were already returned).
+    """
+
+    def __init__(self, message: Any, reason: BaseException) -> None:
+        self.message = message
+        self.reason = reason
+        delivery_tag = getattr(message, "delivery_tag", None)
+        super().__init__(
+            "Unable to return buffered message "
+            f"(delivery_tag={delivery_tag!r}): "
+            f"{type(reason).__name__}: {reason}",
+        )
+
+
+class QueueIteratorCloseResult:
+    """Outcome of draining a :class:`QueueIterator` while closing.
+
+    Every message still buffered when the close path runs is dequeued exactly
+    once and classified into one of the lists below:
+
+    * ``returned``: the ``basic.nack(requeue=True)`` command completed;
+    * ``already_processed``: the message was already acknowledged, rejected
+      or otherwise marked as processed, so no second settlement command was
+      sent;
+    * ``no_ack``: a delivery of a ``no_ack`` consumer, settled by the broker
+      with the existing semantics;
+    * ``lost``: the message could not be settled because the channel closed;
+    * ``failures``: one :class:`QueueIteratorCloseError` per message whose
+      return command failed.
+    """
+
+    __slots__ = (
+        "returned",
+        "already_processed",
+        "no_ack",
+        "lost",
+        "failures",
+    )
+
+    def __init__(self) -> None:
+        self.returned: List[Any] = []
+        self.already_processed: List[Any] = []
+        self.no_ack: List[Any] = []
+        self.lost: List[Any] = []
+        self.failures: List[QueueIteratorCloseError] = []
+
+    @property
+    def ok(self) -> bool:
+        return not self.failures
+
+    def __repr__(self) -> str:
+        return (
+            "<QueueIteratorCloseResult: "
+            f"returned={len(self.returned)} "
+            f"already_processed={len(self.already_processed)} "
+            f"no_ack={len(self.no_ack)} "
+            f"lost={len(self.lost)} "
+            f"failed={len(self.failures)}>"
+        )
+
+
 async def consumer(
     callback: Callable[[AbstractIncomingMessage], Any],
     msg: DeliveredMessage,
@@ -511,10 +579,35 @@ class QueueIterator(AbstractQueueIterator):
     def consumer_tag(self) -> Optional[ConsumerTag]:
         return getattr(self, "_consumer_tag", None)
 
-    async def close(self) -> None:
-        await self._on_close(self._amqp_queue, None)
-        if not self._closed.done():
-            self._closed.set_result(True)
+    async def close(self) -> QueueIteratorCloseResult:
+        """Cancel the consumer and settle every message still buffered.
+
+        The ``Basic.cancel`` request is issued first and its reply is awaited.
+        The broker may still deliver messages for this consumer in the window
+        between sending the cancel method and receiving ``CancelOk``; those
+        in-flight messages keep arriving through :meth:`on_message` and stay
+        in the buffer, so the drain performed afterwards covers the complete
+        range that still belonged to this iterator.
+
+        Messages already handed out by :meth:`__anext__` are no longer in the
+        buffer and keep the contract the caller applied to them. Already
+        processed messages are never settled a second time, and ``no_ack``
+        consumers keep their existing semantics.
+
+        Returns a :class:`QueueIteratorCloseResult` describing the actual
+        outcome for every buffered message. If one or more return commands
+        fail, an :class:`ExceptionGroup` of
+        :class:`QueueIteratorCloseError` is raised; each error identifies the
+        affected message so only that delivery needs follow-up.
+        """
+        try:
+            return await self._on_close(self._amqp_queue, None)
+        finally:
+            # Every close path completes this future, so waiters such as
+            # __anext__ and the context manager always observe a terminal
+            # state even when draining raised.
+            if not self._closed.done():
+                self._closed.set_result(True)
 
     async def _set_closed(
         self, _channel: Optional[AbstractQueue], exc: Optional[BaseException]
@@ -524,62 +617,103 @@ class QueueIterator(AbstractQueueIterator):
 
     async def _on_close(
         self, _channel: Optional[AbstractQueue], _exc: Optional[BaseException]
-    ) -> None:
+    ) -> QueueIteratorCloseResult:
         log.debug("Cancelling queue iterator %r", self)
 
         if not hasattr(self, "_consumer_tag"):
             log.debug("Queue iterator %r already cancelled", self)
-            return
+            return QueueIteratorCloseResult()
 
         if self._amqp_queue.channel.is_closed:
             log.debug("Queue iterator %r channel closed", self)
-            return
+            return QueueIteratorCloseResult()
 
         log.debug("Basic.cancel for %r", self.consumer_tag)
         consumer_tag = self._consumer_tag
         del self._consumer_tag
 
         self._amqp_queue.close_callbacks.discard(self._on_close)
+
+        # Wait for the cancellation to be confirmed before draining. Frames
+        # already dispatched for this consumer (including deliveries that
+        # arrive while this RPC is outstanding) are buffered by
+        # on_message(), so the drain below processes that whole range once.
         await self._amqp_queue.cancel(consumer_tag)
 
-        log.debug("Queue iterator %r closed", self)
+        log.debug("Queue iterator %r cancelled, draining buffer", self)
+        return await self._drain_buffer_on_close()
 
-        if self._queue.empty():
-            return
+    async def _drain_buffer_on_close(self) -> QueueIteratorCloseResult:
+        """Return the buffered, unprocessed messages to the queue.
 
-        exceptions = []
-        # Reject all messages that have been received and in the buffer/cache.
+        Each buffered message is dequeued exactly once and receives at most
+        one settlement command. Already processed messages are skipped,
+        ``no_ack`` deliveries keep the broker-side acknowledgement
+        semantics, and a failed return is recorded with its message instead
+        of retrying the whole buffer.
+        """
+
+        result = QueueIteratorCloseResult()
+        no_ack = bool(self._consume_kwargs.get("no_ack", False))
+
+        # The queue is re-checked after every await because a delivery
+        # callback may enqueue a late message while a return command is in
+        # flight.
         while not self._queue.empty():
-            msg = self._queue.get_nowait()
+            message = self._queue.get_nowait()
 
             if self._amqp_queue.channel.is_closed:
                 log.warning(
                     "Message %r lost when queue iterator %r channel closed",
-                    msg,
+                    message,
                     self,
                 )
-            elif self._consume_kwargs.get("no_ack", False):
+                result.lost.append(message)
+                continue
+
+            if no_ack:
                 log.warning(
                     "Message %r lost for consumer with no_ack %r",
-                    msg,
+                    message,
                     self,
                 )
-            else:
-                try:
-                    await msg.nack(requeue=True, multiple=False)
-                except Exception as e:
-                    log.warning(
-                        "Failed to nack message %r",
-                        msg,
-                        exc_info=e,
-                    )
-                    exceptions.append(e)
+                result.no_ack.append(message)
+                continue
 
-        if exceptions:
+            if self._is_message_processed(message):
+                log.debug(
+                    "Message %r already processed; skipping return",
+                    message,
+                )
+                result.already_processed.append(message)
+                continue
+
+            try:
+                await message.nack(requeue=True, multiple=False)
+            except Exception as error:
+                log.warning(
+                    "Failed to nack message %r",
+                    message,
+                    exc_info=error,
+                )
+                result.failures.append(
+                    QueueIteratorCloseError(message, error),
+                )
+            else:
+                result.returned.append(message)
+
+        if result.failures:
             raise ExceptionGroup(
                 "Unable to nack all messages",
-                exceptions,
+                result.failures,
             )
+
+        log.debug("Queue iterator %r buffer drained: %r", self, result)
+        return result
+
+    @staticmethod
+    def _is_message_processed(message: Any) -> bool:
+        return bool(getattr(message, "processed", False))
 
     def __str__(self) -> str:
         return f"queue[{self._amqp_queue}](...)"
@@ -747,4 +881,10 @@ class QueueIterator(AbstractQueueIterator):
         return msg
 
 
-__all__ = ("Queue", "QueueIterator", "ConsumerTag")
+__all__ = (
+    "Queue",
+    "QueueIterator",
+    "QueueIteratorCloseError",
+    "QueueIteratorCloseResult",
+    "ConsumerTag",
+)
