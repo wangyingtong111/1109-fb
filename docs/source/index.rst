@@ -41,6 +41,7 @@ Reference
 .. toctree::
 
    api
+   tree_diff
    mp_tree
    ns_tree
    al_tree

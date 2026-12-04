@@ -12,3 +12,7 @@ Exceptions
 .. autoexception:: PathOverflow
 
 .. autoexception:: MissingNodeOrderBy
+
+.. autoexception:: TreeDiffError
+
+.. autoexception:: DuplicatePermanentId

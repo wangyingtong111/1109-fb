@@ -1,3 +1,14 @@
+Release 7.0.4 (unreleased)
+--------------------------
+
+- Added `treebeard.diff`, a stable diff for two `dump_bulk` exports that matches
+  nodes through a business-declared permanent id instead of internal paths. It
+  reports additions, removals, attribute edits, parent changes, genuine sibling
+  reorderings and ancestor-carried moves, refuses diffs on duplicate permanent
+  ids, flags unkeyed nodes and unmatched roots for review, and keeps the
+  original snapshot paths queryable.
+
+
 Release 7.0.3 (Oct 21, 2026)
 ----------------------------
 
