@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- Named `before_commit` callbacks with explicit ordering via `depends_on`. Callbacks are topologically ordered right before the outermost transaction commits, considering only registrations that are still effective: callbacks from rolled back savepoints are discarded while callbacks from successfully committed savepoints remain available. Callbacks without declared relations preserve their registration order, and plain `before_commit` registrations keep working unchanged.
+- `AfterCommitEverywhere::MissingDependencyError` and `AfterCommitEverywhere::CircularDependencyError` (both inheriting from `AfterCommitEverywhere::DependencyError`) to distinguish an unsatisfied dependency name from a dependency cycle. Verification happens before any callback runs, and neither failed verification nor rollback leaves a plan reusable by a later transaction.
+
 ## 1.3.0 (2022-10-28)
 
 ### Added

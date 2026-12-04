@@ -5,6 +5,7 @@ require "active_support/core_ext/module/delegation"
 
 require "after_commit_everywhere/version"
 require "after_commit_everywhere/wrap"
+require "after_commit_everywhere/before_commit_plan"
 
 # Module allowing to use ActiveRecord transactional callbacks outside of
 # ActiveRecord models, literally everywhere in your application.
@@ -12,6 +13,16 @@ require "after_commit_everywhere/wrap"
 # Include it to your classes (e.g. your base service object class or whatever)
 module AfterCommitEverywhere
   class NotInTransaction < RuntimeError; end
+
+  # Base class for errors raised while ordering named +before_commit+ callbacks.
+  class DependencyError < RuntimeError; end
+  # Raised when a +before_commit+ callback depends on a name that has no
+  # effective registration in the current transaction (for example, because it
+  # was only registered inside a rolled back savepoint).
+  class MissingDependencyError < DependencyError; end
+  # Raised when +depends_on+ declarations of +before_commit+ callbacks form a
+  # cycle, so no execution order can satisfy them all.
+  class CircularDependencyError < DependencyError; end
 
   delegate :after_commit, :before_commit, :after_rollback, to: AfterCommitEverywhere
   delegate :in_transaction?, :in_transaction, to: AfterCommitEverywhere
@@ -56,6 +67,15 @@ module AfterCommitEverywhere
     # Available only since Ruby on Rails 5.0. See https://github.com/rails/rails/pull/18936
     #
     # @param connection [ActiveRecord::ConnectionAdapters::AbstractAdapter] Database connection to operate in. Defaults to +ActiveRecord::Base.connection+
+    # @param name [Symbol, String, nil] Optional name of the callback, so other
+    #   callbacks can refer to it in their +depends_on+ declarations.
+    # @param depends_on [Symbol, String, Array<Symbol, String>, nil] Name or
+    #   names of callbacks that must run before this one. Ordering is resolved
+    #   lazily at commit time and only effective registrations take part.
+    # @raise [MissingDependencyError] raised at commit time if a declared
+    #   dependency has no effective registration in this transaction.
+    # @raise [CircularDependencyError] raised at commit time if the declared
+    #   dependencies form a cycle.
     # @param without_tx [Symbol] Determines the behavior of this function when
     #   called without an open transaction.
     #
@@ -65,6 +85,8 @@ module AfterCommitEverywhere
     # @return           void
     def before_commit(
       connection: nil,
+      name: nil,
+      depends_on: nil,
       without_tx: WARN_AND_EXECUTE,
       &callback
     )
@@ -72,9 +94,10 @@ module AfterCommitEverywhere
         raise NotImplementedError, "#{__method__} works only with Rails 5.0+"
       end
 
-      register_callback(
+      register_before_commit_callback(
         connection: connection,
-        name: __method__,
+        callback_name: name,
+        depends_on: depends_on,
         callback: callback,
         without_tx: without_tx,
       )
@@ -122,6 +145,51 @@ module AfterCommitEverywhere
       connection.add_transaction_record(wrap)
     end
 
+    # @api private
+    def register_before_commit_callback(
+      connection: nil, callback_name:, depends_on:, without_tx:, callback:
+    )
+      raise ArgumentError, "Provide callback to before_commit" unless callback
+
+      unless in_transaction?(connection)
+        case without_tx
+        when WARN_AND_EXECUTE
+          warn "before_commit: No transaction open. Executing callback immediately."
+          return callback.call
+        when EXECUTE
+          return callback.call
+        when RAISE
+          raise NotInTransaction, "before_commit is useless outside transaction"
+        else
+          raise ArgumentError, "Invalid \"without_tx\": \"#{without_tx}\""
+        end
+      end
+
+      connection ||= default_connection
+      @before_commit_plans_mutex.synchronize do
+        plan = @before_commit_plans[connection] ||= BeforeCommitPlan.new
+        entry = plan.register(callback_name, depends_on, callback)
+        wrap = Wrap.new(
+          connection: connection,
+          plan: plan,
+          plan_entry: entry,
+          before_commit: callback,
+        )
+        connection.add_transaction_record(wrap)
+      end
+    end
+
+    # @api private
+    #
+    # Removes a transaction's plan from the per-connection registry once it
+    # has been executed or all of its registrations became invalid, so no plan
+    # can leak into a later transaction on the same connection.
+    def release_before_commit_plan(connection, plan)
+      @before_commit_plans_mutex.synchronize do
+        @before_commit_plans.delete(connection) if @before_commit_plans[connection].equal?(plan)
+      end
+    end
+
     # Helper method to determine whether we're currently in transaction or not
     def in_transaction?(connection = nil)
       # Don't establish new connection if not connected: we apparently not in transaction
@@ -158,4 +226,7 @@ module AfterCommitEverywhere
       ActiveRecord::Base.connection
     end
   end
+
+  @before_commit_plans = {}
+  @before_commit_plans_mutex = Mutex.new
 end

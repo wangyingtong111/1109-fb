@@ -105,6 +105,29 @@ If called outside transaction will execute callback immediately.
 
 Supported only starting from ActiveRecord 5.0.
 
+##### Ordering `before_commit` callbacks
+
+Multiple components may register their own `before_commit` integrity checks, and the registration order depends on the call path. You can give a callback a `name` and declare which other callbacks must run before it via `depends_on`. The ordering is built lazily, right before the outermost transaction is committed, so only registrations that are still effective for this transaction take part: callbacks registered in a rolled back savepoint are discarded, while callbacks registered in a successfully committed savepoint remain available as prerequisites. Callbacks without a declared relation keep their registration order.
+
+```ruby
+ActiveRecord::Base.transaction do
+  # Registered first, but must run only after the :index check
+  before_commit(name: :summary, depends_on: :index) do
+    verify_summary
+  end
+
+  # May be registered anywhere, even inside a nested savepoint
+  ActiveRecord::Base.transaction(requires_new: true) do
+    before_commit(name: :index) { verify_index }
+  end
+end
+# => verify_index runs before verify_summary
+```
+
+`depends_on` accepts a single name or an array of names. If a dependency cannot be satisfied by an effective registration (for example, it was only declared inside a savepoint that rolled back), `AfterCommitEverywhere::MissingDependencyError` is raised before any check runs. If the declarations form a dependency cycle, `AfterCommitEverywhere::CircularDependencyError` is raised instead. Both inherit from `AfterCommitEverywhere::DependencyError`, and neither leaves any state behind that could affect a later transaction.
+
+Callbacks registered without `name`/`depends_on` keep working exactly as before.
+
 #### `after_rollback`
 
 Will be executed right after transaction in which it have been declared was rolled back (this might be nested savepoint transaction block with `requires_new: true`).
