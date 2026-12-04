@@ -6,7 +6,7 @@ from django.db.models import Exists, Max, Min, OuterRef
 from django.utils.translation import gettext_noop as _
 
 from treebeard.exceptions import InvalidMoveToDescendant
-from treebeard.models import Node, NodeManager
+from treebeard.models import Node, NodeManager, _is_batch_ancestor_input, _is_tree_node
 from treebeard.utils import check_create_args
 
 
@@ -254,11 +254,37 @@ class AL_NodeManager(NodeManager):
 
         return node.parent
 
-    def get_ancestors(self, node):
+    def get_ancestors(
+        self,
+        node,
+        root=None,
+        *,
+        stop_root=None,
+        include_root=True,
+        include_self=False,
+        roots=None,
+    ):
         """
         :returns: A *list* containing the current node object's ancestors,
             starting by the root node and descending to the parent.
+
+            Iterable inputs or a declared stop root use the batch entry point.
         """
+        boundary = root if root is not None else stop_root
+        if (
+            _is_batch_ancestor_input(node)
+            or roots is not None
+            or boundary is not None
+            or include_self
+            or not _is_tree_node(node)
+        ):
+            return self.get_ancestors_bulk(
+                node,
+                roots=roots,
+                root=boundary,
+                include_root=include_root,
+                include_self=include_self,
+            )
         ancestors = []
         # We use get_parent() instead of .parent because the method does handling of proxy models
         node = self.get_parent(node)

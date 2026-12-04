@@ -14,7 +14,13 @@ from django.utils.translation import gettext_noop as _
 
 from treebeard.deprecation import RemovedInTreebeard8Warning
 from treebeard.exceptions import InvalidMoveToDescendant, PathOverflow
-from treebeard.models import Node, NodeManager
+from treebeard.models import (
+    AncestorStatus,
+    Node,
+    NodeManager,
+    _is_batch_ancestor_input,
+    _is_tree_node,
+)
 from treebeard.numconv import NumConv
 from treebeard.utils import check_create_args, prepare_dumpdata_for_loading, save_m2m
 
@@ -950,17 +956,137 @@ class MP_NodeManager(NodeManager):
         node._cached_parent_obj = self.tree_model.objects.get(path=parentpath)
         return node._cached_parent_obj
 
-    def get_ancestors(self, node):
+    def get_ancestors(
+        self,
+        node,
+        root=None,
+        *,
+        stop_root=None,
+        include_root=True,
+        include_self=False,
+        roots=None,
+    ):
         """
         :returns: A queryset containing the current node object's ancestors,
             starting by the root node and descending to the parent.
+
+            If ``node`` is an iterable, or a root is declared, a batch lookup
+            is performed and the result is a list of
+            :class:`~treebeard.models.AncestorChain` entries.  The original
+            single-node behavior is unchanged when no boundary is supplied.
         """
+        boundary = root if root is not None else stop_root
+        if (
+            _is_batch_ancestor_input(node)
+            or roots is not None
+            or boundary is not None
+            or include_self
+            or not _is_tree_node(node)
+        ):
+            return self.get_ancestors_bulk(
+                node,
+                roots=roots,
+                root=boundary,
+                include_root=include_root,
+                include_self=include_self,
+            )
         if node.is_root():
             return self.tree_model.objects.none()
 
         # This is necessary to ensure the index is used as opposed to a table scan
         paths = [node.path[0:pos] for pos in range(0, len(node.path), node.steplen)[1:]]
         return self.tree_model.objects.filter(path__in=paths).order_by("depth")
+
+    def _get_ancestors_bulk(self, specs):
+        prefix_paths = []
+        paths_to_fetch = set()
+
+        for spec in specs:
+            prefix_paths.append(None)
+            if spec.status is not None or spec.node is None:
+                continue
+            try:
+                path = str(spec.node.path)
+                steplen = spec.node.steplen
+            except AttributeError as exc:
+                spec.status = AncestorStatus.INVALID_PATH
+                spec.reason = f"{type(exc).__name__}: {exc}"
+                continue
+            if not path or len(path) % steplen:
+                spec.status = AncestorStatus.INVALID_PATH
+                spec.reason = f"Invalid materialized path for node {spec.node.pk!r}: {path!r}"
+                continue
+
+            ancestors = [path[:pos] for pos in range(steplen, len(path), steplen)]
+            if spec.include_self:
+                ancestors.append(path)
+
+            root_path = None
+            if spec.root is not None:
+                root_path = str(spec.root.path)
+                if not path.startswith(root_path) or root_path not in {
+                    path[:pos] for pos in range(steplen, len(path) + 1, steplen)
+                }:
+                    spec.status = AncestorStatus.ROOT_NOT_ANCESTOR
+                    spec.reason = (
+                        f"Root {spec.root.pk!r} is not an ancestor of node {spec.node.pk!r}"
+                    )
+                    continue
+                if root_path == path:
+                    ancestors = [path] if spec.include_self else []
+                else:
+                    index = ancestors.index(root_path)
+                    if not spec.include_root:
+                        index += 1
+                    ancestors = ancestors[index:]
+
+            prefix_paths[-1] = ancestors
+            for ancestor_path in ancestors:
+                if ancestor_path in (path, root_path):
+                    continue
+                paths_to_fetch.add(ancestor_path)
+
+        nodes_by_path = {}
+        if paths_to_fetch:
+            nodes = self.tree_model.objects.filter(path__in=paths_to_fetch).order_by("depth", "path")
+            nodes_by_path = {str(item.path): item for item in nodes}
+
+        results = []
+        for spec, ancestor_paths in zip(specs, prefix_paths):
+            if spec.status is not None:
+                results.append(self._make_ancestor_result(spec, []))
+                continue
+
+            source_path = str(spec.node.path)
+            root_path = str(spec.root.path) if spec.root is not None else None
+            ancestors = []
+            missing = []
+            for ancestor_path in ancestor_paths:
+                if ancestor_path == source_path:
+                    ancestors.append(spec.node)
+                elif ancestor_path == root_path:
+                    ancestors.append(nodes_by_path.get(ancestor_path, spec.root))
+                elif ancestor_path in nodes_by_path:
+                    ancestors.append(nodes_by_path[ancestor_path])
+                else:
+                    missing.append(ancestor_path)
+
+            if missing:
+                status = AncestorStatus.INCOMPLETE
+                reason = f"Missing ancestor path(s): {', '.join(missing)}"
+            else:
+                status = AncestorStatus.OK
+                reason = None
+            results.append(
+                self._make_ancestor_result(
+                    spec,
+                    ancestors,
+                    status=status,
+                    reason=reason,
+                    missing=missing,
+                )
+            )
+        return results
 
     def get_next_sibling(self, node):
         """

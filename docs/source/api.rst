@@ -164,6 +164,17 @@ API
 
         MyNode.objects.get_ancestors(node)
 
+  .. automethod:: get_ancestors_bulk
+
+     Example:
+
+     .. code-block:: python
+
+        chains = MyNode.objects.get_ancestors_bulk(
+            [clause_a, clause_b, clause_a],
+            roots=[None, section_b, None],
+        )
+
   .. automethod:: get_children
 
      Example:

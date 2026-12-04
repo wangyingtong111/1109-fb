@@ -3,16 +3,129 @@
 import operator
 import warnings
 from contextlib import suppress
+from dataclasses import dataclass, field
 from functools import reduce
+from typing import Any
 
 from django.core import checks
 from django.db import models, transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils.functional import cached_property
 
 from treebeard.deprecation import RemovedInTreebeard8Warning, get_moved_manager_classmethod, get_moved_manager_method
 from treebeard.exceptions import InvalidPosition, MissingNodeOrderBy
 from treebeard.utils import prepare_dumpdata_for_loading, save_m2m
+
+
+class AncestorStatus:
+    """Status values returned by :meth:`NodeManager.get_ancestors_bulk`."""
+
+    OK = "ok"
+    NOT_FOUND = "not_found"
+    INCOMPLETE = "incomplete"
+    ROOT_NOT_FOUND = "root_not_found"
+    ROOT_NOT_ANCESTOR = "root_not_ancestor"
+    INVALID_PATH = "invalid_path"
+    ERROR = "error"
+
+
+class AncestorChain(list):
+    """
+    A list of ancestor nodes, paired with the request that produced it.
+
+    The object is a normal ``list`` of nodes so that a single batch entry can
+    be used anywhere the existing ``get_ancestors(node)`` result is used.
+    Its extra attributes expose why an entry is empty: a real root has status
+    ``"ok"`` with no ancestors, while an unknown node has status
+    ``"not_found"``.
+    """
+
+    def __init__(
+        self,
+        ancestors=(),
+        *,
+        request=None,
+        source=None,
+        root=None,
+        status=AncestorStatus.OK,
+        reason=None,
+        missing=None,
+        read_version=None,
+    ):
+        super().__init__(ancestors)
+        self.request = request
+        self.source = source
+        self.node = source
+        self.root = root
+        self.status = status
+        self.reason = reason
+        self.missing = list(missing or ())
+        self.ancestors = self
+        self.nodes = self
+        self.path = self
+        self.read_version = read_version
+        self.snapshot = tuple(self._node_snapshot(node) for node in self)
+
+    @staticmethod
+    def _node_snapshot(node):
+        """Capture the identity and path a node had when the result was made."""
+        return (
+            node.pk,
+            str(path) if (path := getattr(node, "path", None)) is not None else None,
+        )
+
+    @property
+    def ok(self):
+        return self.status == AncestorStatus.OK
+
+    @property
+    def found(self):
+        return self.status != AncestorStatus.NOT_FOUND
+
+    @property
+    def exists(self):
+        return self.source is not None
+
+    @property
+    def error(self):
+        if self.ok:
+            return None
+        return self.reason or self.status
+
+
+@dataclass
+class _AncestorRequest:
+    original: Any
+    node_ref: Any = None
+    node: Any = None
+    root_ref: Any = None
+    root: Any = None
+    include_root: bool = True
+    include_self: bool = False
+    status: str | None = None
+    reason: str | None = None
+    missing: list = field(default_factory=list)
+
+
+def _is_tree_node(value):
+    return isinstance(value, models.Model)
+
+
+def _is_batch_ancestor_input(value):
+    if _is_tree_node(value) or isinstance(value, dict):
+        return False
+    if isinstance(value, (str, bytes)):
+        return False
+    return isinstance(value, (list, tuple, set, frozenset, QuerySet)) or hasattr(value, "__next__")
+
+
+def _is_ancestor_scalar(value):
+    return (
+        value is not None
+        and not _is_tree_node(value)
+        and not isinstance(value, (dict, list, tuple, set, frozenset, QuerySet))
+        and not callable(value)
+    )
 
 
 class Node(models.Model):
@@ -624,6 +737,298 @@ class NodeManager(models.Manager):
             (some subclasses may return a list)
         """
         raise NotImplementedError
+
+    def get_ancestors_bulk(
+        self,
+        requests=None,
+        roots=None,
+        *,
+        nodes=None,
+        starts=None,
+        root=None,
+        stop_root=None,
+        stop_roots=None,
+        include_root=True,
+        include_self=False,
+    ):
+        """
+        Return an ancestor chain for every start node in ``requests``.
+
+        The key difference from calling :meth:`get_ancestors` once per node is
+        that implementations may fetch the ancestors of all requested nodes
+        together.  The result is a list with exactly one
+        :class:`AncestorChain` entry per request, in the same order.  Duplicate
+        requests remain separate entries even though their ancestors may be
+        shared.
+
+        Each request can be:
+
+        * a node object;
+        * a primary key;
+        * a ``(node_or_pk, root_or_none)`` pair;
+        * a dict with ``node``/``pk`` plus optional ``root``, ``root_pk``,
+          ``include_root`` and ``include_self`` keys.
+
+        Alternatively ``roots`` supplies a boundary per request.  A root is
+        included in the chain by default.  If a request declares a root that
+        is not an ancestor of its start node, the entry has the
+        ``root_not_ancestor`` status rather than silently returning a
+        different branch.
+
+        :param requests:
+            One start node or an iterable of start nodes/request specs.
+        :param roots:
+            An optional iterable of roots aligned with ``requests``.  A
+            scalar value applies to every request.
+        :param root:
+            Default stop root for requests that do not declare one.
+        :param stop_root:
+            Alias for ``root``.
+        :param include_root:
+            Include the declared stop root in the returned chain.
+        :param include_self:
+            Include the start node itself in the returned chain.
+        """
+        if requests is None:
+            requests = nodes if nodes is not None else starts
+        if roots is None:
+            roots = stop_roots
+        default_root = root if root is not None else stop_root
+        items = self._coerce_ancestor_request_items(requests)
+        request_roots = self._coerce_ancestor_roots(roots, items, default_root)
+        specs = [
+            self._normalise_ancestor_request(item, request_roots[index], index)
+            for index, item in enumerate(items)
+        ]
+        self._resolve_ancestor_request_refs(specs)
+        results = self._get_ancestors_bulk(specs)
+        read_version = object()
+        for result in results:
+            result.read_version = read_version
+        return results
+
+    get_ancestors_many = get_ancestors_bulk
+    get_ancestors_batch = get_ancestors_bulk
+    bulk_get_ancestors = get_ancestors_bulk
+
+    def _coerce_ancestor_request_items(self, requests):
+        if (
+            requests is None
+            or _is_tree_node(requests)
+            or isinstance(requests, dict)
+            or isinstance(requests, (str, bytes))
+            or not _is_batch_ancestor_input(requests)
+        ):
+            return [requests]
+        return list(requests)
+
+    def _coerce_ancestor_roots(self, roots, items, default_root):
+        if roots is None:
+            return [default_root] * len(items)
+        if isinstance(roots, dict):
+            return [
+                self._root_from_mapping(roots, item, index, default_root)
+                for index, item in enumerate(items)
+            ]
+        if _is_batch_ancestor_input(roots):
+            values = list(roots)
+            if len(values) != len(items):
+                raise ValueError("roots must contain one entry per ancestor request")
+            return values
+        return [roots] * len(items)
+
+    @staticmethod
+    def _root_from_mapping(roots, item, index, default_root):
+        if index in roots:
+            return roots[index]
+        node_ref = item
+        if isinstance(item, dict):
+            node_ref = item.get(
+                "node",
+                item.get("for_node", item.get("start", item.get("source", item.get("pk", item.get("id"))))),
+            )
+        elif isinstance(item, (list, tuple)) and len(item) == 2:
+            node_ref = item[0]
+        if _is_tree_node(node_ref) and node_ref.pk in roots:
+            return roots[node_ref.pk]
+        if _is_ancestor_scalar(node_ref) and node_ref in roots:
+            return roots[node_ref]
+        return default_root
+
+    def _normalise_ancestor_request(self, item, request_root, index):
+        if isinstance(item, _AncestorRequest):
+            if request_root is not None and item.root_ref is None and item.root is None:
+                item.root_ref = request_root
+            return item
+
+        include_root = True
+        include_self = False
+        node_ref = item
+        root_ref = request_root
+
+        if isinstance(item, dict):
+            node_ref = item.get(
+                "node",
+                item.get("for_node", item.get("start", item.get("source", item.get("pk", item.get("id"))))),
+            )
+            root_keys = ("root", "root_pk", "stop_root", "stop_at", "stop", "parent")
+            for key in root_keys:
+                if key in item:
+                    root_ref = item[key]
+                    break
+            include_root = item.get("include_root", include_root)
+            include_self = item.get("include_self", include_self)
+        elif isinstance(item, (list, tuple)) and 2 <= len(item) <= 4:
+            node_ref, root_ref = item[:2]
+            if len(item) > 2:
+                include_root = item[2]
+            if len(item) > 3:
+                include_self = item[3]
+
+        return _AncestorRequest(
+            original=item,
+            node_ref=node_ref,
+            root_ref=root_ref,
+            include_root=include_root,
+            include_self=include_self,
+        )
+
+    def _resolve_ancestor_request_refs(self, specs):
+        scalar_refs = []
+        for spec in specs:
+            if _is_tree_node(spec.node_ref):
+                spec.node = spec.node_ref
+            elif spec.node_ref is None:
+                spec.status = AncestorStatus.NOT_FOUND
+                spec.reason = "No start node was supplied"
+            elif _is_ancestor_scalar(spec.node_ref):
+                scalar_refs.append(spec.node_ref)
+            else:
+                spec.status = AncestorStatus.ERROR
+                spec.reason = f"Unsupported start node reference: {spec.node_ref!r}"
+
+            if _is_tree_node(spec.root_ref):
+                spec.root = spec.root_ref
+            elif spec.root_ref is not None and _is_ancestor_scalar(spec.root_ref):
+                scalar_refs.append(spec.root_ref)
+
+        if not scalar_refs:
+            return
+
+        unique_refs = list(dict.fromkeys(scalar_refs))
+        try:
+            found = self.tree_model.objects.filter(pk__in=unique_refs).in_bulk()
+        except (TypeError, ValueError):
+            found = {}
+            for ref in unique_refs:
+                try:
+                    node = self.tree_model.objects.filter(pk=ref).first()
+                except (TypeError, ValueError):
+                    node = None
+                if node is not None:
+                    found[ref] = node
+
+        lookup = dict(found)
+        for ref, node in found.items():
+            lookup.setdefault(str(ref), node)
+            lookup.setdefault(node.pk, node)
+            lookup.setdefault(str(node.pk), node)
+
+        for spec in specs:
+            if spec.node is None and _is_ancestor_scalar(spec.node_ref):
+                spec.node = lookup.get(spec.node_ref)
+                if spec.node is None:
+                    spec.status = AncestorStatus.NOT_FOUND
+                    spec.reason = f"Node {spec.node_ref!r} was not found"
+
+            if _is_ancestor_scalar(spec.root_ref):
+                spec.root = lookup.get(spec.root_ref)
+                if spec.root is None:
+                    spec.status = AncestorStatus.ROOT_NOT_FOUND
+                    spec.reason = f"Root {spec.root_ref!r} was not found"
+
+    def _get_ancestors_bulk(self, specs):
+        return [self._get_ancestors_bulk_entry(spec) for spec in specs]
+
+    def _get_ancestors_bulk_entry(self, spec):
+        if spec.status is not None:
+            return self._make_ancestor_result(spec, [])
+        try:
+            ancestors = list(self.get_ancestors(spec.node))
+            if spec.include_self:
+                ancestors.append(spec.node)
+            ancestors, status, reason, missing = self._apply_ancestor_boundary(spec, ancestors)
+        except Exception as exc:  # Keep one broken request from affecting the rest of the page.
+            return self._make_ancestor_result(
+                spec,
+                [],
+                status=AncestorStatus.ERROR,
+                reason=f"{type(exc).__name__}: {exc}",
+            )
+        return self._make_ancestor_result(
+            spec,
+            ancestors,
+            status=status,
+            reason=reason,
+            missing=missing,
+        )
+
+    def _apply_ancestor_boundary(self, spec, ancestors):
+        root = spec.root
+        if root is None:
+            return ancestors, AncestorStatus.OK, None, []
+
+        index = None
+        for pos, ancestor in enumerate(ancestors):
+            if ancestor.pk == root.pk:
+                index = pos
+                break
+        if index is None and getattr(root, "path", None) is not None:
+            for pos, ancestor in enumerate(ancestors):
+                if getattr(ancestor, "path", None) == root.path:
+                    index = pos
+                    break
+
+        if index is None:
+            if spec.node.pk == root.pk:
+                return (
+                    ([spec.node] if spec.include_self else []),
+                    AncestorStatus.OK,
+                    None,
+                    [],
+                )
+            return (
+                [],
+                AncestorStatus.ROOT_NOT_ANCESTOR,
+                f"Root {root.pk!r} is not an ancestor of node {spec.node.pk!r}",
+                [],
+            )
+
+        if not spec.include_root:
+            index += 1
+        return ancestors[index:], AncestorStatus.OK, None, []
+
+    def _make_ancestor_result(
+        self,
+        spec,
+        ancestors,
+        *,
+        status=AncestorStatus.OK,
+        reason=None,
+        missing=None,
+    ):
+        if spec.status is not None:
+            status = spec.status
+            reason = spec.reason
+        return AncestorChain(
+            ancestors,
+            request=spec.original,
+            source=spec.node,
+            root=spec.root,
+            status=status,
+            reason=reason,
+            missing=missing,
+        )
 
     def _refresh_tree_fields(self, *nodes):
         """

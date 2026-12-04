@@ -41,6 +41,7 @@ from treebeard.ltree import LT_Node
 from treebeard.ltree import nodes_deleted as lt_nodes_deleted
 from treebeard.ltree import subtree_moved as lt_subtree_moved
 from treebeard.ltree import subtree_moved_right as lt_subtree_moved_right
+from treebeard.models import AncestorStatus
 from treebeard.mp_tree import MP_Node, path_updated
 from treebeard.mp_tree import nodes_deleted as mp_nodes_deleted
 from treebeard.ns_tree import NS_Node, gap_altered, tree_ids_incremented
@@ -899,6 +900,41 @@ class TestSimpleNodeMethods(TestNonEmptyTree):
                 nodes = model.objects.get_ancestors(descendant)
             assert [node.desc for node in nodes] == expected
             assert all(isinstance(node, model) for node in nodes)
+
+    def test_get_ancestors_bulk_preserves_request_order(self, model):
+        node231 = model.objects.get(desc="231")
+        node22 = model.objects.get(desc="22")
+        nodes = model.objects.get_ancestors_bulk([node231, node22, node231])
+        assert [[node.desc for node in chain] for chain in nodes] == [
+            ["2", "23"],
+            ["2"],
+            ["2", "23"],
+        ]
+        assert [chain.status for chain in nodes] == [AncestorStatus.OK] * 3
+        assert nodes[0] is not nodes[2]
+
+    def test_get_ancestors_bulk_roots_and_missing_status(self, model):
+        node231 = model.objects.get(desc="231")
+        node22 = model.objects.get(desc="22")
+        root23 = model.objects.get(desc="23")
+        root2 = model.objects.get(desc="2")
+
+        nodes = model.objects.get_ancestors_bulk([node231, node22], roots=[root23, root23])
+        assert [node.desc for node in nodes[0]] == ["23"]
+        assert nodes[0].status == AncestorStatus.OK
+        assert list(nodes[1]) == []
+        assert nodes[1].status == AncestorStatus.ROOT_NOT_ANCESTOR
+
+        nodes = model.objects.get_ancestors_bulk([root2, 999999])
+        assert list(nodes[0]) == []
+        assert nodes[0].status == AncestorStatus.OK
+        assert nodes[1].status == AncestorStatus.NOT_FOUND
+
+    def test_get_ancestors_bulk_single_result_matches_existing_order(self, model):
+        node231 = model.objects.get(desc="231")
+        expected = [node.desc for node in model.objects.get_ancestors(node231)]
+        chain = model.objects.get_ancestors_bulk([node231])[0]
+        assert [node.desc for node in chain] == expected
 
     def test_get_descendants(self, model, django_assert_max_num_queries):
         data = [
