@@ -2,6 +2,8 @@ import itertools
 import logging
 from collections.abc import Iterable, Iterator
 from contextlib import suppress
+from dataclasses import dataclass, field
+from enum import Enum
 from functools import partial
 from io import BytesIO
 from typing import (
@@ -35,6 +37,67 @@ def wrap_iter(iterable, callback):
     for index, item in enumerate(iterable, start=1):
         yield item
         callback(index)
+
+
+class Mutability(str, Enum):
+    """Mutability of a source passed to :meth:`ObjectDB.add`.
+
+    - ``IMMUTABLE``: a sealed artifact that will never change. Linking the
+      object to the source (reflink/hardlink) is safe and avoids copying data.
+    - ``MUTABLE``: a file in a working directory that may still be rewritten.
+      The object must hold its own independent copy of the imported contents.
+    """
+
+    IMMUTABLE = "immutable"
+    MUTABLE = "mutable"
+
+
+@dataclass(frozen=True)
+class AddResult:
+    """Receipt describing how a single object was written.
+
+    Attributes:
+        oid: object id that was added.
+        path: source path the object was imported from.
+        mutability: mutability label supplied by the caller (normalized to a
+            :class:`Mutability` member when it was recognized).
+        link: write method actually used (``"reflink"``, ``"hardlink"`` or
+            ``"copy"``).
+        reason: ``None`` when the preferred method was used, otherwise a
+            human-readable explanation of why a weaker method was chosen.
+    """
+
+    oid: str
+    path: "AnyFSPath"
+    mutability: str
+    link: str
+    reason: Optional[str] = None
+
+
+@dataclass
+class AddReport:
+    """Aggregate receipt for a batch :meth:`ObjectDB.add_ex` call."""
+
+    results: list[AddResult] = field(default_factory=list)
+
+    def __iter__(self) -> Iterator[AddResult]:
+        return iter(self.results)
+
+    def __len__(self) -> int:
+        return len(self.results)
+
+    @property
+    def added(self) -> int:
+        return len(self.results)
+
+    @property
+    def links(self) -> set[str]:
+        """Write methods that were actually used across the batch."""
+        return {result.link for result in self.results}
+
+    @property
+    def by_oid(self) -> dict[str, AddResult]:
+        return {result.oid: result for result in self.results}
 
 
 class ObjectDB:
@@ -145,6 +208,41 @@ class ObjectDB:
         on_error: Optional[Callable[[str, BaseException], None]] = None,
         **kwargs,
     ) -> int:
+        report = self.add_ex(
+            path,
+            fs,
+            oid,
+            hardlink=hardlink,
+            callback=callback,
+            check_exists=check_exists,
+            on_error=on_error,
+            **kwargs,
+        )
+        return report.added
+
+    def add_ex(
+        self,
+        path: Union["AnyFSPath", list["AnyFSPath"]],
+        fs: "FileSystem",
+        oid: Union[str, list[str]],
+        hardlink: bool = False,
+        mutability: Optional[Union[str, list[str]]] = None,
+        callback: "Callback" = DEFAULT_CALLBACK,
+        check_exists: bool = True,
+        on_error: Optional[Callable[[str, BaseException], None]] = None,
+        **kwargs,
+    ) -> AddReport:
+        """Add files to the object database, returning per-object receipts.
+
+        Each entry declares its own ``mutability`` so that sealed artifacts
+        can keep a shared-data link while files that may still change get an
+        independent copy. The write method used (and any link degradation) is
+        recorded per object in the returned :class:`AddReport`.
+
+        ``hardlink`` keeps the legacy behavior: when ``mutability`` is not
+        given it selects the link chain used for every entry. An explicit
+        ``mutability`` takes precedence over ``hardlink``.
+        """
         from dvc_objects.fs import generic
 
         if self.read_only:
@@ -156,45 +254,112 @@ class ObjectDB:
             oid = [oid]
         assert len(path) == len(oid)
 
+        if mutability is None:
+            labels: list[str] = [
+                Mutability.IMMUTABLE.value if hardlink else Mutability.MUTABLE.value
+            ] * len(path)
+        elif isinstance(mutability, str):
+            labels = [mutability] * len(path)
+        else:
+            labels = list(mutability)
+            assert len(labels) == len(path)
+
         if check_exists:
             to_add = [
-                (from_p, to_oid)
-                for from_p, to_oid in zip(path, oid)
+                (from_p, to_oid, label)
+                for from_p, to_oid, label in zip(path, oid, labels)
                 if not self.exists(to_oid)
             ]
         else:
-            to_add = list(zip(path, oid))
+            to_add = list(zip(path, oid, labels))
         if not to_add:
-            return 0
+            return AddReport()
 
-        for parts in {self._oid_parts(to_oid)[0] for _, to_oid in to_add}:
+        for parts in {self._oid_parts(to_oid)[0] for _, to_oid, _ in to_add}:
             self._init(parts)
 
-        failed = 0
+        report = AddReport()
+        chain_by_path: dict[str, tuple[list[str], str, Optional[str]]] = {
+            from_p: self._resolve_links(label, hardlink=hardlink)
+            for from_p, _, label in to_add
+        }
 
         def _on_error(_from_p: str, _to_p: str, exc: BaseException):
             assert on_error is not None
-            nonlocal failed
-            failed += 1
-            oid = self.path_to_oid(_to_p)
-            on_error(oid, exc)
+            on_error(self.path_to_oid(_to_p), exc)
 
-        from_paths, to_oids = zip(*to_add)
+        from_paths, to_oids, _ = zip(*to_add)
         jobs: Optional[int] = kwargs.get("batch_size", kwargs.get("jobs"))
 
         callback.set_size(len(from_paths))
 
-        generic.transfer(
+        transfer_results = generic.transfer_with_results(
             fs,
             list(from_paths),
             self.fs,
             [self.oid_to_path(to_oid) for to_oid in to_oids],
-            hardlink=hardlink,
+            links=[chain_by_path[from_p][0] for from_p in from_paths],
             callback=callback,
             batch_size=jobs,
             on_error=_on_error if on_error is not None else None,
         )
-        return len(to_add) - failed
+
+        oid_by_path = {from_p: to_oid for from_p, to_oid, _ in to_add}
+        for transfer_result in transfer_results:
+            from_p = transfer_result.from_path
+            to_oid = oid_by_path[from_p]
+            links, label_norm, reason = chain_by_path[from_p]
+            if transfer_result.link != links[0]:
+                if reason is None and transfer_result.error is not None:
+                    reason = (
+                        f"link '{links[0]}' unavailable"
+                        f" (errno {transfer_result.error.errno}:"
+                        f" {transfer_result.error.strerror}), fell back to"
+                        f" '{transfer_result.link}'"
+                    )
+            report.results.append(
+                AddResult(
+                    oid=to_oid,
+                    path=from_p,
+                    mutability=label_norm,
+                    link=transfer_result.link,
+                    reason=reason,
+                )
+            )
+
+        return report
+
+    @staticmethod
+    def _normalize_mutability(label: str) -> str:
+        try:
+            return Mutability(label).value
+        except ValueError:
+            return str(label)
+
+    def _resolve_links(
+        self, mutability: str, hardlink: bool = False
+    ) -> tuple[list[str], str, Optional[str]]:
+        """Return the link chain, normalized label, and degradation reason.
+
+        Each entry is resolved independently: nothing is cached from previous
+        entries, so the choice for one source never carries over to the next.
+        """
+        label = self._normalize_mutability(mutability)
+        try:
+            kind = Mutability(label)
+        except ValueError:
+            return (
+                ["copy"],
+                label,
+                f"unknown mutability label '{mutability}', using plain copy",
+            )
+
+        if kind is Mutability.MUTABLE:
+            return ["copy"], label, None
+
+        if hardlink:
+            return ["reflink", "hardlink", "copy"], label, None
+        return ["reflink", "copy"], label, None
 
     def delete(self, oid: str):
         self.fs.remove(self.oid_to_path(oid))

@@ -3,8 +3,9 @@ import errno
 import logging
 import os
 from contextlib import suppress
+from dataclasses import dataclass
 from functools import wraps
-from typing import TYPE_CHECKING, Any, Callable, Optional, Union
+from typing import TYPE_CHECKING, Any, Callable, Optional, Union, cast
 
 from fsspec.asyn import get_loop
 from fsspec.callbacks import DEFAULT_CALLBACK
@@ -23,6 +24,37 @@ logger = logging.getLogger(__name__)
 
 
 TransferErrorHandler = Callable[["AnyFSPath", "AnyFSPath", BaseException], None]
+
+#: errno values for which a link attempt may transparently fall back to a
+#: weaker link type (or to a plain copy).
+RETRY_LINK_ERRNOS = (
+    errno.EPERM,
+    errno.ENOTSUP,
+    errno.EXDEV,
+    errno.ENOTTY,
+    errno.ENOSYS,
+    errno.EINVAL,
+    errno.EAGAIN,
+)
+
+
+@dataclass(frozen=True)
+class TransferResult:
+    """Outcome of transferring a single file.
+
+    Attributes:
+        from_path: source path.
+        to_path: destination path.
+        link: the write method that was actually used (``"reflink"``,
+            ``"hardlink"`` or ``"copy"``).
+        error: the last link error encountered before falling back to a
+            weaker method, or ``None`` when the preferred method worked.
+    """
+
+    from_path: "AnyFSPath"
+    to_path: "AnyFSPath"
+    link: str
+    error: Optional[OSError] = None
 
 
 def log_exceptions(func: Callable) -> Callable:
@@ -381,6 +413,121 @@ def transfer(  # noqa: PLR0912, C901
                 on_error(from_p, to_p, exc)
             else:
                 raise
+
+
+def transfer_one(
+    links: list["str"],
+    from_fs: "FileSystem",
+    from_path: "AnyFSPath",
+    to_fs: "FileSystem",
+    to_path: "AnyFSPath",
+    callback: "Callback" = DEFAULT_CALLBACK,
+    batch_size: Optional[int] = None,
+) -> TransferResult:
+    """Transfer a single file using the first link method that works.
+
+    Each entry gets its own copy of ``links``, so a fallback performed for
+    one file never changes the methods attempted for subsequent files.
+
+    Raises:
+        OSError: if none of the requested link methods succeed.
+        FileExistsError: if the destination file already exists.
+    """
+    error: Optional[OSError] = None
+    for link in links:
+        if link == "copy":
+            copy(
+                from_fs,
+                from_path,
+                to_fs,
+                to_path,
+                callback=callback,
+                batch_size=batch_size,
+            )
+            return TransferResult(from_path, to_path, link, error)
+        try:
+            _link(link, from_fs, from_path, to_fs, to_path)
+            callback.relative_update()
+            return TransferResult(from_path, to_path, link, error)
+        except OSError as exc:
+            if exc.errno not in RETRY_LINK_ERRNOS:
+                raise
+            error = exc
+
+    raise OSError(errno.ENOTSUP, "no more link types left to try out") from error
+
+
+def transfer_with_results(  # noqa: C901
+    from_fs: "FileSystem",
+    from_path: Union["AnyFSPath", list["AnyFSPath"]],
+    to_fs: "FileSystem",
+    to_path: Union["AnyFSPath", list["AnyFSPath"]],
+    links: Optional[Union[list["str"], list[list["str"]]]] = None,
+    callback: "Callback" = DEFAULT_CALLBACK,
+    batch_size: Optional[int] = None,
+    on_error: Optional[TransferErrorHandler] = None,
+) -> list[TransferResult]:
+    """Transfer files, returning the write method used for each one.
+
+    Every (source, destination) pair is tried independently with its own
+    link-method list, so a copy fallback for one entry does not leak into the
+    entries that follow it.
+    """
+    if isinstance(from_path, str):
+        from_path = [from_path]
+    if isinstance(to_path, str):
+        to_path = [to_path]
+    assert len(from_path) == len(to_path)
+
+    if not links:
+        entry_links: list[list[str]] = [["reflink", "copy"]] * len(from_path)
+    elif all(isinstance(link, str) for link in links):
+        entry_links = [list(cast("list[str]", links))] * len(from_path)
+    else:
+        entry_links = [list(chain) for chain in cast("list[list[str]]", links)]
+    assert len(entry_links) == len(from_path)
+
+    results: list[TransferResult] = []
+    for from_p, to_p, chain in zip(from_path, to_path, entry_links):
+        try:
+            results.append(
+                transfer_one(
+                    chain,
+                    from_fs,
+                    from_p,
+                    to_fs,
+                    to_p,
+                    callback=callback,
+                    batch_size=batch_size,
+                )
+            )
+        except OSError as exc:
+            # If the target file already exists, we are going to simply
+            # ignore the exception (#4992).
+            #
+            # On Windows, it is not always guaranteed that you'll get
+            # FileExistsError (it might be PermissionError or a bare OSError)
+            # but all of those exceptions raised from the original
+            # FileExistsError so we have a separate check for that.
+            if isinstance(exc, FileExistsError) or (
+                os.name == "nt"
+                and exc.__context__
+                and isinstance(exc.__context__, FileExistsError)
+            ):
+                logger.debug("'%s' file already exists, skipping", to_p)
+                continue
+
+            if on_error is not None:
+                on_error(from_p, to_p, exc)
+            else:
+                raise
+        except Exception as exc:
+            if on_error is not None:
+                on_error(from_p, to_p, exc)
+            else:
+                raise
+
+    return results
 
 
 def _test_link(
