@@ -1,5 +1,7 @@
 # Development (unreleased)
 
+* Add `:preserve` option to the deletion strategy to keep rows that preserved tables still reference through foreign keys
+
 ## v2.2.2 2025-07-30
 
 * Release database connections after cleaning: https://github.com/DatabaseCleaner/database_cleaner-active_record/pull/122

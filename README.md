@@ -65,6 +65,23 @@ DatabaseCleaner[:active_record].strategy = DatabaseCleaner::ActiveRecord::Deleti
 
 * `:truncate_option` - Only valid for PostgreSQL. Acceptable values are `:restrict` and `:cascade`. Default is `:restrict`
 
+* `:preserve` - Only valid for deletion strategy. Takes a list of table names that should survive cleaning untouched (for example, tables shared between tests). Rows in other tables that are still referenced by the preserved tables through foreign keys are kept as well, directly or transitively, while unrelated rows in the same tables are deleted as usual:
+
+```ruby
+# Keep "cached_query_results" between tests, along with every catalog row
+# it still references. All other "catalogs" rows are deleted.
+DatabaseCleaner[:active_record].strategy = DatabaseCleaner::ActiveRecord::Deletion.new(preserve: ["cached_query_results"])
+```
+
+The deletion strategy also exposes the plan before anything is executed:
+
+```ruby
+strategy = DatabaseCleaner::ActiveRecord::Deletion.new(preserve: ["cached_query_results"])
+strategy.preserved_references    # the foreign key references whose target rows are kept, and why
+strategy.deletion_plan           # the DELETE statements that #clean will execute
+strategy.unverifiable_references # references whose state cannot be guaranteed (missing tables, composite or dangling foreign keys)
+```
+
 ## Adapter configuration options
 
 `#db` defaults to the default ActiveRecord database, but can be specified manually in a few ways:

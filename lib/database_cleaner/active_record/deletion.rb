@@ -1,9 +1,19 @@
+require 'database_cleaner/active_record/preservation'
+
 module DatabaseCleaner
   module ActiveRecord
     class Deletion < Truncation
+      def initialize(opts={})
+        @preserve = Array(opts[:preserve]).map(&:to_s)
+        super(opts.reject { |key, _| key == :preserve })
+        @except = (@except + @preserve).uniq
+      end
+
       def clean
         connection.disable_referential_integrity do
-          if pre_count? && connection.respond_to?(:pre_count_tables)
+          if preserve?
+            clean_preserving_references(connection)
+          elsif pre_count? && connection.respond_to?(:pre_count_tables)
             delete_tables(connection, connection.pre_count_tables(tables_to_clean(connection)))
           else
             delete_tables(connection, tables_to_clean(connection))
@@ -13,7 +23,44 @@ module DatabaseCleaner
         connection_class.connection_pool.release_connection
       end
 
+      # The real foreign key references whose target rows are kept because
+      # the preserved tables still need them.
+      def preserved_references
+        preservation_plan.references
+      end
+
+      # The DELETE statements that #clean will execute.
+      def deletion_plan
+        preservation_plan.statements
+      end
+
+      # References whose state cannot be guaranteed. Can be read before
+      # #clean executes anything.
+      def unverifiable_references
+        preservation_plan.issues
+      end
+
       private
+
+      def preserve?
+        @preserve.any?
+      end
+
+      def preservation_plan
+        @preservation_plan ||= build_preservation_plan
+      end
+
+      def build_preservation_plan
+        PreservationPlan.build(connection, preserve: @preserve, clean_tables: tables_to_clean(connection))
+      end
+
+      def clean_preserving_references(connection)
+        @preservation_plan = build_preservation_plan
+        @preservation_plan.statements.each do |statement|
+          connection.execute(statement.sql)
+          reset_id_sequence(connection, statement.table) if @reset_ids && statement.kept.empty?
+        end
+      end
 
       def delete_tables(connection, table_names)
         table_names.each do |table_name|

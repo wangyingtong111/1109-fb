@@ -24,6 +24,8 @@ class DatabaseHelper < DatabaseCleaner::Spec::DatabaseHelper
   def teardown
     connection.execute "DROP TABLE schema_migrations;"
 
+    connection.disconnect!
+
     super
 
     Kernel.send :remove_const, "User" if defined?(User)
