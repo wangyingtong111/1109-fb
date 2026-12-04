@@ -33,8 +33,9 @@ module Dry
       def process(event_id, payload)
         listeners[event_id].each do |listener, filter|
           event = events[event_id].payload(payload)
+          filter_input = filter.respond_to?(:payload?) && filter.payload? ? event.payload : payload
 
-          if filter.(payload)
+          if filter.(filter_input)
             yield(event, listener)
           end
         end

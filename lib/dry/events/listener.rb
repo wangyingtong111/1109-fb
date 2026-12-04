@@ -44,8 +44,8 @@ module Dry
         super()
         @id = id
 
-        define_method(:subscribe) do |event_id, query = EMPTY_HASH, &block|
-          Publisher.registry[id].subscribe(event_id, query, &block)
+        define_method(:subscribe) do |event_id, query = EMPTY_HASH, options = EMPTY_HASH, **keywords, &block|
+          Publisher.registry[id].subscribe(event_id, query, options, **keywords, &block)
         end
       end
 

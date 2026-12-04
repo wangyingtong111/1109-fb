@@ -146,12 +146,13 @@ module Dry
         #
         # @param [Symbol,String] event_id The event identifier
         # @param [Hash] filter_hash An optional filter for conditional listeners
+        # @param [Hash] options Filtering options, e.g. `filter_by: :payload`
         #
         # @return [Class] publisher class
         #
         # @api public
-        def subscribe(event_id, filter_hash = EMPTY_HASH, &block)
-          listeners[event_id] << [block, Filter.new(filter_hash)]
+        def subscribe(event_id, filter_hash = EMPTY_HASH, options = EMPTY_HASH, **keywords, &block)
+          listeners[event_id] << [block, Filter.build(filter_hash, options, keywords)]
           self
         end
 
@@ -214,17 +215,20 @@ module Dry
 
         # Subscribe to events.
         #
-        # If the filter parameter is provided, filters events by payload.
+        # If the filter parameter is provided, filters events by their resolved
+        # payload, including registered defaults. Pass `filter_by: :params` to
+        # filter against the raw publish parameters instead.
         #
         # @param [Symbol,String,Object] object_or_event_id The event identifier or a listener object
         # @param [Hash] filter_hash An optional event filter
+        # @param [Hash] options Filtering options, e.g. `filter_by: :payload`
         #
         # @return [Object] self
         #
         # @api public
-        def subscribe(object_or_event_id, filter_hash = EMPTY_HASH, &block)
+        def subscribe(object_or_event_id, filter_hash = EMPTY_HASH, options = EMPTY_HASH, **keywords, &block)
           if __bus__.can_handle?(object_or_event_id)
-            filter = Filter.new(filter_hash)
+            filter = Filter.build(filter_hash, options, keywords)
 
             if block
               __bus__.subscribe(object_or_event_id, filter, &block)

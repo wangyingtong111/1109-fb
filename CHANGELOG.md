@@ -7,6 +7,10 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ## [Unreleased]
 
+### Added
+
+- Subscription filters can check the resolved event payload, including registered defaults, with `filter_by: :payload`. Nested hashes are merged and explicit `nil` overrides are preserved. Use `filter_by: :params` to check the raw publish parameters.
+
 ### Changed
 
 - Set minimum Ruby version to 3.2 (@timriley)
