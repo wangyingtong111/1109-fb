@@ -1,5 +1,6 @@
 import itertools
 
+from wtforms.populate import record_attribute_write
 from wtforms.utils import unset_value
 
 from .. import widgets
@@ -160,7 +161,7 @@ class FieldList(Field):
             field.populate_obj(fake_obj, "data")
             output.append(fake_obj.data)
 
-        setattr(obj, name, output)
+        record_attribute_write(obj, name, output, self)
 
     def _add_entry(self, formdata=None, data=unset_value, index=None):
         assert not self.max_entries or len(self.entries) < self.max_entries, (

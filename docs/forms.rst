@@ -84,6 +84,35 @@ The Form class
         object, you don't have to worry about any dirty data getting onto there
         until you're ready to move it over.
 
+        Use ``group=True`` (or the ``atomic=True`` alias) when all nested
+        ``FormField`` and ``FieldList`` writes must behave as one explicit
+        group::
+
+            try:
+                from wtforms import GroupPopulateConflict
+
+                form.populate_obj(committee, group=True)
+            except GroupPopulateConflict:
+                # Two paths to the same object require different values.
+                raise
+            except ValueError:
+                # A business setter rejected the submission; recorded writes
+                # have been restored before the original exception propagates.
+                raise
+            committee.save()
+
+        The same entry point is available as
+        :meth:`~wtforms.form.BaseForm.populate_group_obj`. Group mode plans
+        aliased paths before writing: equal values reached through multiple
+        form paths produce one setter call, while conflicting values raise
+        :class:`~wtforms.GroupPopulateConflict` before the first assignment.
+        If a setter raises, attributes recorded for the group are restored in
+        reverse order and caller-held object references remain the same
+        instances. The ordinary ``populate_obj(obj)`` call keeps the historical
+        immediate field-by-field behavior.
+
+    .. automethod:: populate_group_obj
+
     .. automethod:: __iter__
 
         .. code-block:: django
@@ -96,6 +125,19 @@ The Form class
             {% endfor %}
 
     .. automethod:: __contains__
+
+Coordinated group write-back
+----------------------------
+
+The explicit group API is also available as a function and result object:
+
+.. autoclass:: wtforms.GroupPopulateConflict
+   :members:
+
+.. autoclass:: wtforms.GroupPopulateResult
+   :members:
+
+.. autofunction:: wtforms.group_populate
 
 Defining Forms
 --------------

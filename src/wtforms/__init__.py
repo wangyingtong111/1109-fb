@@ -40,6 +40,9 @@ from wtforms.fields.simple import TelField
 from wtforms.fields.simple import TextAreaField
 from wtforms.fields.simple import URLField
 from wtforms.form import Form
+from wtforms.populate import GroupPopulateConflict
+from wtforms.populate import GroupPopulateResult
+from wtforms.populate import group_populate
 from wtforms.validators import ValidationError
 
 __version__ = "3.3.2"
@@ -48,6 +51,9 @@ __all__ = [
     "validators",
     "widgets",
     "Form",
+    "GroupPopulateConflict",
+    "GroupPopulateResult",
+    "group_populate",
     "ValidationError",
     "SelectField",
     "SelectMultipleField",

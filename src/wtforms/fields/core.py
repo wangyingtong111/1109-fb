@@ -6,6 +6,7 @@ from markupsafe import Markup
 
 from wtforms import widgets
 from wtforms.i18n import DummyTranslations
+from wtforms.populate import record_attribute_write
 from wtforms.utils import unset_value
 from wtforms.validators import StopValidation
 from wtforms.validators import ValidationError
@@ -397,7 +398,7 @@ class Field:
         :note: This is a destructive operation. If `obj.<name>` already exists,
                it will be overridden. Use with caution.
         """
-        setattr(obj, name, self.data)
+        record_attribute_write(obj, name, self.data, self)
 
 
 class UnboundField:

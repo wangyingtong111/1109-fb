@@ -2,6 +2,8 @@ import itertools
 from collections import OrderedDict
 
 from wtforms.meta import DefaultMeta
+from wtforms.populate import GroupPopulateResult
+from wtforms.populate import run_group_populate
 from wtforms.utils import unset_value
 
 __all__ = ("BaseForm", "Form")
@@ -74,16 +76,61 @@ class BaseForm:
         """Remove a field from this form."""
         del self._fields[name]
 
-    def populate_obj(self, obj):
+    def populate_obj(
+        self,
+        obj,
+        group=False,
+        *,
+        atomic=False,
+        transactional=False,
+        transaction=False,
+        group_write=False,
+        atomic_write=False,
+        use_transaction=False,
+        batch=False,
+    ):
         """
         Populates the attributes of the passed `obj` with data from the form's
         fields.
 
         :note: This is a destructive operation; Any attribute with the same name
                as a field will be overridden. Use with caution.
+
+        The default call keeps WTForms' historical field-by-field behavior:
+        each field writes immediately, so a setter failure can leave earlier
+        fields updated. Pass ``group=True`` or ``atomic=True`` to opt into one
+        coordinated write-back. In grouped mode, aliased writes are planned
+        first, conflicting values are reported before any assignment, equal
+        aliased values are written only once, and a setter failure restores
+        the attributes recorded for this group. Existing target objects are
+        updated in place and caller-held references remain valid.
         """
+        if any(
+            (
+                group,
+                atomic,
+                transactional,
+                transaction,
+                group_write,
+                atomic_write,
+                use_transaction,
+                batch,
+            )
+        ):
+            return run_group_populate(self, obj)
+
         for name, field in self._fields.items():
             field.populate_obj(obj, name)
+
+    def populate_group_obj(self, obj) -> GroupPopulateResult:
+        """Populate ``obj`` as one coordinated, rollback-capable group."""
+        return run_group_populate(self, obj)
+
+    def populate_atomic_obj(self, obj) -> GroupPopulateResult:
+        """Alias for :meth:`populate_group_obj`."""
+        return run_group_populate(self, obj)
+
+    populate_obj_group = populate_group_obj
 
     def process(self, formdata=None, obj=None, data=None, extra_filters=None, **kwargs):
         """Process default and input data with each field.

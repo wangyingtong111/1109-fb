@@ -5,6 +5,17 @@ Version 3.3.3
 
 Unreleased
 
+- Add an explicit coordinated group write-back mode to
+  :meth:`~wtforms.form.BaseForm.populate_obj` via ``group=True`` or
+  ``atomic=True``, and add
+  :meth:`~wtforms.form.BaseForm.populate_group_obj`. Group mode plans
+  nested :class:`~wtforms.fields.FormField` and
+  :class:`~wtforms.fields.FieldList` paths before mutation, writes equal
+  aliased values only once, reports conflicting aliases with
+  :class:`~wtforms.GroupPopulateConflict` before the first write, and restores
+  recorded attributes if a setter raises. Existing target instances are
+  updated in place and undeclared attributes are untouched. The default
+  ``populate_obj`` behavior remains the original field-by-field write.
 - Fix :class:`~fields.SelectField` shorthand ``{value: label}`` choices
   with lazy labels, such as Flask-Babel's ``lazy_gettext``. Each character
   of the label was rendered as an option of an optgroup.

@@ -1,3 +1,4 @@
+from wtforms.populate import record_attribute_write
 from wtforms.utils import unset_value
 
 from .. import widgets
@@ -92,7 +93,7 @@ class FormField(Field):
             candidate = self._obj
 
         self.form.populate_obj(candidate)
-        setattr(obj, name, candidate)
+        record_attribute_write(obj, name, candidate, self)
 
     def __iter__(self):
         return iter(self.form)
