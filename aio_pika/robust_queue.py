@@ -1,6 +1,9 @@
 import asyncio
+import datetime
+import decimal
 import uuid
 import warnings
+from collections.abc import Mapping
 from typing import (
     Literal,
     overload,
@@ -10,7 +13,6 @@ from typing import (
     Dict,
     Optional,
     Tuple,
-    Union,
     cast,
 )
 
@@ -20,7 +22,6 @@ from pamqp.common import Arguments
 
 from .abc import (
     AbstractChannel,
-    AbstractExchange,
     AbstractIncomingMessage,
     AbstractQueueIterator,
     AbstractRobustQueue,
@@ -36,11 +37,58 @@ from .queue import Queue, QueueIterator
 log = get_logger(__name__)
 
 
+def _freeze_argument(value: Any) -> Any:
+    if value is None:
+        return ("none",)
+    if isinstance(value, bool):
+        return ("bool", value)
+    if isinstance(value, int):
+        return ("int", value)
+    if isinstance(value, float):
+        return ("float", repr(value))
+    if isinstance(value, decimal.Decimal):
+        return ("decimal", str(value))
+    if isinstance(value, datetime.datetime):
+        return ("datetime", value.isoformat())
+    if isinstance(value, bytes):
+        return ("bytes", value)
+    if isinstance(value, bytearray):
+        return ("bytearray", bytes(value))
+    if isinstance(value, str):
+        return ("str", value)
+    if isinstance(value, Mapping):
+        items = tuple(
+            (_freeze_argument(key), _freeze_argument(item))
+            for key, item in value.items()
+        )
+        return ("mapping", tuple(sorted(items, key=repr)))
+    if isinstance(value, list):
+        return ("list", tuple(_freeze_argument(item) for item in value))
+    if isinstance(value, tuple):
+        return ("tuple", tuple(_freeze_argument(item) for item in value))
+    if isinstance(value, (set, frozenset)):
+        return (
+            "frozenset" if isinstance(value, frozenset) else "set",
+            tuple(sorted((_freeze_argument(item) for item in value), key=repr)),
+        )
+    try:
+        hash(value)
+    except TypeError:
+        return ("unhashable", type(value).__qualname__, repr(value))
+    return ("value", type(value).__qualname__, value)
+
+
+def _freeze_arguments(arguments: Arguments) -> Any:
+    if arguments is None:
+        return ("mapping", ())
+    return _freeze_argument(arguments)
+
+
 class RobustQueue(Queue, AbstractRobustQueue):
     __slots__ = ("_consumers", "_bindings")
 
     _consumers: Dict[ConsumerTag, Dict[str, Any]]
-    _bindings: Dict[Tuple[Union[AbstractExchange, str], str], Dict[str, Any]]
+    _bindings: Dict[Tuple[str, str, Any], Arguments]
 
     def __init__(
         self,
@@ -75,11 +123,16 @@ class RobustQueue(Queue, AbstractRobustQueue):
             )
 
         await self.declare()
-        bindings = tuple(self._bindings.items())
+        bindings = self._registered_bindings()
         consumers = tuple(self._consumers.items())
 
-        for (exchange, routing_key), kwargs in bindings:
-            await self.bind(exchange, routing_key, **kwargs)
+        for exchange, routing_key, arguments in bindings:
+            await Queue.bind(
+                self,
+                exchange=exchange,
+                routing_key=routing_key,
+                arguments=arguments,
+            )
 
         for consumer_tag, kwargs in consumers:
             await self.consume(consumer_tag=consumer_tag, **kwargs)
@@ -94,14 +147,22 @@ class RobustQueue(Queue, AbstractRobustQueue):
             passive=self.passive,
             timeout=5,
         )
-        for (exchange, routing_key), kwargs in tuple(self._bindings.items()):
+        for exchange, routing_key, arguments in self._registered_bindings():
             await channel.queue_bind(
                 queue=self.name,
-                exchange=get_exchange_name(exchange),
+                exchange=exchange,
                 routing_key=routing_key,
                 timeout=5,
-                **kwargs,
+                arguments=arguments,
             )
+
+    def _registered_bindings(
+        self,
+    ) -> Tuple[Tuple[str, str, Arguments], ...]:
+        return tuple(
+            (key[0], key[1], arguments)
+            for key, arguments in self._bindings.items()
+        )
 
     async def delete(
         self,
@@ -138,9 +199,12 @@ class RobustQueue(Queue, AbstractRobustQueue):
         )
 
         if robust:
-            self._bindings[(exchange, routing_key)] = dict(
-                arguments=arguments,
+            binding_key = (
+                get_exchange_name(exchange),
+                routing_key,
+                _freeze_arguments(arguments),
             )
+            self._bindings[binding_key] = arguments
 
         return result
 
@@ -160,13 +224,14 @@ class RobustQueue(Queue, AbstractRobustQueue):
             arguments,
             timeout,
         )
-        exchange_name = get_exchange_name(exchange)
-        for bound_exchange, bound_key in tuple(self._bindings):
-            if (
-                get_exchange_name(bound_exchange) == exchange_name
-                and bound_key == routing_key
-            ):
-                self._bindings.pop((bound_exchange, bound_key), None)
+        self._bindings.pop(
+            (
+                get_exchange_name(exchange),
+                routing_key,
+                _freeze_arguments(arguments),
+            ),
+            None,
+        )
 
         return result
 
