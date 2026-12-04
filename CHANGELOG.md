@@ -1,3 +1,18 @@
+# Unreleased
+
+### Changes
+
+- `.either_order/2` now supports associations that share the same table. Each association path is
+  resolved to the actual join alias Active Record assigns on the current relation, instead of
+  assuming the physical table name identifies the association.
+- Added an explicit null handling strategy option to `.either_order/2`
+  (e.g. `null_strategy: :keep`) to preserve a present-but-NULL primary value instead of falling
+  back to the backup column. The default (`:fallback`) keeps the historical behavior.
+
+### Bugfixes
+
+- Added a missing `forwardable` require that prevented the gem from loading in minimal environments.
+
 # 3.4.0 - October 6th 2025
 
 - Added Rails 8.0 support

@@ -312,6 +312,33 @@ User.either_order(:asc, profile_l: :left_turns, profile_r: :right_turns) #=> [bo
 User.either_order(:desc, profile_l: :left_turns, profile_r: :right_turns) #=> [randy, alice, bob]
 ```
 
+##### Same-table associations
+
+Both associations may also point to the same table. Each association is identified by its own
+reflection path (not the physical table name), so Active Record's join aliases are resolved
+individually and the generated SQL references the correct alias for each side. This also holds
+when the relation already joins the same table through an ordinary association.
+
+```ruby
+class Report < ActiveRecord::Base
+  belongs_to :primary_measurement, class_name: "Measurement", optional: true
+  belongs_to :backup_measurement,  class_name: "Measurement", optional: true
+end
+
+Report.either_order(:asc, primary_measurement: :value, backup_measurement: :value)
+```
+
+##### Null handling strategy
+
+By default (`null_strategy: :fallback`), a `NULL` column on the primary association falls back
+to the backup association's column. Pass `null_strategy: :keep` to preserve a present-but-`NULL`
+primary value instead; the backup column is then only used when the primary association row
+itself is missing.
+
+```ruby
+Report.either_order(:asc, primary_measurement: :value, backup_measurement: :value, null_strategy: :keep)
+```
+
 ### Common Table Expressions (CTE)
 [Postgres WITH (CTE) Statement](https://www.postgresql.org/docs/current/static/queries-with.html)
 
