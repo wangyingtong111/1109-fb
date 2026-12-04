@@ -351,6 +351,75 @@ class StandardTagTest < Minitest::Test
     assert_template_result('1', '{%for item in array%}{%ifchanged%}{{item}}{% endifchanged %}{%endfor%}', assigns)
   end
 
+  def test_ifchanged_with_explicit_groups
+    # Two independent groups in the same document each get their own first
+    # display, even when the rendered values are identical.
+    template = '{%for item in array%}{%ifchanged "a"%}{{item}}{% endifchanged %}{%endfor%}' \
+      '{%for item in array%}{%ifchanged "b"%}{{item}}{% endifchanged %}{%endfor%}'
+    assert_template_result('11', template, { 'array' => [1, 1] })
+
+    # A later change in one group still shows up.
+    template = '{%for item in array%}{%ifchanged "a"%}{{item}}{% endifchanged %}{%endfor%}' \
+      '{%ifchanged "a"%}B{% endifchanged %}'
+    assert_template_result('AB', template, { 'array' => ['A', 'A'] })
+  end
+
+  def test_ifchanged_group_is_independent_from_default_group
+    assert_template_result(
+      'AA',
+      '{%ifchanged%}A{% endifchanged %}{%ifchanged "a"%}A{% endifchanged %}',
+    )
+  end
+
+  def test_ifchanged_group_accepts_expressions
+    assert_template_result(
+      'AA',
+      '{%ifchanged zone%}A{% endifchanged %}{%ifchanged other%}A{% endifchanged %}',
+      { 'zone' => 'a', 'other' => 'b' },
+    )
+  end
+
+  def test_ifchanged_groups_do_not_leak_between_renders
+    template = Liquid::Template.parse('{%ifchanged "a"%}{{value}}{% endifchanged %}')
+    assert_equal('A', template.render('value' => 'A'))
+    assert_equal('A', template.render('value' => 'A'))
+    assert_equal('B', template.render('value' => 'B'))
+  end
+
+  def test_ifchanged_does_not_record_value_when_interrupted_before_delivery
+    # The {% break %} leaves the inner block before the compared output is
+    # delivered, so the value must not be recorded as already shown.
+    template = '{%for item in (1..2)%}{%ifchanged "a"%}A{% break %}{% endifchanged %}{%endfor%}' \
+      '{%ifchanged "a"%}A{% endifchanged %}'
+    assert_template_result('A', template)
+  end
+
+  def test_ifchanged_groups_shared_across_rendered_partials
+    assert_template_result(
+      'AA',
+      '{% render "note", zone: "a" %}{% render "note", zone: "a" %}{% render "note", zone: "b" %}',
+      partials: { 'note' => '{%ifchanged zone%}A{% endifchanged %}' },
+    )
+  end
+
+  def test_ifchanged_groups_recorded_in_registers
+    context = Liquid::Context.new
+    Liquid::Template.parse(
+      '{%ifchanged "a"%}A{% endifchanged %}{%ifchanged "b"%}B{% endifchanged %}{%ifchanged "b"%}B{% endifchanged %}',
+    ).render!(context)
+
+    assert_equal({ 'a' => 'A', 'b' => 'B' }, context.registers[:ifchanged])
+  end
+
+  def test_ifchanged_with_empty_output
+    # Empty content is delivered as empty on first change and suppressed
+    # while it stays the same, as before.
+    assert_template_result(
+      'x',
+      '{%ifchanged "e"%}{% endifchanged %}{%ifchanged "e"%}{% endifchanged %}{%ifchanged "e"%}x{% endifchanged %}',
+    )
+  end
+
   def test_multiline_tag
     assert_template_result('0 1 2 3', "0{%\nfor i in (1..3)\n%} {{\ni\n}}{%\nendfor\n%}")
   end

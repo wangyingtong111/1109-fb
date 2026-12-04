@@ -159,6 +159,16 @@ module Liquid
         subcontext.errors   = errors
         subcontext.warnings = warnings
         subcontext.disabled_tags = @disabled_tags
+
+        # Grouped {% ifchanged %} comparisons keep their progress across
+        # `render` tag boundaries within the same render, so the state hash
+        # is shared with the subcontext (anchored here when absent).
+        ifchanged = registers[:ifchanged]
+        if ifchanged.is_a?(Hash)
+          subcontext.registers[:ifchanged] = ifchanged
+        elsif ifchanged.nil?
+          subcontext.registers[:ifchanged] = (registers[:ifchanged] = {})
+        end
       end
     end
 
