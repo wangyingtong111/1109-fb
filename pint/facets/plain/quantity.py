@@ -427,6 +427,22 @@ class PlainQuantity(Generic[MagnitudeT], PrettyIPython, SharedRegistryObject):
     def to_tuple(self) -> tuple[MagnitudeT, tuple[tuple[str, ...]]]:
         return self.m, tuple(self._units.items())
 
+    def to_versioned_record(self, registry_label: str | None = None) -> dict:
+        """Serialize this quantity together with a snapshot of the exact
+        registry definitions it relies on.
+
+        Unlike :meth:`to_tuple`, the returned record makes the originating
+        registry (optionally named via ``registry_label``) and its definitions
+        at this moment part of the archived data, so that loading it with a
+        registry that defines the same units differently preserves the
+        recorded value instead of silently reinterpreting it.
+
+        See :mod:`pint.serialization` for how to load the record.
+        """
+        from ...serialization import dump_quantity
+
+        return dump_quantity(self, registry_label=registry_label)
+
     def compatible_units(self, *contexts):
         if contexts:
             with self._REGISTRY.context(*contexts):

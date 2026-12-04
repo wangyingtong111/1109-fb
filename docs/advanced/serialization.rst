@@ -93,6 +93,64 @@ are json_, yaml_, shelve_, hdf5_ (or via PyTables_) and dill_.
 Notice that not all of these packages will serialize properly the magnitude (which can be any
 numerical type such as `numpy.ndarray`).
 
+Versioned records
+-----------------
+
+The tuple described above only stores the magnitude and the unit **names**.
+When the archive is read back by a machine whose registry defines a same-named
+unit differently (for example a workstation where ``line_unit`` is ``2 * meter``
+and another where it is ``4 * meter``), the value is silently reinterpreted.
+
+For cases where the archived value must remain auditable, Pint provides an
+opt-in, versioned save protocol in :mod:`pint.serialization`. Instead of a
+bare tuple, the quantity is saved together with a snapshot of the exact unit
+definitions (and their transitive dependencies) taken from the registry at
+save time, plus a fingerprint identifying that definition version:
+
+.. doctest::
+
+    >>> import pint
+    >>> from pint import serialization
+    >>> ureg = pint.UnitRegistry()
+    >>> ureg.define("line_unit = 2 * meter")
+    >>> record = serialization.dump_quantity(3 * ureg.line_unit, registry_label="station-a")
+
+The record is a plain dict of builtin types, so it can be pickled or stored as
+JSON just like the tuple. Replaying it never applies the machine's
+definitions silently; it returns a receipt describing what happened:
+
+.. doctest::
+
+    >>> other = pint.UnitRegistry()
+    >>> other.define("line_unit = 4 * meter")
+    >>> receipt = serialization.load_record(record, registry=other)
+    >>> receipt.status
+    <LoadStatus.PRESERVED: 'preserved'>
+    >>> receipt.quantity
+    <Quantity(6, 'meter')>
+
+The recorded business value (6 meter) is preserved and the discrepancy is
+reported in ``receipt.differences``. Adopting the new definitions is always an
+explicit decision, and the resulting receipt says so and links to the previous
+conclusion so both can be reviewed:
+
+.. doctest::
+
+    >>> migrated = receipt.reinterpret(other)
+    >>> migrated.status
+    <LoadStatus.REINTERPRETED: 'reinterpreted'>
+    >>> migrated.quantity
+    <Quantity(3, 'line_unit')>
+    >>> migrated.previous.root_magnitude
+    6
+
+When no registry is given (or a required definition is missing from the
+snapshot), the receipt keeps the original magnitude and unit names for review
+without converting anything. Use :func:`pint.serialization.load_records` to
+replay a sequence of records: each record is checked against its own snapshot
+identity, a failing record yields an ``ERROR`` receipt without affecting the
+others, and plain unversioned tuples are still accepted.
+
 Using the serialize_ package you can load and read from multiple formats:
 
 .. doctest::

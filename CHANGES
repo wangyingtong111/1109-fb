@@ -3,7 +3,13 @@ Pint Changelog
 
 0.26 (unreleased)
 -----------------
-Nothing changed yet.
+
+- Add `pint.serialization`, an opt-in versioned save protocol that archives a
+  quantity together with a snapshot of the exact registry definitions it
+  relies on. Loading a record with a registry that defines the same units
+  differently preserves the recorded value and reports the discrepancy on an
+  auditable receipt; adopting the current definitions requires an explicit
+  `reinterpret()` call. Also available as `Quantity.to_versioned_record()`.
 
 
 0.25.2 (2025-11-06)
