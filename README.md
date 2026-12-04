@@ -65,6 +65,8 @@ DatabaseCleaner[:active_record].strategy = DatabaseCleaner::ActiveRecord::Deleti
 
 * `:truncate_option` - Only valid for PostgreSQL. Acceptable values are `:restrict` and `:cascade`. Default is `:restrict`
 
+* `:atomic` - Only valid for the deletion strategy. Defaults to `true`, which runs the whole selected set of tables as one transactional round: every `DELETE` and every requested id-sequence reset commits together, so if a table is rejected (for example by a local trigger) the rows already deleted and the sequences already reset roll back to their state before the round. When a transaction is already open on the connection, the round uses a savepoint and only its own changes are rolled back, leaving the caller's transaction and its commit decision untouched. The raised error keeps the underlying adapter error (including the database's own rejection message) and is annotated with `cleanup_table` and `cleanup_scope` for the selected tables. Set `:atomic` to `false` to keep the legacy table-by-table autocommit behavior.
+
 ## Adapter configuration options
 
 `#db` defaults to the default ActiveRecord database, but can be specified manually in a few ways:
