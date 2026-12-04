@@ -86,8 +86,15 @@ class FlaskParser(core.Parser[flask.Request]):
         abort(400, exc=error, messages={"json": ["Invalid JSON body."]})
 
     def load_view_args(self, req: flask.Request, schema: ma.Schema) -> typing.Any:
-        """Return the request's ``view_args`` or ``missing`` if there are none."""
-        return req.view_args or core.missing
+        """Return a copy of the request's ``view_args`` or ``missing``.
+
+        A copy is returned so parsing and composed binding can never mutate
+        Flask's own route kwargs -- the authoritative path information carried
+        by the framework for this request.
+        """
+        if not req.view_args:
+            return core.missing
+        return dict(req.view_args)
 
     def load_querystring(self, req: flask.Request, schema: ma.Schema) -> typing.Any:
         """Return query params from the request as a MultiDictProxy."""
@@ -138,3 +145,12 @@ class FlaskParser(core.Parser[flask.Request]):
 parser = FlaskParser()
 use_args = parser.use_args
 use_kwargs = parser.use_kwargs
+compose = parser.compose
+Source = core.Source
+BindingRecord = core.BindingRecord
+BindingConflict = core.BindingConflict
+BindingConflictReport = core.BindingConflictReport
+WebargsBindingError = core.WebargsBindingError
+CONFLICT_ERROR = core.CONFLICT_ERROR
+CONFLICT_OVERRIDE = core.CONFLICT_OVERRIDE
+CONFLICT_NAMESPACE = core.CONFLICT_NAMESPACE

@@ -10,6 +10,15 @@ Features:
   ``__version_info__`` constants from ``__init__.py`` file. Users should use
   ``importlib.metadata`` instead (:pr:`1024`).
 
+* Add ``Parser.compose`` with ``Source`` binding plans for combining several
+  request sources (e.g. a route path parameter and a same-named query field)
+  into one view call while preserving each source's names, normalized types,
+  constraint provenance, and decorator version. Plans are signature-checked
+  at binding time and support ``error`` (default; structured
+  ``BindingConflictReport`` / ``WebargsBindingError`` before the view runs),
+  ``override`` (explicit legacy last-write-wins), and ``namespace`` policies;
+  single-source ``use_args``/``use_kwargs`` behavior is unchanged.
+
 Other changes:
 
 

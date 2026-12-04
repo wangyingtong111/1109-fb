@@ -799,6 +799,106 @@ provide an argument name. For example,
     def myview(*, rectangle, query_args): ...
 
 
+Composing Sources with Binding Plans
+------------------------------------
+
+Stacking ``use_kwargs`` decorators is convenient when each source contributes
+distinct field names, but flat ``kwargs.update`` injection mixes sources
+together: a query field with the same name as a route parameter overwrites the
+path value before the view runs.  For example, on
+``GET /record/R7?ref=D2`` the path ``ref`` identifies the registered record
+(``R7``) while the query ``ref`` is the draft candidate to compare (``D2``).
+
+:meth:`Parser.compose <webargs.core.Parser.compose>` declares an explicit
+*binding plan* over several :class:`Sources <webargs.core.Source>`.  Each
+source keeps its own arg-map/schema (and therefore its normalized names and
+types), location, constraint identity, and decorator version.  Two sources
+may use the same field name; ``rename`` maps a parsed field to a distinct
+callable parameter, while ``namespace`` delivers the whole normalized payload
+under one keyword:
+
+.. code-block:: python
+
+    from marshmallow import Schema, fields
+    from webargs.flaskparser import FlaskParser
+    from webargs.core import Source
+
+    app = Flask(__name__)
+    parser = FlaskParser()
+    audit = []
+
+
+    class RecordPathSchema(Schema):
+        ref = fields.String(required=True)
+
+
+    class DraftQuerySchema(Schema):
+        ref = fields.String(required=True)
+
+
+    @app.get("/record/<ref>")
+    @parser.compose(
+        Source(
+            RecordPathSchema(),
+            location="path",
+            constraint="RecordPathSchema@path",
+            version="path-constraint/v1",
+        ),
+        Source(
+            DraftQuerySchema(),
+            location="query",
+            rename={"ref": "candidate"},
+            constraint="DraftQuerySchema@query",
+            version="draft-constraint/v1",
+        ),
+        name="record-view",
+        version="record-view/v2",
+        on_record=audit.extend,
+    )
+    def record_view(ref, candidate):
+        # ref == "R7" (path), candidate == "D2" (query)
+        ...
+
+
+The ``on_record`` sink receives :class:`BindingRecord
+<webargs.core.BindingRecord>` objects describing every delivered value: its
+location, the constraint/schema it passed through, the target parameter, the
+decorator/interface version, and the normalized value.  The current trace is
+also available inside the view via
+:func:`get_current_binding_records <webargs.core.get_current_binding_records>`.
+
+When the plan cannot simultaneously provide every target -- for example two
+sources bound to the same parameter, or a ``rename`` target that the callable
+does not declare and which has no ``**kwargs`` -- the binding stage produces a
+:class:`BindingConflictReport <webargs.core.BindingConflictReport>` *before*
+the view (and any save side effect) is called.  With the default
+``conflict="error"`` policy the wrapper raises
+:class:`WebargsBindingError <webargs.WebargsBindingError>`; pass
+``on_conflict=callback`` to return a structured receipt (for example a JSON
+error response) instead.  The receipt names the interface, its version, the
+kind of conflict, the target parameter, and every participating source with
+its location, constraint, and decorator version.  The framework's original
+route kwargs (such as Flask's ``request.view_args``) are copied and never
+mutated.
+
+Two explicit policies preserve the older single-value behavior when that is
+the intended contract:
+
+* ``conflict="override"`` applies bindings in declaration order with
+  last-write-wins flat injection (the legacy stacked-decorator semantics).
+* ``conflict="namespace"`` keeps a colliding flat source under its own
+  namespace keyword (or use ``Source(namespace=...)`` for per-source
+  namespaces from the start).  Multiple declarations may reference the same
+  schema and still use independent namespaces or rename maps.
+
+The default policy for every ``compose`` declaration can be selected at
+parser construction with ``FlaskParser(conflict_policy="override")``.  The
+single-source ``use_args`` and ``use_kwargs`` decorators keep their existing
+direct-injection behavior unchanged, and both synchronous and ``async def``
+views share the same binding rule and argument ordering.  A runnable
+end-to-end verification lives in
+``examples/record_composition_example.py`` and ``tests/test_composition.py``.
+
 Next Steps
 ----------
 

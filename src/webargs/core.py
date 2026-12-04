@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import collections.abc
+import contextvars
+import dataclasses
 import functools
 import inspect
 import json
@@ -27,10 +29,18 @@ logger = logging.getLogger(__name__)
 
 
 __all__ = [
+    "BindingConflict",
+    "BindingConflictReport",
+    "BindingRecord",
+    "CONFLICT_ERROR",
+    "CONFLICT_NAMESPACE",
+    "CONFLICT_OVERRIDE",
+    "Source",
     "ValidationError",
     "Parser",
     "missing",
     "parse_json",
+    "WebargsBindingError",
 ]
 
 
@@ -129,6 +139,539 @@ def _ensure_list_of_callables(obj: typing.Any) -> CallableList:
     return validators
 
 
+# ---------------------------------------------------------------------------
+# Composed injection plans
+# ---------------------------------------------------------------------------
+
+#: Resolve an unresolvable binding collision by reporting it before the view
+#: (and any side effect such as a save action) is invoked.
+CONFLICT_ERROR: str = "error"
+#: Resolve collisions with flat last-write-wins injection -- the legacy
+#: single-value behavior, selected explicitly via configuration.
+CONFLICT_OVERRIDE: str = "override"
+#: Resolve collisions by keeping colliding sources in their own namespaces.
+CONFLICT_NAMESPACE: str = "namespace"
+
+CONFLICT_POLICIES: frozenset[str] = frozenset(
+    {CONFLICT_ERROR, CONFLICT_OVERRIDE, CONFLICT_NAMESPACE}
+)
+
+#: Locations which read the framework route's own path parameters.
+PATH_LOCATIONS: frozenset[str] = frozenset({"path", "view_args"})
+
+#: Default version label stamped on a composed interface declaration.
+COMPOSITION_VERSION: str = "webargs.compose/1"
+
+#: Per-request trace of the most recent successful composed binding.
+current_binding_records: contextvars.ContextVar[
+    tuple["BindingRecord", ...] | None
+] = contextvars.ContextVar("webargs_binding_records", default=None)
+
+
+def get_current_binding_records() -> tuple["BindingRecord", ...] | None:
+    """Return the provenance records for the composed binding on this context."""
+    return current_binding_records.get()
+
+
+def _as_keyword_name(label: str) -> str:
+    """Make an auto-generated namespace label usable as a callable keyword."""
+    cleaned = "".join(
+        char if (char.isalnum() or char == "_") else "_" for char in str(label)
+    )
+    if not cleaned or cleaned[0].isdigit():
+        cleaned = "_" + cleaned
+    return cleaned
+
+
+@dataclasses.dataclass(frozen=True)
+class Source:
+    """One source in a :meth:`Parser.compose` injection plan.
+
+    A ``Source`` pairs an arg-map (schema, dict, or schema factory) with the
+    request location it is parsed from and declares how the normalized values
+    are delivered to the decorated callable.
+
+    Two sources may declare the same field name -- for example ``ref`` coming
+    from both the route path and the query string.  Use ``rename`` to map a
+    parsed field to a distinct callable parameter (e.g.
+    ``rename={"ref": "candidate"}``) or set ``namespace`` to deliver the
+    whole normalized payload under one keyword.  Each source keeps its own
+    ``constraint`` identity and ``version`` label so conflict receipts can
+    name exactly which declaration produced each value.
+
+    :param argmap: Same accepted forms as :meth:`Parser.use_args`.
+    :param location: Request location to parse (``"path"``/``"view_args"``
+        for route parameters, ``"query"`` for the query string, ...).
+    :param name: Human-readable name for the source, used in receipts and as
+        the default namespace label. Defaults to ``location``.
+    :param rename: Optional mapping of parsed field names to callable
+        parameter names for flat (``use_kwargs``-style) delivery.
+    :param namespace: If set, deliver the whole parsed mapping under this
+        keyword argument instead of expanding its fields.
+    :param constraint: Explicit identity of the constraint/schema this source
+        passes through. Defaults to the schema's name.
+    :param version: Decorator/interface version label for conflict reports.
+    :param req: Optional explicit request object (as in ``use_args``).
+    :param unknown: ``unknown`` policy passed to schema load.
+    :param validate: Validator(s) applied after parsing.
+    :param error_status_code: Status code for validation errors.
+    :param error_headers: Headers for validation errors.
+    """
+
+    argmap: ArgMap[typing.Any]
+    location: str
+    name: str | None = None
+    rename: typing.Mapping[str, str] | None = None
+    namespace: str | None = None
+    constraint: str | None = None
+    version: str | None = None
+    req: typing.Any = None
+    unknown: str | None = _UNKNOWN_DEFAULT_PARAM
+    validate: ValidateArg = None
+    error_status_code: int | None = None
+    error_headers: typing.Mapping[str, str] | None = None
+
+    def label(self) -> str:
+        """Short source identifier used in reports and default namespaces."""
+        return self.name or self.location
+
+    def constraint_label(self) -> str:
+        """Identify the constraint (schema/arg-map) this source passed."""
+        if self.constraint:
+            return self.constraint
+        argmap = self.argmap
+        if isinstance(argmap, ma.Schema):
+            return type(argmap).__name__
+        if isinstance(argmap, type) and issubclass(argmap, ma.Schema):
+            return argmap.__name__
+        if isinstance(argmap, collections.abc.Mapping):
+            fields = ", ".join(sorted(str(key) for key in argmap))
+            return f"mapping-schema{{{fields}}}"
+        if callable(argmap):
+            return getattr(argmap, "__name__", "schema-factory")
+        return type(argmap).__name__
+
+    def decorator_version(self, interface_version: str) -> str:
+        """Version label for this source's decorator configuration."""
+        return self.version or f"{interface_version}:{self.label()}"
+
+
+@dataclasses.dataclass(frozen=True)
+class BindingRecord:
+    """Provenance for one value delivered by a composed binding."""
+
+    interface: str
+    interface_version: str
+    source: str
+    decorator_version: str
+    location: str
+    constraint: str
+    target: str
+    value: typing.Any
+    field: str | None = None
+    delivery: str = "flat"  # "flat" or "namespace"
+    resolution: str = "bound"  # "bound", "overridden", or "namespaced"
+
+    def to_dict(self) -> dict[str, typing.Any]:
+        return dataclasses.asdict(self)
+
+
+@dataclasses.dataclass(frozen=True)
+class BindingConflict:
+    """A single unbindable or conflicting target in a composition plan."""
+
+    kind: str
+    target: str | None
+    policy: str
+    message: str
+    participants: tuple[dict[str, typing.Any], ...] = ()
+
+    def to_dict(self) -> dict[str, typing.Any]:
+        return dataclasses.asdict(self)
+
+
+@dataclasses.dataclass
+class BindingConflictReport:
+    """Structured failure receipt produced by the binding stage."""
+
+    interface: str
+    interface_version: str
+    policy: str
+    conflicts: list[BindingConflict]
+    parameters: list[str]
+    records: list[BindingRecord] = dataclasses.field(default_factory=list)
+    stage: str = "binding"
+    target_callable: str | None = None
+
+    def to_dict(self) -> dict[str, typing.Any]:
+        return {
+            "stage": self.stage,
+            "interface": self.interface,
+            "interface_version": self.interface_version,
+            "policy": self.policy,
+            "target_callable": self.target_callable,
+            "parameters": self.parameters,
+            "conflicts": [conflict.to_dict() for conflict in self.conflicts],
+            "records": [record.to_dict() for record in self.records],
+        }
+
+    def __str__(self) -> str:
+        lines = [
+            f"webargs binding conflict in interface {self.interface!r} "
+            f"(decorator version {self.interface_version!r}, policy={self.policy}) "
+            f"for {self.target_callable or 'view'}:"
+        ]
+        for conflict in self.conflicts:
+            lines.append(
+                f"  - [{conflict.kind}] target={conflict.target!r}: {conflict.message}"
+            )
+            for participant in conflict.participants:
+                lines.append(
+                    "      interface={interface!r} version={interface_version!r} "
+                    "source={source!r} decorator_version={decorator_version!r} "
+                    "location={location!r} constraint={constraint!r} "
+                    "field={field!r} -> target={target!r}".format(**participant)
+                )
+        return "\n".join(lines)
+
+
+class WebargsBindingError(Exception):
+    """Raised when a composed injection plan cannot bind all sources.
+
+    The :attr:`report` carries the structured receipt identifying the
+    interface, decorator versions, sources, constraints, and targets that
+    participated.  The business callable is never invoked when this error
+    is raised from a composed wrapper.
+    """
+
+    def __init__(self, report: BindingConflictReport) -> None:
+        self.report = report
+        super().__init__(str(report))
+
+
+@dataclasses.dataclass
+class BindingOutcome:
+    """Result of running a :class:`BindingPlan` for one request."""
+
+    bound_kwargs: dict[str, typing.Any]
+    records: list[BindingRecord]
+    conflicts: list[BindingConflict]
+
+
+@dataclasses.dataclass
+class _BindingEntry:
+    source: Source
+    field: str | None
+    target: str
+    value: typing.Any
+    payload: typing.Any
+    delivery: str
+    base: dict[str, typing.Any]
+    non_mapping: bool = False
+
+
+class BindingPlan:
+    """Signature-aware injection plan for a composed set of :class:`Source`.
+
+    The plan is built when :meth:`Parser.compose` decorates a callable and
+    executed per request via :meth:`bind`.  Sync and async wrappers share
+    this single injection rule, so changing assembly behavior here updates
+    both execution paths in one place.
+    """
+
+    def __init__(
+        self,
+        *,
+        interface: str,
+        interface_version: str,
+        sources: typing.Sequence[Source],
+        policy: str,
+    ) -> None:
+        self.interface = interface
+        self.interface_version = interface_version
+        self.sources: tuple[Source, ...] = tuple(sources)
+        self.policy = policy
+        self.target: typing.Callable[..., typing.Any] | None = None
+        self.parameters: dict[str, inspect.Parameter] = {}
+        self.has_var_keyword = True
+
+    def attach_target(self, func: typing.Callable[..., typing.Any]) -> None:
+        """Inspect the callable that will receive the bound arguments."""
+        self.target = func
+        try:
+            signature = inspect.signature(func)
+        except (TypeError, ValueError):
+            self.parameters = {}
+            self.has_var_keyword = True
+            return
+        self.parameters = dict(signature.parameters)
+        self.has_var_keyword = any(
+            parameter.kind == inspect.Parameter.VAR_KEYWORD
+            for parameter in signature.parameters.values()
+        )
+
+    def target_name(self) -> str:
+        if self.target is None:
+            return "<unknown>"
+        return getattr(self.target, "__name__", None) or type(self.target).__name__
+
+    def parameter_accepts(self, name: str) -> bool:
+        parameter = self.parameters.get(name)
+        if parameter is None:
+            return self.has_var_keyword
+        return parameter.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        )
+
+    def _participant(self, entry: _BindingEntry, target: str) -> dict[str, typing.Any]:
+        return {
+            "interface": self.interface,
+            "interface_version": self.interface_version,
+            "source": entry.base["source"],
+            "decorator_version": entry.base["decorator_version"],
+            "location": entry.base["location"],
+            "constraint": entry.base["constraint"],
+            "field": entry.field,
+            "target": target,
+        }
+
+    def _framework_participant(self, key: str) -> dict[str, typing.Any]:
+        return {
+            "interface": self.interface,
+            "interface_version": self.interface_version,
+            "source": "framework route kwargs",
+            "decorator_version": "framework routing",
+            "location": "route",
+            "constraint": "framework route parameters",
+            "field": key,
+            "target": key,
+            "owner": "framework",
+        }
+
+    def _entries_for(self, source: Source, payload: typing.Any) -> list[_BindingEntry]:
+        version = source.decorator_version(self.interface_version)
+        base = {
+            "interface": self.interface,
+            "interface_version": self.interface_version,
+            "source": source.label(),
+            "decorator_version": version,
+            "location": source.location,
+            "constraint": source.constraint_label(),
+        }
+        if source.namespace is not None:
+            return [
+                _BindingEntry(
+                    source=source,
+                    field=None,
+                    target=source.namespace,
+                    value=payload,
+                    payload=payload,
+                    delivery="namespace",
+                    base=base,
+                )
+            ]
+        if not isinstance(payload, collections.abc.Mapping):
+            return [
+                _BindingEntry(
+                    source=source,
+                    field=None,
+                    target=source.name or source.location,
+                    value=payload,
+                    payload=payload,
+                    delivery="flat",
+                    base=base,
+                    non_mapping=True,
+                )
+            ]
+        rename = source.rename or {}
+        return [
+            _BindingEntry(
+                source=source,
+                field=field,
+                target=rename.get(field, field),
+                value=value,
+                payload=payload,
+                delivery="flat",
+                base=base,
+            )
+            for field, value in payload.items()
+        ]
+
+    def _record(
+        self, entry: _BindingEntry, *, target: str, resolution: str, value: typing.Any
+    ) -> BindingRecord:
+        return BindingRecord(
+            interface=self.interface,
+            interface_version=self.interface_version,
+            source=entry.base["source"],
+            decorator_version=entry.base["decorator_version"],
+            location=entry.base["location"],
+            constraint=entry.base["constraint"],
+            target=target,
+            value=value,
+            field=entry.field,
+            delivery=entry.delivery,
+            resolution=resolution,
+        )
+
+    def bind(
+        self,
+        kwargs: typing.Mapping[str, typing.Any],
+        parsed: typing.Sequence[typing.Any],
+    ) -> BindingOutcome:
+        """Assemble the per-call kwargs for one request.
+
+        The incoming framework kwargs are copied first and never mutated, so
+        Flask's original route path information (``request.view_args``) is
+        preserved.  Entries are applied in declaration order; positional
+        arguments are not part of a composed binding and are forwarded
+        unchanged by the wrapper.
+        """
+        bound_kwargs: dict[str, typing.Any] = dict(kwargs)
+        records: list[BindingRecord] = []
+        conflicts: list[BindingConflict] = []
+        owners: dict[str, dict[str, typing.Any]] = {
+            key: self._framework_participant(key) for key in kwargs
+        }
+
+        entries: list[_BindingEntry] = []
+        for source, payload in zip(self.sources, parsed, strict=True):
+            entries.extend(self._entries_for(source, payload))
+
+        for entry in entries:
+            participant = self._participant(entry, entry.target)
+
+            if entry.non_mapping:
+                conflicts.append(
+                    BindingConflict(
+                        kind="non_mapping_payload",
+                        target=entry.target,
+                        policy=self.policy,
+                        message=(
+                            f"source {entry.base['source']!r} at location "
+                            f"{entry.base['location']!r} deserialized to "
+                            f"{type(entry.value).__name__}, but flat delivery requires a mapping"
+                        ),
+                        participants=(participant,),
+                    )
+                )
+                continue
+
+            if not self.parameter_accepts(entry.target):
+                conflicts.append(
+                    BindingConflict(
+                        kind="unbound_parameter",
+                        target=entry.target,
+                        policy=self.policy,
+                        message=(
+                            f"target parameter {entry.target!r} is not declared by "
+                            f"{self.target_name()!r} and the callable accepts no **kwargs"
+                        ),
+                        participants=(participant,),
+                    )
+                )
+                continue
+
+            # A path/view-args source is the declared constraint owner of the
+            # route's own path parameter; its normalized value replaces the
+            # raw route value only in the per-call kwargs copy.
+            if entry.target in kwargs and entry.source.location in PATH_LOCATIONS:
+                bound_kwargs[entry.target] = entry.value
+                owners[entry.target] = participant
+                records.append(
+                    self._record(entry, target=entry.target, resolution="bound", value=entry.value)
+                )
+                continue
+
+            existing = owners.get(entry.target)
+            if existing is None:
+                bound_kwargs[entry.target] = entry.value
+                owners[entry.target] = participant
+                records.append(
+                    self._record(entry, target=entry.target, resolution="bound", value=entry.value)
+                )
+                continue
+
+            if self.policy == CONFLICT_OVERRIDE:
+                bound_kwargs[entry.target] = entry.value
+                owners[entry.target] = participant
+                records.append(
+                    self._record(
+                        entry, target=entry.target, resolution="overridden", value=entry.value
+                    )
+                )
+                continue
+
+            if self.policy == CONFLICT_NAMESPACE and entry.delivery == "flat":
+                namespace_target = entry.source.namespace or _as_keyword_name(
+                    entry.source.label()
+                )
+                namespace_participant = self._participant(entry, namespace_target)
+                if namespace_target in owners:
+                    conflicts.append(
+                        BindingConflict(
+                            kind="duplicate_namespace",
+                            target=namespace_target,
+                            policy=self.policy,
+                            message=(
+                                f"namespace {namespace_target!r} is already provided by "
+                                "another source; give the sources distinct namespaces"
+                            ),
+                            participants=(owners[namespace_target], namespace_participant),
+                        )
+                    )
+                    continue
+                bound_kwargs[namespace_target] = entry.payload
+                owners[namespace_target] = namespace_participant
+                records.append(
+                    self._record(
+                        entry,
+                        target=namespace_target,
+                        resolution="namespaced",
+                        value=entry.payload,
+                    )
+                )
+                continue
+
+            kind = (
+                "route_ownership"
+                if existing.get("owner") == "framework"
+                else "duplicate_target"
+            )
+            message = (
+                f"target parameter {entry.target!r} receives more than one source "
+                f"under conflict policy {self.policy!r}; declare distinct targets/"
+                "namespaces or select an explicit conflict policy"
+            )
+            conflicts.append(
+                BindingConflict(
+                    kind=kind,
+                    target=entry.target,
+                    policy=self.policy,
+                    message=message,
+                    participants=(existing, participant),
+                )
+            )
+
+        return BindingOutcome(
+            bound_kwargs=bound_kwargs, records=records, conflicts=conflicts
+        )
+
+    def build_report(
+        self, records: list[BindingRecord], conflicts: list[BindingConflict]
+    ) -> BindingConflictReport:
+        return BindingConflictReport(
+            interface=self.interface,
+            interface_version=self.interface_version,
+            policy=self.policy,
+            conflicts=conflicts,
+            parameters=list(self.parameters),
+            records=records,
+            target_callable=self.target_name(),
+        )
+
+
 class Parser(typing.Generic[Request]):
     """Base parser class that provides high-level implementation for parsing
     a request.
@@ -190,11 +733,23 @@ class Parser(typing.Generic[Request]):
         unknown: str | None = _UNKNOWN_DEFAULT_PARAM,
         error_handler: ErrorHandler | None = None,
         schema_class: type[ma.Schema] | None = None,
+        conflict_policy: str | None = None,
     ) -> None:
         self.location = location or self.DEFAULT_LOCATION
         self.error_callback: ErrorHandler | None = _callable_or_raise(error_handler)
         self.schema_class = schema_class or self.DEFAULT_SCHEMA_CLASS
         self.unknown = unknown
+        if conflict_policy is not None and conflict_policy not in CONFLICT_POLICIES:
+            raise ValueError(
+                f"Invalid conflict_policy: {conflict_policy!r}. "
+                f"Valid policies are {sorted(CONFLICT_POLICIES)}."
+            )
+        #: Default conflict resolution for :meth:`compose` declarations which
+        #: do not set ``conflict`` explicitly. ``None`` means the safe
+        #: :data:`CONFLICT_ERROR` default. Set to :data:`CONFLICT_OVERRIDE`
+        #: to explicitly retain the legacy single-value last-write-wins
+        #: behavior for composed bindings.
+        self.conflict_policy = conflict_policy
 
     def _makeproxy(
         self,
@@ -692,6 +1247,196 @@ class Parser(typing.Generic[Request]):
             error_status_code=error_status_code,
             error_headers=error_headers,
         )
+
+    def compose(
+        self,
+        *sources: Source | typing.Sequence[Source],
+        name: str | None = None,
+        version: str | None = None,
+        conflict: str | None = None,
+        on_record: typing.Callable[[list[BindingRecord]], typing.Any] | None = None,
+        on_conflict: typing.Callable[[BindingConflictReport], typing.Any] | None = None,
+    ) -> typing.Callable[..., typing.Callable]:
+        """Declare a composition of several parsed sources for one view.
+
+        Unlike stacking independent :meth:`use_kwargs` decorators -- whose
+        flat ``kwargs`` updates can overwrite a route path parameter with a
+        same-named query field -- ``compose`` builds an explicit
+        :class:`BindingPlan` against the decorated callable's signature.
+        Every :class:`Source` keeps its own names, schema/types, constraint
+        identity, and decorator version; same field names across sources are
+        allowed as long as the plan maps them to distinct callable
+        parameters (via ``Source.rename`` or ``Source.namespace``).
+
+        Example with Flask::
+
+            @app.get("/record/<ref>")
+            @parser.compose(
+                Source({"ref": fields.String()}, location="path",
+                       constraint="RecordPath", version="record-v2"),
+                Source({"ref": fields.String()}, location="query",
+                       rename={"ref": "candidate"},
+                       constraint="DraftQuery", version="record-v2"),
+            )
+            def record_view(ref, candidate):
+                ...
+
+        :param sources: One or more :class:`Source` declarations, or a single
+            sequence of them, in application (binding) order.
+        :param name: Interface name used in conflict receipts. Defaults to
+            ``"webargs.compose"``.
+        :param version: Interface/decorator version stamped on every record
+            and receipt unless a source overrides it.
+        :param conflict: Conflict policy: ``"error"`` (default; produce a
+            receipt and do not call the view), ``"override"`` (legacy
+            last-write-wins single value), or ``"namespace"`` (keep colliding
+            sources under their own namespaces). Falls back to the parser's
+            ``conflict_policy`` configuration.
+        :param on_record: Optional sink called with the
+            :class:`BindingRecord` list after a successful binding; use it to
+            independently audit which constraint each value passed.
+        :param on_conflict: Optional callback receiving the
+            :class:`BindingConflictReport` when binding is impossible. Its
+            return value is returned to the framework (e.g. a JSON receipt).
+            When omitted, :class:`WebargsBindingError` is raised and the view
+            is not called.
+        """
+        raw_sources: list[typing.Any]
+        if len(sources) == 1 and isinstance(sources[0], (list, tuple)):
+            raw_sources = list(sources[0])
+        else:
+            raw_sources = list(sources)
+        source_list: list[Source] = []
+        for source in raw_sources:
+            if not isinstance(source, Source):
+                raise TypeError(
+                    "compose() sources must be webargs.core.Source instances, "
+                    f"got {type(source).__name__}"
+                )
+            source_list.append(source)
+        if not source_list:
+            raise ValueError("compose() requires at least one Source")
+        policy = conflict or self.conflict_policy or CONFLICT_ERROR
+        if policy not in CONFLICT_POLICIES:
+            raise ValueError(
+                f"Invalid conflict policy: {policy!r}. "
+                f"Valid policies are {sorted(CONFLICT_POLICIES)}."
+            )
+        interface = name or "webargs.compose"
+        interface_version = version or COMPOSITION_VERSION
+        plan = BindingPlan(
+            interface=interface,
+            interface_version=interface_version,
+            sources=source_list,
+            policy=policy,
+        )
+
+        def _resolve_request(
+            source: Source,
+            func: typing.Callable[..., typing.Any],
+            args: tuple,
+            kwargs: typing.Mapping[str, typing.Any],
+        ) -> Request | None:
+            if source.req is not None:
+                return source.req
+            return self.get_request_from_view_args(func, args, kwargs)
+
+        def _parse_sync(
+            func: typing.Callable[..., typing.Any],
+            args: tuple,
+            kwargs: typing.Mapping[str, typing.Any],
+        ) -> list[typing.Any]:
+            parsed: list[typing.Any] = []
+            for source in plan.sources:
+                req_obj = _resolve_request(source, func, args, kwargs)
+                parsed.append(
+                    self.parse(
+                        source.argmap,
+                        req=req_obj,
+                        location=source.location,
+                        unknown=source.unknown,
+                        validate=source.validate,
+                        error_status_code=source.error_status_code,
+                        error_headers=source.error_headers,
+                    )
+                )
+            return parsed
+
+        async def _parse_async(
+            func: typing.Callable[..., typing.Any],
+            args: tuple,
+            kwargs: typing.Mapping[str, typing.Any],
+        ) -> list[typing.Any]:
+            parsed: list[typing.Any] = []
+            for source in plan.sources:
+                req_obj = _resolve_request(source, func, args, kwargs)
+                parsed.append(
+                    await self.async_parse(
+                        source.argmap,
+                        req=req_obj,
+                        location=source.location,
+                        unknown=source.unknown,
+                        validate=source.validate,
+                        error_status_code=source.error_status_code,
+                        error_headers=source.error_headers,
+                    )
+                )
+            return parsed
+
+        def _finish_binding(
+            outcome: BindingOutcome,
+        ) -> tuple[BindingConflictReport | None, list[BindingRecord]]:
+            if outcome.conflicts:
+                return plan.build_report(outcome.records, outcome.conflicts), outcome.records
+            return None, outcome.records
+
+        def decorator(func: typing.Callable[..., typing.Any]) -> typing.Callable:
+            plan.attach_target(func)
+
+            if inspect.iscoroutinefunction(func):
+
+                @functools.wraps(func)
+                async def wrapper(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+                    parsed = await _parse_async(func, args, kwargs)
+                    outcome = plan.bind(kwargs, parsed)
+                    report, records = _finish_binding(outcome)
+                    if report is not None:
+                        if on_conflict is not None:
+                            return on_conflict(report)
+                        raise WebargsBindingError(report)
+                    if on_record is not None:
+                        on_record(records)
+                    token = current_binding_records.set(tuple(records))
+                    try:
+                        return await func(*args, **outcome.bound_kwargs)
+                    finally:
+                        current_binding_records.reset(token)
+
+            else:
+
+                @functools.wraps(func)
+                def wrapper(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+                    parsed = _parse_sync(func, args, kwargs)
+                    outcome = plan.bind(kwargs, parsed)
+                    report, records = _finish_binding(outcome)
+                    if report is not None:
+                        if on_conflict is not None:
+                            return on_conflict(report)
+                        raise WebargsBindingError(report)
+                    if on_record is not None:
+                        on_record(records)
+                    token = current_binding_records.set(tuple(records))
+                    try:
+                        return func(*args, **outcome.bound_kwargs)
+                    finally:
+                        current_binding_records.reset(token)
+
+            wrapper.__wrapped__ = func  # type: ignore[attr-defined]
+            wrapper.__webargs_composition__ = plan  # type: ignore[attr-defined]
+            wrapper.__webargs_decorator_version__ = interface_version  # type: ignore[attr-defined]
+            return wrapper
+
+        return decorator
 
     def get_default_arg_name(self, location: str, schema: ArgMap[Request]) -> str:
         """This method provides the rule by which an argument name is derived for
