@@ -3,7 +3,7 @@ requires = ["setuptools>=62.4.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["treebeard"]
+include = ["treebeard*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "treebeard.__version__"}

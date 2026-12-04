@@ -1,3 +1,14 @@
+Unreleased
+----------
+
+- Added `NodeManager.dissolve()`: removes a node while promoting selected
+  descendants into its place among its siblings and deleting the rest of
+  the branch. The operation is atomic, supports previews (`dry_run=True`)
+  and can persist its outcome as an idempotent modification order
+  (`treebeard.dissolve.DissolveRecord`) by passing a `request_id`.
+  `delete()` is unchanged and still removes the whole branch.
+
+
 Release 7.0.3 (Oct 21, 2026)
 ----------------------------
 

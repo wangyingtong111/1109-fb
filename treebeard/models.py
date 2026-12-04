@@ -6,11 +6,12 @@ from contextlib import suppress
 from functools import reduce
 
 from django.core import checks
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 from django.utils.functional import cached_property
 
 from treebeard.deprecation import RemovedInTreebeard8Warning, get_moved_manager_classmethod, get_moved_manager_method
+from treebeard.dissolve import DissolveOutcome, DissolveRecord, build_dissolve_outcome
 from treebeard.exceptions import InvalidPosition, MissingNodeOrderBy
 from treebeard.utils import prepare_dumpdata_for_loading, save_m2m
 
@@ -343,6 +344,103 @@ class NodeManager(models.Manager):
            attribute is missing
         """
         raise NotImplementedError
+
+    def dissolve(self, node, keep=(), *, request_id=None, dry_run=False):
+        """
+        Dissolves a node, promoting selected descendants into its place.
+
+        Unlike ``delete()``, which removes the whole branch, this operation
+        moves the descendants listed in ``keep`` to the node's own position
+        among its siblings (preserving their identity, primary keys and
+        subtrees) and then deletes the node together with every remaining
+        descendant. Kept nodes that are descendants of another kept node
+        are not promoted separately: they move along with their kept
+        ancestor. Promoted nodes are placed in their original relative
+        order inside the dissolved branch.
+
+        The whole operation runs in a single transaction: if any discarded
+        node cannot be deleted (for example because it is protected by a
+        foreign key), every planned move is rolled back and no
+        :class:`~treebeard.dissolve.DissolveRecord` is stored, so downstream
+        code never observes a half-applied change.
+
+        :param node: The node to dissolve.
+
+        :param keep: Iterable of nodes or primary keys, descendants of
+            ``node``, that must be promoted instead of deleted.
+
+        :param request_id: Optional business request id. When given, the
+            outcome is stored as a
+            :class:`~treebeard.dissolve.DissolveRecord` in the same
+            transaction. Submitting the same ``request_id`` again returns
+            the original decision without applying any further change,
+            even if the dissolved node no longer exists.
+
+        :param dry_run: When ``True``, only computes and returns the
+            :class:`~treebeard.dissolve.DissolveOutcome` preview (including
+            the affected sibling positions) without changing anything.
+
+        :returns: A :class:`~treebeard.dissolve.DissolveOutcome` describing
+            the promoted nodes, the deleted nodes and the sibling positions
+            before and after the operation.
+
+        :raise InvalidPosition: when the model uses :attr:`node_order_by`,
+           since promoted nodes must take the exact position of the
+           dissolved node.
+        :raise InvalidKeep: when ``keep`` references the dissolved node
+           itself or nodes outside of its branch.
+        """
+        if getattr(self.model, "node_order_by", None):
+            raise InvalidPosition(
+                "dissolve() is not supported on models with node_order_by: "
+                "promoted nodes must take the exact position of the dissolved node."
+            )
+        if request_id is not None:
+            outcome = self._dissolve_outcome_from_record(request_id)
+            if outcome is not None:
+                return outcome
+        if dry_run:
+            node = self.get(pk=node.pk)
+            return build_dissolve_outcome(self, node, keep, request_id=request_id, applied=False)
+        try:
+            with transaction.atomic():
+                if request_id is not None:
+                    outcome = self._dissolve_outcome_from_record(request_id)
+                    if outcome is not None:
+                        return outcome
+                node = self.get(pk=node.pk)
+                outcome = build_dissolve_outcome(self, node, keep, request_id=request_id, applied=True)
+                for item in outcome.promoted:
+                    self.move(self.get(pk=item.pk), self.get(pk=node.pk), "left")
+                self.filter(pk=node.pk).delete()
+                if request_id is not None:
+                    DissolveRecord.objects.create(
+                        request_id=request_id,
+                        node_model=outcome.model,
+                        outcome=outcome.to_json(),
+                    )
+                return outcome
+        except IntegrityError:
+            # A concurrent request with the same request_id won the race:
+            # our changes were rolled back, replay its stored decision.
+            if request_id is not None:
+                outcome = self._dissolve_outcome_from_record(request_id)
+                if outcome is not None:
+                    return outcome
+            raise
+
+    dissolve.alters_data = True
+
+    def _dissolve_outcome_from_record(self, request_id):
+        record = DissolveRecord.objects.filter(request_id=request_id).first()
+        if record is None:
+            return None
+        if record.node_model != self.model._meta.label:
+            raise ValueError(
+                f"request_id {request_id!r} belongs to a dissolve of {record.node_model}, "
+                f"not {self.model._meta.label}."
+            )
+        return DissolveOutcome.from_json(self.model, record.outcome, replayed=True)
 
     def get_root_nodes(self):  # pragma: no cover
         """:returns: A queryset containing the root nodes in the tree."""

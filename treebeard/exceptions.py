@@ -23,6 +23,15 @@ class MissingNodeOrderBy(Exception):
     """
 
 
+class InvalidKeep(Exception):
+    """
+    Raised when the ``keep`` argument of
+    :meth:`treebeard.models.NodeManager.dissolve` references nodes that
+    cannot be promoted (the dissolved node itself or nodes outside of its
+    branch).
+    """
+
+
 class PathOverflow(Exception):
     """
     Raised when trying to add or move a node to a position where no more nodes

@@ -7,6 +7,8 @@ Exceptions
 
 .. autoexception:: InvalidMoveToDescendant
 
+.. autoexception:: InvalidKeep
+
 .. autoexception:: NodeAlreadySaved
 
 .. autoexception:: PathOverflow

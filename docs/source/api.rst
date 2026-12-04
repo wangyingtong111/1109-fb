@@ -130,6 +130,21 @@ API
         MyNode.objects.move(node, target=node2, pos='sorted-child')
         MyNode.objects.move(node, target=node2, pos='prev-sibling')
 
+  .. automethod:: dissolve
+
+     Example:
+
+     .. code-block:: python
+
+        # chapter X sits between A and B; clause Y must survive, the rest
+        # of the chapter is discarded
+        outcome = MyNode.objects.dissolve(chapter_x, keep=[clause_y.pk], request_id="MOD-2026-001")
+        outcome.promoted   # [PromotedItem(pk=..., position=2)]
+        outcome.deleted    # [chapter_x.pk, clause_z.pk]
+
+        # preview only, nothing is written
+        preview = MyNode.objects.dissolve(chapter_x, keep=[clause_y.pk], dry_run=True)
+
   .. automethod:: get_tree
 
   .. automethod:: get_first_root_node
@@ -397,6 +412,16 @@ API
 
 
   .. automethod:: get_annotated_list_qs
+
+
+.. module:: treebeard.dissolve
+
+.. autoclass:: DissolveOutcome
+
+.. autoclass:: PromotedItem
+
+.. autoclass:: DissolveRecord
+  :members:
 
 
 .. _django-mptt: https://github.com/django-mptt/django-mptt/
