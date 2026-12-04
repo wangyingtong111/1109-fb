@@ -212,3 +212,112 @@ class TestFileSystemCache(CommonTests, ClearTests, HasTests, SerializerTests):
         cache.set("expiring", "value", timeout=1)
         sleep(2)
         assert cache.has("expiring") is False
+
+
+class TestFileSystemCacheGroups:
+    def test_shared_directory_groups_isolated_cleanup(self, tmpdir):
+        shared = str(tmpdir)
+        cache_a = FileSystemCache(shared, threshold=1, group="alpha")
+        cache_b = FileSystemCache(shared, threshold=10, group="beta")
+        # both groups use the same caller-facing key independently
+        assert cache_a.set("ready", "a-ready", timeout=1)
+        assert cache_b.set("ready", "b-ready")
+        assert cache_a.get("ready") == "a-ready"
+        assert cache_b.get("ready") == "b-ready"
+        assert cache_a.set("extra", "a-extra", timeout=1)
+        sleep(2)
+        # this write triggers pruning of alpha's expired entries
+        assert cache_a.set("third", "a-third")
+        # alpha's two expired entries are gone from its public API
+        assert cache_a.get("ready") is None
+        assert cache_a.get("extra") is None
+        assert not os.path.exists(cache_a._get_filename("ready"))
+        assert not os.path.exists(cache_a._get_filename("extra"))
+        assert cache_a.get("third") == "a-third"
+        assert cache_a._file_count == 1
+        # beta's entry is untouched and still counts towards beta's capacity
+        assert cache_b.get("ready") == "b-ready"
+        assert os.path.exists(cache_b._get_filename("ready"))
+        assert cache_b._file_count == 1
+
+    def test_group_reopen_reflects_stored_scope(self, tmpdir):
+        shared = str(tmpdir)
+        cache_a = FileSystemCache(shared, threshold=1, group="alpha")
+        cache_a.set("ready", "a-ready", timeout=1)
+        cache_a.set("extra", "a-extra", timeout=1)
+        sleep(2)
+        cache_a.set("third", "a-third")
+        # a different instance on the same path recomputes the real scope
+        reopened = FileSystemCache(shared, threshold=1, group="alpha")
+        assert reopened._file_count == 1
+        assert reopened.get("third") == "a-third"
+        assert reopened.get("ready") is None
+        assert reopened.get("extra") is None
+
+    def test_migrate_from_standalone_directory(self, tmpdir):
+        old_cache = FileSystemCache(str(tmpdir.mkdir("old")))
+        shared = str(tmpdir.mkdir("shared"))
+        old_cache.set("ready", "old-ready")
+        old_cache.set("other", "old-other")
+        group_a = FileSystemCache(shared, group="alpha")
+        group_b = FileSystemCache(shared, group="beta")
+        # beta already owns the same caller-facing key
+        assert group_b.set("ready", "beta-ready")
+        moved = group_a.migrate_from(old_cache)
+        assert len(moved) == 2
+        # the source no longer sees or counts the moved files
+        assert old_cache._file_count == 0
+        assert list(old_cache._list_dir()) == []
+        # only the new group cleans the moved files from now on
+        assert group_a._file_count == 2
+        assert group_b.clear()
+        assert group_a._file_count == 2
+        assert group_a.clear()
+        assert group_a._file_count == 0
+        # beta's same-named key was independent all along
+        assert group_b.get("ready") is None  # cleared above, still independent
+        assert group_b.set("ready", "beta-ready-2")
+        assert group_b.get("ready") == "beta-ready-2"
+        assert group_a.get("ready") is None
+
+    def test_migrate_from_keys_remains_readable(self, tmpdir):
+        old_cache = FileSystemCache(str(tmpdir.mkdir("old")))
+        old_cache.set("ready", "old-ready")
+        old_cache.set("keep", "stay")
+        group = FileSystemCache(str(tmpdir.mkdir("shared")), group="alpha")
+        moved = group.migrate_from(old_cache, keys=["ready", "missing"])
+        assert moved == ["ready"]
+        assert group.get("ready") == "old-ready"
+        assert old_cache.get("ready") is None
+        assert old_cache.get("keep") == "stay"
+        assert old_cache._file_count == 1
+
+    def test_ungrouped_reader_keeps_classic_contract(self, tmpdir):
+        shared = str(tmpdir)
+        grouped = FileSystemCache(shared, group="alpha")
+        grouped.set("ready", "a-ready")
+        # a plain cache on the same directory keeps the classic contract:
+        # every non-management file in the directory is treated as its own
+        plain = FileSystemCache(shared)
+        assert plain._file_count == 3
+
+    def test_unowned_files_reported(self, tmpdir):
+        shared = str(tmpdir)
+        group = FileSystemCache(shared, group="alpha")
+        group.set("ready", "a-ready")
+        # a historical file with no determinable owner
+        tmpdir.join("legacy-file").write("junk")
+        assert group.unowned_files() == ["legacy-file"]
+        # owned and management files are never reported
+        assert group.unowned_files() == ["legacy-file"]
+
+    def test_unowned_files_empty_when_fully_claimed(self, tmpdir):
+        old_cache = FileSystemCache(str(tmpdir.mkdir("old")))
+        shared = str(tmpdir.mkdir("shared"))
+        old_cache.set("ready", "old-ready")
+        group_a = FileSystemCache(shared, group="alpha")
+        group_b = FileSystemCache(shared, group="beta")
+        group_b.set("ready", "beta-ready")
+        group_a.migrate_from(old_cache)
+        assert group_a.unowned_files() == []
+        assert group_b.unowned_files() == []

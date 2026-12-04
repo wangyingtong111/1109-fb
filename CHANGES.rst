@@ -1,3 +1,19 @@
+Version 0.18.0
+--------------
+
+Unreleased
+
+- Add ``group`` parameter to ``FileSystemCache`` allowing several cache
+  instances to share one ``cache_dir`` while each group keeps its own
+  membership record, threshold, pruning and clearing scope. Ungrouped
+  caches keep the classic whole-directory contract.
+- Add ``FileSystemCache.migrate_from`` to move entries from a standalone
+  cache directory into another cache (for example a grouped one), after
+  which only the new owner cleans them.
+- Add ``FileSystemCache.unowned_files`` to report files in a mixed
+  directory whose ownership cannot be determined.
+
+
 Version 0.17.2
 --------------
 
