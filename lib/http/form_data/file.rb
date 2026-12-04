@@ -45,6 +45,27 @@ module HTTP
         @autoclose    = path_or_io.is_a?(String) || path_or_io.is_a?(Pathname)
         @content_type = opts.fetch(:content_type, DEFAULT_MIME).to_s
         @filename     = opts.fetch(:filename, filename_for(@io))
+        @form         = nil
+      end
+
+      # Returns the {Multipart} form that owns this attachment, if any
+      #
+      # A {File} passed in directly by a caller is never owned by a form, so
+      # this returns `nil` and the form will not close it. Attachments a form
+      # creates on the caller's behalf are tagged with that form and reclaimed
+      # when the form ends.
+      #
+      # @api private
+      # @return [Multipart, nil]
+      attr_reader :form
+
+      # Tags this attachment as belonging to the given {Multipart} form
+      #
+      # @api private
+      # @param [Multipart] form
+      # @return [void]
+      def form=(form)
+        @form = form
       end
 
       # Closes the underlying IO if it was opened by this instance

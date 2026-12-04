@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Multipart#attach` opens a path (or wraps an IO) as an attachment whose
+  lifecycle is owned by the form, `Multipart#files` lists exactly those
+  attachments before sending, and `Multipart#close` releases only them.
+  Caller provided `File` objects, including ones shared between forms, are
+  never reclaimed. `Multipart#close` is idempotent and attachments already
+  opened during a failed construction are reclaimed automatically.
+
 ### Fixed
 
 - `FormData::File` raised `NameError` on Ruby 3.4 and older when nothing

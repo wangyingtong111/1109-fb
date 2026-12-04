@@ -8,16 +8,26 @@ module HTTP
       # Returns the multipart boundary string
       attr_reader boundary: String
 
+      # Returns the File attachments whose lifecycle is owned by this form
+      attr_reader files: Array[File]
+
       @content_type: _ToS
+      @files: Array[File]
 
       # Creates a new Multipart form data instance
       def initialize: (untyped data, ?boundary: _ToS, ?content_type: _ToS) -> void
+
+      # Opens path_or_io as an attachment owned by this form
+      def attach: (untyped name, untyped path_or_io, ?Hash[Symbol, untyped]? opts) -> File
 
       # Generates a boundary string for multipart form data
       def self.generate_boundary: () -> String
 
       # Returns MIME type for the Content-Type header
       def content_type: () -> String
+
+      # Closes every attachment opened and owned by this form
+      def close: () -> void
 
       # Returns form data content size for Content-Length
       alias content_length size
@@ -26,6 +36,7 @@ module HTTP
 
       @glue: String?
       @tail: String?
+      @parts: Array[Param]
 
       # Returns the boundary glue between parts
       def glue: () -> String
@@ -35,6 +46,18 @@ module HTTP
 
       # Coerces data into an array of Param objects
       def parts: (untyped data) -> Array[Param]
+
+      # Builds the parts while registering attachments the form owns
+      def build_parts: (untyped data) -> Array[Param]
+
+      # Tags and tracks an attachment as belonging to this form
+      def register_file: (File file) -> void
+
+      # Appends a param and rebuilds the underlying IO to include it
+      def append_param: (Param param) -> void
+
+      # Builds the composite IO over the current parts
+      def composite_io: () -> CompositeIO
     end
   end
 end

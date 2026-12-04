@@ -35,6 +35,12 @@ module HTTP
           @io   = CompositeIO.new [header, @part, CRLF]
         end
 
+        # Returns the body part wrapped by this param
+        #
+        # @api private
+        # @return [Part]
+        attr_reader :part
+
         private
 
         # Builds the MIME header for this part

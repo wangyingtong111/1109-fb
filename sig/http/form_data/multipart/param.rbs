@@ -10,6 +10,9 @@ module HTTP
         # Initializes body part with headers and data
         def initialize: (untyped name, untyped value) -> void
 
+        # Returns the body part wrapped by this param
+        attr_reader part: Part
+
         private
 
         # Builds the MIME header for this part

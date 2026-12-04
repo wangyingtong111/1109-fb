@@ -56,6 +56,33 @@ form = HTTP::FormData.create({
 })
 ```
 
+### Attachment ownership and cleanup
+
+A form accepts attachments in two ways:
+
+- Pass a `HTTP::FormData::File` you composed yourself. The form never closes
+  it, so the same object can be shared across forms and stays under the
+  caller's control. `File#close` still only releases the handle that
+  particular `File` opened itself.
+- Ask the form to open a path on your behalf with `Multipart#attach`. The
+  resulting attachment is owned by the form.
+
+`Multipart#files` lists the attachments the form owns, so you can see what
+will be reclaimed before sending. `Multipart#close` closes exactly those
+attachments and is idempotent; a second call performs no extra closes. If
+building the form fails after an attachment was opened, that attachment is
+reclaimed automatically.
+
+``` ruby
+shared = HTTP::FormData::File.new("/tmp/shared.png")   # caller owned
+form   = HTTP::FormData::Multipart.new(:shared => shared)
+upload = form.attach(:report, "/tmp/report.pdf")       # form owned
+
+form.files # => [#<HTTP::FormData::File ... report.pdf>]
+form.close # closes report.pdf only; shared.png stays open
+form.close # no-op: nothing is closed twice
+```
+
 ## Supported Ruby Versions
 
 This library aims to support and is [tested against][ci] the following Ruby

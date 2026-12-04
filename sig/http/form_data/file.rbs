@@ -4,12 +4,19 @@ module HTTP
       DEFAULT_MIME: String
 
       @autoclose: bool
+      @form: Multipart?
 
       # Creates a new File from a path or IO object
       def initialize: (String | Pathname | untyped path_or_io, ?Hash[Symbol, untyped]? opts) -> void
 
       # Closes the underlying IO if it was opened by this instance
       def close: () -> void
+
+      # Returns the Multipart form that owns this attachment, if any
+      attr_reader form: Multipart?
+
+      # Tags this attachment as belonging to the given Multipart form
+      def form=: (Multipart? form) -> void
 
       private
 
