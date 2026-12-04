@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "dry/events/constants"
+require "dry/events/notification"
+require "dry/events/publish_result"
 
 module Dry
   module Events
@@ -45,6 +47,54 @@ module Dry
         process(event_id, payload) do |event, listener|
           listener.(event)
         end
+      end
+
+      # Publish an event and collect each listener's outcome
+      #
+      # Every listener is visited in registration order. A failed filter or callback
+      # stops only that listener's notification from being a success; processing
+      # continues with the next registration.
+      #
+      # @api private
+      def publish_with_result(event_id, payload)
+        result = PublishResult.new(event_id, payload)
+
+        listeners[event_id].each_with_index do |(listener, filter), index|
+          event = events[event_id].payload(payload)
+
+          begin
+            matched = filter.(payload)
+          rescue StandardError => error
+            result << notification(
+              event_id, index, listener, filter, Notification::FILTER_ERROR,
+              event: event, error: error
+            )
+            next
+          end
+
+          unless matched
+            result << notification(
+              event_id, index, listener, filter, Notification::FILTERED, event: event
+            )
+            next
+          end
+
+          begin
+            value = listener.(event)
+          rescue StandardError => error
+            result << notification(
+              event_id, index, listener, filter, Notification::CALLBACK_ERROR,
+              event: event, error: error
+            )
+          else
+            result << notification(
+              event_id, index, listener, filter, Notification::PROCESSED,
+              event: event, value: value
+            )
+          end
+        end
+
+        result
       end
 
       # @api private
@@ -99,6 +149,22 @@ module Dry
             .map(&:listener_method)
             .any?(&object_or_event_id.method(:respond_to?))
         end
+      end
+
+      private
+
+      # @api private
+      def notification(event_id, index, listener, filter, status, event:, error: nil, value: nil)
+        Notification.new(
+          event_id: event_id,
+          index: index,
+          listener: listener,
+          filter: filter,
+          status: status,
+          event: event,
+          error: error,
+          value: value
+        )
       end
     end
   end

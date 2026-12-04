@@ -173,6 +173,129 @@ RSpec.describe Dry::Events::Publisher do
         publisher.publish(:unregistered_event, {})
       }.to raise_error(Dry::Events::UnregisteredEventError, /unregistered_event/)
     end
+
+    it "raises filter errors to the caller without publishing to later listeners" do
+      error = RuntimeError.new("filter failed")
+      processed = []
+
+      publisher.subscribe(:test_event, n: ->(_) { true }) { |event| processed << event[:n] }
+      publisher.subscribe(:test_event, n: ->(_) { raise error }) {}
+
+      expect {
+        publisher.publish(:test_event, n: 1)
+      }.to raise_error(error)
+
+      expect(processed).to eql([1])
+    end
+
+    it "raises callback errors to the caller without publishing to later listeners" do
+      error = RuntimeError.new("callback failed")
+      processed = []
+
+      publisher.subscribe(:test_event, n: ->(_) { true }) { raise error }
+      publisher.subscribe(:test_event) { |event| processed << event[:n] }
+
+      expect {
+        publisher.publish(:test_event, n: 1)
+      }.to raise_error(error)
+
+      expect(processed).to eql([])
+    end
+  end
+
+  describe "#publish_with_result" do
+    it "collects filter and callback errors in registration order" do
+      processed = []
+      filter_error = RuntimeError.new("filter failed")
+      callback_error = ArgumentError.new("callback failed")
+      filter_calls = 0
+      condition_calls = 0
+
+      publisher.subscribe(:test_event) { |event| processed << [:first, event[:n]] }
+
+      publisher.subscribe(:test_event, n: ->(_) { filter_calls += 1; raise filter_error }) do
+        processed << :filtered_out_listener
+      end
+
+      publisher.subscribe(:test_event, n: ->(_) { condition_calls += 1; true }) do
+        raise callback_error
+      end
+
+      publisher.subscribe(:test_event) { |event| processed << [:last, event[:n]] }
+
+      result = publisher.publish_with_result(:test_event, n: 1)
+
+      expect(result.statuses).to eql(
+        %i[processed filter_error callback_error processed]
+      )
+      expect(result.map(&:index)).to eql([0, 1, 2, 3])
+      expect(result.filter_errors.first.error).to be(filter_error)
+      expect(result.callback_errors.first.error).to be(callback_error)
+      expect(result.errors).to eql([filter_error, callback_error])
+      expect(processed).to eql([[:first, 1], [:last, 1]])
+
+      expect(filter_calls).to be(1)
+      expect(condition_calls).to be(1)
+    end
+
+    it "records a filtered listener without running its callback again" do
+      callback_calls = 0
+      filter_calls = 0
+
+      publisher.subscribe(:test_event, n: ->(_) { filter_calls += 1; false }) do
+        callback_calls += 1
+      end
+
+      result = publisher.publish_with_result(:test_event, n: 1)
+      notification = result.notifications.first
+
+      expect(notification.status).to be(:filtered)
+      expect(notification).to be_filtered
+      expect(callback_calls).to be(0)
+      expect(filter_calls).to be(1)
+      expect(notification.error).to be_nil
+
+      expect(filter_calls).to be(1)
+    end
+
+    it "keeps nested publish results independent" do
+      publisher.register_event(:nested_event)
+
+      nested_error = RuntimeError.new("nested callback failed")
+      nested_results = []
+      nested_processed = []
+
+      publisher.subscribe(:test_event) do |event|
+        nested_results << publisher.publish_with_result(:nested_event, n: event[:n])
+      end
+      publisher.subscribe(:nested_event) { |event| nested_processed << event[:n] }
+      publisher.subscribe(:nested_event, n: ->(_) { true }) { raise nested_error }
+
+      result = publisher.publish_with_result(:test_event, n: 1)
+
+      expect(result.statuses).to eql([:processed])
+      expect(result.errors).to eql([])
+      expect(nested_results.size).to be(1)
+
+      nested_result = nested_results.first
+      expect(nested_result.statuses).to eql(%i[processed callback_error])
+      expect(nested_result.errors).to eql([nested_error])
+      expect(nested_processed).to eql([1])
+    end
+
+    it "raises an exception when publishing an unregistered event" do
+      expect {
+        publisher.publish_with_result(:unregistered_event, {})
+      }.to raise_error(Dry::Events::UnregisteredEventError, /unregistered_event/)
+    end
+
+    it "can be requested through publish with collect: true" do
+      result = publisher.publish(:test_event, n: 1, collect: true)
+
+      expect(result).to be_a(Dry::Events::PublishResult)
+      expect(result.event_id).to be(:test_event)
+      expect(result.payload).to eql(n: 1)
+    end
   end
 
   describe "#process" do

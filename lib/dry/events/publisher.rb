@@ -5,6 +5,7 @@ require "dry/events/constants"
 require "dry/events/event"
 require "dry/events/bus"
 require "dry/events/filter"
+require "dry/events/publish_result"
 
 module Dry
   module Events
@@ -202,15 +203,41 @@ module Dry
         # @param [Hash] payload An optional payload
         #
         # @api public
-        def publish(event_id, payload = EMPTY_HASH)
-          if __bus__.can_handle?(event_id)
-            __bus__.publish(event_id, payload)
+        def publish(event_id, payload = EMPTY_HASH, **options)
+          collecting = %i[collect collect_results result results with_result].any? do |key|
+            options.delete(key)
+          end
+
+          if collecting
+            publish_with_result(event_id, payload, **options)
+          elsif __bus__.can_handle?(event_id)
+            __bus__.publish(event_id, payload_with_options(payload, options))
             self
           else
             raise UnregisteredEventError, event_id
           end
         end
         alias_method :trigger, :publish
+
+        # Publish an event and collect the outcome of every listener
+        #
+        # The event is delivered in listener registration order. Filters rejected
+        # during evaluation and exceptions raised by filters or callbacks are recorded
+        # separately, and exceptions are returned to the caller as-is.
+        #
+        # @param [String] event_id The event identifier
+        # @param [Hash] payload An optional payload
+        #
+        # @return [PublishResult]
+        #
+        # @api public
+        def publish_with_result(event_id, payload = EMPTY_HASH, **options)
+          raise UnregisteredEventError, event_id unless __bus__.can_handle?(event_id)
+
+          __bus__.publish_with_result(event_id, payload_with_options(payload, options))
+        end
+        alias_method :publish_with_results, :publish_with_result
+        alias_method :trigger_with_result, :publish_with_result
 
         # Subscribe to events.
         #
@@ -276,6 +303,17 @@ module Dry
         # @api private
         def __bus__
           @__bus__ ||= self.class.new_bus
+        end
+
+        private
+
+        # Merge keyword arguments used as payload with an explicit payload hash
+        #
+        # @api private
+        def payload_with_options(payload, options)
+          return payload if options.empty?
+
+          payload.merge(options)
         end
       end
     end

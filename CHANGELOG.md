@@ -7,6 +7,12 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ## [Unreleased]
 
+### Added
+
+- `Publisher#publish_with_result` (also available as `publish(..., collect: true)`)
+  publishes an event and records each listener's outcome, including filtered
+  registrations and filter or callback errors, without re-raising them
+
 ### Changed
 
 - Set minimum Ruby version to 3.2 (@timriley)
