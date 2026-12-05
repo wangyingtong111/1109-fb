@@ -55,7 +55,7 @@ Multiple sources and destinations may be specified.
 
       mirror = Gem::Mirror.new(get_from, save_to, parallelism, retries, skiperror, hashdir)
 
-      Gem::Mirror::SPECS_FILES.each do |sf|
+      mirror.specs_files.each do |sf|
         say "Fetching: #{mirror.from(sf)}"
       end
 

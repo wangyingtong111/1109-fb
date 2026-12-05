@@ -5,6 +5,8 @@ require "rubygems/mirror"
 require "rubygems/mirror/test_setup"
 
 require "minitest/autorun"
+require "tmpdir"
+require "zlib"
 
 class TestGemMirror < Minitest::Test
   include Gem::Mirror::TestSetup
@@ -21,6 +23,35 @@ class TestGemMirror < Minitest::Test
       Gem::Mirror::SPECS_FILES.each do |sf|
         assert File.exist?(mirror_path + "/#{sf}.gz")
       end
+    end
+  end
+
+  def test_update_specs_keeps_the_previous_set_on_failure
+    Dir.mktmpdir do |dir|
+      mirror = Gem::Mirror.new("http://example.test/", dir, 1, 1, true)
+      files = Gem::Mirror::SPECS_FILES
+
+      files.each_with_index do |sf, index|
+        File.binwrite(File.join(dir, sf), Marshal.dump(["old-#{index}"]))
+      end
+
+      failing = true
+      fetcher = Object.new
+      fetcher.define_singleton_method(:fetch) do |_uri, path|
+        index = files.index(File.basename(path, ".gz"))
+        data = failing && index == 1 ? "bad" : Zlib.gzip(Marshal.dump(["new-#{index}"]))
+        File.binwrite(path, data)
+      end
+      mirror.instance_variable_set(:@fetcher, fetcher)
+
+      refute mirror.update_specs
+      assert_equal files.map { |sf| "old-#{files.index(sf)}" },
+                   files.map { |sf| Marshal.load(File.binread(File.join(dir, sf))).first }
+
+      failing = false
+      assert mirror.update_specs
+      assert_equal files.map { |sf| "new-#{files.index(sf)}" },
+                   files.map { |sf| Marshal.load(File.binread(File.join(dir, sf))).first }
     end
   end
 
