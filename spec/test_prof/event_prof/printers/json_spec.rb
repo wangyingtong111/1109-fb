@@ -2,7 +2,7 @@
 
 describe TestProf::EventProf::Printers::Json do
   let(:group_id) do
-    Struct.new(:top_level_description, :metadata).new("Something", location: "./spec/models/user_spec.rb:10")
+    Struct.new(:description, :metadata).new("Something", location: "./spec/models/user_spec.rb:10")
   end
 
   let(:example_id) do
@@ -109,6 +109,47 @@ describe TestProf::EventProf::Printers::Json do
       data = JSON.parse(dump_payload).first
 
       expect(data).not_to have_key("examples")
+    end
+
+    it "converts hierarchical results with nested groups and stale handoffs" do
+      results[:groups] = [
+        {
+          id: group_id, time: 0.5, run_time: 2.5, count: 4, examples: 2,
+          own_time: 0.3, own_count: 3,
+          groups: [
+            {id: group_id, time: 0.2, run_time: 1.0, count: 1, examples: 1,
+             own_time: 0.2, own_count: 1}
+          ]
+        }
+      ]
+      results[:stale_handoffs] = [
+        {id: group_id, time: 0.07, count: 1}
+      ]
+
+      data = JSON.parse(dump_payload).first
+
+      expect(data["groups"].first).to include(
+        "own_time" => "00:00.300",
+        "own_count" => 3
+      )
+
+      expect(data["groups"].first["groups"]).to contain_exactly(
+        include(
+          "description" => "Something",
+          "time" => "00:00.200",
+          "own_time" => "00:00.200",
+          "own_count" => 1
+        )
+      )
+
+      expect(data["stale_handoffs"]).to contain_exactly(
+        include(
+          "description" => "Something",
+          "location" => "./spec/models/user_spec.rb:10",
+          "time" => "00:00.070",
+          "count" => 1
+        )
+      )
     end
   end
 

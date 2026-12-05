@@ -37,9 +37,13 @@ module TestProf
               top_count: profiler.top_count,
               groups: result[:groups].map { |group| convert_group(group) }
             }.tap do |data|
-              next unless result[:examples]
+              if result[:examples]
+                data[:examples] = result[:examples].map { |example| convert_example(example) }
+              end
 
-              data[:examples] = result[:examples].map { |example| convert_example(example) }
+              if result[:stale_handoffs]
+                data[:stale_handoffs] = result[:stale_handoffs].map { |stale| convert_stale_handoff(stale) }
+              end
             end
           end
 
@@ -53,6 +57,13 @@ module TestProf
               count: group[:count],
               examples: group[:examples]
             }.tap do |data|
+              if group[:own_time]
+                data[:own_time] = group[:own_time].duration
+                data[:own_count] = group[:own_count]
+              end
+
+              data[:groups] = group[:groups].map { |subgroup| convert_group(subgroup) } if group[:groups]
+
               data[:breakdown] = convert_breakdown(group[:breakdown]) if group[:breakdown]
             end
           end
@@ -68,6 +79,15 @@ module TestProf
             }.tap do |data|
               data[:breakdown] = convert_breakdown(example[:breakdown]) if example[:breakdown]
             end
+          end
+
+          def convert_stale_handoff(stale)
+            {
+              description: describe_group(stale[:id]),
+              location: locate(stale[:id]),
+              time: stale[:time].duration,
+              count: stale[:count]
+            }
           end
 
           def convert_breakdown(breakdown)

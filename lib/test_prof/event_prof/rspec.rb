@@ -14,17 +14,18 @@ module TestProf
 
       def initialize
         @profiler = EventProf.build
+        EventProf.profilers = @profiler
 
         log :info, "EventProf enabled (#{@profiler.events.join(", ")})"
       end
 
       def example_group_started(notification)
-        return unless notification.group.top_level?
+        return unless EventProf.config.hierarchical? || notification.group.top_level?
         @profiler.group_started notification.group
       end
 
       def example_group_finished(notification)
-        return unless notification.group.top_level?
+        return unless EventProf.config.hierarchical? || notification.group.top_level?
         @profiler.group_finished notification.group
       end
 

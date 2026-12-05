@@ -113,6 +113,52 @@ either by the time spent in the event or by the number of occurrences:
 EVENT_PROF_RANK=count EVENT_PROF='instantiation.active_record' be rspec
 ```
 
+## Hierarchical groups
+
+By default, EventProf collects information only about top-level groups (aka suites).
+If you want to see how events are distributed across nested groups, enable the hierarchical mode:
+
+```sh
+EVENT_PROF_HIERARCHICAL=1 EVENT_PROF='sql.active_record' rspec ...
+```
+
+Or via the configuration:
+
+```ruby
+TestProf::EventProf.configure do |config|
+  config.hierarchical = true
+end
+```
+
+In this mode, every group reports _inclusive_ stats (events triggered within the group itself
+and all its subgroups) along with _exclusive_ (own) stats, and subgroups are nested in the report:
+
+```
+Parent (./spec/parent_spec.rb:1) – 00:00.300 (3 / 2) of 00:01.000 (30.00%) (own: 00:00.250 (2))
+  Child (./spec/parent_spec.rb:10) – 00:00.050 (1 / 1) of 00:00.500 (10.00%) (own: 00:00.050 (1))
+```
+
+### Handing context off to other execution contexts
+
+If a test hands part of its work off to another execution context (e.g., a `Fiber`),
+events triggered there would normally be attributed to whichever group is active
+at that moment. To keep the original attribution, hand the current profiling context
+off explicitly:
+
+```ruby
+fiber = Fiber.new { perform_async_work }
+TestProf::EventProf.handoff_context(fiber)
+fiber.resume
+```
+
+Events triggered within the other context are attributed to the groups and example
+that were active at the handoff time (including per-example stats and label breakdowns).
+
+If events arrive from a handed-off context after its group has already finished
+(e.g., a late notification from a fiber whose group exited with an exception),
+they are reported separately under "Stale handoffs" and do not pollute the groups
+that are still active.
+
 ## Formats
 
 By default, EventProf prints results to the stdout. You can also dump them as JSON by setting

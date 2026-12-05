@@ -22,6 +22,30 @@ RSpec.describe TestProf::EventProf do
       expect(subject.profilers.first.rank_by).to eq :time
       expect(subject.profilers.first.top_count).to eq 5
     end
+
+    it "sets hierarchical option" do
+      described_class.config.hierarchical = true
+      expect(subject.profilers.first.hierarchical?).to eq true
+    end
+  end
+
+  describe ".handoff_context" do
+    before { described_class.config }
+    after { described_class.profilers = nil }
+
+    it "delegates to the active profilers group" do
+      profilers = double(handoff_context: nil)
+      described_class.profilers = profilers
+
+      context = Object.new
+      described_class.handoff_context(context)
+
+      expect(profilers).to have_received(:handoff_context).with(context)
+    end
+
+    it "is a no-op when no profilers are active" do
+      expect { described_class.handoff_context }.not_to raise_error
+    end
   end
 
   describe "Config#printer" do

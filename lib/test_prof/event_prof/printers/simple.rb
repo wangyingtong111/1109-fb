@@ -38,18 +38,7 @@ module TestProf
               MSG
 
             result[:groups].each do |group|
-              description = describe_group(group[:id])
-              location = locate(group[:id])
-              time = group[:time]
-              run_time = group[:run_time]
-              time_percentage = time_percentage(time, run_time)
-
-              msgs <<
-                <<~GROUP
-                  #{description.truncate} (#{location}) – #{time.duration} (#{group[:count]} / #{group[:examples]}) of #{run_time.duration} (#{time_percentage}%)
-                GROUP
-
-              msgs << format_breakdown(group[:breakdown]) if group[:breakdown]
+              msgs << format_group(group)
             end
 
             if result[:examples]
@@ -71,7 +60,43 @@ module TestProf
               end
             end
 
+            if result[:stale_handoffs]
+              msgs << "\nStale handoffs (events from invalidated contexts):\n\n"
+
+              result[:stale_handoffs].each do |stale|
+                description = describe_group(stale[:id])
+                location = locate(stale[:id])
+
+                msgs <<
+                  <<~STALE
+                    #{description.truncate} (#{location}) – #{stale[:time].duration} (#{stale[:count]})
+                  STALE
+              end
+            end
+
             log :info, msgs.join
+          end
+
+          def format_group(group, indent: "")
+            description = describe_group(group[:id])
+            location = locate(group[:id])
+            time = group[:time]
+            run_time = group[:run_time]
+            time_percentage = time_percentage(time, run_time)
+
+            line = +"#{indent}#{description.truncate} (#{location}) – #{time.duration} (#{group[:count]} / #{group[:examples]}) of #{run_time.duration} (#{time_percentage}%)"
+            line << " (own: #{group[:own_time].duration} (#{group[:own_count]}))" if group[:own_time]
+            line << "\n"
+
+            msgs = [line]
+
+            msgs << format_breakdown(group[:breakdown], indent: "#{indent}  ") if group[:breakdown]
+
+            group[:groups]&.each do |subgroup|
+              msgs << format_group(subgroup, indent: "#{indent}  ")
+            end
+
+            msgs.join
           end
 
           def format_breakdown(breakdown, indent: "  ")

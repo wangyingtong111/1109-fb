@@ -2,6 +2,8 @@
 
 ## master (unreleased)
 
+- Add optional hierarchical mode to EventProf (`EVENT_PROF_HIERARCHICAL=1`): per-group inclusive/exclusive stats with nested group reports, `TestProf::EventProf.handoff_context` to keep event attribution when handing work off to another execution context (e.g., a Fiber), and separate reporting of stale handoffs. ([@palkan][])
+
 - Fix Vernier report export failing on macOS with `Errno::EINVAL` when the report is 2 GiB or larger. ([@vitallium][])
 
 - Use `#lease_connection` instead of the deprecated `#connection` for checking out Active Record connections in `before_all` and `any_fixture` (with a fallback to `#connection` for older Rails versions). ([@viralpraxis][])

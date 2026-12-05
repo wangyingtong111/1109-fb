@@ -247,4 +247,22 @@ describe "EventProf RSpec" do
       )
     end
   end
+
+  context "with hierarchical groups" do
+    specify "tracks nested groups, handoffs and stale handoffs", :aggregate_failures do
+      output = run_rspec("event_prof_hierarchical", env: {"EVENT_PROF" => "test.event"})
+
+      expect(output).to include("EventProf results for test.event")
+      expect(output).to include("Total events: 5")
+
+      expect(output).to match(/Something \(\.\/event_prof_hierarchical_fixture\.rb:\d+\) – 00:00\.300 \(3 \/ 3\) of 00:0\d\.\d{3} \(\d+\.\d+%\) \(own: 00:00\.250 \(2\)\)/)
+      expect(output).to match(/^\s+nested \(\.\/event_prof_hierarchical_fixture\.rb:\d+\) – 00:00\.050 \(1 \/ 1\) of 00:0\d\.\d{3} \(\d+\.\d+%\) \(own: 00:00\.050 \(1\)\)/)
+
+      expect(output).to match(/Stale \(\.\/event_prof_hierarchical_fixture\.rb:\d+\) – 00:00\.050 \(2 \/ 3\) of 00:0\d\.\d{3} \(\d+\.\d+%\) \(own: 00:00\.030 \(1\)\)/)
+      expect(output).to match(/^\s+nested \(\.\/event_prof_hierarchical_fixture\.rb:\d+\) – 00:00\.020 \(1 \/ 1\) of 00:0\d\.\d{3} \(\d+\.\d+%\) \(own: 00:00\.020 \(1\)\)/)
+
+      expect(output).to include("Stale handoffs (events from invalidated contexts):")
+      expect(output).to match(/nested \(\.\/event_prof_hierarchical_fixture\.rb:\d+\) – 00:00\.070 \(1\)/)
+    end
+  end
 end

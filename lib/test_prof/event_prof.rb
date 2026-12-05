@@ -37,13 +37,14 @@ module TestProf
       }.freeze
 
       attr_accessor :instrumenter, :top_count, :per_example,
-        :rank_by, :event, :format
+        :rank_by, :event, :format, :hierarchical
 
       def initialize
         @event = ENV["EVENT_PROF"]
         @instrumenter = :active_support
         @top_count = (ENV["EVENT_PROF_TOP"] || 5).to_i
         @per_example = ENV["EVENT_PROF_EXAMPLES"] == "1"
+        @hierarchical = ENV["EVENT_PROF_HIERARCHICAL"] == "1"
         @rank_by = (ENV["EVENT_PROF_RANK"] || :time).to_sym
         @format = ENV["EVENT_PROF_FORMAT"]
         @stamp = ENV["EVENT_PROF_STAMP"]
@@ -57,6 +58,10 @@ module TestProf
 
       def per_example?
         per_example == true
+      end
+
+      def hierarchical?
+        hierarchical == true
       end
 
       def printer
@@ -77,6 +82,9 @@ module TestProf
     end
 
     class << self
+      # Currently active profilers group (set by the test framework listeners)
+      attr_accessor :profilers
+
       def config
         @config ||= Configuration.new
       end
@@ -92,7 +100,8 @@ module TestProf
           instrumenter: instrumenter,
           rank_by: config.rank_by,
           top_count: config.top_count,
-          per_example: config.per_example?
+          per_example: config.per_example?,
+          hierarchical: config.hierarchical?
         )
       end
 
@@ -108,6 +117,21 @@ module TestProf
       #   TestProf::EventProf.monitor(MyModule, "my_module.call", :call)
       def monitor(mod, event, *mids, **kwargs)
         Monitor.call(mod, event, *mids, **kwargs)
+      end
+
+      # Hands the current profiling context (active example groups and example)
+      # off to another execution context (e.g., a Fiber), so events triggered
+      # there keep their original attribution.
+      #
+      # Only takes effect in hierarchical mode (see EVENT_PROF_HIERARCHICAL).
+      #
+      # Example:
+      #
+      #   fiber = Fiber.new { perform_async_work }
+      #   TestProf::EventProf.handoff_context(fiber)
+      #   fiber.resume
+      def handoff_context(context = Fiber.current)
+        profilers&.handoff_context(context)
       end
     end
   end

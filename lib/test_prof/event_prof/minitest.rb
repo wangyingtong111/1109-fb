@@ -8,6 +8,7 @@ module Minitest
       def initialize(io = $stdout, options = {})
         super
         @profiler = configure_profiler(options)
+        ::TestProf::EventProf.profilers = @profiler
 
         log :info, "EventProf enabled (#{@profiler.events.join(", ")})"
 

@@ -9,7 +9,7 @@ module TestProf
         private
 
         def describe_group(id)
-          id.is_a?(Hash) ? id[:name] : id.top_level_description
+          id.is_a?(Hash) ? id[:name] : id.description
         end
 
         def describe_example(id)

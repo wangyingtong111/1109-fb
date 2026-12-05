@@ -4,12 +4,14 @@ describe TestProf::EventProf::Profiler do
   let(:rank_by) { :time }
   let(:top_count) { 5 }
   let(:per_example) { false }
+  let(:hierarchical) { false }
 
   let(:options) do
     {
       rank_by: rank_by,
       top_count: top_count,
-      per_example: per_example
+      per_example: per_example,
+      hierarchical: hierarchical
     }
   end
 
@@ -141,6 +143,178 @@ describe TestProf::EventProf::Profiler do
                {label: "after_save (Post)", time: 200, count: 1},
                {label: "before_save (User)", time: 140, count: 2}
              ]}
+          ]
+        )
+      end
+    end
+  end
+
+  describe "#result with hierarchical groups" do
+    let(:hierarchical) { true }
+
+    before(:each) do
+      allow(subject).to receive(:take_time).and_return(500)
+    end
+
+    let(:results) do
+      subject
+
+      subject.group_started "A"
+      InstrumenterStub.notify "test.event", 100
+
+      subject.group_started "B"
+
+      fiber = Fiber.new { InstrumenterStub.notify "test.event", 50 }
+      subject.handoff_context(fiber)
+      fiber.resume
+
+      subject.group_finished "B"
+
+      InstrumenterStub.notify "test.event", 150
+
+      subject.group_finished "A"
+
+      subject.results
+    end
+
+    it "tracks inclusive and exclusive stats per group" do
+      expect(results).to eq(
+        groups: [
+          {id: "A", examples: 0, run_time: 500, time: 300, count: 3,
+           own_time: 250, own_count: 2,
+           groups: [
+             {id: "B", examples: 0, run_time: 500, time: 50, count: 1,
+              own_time: 50, own_count: 1}
+           ]}
+        ]
+      )
+      expect(subject.total_time).to eq 300
+      expect(subject.total_count).to eq 3
+    end
+
+    context "when rank by count" do
+      let(:rank_by) { :count }
+
+      it "ranks nested groups by event occurrences" do
+        expect(results[:groups].first[:groups]).to eq(
+          [
+            {id: "B", examples: 0, run_time: 500, time: 50, count: 1,
+             own_time: 50, own_count: 1}
+          ]
+        )
+      end
+    end
+
+    context "when a handoff outlives its group" do
+      let(:results) do
+        subject
+
+        subject.group_started "A"
+        subject.group_started "B"
+
+        fiber = Fiber.new { InstrumenterStub.notify "test.event", 70 }
+        subject.handoff_context(fiber)
+
+        # The nested group exits (e.g., due to an exception)
+        subject.group_finished "B"
+
+        # A new round with the same group name
+        subject.group_started "B"
+        InstrumenterStub.notify "test.event", 20
+
+        # Late notification from the previous round's fiber
+        fiber.resume
+
+        subject.group_finished "B"
+
+        InstrumenterStub.notify "test.event", 30
+        subject.group_finished "A"
+
+        subject.results
+      end
+
+      it "tracks stale handoffs separately without polluting active groups" do
+        expect(results[:stale_handoffs]).to eq(
+          [
+            {id: "B", time: 70, count: 1}
+          ]
+        )
+
+        expect(results[:groups]).to eq(
+          [
+            {id: "A", examples: 0, run_time: 500, time: 50, count: 2,
+             own_time: 30, own_count: 1,
+             groups: [
+               {id: "B", examples: 0, run_time: 500, time: 20, count: 1,
+                own_time: 20, own_count: 1}
+             ]}
+          ]
+        )
+
+        expect(subject.total_time).to eq 50
+        expect(subject.total_count).to eq 2
+      end
+    end
+
+    context "when per_example is true and events have labels" do
+      let(:per_example) { true }
+
+      let(:results) do
+        subject
+
+        subject.group_started "A"
+
+        subject.example_started "A1"
+        InstrumenterStub.notify "test.event", 100, {label: "x.call"}
+
+        fiber = Fiber.new { InstrumenterStub.notify "test.event", 40, {label: "x.reply"} }
+        subject.handoff_context(fiber)
+        fiber.resume
+
+        subject.example_finished "A1"
+
+        subject.group_finished "A"
+
+        subject.results
+      end
+
+      it "attributes handoff events to the captured example and labels" do
+        expect(results[:examples]).to eq(
+          [
+            {id: "A1", run_time: 500, time: 140, count: 2,
+             breakdown: [
+               {label: "x.call", time: 100, count: 1},
+               {label: "x.reply", time: 40, count: 1}
+             ]}
+          ]
+        )
+
+        expect(results[:groups].first[:breakdown]).to eq(
+          [
+            {label: "x.call", time: 100, count: 1},
+            {label: "x.reply", time: 40, count: 1}
+          ]
+        )
+      end
+    end
+
+    context "when hierarchical is disabled" do
+      let(:hierarchical) { false }
+
+      it "ignores handoffs and keeps the original attribution" do
+        subject
+
+        subject.group_started "A"
+
+        fiber = Fiber.new { InstrumenterStub.notify "test.event", 10 }
+        subject.handoff_context(fiber)
+        fiber.resume
+
+        subject.group_finished "A"
+
+        expect(subject.results).to eq(
+          groups: [
+            {id: "A", examples: 0, run_time: 500, time: 10, count: 1}
           ]
         )
       end
