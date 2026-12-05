@@ -236,4 +236,21 @@ class TestLogging < LoaderTest
       end
     end
   end
+
+  test 'logs an incremental reload' do
+    files = [
+      ['schema.rb', 'class Schema; end'],
+      ['reader.rb', 'class Reader; def self.dep; Schema; end; end']
+    ]
+    with_setup(files) do
+      assert Schema
+      assert Reader
+
+      File.write('schema.rb', 'class Schema; def self.tag; :new; end; end')
+
+      assert_logged(/incremental reload reloaded.*Schema.*Reader/) do
+        loader.reload('schema.rb', dependencies: { 'Reader' => ['Schema'] })
+      end
+    end
+  end
 end

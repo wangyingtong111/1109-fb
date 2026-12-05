@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+* `Zeitwerk::Loader#reload` accepts an optional list of changed files (or constant paths) and a `dependencies` map to perform an incremental reload. Only the changed constants and their transitive dependents are unloaded and set up again; constants outside of that closure keep their objects, references, and `on_load`/`on_unload` callbacks. Without a `dependencies` map, `reload` keeps performing the usual full reload.
+
 ## 2.8.3 (1 Aug 2026)
 
 * 2.8.0 introduced a regression: Collapsed directories that were also configured as eager load exclusions were eager loaded. The exclusion was not honored. This has been fixed.

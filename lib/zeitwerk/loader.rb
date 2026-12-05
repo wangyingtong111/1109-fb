@@ -8,6 +8,7 @@ module Zeitwerk
     require_relative 'loader/helpers'
     require_relative 'loader/callbacks'
     require_relative 'loader/config'
+    require_relative 'loader/incremental_reload'
     require_relative 'loader/eager_load'
     require_relative 'loader/file_system'
     require_relative 'loader/constant_path_validator'
@@ -18,6 +19,7 @@ module Zeitwerk
     include Callbacks
     include Helpers
     include Config
+    include IncrementalReload
     include EagerLoad
 
     # Maps absolute paths for which an autoload has been set ---and not
@@ -231,16 +233,27 @@ module Zeitwerk
       @eager_loaded = false
     end
 
-    # Unloads all loaded code, and calls setup again so that the loader is able
-    # to pick any changes in the file system.
+    # Unloads loaded code and calls setup again so that the loader is able to
+    # pick any changes in the file system.
+    #
+    # Called with no arguments, this performs a full reload: every managed
+    # constant is unloaded and autoloads are set up from scratch.
+    #
+    # To reload only part of the project, pass the absolute paths of the
+    # changed files (or their constant paths) together with a `dependencies`
+    # map. See `Zeitwerk::Loader::IncrementalReload` for the semantics of an
+    # incremental reload. Without `dependencies`, the safe default is still a
+    # full reload.
     #
     # This method is not thread-safe, please see how this can be achieved by
     # client code in the README of the project.
     #
-    #: () -> void ! Zeitwerk::Error
-    def reload
+    #: (?Array[String] | String, ?dependencies: Hash[String, Array[String]]?) -> void ! Zeitwerk::Error
+    def reload(paths = nil, dependencies: nil)
       raise ReloadingDisabledError unless reloading_enabled?
       raise SetupRequired unless @setup
+
+      return incremental_reload(paths, dependencies) if paths && dependencies
 
       unload
 

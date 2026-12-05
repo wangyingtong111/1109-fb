@@ -734,6 +734,31 @@ Reloading removes the currently loaded classes and modules and resets the loader
 
 It is important to highlight that this is an instance method. Don't worry about project dependencies managed by Zeitwerk, their loaders are independent.
 
+<a id="markdown-incremental-reloading" name="incremental-reloading"></a>
+#### Incremental reloading
+
+A regular reload unloads every managed constant. That is simple and correct, but it also rebuilds long-lived objects whose files did not change. Callers that stored references to those objects then have to reconcile them with the new ones.
+
+If the loader has reloading enabled, `reload` can instead reload a subset. You pass the absolute paths of the files that changed (or their constant paths) together with a dependency map that tells the loader which constants depend on which:
+
+```ruby
+loader.reload(
+  'app/models/schema.rb',
+  dependencies: {
+    'Reader' => ['Schema'],
+    'Meter'  => []
+  }
+)
+```
+
+The map associates a constant path with the constant paths it depends on. When `Schema` changes, Zeitwerk reloads `Schema` and, transitively, every constant that depends on it, here `Reader`. The independent constant `Meter` is left untouched: its object, stored references, and `on_load`/`on_unload` callbacks remain valid.
+
+Dependencies may live in different root directories managed by the same loader. If some of them reference each other in a cycle, the whole cycle is reloaded together. There is no need to guess a file order: all the affected constants are removed before their autoloads are set again.
+
+Incremental reloading only supports regular files. Namespaces and directories are not eligible because they own descendant constants that would also need to be torn down; attempting one raises `Zeitwerk::Error`, and a regular reload is the safe alternative.
+
+If `reload` gets no dependency map, it performs the usual full reload regardless of any paths. The full reload therefore remains the default and remains available at any time.
+
 <a id="markdown-thread-safety" name="thread-safety"></a>
 #### Thread-safety
 
