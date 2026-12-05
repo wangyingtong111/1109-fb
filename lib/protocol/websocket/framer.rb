@@ -5,6 +5,7 @@
 # Copyright, 2026, by William T. Nelson.
 
 require_relative "frame"
+require_relative "writer"
 
 require_relative "continuation_frame"
 require_relative "text_frame"
@@ -33,19 +34,25 @@ module Protocol
 			# Initialize a new framer wrapping the given stream.
 			# @parameter stream [IO] The underlying stream to read from and write to.
 			# @parameter frames [Hash] A mapping of opcodes to frame classes.
-			def initialize(stream, frames = FRAMES)
+			# @parameter write_size [Integer | Nil] The maximum number of bytes handed to the stream per write while sending a frame.
+			def initialize(stream, frames = FRAMES, write_size: Writer::DEFAULT_WRITE_SIZE)
 				@stream = stream
 				@frames = frames
+
+				@writer = Writer.new(stream, write_size: write_size)
 			end
+
+			# @attribute [Writer] The writer which serializes frames to the underlying stream, handling short writes.
+			attr :writer
 			
 			# Close the underlying stream.
 			def close
-				@stream.close
+				@writer.close
 			end
 			
 			# Flush the underlying stream.
 			def flush
-				@stream.flush
+				@writer.flush
 			end
 			
 			# Read a frame from the underlying stream.
@@ -118,15 +125,31 @@ module Protocol
 			end
 			
 			# Write a frame to the underlying stream.
+			#
+			# The header and payload are sent in order through a {Writer} which resumes short writes without repeating bytes the stream has already accepted. If the stream fails permanently, a {WriteError} is raised which records the failed write phase and the number of confirmed bytes; subsequent writes raise the same error instead of replaying the frame.
 			# @parameter frame [Frame] The frame to serialize and write.
 			# @raises [ProtocolError] If the frame has an invalid mask.
+			# @raises [WriteError] If the underlying stream cannot fully accept the frame.
 			def write_frame(frame)
+				# Once a previous frame has failed permanently, refuse any further frames instead of replaying bytes on another connection:
+				@writer.ensure_writable!
+
 				if frame.mask and frame.mask.bytesize != 4
 					raise ProtocolError, "Invalid mask length!"
 				end
 				
+				@writer.write(encode_header(frame), phase: :header)
+				@writer.write(frame.payload, phase: :payload)
+			end
+
+			private
+
+			# Serialize the frame header (including extended length and mask).
+			# @parameter frame [Frame] The frame whose header is serialized.
+			# @returns [String] The binary header.
+			private def encode_header(frame)
 				length = frame.length
-				
+
 				if length <= 125
 					short_length = length
 				elsif length.bit_length <= 16
@@ -134,22 +157,21 @@ module Protocol
 				else
 					short_length = 127
 				end
-				
+
 				buffer = [
 					(frame.finished ? 0b1000_0000 : 0) | (frame.flags << 4) | frame.opcode,
 					(frame.mask ? 0b1000_0000 : 0) | short_length,
 				].pack("CC")
-				
+
 				if short_length == 126
 					buffer << [length].pack("n")
 				elsif short_length == 127
 					buffer << [length].pack("Q>")
 				end
-				
+
 				buffer << frame.mask if frame.mask
-				
-				@stream.write(buffer)
-				@stream.write(frame.payload)
+
+				return buffer
 			end
 		end
 	end

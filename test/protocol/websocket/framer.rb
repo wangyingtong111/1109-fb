@@ -5,6 +5,7 @@
 # Copyright, 2026, by William T. Nelson.
 
 require "protocol/websocket/framer"
+require_relative "../../support/limited_stream"
 
 describe Protocol::WebSocket::Framer do
 	let(:stream) {StringIO.new}
@@ -31,6 +32,97 @@ describe Protocol::WebSocket::Framer do
 			received = reader.read_frame
 			expect(received).to be_a(Protocol::WebSocket::TextFrame)
 			expect(received.payload).to be == "Hello"
+		end
+
+		it "sends a frame through several bounded writes without repeating prefixes" do
+			output = LimitedStream.new(write_size: 3)
+			framer = subject.new(output, write_size: 2)
+
+			framer.write_frame(Protocol::WebSocket::TextFrame.new(true, "Hello World"))
+
+			# Two-byte writes cover the two-byte header and the eleven-byte payload:
+			expect(output.writes).to be == [2, 2, 2, 2, 2, 2, 1]
+
+			reader = subject.new(StringIO.new(output.buffer))
+			frame = reader.read_frame
+
+			expect(frame).to be_a(Protocol::WebSocket::TextFrame)
+			expect(frame.payload).to be == "Hello World"
+		end
+
+		it "keeps a control frame behind an unfinished text frame" do
+			output = LimitedStream.new(write_size: 2, fail_after: 4)
+			framer = subject.new(output, write_size: 2)
+
+			expect do
+				framer.write_frame(Protocol::WebSocket::TextFrame.new(true, "Hello World"))
+			end.to raise_exception(Protocol::WebSocket::WriteError)
+
+			# The control frame is never written because the text frame did not finish:
+			framer.write_frame(Protocol::WebSocket::PingFrame.new(true).tap {|frame| frame.pack("ping")}) rescue nil
+
+			expect(output.buffer.bytesize).to be == 4
+			expect(output.buffer).to be == "\x81\vHe".b
+		end
+
+		it "restores a text frame and a following control frame from one byte stream" do
+			output = LimitedStream.new(write_size: 2)
+			framer = subject.new(output, write_size: 2)
+
+			framer.write_frame(Protocol::WebSocket::TextFrame.new(true, "Hello"))
+			framer.write_frame(Protocol::WebSocket::PingFrame.new(true).tap {|frame| frame.pack("pong")})
+
+			reader = subject.new(StringIO.new(output.buffer))
+
+			text = reader.read_frame
+			expect(text).to be_a(Protocol::WebSocket::TextFrame)
+			expect(text.payload).to be == "Hello"
+
+			ping = reader.read_frame
+			expect(ping).to be_a(Protocol::WebSocket::PingFrame)
+			expect(ping.unpack).to be == "pong"
+		end
+
+		it "attributes a permanent failure to the frame and ends further sends" do
+			output = LimitedStream.new(write_size: 3, fail_after: 5)
+			framer = subject.new(output, write_size: 2)
+
+			error = nil
+
+			begin
+				framer.write_frame(Protocol::WebSocket::TextFrame.new(true, "Hello World"))
+			rescue Protocol::WebSocket::WriteError => exception
+				error = exception
+			end
+
+			# The two-byte header was fully accepted, so the failure is inside the payload phase:
+			expect(error).to be_a(Protocol::WebSocket::WriteError)
+			expect(error.phase).to be == :payload
+			expect(error.bytes_written).to be == 5
+			expect(framer.writer).to be(:failed?)
+
+			accepted = output.buffer.dup
+
+			# A fresh connection must not replay bytes the dead connection already accepted:
+			expect do
+				framer.write_frame(Protocol::WebSocket::PingFrame.new(true))
+			end.to raise_exception(Protocol::WebSocket::WriteError)
+
+			expect(output.buffer).to be == accepted
+		end
+
+		it "locates a failure while writing the header phase" do
+			output = LimitedStream.new(write_size: 2, fail_after: 1)
+			framer = subject.new(output, write_size: 2)
+
+			expect do
+				framer.write_frame(Protocol::WebSocket::TextFrame.new(true, "Hello"))
+			end.to raise_exception(Protocol::WebSocket::WriteError) do |error|
+				expect(error.phase).to be == :header
+				expect(error.bytes_written).to be == 1
+			end
+
+			expect(output.buffer).to be == "\x81".b
 		end
 	end
 	

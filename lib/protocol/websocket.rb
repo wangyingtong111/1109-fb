@@ -5,5 +5,6 @@
 
 require_relative "websocket/version"
 require_relative "websocket/framer"
+require_relative "websocket/writer"
 require_relative "websocket/connection"
 require_relative "websocket/message"

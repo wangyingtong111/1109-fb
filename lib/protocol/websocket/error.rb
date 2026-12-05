@@ -61,5 +61,28 @@ module Protocol
 		# When the frame payload does not match expectations.
 		class FrameSizeError < ProtocolError
 		end
+
+		# Raised when the underlying stream fails to fully write a frame. The frame is only partially sent, so it must not be replayed on another connection.
+		class WriteError < ProtocolError
+			# Initialize a write error with the phase of the failed frame and the number of bytes already confirmed by the stream.
+			# @parameter message [String] The error message.
+			# @parameter phase [Symbol] The frame write phase that failed, e.g. `:header` or `:payload`.
+			# @parameter bytes_written [Integer] The number of bytes the underlying stream had already accepted.
+			# @parameter code [Integer] The WebSocket status code associated with this error.
+			def initialize(message, phase: nil, bytes_written: 0, code: Error::INTERNAL_ERROR)
+				super(message)
+
+				@code = code
+
+				@phase = phase
+				@bytes_written = bytes_written
+			end
+
+			# @attribute [Symbol | Nil] The frame write phase (`:header` or `:payload`) in which the failure occurred.
+			attr :phase
+
+			# @attribute [Integer] The number of bytes confirmed by the underlying stream before the failure.
+			attr :bytes_written
+		end
 	end
 end
