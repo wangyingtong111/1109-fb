@@ -6,6 +6,10 @@ class Timecop
 
     def initialize(mock_type, *args)
       raise "Unknown mock_type #{mock_type}" unless [:freeze, :travel, :scale].include?(mock_type)
+      @paused_wall    = 0
+      @paused_mono    = 0
+      @pause          = false
+      @pause = !!args.pop[:timecop_pause] if args.last.is_a?(Hash) && args.last.key?(:timecop_pause)
       @travel_offset  = @scaling_factor = nil
       @scaling_factor = args.shift if mock_type == :scale
       @mock_type      = mock_type
@@ -55,13 +59,34 @@ class Timecop
       @scaling_factor
     end
 
+    def pause?
+      @pause
+    end
+
+    def pause!(pause = true)
+      @pause = pause
+      self
+    end
+
+    def pausable?
+      mock_type != :freeze
+    end
+
+    def add_paused_duration(wall_delta, monotonic_delta)
+      return self unless pausable?
+
+      @paused_wall += wall_delta
+      @paused_mono += monotonic_delta
+      self
+    end
+
     def monotonic
       if travel_offset.nil?
         @monotonic
       elsif scaling_factor.nil?
-        current_monotonic + (travel_offset * (10 ** 9)).to_f
+        current_monotonic - @paused_mono + (travel_offset * (10 ** 9)).to_f
       else
-        (@monotonic + (current_monotonic - @monotonic) * scaling_factor).to_i
+        (@monotonic + (current_monotonic - @monotonic - @paused_mono) * scaling_factor).to_i
       end
     end
 
@@ -83,14 +108,14 @@ class Timecop
       if travel_offset.nil?
         time
       elsif scaling_factor.nil?
-        time_klass.at(Time.now_without_mock_time.to_r + travel_offset)
+        time_klass.at(Time.now_without_mock_time.to_r - @paused_wall + travel_offset)
       else
         time_klass.at(scaled_time)
       end
     end
 
     def scaled_time
-      (@time + (Time.now_without_mock_time - @time_was) * scaling_factor).to_f
+      (@time + (Time.now_without_mock_time - @time_was - @paused_wall) * scaling_factor).to_f
     end
 
     def date(date_klass = Date)

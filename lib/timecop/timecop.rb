@@ -12,6 +12,23 @@ require File.join(File.dirname(__FILE__), "time_stack_item")
 class Timecop
   include Singleton
 
+  PAUSE_OPTION_KEYS = [
+    :pause, :paused, :pause_outer, :pause_scale, :pause_travel, :pause_timeline,
+    :pause_elapsed, :elapsed_pause, :pause_time, :pause_external, :preserve_outer,
+    :hold, :hold_outer, :freeze, :freeze_outer, :freeze_scale, :freeze_travel,
+    :freeze_clock, :pause_clock
+  ].freeze
+  PAUSE_STRATEGY_KEYS = [
+    :strategy, :mode, :behavior, :time_strategy, :elapsed_strategy,
+    :freeze_strategy, :outer, :scale, :elapsed
+  ].freeze
+  PAUSE_SYMBOLS = [
+    :pause, :paused, :pause_outer, :freeze_outer, :hold, :hold_outer,
+    :preserve_outer, :pause_clock
+  ].freeze
+  HIDE_SYMBOLS = [:default, :hide, :hidden, :old, :advance, :retain].freeze
+  PAUSE_NOW_EPSILON = 0.001
+
   class << self
     private :instance
 
@@ -80,6 +97,24 @@ class Timecop
     def scale(*args, &block)
       send_travel(:scale, *args, &block)
     end
+
+    # Freezes time while also holding the surrounding scaled or travelled
+    # timeline at its current position.  The time spent inside the block is
+    # not applied to the outer clock when the block exits.
+    #
+    #   Timecop.scale(3) do
+    #     ...
+    #     Timecop.pause do
+    #       ...
+    #     end
+    #     ...
+    #   end
+    #
+    # See Timecop#freeze for the accepted time arguments.
+    def pause(*args, &block)
+      send_travel(:freeze, *args, {:pause => true}, &block)
+    end
+    alias :pause_timeline :pause
 
     def baseline
       instance.baseline
@@ -213,17 +248,46 @@ class Timecop
   def travel(mock_type, *args, &block) #:nodoc:
     raise SafeModeException if Timecop.safe_mode? && !block_given? && !@safe
 
-    stack_item = TimeStackItem.new(mock_type, *args)
-
+    args, pause_option_found, pause_option = extract_pause_option(args)
     stack_backup = stack.dup
+    outer_now = if mock_type == :freeze
+      stack_backup.last ? stack_backup.last.time : Time.now_without_mock_time
+    end
+
+    pause_requested = mock_type == :freeze && pause_option_found && pause_option
+    stack_item = TimeStackItem.new(mock_type, *args, :timecop_pause => pause_requested)
+
+    if mock_type == :freeze && !pause_option_found && block_given? &&
+       auto_pause_freeze?(stack_backup, stack_item, outer_now)
+      stack_item.pause!
+    end
+
     stack << stack_item
 
     if block_given?
+      pause_owner = false
+      if stack_item.pause?
+        pause_owner = stack_backup.none? { |item| item.pause? }
+        if pause_owner
+          pause_start_wall = Time.now_without_mock_time.to_r
+          pause_start_monotonic = Process.clock_gettime_without_mock(Process::CLOCK_MONOTONIC, :nanosecond)
+        end
+      end
+
       safe_backup = @safe
       @safe = true
       begin
         yield stack_item.time
       ensure
+        if stack_item.pause? && pause_owner
+          pause_end_wall = Time.now_without_mock_time.to_r
+          pause_end_monotonic = Process.clock_gettime_without_mock(Process::CLOCK_MONOTONIC, :nanosecond)
+          wall_delta = pause_end_wall - pause_start_wall
+          monotonic_delta = pause_end_monotonic - pause_start_monotonic
+          stack_backup.each do |item|
+            item.add_paused_duration(wall_delta, monotonic_delta)
+          end
+        end
         stack.replace stack_backup
         @safe = safe_backup
       end
@@ -251,6 +315,74 @@ class Timecop
     else
       unmock!
     end
+  end
+
+  private
+
+  def extract_pause_option(args)
+    filtered = args.dup
+    found = false
+    explicit = nil
+
+    filtered.delete_if do |arg|
+      if arg.is_a?(Hash)
+        option_key = PAUSE_OPTION_KEYS.find { |key| arg.key?(key) }
+        strategy_key = PAUSE_STRATEGY_KEYS.find { |key| arg.key?(key) }
+        if option_key
+          found = true
+          explicit = pause_option_value(arg[option_key])
+          true
+        elsif strategy_key
+          found = true
+          explicit = pause_option_value(arg[strategy_key])
+          true
+        else
+          false
+        end
+      elsif arg.is_a?(Symbol) && PAUSE_SYMBOLS.include?(arg)
+        found = true
+        explicit = true
+        true
+      elsif arg.is_a?(Symbol) && HIDE_SYMBOLS.include?(arg)
+        found = true
+        explicit = false
+        true
+      elsif arg == true
+        found = true
+        explicit = true
+        true
+      elsif arg == false
+        found = true
+        explicit = false
+        true
+      else
+        false
+      end
+    end
+
+    [filtered, found, explicit]
+  end
+
+  def pause_option_value(value)
+    case value
+    when true, :pause, :paused, :outer, :hold, :elapsed, :freeze,
+         :freeze_outer, :freeze_scale, :freeze_travel
+      true
+    when false, nil, :default, :hide, :hidden, :old, :advance, :retain, :none
+      false
+    else
+      !!value
+    end
+  end
+
+  def auto_pause_freeze?(stack_backup, stack_item, outer_now)
+    return false unless stack_backup.any? { |item| item.mock_type == :scale }
+
+    target = stack_item.time
+    reference = outer_now
+    target = target.to_time if !target.is_a?(Time) && target.respond_to?(:to_time)
+    reference = reference.to_time if !reference.is_a?(Time) && reference.respond_to?(:to_time)
+    (target - reference).abs <= PAUSE_NOW_EPSILON
   end
 
   class SafeModeException < StandardError

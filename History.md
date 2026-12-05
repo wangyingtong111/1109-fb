@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Calculate travel_offset to align with the precision of argument to Timecop.travel ([#447](https://github.com/travisjeffery/timecop/pull/447))
+- Allow a nested freeze block to pause the surrounding scaled or travelled clock while it is active
 
 ## v0.9.11
 

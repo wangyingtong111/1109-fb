@@ -16,6 +16,7 @@ A gem providing "time travel" and "time freezing" capabilities, making it dead s
 - Freeze time to a specific point.
 - Travel back to a specific point in time, but allow time to continue moving forward from there.
 - Scale time by a given scaling factor that will cause time to move at an accelerated pace.
+- Pause an active scaled or travelled clock for the duration of a freeze block.
 - No dependencies, can be used with _any_ ruby project
 - Timecop api allows arguments to be passed into `#freeze` and `#travel` as one of the following:
   - Time instance
@@ -111,6 +112,30 @@ Time.now
 ```
 
 See [#42](https://github.com/travisjeffery/timecop/pull/42) for more information, thanks to Ken Mayer, David Holcomb, and Pivotal Labs.
+
+### Pausing a scaled or travelled clock
+
+By default, a nested freeze only hides the outer clock. The real time spent
+inside the freeze is still applied to the outer scaled or travelled clock when
+the block exits.
+
+Pass `pause: true`, or use `Timecop.pause`, to hold the outer clock at its
+current position for the duration of the block:
+
+```ruby
+Timecop.scale(3) do
+  # The outer clock has advanced at 3x so far.
+  Timecop.freeze(Time.now, pause: true) do
+    # Outer time stays where it was while this block runs.
+  end
+  # Outer time resumes from the same value, still at 3x.
+end
+```
+
+Freezing at the current outer time, for example `Timecop.freeze(Time.now)` or
+`Timecop.freeze` with no time argument, also pauses an active scaled clock.
+Freezing to a different time keeps the previous behavior. Pass `pause: false`
+to explicitly request the previous behavior when freezing at the current time.
 
 ### Timecop.safe_mode
 
