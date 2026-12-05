@@ -4,6 +4,16 @@
  Changelog
 ===========
 
+.. _v4_3_0:
+
+4.3.0 (unreleased)
+------------------
+
+- ``Migrations`` now support explicit dependencies. Pass ``depends_on=`` when registering a migration to name the migrations that must run before it; a bare name stays within the set, while a ``(set, name)`` tuple or ``"set:name"`` string points at another set (a ``Migrations`` instance can stand in for its set name).
+- ``Migrations.apply()`` gained a ``target=`` argument that applies only the named migration together with its missing prerequisite migrations, leaving unrelated migrations pending. Already-applied prerequisites are reused, and a failing target rolls back its own transaction without undoing committed prerequisites. The default, registration-order behavior of ``apply()`` is unchanged.
+- The ``sqlite-utils migrate`` command gained a ``--target set:name`` option with the same behavior.
+- Missing or cyclic dependencies, and unknown targets, now raise a ``ValueError`` naming the migration set and migration name, and do so before anything is written to the database.
+
 .. _v4_2_2:
 
 4.2.2 (2026-11-29)

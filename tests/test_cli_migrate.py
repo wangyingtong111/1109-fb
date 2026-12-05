@@ -1,5 +1,6 @@
 import pathlib
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -506,3 +507,213 @@ def test_list_with_legacy_class_is_read_only(tmpdir):
     db2 = sqlite_utils.Database(db_path)
     assert "_sqlite_migrations" not in db2.table_names()
     db2.close()
+
+
+def test_target_resolution_helpers():
+    current = sqlite_utils.Migrations("current")
+
+    @current()
+    def init(db):
+        db.table("init_data").insert({"marker": "init"})
+
+    @current(depends_on=["init", "clean"])
+    def report(db):
+        db.table("report_data").insert({"marker": "report"})
+
+    @current()
+    def clean(db):
+        db.table("clean_data").insert({"marker": "clean"})
+
+    other = sqlite_utils.Migrations("other")
+
+    @other()
+    def clean(db):
+        db.table("other_clean").insert({"marker": "other"})
+
+    sets = [current, other]
+    # Qualified and unambiguous bare names resolve to the right set
+    chosen, name = sqlite_utils.cli._resolve_target_migration_set(
+        sets, "current:report"
+    )
+    assert chosen is current and name == "report"
+    chosen, name = sqlite_utils.cli._resolve_target_migration_set(sets, "report")
+    assert chosen is current and name == "report"
+    chosen, name = sqlite_utils.cli._resolve_target_migration_set(
+        sets, "other:clean"
+    )
+    assert chosen is other and name == "clean"
+    # A bare name shared by two sets must be qualified
+    with pytest.raises(click.ClickException) as ex:
+        sqlite_utils.cli._resolve_target_migration_set(sets, "clean")
+    assert "ambiguous" in str(ex.value)
+    assert "current:clean" in str(ex.value)
+    # Unknown targets error rather than running anything
+    with pytest.raises(click.ClickException) as ex:
+        sqlite_utils.cli._resolve_target_migration_set(sets, "missing")
+    assert "--target did not match any migrations: missing" in str(ex.value)
+
+
+def test_target_apply_runs_only_target_and_prerequisites():
+    current = sqlite_utils.Migrations("current")
+
+    @current()
+    def init(db):
+        db.table("init_data").insert({"marker": "init"})
+
+    @current()
+    def future(db):
+        db.table("future_data").insert({"marker": "future"})
+
+    @current(depends_on=["init", "clean"])
+    def report(db):
+        # report can read the rows clean left behind
+        assert list(db.table("clean_data").rows) == [{"marker": "clean"}]
+        db.table("report_data").insert({"marker": "report"})
+
+    @current()
+    def clean(db):
+        db.table("clean_data").insert({"marker": "clean"})
+
+    other = sqlite_utils.Migrations("other")
+
+    @other()
+    def clean(db):
+        db.table("other_clean").insert({"marker": "other"})
+
+    db = sqlite_utils.Database(memory=True)
+    target_set, target_name = sqlite_utils.cli._resolve_target_migration_set(
+        [current, other], "current:report"
+    )
+    target_set.apply(
+        db,
+        target=target_name,
+        migration_sets=[current, other],
+    )
+    assert [
+        (row["migration_set"], row["name"])
+        for row in db.table("_sqlite_migrations").rows
+    ] == [
+        ("current", "init"),
+        ("current", "clean"),
+        ("current", "report"),
+    ]
+    assert not db.table("future_data").exists()
+    assert not db.table("other_clean").exists()
+
+
+def test_target_rejects_legacy_migrations_class():
+    legacy = type(
+        "Legacy",
+        (),
+        {
+            "name": "legacy",
+            "_migrations": [type("Migration", (), {"name": "first"})()],
+            "pending": lambda self, db: [],
+            "applied": lambda self, db: [],
+        },
+    )()
+    with pytest.raises(click.ClickException) as ex:
+        sqlite_utils.cli._resolve_target_migration_set([legacy], "first")
+    assert "older sqlite-migrate class" in str(ex.value)
+
+
+TARGET_MIGRATIONS = """
+from sqlite_utils import Migrations
+
+current = Migrations("current")
+
+@current()
+def init(db):
+    db.table("init_data").insert({"marker": "init"})
+
+@current()
+def future(db):
+    db.table("future_data").insert({"marker": "future"})
+
+@current(depends_on=["init", "clean"])
+def report(db):
+    db.table("report_data").insert({"marker": "report"})
+
+@current()
+def clean(db):
+    db.table("clean_data").insert({"marker": "clean"})
+
+other = Migrations("other")
+
+@other()
+def clean(db):
+    db.table("other_clean").insert({"marker": "other"})
+"""
+
+
+def test_target_cli_end_to_end(tmpdir):
+    migrations_py = pathlib.Path(tmpdir) / "migrations.py"
+    migrations_py.write_text(TARGET_MIGRATIONS, "utf-8")
+    db_path = str(pathlib.Path(tmpdir) / "test.db")
+    runner = CliRunner()
+    result = runner.invoke(
+        sqlite_utils.cli.cli,
+        [
+            "migrate",
+            db_path,
+            str(migrations_py),
+            "--target",
+            "current:report",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    db = sqlite_utils.Database(db_path)
+    assert [
+        (row["migration_set"], row["name"])
+        for row in db.table("_sqlite_migrations").rows
+    ] == [
+        ("current", "init"),
+        ("current", "clean"),
+        ("current", "report"),
+    ]
+    assert not db.table("future_data").exists()
+    assert not db.table("other_clean").exists()
+    db.close()
+
+
+def test_target_cli_ambiguous_name_errors(tmpdir):
+    migrations_py = pathlib.Path(tmpdir) / "migrations.py"
+    migrations_py.write_text(TARGET_MIGRATIONS, "utf-8")
+    db_path = str(pathlib.Path(tmpdir) / "test.db")
+    result = CliRunner().invoke(
+        sqlite_utils.cli.cli,
+        [
+            "migrate",
+            db_path,
+            str(migrations_py),
+            "--target",
+            "clean",
+        ],
+    )
+    assert result.exit_code != 0
+    assert "ambiguous" in result.output
+    assert "current:clean" in result.output
+    # Nothing was applied
+    db = sqlite_utils.Database(db_path)
+    assert db.table_names() == []
+    db.close()
+
+
+def test_target_and_stop_before_cannot_combine(tmpdir):
+    migrations_py = pathlib.Path(tmpdir) / "migrations.py"
+    migrations_py.write_text(TWO_MIGRATIONS, "utf-8")
+    db_path = str(pathlib.Path(tmpdir) / "test.db")
+    result = CliRunner().invoke(
+        sqlite_utils.cli.cli,
+        [
+            "migrate",
+            db_path,
+            str(migrations_py),
+            "--target",
+            "foo",
+            "--stop-before",
+            "bar",
+        ],
+    )
+    assert result.exit_code != 0
+    assert "cannot be used together" in result.output

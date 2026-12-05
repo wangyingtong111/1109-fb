@@ -1062,9 +1062,14 @@ See :ref:`cli_migrate`.
       Use --stop-before migration_set:name to stop before a migration. This option
       can be used multiple times.
 
+      Use --target migration_set:name to apply just that migration and the
+      prerequisite migrations it depends on.
+
     Options:
       --stop-before TEXT  Stop before applying this migration. Use set:name to
                           target a migration set.
+      --target TEXT       Apply only this migration and its missing prerequisites.
+                          Use set:name to target a migration set.
       --list              List migrations without running them
       -v, --verbose       Show verbose output
       -h, --help          Show this message and exit.

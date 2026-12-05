@@ -3520,6 +3520,47 @@ def _stop_before_for_migration_set(stop_before, migration_set_name):
     return matches
 
 
+def _resolve_target_migration_set(migration_sets, target):
+    """
+    Resolve a ``--target set:name`` (or bare ``name``) value to the
+    Migrations instance that should run it.
+    """
+    set_name, separator, migration_name = target.partition(":")
+    if not separator:
+        set_name, migration_name = None, target
+    candidates = [
+        migration_set
+        for migration_set in migration_sets
+        if set_name is None or migration_set.name == set_name
+    ]
+    matches = [
+        migration_set
+        for migration_set in candidates
+        if any(
+            migration.name == migration_name
+            for migration in getattr(migration_set, "_migrations", [])
+        )
+    ]
+    if not matches:
+        raise click.ClickException(
+            f"--target did not match any migrations: {target}"
+        )
+    if len(matches) > 1:
+        raise click.ClickException(
+            "--target '{}' is ambiguous - qualify it with the migration set, "
+            "for example '{}:{}'".format(
+                target, matches[0].name, migration_name
+            )
+        )
+    chosen = matches[0]
+    if not isinstance(chosen, sqlite_utils.Migrations):
+        raise click.ClickException(
+            "Migration set '{}' uses the older sqlite-migrate class, which "
+            "does not support --target".format(chosen.name)
+        )
+    return chosen, migration_name
+
+
 @click.command()
 @click.argument(
     "db_path", type=click.Path(dir_okay=False, readable=True, writable=True)
@@ -3531,10 +3572,19 @@ def _stop_before_for_migration_set(stop_before, migration_set_name):
     help="Stop before applying this migration. Use set:name to target a migration set.",
 )
 @click.option(
+    "--target",
+    "target",
+    default=None,
+    help=(
+        "Apply only this migration and its missing prerequisites. "
+        "Use set:name to target a migration set."
+    ),
+)
+@click.option(
     "list_", "--list", is_flag=True, help="List migrations without running them"
 )
 @click.option("-v", "--verbose", is_flag=True, help="Show verbose output")
-def migrate(db_path, migrations, stop_before, list_, verbose):
+def migrate(db_path, migrations, stop_before, target, list_, verbose):
     """
     Apply pending database migrations.
 
@@ -3554,6 +3604,9 @@ def migrate(db_path, migrations, stop_before, list_, verbose):
 
     Use --stop-before migration_set:name to stop before a
     migration. This option can be used multiple times.
+
+    Use --target migration_set:name to apply just that migration
+    and the prerequisite migrations it depends on.
     """
     files = _find_migration_files(migrations)
     migration_sets = _load_migration_sets(files)
@@ -3586,6 +3639,43 @@ def migrate(db_path, migrations, stop_before, list_, verbose):
         click.echo("\nSchema before:\n")
         click.echo(textwrap.indent(prev_schema, "  ") or "  (empty)")
         click.echo()
+    if target is not None and stop_before:
+        raise click.ClickException(
+            "--target and --stop-before cannot be used together"
+        )
+    if target is not None:
+        target_set, target_name = _resolve_target_migration_set(
+            migration_sets, target
+        )
+        try:
+            target_set.apply(
+                db,
+                target=target_name,
+                migration_sets=[
+                    migration_set
+                    for migration_set in migration_sets
+                    if isinstance(migration_set, sqlite_utils.Migrations)
+                ],
+            )
+        except ValueError as e:
+            raise click.ClickException(str(e))
+    else:
+        _migrate_with_stop_before(db, migration_sets, stop_before)
+    if verbose:
+        click.echo("Schema after:\n")
+        post_schema = db.schema
+        if post_schema == prev_schema:
+            click.echo("  (unchanged)")
+        else:
+            click.echo(textwrap.indent(post_schema, "  "))
+            click.echo("\nSchema diff:\n")
+            diff = list(
+                difflib.unified_diff(prev_schema.splitlines(), post_schema.splitlines())
+            )
+            click.echo("\n".join(diff[3:]))
+
+
+def _migrate_with_stop_before(db, migration_sets, stop_before):
     if stop_before:
         # Every --stop-before value must match at least one known migration
         known_names = set()
@@ -3619,18 +3709,6 @@ def migrate(db_path, migrations, stop_before, list_, verbose):
                     "got: {}".format(migration_set.name, ", ".join(distinct))
                 )
             migration_set.apply(db, stop_before=distinct[0] if distinct else None)
-    if verbose:
-        click.echo("Schema after:\n")
-        post_schema = db.schema
-        if post_schema == prev_schema:
-            click.echo("  (unchanged)")
-        else:
-            click.echo(textwrap.indent(post_schema, "  "))
-            click.echo("\nSchema diff:\n")
-            diff = list(
-                difflib.unified_diff(prev_schema.splitlines(), post_schema.splitlines())
-            )
-            click.echo("\n".join(diff[3:]))
 
 
 @cli.command(name="plugins")

@@ -1134,6 +1134,15 @@ Use ``--stop-before`` to stop before a named migration. The option can be passed
       --stop-before creatures:add_weight \
       --stop-before sales:drop_index
 
+Use ``--target`` to apply just one migration together with the prerequisite migrations it depends on (see :ref:`migrations_dependencies`). Unrelated pending migrations are left untouched, and already-applied prerequisites are reused:
+
+.. code-block:: bash
+
+    sqlite-utils migrate creatures.db path/to/migrations.py \
+      --target creatures:add_weight
+
+An unqualified migration name is accepted when it matches exactly one migration; if more than one set contains that name, qualify it as ``migration_set:migration_name``. ``--target`` and ``--stop-before`` cannot be combined.
+
 .. _cli_inserting_data:
 
 Inserting JSON data

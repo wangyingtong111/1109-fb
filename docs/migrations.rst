@@ -72,6 +72,62 @@ When you apply a set of migrations you can stop part way through by specifying a
 
     migrations.apply(db, stop_before="add_weight")
 
+.. _migrations_dependencies:
+
+Migration dependencies and targeted apply
+=========================================
+
+By default ``migrations.apply(db)`` runs every pending migration in the set, in registration order. You can instead declare explicit dependencies between migrations and apply a single target migration together with just the prerequisites it is missing.
+
+Declare a dependency with the ``depends_on=`` argument:
+
+.. code-block:: python
+
+    @migrations()
+    def clean(db):
+        db["clean_data"].insert({"status": "ready"})
+
+    @migrations(depends_on=["init", "clean"])
+    def report(db):
+        # init and clean are guaranteed to have run first, and the
+        # data clean wrote is visible to this migration
+        rows = db["clean_data"].rows
+
+A bare name names a migration in the same set. Dependencies may point at migrations that are registered later in the same file. Pass a single name or a list of names.
+
+Dependencies can cross migration sets. Reference another set with a ``(set, name)`` tuple or a ``"set:name"`` string. A :class:`Migrations` instance can stand in for its set name:
+
+.. code-block:: python
+
+    sales = Migrations("sales")
+    reports = Migrations("reports")
+
+    @reports(depends_on=[(sales, "create_customers")])
+    def sales_report(db):
+        ...
+
+    # String references need the other set passed to apply():
+    @reports(depends_on=["sales:create_customers"])
+    def other_report(db):
+        ...
+
+Apply one target with the ``target=`` argument. It accepts a migration name, a ``(set, name)`` tuple or a ``"set:name"`` string:
+
+.. code-block:: python
+
+    # Applies report plus any of its prerequisites that are not already
+    # recorded - and nothing else. Unrelated migrations stay pending.
+    migrations.apply(db, target="report")
+
+    # String references to other sets need migration_sets=:
+    reports.apply(db, target="other_report", migration_sets=[sales])
+
+The same migration name can exist in different sets; it is always the combination of set and name that identifies a migration, so an unrelated ``clean`` in another set is never mistaken for the ``clean`` that ``report`` depends on.
+
+Already-applied prerequisites are reused rather than run again. If the target migration fails, its own transaction is rolled back while prerequisites that committed earlier stay applied, so fixing the error and re-applying picks up where it left off.
+
+If a dependency or target names a migration or migration set that does not exist, or the dependency graph contains a cycle, ``apply()`` raises a ``ValueError`` that names both the migration set and the migration name. These checks run before anything is written to the database, including the ``_sqlite_migrations`` table.
+
 .. _migrations_transactions:
 
 Migrations and transactions
