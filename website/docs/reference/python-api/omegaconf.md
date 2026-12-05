@@ -77,7 +77,8 @@ as not selectable
 clear_cache(conf: BaseContainer) -> None
 ```
 
-Clear the resolver cache for ``conf``.
+Clear all resolver caches for ``conf``, including both the literal-argument
+cache and dependency-aware cached entries.
 
 **Parameters:**
 
@@ -123,6 +124,9 @@ Copy the resolver cache from one config to another.
 
 - **from_config** (<code>BaseContainer</code>) – Source container whose cache is copied.
 - **to_config** (<code>BaseContainer</code>) – Destination container that receives the cache copy.
+
+Dependency-aware entries are copied but cannot match the destination's
+nodes, so they are re-evaluated on their next read instead of being trusted.
 
 ### `create`
 
@@ -532,6 +536,7 @@ register_resolver(
     *,
     replace: bool = False,
     use_cache: bool = False,
+    dependency_cache: bool = False,
     annotation_validation: Literal["off", "warn", "error"] = "warn"
 ) -> None
 ```
@@ -553,6 +558,12 @@ NOTE: The cache on existing config objects is not affected, use
 based only on the string literals representing the resolver arguments, e.g.,
 ${foo:${bar}} will always return the same value regardless of the value of
 ``bar`` if the cache is enabled for ``foo``.
+- **dependency_cache** (<code>bool</code>) – Whether the resolver's outputs should be cached until one
+of the config nodes read while evaluating the resolver changes. Each
+interpolation node keeps its own entry, so identical relative expressions in
+different sub-configs do not collide. Mutually exclusive with
+``use_cache=True`` and with the special ``_parent_``/``_node_``/``_root_``
+parameters.
 - **annotation_validation** (<code>Literal['off', 'warn', 'error']</code>) – Runtime policy for resolver parameter and return
 annotations. ``"off"`` disables validation, ``"warn"`` emits
 ``UserWarning`` and preserves the value, and ``"error"`` rejects

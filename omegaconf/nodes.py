@@ -50,6 +50,7 @@ class ValueNode(Node):
             ValueKind.MANDATORY_MISSING,
         ):
             self._val = value
+            self._bump_revision()
         else:
             converted = self.validate_and_convert(value)
             if _conversion_warning_mode.get() is True and type(value) is not type(
@@ -59,6 +60,7 @@ class ValueNode(Node):
                     type(value), type(converted), self._get_full_key(None)
                 )
             self._val = converted
+            self._bump_revision()
 
     def _strict_validate_type(self, value: Any) -> None:
         ref_type = self._metadata.ref_type

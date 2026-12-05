@@ -58,6 +58,7 @@ if TYPE_CHECKING:
 
 class BaseContainer(Container, ABC):
     _resolvers: ClassVar[dict[str, Any]] = {}
+    _dependency_cached_resolvers: ClassVar[set[str]] = set()
 
     def __init__(self, parent: Box | None, metadata: ContainerMetadata):
         if not (parent is None or isinstance(parent, Box)):
@@ -766,8 +767,8 @@ class BaseContainer(Container, ABC):
         """
         from .nodes import AnyNode, ValueNode
 
+        target_node_ref = self._get_node(key, validate_access=False)
         if isinstance(value, Node):
-            target_node_ref = self._get_node(key, validate_access=False)
             if target_node_ref is value:
                 if self._get_flag("readonly"):
                     raise ReadonlyConfigError(
@@ -830,6 +831,7 @@ class BaseContainer(Container, ABC):
             v._set_key(value_key)
             _deep_update_type_hint(node=v, type_hint=self._metadata.element_type)
             self.__dict__["_content"][value_key] = v
+            v._bump_revision()
 
         if input_is_typed_vnode and not is_union_annotation(target_ref_type):
             assign(key, value)
@@ -851,6 +853,7 @@ class BaseContainer(Container, ABC):
                 if special_value and isinstance(value, Node):
                     value = value._value()
                 self.__dict__["_content"][key]._set_value(value)
+                self.__dict__["_content"][key]._bump_revision()
             elif input_is_node:
                 if (
                     special_value
@@ -863,10 +866,12 @@ class BaseContainer(Container, ABC):
                 ):
                     value = _get_value(value)
                     self._wrap_value_and_set(key, value, target_type_hint)
+                    self.__dict__["_content"][key]._bump_revision()
                 else:
                     assign(key, value)
             else:
                 self._wrap_value_and_set(key, value, target_type_hint)
+                self.__dict__["_content"][key]._bump_revision()
 
     def _wrap_value_and_set(self, key: Any, val: Any, type_hint: Any) -> None:
         from omegaconf.omegaconf import _maybe_wrap

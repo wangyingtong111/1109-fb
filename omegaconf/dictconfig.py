@@ -442,6 +442,7 @@ class DictConfig(BaseContainer, MutableMapping[Any, Any]):
             )
         try:
             del self.__dict__["_content"][key]
+            self._bump_revision()
         except KeyError:
             msg = "Attribute not found: '$KEY'"
             self._format_and_raise(key=key, value=None, cause=ConfigAttributeError(msg))
@@ -475,6 +476,7 @@ class DictConfig(BaseContainer, MutableMapping[Any, Any]):
 
         try:
             del self.__dict__["_content"][key]
+            self._bump_revision()
         except KeyError:
             msg = "Key not found: '$KEY'"
             self._format_and_raise(key=key, value=None, cause=ConfigKeyError(msg))
@@ -712,12 +714,15 @@ class DictConfig(BaseContainer, MutableMapping[Any, Any]):
         if _is_none(value, resolve=True):
             self.__dict__["_content"] = None
             self._metadata.object_type = None
+            self._bump_revision()
         elif _is_interpolation(value, strict_interpolation_validation=True):
             self.__dict__["_content"] = value
             self._metadata.object_type = None
+            self._bump_revision()
         elif _is_missing_value(value):
             self.__dict__["_content"] = MISSING
             self._metadata.object_type = None
+            self._bump_revision()
         else:
             self.__dict__["_content"] = {}
             if is_structured_config(value):
@@ -748,6 +753,7 @@ class DictConfig(BaseContainer, MutableMapping[Any, Any]):
             else:  # pragma: no cover
                 msg = f"Unsupported value type: {value}"
                 raise ValidationError(msg)
+            self._bump_revision()
 
     @staticmethod
     def _dict_conf_eq(d1: "DictConfig", d2: "DictConfig") -> bool:

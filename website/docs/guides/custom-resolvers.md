@@ -82,6 +82,46 @@ depends on changing external state.
 The older `register_new_resolver()` and `legacy_register_resolver()` methods
 are deprecated in 2.4.
 
+## Cache by dependencies
+
+`use_cache=True` keys cached results on the literal argument text. Two nodes
+written with the same relative expression, such as
+`${double:${.size}}` in different sub-configs, therefore share one cached
+value even though they resolve to different nodes. Pass
+`dependency_cache=True` instead to cache each interpolation node separately,
+recording the config nodes read while evaluating it:
+
+```python
+>>> calls = 0
+>>> def double(value):
+...     global calls
+...     calls += 1
+...     return value * 2
+>>> OmegaConf.register_resolver("double_dep_docs", double, dependency_cache=True)
+>>> cfg = OmegaConf.create({
+...     "left": {"size": 10, "out": "${double_dep_docs:${.size}}"},
+...     "right": {"size": 20, "out": "${double_dep_docs:${.size}}"},
+... })
+>>> cfg.left.out, cfg.right.out, calls
+(20, 40, 2)
+>>> cfg.left.out, cfg.right.out, calls  # unchanged reads hit the cache
+(20, 40, 2)
+>>> cfg.left.size = 11
+>>> cfg.left.out, cfg.right.out, calls  # only the affected side recomputes
+(22, 40, 3)
+
+```
+
+An entry stays valid while every node it read still exists and none of them
+changed. Replacing a whole sub-config or deleting a key invalidates the
+entries that depended on it, while unrelated entries keep their cached
+values. `dependency_cache=True` is mutually exclusive with `use_cache=True`
+and with the special `_parent_`, `_node_`, and `_root_` parameters.
+`OmegaConf.clear_cache(cfg)` still clears every cached entry at once without
+the caller enumerating them; merging configs or copying them produces a new
+object graph, so copied entries are revalidated on their next read rather
+than trusted blindly.
+
 ## Remove resolvers
 
 ### Clear one

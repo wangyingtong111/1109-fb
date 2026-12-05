@@ -23,6 +23,43 @@ from ._utils import (
 
 _eager_resolution: ContextVar[bool] = ContextVar("eager_resolution", default=False)
 
+# While a dependency-aware resolver is being evaluated, holds the set of config
+# nodes read while resolving its arguments. Nested resolver evaluations share
+# the outermost set so transitive dependencies invalidate the outer entry; the
+# depth counter lets only the outermost evaluation tear the set down.
+_resolver_dependency_state: ContextVar[tuple[set[Node], int] | None] = ContextVar(
+    "resolver_dependency_state", default=None
+)
+
+
+def _track_resolver_dependency(node: Node) -> None:
+    """Record ``node`` as a dependency of the resolver being evaluated."""
+    state = _resolver_dependency_state.get()
+    if state is not None:
+        state[0].add(node)
+
+
+def _begin_resolver_dependency_frame() -> tuple[set[Node], Any]:
+    """Push a fresh dependency-tracking frame and return (dependencies, token)."""
+    state = _resolver_dependency_state.get()
+    if state is None:
+        dependencies: set[Node] = set()
+        depth = 0
+    else:
+        dependencies, depth = state
+    token = _resolver_dependency_state.set((dependencies, depth + 1))
+    return dependencies, token
+
+
+def _end_resolver_dependency_frame(token: Any) -> None:
+    state = _resolver_dependency_state.get()
+    assert state is not None
+    _, depth = state
+    if depth == 1:
+        _resolver_dependency_state.reset(token)
+    else:
+        _resolver_dependency_state.set((state[0], depth - 1))
+
 
 def _resolve_owned_container(cfg: Container, value: Container) -> Container:
     parent = value._get_parent_container()

@@ -52,6 +52,48 @@ DictKeyType = str | bytes | int | Enum | float | bool
 
 
 @dataclass
+class DependencyResolverCacheEntry:
+    """A cached resolver result with the nodes it depends on.
+
+    The entry stays valid only while every recorded node still exists (same
+    object identity) and its revision matches the one recorded when the
+    resolver was evaluated.
+    """
+
+    resolver_name: str
+    value: Any
+    dependencies: dict[int, tuple[str, int]]
+    root: "Node | None"
+
+    def __deepcopy__(self, memo: dict[Any, Any]) -> "DependencyResolverCacheEntry":
+        # Cached entries reference config nodes by identity. A copy is a new
+        # config whose nodes are different objects, so the copied entry cannot
+        # remain valid: keep the cached value but force a fresh validation.
+        return DependencyResolverCacheEntry(
+            resolver_name=self.resolver_name,
+            value=copy.deepcopy(self.value, memo),
+            dependencies={},
+            root=None,
+        )
+
+    def __getstate__(self) -> dict[str, Any]:
+        # Node references cannot outlive serialization reliably; drop them so
+        # the entry is recomputed on first access after unpickling.
+        return {
+            "resolver_name": self.resolver_name,
+            "value": copy.deepcopy(self.value),
+            "dependencies": {},
+            "root": None,
+        }
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.resolver_name = state["resolver_name"]
+        self.value = state["value"]
+        self.dependencies = state["dependencies"]
+        self.root = state["root"]
+
+
+@dataclass
 class Metadata:
     ref_type: type[Any] | Any
 
@@ -72,6 +114,14 @@ class Metadata:
     flags_root: bool = False
 
     resolver_cache: dict[str, Any] = field(default_factory=lambda: defaultdict(dict))
+
+    # Dependency-aware resolver cache, keyed by node id of the interpolation
+    # node. Each entry holds the resolver result together with the config nodes
+    # that were read while evaluating it and their revisions at evaluation time.
+    # Stored on the root's metadata so every node in a config shares one store.
+    dependency_resolver_cache: dict[
+        tuple[int, str], "DependencyResolverCacheEntry"
+    ] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.flags is None:
@@ -113,11 +163,13 @@ class Node(ABC):
 
     _parent: "Box | None"
     _flags_cache: dict[str, bool | None] | None
+    _revision: int
 
     def __init__(self, parent: "Box | None", metadata: Metadata):
         self.__dict__["_metadata"] = metadata
         self.__dict__["_parent"] = parent
         self.__dict__["_flags_cache"] = None
+        self.__dict__["_revision"] = 0
 
     def __getstate__(self) -> dict[str, Any]:
         # Overridden to ensure that the flags cache is cleared on serialization.
@@ -128,6 +180,7 @@ class Node(ABC):
     def __setstate__(self, state_dict: dict[str, Any]) -> None:
         self.__dict__.update(state_dict)
         self.__dict__["_flags_cache"] = None
+        self.__dict__.setdefault("_revision", 0)
 
     def _set_parent(self, parent: "Box | None") -> None:
         assert parent is None or isinstance(parent, Box)
@@ -136,6 +189,15 @@ class Node(ABC):
 
     def _invalidate_flags_cache(self) -> None:
         self.__dict__["_flags_cache"] = None
+
+    def _bump_revision(self) -> None:
+        """Mark this node as changed, invalidating cached resolver results.
+
+        Dependency-aware resolver caches store the revision of every config node
+        read while evaluating the resolver. Bumping the revision of a mutated
+        node therefore invalidates exactly the cached entries that read it.
+        """
+        self.__dict__["_revision"] += 1
 
     def _get_parent(self) -> "Box | None":
         parent = self.__dict__["_parent"]
@@ -876,6 +938,8 @@ class Container(Box):
         resolved_node_cache: dict[int, "Node"] | None = None,
     ) -> "Node":
         """A node interpolation is of the form `${foo.bar}`"""
+        from ._impl import _track_resolver_dependency
+
         original_inter_key = (
             inter_key.raw if isinstance(inter_key, NodeInterpolationKey) else inter_key
         )
@@ -917,6 +981,16 @@ class Container(Box):
             raise InterpolationKeyError(msg)
         else:
             self._validate_not_dereferencing_to_parent(node=self, target=value)
+            from .nodes import InterpolationResultNode
+
+            # Track the final resolved node, plus the underlying config node
+            # when the target is itself an interpolation, so that either layer
+            # changing invalidates dependent resolver caches.
+            _track_resolver_dependency(value)
+            if isinstance(value, InterpolationResultNode) and parent is not None:
+                source = parent._get_node(last_key)
+                if source is not None:
+                    _track_resolver_dependency(source)
             return value
 
     def _evaluate_custom_resolver(

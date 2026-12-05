@@ -327,6 +327,10 @@ class ListConfig(BaseContainer, MutableSequence[Any]):
             try:
                 self._set_item_impl(index, item)
                 self._update_keys()
+                # Indices shift for the items after the insertion point.
+                self._bump_revision()
+                for shifted in content[index + 1 :]:
+                    shifted._bump_revision()
             except Exception:
                 del content[index]
                 self._update_keys()
@@ -360,6 +364,11 @@ class ListConfig(BaseContainer, MutableSequence[Any]):
             )
         del self.__dict__["_content"][key]
         self._update_keys()
+        # Indices shift on deletion, so invalidate entries depending on any
+        # remaining item as well as the list itself.
+        self._bump_revision()
+        for item in self.__dict__["_content"]:
+            item._bump_revision()
 
     def clear(self) -> None:
         del self[:]
@@ -466,6 +475,9 @@ class ListConfig(BaseContainer, MutableSequence[Any]):
             ret = self._resolve_with_default(key=index, value=node, default_value=None)
             del self.__dict__["_content"][index]
             self._update_keys()
+            self._bump_revision()
+            for item in self.__dict__["_content"]:
+                item._bump_revision()
             return ret
         except KeyValidationError as e:
             self._format_and_raise(
@@ -499,6 +511,10 @@ class ListConfig(BaseContainer, MutableSequence[Any]):
 
             assert isinstance(self.__dict__["_content"], list)
             self.__dict__["_content"].sort(key=key1, reverse=reverse)
+            # Item positions change, which may shift the meaning of indices.
+            self._bump_revision()
+            for item in self.__dict__["_content"]:
+                item._bump_revision()
 
         except Exception as e:
             self._format_and_raise(key=None, value=None, cause=e)
@@ -639,12 +655,15 @@ class ListConfig(BaseContainer, MutableSequence[Any]):
                 )
             self.__dict__["_content"] = None
             self._metadata.object_type = None
+            self._bump_revision()
         elif vk is ValueKind.MANDATORY_MISSING:
             self.__dict__["_content"] = MISSING
             self._metadata.object_type = None
+            self._bump_revision()
         elif vk == ValueKind.INTERPOLATION:
             self.__dict__["_content"] = value
             self._metadata.object_type = None
+            self._bump_revision()
         else:
             if not (
                 is_primitive_list(value) or isinstance(value, (ListConfig, TupleConfig))
@@ -673,6 +692,7 @@ class ListConfig(BaseContainer, MutableSequence[Any]):
                 value, (tuple, TupleConfig)
             ):
                 _warn_implicit_conversion(tuple, list, self._get_full_key(None))
+            self._bump_revision()
 
     @staticmethod
     def _list_eq(l1: "ListConfig | None", l2: "ListConfig | None") -> bool:

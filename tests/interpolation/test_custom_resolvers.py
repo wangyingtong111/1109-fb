@@ -206,6 +206,226 @@ def test_resolver_cache_4_interpolation(restore_resolvers: Any) -> None:
     assert c.x == 0  # cache is based on string literals
 
 
+def test_dependency_cache_separates_identical_relative_expressions(
+    restore_resolvers: Any,
+) -> None:
+    calls = 0
+
+    def double(value: int) -> int:
+        nonlocal calls
+        calls += 1
+        return value * 2
+
+    OmegaConf.register_resolver("double", double, dependency_cache=True)
+    cfg = OmegaConf.create(
+        {
+            "left": {"size": 10, "out": "${double:${.size}}"},
+            "right": {"size": 20, "out": "${double:${.size}}"},
+        }
+    )
+
+    # Each side is evaluated once despite the identical literal expression.
+    assert cfg.left.out == 20
+    assert cfg.right.out == 40
+    assert calls == 2
+    # Unchanged reads are served from the cache.
+    assert cfg.left.out == 20
+    assert cfg.right.out == 40
+    assert calls == 2
+
+    # Only the entry whose dependency changed is recomputed.
+    cfg.left.size = 11
+    assert cfg.left.out == 22
+    assert calls == 3
+    assert cfg.right.out == 40
+    assert calls == 3
+
+
+def test_dependency_cache_recomputes_only_affected_entries(
+    restore_resolvers: Any,
+) -> None:
+    calls = 0
+
+    def identity(value: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return value
+
+    OmegaConf.register_resolver("identity", identity, dependency_cache=True)
+    cfg = OmegaConf.create(
+        {
+            "shared": 1,
+            "a": "${identity:${shared}}",
+            "b": "${identity:${shared}}",
+            "independent": "${identity:${other}}",
+            "other": 7,
+        }
+    )
+    assert (cfg.a, cfg.b, cfg.independent) == (1, 1, 7)
+    assert calls == 3
+
+    # Changing `shared` invalidates both entries depending on it; the
+    # independent entry stays cached.
+    cfg.shared = 2
+    assert cfg.a == 2
+    assert cfg.b == 2
+    assert cfg.independent == 7
+    assert calls == 5
+
+
+def test_dependency_cache_clear_cache(restore_resolvers: Any) -> None:
+    calls = 0
+
+    def identity(value: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return value
+
+    OmegaConf.register_resolver("identity", identity, dependency_cache=True)
+    cfg = OmegaConf.create({"x": 1, "y": "${identity:${x}}"})
+    assert cfg.y == 1
+    assert calls == 1
+    assert cfg.y == 1
+    assert calls == 1
+
+    # Callers do not enumerate entries: clearing invalidates the whole store.
+    OmegaConf.clear_cache(cfg)
+    assert cfg.y == 1
+    assert calls == 2
+
+
+def test_dependency_cache_not_shared_between_configs(restore_resolvers: Any) -> None:
+    calls = 0
+
+    def identity(value: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return value
+
+    OmegaConf.register_resolver("identity", identity, dependency_cache=True)
+    c1 = OmegaConf.create({"x": 1, "y": "${identity:${x}}"})
+    c2 = OmegaConf.create({"x": 1, "y": "${identity:${x}}"})
+    assert c1.y == 1
+    assert c2.y == 1
+    assert calls == 2
+    c1.x = 2
+    assert c1.y == 2
+    assert c2.y == 1
+    assert calls == 3
+
+
+def test_dependency_cache_copy_cache(restore_resolvers: Any) -> None:
+    calls = 0
+
+    def identity(value: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return value
+
+    OmegaConf.register_resolver("identity", identity, dependency_cache=True)
+    c1 = OmegaConf.create({"x": 1, "y": "${identity:${x}}"})
+    assert c1.y == 1
+    c2 = OmegaConf.create({"x": 1, "y": "${identity:${x}}"})
+
+    # Copied entries reference the source config's nodes, which do not exist
+    # in the destination, so the destination re-evaluates on first access.
+    OmegaConf.copy_cache(c1, c2)
+    assert c2.y == 1
+    assert calls == 2
+
+
+def test_dependency_cache_is_incompatible_with_use_cache(
+    restore_resolvers: Any,
+) -> None:
+    with raises(ValueError, match="mutually exclusive"):
+        OmegaConf.register_resolver(
+            "bad", lambda x: x, use_cache=True, dependency_cache=True
+        )
+
+
+def test_dependency_cache_rejects_special_parameters(
+    restore_resolvers: Any,
+) -> None:
+    def with_parent(value: Any, *, _parent_: Any = None) -> Any:
+        return value
+
+    with raises(ValueError, match="_parent_"):
+        OmegaConf.register_resolver(
+            "parent_resolver",
+            with_parent,
+            dependency_cache=True,
+        )
+
+
+def test_dependency_cache_merge(restore_resolvers: Any) -> None:
+    calls = 0
+
+    def identity(value: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return value
+
+    OmegaConf.register_resolver("identity", identity, dependency_cache=True)
+    c1 = OmegaConf.create({"x": 1, "y": "${identity:${x}}"})
+    assert c1.y == 1
+    assert calls == 1
+
+    merged = OmegaConf.merge(c1, {"z": 3})
+    # The merged config is a new object graph and cannot trust the old entries.
+    assert merged.y == 1
+    assert calls == 2
+    assert merged.y == 1
+    assert calls == 2
+
+
+def test_dependency_cache_nested_resolvers(restore_resolvers: Any) -> None:
+    calls: list[str] = []
+
+    def make_tracked(name: str):
+        def tracked(value: Any) -> Any:
+            calls.append(name)
+            return value
+
+        return tracked
+
+    OmegaConf.register_resolver(
+        "inner", make_tracked("inner"), dependency_cache=True
+    )
+    OmegaConf.register_resolver(
+        "outer", make_tracked("outer"), dependency_cache=True
+    )
+    cfg = OmegaConf.create({"x": 1, "y": "${outer:${inner:${x}}}"})
+
+    assert cfg.y == 1
+    assert calls == ["inner", "outer"]
+    assert cfg.y == 1
+    assert calls == ["inner", "outer"]
+
+    cfg.x = 2
+    assert cfg.y == 2
+    assert calls == ["inner", "outer", "inner", "outer"]
+
+
+def test_dependency_cache_container_replacement(restore_resolvers: Any) -> None:
+    calls = 0
+
+    def identity(value: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return value
+
+    OmegaConf.register_resolver("identity", identity, dependency_cache=True)
+    cfg = OmegaConf.create(
+        {"items": {"a": 1}, "summary": "${identity:${items.a}}"}
+    )
+    assert cfg.summary == 1
+    assert calls == 1
+
+    cfg.items = {"a": 9}
+    assert cfg.summary == 9
+    assert calls == 2
+
+
 def test_resolver_no_cache(restore_resolvers: Any) -> None:
     OmegaConf.register_resolver(
         "random", lambda _: random.uniform(0, 1), use_cache=False

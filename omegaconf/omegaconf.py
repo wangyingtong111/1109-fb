@@ -617,6 +617,7 @@ class OmegaConf:
         *,
         replace: bool = False,
         use_cache: bool = False,
+        dependency_cache: bool = False,
         annotation_validation: Literal["off", "warn", "error"] = "warn",
     ) -> None:
         """
@@ -635,6 +636,13 @@ class OmegaConf:
             based only on the string literals representing the resolver arguments, e.g.,
             ${foo:${bar}} will always return the same value regardless of the value of
             ``bar`` if the cache is enabled for ``foo``.
+        :param dependency_cache: Whether the resolver's outputs should be cached until
+            one of the config nodes read while evaluating the resolver changes. Unlike
+            ``use_cache``, the same literal expression used at different locations
+            (e.g. relative interpolations ``${foo:${.size}}``) is cached separately, and
+            only entries whose dependencies changed are recomputed. Incompatible with
+            ``use_cache=True`` and with the special ``_parent_``/``_node_``/``_root_``
+            parameters.
         :param annotation_validation: Runtime policy for resolver parameter and return
             annotations. ``"off"`` disables validation, ``"warn"`` emits
             ``UserWarning`` and preserves the value, and ``"error"`` rejects
@@ -652,6 +660,10 @@ class OmegaConf:
             raise TypeError("resolver must be callable")
         if not name:
             raise ValueError("cannot use an empty resolver name")
+        if use_cache and dependency_cache:
+            raise ValueError(
+                "use_cache=True and dependency_cache=True are mutually exclusive"
+            )
 
         if not replace and OmegaConf.has_resolver(name):
             raise ValueError(f"resolver '{name}' is already registered")
@@ -734,9 +746,10 @@ class OmegaConf:
 
         def _should_pass(special: str) -> bool:
             ret = sig is not None and special in sig.parameters
-            if ret and use_cache:
+            if ret and (use_cache or dependency_cache):
                 raise ValueError(
-                    f"use_cache=True is incompatible with functions that receive the {special}"
+                    "Caching is incompatible with functions that receive the "
+                    f"{special}"
                 )
             return ret
 
@@ -858,6 +871,16 @@ class OmegaConf:
                 validate_return(ret, node, cached=True)
                 return ret
 
+            if dependency_cache:
+                return OmegaConf._get_dependency_cached_result(
+                    resolver_name=name,
+                    resolver=resolver,
+                    config=config,
+                    node=node,
+                    args=args,
+                    validate_return=validate_return,
+                )
+
             # Call resolver.
             ret = resolver(*args, **kwargs)
             validate_return(ret, node)
@@ -865,6 +888,10 @@ class OmegaConf:
 
         # noinspection PyProtectedMember
         BaseContainer._resolvers[name] = resolver_wrapper
+        if dependency_cache:
+            BaseContainer._dependency_cached_resolvers.add(name)
+        else:
+            BaseContainer._dependency_cached_resolvers.discard(name)
 
     @staticmethod
     def register_new_resolver(
@@ -955,6 +982,7 @@ class OmegaConf:
         Clear(remove) all OmegaConf resolvers, then re-register OmegaConf's default resolvers.
         """
         BaseContainer._resolvers = {}
+        BaseContainer._dependency_cached_resolvers = set()
         register_default_resolvers()
 
     @classmethod
@@ -972,6 +1000,7 @@ class OmegaConf:
         """
         if cls.has_resolver(name):
             BaseContainer._resolvers.pop(name)
+            BaseContainer._dependency_cached_resolvers.discard(name)
             return True
         else:
             # return False if resolver does not exist
@@ -988,6 +1017,94 @@ class OmegaConf:
         return conf._metadata.resolver_cache
 
     @staticmethod
+    def _get_dependency_cache(conf: BaseContainer) -> dict[tuple[int, str], Any]:
+        """Return the dependency-aware resolver cache of the config root."""
+        root = conf._get_root()
+        return root._metadata.dependency_resolver_cache
+
+    @staticmethod
+    def _get_dependency_cached_result(
+        resolver_name: str,
+        resolver: Resolver,
+        config: BaseContainer,
+        node: Node,
+        args: tuple[Any, ...],
+        validate_return: Callable[..., None],
+    ) -> Any:
+        from ._impl import (
+            _begin_resolver_dependency_frame,
+            _end_resolver_dependency_frame,
+        )
+        from .base import DependencyResolverCacheEntry
+
+        cache = OmegaConf._get_dependency_cache(config)
+        cache_key = (id(node), resolver_name)
+        entry = cache.get(cache_key)
+        if entry is not None and OmegaConf._dependency_cache_entry_is_valid(entry):
+            validate_return(entry.value, node, cached=True)
+            return entry.value
+
+        # The frame is opened by the grammar visitor while parsing the
+        # interpolation so that nodes read while resolving the resolver's
+        # arguments are recorded as well. Nested evaluations share it.
+        dependencies, token = _begin_resolver_dependency_frame()
+        try:
+            ret = resolver(*args)
+        finally:
+            _end_resolver_dependency_frame(token)
+
+        validate_return(ret, node)
+        cache[cache_key] = DependencyResolverCacheEntry(
+            resolver_name=resolver_name,
+            value=ret,
+            dependencies={
+                id(dep): (
+                    dep._get_full_key(key=None),
+                    dep.__dict__["_revision"],
+                )
+                for dep in dependencies
+            },
+            root=config,
+        )
+        return ret
+
+    @staticmethod
+    def _dependency_cache_entry_is_valid(entry: Any) -> bool:
+        root = entry.root
+        if root is None:
+            return False
+        for dep_id, (full_key, revision) in entry.dependencies.items():
+            current = OmegaConf._select_node_by_full_key(root, full_key)
+            if current is None or id(current) != dep_id:
+                return False
+            if current.__dict__["_revision"] != revision:
+                return False
+        return True
+
+    @staticmethod
+    def _select_node_by_full_key(root: BaseContainer, full_key: str) -> Node | None:
+        if full_key == "":
+            return root
+        node: Node = root
+        for part in full_key.split("."):
+            if not isinstance(node, BaseContainer):
+                return None
+            if (
+                isinstance(node, (ListConfig, TupleConfig))
+                and part.lstrip("-").isdigit()
+            ):
+                part = int(part)
+            child = node._get_node(part, validate_access=False)
+            if child is None:
+                return None
+            node = child
+        return node
+
+    @staticmethod
+    def _is_dependency_cached_resolver(name: str) -> bool:
+        return name in BaseContainer._dependency_cached_resolvers
+
+    @staticmethod
     def set_cache(conf: BaseContainer, cache: dict[str, Any]) -> None:
         """
         Replace the resolver cache for ``conf`` with a deep copy of ``cache``.
@@ -1000,21 +1117,26 @@ class OmegaConf:
     @staticmethod
     def clear_cache(conf: BaseContainer) -> None:
         """
-        Clear the resolver cache for ``conf``.
+        Clear all resolver caches (literal and dependency-aware) for ``conf``.
 
         :param conf: An OmegaConf container.
         """
         OmegaConf.set_cache(conf, defaultdict(dict, {}))
+        conf._get_root()._metadata.dependency_resolver_cache = {}
 
     @staticmethod
     def copy_cache(from_config: BaseContainer, to_config: BaseContainer) -> None:
         """
-        Copy the resolver cache from one config to another.
+        Copy the resolver caches from one config to another.
 
         :param from_config: Source container whose cache is copied.
         :param to_config: Destination container that receives the cache copy.
         """
         OmegaConf.set_cache(to_config, OmegaConf.get_cache(from_config))
+        to_root = to_config._get_root()
+        to_root._metadata.dependency_resolver_cache = copy.deepcopy(
+            from_config._get_root()._metadata.dependency_resolver_cache
+        )
 
     @staticmethod
     def set_readonly(conf: Node, value: bool | None) -> None:

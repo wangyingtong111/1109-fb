@@ -211,23 +211,38 @@ class GrammarVisitor(OmegaConfGrammarParserVisitor):
         assert 4 <= ctx.getChildCount() <= 5
 
         resolver_name = self.visit(ctx.getChild(1))
-        maybe_seq = ctx.getChild(3)
-        args = []
-        args_str = []
-        if isinstance(maybe_seq, TerminalNode):  # means there are no args
-            assert maybe_seq.symbol.type == OmegaConfGrammarLexer.BRACE_CLOSE  # type: ignore[attr-defined]
-        else:
-            assert isinstance(maybe_seq, OmegaConfGrammarParser.SequenceContext)
-            for val, txt in self.visitSequence(maybe_seq):
-                args.append(val)
-                args_str.append(txt)
-
-        assert self.resolver_interpolation_callback is not None
-        return self.resolver_interpolation_callback(
-            name=resolver_name,
-            args=tuple(args),
-            args_str=tuple(args_str),
+        from ._impl import (
+            _begin_resolver_dependency_frame,
+            _end_resolver_dependency_frame,
         )
+        from omegaconf import OmegaConf
+
+        dependency_cached = OmegaConf._is_dependency_cached_resolver(resolver_name)
+        if dependency_cached:
+            _, frame_token = _begin_resolver_dependency_frame()
+        else:
+            frame_token = None
+        maybe_seq = ctx.getChild(3)
+        try:
+            args = []
+            args_str = []
+            if isinstance(maybe_seq, TerminalNode):  # means there are no args
+                assert maybe_seq.symbol.type == OmegaConfGrammarLexer.BRACE_CLOSE  # type: ignore[attr-defined]
+            else:
+                assert isinstance(maybe_seq, OmegaConfGrammarParser.SequenceContext)
+                for val, txt in self.visitSequence(maybe_seq):
+                    args.append(val)
+                    args_str.append(txt)
+
+            assert self.resolver_interpolation_callback is not None
+            return self.resolver_interpolation_callback(
+                name=resolver_name,
+                args=tuple(args),
+                args_str=tuple(args_str),
+            )
+        finally:
+            if frame_token is not None:
+                _end_resolver_dependency_frame(frame_token)
 
     def visitDictKeyValuePair(
         self, ctx: OmegaConfGrammarParser.DictKeyValuePairContext
