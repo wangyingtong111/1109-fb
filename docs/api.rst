@@ -1498,6 +1498,58 @@ section generates a new :class:`URL` instance.
       Support subclasses of :class:`int` (except :class:`bool`) and :class:`float`
       as a query parameter value.
 
+.. method:: URL.update_query_at(index, value)
+
+   Return a new URL with one query item updated by position.
+
+   *index* is a zero-based position in the decoded query item list, the
+   order returned by :attr:`URL.query`. Negative indexes count from the
+   end. Passing ``None`` as *value* removes the selected item.
+
+   Only the selected item is rewritten. Its raw key representation,
+   every unselected query item, empty separators in the query, and the
+   fragment are preserved byte for byte. The new value is encoded with
+   the same rules as :meth:`URL.update_query`. The ordinary
+   :meth:`URL.update_query` method keeps its existing behavior.
+
+   A selection is valid when ``0 <= index < len(url.query)``.
+
+   .. doctest::
+
+      >>> url = URL(
+      ...     'https://example.test/?k=old&flag&k=next&empty=&raw=%78#part',
+      ...     encoded=True,
+      ... )
+      >>> url.update_query_at(2, 'new').raw_query_string
+      'k=old&flag&k=new&empty=&raw=%78'
+      >>> url.update_query_at(2, 'new').fragment
+      'part'
+      >>> url.update_query_at(2, None).raw_query_string
+      'k=old&flag&empty=&raw=%78'
+
+   .. versionadded:: 1.26
+
+.. method:: URL.update_query_param(name, value, *, occurrence=0)
+
+   Return a new URL with one occurrence of *name* updated.
+
+   *occurrence* is zero-based, so the second occurrence is ``1``.
+   Negative occurrences count from the end. Passing ``None`` as
+   *value* removes that occurrence. The selected raw key and all
+   unselected query items keep their original representation.
+   An occurrence selection is valid when
+   ``0 <= occurrence < len(url.query.getall(name))``.
+
+   .. doctest::
+
+      >>> URL(
+      ...     'https://example.test/?k=old&flag&k=next&empty=&raw=%78',
+      ...     encoded=True,
+      ... ).update_query_param('k', 'new', occurrence=1).raw_query_string
+      'k=old&flag&k=new&empty=&raw=%78'
+
+   .. versionadded:: 1.26
+
 .. method:: URL.without_query_params(*query_params)
 
    Return a new URL whose *query* part does not contain specified ``query_params``.

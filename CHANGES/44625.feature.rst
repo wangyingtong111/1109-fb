@@ -1,0 +1,5 @@
+Added :meth:`URL.update_query_at() <yarl.URL.update_query_at>` and
+:meth:`URL.update_query_param() <yarl.URL.update_query_param>` to rewrite
+or remove one query item while preserving the raw representation of every
+unselected item. The existing :meth:`URL.update_query()
+<yarl.URL.update_query>` behavior is unchanged.

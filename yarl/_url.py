@@ -66,6 +66,7 @@ from ._query import (
     get_str_query,
     get_str_query_from_iterable,
     get_str_query_from_sequence_iterable,
+    quote_query_value,
 )
 from ._quoters import (
     FRAGMENT_QUOTER,
@@ -2480,6 +2481,81 @@ class URL:
         if "_join_path" in self._cache:
             self._keep_join_path(url)
         return url
+
+    def update_query_at(self, index: int, value: SimpleQuery | None) -> "URL":
+        """Return a new URL with one query item updated by position.
+
+        *index* is a zero-based position in the decoded query item list, the
+        order returned by :attr:`query`.  Negative indexes count from the
+        end.  Passing ``None`` removes the selected item.
+
+        Only the selected item is rewritten.  Its raw key representation,
+        all other query items, empty separators, and the fragment are kept
+        byte for byte.  The new value uses the same encoding rules as
+        :meth:`update_query`.
+
+        The selection is valid when the index is within
+        ``0 <= index < len(url.query)``.
+        """
+        if not isinstance(index, int) or isinstance(index, bool):
+            msg = "query item index must be an integer"
+            raise TypeError(msg)
+
+        segments = self._query.split("&")
+        item_positions = [pos for pos, segment in enumerate(segments) if segment]
+        if index < 0:
+            index += len(item_positions)
+        if not 0 <= index < len(item_positions):
+            raise IndexError("query item index out of range")
+
+        segment_pos = item_positions[index]
+        if value is None:
+            del segments[segment_pos]
+        else:
+            raw_key = segments[segment_pos].partition("=")[0]
+            segments[segment_pos] = f"{raw_key}={quote_query_value(value)}"
+
+        url = from_parts_uncached(
+            self._scheme,
+            self._netloc,
+            self._path,
+            "&".join(segments),
+            self._fragment,
+            self._mode,
+            self._empty,
+        )
+        if "_join_path" in self._cache:
+            self._keep_join_path(url)
+        return url
+
+    def update_query_param(
+        self, name: str, value: SimpleQuery | None, *, occurrence: int = 0
+    ) -> "URL":
+        """Return a new URL with one occurrence of *name* updated.
+
+        *occurrence* is zero-based, so the second occurrence is ``1``.
+        Passing ``None`` removes that occurrence.  The selected raw key and
+        every other query item keep their original representation.
+
+        The selection is valid when
+        ``0 <= occurrence < len(url.query.getall(name))``.
+        """
+        if not isinstance(name, str):
+            raise TypeError("query item name must be a string")
+        if not isinstance(occurrence, int) or isinstance(occurrence, bool):
+            msg = "query item occurrence must be an integer"
+            raise TypeError(msg)
+
+        positions = [
+            index
+            for index, (key, _) in enumerate(self._parsed_query)
+            if key == name
+        ]
+        if occurrence < 0:
+            occurrence += len(positions)
+        if not 0 <= occurrence < len(positions):
+            raise IndexError("query item occurrence out of range")
+        return self.update_query_at(positions[occurrence], value)
 
     def without_query_params(self, *query_params: str) -> "URL":
         """Remove some keys from query part and return new URL."""

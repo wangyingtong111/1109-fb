@@ -80,6 +80,15 @@ def get_str_query_from_iterable(
     return "&".join(pairs)
 
 
+def quote_query_value(value: SimpleQuery) -> str:
+    """Encode a single query value.
+
+    This follows the same conversion and quoting rules as the query
+    builders above without re-encoding an existing raw key.
+    """
+    return QUERY_PART_QUOTER(value if type(value) is str else query_var(value))
+
+
 def get_str_query(*args: Any, **kwargs: Any) -> str | None:
     """Return a query string from supported args."""
     query: (
