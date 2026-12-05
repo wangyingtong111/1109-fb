@@ -18,6 +18,7 @@ Gem::Specification.new do |s|
     "lib/timecop.rb",
     "lib/timecop/time_extensions.rb",
     "lib/timecop/time_stack_item.rb",
+    "lib/timecop/time_capture.rb",
     "lib/timecop/version.rb",
     "lib/timecop/timecop.rb"
   ]

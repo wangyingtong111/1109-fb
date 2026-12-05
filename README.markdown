@@ -16,6 +16,7 @@ A gem providing "time travel" and "time freezing" capabilities, making it dead s
 - Freeze time to a specific point.
 - Travel back to a specific point in time, but allow time to continue moving forward from there.
 - Scale time by a given scaling factor that will cause time to move at an accelerated pace.
+- Capture the current virtual clock and hand it over to another Fiber, isolated per Fiber and without keeping the original block open.
 - No dependencies, can be used with _any_ ruby project
 - Timecop api allows arguments to be passed into `#freeze` and `#travel` as one of the following:
   - Time instance
@@ -111,6 +112,54 @@ Time.now
 ```
 
 See [#42](https://github.com/travisjeffery/timecop/pull/42) for more information, thanks to Ken Mayer, David Holcomb, and Pivotal Labs.
+
+### Timecop.capture
+
+`Timecop.capture` takes a snapshot of the virtual clock currently in effect — the
+whole time stack and baseline, including whether time is frozen, travelling or
+scaled — so it can be handed over to another Fiber later. The original block
+does not have to stay open, and any time movement inside the activated context
+stays local to that Fiber.
+
+Without a block it returns a `Timecop::TimeCapture` token. Creating the token
+changes nothing globally; a token you never activate can simply be discarded.
+Call `activate` (also aliased as `run`, `use` and `call`) from any Fiber:
+
+```ruby
+capture = nil
+Timecop.freeze(Time.local(2024)) do
+  capture = Timecop.capture
+end
+
+# the freeze block has ended, yet this Fiber keeps the captured 2024 clock
+Fiber.new do
+  capture.activate do
+    Time.now.year          # => 2024
+    Timecop.freeze(2025) do
+      Time.now.year        # => 2025
+    end
+    Time.now.year          # => 2024, back to the captured clock
+  end
+end.resume
+
+Timecop.frozen?              # => false, the parent keeps its own state
+```
+
+With a block it returns an unstarted Fiber that runs the block with the
+captured clock active once resumed:
+
+```ruby
+fiber = Timecop.freeze(Time.local(2024)) do
+  Timecop.capture { Time.now.year } # => 2024 when resumed
+end
+
+fiber.resume
+```
+
+A scaled clock keeps its scaling factor inside the activated Fiber, and the
+same public entry points (`Time.now`, `Date.today`, `DateTime.now`,
+`Timecop.frozen?`, ...) work unchanged. `Timecop.thread_safe` keeps its
+existing per-thread behavior and is not required to use a capture.
 
 ### Timecop.safe_mode
 

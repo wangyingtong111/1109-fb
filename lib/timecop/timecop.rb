@@ -1,5 +1,6 @@
 require 'singleton'
 require File.join(File.dirname(__FILE__), "time_stack_item")
+require File.join(File.dirname(__FILE__), "time_capture")
 
 # Timecop
 # * Wrapper class for manipulating the extensions to the Time, Date, and DateTime objects
@@ -79,6 +80,38 @@ class Timecop
     # Returns the value of the block if one is given, or the mocked time.
     def scale(*args, &block)
       send_travel(:scale, *args, &block)
+    end
+
+    # Captures the virtual clock currently in effect (the whole time stack and
+    # baseline, including whether time is frozen, travelling or scaled) so it
+    # can later be handed over to another Fiber without keeping the current
+    # block open.
+    #
+    # Without a block this returns a Timecop::TimeCapture token. The token is a
+    # plain snapshot: creating it changes nothing globally, and a token that is
+    # never activated can simply be dropped. Activate it later from any Fiber
+    # with Timecop::TimeCapture#activate (aliased as #run, #use and #call):
+    #
+    #   capture = nil
+    #   Timecop.freeze(2024) do
+    #     capture = Timecop.capture
+    #   end
+    #   # the freeze block has ended, yet the child Fiber keeps the 2024 clock
+    #   Fiber.new { capture.activate { assert_equal 2024, Time.now.year } }.resume
+    #
+    # With a block, an unstarted Fiber is returned. The block does not run
+    # until the Fiber is resumed, and when it runs it sees the captured clock:
+    #
+    #   fiber = Timecop.freeze(2024) do
+    #     Timecop.capture { assert_equal 2024, Time.now.year }
+    #   end
+    #   fiber.resume
+    #
+    # Time movement performed inside the activated context stays local to that
+    # Fiber and is discarded when it ends, so no other consumer is affected.
+    def capture(&block)
+      token = instance.capture
+      block_given? ? Timecop::TimeCapture.fiber(token, &block) : token
     end
 
     def baseline
@@ -163,7 +196,9 @@ class Timecop
   end
 
   def baseline
-    if @thread_safe
+    if Thread.current.key?(:timecop_captured_baseline)
+      Thread.current[:timecop_captured_baseline]
+    elsif @thread_safe
       Thread.current[:timecop_baseline]
     else
       @baseline
@@ -171,7 +206,9 @@ class Timecop
   end
 
   def set_baseline(b)
-    if @thread_safe
+    if Thread.current.key?(:timecop_captured_baseline)
+      Thread.current[:timecop_captured_baseline] = b
+    elsif @thread_safe
       Thread.current[:timecop_baseline] = b
     else
       @baseline = b
@@ -179,7 +216,9 @@ class Timecop
   end
 
   def stack
-    if @thread_safe
+    if Thread.current.key?(:timecop_captured_stack)
+      Thread.current[:timecop_captured_stack]
+    elsif @thread_safe
       Thread.current[:timecop_stack] ||= []
       Thread.current[:timecop_stack]
     else
@@ -188,10 +227,49 @@ class Timecop
   end
 
   def set_stack(s)
-    if @thread_safe
+    if Thread.current.key?(:timecop_captured_stack)
+      Thread.current[:timecop_captured_stack] = s
+    elsif @thread_safe
       Thread.current[:timecop_stack] = s
     else
       @stack = s
+    end
+  end
+
+  # Builds an immutable snapshot token of the clock in effect right now. The
+  # stack items are duplicated so later time movement can never mutate the
+  # capture. Taking a capture has no effect on the active clock.
+  def capture
+    Timecop::TimeCapture.new(stack, baseline)
+  end
+
+  # Installs the captured stack/baseline as fiber-local overrides for the
+  # duration of the block. Because Thread.current storage is fiber-local, the
+  # override is only visible to the Fiber that activated the capture and is
+  # automatically removed on return, so neither the parent nor any other Fiber
+  # can observe it.
+  def with_captured_stack(captured_stack, captured_baseline)
+    fiber = Thread.current
+    had_stack_override = fiber.key?(:timecop_captured_stack)
+    had_baseline_override = fiber.key?(:timecop_captured_baseline)
+    previous_stack = fiber[:timecop_captured_stack]
+    previous_baseline = fiber[:timecop_captured_baseline]
+
+    fiber[:timecop_captured_stack] = captured_stack
+    fiber[:timecop_captured_baseline] = captured_baseline
+    begin
+      yield
+    ensure
+      if had_stack_override
+        fiber[:timecop_captured_stack] = previous_stack
+      else
+        fiber[:timecop_captured_stack] = nil
+      end
+      if had_baseline_override
+        fiber[:timecop_captured_baseline] = previous_baseline
+      else
+        fiber[:timecop_captured_baseline] = nil
+      end
     end
   end
 
