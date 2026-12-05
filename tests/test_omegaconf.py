@@ -2,7 +2,7 @@ import pathlib
 import platform
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Any, Union
+from typing import Any, Tuple, Union
 
 from pytest import mark, param, raises
 
@@ -28,6 +28,7 @@ from omegaconf.errors import (
     InterpolationKeyError,
     InterpolationResolutionError,
     InterpolationToMissingValueError,
+    ReadonlyConfigError,
     UnsupportedInterpolationType,
 )
 from tests import Color, ConcretePlugin, IllegalType, StructuredWithMissing
@@ -608,6 +609,236 @@ def test_resolve_does_not_raise_when_resolver_returns_dict_config(
     result = OmegaConf.to_container(cfg, resolve=False)
     assert isinstance(result, dict)
     assert result["merged"] == {"x": 1, "y": 2, "z": 3}
+
+
+def test_atomic_resolve_commits_only_after_full_success(
+    restore_resolvers: Any,
+) -> None:
+    calls: list[object] = []
+
+    def plus(a: object, b: object) -> object:
+        calls.append((a, b))
+        return int(a) + int(b)
+
+    OmegaConf.register_resolver("plus", plus)
+
+    cfg = OmegaConf.create(
+        {"left": "${plus:1,2}", "right": "${plus:${missing_input},1}"}
+    )
+    left_node = cfg._get_node("left")
+    assert left_node._is_interpolation()
+    assert left_node._value() == "${plus:1,2}"
+
+    # The right interpolation cannot resolve yet: the whole transaction fails
+    # and the left node must keep its original interpolation expression.
+    with raises(InterpolationKeyError) as exc_info:
+        OmegaConf.resolve(cfg, atomic=True)
+    assert exc_info.value.full_key == "right"
+
+    assert cfg._get_node("left") is left_node
+    assert left_node._is_interpolation()
+    assert left_node._value() == "${plus:1,2}"
+    assert cfg._get_node("right")._is_interpolation()
+    # Only the left resolver was attempted; the right one never ran.
+    assert calls == [(1, 2)]
+
+    # Provide the missing input and retry: the same node reference now reads
+    # the resolved value and reports a settled (non-interpolation) state.
+    cfg.missing_input = 10
+    OmegaConf.resolve(cfg, atomic=True)
+
+    assert cfg._get_node("left") is left_node
+    assert not left_node._is_interpolation()
+    assert left_node._value() == 3
+    assert cfg.left == 3
+    assert cfg.right == 11
+    assert OmegaConf.to_container(cfg, resolve=False) == {
+        "left": 3,
+        "right": 11,
+        "missing_input": 10,
+    }
+    # The left resolver ran once per attempt; the right one ran only on success.
+    assert calls == [(1, 2), (1, 2), (10, 1)]
+
+    # Re-resolving an already settled config does not re-run a resolver just to
+    # check it again.
+    OmegaConf.resolve(cfg, atomic=True)
+    assert calls == [(1, 2), (1, 2), (10, 1)]
+
+
+def test_atomic_resolve_failure_does_not_populate_resolver_cache(
+    restore_resolvers: Any,
+) -> None:
+    calls: list[int] = []
+
+    def cached_add(value: int) -> int:
+        calls.append(value)
+        return value + 1
+
+    OmegaConf.register_resolver("cadd", cached_add, use_cache=True)
+
+    cfg = OmegaConf.create({"a": "${cadd:1}", "b": "${cadd:1}", "c": "${cadd:2}"})
+    OmegaConf.resolve(cfg, atomic=True)
+    assert calls == [1, 2]
+    assert (cfg.a, cfg.b, cfg.c) == (2, 2, 3)
+
+    # A later lazy read reuses the cache committed with the transaction.
+    assert cfg.a == 2
+    assert calls == [1, 2]
+
+    failing = OmegaConf.create({"a": "${cadd:5}", "b": "${cadd:${nope}}"})
+    with raises(InterpolationKeyError):
+        OmegaConf.resolve(failing, atomic=True)
+    # The resolver ran in the working copy, but the original cache stays empty
+    # and the original nodes keep their interpolation expressions.
+    assert calls == [1, 2, 5]
+    assert OmegaConf.get_cache(failing) == {}
+    assert failing._get_node("a")._is_interpolation()
+    assert failing._get_node("b")._is_interpolation()
+
+
+def test_atomic_resolve_keeps_missing_error_location() -> None:
+    cfg = OmegaConf.create({"a": "???", "b": "${a}"})
+    with raises(InterpolationToMissingValueError) as exc_info:
+        OmegaConf.resolve(cfg, atomic=True)
+    assert exc_info.value.full_key == "b"
+    assert OmegaConf.is_missing(cfg, "a")
+    assert cfg._get_node("b")._is_interpolation()
+
+
+def test_atomic_resolve_preserves_container_identities() -> None:
+    cfg = OmegaConf.create(
+        {
+            "a": 1,
+            "nested": {"b": "${a}", "c": "deep-${a}"},
+            "lst": ["${a}", {"k": "${a}"}],
+        }
+    )
+    nested_ref = cfg._get_node("nested")
+    nested_b_ref = cfg.nested._get_node("b")
+    list_ref = cfg._get_node("lst")
+
+    OmegaConf.resolve(cfg, atomic=True)
+
+    assert cfg._get_node("nested") is nested_ref
+    assert cfg.nested._get_node("b") is nested_b_ref
+    assert cfg._get_node("lst") is list_ref
+    assert nested_b_ref._value() == 1
+    assert not nested_b_ref._is_interpolation()
+    assert cfg.nested.c == "deep-1"
+    assert OmegaConf.to_container(cfg, resolve=False) == {
+        "a": 1,
+        "nested": {"b": 1, "c": "deep-1"},
+        "lst": [1, {"k": 1}],
+    }
+
+
+def test_atomic_resolve_nested_failure_keeps_nested_references() -> None:
+    cfg = OmegaConf.create(
+        {"outer": {"good": "${x}", "bad": "${y}"}, "x": 7}
+    )
+    outer_ref = cfg._get_node("outer")
+    good_ref = cfg.outer._get_node("good")
+    with raises(InterpolationKeyError) as exc_info:
+        OmegaConf.resolve(cfg, atomic=True)
+    assert exc_info.value.full_key == "outer.bad"
+    assert cfg._get_node("outer") is outer_ref
+    assert cfg.outer._get_node("good") is good_ref
+    assert good_ref._value() == "${x}"
+    assert good_ref._is_interpolation()
+
+
+def test_atomic_resolve_materializes_resolver_container(
+    restore_resolvers: Any,
+) -> None:
+    OmegaConf.register_resolver("make", lambda: {"k": 1}, replace=True)
+    cfg = OmegaConf.create({"got": "${make:}", "plain": 2})
+    OmegaConf.resolve(cfg, atomic=True)
+    got = cfg._get_node("got")
+    assert isinstance(got, DictConfig)
+    assert got.k == 1
+    assert OmegaConf.to_container(cfg, resolve=False) == {
+        "got": {"k": 1},
+        "plain": 2,
+    }
+
+
+def test_atomic_resolve_tuple(restore_resolvers: Any) -> None:
+    cfg = OmegaConf.create(
+        {
+            "x": 10,
+            "t": OmegaConf.typed_tuple(
+                ["${x}", 2, "${x}"], Tuple[int, int, int]
+            ),
+        }
+    )
+    tuple_ref = cfg._get_node("t")
+    OmegaConf.resolve(cfg, atomic=True)
+    assert cfg._get_node("t") is tuple_ref
+    assert OmegaConf.to_container(cfg, resolve=False)["t"] == (10, 2, 10)
+
+    failing = OmegaConf.create(
+        {
+            "src": 5,
+            "t": OmegaConf.typed_tuple(
+                ["${src}", "${missing_thing}"], Tuple[int, int]
+            ),
+        }
+    )
+    first = failing.t._get_node(0)
+    with raises(InterpolationResolutionError):
+        OmegaConf.resolve(failing, atomic=True)
+    assert failing.t._get_node(0) is first
+    assert first._is_interpolation()
+    assert failing.t._get_node(1)._is_interpolation()
+
+
+def test_immediate_resolve_still_mutates_in_place(
+    restore_resolvers: Any,
+) -> None:
+    OmegaConf.register_resolver("plus", lambda a, b: int(a) + int(b))
+    cfg = OmegaConf.create(
+        {"left": "${plus:1,2}", "right": "${plus:${x},1}"}
+    )
+    left_node = cfg._get_node("left")
+    with raises(InterpolationKeyError):
+        OmegaConf.resolve(cfg)
+    # The legacy entry point still applies resolutions as they succeed.
+    assert cfg._get_node("left") is left_node
+    assert not left_node._is_interpolation()
+    assert left_node._value() == 3
+    assert cfg._get_node("right")._is_interpolation()
+
+
+def test_atomic_resolve_readonly_commit_failure_rolls_back() -> None:
+    cfg = OmegaConf.create({"a": 1, "b": "${a}", "c": {"d": "${a}"}})
+    OmegaConf.set_readonly(cfg.c, True)
+    c_ref = cfg._get_node("c")
+    b_node = cfg._get_node("b")
+
+    with raises(ReadonlyConfigError):
+        OmegaConf.resolve(cfg, atomic=True)
+
+    # Nothing was committed: every node keeps its original expression and
+    # identity, and the read-only flag is still in effect.
+    assert cfg._get_node("c") is c_ref
+    assert OmegaConf.is_readonly(cfg.c)
+    assert cfg.c._get_node("d")._is_interpolation()
+    assert cfg._get_node("b") is b_node
+    assert b_node._is_interpolation()
+    assert b_node._value() == "${a}"
+
+
+def test_atomic_resolve_preserves_struct_flag() -> None:
+    cfg = OmegaConf.create({"a": 1, "b": "${a}"})
+    OmegaConf.set_struct(cfg, True)
+    b_node = cfg._get_node("b")
+    OmegaConf.resolve(cfg, atomic=True)
+    assert OmegaConf.is_struct(cfg)
+    assert cfg._get_node("b") is b_node
+    assert cfg.b == 1
+    with raises(ConfigKeyError):
+        cfg["unknown"] = 3
 
 
 @mark.parametrize(

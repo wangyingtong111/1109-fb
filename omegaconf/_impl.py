@@ -3,6 +3,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from omegaconf import Container, DictConfig, ListConfig, Node, TupleConfig, ValueNode
+from omegaconf.base import Box, UnionNode
 from omegaconf.errors import (
     ConfigKeyError,
     ConfigTypeError,
@@ -22,6 +23,146 @@ from ._utils import (
 )
 
 _eager_resolution: ContextVar[bool] = ContextVar("eager_resolution", default=False)
+
+
+def _commit_resolved(original: Node, resolved: Node) -> None:
+    """
+    Install the values computed in ``resolved`` into ``original`` in-place.
+
+    ``resolved`` is the fully-resolved working copy that corresponds node for
+    node to ``original``. The node identities of ``original`` (and of every
+    container it contains) are preserved, so references handed out before the
+    transaction keep pointing at the same objects once the new values are
+    committed.
+    """
+    if isinstance(original, UnionNode):
+        original_content = original.__dict__["_content"]
+        resolved_content = resolved.__dict__["_content"]
+        if isinstance(original_content, Node) and isinstance(resolved_content, Node):
+            _commit_resolved(original_content, resolved_content)
+        else:
+            original.__dict__["_content"] = resolved_content
+        return
+
+    if not isinstance(original, Container):
+        original._set_value(resolved._value())
+        return
+
+    original_content = original.__dict__["_content"]
+    resolved_content = resolved.__dict__["_content"]
+    if not isinstance(original_content, (dict, list)) or not isinstance(
+        resolved_content, (dict, list)
+    ):
+        # The whole container was itself an interpolation that resolved to a
+        # plain value, None, or a missing literal.
+        original._set_value(resolved._value())
+        return
+
+    if isinstance(original, DictConfig):
+        assert isinstance(original_content, dict)
+        assert isinstance(resolved_content, dict)
+        for removed_key in list(original_content.keys()):
+            if removed_key not in resolved_content:
+                del original_content[removed_key]
+        keys = list(resolved_content.keys())
+    else:
+        assert isinstance(original, (ListConfig, TupleConfig))
+        assert isinstance(original_content, list)
+        assert isinstance(resolved_content, list)
+        if isinstance(original, ListConfig):
+            # Lists can gain or lose elements while tuples keep a fixed length.
+            del original_content[len(resolved_content) :]
+            while len(original_content) < len(resolved_content):
+                original_content.append(None)
+        keys = list(range(len(resolved_content)))
+
+    for key in keys:
+        old_child = original_content[key]
+        new_child = resolved_content[key]
+        assert isinstance(new_child, Node)
+
+        if old_child is not None and type(old_child) is type(new_child):
+            if isinstance(old_child, Box):
+                _commit_resolved(old_child, new_child)
+            else:
+                old_child._set_value(new_child._value())
+                old_child._invalidate_flags_cache()
+            continue
+
+        # The node changed shape (e.g. an interpolation node promoted to a
+        # container), or a new key/index appeared: install the working node via
+        # normal assignment so typing and parent links are rebuilt.
+        new_child.__dict__["_parent"] = None
+        if isinstance(original, TupleConfig):
+            original._set_item_for_resolution(key, new_child)
+        else:
+            original[key] = new_child
+        stored = original._get_child(key)
+        if isinstance(stored, Box) and stored is not new_child:
+            # Assignment may wrap the provided node (e.g. typed containers);
+            # keep committing into the node actually stored.
+            _commit_resolved(stored, new_child)
+
+
+def _resolve_atomic(cfg: Container) -> None:
+    working = copy.deepcopy(cfg)
+
+    token = _eager_resolution.set(True)
+    try:
+        # Resolution happens entirely on the working copy, so a failure here
+        # leaves the original config (tree and resolver cache) untouched.
+        _resolve(working)
+
+        # The commit itself can fail (e.g. a read-only node). Keep a private
+        # snapshot of the original tree so a failed commit is fully undone and
+        # the original config is never left half-updated.
+        rollback_copy = copy.deepcopy(cfg)
+        try:
+            _commit_resolved(cfg, working)
+        except Exception:
+            # Restoring the original tree must bypass the read-only checks that
+            # may have just rejected the commit; the saved flags are restored.
+            readonly_states = _disable_readonly(cfg)
+            _commit_resolved(cfg, rollback_copy)
+            _restore_readonly(readonly_states)
+            raise
+        cfg._metadata.resolver_cache = working._metadata.resolver_cache
+    finally:
+        _eager_resolution.reset(token)
+
+
+def _disable_readonly(node: Node) -> list[tuple[Node, bool | None]]:
+    """Force every node writable, recording the flags to restore later."""
+    states: list[tuple[Node, bool | None]] = []
+
+    def visit(current: Node) -> None:
+        states.append((current, current._get_node_flag("readonly")))
+        current._set_flag("readonly", False)
+        if isinstance(current, UnionNode):
+            content = current.__dict__["_content"]
+            if isinstance(content, Node):
+                visit(content)
+            return
+        if not isinstance(current, Container):
+            return
+        content = current.__dict__["_content"]
+        if isinstance(content, dict):
+            children = list(content.values())
+        elif isinstance(content, list):
+            children = list(content)
+        else:
+            return
+        for child in children:
+            if isinstance(child, Node):
+                visit(child)
+
+    visit(node)
+    return states
+
+
+def _restore_readonly(states: list[tuple[Node, bool | None]]) -> None:
+    for restored_node, flag in states:
+        restored_node._set_flag("readonly", flag)
 
 
 def _resolve_owned_container(cfg: Container, value: Container) -> Container:

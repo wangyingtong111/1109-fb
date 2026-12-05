@@ -1495,7 +1495,7 @@ class OmegaConf:
         )
 
     @staticmethod
-    def resolve(cfg: Container) -> None:
+    def resolve(cfg: Container, *, atomic: bool = False) -> None:
         """
         Resolves all interpolations in the given config object in-place.
 
@@ -1507,6 +1507,13 @@ class OmegaConf:
         for that.
 
         :param cfg: An OmegaConf container.
+        :param atomic: If ``False`` (the default), interpolations are replaced in
+            place as soon as they are resolved, so a failure can leave the config
+            partially resolved. If ``True``, the resolution is first performed on
+            a private working copy and the original config (including node
+            identities and the resolver cache) is updated only if the whole
+            traversal succeeds. On failure the original config is left untouched
+            and the original error is re-raised with its usual key location.
         :raises ValueError: If the input object is not an OmegaConf container.
         """
         import omegaconf._impl
@@ -1517,6 +1524,9 @@ class OmegaConf:
             raise ValueError(
                 f"Invalid config type ({type(cfg).__name__}), expected an OmegaConf Container"
             )
+        if atomic:
+            omegaconf._impl._resolve_atomic(cfg)
+            return
         token = omegaconf._impl._eager_resolution.set(True)
         try:
             omegaconf._impl._resolve(cfg)

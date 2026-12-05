@@ -563,7 +563,7 @@ Defaults to ``"warn"`` in OmegaConf 2.4.
 ### `resolve`
 
 ```python
-resolve(cfg: Container) -> None
+resolve(cfg: Container, *, atomic: bool = False) -> None
 ```
 
 Resolves all interpolations in the given config object in-place.
@@ -575,9 +575,17 @@ custom resolvers can do anything — they may be stateful, have side effects, or
 return different values on each call — and this function has no way to account
 for that.
 
+With ``atomic=True`` the resolution runs first on a private working copy. The
+original config, including node identities and the resolver cache, is updated
+only if every interpolation resolves; on failure the original config is left
+untouched and the original error is re-raised with its usual key location.
+
 **Parameters:**
 
 - **cfg** (<code>Container</code>) – An OmegaConf container.
+- **atomic** (<code>bool</code>) – If ``True``, commit resolutions only when the
+whole traversal succeeds; if ``False`` (the default), apply them in place as
+they resolve.
 
 **Raises:**
 

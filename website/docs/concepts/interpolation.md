@@ -92,6 +92,24 @@ resolved values. This is useful before passing data to code that should not
 depend on later config changes. It mutates the config, so copy it first if
 you need to keep the original lazy expressions.
 
+Resolutions are applied in traversal order, so a failure can leave the config
+partially resolved. Pass `atomic=True` to resolve on a private working copy
+and update the original config (including the node references it already
+handed out and the resolver cache) only when every interpolation succeeds. On
+failure the original config is untouched and the error keeps its normal key
+location:
+
+```python
+from omegaconf import OmegaConf
+from omegaconf.errors import InterpolationKeyError
+
+cfg = OmegaConf.create({"left": "${plus:1,2}", "right": "${plus:${missing},1}"})
+try:
+    OmegaConf.resolve(cfg, atomic=True)
+except InterpolationKeyError:
+    cfg.left  # still the raw expression "${plus:1,2}", nothing was committed
+```
+
 For resolved YAML output while preserving the config's interpolations, use
 `OmegaConf.to_yaml(cfg, resolve=True)`. See
 [Convert config to YAML](../guides/load-and-save#convert-config-to-yaml)
