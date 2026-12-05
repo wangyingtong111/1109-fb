@@ -24,7 +24,7 @@ class Net::HTTP::Persistent::TimedStackMulti < ConnectionPool::TimedStack # :nod
 
     @enqueued = 0
     @ques = self.class.hash_of_arrays
-    @lru = {}
+    @lru = {}.compare_by_identity
     @key = :"connection_args-#{object_id}"
   end
 
@@ -46,13 +46,9 @@ class Net::HTTP::Persistent::TimedStackMulti < ConnectionPool::TimedStack # :nod
     connection_args = options[:connection_args]
 
     @enqueued -= 1
-    lru_update connection_args
-    @ques[connection_args].pop
-  end
-
-  def lru_update connection_args # :nodoc:
-    @lru.delete connection_args
-    @lru[connection_args] = true
+    connection = @ques[connection_args].pop
+    @lru.delete connection
+    connection
   end
 
   def shutdown_connections # :nodoc:
@@ -62,7 +58,10 @@ class Net::HTTP::Persistent::TimedStackMulti < ConnectionPool::TimedStack # :nod
   end
 
   def store_connection obj, options = {} # :nodoc:
-    @ques[options[:connection_args]].push obj
+    connection_args = options[:connection_args]
+
+    @ques[connection_args].push obj
+    @lru[obj] = connection_args
     @enqueued += 1
   end
 
@@ -70,17 +69,17 @@ class Net::HTTP::Persistent::TimedStackMulti < ConnectionPool::TimedStack # :nod
     connection_args = options[:connection_args]
 
     if @created >= @max && @enqueued >= 1
-      oldest, = @lru.first
+      oldest, oldest_args = @lru.first
       @lru.delete oldest
-      connection = @ques[oldest].pop
+      connection = @ques[oldest_args].shift
       connection.close if connection.respond_to?(:close)
 
+      @enqueued -= 1
       @created -= 1
     end
 
     if @created < @max
       @created += 1
-      lru_update connection_args
       return @create_block.call(connection_args)
     end
   end

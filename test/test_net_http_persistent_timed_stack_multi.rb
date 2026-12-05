@@ -166,5 +166,99 @@ class TestNetHttpPersistentTimedStackMulti < Minitest::Test
     refute_same a_conn, recreated
   end
 
+  def test_pop_recycle_oldest_idle_connection_for_same_host
+    stack = Net::HTTP::Persistent::TimedStackMulti.new(3) { |host| Connection.new(host) }
+
+    a_conn1 = stack.pop connection_args: 'a.example'
+    a_conn2 = stack.pop connection_args: 'a.example'
+
+    stack.push a_conn1, connection_args: 'a.example'
+    stack.push a_conn2, connection_args: 'a.example'
+
+    b_conn = stack.pop connection_args: 'b.example'
+    stack.push b_conn, connection_args: 'b.example'
+
+    stack.pop connection_args: 'c.example'
+
+    assert a_conn1.closed
+    refute a_conn2.closed
+    refute b_conn.closed
+
+    stack.pop connection_args: 'd.example'
+
+    assert a_conn2.closed
+    refute b_conn.closed
+
+    reused = stack.pop connection_args: 'b.example'
+
+    assert_same b_conn, reused
+  end
+
+  def test_pop_recycle_uses_checkin_order
+    stack = Net::HTTP::Persistent::TimedStackMulti.new(3) { |host| Connection.new(host) }
+
+    a_conn1 = stack.pop connection_args: 'a.example'
+    a_conn2 = stack.pop connection_args: 'a.example'
+    a_conn3 = stack.pop connection_args: 'a.example'
+
+    stack.push a_conn3, connection_args: 'a.example'
+    stack.push a_conn2, connection_args: 'a.example'
+    stack.push a_conn1, connection_args: 'a.example'
+
+    reused = stack.pop connection_args: 'a.example'
+
+    assert_same a_conn1, reused
+
+    stack.pop connection_args: 'b.example'
+
+    assert a_conn3.closed
+    refute a_conn2.closed
+    refute a_conn1.closed
+
+    stack.pop connection_args: 'c.example'
+
+    assert a_conn2.closed
+    refute a_conn1.closed
+  end
+
+  def test_pop_recycle_after_interleaved_checkins
+    stack = Net::HTTP::Persistent::TimedStackMulti.new(2) { |host| Connection.new(host) }
+
+    a_conn = stack.pop connection_args: 'a.example'
+    b_conn = stack.pop connection_args: 'b.example'
+
+    stack.push b_conn, connection_args: 'b.example'
+    stack.push a_conn, connection_args: 'a.example'
+
+    stack.pop connection_args: 'c.example'
+
+    assert b_conn.closed
+    refute a_conn.closed
+
+    stack.pop connection_args: 'd.example'
+
+    assert a_conn.closed
+  end
+
+  def test_pop_timeout_does_not_consume_capacity
+    stack = Net::HTTP::Persistent::TimedStackMulti.new(1) { |host| Connection.new(host) }
+
+    a_conn = stack.pop connection_args: 'a.example'
+
+    assert_raises Timeout::Error do
+      stack.pop connection_args: 'b.example', timeout: 0
+    end
+
+    assert_empty stack
+    assert_equal 0, stack.length
+
+    stack.push a_conn, connection_args: 'a.example'
+
+    b_conn = stack.pop connection_args: 'b.example'
+
+    assert a_conn.closed
+    refute b_conn.closed
+  end
+
 end
 
