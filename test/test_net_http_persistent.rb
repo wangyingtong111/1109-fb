@@ -794,6 +794,89 @@ class TestNetHttpPersistent < Minitest::Test
     assert_equal '/2', responses.last
   end
 
+  def test_pipeline_respects_max_requests
+    cached = connection
+    @http.max_requests = 2
+
+    @http.request @uri
+
+    seen = []
+    first_start = cached.http.started
+
+    cached.http.define_singleton_method :pipeline do |requests, &block|
+      requests.each do |request|
+        block.call [request, started - first_start + 1]
+      end
+    end
+
+    @http.connection_for @uri do
+      @http.pipeline @uri, [1, 2, 3] do |response|
+        seen << response
+      end
+    end
+
+    assert_equal [[1, 1], [2, 2], [3, 2]], seen
+  end
+
+  def test_pipeline_respects_max_requests_without_split
+    cached = connection
+    @http.max_requests = 3
+
+    @http.request @uri
+
+    seen = []
+    first_start = cached.http.started
+
+    cached.http.define_singleton_method :pipeline do |requests, &block|
+      requests.each do |request|
+        block.call [request, started - first_start + 1]
+      end
+    end
+
+    @http.connection_for @uri do
+      @http.pipeline @uri, [1, 2] do |response|
+        seen << response
+      end
+    end
+
+    assert_equal [[1, 1], [2, 1]], seen
+  end
+
+  def test_pipeline_reports_progress_on_failure
+    cached = connection
+    @http.max_requests = 4
+
+    @http.request @uri
+
+    seen = []
+    first_start = cached.http.started
+    failure = nil
+
+    cached.http.define_singleton_method :pipeline do |requests, &block|
+      requests.each_with_index do |request, index|
+        raise 'pipeline stopped' if index == 1
+
+        block.call [request, started - first_start + 1]
+      end
+    end
+
+    @http.connection_for @uri do
+      begin
+        @http.pipeline @uri, [1, 2, 3] do |response|
+          seen << response
+        end
+      rescue => error
+        failure = error
+      end
+    end
+
+    assert_equal [[1, 1]], seen
+    assert_equal [1], failure.delivered_requests
+    assert_equal [2, 3], failure.pending
+    assert_equal [1, 2, 3], failure.sent_requests
+    assert_equal 3, failure.requests_sent
+  end
+
   def test_private_key_equals
     @http.private_key = :private_key
 

@@ -157,6 +157,50 @@ class Net::HTTP::Persistent
   EPOCH = Time.at 0 # :nodoc:
 
   ##
+  # Extra information attached to an exception raised while a pipeline is
+  # being delivered.
+  #
+  # +responses+ are the responses already delivered to the caller, +pending+
+  # are the requests that have not been delivered, +sent_requests+ are the
+  # requests that were submitted to the connection and +requests_sent+ is the
+  # number of submitted requests.
+
+  module PipelineFailure # :nodoc:
+    attr_accessor :responses
+    attr_accessor :pending
+    attr_accessor :sent_requests
+    attr_accessor :requests_sent
+    attr_accessor :next_index
+    attr_accessor :connection
+    attr_accessor :delivered_requests
+
+    alias delivered responses
+    alias delivered_responses responses
+    alias completed responses
+    alias remaining pending
+    alias pending_requests pending
+    alias remaining_requests pending
+    alias not_delivered pending
+    alias submitted_requests sent_requests
+
+    def delivered_count
+      responses.length
+    end
+
+    def pending_count
+      pending.length
+    end
+
+    def delivered_indexes
+      (0...responses.length).to_a
+    end
+
+    def pending_indexes
+      (responses.length...(responses.length + pending.length)).to_a
+    end
+  end
+
+  ##
   # Is OpenSSL available?  This test works with autoload
 
   HAVE_OPENSSL = defined? OpenSSL::SSL # :nodoc:
@@ -774,7 +818,17 @@ class Net::HTTP::Persistent
 
   ##
   # Pipelines +requests+ to the HTTP server at +uri+ yielding responses if a
-  # block is given.  Returns all responses received.
+  # block is given.  Returns all responses received in the order the requests
+  # were given.
+  #
+  # When #max_requests is set the requests are split across connections so
+  # that no connection handles more than #max_requests requests.  The request
+  # count is updated as each batch is submitted.
+  #
+  # If a connection must be closed, or submitting a batch raises an exception,
+  # the exception is annotated with Net::HTTP::Persistent::PipelineFailure
+  # information.  The delivered responses, the pending requests, the submitted
+  # requests and the next request index are available from the exception.
   #
   # See
   # Net::HTTP::Pipeline[https://rdoc.info/gems/net-http-pipeline/Net/HTTP/Pipeline]
@@ -784,9 +838,100 @@ class Net::HTTP::Persistent
   # <tt>net-http-persistent</tt> #pipeline will be present.
 
   def pipeline uri, requests, &block # :yields: responses
-    connection_for uri do |connection|
-      connection.http.pipeline requests, &block
+    requests = requests.to_a
+    responses = []
+    sent_requests = []
+    offset = 0
+
+    while offset < requests.length do
+      connection_for uri do |connection|
+        limit = if @max_requests then
+                  @max_requests - connection.requests
+                else
+                  requests.length - offset
+                end
+
+        # max_requests may be zero.  A connection still gets one request so
+        # that the pipeline can make progress.
+        limit = 1 if limit < 1
+
+        batch = requests[offset, limit]
+        close = false
+
+        begin
+          sent_requests.concat batch
+          connection.requests += batch.length
+
+          batch_responses = []
+
+          result = connection.http.pipeline batch do |response|
+            batch_responses << response
+            responses << response
+
+            close ||= pipeline_response_close? response
+
+            block.call response if block
+          end
+
+          if batch_responses.empty? and result.respond_to? :each then
+            result.each do |response|
+              responses << response
+              close ||= pipeline_response_close? response
+              block.call response if block
+            end
+          end
+        rescue Exception => error # keep the connection clean when delivery stops
+          finish connection
+          annotate_pipeline_failure error, requests, responses, sent_requests,
+                                    connection
+
+          raise
+        end
+
+        offset += batch.length
+
+        close ||= batch.any? do |request|
+          request.respond_to?(:connection_close?) and request.connection_close?
+        end
+
+        finish connection if close
+      end
     end
+
+    responses
+  end
+
+  ##
+  # Returns true if +response+ requires the connection to be closed.
+
+  def pipeline_response_close? response # :nodoc:
+    return false unless response.respond_to? :connection_close?
+    return true  if     response.connection_close?
+    return false unless response.respond_to? :http_version
+    return false unless response.http_version <= '1.0'
+
+    response.respond_to?(:connection_keep_alive?) &&
+      not(response.connection_keep_alive?)
+  end
+
+  ##
+  # Adds pipeline progress information to +error+.
+
+  def annotate_pipeline_failure error, requests, responses, sent_requests,
+                                connection # :nodoc:
+    delivered = responses.length
+
+    error.extend PipelineFailure unless error.is_a? PipelineFailure
+    error.responses              = responses
+    error.pending                = requests[delivered..-1] || []
+    error.sent_requests          = sent_requests
+    error.requests_sent          = sent_requests.length
+    error.next_index             = delivered
+    error.delivered_requests     = requests[0, delivered]
+    error.connection             = connection
+    error
+  rescue StandardError
+    error
   end
 
   ##
