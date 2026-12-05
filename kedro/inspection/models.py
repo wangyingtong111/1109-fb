@@ -126,6 +126,9 @@ class GroupSnapshot:
         outputs: Sorted names of the datasets the group produces that are read
             by another group or are final pipeline outputs. Datasets used only
             inside the group are not listed.
+        namespace: Original top-level namespace when groups are built with the
+            executable stage plan. Excluded from serialised responses so the
+            standard snapshot schema is unchanged.
     """
 
     name: str
@@ -134,6 +137,7 @@ class GroupSnapshot:
     dependencies: list[str] = field(default_factory=list)
     inputs: list[str] = field(default_factory=list)
     outputs: list[str] = field(default_factory=list)
+    namespace: str | None = field(default=None, metadata={"exclude": True})
 
 
 @dataclass
@@ -147,7 +151,8 @@ class PipelineSnapshot:
         outputs: Sorted list of final pipeline outputs.
         group_by: Strategy of `Pipeline.group_nodes_by` that produced `groups`:
             `"namespace"` groups nodes by top-level namespace, `"none"` makes
-            every node a group of its own.
+            every node a group of its own, and `"execution"` builds an
+            executable stage plan that splits namespace cycles.
         groups: Node groups that can each be deployed as one task.
     """
 

@@ -3,8 +3,14 @@ data-driven pipelines.
 """
 
 from .llm_context import LLMContext, LLMContextNode, llm_context_node, tool
-from .node import GroupedNodes, Node, node
-from .pipeline import Pipeline, pipeline
+from .node import ExecutionStage, GroupedNodes, Node, node
+from .pipeline import (
+    ExecutableGroupingPlan,
+    ExecutionPlan,
+    Pipeline,
+    StagePlan,
+    pipeline,
+)
 
 __all__ = [
     "node",
@@ -12,6 +18,10 @@ __all__ = [
     "Node",
     "Pipeline",
     "GroupedNodes",
+    "ExecutionStage",
+    "ExecutionPlan",
+    "ExecutableGroupingPlan",
+    "StagePlan",
     "llm_context_node",
     "LLMContext",
     "LLMContextNode",

@@ -35,12 +35,51 @@ class GroupedNodes:
     or a custom grouping. A group can also consist of a single node.
     This is used to support deployment—for example, by executing
     the entire group in a single container run.
+
+    A group produced by an executable stage plan may cover part of a
+    namespace rather than all of it. In that case ``name`` is the stage name
+    and ``namespace`` records the original top-level namespace, so a scheduler
+    can map a stage back to the namespace the nodes came from.
     """
 
     name: str
-    type: str  # "namespace" or "nodes"
+    type: str = "namespace"  # "namespace" or "nodes"
     nodes: list[str] = field(default_factory=list)
     dependencies: list[str] = field(default_factory=list)
+    namespace: str | None = field(default=None, compare=False)
+
+    @property
+    def stage(self) -> str:
+        """Name of the executable stage, if this group is used as one."""
+        return self.name
+
+    @property
+    def stage_name(self) -> str:
+        """Alias for ``name`` used by stage-based schedulers."""
+        return self.name
+
+    @property
+    def original_namespace(self) -> str | None:
+        """Original top-level namespace, or ``None`` for a plain node group."""
+        return self.namespace
+
+    @property
+    def node_names(self) -> list[str]:
+        """Alias for ``nodes``."""
+        return self.nodes
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-safe dictionary representation."""
+        return {
+            "name": self.name,
+            "type": self.type,
+            "nodes": list(self.nodes),
+            "dependencies": list(self.dependencies),
+            "namespace": self.namespace,
+        }
+
+
+ExecutionStage = GroupedNodes
 
 
 class Node:

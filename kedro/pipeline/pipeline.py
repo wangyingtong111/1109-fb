@@ -124,6 +124,150 @@ class ConfirmNotUniqueError(Exception):
     pass
 
 
+class ExecutionPlan(list[GroupedNodes]):
+    """A list of executable stages for a scheduler.
+
+    Each entry is a :class:`~kedro.pipeline.GroupedNodes` whose ``name`` is a
+    stable stage name and whose ``namespace`` is the original top-level
+    namespace the nodes came from. The list is ordered so that a stage's
+    dependencies appear before it. Stages without a dependency between them
+    may run at the same time.
+    """
+
+    def __init__(self, stages: Iterable[GroupedNodes] = ()) -> None:
+        super().__init__(stages)
+
+    @property
+    def stages(self) -> list[GroupedNodes]:
+        """The stages in execution order."""
+        return list(self)
+
+    @property
+    def groups(self) -> list[GroupedNodes]:
+        """Alias for :attr:`stages`."""
+        return list(self)
+
+    @property
+    def by_name(self) -> dict[str, GroupedNodes]:
+        """Mapping from stage name to stage."""
+        return {stage.name: stage for stage in self}
+
+    @property
+    def stages_by_name(self) -> dict[str, GroupedNodes]:
+        """Alias for :attr:`by_name`."""
+        return self.by_name
+
+    @property
+    def stage_names(self) -> list[str]:
+        """Names of the stages in execution order."""
+        return [stage.name for stage in self]
+
+    @property
+    def nodes_by_stage(self) -> dict[str, list[str]]:
+        """Mapping from stage name to the node names in that stage."""
+        return {stage.name: list(stage.nodes) for stage in self}
+
+    @property
+    def namespaces(self) -> dict[str, str | None]:
+        """Mapping from stage name to its original namespace."""
+        return self.namespaces_by_stage()
+
+    def get_stage(self, name: str, default: Any = None) -> GroupedNodes | Any:
+        """Return the stage called ``name``, or ``default`` if it is absent."""
+        return self.by_name.get(name, default)
+
+    def stage(self, name: str) -> GroupedNodes:
+        """Return the stage called ``name``.
+
+        ``name`` can also be the name of a node in the plan, which makes it
+        easy to resolve a completion event for a node to its stage.
+
+        Raises:
+            KeyError: If no stage has that name.
+        """
+        if name in self.by_name:
+            return self.by_name[name]
+        return self.stage_for_node(name)
+
+    def stage_by_name(self, name: str) -> GroupedNodes:
+        """Alias for :meth:`stage`."""
+        return self.stage(name)
+
+    def stage_for_node(self, node_name: str) -> GroupedNodes:
+        """Return the stage that contains ``node_name``.
+
+        Raises:
+            KeyError: If the node is not part of the plan.
+        """
+        for stage in self:
+            if node_name in stage.nodes:
+                return stage
+        raise KeyError(f"Node {node_name!r} is not in the execution plan.")
+
+    def namespace_for_stage(self, name: str) -> str | None:
+        """Return the original namespace of the stage called ``name``."""
+        return self.stage(name).namespace
+
+    def nodes_for_stage(self, name: str) -> list[str]:
+        """Return the nodes in the stage called ``name``."""
+        return list(self.stage(name).nodes)
+
+    def dependencies_for_stage(self, name: str) -> list[str]:
+        """Return the stage names the stage called ``name`` depends on."""
+        return list(self.stage(name).dependencies)
+
+    def namespaces_by_stage(self) -> dict[str, str | None]:
+        """Map every stage name to its original namespace."""
+        return {stage.name: stage.namespace for stage in self}
+
+    def stages_for_namespace(self, namespace: str) -> list[GroupedNodes]:
+        """Return every stage that came from ``namespace``."""
+        return [stage for stage in self if stage.namespace == namespace]
+
+    def nodes_for_namespace(self, namespace: str) -> list[str]:
+        """Return every node in every stage that came from ``namespace``."""
+        return [
+            node
+            for stage in self.stages_for_namespace(namespace)
+            for node in stage.nodes
+        ]
+
+    def waves(self) -> list[list[GroupedNodes]]:
+        """Group stages into levels that can run concurrently.
+
+        Stages in the same wave have no dependency between them.
+        """
+        stage_levels: dict[str, int] = {}
+        for stage in self:
+            stage_levels[stage.name] = max(
+                (stage_levels.get(dep, 0) + 1 for dep in stage.dependencies),
+                default=0,
+            )
+        waves: list[list[GroupedNodes]] = []
+        for level in sorted(set(stage_levels.values())):
+            waves.append(
+                [stage for stage in self if stage_levels[stage.name] == level]
+            )
+        return waves
+
+    def parallel_stages(self) -> list[list[GroupedNodes]]:
+        """Alias for :meth:`waves`."""
+        return self.waves()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-safe dictionary representation of the plan."""
+        return {"stages": [stage.to_dict() for stage in self]}
+
+    def __getitem__(self, key: int | slice | str) -> Any:
+        if isinstance(key, str):
+            return self.stage(key)
+        return super().__getitem__(key)
+
+
+ExecutableGroupingPlan = ExecutionPlan
+StagePlan = ExecutionPlan
+
+
 class Pipeline:
     """A ``Pipeline`` defined as a collection of ``Node`` objects. This class
     treats nodes as part of a graph representation and provides inputs,
@@ -564,9 +708,14 @@ class Pipeline:
 
         return [list(group) for group in self._toposorted_groups]
 
-    def group_nodes_by(
+    def group_nodes_by(  # noqa: PLR0913
         self,
         group_by: str | None = "namespace",
+        *,
+        executable: bool = False,
+        split_cycles: bool = False,
+        split: bool = False,
+        for_execution: bool = False,
     ) -> list[GroupedNodes]:
         """Return a list of grouped nodes based on the specified strategy.
 
@@ -574,10 +723,37 @@ class Pipeline:
             group_by: Strategy for grouping. Supported values:
                 - "namespace": Groups nodes by their top-level namespace.
                 - None or "none": No grouping, each node is its own group.
+                - "execution", "executable", "stage" or "stages": Build an
+                  executable stage plan. This behaves like "namespace", but a
+                  namespace that takes part in a dependency cycle is split into
+                  ordered stages so that the resulting stage graph is acyclic.
+            executable: Build an executable stage plan for the "namespace"
+                strategy. Equivalent to ``group_by="execution"``.
+            split_cycles: Split namespace cycles when building the
+                "namespace" strategy. Equivalent to ``executable=True``.
+            split: Alias for ``split_cycles``.
+            for_execution: Alias for ``executable``.
 
         Returns:
             A list of GroupedNodes instances.
         """
+        if executable or split_cycles or split or for_execution:
+            if group_by is None or group_by.lower() == "none":
+                return self._group_by_execution_none()
+            if group_by.lower() == "namespace":
+                return self._group_by_execution()
+            raise ValueError(f"Unsupported group_by strategy: {group_by}")
+        if isinstance(group_by, str) and group_by.lower() in {
+            "execution",
+            "executable",
+            "stage",
+            "stages",
+            "namespace-execution",
+            "namespace_execution",
+            "execution-plan",
+            "execution_plan",
+        }:
+            return self._group_by_execution()
         if group_by is None or group_by.lower() == "none":
             return self._group_by_none()
         if group_by.lower() == "namespace":
@@ -626,6 +802,220 @@ class Pipeline:
                     unique_dependencies.add(parent_key)
 
         return list(grouped_nodes_map.values())
+
+    def _group_by_execution(self) -> ExecutionPlan:
+        """Split namespace groups only where a cycle requires an ordered stage."""
+        base_groups = self._group_by_namespace()
+        nodes_by_name = {node.name: node for node in self._nodes}
+        levels = self._node_levels()
+
+        segments_by_group: dict[str, list[list[Node]]] = {}
+        for group in base_groups:
+            by_level: dict[int, list[Node]] = defaultdict(list)
+            for node_name in group.nodes:
+                node = nodes_by_name[node_name]
+                by_level[levels[node]].append(node)
+            segments_by_group[group.name] = [
+                sorted(by_level[level], key=lambda node: (levels[node], node.name))
+                for level in sorted(by_level)
+            ]
+
+        for group_name in sorted(segments_by_group):
+            segments = segments_by_group[group_name]
+            merged: list[list[Node]] = []
+            for index, segment in enumerate(segments):
+                if not merged:
+                    merged.append(segment)
+                    continue
+                combined = sorted(
+                    [*merged[-1], *segment],
+                    key=lambda node: (levels[node], node.name),
+                )
+                candidate = [*merged[:-1], combined, *segments[index + 1 :]]
+                segments_by_group[group_name] = candidate
+                if self._stage_graph_is_acyclic(segments_by_group):
+                    merged[-1] = combined
+                else:
+                    segments_by_group[group_name] = [
+                        *merged,
+                        *segments[index:],
+                    ]
+                    merged.append(segment)
+            segments_by_group[group_name] = merged
+
+        stages: list[GroupedNodes] = []
+        node_to_stage: dict[str, GroupedNodes] = {}
+        used_stage_names = {group.name for group in base_groups}
+        for group in base_groups:
+            segments = segments_by_group[group.name]
+            group_nodes = [node for segment in segments for node in segment]
+
+            namespace = group.name if group.type == "namespace" else None
+            if namespace is None and any(node.namespace for node in group_nodes):
+                namespace = group.name
+
+            for index, segment in enumerate(segments):
+                if index == 0:
+                    stage_name = group.name
+                else:
+                    stage_name = f"{group.name}__{index}"
+                    suffix = 0
+                    while stage_name in used_stage_names:
+                        suffix += 1
+                        stage_name = f"{group.name}__{index}_{suffix}"
+                    used_stage_names.add(stage_name)
+                stage = GroupedNodes(
+                    name=stage_name,
+                    type=group.type,
+                    nodes=[node.name for node in segment],
+                    namespace=namespace,
+                )
+                stages.append(stage)
+                for node in segment:
+                    node_to_stage[node.name] = stage
+
+        dependencies: dict[str, set[str]] = defaultdict(set)
+        for node in self._nodes:
+            stage = node_to_stage[node.name]
+            for parent in self.node_dependencies[node]:
+                parent_stage = node_to_stage[parent.name]
+                if parent_stage.name != stage.name:
+                    dependencies[stage.name].add(parent_stage.name)
+
+        stage_by_name = {stage.name: stage for stage in stages}
+        for stage in stages:
+            stage.dependencies = sorted(dependencies[stage.name])
+
+        stage_levels = {
+            stage.name: min(levels[nodes_by_name[name]] for name in stage.nodes)
+            for stage in stages
+        }
+        graph = {stage.name: set(stage.dependencies) for stage in stages}
+        sorter = TopologicalSorter(graph)
+        sorter.prepare()
+        ordered: list[GroupedNodes] = []
+        while sorter.is_active():
+            ready = sorted(
+                sorter.get_ready(),
+                key=lambda name: (stage_levels[name], name),
+            )
+            ordered.extend(stage_by_name[name] for name in ready)
+            sorter.done(*ready)
+
+        return ExecutionPlan(ordered)
+
+    def _stage_graph_is_acyclic(
+        self, segments_by_group: dict[str, list[list[Node]]]
+    ) -> bool:
+        """Check the graph of candidate stages for a cycle."""
+        node_to_stage: dict[str, tuple[str, int]] = {}
+        for group_name, segments in segments_by_group.items():
+            for index, segment in enumerate(segments):
+                for node in segment:
+                    node_to_stage[node.name] = (group_name, index)
+
+        graph: dict[tuple[str, int], set[tuple[str, int]]] = {
+            stage: set() for stage in node_to_stage.values()
+        }
+        for node in self._nodes:
+            stage = node_to_stage[node.name]
+            for parent in self.node_dependencies[node]:
+                parent_stage = node_to_stage[parent.name]
+                if parent_stage != stage:
+                    graph[stage].add(parent_stage)
+
+        try:
+            tuple(TopologicalSorter(graph).static_order())
+        except CycleError:
+            return False
+        return True
+
+    def _node_levels(self) -> dict[Node, int]:
+        """Return the longest-path level of every node in the pipeline."""
+        levels: dict[Node, int] = {}
+        for group in self.grouped_nodes:
+            for node in group:
+                levels[node] = max(
+                    (levels[parent] + 1 for parent in self.node_dependencies[node]),
+                    default=0,
+                )
+        return levels
+
+    def execution_plan(self, group_by: str | None = "namespace") -> ExecutionPlan:
+        """Return an executable stage plan for the pipeline.
+
+        The plan keeps one stage per top-level namespace when no namespace
+        round-trip exists. A namespace that is interrupted by another group is
+        split into ordered stages, so every dependency still points from an
+        earlier stage to a later one.
+
+        Args:
+            group_by: ``"namespace"`` (the default) builds the stage plan
+                described above. ``None`` or ``"none"`` makes every node its
+                own stage.
+
+        Returns:
+            An :class:`ExecutionPlan` of stages.
+        """
+        if group_by is None or group_by.lower() == "none":
+            return self._group_by_execution_none()
+        if group_by.lower() in {
+            "namespace",
+            "execution",
+            "executable",
+            "stage",
+            "stages",
+        }:
+            return self._group_by_execution()
+        raise ValueError(f"Unsupported group_by strategy: {group_by}")
+
+    def _group_by_execution_none(self) -> ExecutionPlan:
+        """Make every node its own stage, keeping its original namespace."""
+        nodes_by_name = {node.name: node for node in self._nodes}
+        stages: list[GroupedNodes] = []
+        for group in self._group_by_none():
+            node = nodes_by_name[group.nodes[0]]
+            namespace = node.namespace.split(".")[0] if node.namespace else None
+            stages.append(
+                GroupedNodes(
+                    name=group.name,
+                    type=group.type,
+                    nodes=list(group.nodes),
+                    dependencies=list(group.dependencies),
+                    namespace=namespace,
+                )
+            )
+        return ExecutionPlan(stages)
+
+    def group_nodes_for_execution(
+        self, group_by: str | None = "namespace"
+    ) -> ExecutionPlan:
+        """Alias for :meth:`execution_plan`."""
+        return self.execution_plan(group_by=group_by)
+
+    def executable_grouping_plan(
+        self, group_by: str | None = "namespace"
+    ) -> ExecutionPlan:
+        """Alias for :meth:`execution_plan`."""
+        return self.execution_plan(group_by=group_by)
+
+    def stage_plan(self, group_by: str | None = "namespace") -> ExecutionPlan:
+        """Alias for :meth:`execution_plan`."""
+        return self.execution_plan(group_by=group_by)
+
+    def executable_plan(self, group_by: str | None = "namespace") -> ExecutionPlan:
+        """Alias for :meth:`execution_plan`."""
+        return self.execution_plan(group_by=group_by)
+
+    def create_execution_plan(
+        self, group_by: str | None = "namespace"
+    ) -> ExecutionPlan:
+        """Alias for :meth:`execution_plan`."""
+        return self.execution_plan(group_by=group_by)
+
+    def get_execution_plan(self, group_by: str | None = "namespace") -> ExecutionPlan:
+        """Alias for :meth:`execution_plan`."""
+        return self.execution_plan(group_by=group_by)
 
     def only_nodes(self, *node_names: str) -> Pipeline:
         """Create a new ``Pipeline`` which will contain only the specified

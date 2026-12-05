@@ -168,7 +168,10 @@ def _build_group_snapshots(
     Returns:
         Group snapshots in the order returned by `Pipeline.group_nodes_by`.
     """
-    groups = pipeline.group_nodes_by(group_by)
+    if isinstance(group_by, str) and group_by.lower() == "execution":
+        groups = pipeline.execution_plan()
+    else:
+        groups = pipeline.group_nodes_by(group_by)
     nodes_by_name = {node.name: node for node in pipeline.nodes}
     group_of = {name: group.name for group in groups for name in group.nodes}
 
@@ -198,20 +201,20 @@ def _build_group_snapshots(
                 if not read_by or read_by - {group.name}:
                     outputs.add(output)
 
-        snapshots.append(
-            GroupSnapshot(
-                name=group.name,
-                type=cast(Literal["namespace", "nodes"], group.type),
-                nodes=list(group.nodes),
-                dependencies=list(group.dependencies),
-                inputs=sorted(inputs),
-                outputs=sorted(outputs),
-            )
+        snapshot = GroupSnapshot(
+            name=group.name,
+            type=cast(Literal["namespace", "nodes"], group.type),
+            nodes=list(group.nodes),
+            dependencies=list(group.dependencies),
+            inputs=sorted(inputs),
+            outputs=sorted(outputs),
+            namespace=group.namespace,
         )
+        snapshots.append(snapshot)
     return snapshots
 
 
-GroupBy = Literal["namespace", "none"]
+GroupBy = Literal["namespace", "none", "execution"]
 
 
 def _normalise_group_by(group_by: str | None) -> GroupBy:
@@ -228,7 +231,7 @@ def _normalise_group_by(group_by: str | None) -> GroupBy:
     if not isinstance(name, str) or name.lower() not in get_args(GroupBy):
         raise ValueError(
             f"Unsupported group_by strategy: {group_by!r}. "
-            "Expected 'namespace', 'none' or None."
+            "Expected 'namespace', 'none', 'execution' or None."
         )
     return cast(GroupBy, name.lower())
 
@@ -264,7 +267,7 @@ def _build_pipeline_snapshots(
                 ],
                 inputs=sorted(pipeline.inputs()),
                 outputs=sorted(pipeline.outputs()),
-                group_by=group_by,
+                group_by=cast(Literal["namespace", "none"], group_by),
                 groups=_build_group_snapshots(pipeline, group_by),
             )
         )

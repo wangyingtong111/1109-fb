@@ -18,6 +18,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from kedro.io.cached_dataset import CachedDataset
 from kedro.io.core import get_protocol_and_path
+from kedro.pipeline import (
+    ExecutableGroupingPlan,
+    ExecutionPlan,
+    ExecutionStage,
+    StagePlan,
+)
 from kedro.pipeline.transcoding import _strip_transcoding
 
 if TYPE_CHECKING:
@@ -25,6 +31,30 @@ if TYPE_CHECKING:
 
     from kedro.io import CatalogProtocol
     from kedro.pipeline import GroupedNodes, Pipeline
+
+__all__ = [
+    "DeploymentGroupingError",
+    "DeploymentGroupingIssue",
+    "DeploymentGroupingResult",
+    "ExecutableGroupingPlan",
+    "ExecutionPlan",
+    "ExecutionStage",
+    "StagePlan",
+    "build_executable_grouping_plan",
+    "build_executable_plan",
+    "build_execution_plan",
+    "build_stage_plan",
+    "create_executable_grouping_plan",
+    "create_execution_plan",
+    "create_stage_plan",
+    "executable_grouping_plan",
+    "executable_stages",
+    "get_executable_grouping_plan",
+    "get_executable_plan",
+    "get_execution_plan",
+    "get_stage_plan",
+    "validate_deployment_grouping",
+]
 
 IssueSeverity = Literal["error", "warning", "info"]
 IssueCode = Literal[
@@ -585,3 +615,128 @@ def validate_deployment_grouping(
     ]
     issues.sort(key=lambda issue: _SEVERITY_ORDER[issue.severity])
     return DeploymentGroupingResult(groups=group_names, issues=tuple(issues))
+
+
+def build_execution_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Build an executable stage plan for a pipeline.
+
+    This is the opt-in counterpart of :meth:`Pipeline.group_nodes_by`. With the
+    default ``"namespace"`` strategy, nodes that share a top-level namespace
+    stay in one stage unless the namespace takes part in a round-trip
+    dependency. Such a namespace is split into ordered stages so every stage
+    dependency points forward and an external scheduler can run the plan.
+
+    Each stage records the original namespace in ``namespace`` and its nodes in
+    ``nodes``. Stage names are derived from the stable node order, not from the
+    order in which nodes were registered, so the same pipeline always produces
+    the same plan.
+
+    Args:
+        pipeline: The pipeline to plan.
+        group_by: ``"namespace"`` (the default) groups by top-level namespace
+            before splitting cycles. ``None`` or ``"none"`` makes every node
+            its own stage.
+
+    Returns:
+        An :class:`~kedro.pipeline.ExecutionPlan` of stages in execution order.
+    """
+    return pipeline.execution_plan(group_by=group_by)
+
+
+def create_execution_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def get_execution_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def executable_grouping_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def build_executable_grouping_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def create_executable_grouping_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def get_executable_grouping_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def build_stage_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def build_executable_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def get_stage_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def get_executable_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def create_stage_plan(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)
+
+
+def executable_stages(
+    pipeline: Pipeline,
+    group_by: str | None = "namespace",
+) -> ExecutionPlan:
+    """Alias for :func:`build_execution_plan`."""
+    return build_execution_plan(pipeline, group_by=group_by)

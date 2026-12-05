@@ -114,6 +114,35 @@ This reduces the number of Airflow tasks and keeps logically related nodes toget
 
 **AWS Batch**: The [AWS Batch deployment guide](./supported-platforms/aws_batch.md) uses `Pipeline.group_nodes_by("namespace")` so each pipeline-level namespace maps to one Batch job.
 
+### Building an executable stage plan
+
+Namespace grouping is also the starting point for an external scheduler. A
+namespace that is interrupted by another group, such as
+`a.pre -> b.middle -> a.post`, makes the namespace groups depend on each other
+in a cycle, so they cannot be ordered as separate tasks.
+
+Use `group_by="execution"` (or `Pipeline.execution_plan()`) to get an opt-in
+executable plan. A namespace without a round-trip dependency still produces one
+stage with its original name. When a round-trip exists, only the affected
+namespace is split into ordered stages, for example `a` front, `b`, then `a`
+back. Every stage keeps the original namespace in `namespace`, lists its nodes
+in `nodes`, and uses the other stage names in `dependencies`. Stage names are
+derived from the pipeline structure, so they do not change when the same nodes
+are registered in a different order.
+
+```python
+from kedro.inspection import build_execution_plan
+
+plan = build_execution_plan(pipelines["__default__"])
+for stage in plan:
+    print(stage.name, stage.namespace, stage.nodes, stage.dependencies)
+```
+
+Nodes that have no dependency on each other can run concurrently, whether they
+are in the same stage or in stages without a dependency between them. Stage
+names are stable identifiers, so a downstream scheduler can record when a stage
+finishes and map that completion back to its namespace and nodes.
+
 ______________________________________________________________________
 
 ## Check a grouping before deploying
