@@ -249,6 +249,37 @@ class BaseStorage(abc.ABC):
         """
         raise NotImplementedError
 
+    def get_or_create_retry_trial(
+        self,
+        study_id: int,
+        failed_trial_id: int,
+        template_trial: FrozenTrial,
+    ) -> int:
+        """Return the retried trial for a failed trial, creating it if it does not exist yet.
+
+        This idempotent operation backs heartbeat-stale trial retry callbacks. Even when the
+        failure of ``failed_trial_id`` is reported more than once (for example by two workers
+        sharing the storage), at most one claimable retried trial is created. A repeated call
+        reconciles against the shared storage and returns the trial that was actually created.
+
+        Storages that can provide an atomic guarantee, such as
+        :class:`~optuna.storages.RDBStorage`, override this method. The default implementation
+        simply creates ``template_trial`` and is intended for backends without shared-storage
+        concurrency.
+
+        Args:
+            study_id:
+                ID of the study.
+            failed_trial_id:
+                ID of the failed trial whose retry is requested.
+            template_trial:
+                Template :class:`~optuna.trial.FrozenTrial` describing the retried trial.
+
+        Returns:
+            ID of the existing or newly created retried trial.
+        """
+        return self.create_new_trial(study_id, template_trial=template_trial)
+
     @abc.abstractmethod
     def set_trial_param(
         self,

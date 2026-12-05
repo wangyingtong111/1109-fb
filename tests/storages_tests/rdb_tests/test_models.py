@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from optuna.storages._rdb.models import BaseModel
+from optuna.storages._rdb.models import RetryTrialModel
 from optuna.storages._rdb.models import StudyDirectionModel
 from optuna.storages._rdb.models import StudyModel
 from optuna.storages._rdb.models import StudySystemAttributeModel
@@ -411,6 +412,63 @@ class TestTrialHeartbeatModel:
         session.commit()
 
         assert TrialHeartbeatModel.where_trial_id(trial.trial_id, session) is None
+
+
+class TestRetryTrialModel:
+    @staticmethod
+    def _create_study_and_trials(session: Session) -> tuple[StudyModel, TrialModel, TrialModel]:
+        direction = StudyDirectionModel(direction=StudyDirection.MINIMIZE, objective=0)
+        study = StudyModel(study_id=1, study_name="test-study", directions=[direction])
+        failed_trial = TrialModel(trial_id=1, study_id=study.study_id, state=TrialState.FAIL)
+        retry_trial = TrialModel(trial_id=2, study_id=study.study_id, state=TrialState.WAITING)
+        session.add(study)
+        session.add(failed_trial)
+        session.add(retry_trial)
+        session.commit()
+        return study, failed_trial, retry_trial
+
+    @staticmethod
+    def test_find_by_failed_trial_id(session: Session) -> None:
+        _, failed_trial, retry_trial = TestRetryTrialModel._create_study_and_trials(session)
+        session.add(
+            RetryTrialModel(
+                retry_trial_id=retry_trial.trial_id,
+                study_id=retry_trial.study_id,
+                failed_trial_id=failed_trial.trial_id,
+            )
+        )
+        session.commit()
+
+        registered = RetryTrialModel.find_by_failed_trial_id(failed_trial.trial_id, session)
+        assert registered is not None
+        assert registered.retry_trial_id == retry_trial.trial_id
+
+    @staticmethod
+    def test_duplicate_registration_violates_unique_constraint(session: Session) -> None:
+        study, failed_trial, retry_trial = TestRetryTrialModel._create_study_and_trials(session)
+        another_retry = TrialModel(
+            trial_id=3, study_id=study.study_id, state=TrialState.WAITING
+        )
+        session.add(another_retry)
+        session.commit()
+
+        session.add(
+            RetryTrialModel(
+                retry_trial_id=retry_trial.trial_id,
+                study_id=study.study_id,
+                failed_trial_id=failed_trial.trial_id,
+            )
+        )
+        session.commit()
+
+        session.add(
+            RetryTrialModel(
+                retry_trial_id=another_retry.trial_id,
+                study_id=study.study_id,
+                failed_trial_id=failed_trial.trial_id,
+            )
+        )
+        pytest.raises(IntegrityError, lambda: session.commit())
 
 
 class TestVersionInfoModel:

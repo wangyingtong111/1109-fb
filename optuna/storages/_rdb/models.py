@@ -610,6 +610,36 @@ class TrialHeartbeatModel(BaseModel):
         return query.one_or_none()
 
 
+class RetryTrialModel(BaseModel):
+    """Registry mapping a failed trial to the single retried trial created for it.
+
+    The unique constraint on ``(study_id, failed_trial_id)`` makes heartbeat-stale retry delivery
+    idempotent even when multiple workers report the same failure concurrently.
+    """
+
+    __tablename__ = "retry_trials"
+    __table_args__: Any = (UniqueConstraint("study_id", "failed_trial_id"),)
+    retry_trial_id: Mapped[int] = _Column(
+        Integer, ForeignKey("trials.trial_id"), primary_key=True
+    )
+    study_id: Mapped[int | None] = _Column(
+        Integer, ForeignKey("studies.study_id"), nullable=False
+    )
+    failed_trial_id: Mapped[int] = _Column(
+        Integer, ForeignKey("trials.trial_id"), nullable=False
+    )
+
+    @classmethod
+    def find_by_failed_trial_id(
+        cls, failed_trial_id: int, session: orm.Session
+    ) -> "RetryTrialModel | None":
+        return (
+            session.query(cls)
+            .filter(cls.failed_trial_id == failed_trial_id)
+            .one_or_none()
+        )
+
+
 class VersionInfoModel(BaseModel):
     __tablename__ = "version_info"
     # setting check constraint to ensure the number of rows is at most 1

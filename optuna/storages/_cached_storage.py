@@ -154,6 +154,19 @@ class _CachedStorage(BaseStorage, BaseHeartbeat):
             self._add_trials_to_cache(study_id, [frozen_trial])
         return trial_id
 
+    def get_or_create_retry_trial(
+        self,
+        study_id: int,
+        failed_trial_id: int,
+        template_trial: FrozenTrial,
+    ) -> int:
+        trial_id = self._backend.get_or_create_retry_trial(
+            study_id, failed_trial_id, template_trial
+        )
+        # Refresh the cache so a retry created by another process or thread becomes visible.
+        self._read_trials_from_remote_storage(study_id)
+        return trial_id
+
     def set_trial_param(
         self,
         trial_id: int,

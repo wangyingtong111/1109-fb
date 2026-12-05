@@ -13,6 +13,15 @@ if TYPE_CHECKING:
     from optuna.trial import FrozenTrial
 
 
+#: System attribute key holding the trial number of the original failed trial that a retried
+#: trial originates from.
+FAILED_TRIAL_KEY = "failed_trial"
+
+#: System attribute key holding the trial numbers of the whole failure chain, ordered from the
+#: original failed trial to the trial right before the current retried trial.
+RETRY_HISTORY_KEY = "retry_history"
+
+
 @experimental_class("2.8.0")
 class RetryHeartbeatStaleTrialCallback:
     """Retry a heartbeat-stale trial up to a maximum number of times.
@@ -30,6 +39,11 @@ class RetryHeartbeatStaleTrialCallback:
 
     This callback is helpful in environments where running trials may become stale due to external
     conditions, such as worker preemption or unexpected process termination.
+
+    When multiple workers share a storage (for example an :class:`~optuna.storages.RDBStorage`)
+    and report the same stale trial, the retry is created at most once. A repeated notification of
+    the same failure reconciles against the shared storage and returns the already created,
+    claimable ``WAITING`` trial instead of queuing a duplicate.
 
     Usage:
 
@@ -69,27 +83,32 @@ class RetryHeartbeatStaleTrialCallback:
         self._inherit_intermediate_values = inherit_intermediate_values
 
     def __call__(self, study: "optuna.study.Study", trial: FrozenTrial) -> None:
-        system_attrs: dict[str, Any] = {
-            "failed_trial": trial.number,
-            "retry_history": [],
-            **trial.system_attrs,
-        }
-        system_attrs["retry_history"].append(trial.number)
-        if self._max_retry is not None:
-            if self._max_retry < len(system_attrs["retry_history"]):
-                return
+        retry_history = [*trial.system_attrs.get(RETRY_HISTORY_KEY, []), trial.number]
+        if self._max_retry is not None and self._max_retry < len(retry_history):
+            return
 
-        study.add_trial(
-            optuna.create_trial(
-                state=optuna.trial.TrialState.WAITING,
-                params=trial.params,
-                distributions=trial.distributions,
-                user_attrs=trial.user_attrs,
-                system_attrs=system_attrs,
-                intermediate_values=(
-                    trial.intermediate_values if self._inherit_intermediate_values else None
-                ),
+        system_attrs: dict[str, Any] = {
+            **trial.system_attrs,
+            FAILED_TRIAL_KEY: trial.system_attrs.get(FAILED_TRIAL_KEY, trial.number),
+            RETRY_HISTORY_KEY: retry_history,
+        }
+
+        # Delegate the actual creation to the storage so that duplicate notifications of the same
+        # failure, possibly delivered by different workers sharing the storage, result in a single
+        # claimable ``WAITING`` successor. Storages without an atomic implementation fall back to
+        # creating the trial directly.
+        template_trial = optuna.create_trial(
+            state=optuna.trial.TrialState.WAITING,
+            params=trial.params,
+            distributions=trial.distributions,
+            user_attrs=trial.user_attrs,
+            system_attrs=system_attrs,
+            intermediate_values=(
+                trial.intermediate_values if self._inherit_intermediate_values else None
             )
+        )
+        study._storage.get_or_create_retry_trial(
+            study._study_id, failed_trial_id=trial._trial_id, template_trial=template_trial
         )
 
     @staticmethod
@@ -106,7 +125,7 @@ class RetryHeartbeatStaleTrialCallback:
             returns :obj:`None`.
         """
 
-        return trial.system_attrs.get("failed_trial", None)
+        return trial.system_attrs.get(FAILED_TRIAL_KEY, None)
 
     @staticmethod
     @experimental_func("3.0.0")
@@ -124,7 +143,7 @@ class RetryHeartbeatStaleTrialCallback:
             and the last item is the one right before the specified trial in the retry series.
             If the specified trial is not a retry of any trial, returns an empty list.
         """
-        return trial.system_attrs.get("retry_history", [])
+        return trial.system_attrs.get(RETRY_HISTORY_KEY, [])
 
 
 @deprecated_class(

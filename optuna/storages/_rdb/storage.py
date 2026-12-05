@@ -456,6 +456,56 @@ class RDBStorage(BaseStorage, BaseHeartbeat):
     def create_new_trial(self, study_id: int, template_trial: FrozenTrial | None = None) -> int:
         return self._create_new_trial(study_id, template_trial)._trial_id
 
+    def get_or_create_retry_trial(
+        self,
+        study_id: int,
+        failed_trial_id: int,
+        template_trial: FrozenTrial,
+    ) -> int:
+        """Atomically return the retry trial for a failed trial, creating it when absent.
+
+        Duplicate notifications of the same failure, possibly delivered concurrently by different
+        workers sharing the storage, map to the same ``(study_id, failed_trial_id)`` key. A unique
+        constraint on that key makes the registration idempotent: the first notification creates
+        the ``WAITING`` retry trial while later ones hit the constraint and reconcile to the trial
+        that was actually created instead of creating another one.
+        """
+
+        with _create_scoped_session(self.scoped_session) as session:
+            registered = models.RetryTrialModel.find_by_failed_trial_id(
+                failed_trial_id, session
+            )
+            if registered is not None:
+                return registered.retry_trial_id
+
+        try:
+            with _create_scoped_session(self.scoped_session) as session:
+                # Ensure the failed trial belongs to the given study before registering a retry.
+                failed_trial = models.TrialModel.find_or_raise_by_id(failed_trial_id, session)
+                if failed_trial.study_id != study_id:
+                    raise KeyError(
+                        f"Trial {failed_trial_id} does not belong to study {study_id}."
+                    )
+
+                trial = self._get_prepared_new_trial(study_id, template_trial, session)
+                session.add(
+                    models.RetryTrialModel(
+                        retry_trial_id=trial.trial_id,
+                        study_id=study_id,
+                        failed_trial_id=failed_trial_id,
+                    )
+                )
+                return trial.trial_id
+        except sqlalchemy_exc.IntegrityError:
+            # Another worker committed the same retry registration first. Reconcile against the
+            # shared storage and return the actually created, claimable retry trial.
+            with _create_scoped_session(self.scoped_session) as session:
+                registered = models.RetryTrialModel.find_by_failed_trial_id(
+                    failed_trial_id, session
+                )
+                assert registered is not None
+                return registered.retry_trial_id
+
     def _create_new_trial(
         self, study_id: int, template_trial: FrozenTrial | None = None
     ) -> FrozenTrial:
