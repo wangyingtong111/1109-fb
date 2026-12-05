@@ -268,6 +268,69 @@ module Rack
         end
       end
 
+      # Yield to the block, and restore the last request, last response,
+      # cookie jar, after_request hooks, and default environment to the
+      # state they were in prior to block execution upon exiting the
+      # block.
+      #
+      # Unlike #restore_state, this also restores the default environment
+      # used for requests (set via #env and #header), so environment
+      # changes made inside the block do not affect requests made after
+      # the block.  Use #keep_env inside the block to explicitly keep
+      # specific default environment entries, making them available to
+      # requests made after the block exits normally.  If the block
+      # raises an exception, no environment changes are kept, including
+      # entries given to #keep_env.
+      #
+      # Blocks can be nested.  Each block restores the state in place
+      # when the block was entered, and entries kept by an inner block
+      # are kept in the default environment seen by the enclosing scope,
+      # so the enclosing block decides whether to keep them further.
+      def preview_state
+        request = @last_request
+        response = @last_response
+        cookie_jar = @cookie_jar.dup
+        after_request = @after_request.dup
+        env = @env
+        @env = env.dup
+        kept = []
+        preview_state_kept = (@preview_state_kept ||= []).push(kept)
+
+        begin
+          yield
+          completed = true
+        ensure
+          preview_state_kept.pop
+          if completed
+            kept.each do |name|
+              if @env.key?(name)
+                env[name] = @env[name]
+              else
+                env.delete(name)
+              end
+            end
+          end
+          @last_request = request
+          @last_response = response
+          @cookie_jar = cookie_jar
+          @after_request = after_request
+          @env = env
+        end
+      end
+
+      # Keep the given default environment entries set inside the current
+      # #preview_state block, so they remain in effect for requests made
+      # after the block exits normally.  Entries not given to this method
+      # are restored to their previous values when the block exits.
+      # Raises an error if called outside a #preview_state block.
+      def keep_env(*names)
+        kept = @preview_state_kept
+        unless kept && !kept.empty?
+          raise Error, 'keep_env can only be called inside a preview_state block'
+        end
+        kept.last.concat(names)
+      end
+
       private
 
       # simplecov:disable

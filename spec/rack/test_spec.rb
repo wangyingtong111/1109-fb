@@ -958,3 +958,115 @@ describe 'Rack::Test::Session#restore_state' do
     after_request.must_equal [1, 1, 2, 1]
   end
 end
+
+describe 'Rack::Test::Session#preview_state' do
+  it 'restores state and default environment, keeping explicitly kept entries' do
+    current_session.env('app.color', 'red')
+    get('/')
+    request = last_request
+    response = last_response
+
+    current_session.preview_state do
+      current_session.env('app.color', 'blue')
+      current_session.env('app.mode', 'dark')
+      get('/')
+      last_request.env['app.color'].must_equal 'blue'
+      last_request.env['app.mode'].must_equal 'dark'
+
+      current_session.keep_env('app.mode')
+    end
+
+    last_request.must_be_same_as request
+    last_response.must_be_same_as response
+
+    get('/')
+    last_request.env['app.color'].must_equal 'red'
+    last_request.env['app.mode'].must_equal 'dark'
+  end
+
+  it 'restores cookies and hooks like restore_state' do
+    after_request = []
+    current_session.after_request{after_request << 1}
+    get('/')
+    current_session.cookie_jar['simple'].must_be_nil
+
+    current_session.preview_state do
+      current_session.after_request{after_request << 2}
+      get('/cookies/set-simple?value=foo')
+      current_session.cookie_jar['simple'].must_equal 'foo'
+    end
+
+    current_session.cookie_jar['simple'].must_be_nil
+    get('/')
+    after_request.must_equal [1, 1, 2, 1]
+  end
+
+  it 'does not keep environment entries when the block raises' do
+    proc do
+      current_session.preview_state do
+        current_session.env('app.mode', 'dark')
+        get('/')
+        current_session.keep_env('app.mode')
+        raise 'preview failure'
+      end
+    end.must_raise(RuntimeError)
+
+    get('/')
+    last_request.env['app.mode'].must_be_nil
+  end
+
+  it 'lets later previews override entries kept by earlier previews' do
+    current_session.preview_state do
+      current_session.env('app.mode', 'dark')
+      current_session.keep_env('app.mode')
+    end
+
+    current_session.preview_state do
+      current_session.env('app.mode', 'light')
+      current_session.keep_env('app.mode')
+    end
+
+    get('/')
+    last_request.env['app.mode'].must_equal 'light'
+  end
+
+  it 'scopes entries kept by nested previews to the enclosing preview' do
+    current_session.env('app.color', 'red')
+
+    current_session.preview_state do
+      current_session.env('app.color', 'blue')
+
+      current_session.preview_state do
+        current_session.env('app.color', 'green')
+        current_session.env('app.mode', 'dark')
+        current_session.keep_env('app.mode')
+      end
+
+      get('/')
+      last_request.env['app.color'].must_equal 'blue'
+      last_request.env['app.mode'].must_equal 'dark'
+    end
+
+    get('/')
+    last_request.env['app.color'].must_equal 'red'
+    last_request.env['app.mode'].must_be_nil
+  end
+
+  it 'removes kept entries deleted inside the block' do
+    current_session.env('app.color', 'red')
+
+    current_session.preview_state do
+      current_session.env('app.color', nil)
+      current_session.keep_env('app.color')
+    end
+
+    get('/')
+    last_request.env['app.color'].must_be_nil
+  end
+
+  it 'raises an error when keep_env is called outside a preview' do
+    proc do
+      current_session.keep_env('app.mode')
+    end.must_raise(Rack::Test::Error)
+  end
+end

@@ -1,3 +1,13 @@
+## Unreleased
+
+* Minor enhancements:
+  * Add `Rack::Test::Session#preview_state`, for executing a block and
+    restoring current state (last request, last response, cookies,
+    hooks, and default environment) after the block, with
+    `Rack::Test::Session#keep_env` allowing specific default
+    environment entries set inside the block to be kept when the block
+    exits normally
+
 ## 2.3.0 / 2026-10-21
 
 * Bug fixes:
