@@ -67,6 +67,15 @@ end
 
 and use your class in `config.ru` instead.
 
+For applications that stream response bodies, pass `streaming: true` to record
+successful request metrics after the body has been fully enumerated. The
+streaming mode also adds `http_server_streaming_requests_total`,
+`http_server_streaming_request_duration_seconds`, and
+`http_server_streaming_failures_total`. The streaming request metrics use an
+`outcome` label with the values `success`, `closed`, and `exception`. Chunks
+are passed through as they are enumerated, so the first chunk is not delayed
+until the whole body has been buffered.
+
 If you want to completely customise how the `path` label is generated, you can
 override `generate_path`. For example, to use
 [Sinatra](https://github.com/sinatra/sinatra)'s framework-specific route info

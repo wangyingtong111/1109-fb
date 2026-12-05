@@ -145,6 +145,128 @@ describe Prometheus::Middleware::Collector do
     end
   end
 
+  context 'when streaming metrics are enabled' do
+    let(:env) { Rack::MockRequest.env_for('/stream') }
+
+    let(:stream_body) do
+      Class.new do
+        def each
+          yield 'first'
+          sleep 0.05
+          yield 'second'
+        end
+      end.new
+    end
+
+    let(:original_app) do
+      ->(_) { [200, { 'content-type' => 'text/plain' }, stream_body] }
+    end
+
+    let!(:app) do
+      described_class.new(original_app, registry: registry, streaming: true)
+    end
+
+    def stream_request_value(outcome, code: '200', method: 'get', path: '/stream')
+      registry.get(:http_server_streaming_requests_total).get(
+        labels: {
+          code: code,
+          method: method,
+          path: path,
+          outcome: outcome,
+        }
+      )
+    end
+
+    it 'records only when the body reaches a terminal state' do
+      response = app.call(env)
+
+      expect(stream_request_value('success')).to eql(0.0)
+      expect(stream_request_value('closed')).to eql(0.0)
+      expect(stream_request_value('exception')).to eql(0.0)
+      expect(registry.get(:http_server_requests_total).values).to be_empty
+      expect(registry.get(:http_server_request_duration_seconds).values).to be_empty
+    end
+
+    it 'yields chunks as they are read and measures the full streaming duration' do
+      body = app.call(env).last
+      chunks = []
+      body.each { |chunk| chunks << chunk }
+      body.close
+
+      expect(chunks).to eql(%w[first second])
+      expect(stream_request_value('success')).to eql(1.0)
+      expect(registry.get(:http_server_requests_total).get(
+        labels: { code: '200', method: 'get', path: '/stream' }
+      )).to eql(1.0)
+
+      duration = registry.get(:http_server_streaming_request_duration_seconds).get(
+        labels: { method: 'get', path: '/stream', outcome: "success" }
+      )
+      expect(duration["+Inf"]).to eql(1.0)
+      expect(duration["sum"]).to be >= 0.05
+
+      duration = registry.get(:http_server_request_duration_seconds).get(
+        labels: { method: 'get', path: '/stream' }
+      )
+      expect(duration["+Inf"]).to eql(1.0)
+      expect(duration["sum"]).to be >= 0.05
+    end
+
+    context 'when body enumeration raises after the first chunk' do
+      let(:stream_body) do
+        Class.new do
+          def initialize(dummy_error)
+            @dummy_error = dummy_error
+          end
+
+          def each
+            yield 'first'
+            raise @dummy_error
+          end
+
+          def close
+            @closed = true
+          end
+        end.new(dummy_error)
+      end
+
+      it 'records one stream failure and never turns cleanup into a success' do
+        body = app.call(env).last
+
+        expect(stream_request_value('exception')).to eql(0.0)
+        expect { body.each { |_chunk| } }.to raise_error RuntimeError
+        expect(stream_request_value('exception')).to eql(1.0)
+        expect(registry.get(:http_server_requests_total).values).to be_empty
+        expect(registry.get(:http_server_streaming_failures_total).get(
+          labels: { exception: 'RuntimeError' }
+        )).to eql(1.0)
+
+        body.close
+
+        expect(registry.get(:http_server_streaming_failures_total).get(
+          labels: { exception: 'RuntimeError' }
+        )).to eql(1.0)
+        expect(stream_request_value('success')).to eql(0.0)
+      end
+    end
+
+    context 'when the reader stops early' do
+      it 'records an early close only once' do
+        body = app.call(env).last
+        body.each { |_chunk| break }
+
+        expect(stream_request_value('success')).to eql(0.0)
+        expect(stream_request_value('closed')).to eql(0.0)
+
+        body.close
+        body.close
+
+        expect(stream_request_value('closed')).to eql(1.0)
+        expect(stream_request_value('success')).to eql(0.0)
+      end
+    end
+  end
+
   context 'when provided a custom metrics_prefix' do
     let!(:app) do
       described_class.new(
@@ -164,6 +286,9 @@ describe Prometheus::Middleware::Collector do
       expect(
         registry.get(:lolrus_exceptions_total),
       ).to be_a(Prometheus::Client::Counter)
+      expect(registry.get(:lolrus_streaming_requests_total)).to be(nil)
+      expect(registry.get(:lolrus_streaming_request_duration_seconds)).to be(nil)
+      expect(registry.get(:lolrus_streaming_failures_total)).to be(nil)
     end
 
     it "doesn't register the default metrics" do

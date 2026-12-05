@@ -2,7 +2,9 @@
 
 # Unreleased changes
 
-_None outstanding_
+- Add opt-in streaming response metrics to the Rack collector. Set
+  `streaming: true` to record when a response body is fully read, closed early,
+  or raises during enumeration.
 
 # 5.0.0 / 2026-08-30
 
