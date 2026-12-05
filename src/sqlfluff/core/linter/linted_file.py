@@ -23,7 +23,12 @@ from sqlfluff.core.errors import (
     SQLTemplaterError,
 )
 from sqlfluff.core.formatter import FormatterInterface
-from sqlfluff.core.linter.patch import FixPatch, generate_source_patches
+from sqlfluff.core.linter.patch import (
+    FixConflict,
+    FixPatch,
+    SourceFixPlan,
+    generate_source_patches,
+)
 
 # Classes needed only for type checking
 from sqlfluff.core.parser.segments import BaseSegment
@@ -77,6 +82,17 @@ class LintedFile(NamedTuple):
     # The (all, raw) segment counts of the tree, set by parallel workers when
     # they leave out a tree which the main process won't otherwise need.
     segment_counts: Optional[tuple[int, int]] = None
+    # The decided fix plan across renderings (if fixing was requested). Both
+    # previewing (`fix_string`) and writing (`persist_tree`) use this same
+    # plan, so what is previewed is exactly what gets written.
+    fix_plan: Optional[SourceFixPlan] = None
+
+    @property
+    def fix_conflicts(self) -> list[FixConflict]:
+        """Conflicts held back when deciding the fix plan (if any)."""
+        if self.fix_plan is None:
+            return []
+        return self.fix_plan.conflicts
 
     def check_tuples(
         self, raise_on_non_linting_violations: bool = True
@@ -238,6 +254,8 @@ class LintedFile(NamedTuple):
         # Generate patches from the fixed tree, unless a merged set of source
         # patches was already prepared across multiple variants.
         filtered_source_patches = self.source_patches
+        if filtered_source_patches is None and self.fix_plan is not None:
+            filtered_source_patches = self.fix_plan.patches
         if filtered_source_patches is None:
             # NOTE: In normal usage, this clause is not hit, but has been kept
             # for python API users who may rely on it. Consider deprecating

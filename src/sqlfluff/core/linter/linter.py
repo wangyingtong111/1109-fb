@@ -39,7 +39,11 @@ from sqlfluff.core.linter.linted_file import (
     LintedFile,
 )
 from sqlfluff.core.linter.linting_result import LintingResult
-from sqlfluff.core.linter.patch import generate_source_patches, merge_source_patches
+from sqlfluff.core.linter.patch import (
+    SourceFixPlan,
+    build_source_fix_plan,
+    generate_source_patches,
+)
 from sqlfluff.core.parser import Lexer, Parser
 from sqlfluff.core.parser.segments.base import BaseSegment, SourceFix
 from sqlfluff.core.rules import BaseRule, RulePack, get_ruleset
@@ -808,7 +812,7 @@ class Linter:
         time_dict = parsed.time_dict
         tree: Optional[BaseSegment] = None
         templated_file: Optional[TemplatedFile] = None
-        merged_source_patches = None
+        fix_plan: Optional[SourceFixPlan] = None
         t0 = time.monotonic()
 
         root_variant = parsed.root_variant()
@@ -893,7 +897,14 @@ class Linter:
                     )
 
             if fix:
-                merged_source_patches = merge_source_patches(variant_source_patches)
+                # Combine the proposals from each rendering into a single
+                # decided plan. Agreed edits are applied together, while
+                # renderings which ask for different text over the same
+                # source are held back and recorded as conflicts.
+                fix_plan = build_source_fix_plan(
+                    variant_source_patches,
+                    source_str=root_variant.templated_file.source_str,
+                )
 
         # If no root variant, we should still apply ignores to any parsing
         # or templating fails.
@@ -939,7 +950,8 @@ class Linter:
             ignore_mask=ignore_mask,
             templated_file=templated_file,
             encoding=encoding,
-            source_patches=merged_source_patches,
+            source_patches=fix_plan.patches if fix_plan is not None else None,
+            fix_plan=fix_plan,
         )
 
         # This is the main command line output from linting.

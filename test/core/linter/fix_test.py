@@ -11,6 +11,7 @@ from sqlfluff.core.linter.fix import compute_anchor_edit_info
 from sqlfluff.core.linter.patch import (
     FixPatch,
     _count_renderings,
+    build_source_fix_plan,
     generate_source_patches,
     merge_source_patches,
 )
@@ -435,7 +436,11 @@ def test__fix__warning_and_error_violations_both_fixed(tmp_path):
 
 
 def test__fix__merge_source_patches_dedupes_and_skips_conflicts():
-    """Cross-variant patch merging should keep only safe source edits."""
+    """Cross-variant patch merging should keep only safe source edits.
+
+    A section which renderings want to replace with different text is
+    held back entirely, rather than applying either proposal.
+    """
     patch_a = FixPatch(slice(1, 2), "A", "literal", slice(1, 2), "b", "b")
     patch_a_dup = FixPatch(slice(1, 2), "A", "literal", slice(1, 2), "b", "b")
     patch_b = FixPatch(slice(3, 4), "B", "literal", slice(3, 4), "d", "d")
@@ -443,11 +448,14 @@ def test__fix__merge_source_patches_dedupes_and_skips_conflicts():
 
     assert merge_source_patches(
         [[patch_a, patch_b], [patch_a_dup, conflicting_patch]]
-    ) == [patch_a, patch_b]
+    ) == [patch_a]
 
 
 def test__fix__merge_source_patches_skips_conflicting_insertions_at_same_point():
-    """Insert-only patches at the same source point should conflict."""
+    """Insert-only patches at the same source point should conflict.
+
+    Neither insertion is applied: the point is held back as conflicting.
+    """
     first_insertion = FixPatch(
         slice(2, 2),
         "A",
@@ -466,9 +474,78 @@ def test__fix__merge_source_patches_skips_conflicting_insertions_at_same_point()
         "",
     )
 
-    assert merge_source_patches([[first_insertion], [conflicting_insertion]]) == [
-        first_insertion
+    assert merge_source_patches([[first_insertion], [conflicting_insertion]]) == []
+
+
+def test__fix__build_source_fix_plan_holds_back_conflicting_renderings():
+    """A conflict holds back its section but not independent agreed edits.
+
+    A selector inside a loop body renders twice, and the two renderings
+    submit different replacement texts for it. Outside the loop, both
+    renderings submit an equivalent case fix for the same keyword. Only
+    the keyword fix is applied; the loop body is left unchanged.
+    """
+    # The loop body selector: each rendering proposes different text.
+    selector_patch_1 = FixPatch(
+        slice(10, 13), "alpha", "literal", slice(10, 13), "col", "col"
+    )
+    selector_patch_2 = FixPatch(
+        slice(10, 13), "beta", "literal", slice(10, 13), "col", "col"
+    )
+    # The keyword outside the loop: both renderings propose the same fix.
+    keyword_patch_1 = FixPatch(
+        slice(0, 6), "SELECT", "literal", slice(0, 6), "select", "select"
+    )
+    keyword_patch_2 = FixPatch(
+        slice(0, 6), "SELECT", "literal", slice(0, 6), "select", "select"
+    )
+
+    plan = build_source_fix_plan(
+        [[selector_patch_1, keyword_patch_1], [selector_patch_2, keyword_patch_2]]
+    )
+
+    # Only the independent, agreed keyword fix remains.
+    assert plan.patches == [keyword_patch_1]
+    # The conflict points at both renderings and their common source location.
+    assert len(plan.conflicts) == 1
+    conflict = plan.conflicts[0]
+    assert conflict.source_slice == slice(10, 13)
+    assert conflict.source_str == "col"
+    assert conflict.renderings == (0, 1)
+    assert conflict.alternatives == ("alpha", "beta")
+    assert [
+        (proposal.rendering, proposal.fixed_raw)
+        for proposal in conflict.proposals
+    ] == [
+        (0, "alpha"),
+        (1, "beta"),
     ]
+
+
+def test__fix__build_source_fix_plan_single_rendering_is_unchanged():
+    """A single rendering's proposals pass through without conflicts."""
+    patch_a = FixPatch(slice(1, 2), "A", "literal", slice(1, 2), "b", "b")
+    patch_b = FixPatch(slice(3, 4), "B", "literal", slice(3, 4), "d", "d")
+
+    plan = build_source_fix_plan([[patch_a, patch_b]])
+
+    assert plan.patches == [patch_a, patch_b]
+    assert plan.conflicts == []
+
+
+def test__fix__build_source_fix_plan_is_reproducible():
+    """Regenerating a plan from the same proposals gives the same result."""
+    patch_a = FixPatch(slice(1, 2), "A", "literal", slice(1, 2), "b", "b")
+    patch_b = FixPatch(slice(3, 4), "B", "literal", slice(3, 4), "d", "d")
+    conflicting_patch = FixPatch(slice(3, 4), "C", "literal", slice(3, 4), "d", "d")
+    patch_buffers = [[patch_b, patch_a], [conflicting_patch, patch_a]]
+
+    first = build_source_fix_plan(patch_buffers)
+    second = build_source_fix_plan(patch_buffers)
+
+    assert first.patches == second.patches == [patch_a]
+    assert first.conflicts == second.conflicts
+    assert [conflict.source_slice for conflict in first.conflicts] == [slice(3, 4)]
 
 
 @pytest.mark.parametrize(

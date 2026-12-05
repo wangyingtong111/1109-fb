@@ -447,31 +447,202 @@ def _patches_conflict(first: FixPatch, second: FixPatch) -> bool:
     return max(first_start, second_start) < min(first_stop, second_stop)
 
 
+@dataclass(frozen=True)
+class FixProposal:
+    """A single rendering's proposed edit, kept as conflict evidence.
+
+    Attributes:
+        rendering: The index of the rendering (variant) which proposed the
+            edit, i.e. its position in the list of patch buffers.
+        fixed_raw: The replacement text proposed for the source slice.
+        source_slice: The affected slice of the source file.
+        source_str: The original source text of that slice.
+    """
+
+    rendering: int
+    fixed_raw: str
+    source_slice: slice
+    source_str: str
+
+
+@dataclass(frozen=True)
+class FixConflict:
+    """Evidence that renderings disagreed on how to fix a source section.
+
+    The section is left unchanged when the plan is applied.
+
+    Attributes:
+        source_slice: The common location in the source file which the
+            conflicting proposals wanted to change.
+        source_str: The original source text of that section.
+        proposals: The conflicting proposals, sorted by rendering.
+    """
+
+    source_slice: slice
+    source_str: str
+    proposals: tuple[FixProposal, ...]
+
+    @property
+    def renderings(self) -> tuple[int, ...]:
+        """The renderings which submitted conflicting proposals."""
+        return tuple(sorted({proposal.rendering for proposal in self.proposals}))
+
+    @property
+    def alternatives(self) -> tuple[str, ...]:
+        """The distinct replacement texts which were proposed."""
+        return tuple(sorted({proposal.fixed_raw for proposal in self.proposals}))
+
+
+@dataclass
+class SourceFixPlan:
+    """The decided set of source edits, plus what was held back and why.
+
+    Attributes:
+        patches: The source patches to apply, in source order.
+        conflicts: Evidence for sections where renderings disagreed, and
+            which were therefore left unchanged.
+    """
+
+    patches: list[FixPatch]
+    conflicts: list[FixConflict]
+
+
+def build_source_fix_plan(
+    patch_buffers: list[list[FixPatch]], source_str: Optional[str] = None
+) -> SourceFixPlan:
+    """Combine fix proposals from multiple renderings into a single plan.
+
+    Each buffer holds the source patches proposed for one rendering of the
+    same template, generated through the usual fix machinery, so callers
+    never compute source positions themselves.
+
+    Identical proposals from different renderings are applied together.
+    Proposals which ask for different text over the same (or overlapping)
+    source are held back, leaving the original source in place, and are
+    recorded as conflicts with the evidence of who asked for what. Holding
+    back one section never blocks an independent, agreed edit elsewhere.
+
+    The resulting plan is deterministic: regenerating it from the same
+    proposals yields the same patches and diagnostics in the same order.
+    """
+    # Group identical proposals (same source slice and replacement text),
+    # recording which renderings asked for each.
+    agreed: dict[tuple[tuple[int, int], str], list[tuple[int, FixPatch]]] = {}
+    for rendering, buffer in enumerate(patch_buffers):
+        for patch in buffer:
+            agreed.setdefault(patch.dedupe_tuple(), []).append((rendering, patch))
+
+    # One representative group per unique proposal, sorted so that the
+    # resulting plan is reproducible regardless of submission order.
+    groups = sorted(
+        agreed.values(),
+        key=lambda group: (
+            group[0][1].source_slice.start,
+            group[0][1].source_slice.stop,
+            group[0][1].fixed_raw,
+        ),
+    )
+
+    # Union-find over the groups. Two groups conflict if their patches
+    # cannot be safely applied together.
+    parent = list(range(len(groups)))
+
+    def find(idx: int) -> int:
+        while parent[idx] != idx:
+            parent[idx] = parent[parent[idx]]
+            idx = parent[idx]
+        return idx
+
+    def union(first: int, second: int) -> None:
+        root_first, root_second = find(first), find(second)
+        if root_first != root_second:
+            parent[max(root_first, root_second)] = min(root_first, root_second)
+
+    for first in range(len(groups)):
+        for second in range(first + 1, len(groups)):
+            if _patches_conflict(groups[first][0][1], groups[second][0][1]):
+                union(first, second)
+
+    components: dict[int, list[int]] = {}
+    for idx in range(len(groups)):
+        components.setdefault(find(idx), []).append(idx)
+
+    patches: list[FixPatch] = []
+    conflicts: list[FixConflict] = []
+    for component in components.values():
+        if len(component) == 1:
+            # An agreed, independent edit. Apply it.
+            patches.append(groups[component[0]][0][1])
+            continue
+        # Renderings disagree over this section. Hold the whole section
+        # back and record the evidence.
+        members = [groups[idx] for idx in component]
+        member_patches = [group[0][1] for group in members]
+        start = min(patch.source_slice.start for patch in member_patches)
+        stop = max(patch.source_slice.stop for patch in member_patches)
+        if all(
+            patch.source_slice == member_patches[0].source_slice
+            for patch in member_patches
+        ):
+            conflict_source_str = member_patches[0].source_str
+        elif source_str is not None:
+            conflict_source_str = source_str[start:stop]
+        else:
+            conflict_source_str = ""
+        proposals = tuple(
+            sorted(
+                (
+                    FixProposal(
+                        rendering=rendering,
+                        fixed_raw=patch.fixed_raw,
+                        source_slice=patch.source_slice,
+                        source_str=patch.source_str,
+                    )
+                    for group in members
+                    for rendering, patch in group
+                ),
+                key=lambda proposal: (
+                    proposal.rendering,
+                    proposal.source_slice.start,
+                    proposal.fixed_raw,
+                ),
+            )
+        )
+        conflicts.append(
+            FixConflict(
+                source_slice=slice(start, stop),
+                source_str=conflict_source_str,
+                proposals=proposals,
+            )
+        )
+        linter_logger.info(
+            "Holding back conflicting fixes for source slice %s: %s",
+            (start, stop),
+            [(proposal.rendering, proposal.fixed_raw) for proposal in proposals],
+        )
+
+    return SourceFixPlan(
+        patches=sorted(
+            patches,
+            key=lambda patch: (patch.source_slice.start, patch.source_slice.stop),
+        ),
+        conflicts=sorted(
+            conflicts,
+            key=lambda conflict: (
+                conflict.source_slice.start,
+                conflict.source_slice.stop,
+            ),
+        ),
+    )
+
+
 def merge_source_patches(patch_buffers: list[list[FixPatch]]) -> list[FixPatch]:
     """Merge source patches from multiple variants.
 
-    Patches are deduplicated in source space. Conflicting patches are skipped so
-    that the non-conflicting subset can still be applied safely.
+    Patches are deduplicated in source space. Conflicting patches are held
+    back so that the non-conflicting subset can still be applied safely.
+
+    NOTE: This is a thin wrapper around `build_source_fix_plan`, which
+    additionally exposes the held-back conflicts as diagnostics.
     """
-    merged_patches: list[FixPatch] = []
-    dedupe_buffer: set[tuple[tuple[int, int], str]] = set()
-
-    for patch in sorted(
-        (patch for patches in patch_buffers for patch in patches),
-        key=lambda patch: (patch.source_slice.start, patch.source_slice.stop),
-    ):
-        dedupe_tuple = patch.dedupe_tuple()
-        if dedupe_tuple in dedupe_buffer:
-            continue
-
-        if any(_patches_conflict(existing, patch) for existing in merged_patches):
-            linter_logger.info(
-                "Skipping conflicting cross-variant patch: %s",
-                patch,
-            )
-            continue
-
-        merged_patches.append(patch)
-        dedupe_buffer.add(dedupe_tuple)
-
-    return merged_patches
+    return build_source_fix_plan(patch_buffers).patches

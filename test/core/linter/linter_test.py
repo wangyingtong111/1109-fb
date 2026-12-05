@@ -1259,6 +1259,32 @@ def test__linter__deduplicates_duplicate_templater_violations_in_linted_output()
     ] == [("TMP", 1, 1, "Repeated templater issue")]
 
 
+def test__linter__fix_plan_exposed_on_linted_file():
+    """lint_string(fix=True) should expose the decided fix plan.
+
+    With a single valid rendering, the plan simply carries the patches
+    which the existing fix behaviour would have produced, with no
+    conflicts.
+    """
+    config = FluffConfig(
+        configs={
+            "core": {
+                "dialect": "ansi",
+                "rules": "CP01",
+                "render_variant_limit": 1,
+            }
+        }
+    )
+
+    linted = Linter(config=config).lint_string("select a FROM t\n", fix=True)
+
+    assert linted.fix_plan is not None
+    assert linted.fix_conflicts == []
+    fixed_sql, changed = linted.fix_string()
+    assert changed
+    assert fixed_sql == "select a from t\n"
+
+
 @pytest.mark.parametrize(
     "path,rules,ignore_templated_areas,check_tuples",
     [
