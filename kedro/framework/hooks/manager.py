@@ -10,6 +10,7 @@ from typing import Any
 from pluggy import PluginManager
 
 from .markers import HOOK_NAMESPACE
+from .proposal import InputProposal
 from .specs import (
     DataCatalogSpecs,
     DatasetSpecs,
@@ -119,3 +120,58 @@ class _NullPluginManager:
 
     def __call__(self, *args: Any, **kwargs: Any) -> None:
         pass
+
+
+def _call_before_node_run(
+    hook_manager: PluginManager,
+    **kwargs: Any,
+) -> list[tuple[Any, str]]:
+    """Invoke ``before_node_run`` implementations and pair each response
+    with the name of the plugin that produced it.
+
+    Pairing responses with their source allows ``InputProposal`` objects to
+    be attributed to a plugin in conflict reports.  Plain ``dict`` responses
+    keep the historical merge order used by pluggy (last registered hook
+    wins for a given dataset name).
+
+    Args:
+        hook_manager: The ``PluginManager`` holding the registered hooks.
+        **kwargs: Keyword arguments expected by the ``before_node_run`` spec.
+
+    Returns:
+        A list of ``(response, source)`` tuples, one per registered
+        implementation, in historical merge order.  Hooks returning ``None``
+        are included with their response unchanged.
+    """
+    hook_caller = hook_manager.hook.before_node_run
+    responses: list[tuple[Any, str]] = []
+    # ``get_hookimpls()`` returns implementations in registration order; the
+    # standard multicall iterates them in reverse, so we do the same to keep
+    # plain-dictionary merging identical to ``hook_caller(**kwargs)``.
+    for hook_impl in reversed(hook_caller.get_hookimpls()):
+        response = hook_impl.function(**kwargs)
+        plugin = hook_impl.plugin
+        # Hooks are registered as instances; pluggy then generates a numeric
+        # name, so fall back to the plugin class name for readable reports.
+        source = type(plugin).__name__
+        explicit_name = hook_impl.plugin_name
+        if explicit_name and not explicit_name.isdigit():
+            source = explicit_name
+        responses.append((response, source))
+    return responses
+
+
+def is_input_proposal(response: Any) -> bool:
+    """Whether a ``before_node_run`` response is an ``InputProposal``.
+
+    Duck-typed so proposals imported from different module copies (for
+    example across parallel runner processes) are still recognised.
+    """
+    return (
+        isinstance(response, InputProposal)
+        or (
+            hasattr(response, "datasets")
+            and hasattr(response, "source")
+            and isinstance(getattr(response, "source", None), str)
+        )
+    )

@@ -11,6 +11,7 @@ from .markers import hook_spec
 
 if TYPE_CHECKING:
     from kedro.framework.context import KedroContext
+    from kedro.framework.hooks.proposal import InputProposal
     from kedro.io import CatalogProtocol
     from kedro.pipeline import Pipeline
     from kedro.pipeline.node import Node
@@ -57,7 +58,7 @@ class NodeSpecs:
         inputs: dict[str, Any],
         is_async: bool,
         run_id: str,
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, Any] | InputProposal | None:
         """Hook to be invoked before a node runs.
 
         Args:
@@ -73,6 +74,14 @@ class NodeSpecs:
             Either None or a dictionary mapping dataset name(s) to new value(s).
                 If returned, this dictionary will be used to update the node inputs,
                 which allows to overwrite the node inputs.
+                Dictionaries from several hooks are merged key by key, keeping the
+                historical last-write-wins behaviour.
+                An ``InputProposal`` may be returned instead to offer a group of
+                datasets that must be adopted together, attributed to a named
+                source.  When multiple sources propose the same dataset and no
+                proposal is explicitly accepted, the node is skipped and an
+                ``InputProposalConflictError`` is raised instead of mixing the
+                datasets into one batch.
         """
         pass
 

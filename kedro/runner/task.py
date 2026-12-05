@@ -17,10 +17,14 @@ from typing import TYPE_CHECKING, Any
 from more_itertools import interleave
 
 from kedro.framework.hooks.manager import (
+    _NullPluginManager,
+    _call_before_node_run,
     _create_hook_manager,
     _register_hooks,
     _register_hooks_entry_points,
+    is_input_proposal,
 )
+from kedro.framework.hooks.proposal import InputProposal, InputProposalConflictError
 from kedro.framework.project import settings
 
 if TYPE_CHECKING:
@@ -39,6 +43,20 @@ class TaskError(Exception):
     """
 
     pass
+
+
+def _is_dataset_resolved(
+    offering_sources: set[str], accepted_sources: set[str]
+) -> bool:
+    """Whether a single proposal source can be selected for a dataset.
+
+    A dataset offered by exactly one source is adopted without an explicit
+    choice.  With several sources, adoption requires exactly one accepted
+    source among them.
+    """
+    if len(offering_sources) == 1:
+        return True
+    return len(offering_sources & accepted_sources) == 1
 
 
 class Task:
@@ -279,7 +297,10 @@ class Task:
         inputs = (
             inputs.copy()
         )  # shallow copy to prevent in-place modification by the hook
-        hook_response = hook_manager.hook.before_node_run(
+        if isinstance(hook_manager, _NullPluginManager):
+            return {}
+        hook_response = _call_before_node_run(
+            hook_manager,
             node=node,
             catalog=catalog,
             inputs=inputs,
@@ -287,19 +308,90 @@ class Task:
             run_id=run_id,
         )
 
-        additional_inputs = {}
-        if (
-            hook_response is not None
-        ):  # all hooks on a _NullPluginManager will return None instead of a list
-            for response in hook_response:
-                if response is not None and not isinstance(response, dict):
-                    response_type = type(response).__name__
-                    raise TypeError(
-                        f"'before_node_run' must return either None or a dictionary mapping "
-                        f"dataset names to updated values, got '{response_type}' instead."
+        legacy_inputs: dict[str, Any] = {}
+        proposals: list[InputProposal] = []
+        for response, fallback_source in hook_response:
+            if response is None:
+                continue
+            if is_input_proposal(response):
+                if not isinstance(response, InputProposal):
+                    response = InputProposal(
+                        response.datasets,
+                        getattr(response, "source", fallback_source),
+                        accepted=bool(getattr(response, "accepted", False)),
                     )
-                additional_inputs.update(response or {})
+                proposals.append(response)
+                continue
+            if not isinstance(response, dict):
+                response_type = type(response).__name__
+                raise TypeError(
+                    f"'before_node_run' must return either None, a dictionary "
+                    f"mapping dataset names to updated values or an "
+                    f"InputProposal, got '{response_type}' instead."
+                )
+            legacy_inputs.update(response)
 
+        return Task._resolve_input_proposals(node, legacy_inputs, proposals)
+
+    @staticmethod
+    def _resolve_input_proposals(
+        node: Node,
+        legacy_inputs: dict[str, Any],
+        proposals: list[InputProposal],
+    ) -> dict[str, Any]:
+        """Resolve ``InputProposal`` objects against legacy dict responses.
+
+        Plain dictionaries keep the historical key-by-key merge behaviour.
+        Proposals are adopted as whole groups; whenever two distinct sources
+        offer the same dataset without an explicit selection, an
+        ``InputProposalConflictError`` is raised so the node and its catalog
+        writes are skipped entirely.
+        """
+        if not proposals:
+            return legacy_inputs
+
+        dataset_sources: dict[str, set[str]] = {}
+        for proposal in proposals:
+            for name in proposal.datasets:
+                dataset_sources.setdefault(name, set()).add(proposal.source)
+
+        accepted_sources = {
+            proposal.source for proposal in proposals if proposal.accepted
+        }
+        conflicts = {
+            name: sorted(sources)
+            for name, sources in dataset_sources.items()
+            if not _is_dataset_resolved(sources, accepted_sources)
+        }
+        # A plain-dict response overwriting the same dataset is an additional,
+        # anonymous source. A single accepted proposal still wins; an
+        # unaccepted or ambiguous proposal leaves the node without a choice.
+        for name, sources in dataset_sources.items():
+            if name in legacy_inputs and not (
+                len(sources) == 1 and sources <= accepted_sources
+            ):
+                conflicts.setdefault(
+                    name,
+                    sorted([*sources, "before_node_run dict response"]),
+                )
+
+        if conflicts:
+            adopted = sorted(
+                {
+                    proposal.source
+                    for proposal in proposals
+                    if not (set(proposal.datasets) & conflicts.keys())
+                }
+            )
+            raise InputProposalConflictError(
+                node_name=node.name,
+                conflicts=conflicts,
+                adopted_sources=adopted,
+            )
+
+        additional_inputs = dict(legacy_inputs)
+        for proposal in proposals:
+            additional_inputs.update(proposal.datasets)
         return additional_inputs
 
     @staticmethod

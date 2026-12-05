@@ -392,3 +392,45 @@ Node input overwrites created in `before_node_run` apply to a specific node and 
     In the example above, the `before_node_run` hook implementation must return datasets present in the `inputs` dictionary. If they are not in `inputs`, the node fails with the following error: `Node <name> expected X input(s) <expected_inputs>, but got the following Y input(s) instead: <actual_inputs>`.
 
 Once you have implemented a new Hook you must register it as described in the [Hooks documentation](./introduction.md#registering-the-hook-implementation-with-kedro), and then run Kedro.
+
+## Group node inputs into an `InputProposal`
+
+Returning a plain dictionary from `before_node_run` updates the node inputs key by key. When several hooks replace different inputs, the dictionaries are merged independently, so related datasets can end up coming from different sources. For example, an incremental ETL node could receive one day's order increment together with another day's extraction watermark, and the resulting fact-table partition would silently skip a range of orders on the next run.
+
+An `InputProposal` bundles the datasets that must be adopted together and records the `source` that offers them:
+
+```python
+# src/<package_name>/hooks.py
+from kedro.framework.hooks import InputProposal, hook_impl
+
+
+class BackfillHook:
+    @hook_impl
+    def before_node_run(self, node, catalog, inputs, is_async, run_id):
+        if node.name != "update_fact_partition":
+            return None
+        return InputProposal(
+            datasets={
+                # The order increment and its watermark always move together.
+                "orders": backfill_orders,
+                "watermark": backfill_watermark,
+            },
+            source="backfill-plugin",
+        )
+```
+
+Each dataset name keeps track of every source that proposes a value for it:
+
+- A dataset offered by a single source is adopted without further configuration.
+- A dataset offered by several sources is a conflict. Kedro raises an `InputProposalConflictError` before the node runs, so no mixed batch is consumed and no output partition is written to the catalog. The error lists each conflicting dataset name and its competing sources; datasets offered without a conflict (such as an independent dimension table) are reported as adoptable.
+- To resolve a conflict, mark exactly one proposal as explicitly accepted with `accepted=True`. The whole proposal is then adopted as a unit while non-conflicting proposals still join the batch.
+
+```python
+return InputProposal(
+    datasets={"orders": backfill_orders, "watermark": backfill_watermark},
+    source="backfill-plugin",
+    accepted=True,
+)
+```
+
+Hooks that keep returning a plain dictionary are unaffected: their responses continue to be merged key by key with the historical last-write-wins behaviour. The same proposal resolution runs in both synchronous and asynchronous (`is_async=True`) runners, and the order in which asynchronous dataset loads finish does not change which source is adopted.

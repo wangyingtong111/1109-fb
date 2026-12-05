@@ -8,6 +8,7 @@
 | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | [`kedro.framework.hooks.manager`](#kedro.framework.hooks.manager) | Provides a utility function to retrieve the global `hook_manager` singleton in Kedro's execution process. |
 | [`kedro.framework.hooks.markers`](#kedro.framework.hooks.markers) | Provides markers to declare Kedro's hook specs and implementations.                                       |
+| [`kedro.framework.hooks.proposal`](#kedro.framework.hooks.proposal) | Provides the `InputProposal` type for grouping node inputs offered by a `before_node_run` hook.          |
 | [`kedro.framework.hooks.specs`](#kedro.framework.hooks.specs)     | Contains specifications for all callable hooks in Kedro's execution timeline.                             |
 
 ::: kedro.framework.hooks.manager
@@ -16,6 +17,11 @@
       show_source: true
 
 ::: kedro.framework.hooks.markers
+    options:
+      members: true
+      show_source: true
+
+::: kedro.framework.hooks.proposal
     options:
       members: true
       show_source: true
