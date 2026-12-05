@@ -66,6 +66,7 @@ module Psych
           end
         end
         @stringify_names = options[:stringify_names]
+        @sort_keys       = options[:sort_keys]
         @coders     = []
 
         @dispatch_cache = Hash.new do |h,klass|
@@ -362,7 +363,7 @@ module Psych
       def visit_Hash o
         if o.class == ::Hash
           register(o, @emitter.start_mapping(nil, nil, true, Psych::Nodes::Mapping::BLOCK))
-          o.each do |k,v|
+          each_hash_pair(o) do |k,v|
             accept(@stringify_names && Symbol === k ? k.to_s : k)
             accept v
           end
@@ -422,6 +423,38 @@ module Psych
       end
 
       private
+
+      def each_hash_pair o
+        if @sort_keys
+          o.sort(&method(:canonical_pair_compare)).each do |pair|
+            yield pair
+          end
+        else
+          o.each do |k, v|
+            yield [k, v]
+          end
+        end
+      end
+
+      def canonical_pair_compare left, right
+        canonical_key_compare(left.first, right.first)
+      end
+
+      def canonical_key_compare left, right
+        result = begin
+                   left <=> right
+                 rescue ArgumentError
+                   nil
+                 end
+        if result && (result != 0 || left.class == right.class)
+          return result
+        end
+
+        class_result = left.class.name.to_s <=> right.class.name.to_s
+        return class_result unless class_result.zero?
+
+        left.inspect <=> right.inspect
+      end
 
       def binary? string
         string.encoding == Encoding::ASCII_8BIT && !string.ascii_only?

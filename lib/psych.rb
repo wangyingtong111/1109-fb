@@ -495,6 +495,14 @@ module Psych
   # [<tt>:stringify_names</tt>] Dump symbol keys in Hash objects as string.
   #
   #                             Default: <tt>false</tt>.
+# [<tt>:sort_keys</tt>]      Emit Hash entries sorted by key instead of in
+#                           insertion order. Sequence order is always kept,
+#                           and shared or self-referential objects are still
+#                           emitted as anchors and aliases, so two structures
+#                           with the same content produce identical output
+#                           regardless of how the hashes were built.
+#
+#                           Default: <tt>false</tt>.
   #
   # Example:
   #
@@ -512,6 +520,9 @@ module Psych
   #
   #   # Dump hash with symbol keys as string
   #   Psych.dump({a: "b"}, stringify_names: true) # => "---\na: b\n"
+#
+#   # Dump a hash with keys in a deterministic order
+#   Psych.dump({b: 2, a: 1}, sort_keys: true) # => "---\n:a: 1\n:b: 2\n"
   def self.dump o, io = nil, options = {}
     if Hash === io
       options = io
@@ -576,6 +587,12 @@ module Psych
   # [<tt>:stringify_names</tt>] Dump symbol keys in Hash objects as string.
   #
   #                             Default: <tt>false</tt>.
+# [<tt>:sort_keys</tt>]      Emit Hash entries sorted by key instead of in
+#                           insertion order. Sequence order is always kept,
+#                           and shared or self-referential objects are still
+#                           emitted as anchors and aliases.
+#
+#                           Default: <tt>false</tt>.
   #
   # Example:
   #
