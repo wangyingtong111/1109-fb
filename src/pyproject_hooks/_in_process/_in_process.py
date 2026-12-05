@@ -19,10 +19,13 @@ import re
 import shutil
 import sys
 import traceback
+import uuid
 from glob import glob
 from importlib import import_module
 from importlib.machinery import PathFinder
 from os.path import join as pjoin
+from email.parser import BytesParser
+from zipfile import BadZipFile, ZipFile
 import warnings
 
 # This file is run as a script, and `import wrappers` is not zip-safe, so we
@@ -54,6 +57,15 @@ class HookMissing(Exception):
     def __init__(self, hook_name=None):
         super().__init__(hook_name)
         self.hook_name = hook_name
+
+
+class WheelMetadataError(Exception):
+    """Raised when wheel metadata cannot be selected or delivered safely."""
+
+    def __init__(self, message, directory=None, member=None):
+        super().__init__(message)
+        self.directory = directory
+        self.member = member
 
 
 def _build_backend():
@@ -216,36 +228,301 @@ def prepare_metadata_for_build_editable(
 
 
 WHEEL_BUILT_MARKER = "PYPROJECT_HOOKS_ALREADY_BUILT_WHEEL"
+DIST_INFO_SUFFIX = ".dist-info"
+METADATA_MEMBER = "METADATA"
 
 
-def _dist_info_files(whl_zip):
-    """Identify the .dist-info folder inside a wheel ZipFile."""
-    res = []
-    for path in whl_zip.namelist():
-        m = re.match(r"[^/\\]+-[^/\\]+\.dist-info/", path)
-        if m:
-            res.append(path)
-    if res:
-        return res
-    raise Exception("No .dist-info folder found in wheel")
+def _canonical_distribution_name(name):
+    """Normalize a distribution name according to PEP 503."""
+    return re.sub(r"[-_.]+", "-", name.strip().lower())
+
+
+def _canonical_version_key(version):
+    """Compare escaped wheel/dist-info versions with METADATA versions."""
+    return re.sub(r"[^a-z0-9]+", ".", version.strip().lower()).strip(".")
+
+
+def _wheel_identity(whl_basename):
+    """Return the raw and normalized name/version encoded in a wheel filename."""
+    filename = os.path.basename(whl_basename)
+    if not filename.lower().endswith(".whl"):
+        raise WheelMetadataError(
+            f"Wheel filename does not have a .whl extension: {filename!r}"
+        )
+
+    parts = filename[: -len(".whl")].split("-")
+    if len(parts) not in (5, 6):
+        raise WheelMetadataError(
+            "Wheel filename does not follow the wheel naming convention: "
+            f"{filename!r}"
+        )
+
+    name_part, version_part = parts[0], parts[1]
+    if not name_part or not version_part:
+        raise WheelMetadataError(
+            f"Wheel filename is missing distribution name or version: {filename!r}"
+        )
+
+    return (
+        name_part,
+        version_part,
+        _canonical_distribution_name(name_part),
+        _canonical_version_key(version_part),
+    )
+
+
+def _archive_member_name(info):
+    return info.filename.replace("\\", "/")
+
+
+def _dist_info_directories(whl_zip):
+    """Map each top-level .dist-info directory to its archive members."""
+    directories = {}
+    for info in whl_zip.infolist():
+        member = _archive_member_name(info)
+        top_level = member.split("/", 1)[0]
+        stem = (
+            top_level[: -len(DIST_INFO_SUFFIX)]
+            if top_level.endswith(DIST_INFO_SUFFIX)
+            else ""
+        )
+        if "-" in stem:
+            directory_name, directory_version = stem.split("-", 1)
+            if directory_name and directory_version:
+                directories.setdefault(top_level, []).append(info)
+    return directories
+
+
+def _read_dist_info_metadata(whl_zip, directory, members):
+    metadata_path = f"{directory}/{METADATA_MEMBER}"
+    metadata_infos = [
+        info for info in members if _archive_member_name(info) == metadata_path
+    ]
+    if not metadata_infos:
+        return None
+
+    try:
+        message = BytesParser().parsebytes(whl_zip.read(metadata_infos[0]))
+    except Exception as exc:
+        raise WheelMetadataError(
+            f"Could not parse {metadata_path!r} in wheel archive",
+            directory=directory,
+            member=METADATA_MEMBER,
+        ) from exc
+
+    name = (message.get("Name") or "").strip()
+    version = (message.get("Version") or "").strip()
+    if not name or not version:
+        return None
+    return {"name": name, "version": version}
+
+
+def _directory_matches_metadata(directory, metadata_name, metadata_version):
+    """Check the physical dist-info name against declared metadata identity."""
+    stem = directory[: -len(DIST_INFO_SUFFIX)]
+    directory_name, separator, directory_version = stem.partition("-")
+    if separator and directory_name and directory_version:
+        if (
+            _canonical_distribution_name(directory_name)
+            == _canonical_distribution_name(metadata_name)
+            and _canonical_version_key(directory_version)
+            == _canonical_version_key(metadata_version)
+        ):
+            return True
+
+    return _canonical_distribution_name(stem) == _canonical_distribution_name(
+        f"{metadata_name}-{metadata_version}"
+    )
+
+
+def _select_dist_info_directory(whl_zip, whl_basename):
+    """Select the one dist-info directory belonging to this wheel release."""
+    (
+        wheel_name,
+        wheel_version,
+        normalized_wheel_name,
+        normalized_wheel_version,
+    ) = _wheel_identity(whl_basename)
+    directories = _dist_info_directories(whl_zip)
+
+    matches = []
+    descriptions = []
+    for directory, members in directories.items():
+        metadata = _read_dist_info_metadata(whl_zip, directory, members)
+        if metadata is None:
+            descriptions.append(f"{directory} (missing or invalid METADATA)")
+            continue
+
+        descriptions.append(
+            f"{directory} (Name: {metadata['name']}, Version: {metadata['version']})"
+        )
+        normalized_metadata_name = _canonical_distribution_name(metadata["name"])
+        normalized_metadata_version = _canonical_version_key(metadata["version"])
+
+        if normalized_metadata_name != normalized_wheel_name:
+            continue
+        if normalized_metadata_version != normalized_wheel_version:
+            continue
+        if not _directory_matches_metadata(
+            directory, metadata["name"], metadata["version"]
+        ):
+            continue
+
+        matches.append(directory)
+
+    if len(matches) == 1:
+        return matches[0]
+
+    identity = f"{wheel_name!r} version {wheel_version!r}"
+    if not matches:
+        raise WheelMetadataError(
+            "No .dist-info directory matches the wheel archive identity "
+            f"{identity}; found: {'; '.join(descriptions) or 'none'}",
+        )
+
+    raise WheelMetadataError(
+        "Multiple .dist-info directories match the wheel archive identity "
+        f"{identity}: {', '.join(matches)}"
+    )
+
+
+def _plan_dist_info_files(whl_zip, directory):
+    """Read and reconcile every member of the selected metadata directory."""
+    prefix = f"{directory}/"
+    grouped_members = {}
+    directories = set()
+
+    for info in whl_zip.infolist():
+        member = _archive_member_name(info)
+        if not member.startswith(prefix):
+            continue
+
+        relative_name = member[len(prefix) :]
+        if not relative_name:
+            continue
+        if member.endswith("/"):
+            directories.add(relative_name.rstrip("/"))
+            continue
+
+        grouped_members.setdefault(member, []).append(info)
+
+    files = []
+    for member, entries in grouped_members.items():
+        contents = [whl_zip.read(entry) for entry in entries]
+        content = contents[0]
+        if any(other != content for other in contents[1:]):
+            relative_member = member[len(prefix) :]
+            raise WheelMetadataError(
+                f"Duplicate archive member {member!r} in distribution directory "
+                f"{directory!r} contains {len(entries)} different contents; "
+                "refusing to replace the existing metadata directory",
+                directory=directory,
+                member=relative_member,
+            )
+        files.append((member[len(prefix) :], content))
+
+    return sorted(directories), sorted(files)
+
+
+def _safe_extraction_path(staging_root, directory, relative_name):
+    target = os.path.abspath(
+        os.path.join(staging_root, directory, *relative_name.split("/"))
+    )
+    staging_root = os.path.abspath(staging_root)
+    if os.path.commonpath([staging_root, target]) != staging_root:
+        raise WheelMetadataError(
+            f"Unsafe metadata member path {relative_name!r} in {directory!r}",
+            directory=directory,
+            member=relative_name,
+        )
+    return target
+
+
+def _commit_metadata_directory(metadata_directory, directory, directories, files):
+    """Stage the complete directory and swap it into place atomically."""
+    metadata_root = os.path.abspath(metadata_directory)
+    target = os.path.join(metadata_root, directory)
+    staging_root = os.path.join(
+        metadata_root,
+        f".pyproject-hooks-metadata-{os.getpid()}-{uuid.uuid4().hex}",
+    )
+    os.mkdir(staging_root)
+    backup = None
+
+    try:
+        staged_directory = os.path.join(staging_root, directory)
+        os.makedirs(staged_directory, exist_ok=True)
+
+        for relative_directory in directories:
+            directory_path = _safe_extraction_path(
+                staging_root, directory, relative_directory
+            )
+            os.makedirs(directory_path, exist_ok=True)
+
+        for relative_name, content in files:
+            destination = _safe_extraction_path(
+                staging_root, directory, relative_name
+            )
+            os.makedirs(os.path.dirname(destination), exist_ok=True)
+            with open(destination, "wb") as output:
+                output.write(content)
+
+        if os.path.lexists(target):
+            backup = os.path.join(metadata_root, f".{directory}.backup-{os.getpid()}")
+            suffix = 1
+            while os.path.lexists(backup):
+                backup = os.path.join(
+                    metadata_root, f".{directory}.backup-{os.getpid()}-{suffix}"
+                )
+                suffix += 1
+            os.rename(target, backup)
+
+        try:
+            os.rename(staged_directory, target)
+        except OSError:
+            if backup is not None and os.path.lexists(backup):
+                os.rename(backup, target)
+            raise
+
+        if backup is not None:
+            shutil.rmtree(backup, ignore_errors=True)
+    finally:
+        shutil.rmtree(staging_root, ignore_errors=True)
 
 
 def _get_wheel_metadata_from_wheel(whl_basename, metadata_directory, config_settings):
-    """Extract the metadata from a wheel.
+    """Extract the selected metadata directory from a fallback wheel."""
+    whl_file = os.path.join(metadata_directory, whl_basename)
+    try:
+        with ZipFile(whl_file) as whl_zip:
+            selected_directory = _select_dist_info_directory(
+                whl_zip, whl_basename
+            )
+            directories, files = _plan_dist_info_files(
+                whl_zip, selected_directory
+            )
+    except WheelMetadataError:
+        raise
+    except (BadZipFile, OSError) as exc:
+        raise WheelMetadataError(
+            f"Could not read wheel metadata archive {whl_basename!r}: {exc}"
+        ) from exc
 
-    Fallback for when the build backend does not
-    define the 'get_wheel_metadata' hook.
-    """
-    from zipfile import ZipFile
+    try:
+        _commit_metadata_directory(
+            metadata_directory, selected_directory, directories, files
+        )
+    except WheelMetadataError:
+        raise
+    except OSError as exc:
+        raise WheelMetadataError(
+            f"Could not deliver metadata directory {selected_directory!r}: {exc}",
+            directory=selected_directory,
+        ) from exc
 
     with open(os.path.join(metadata_directory, WHEEL_BUILT_MARKER), "wb"):
         pass  # Touch marker file
-
-    whl_file = os.path.join(metadata_directory, whl_basename)
-    with ZipFile(whl_file) as zipf:
-        dist_info = _dist_info_files(zipf)
-        zipf.extractall(path=metadata_directory, members=dist_info)
-    return dist_info[0].split("/")[0]
+    return selected_directory
 
 
 def _find_already_built_wheel(metadata_directory):
@@ -389,6 +666,12 @@ def main():
         except HookMissing as e:
             json_out["hook_missing"] = True
             json_out["missing_hook_name"] = e.hook_name or hook_name
+        except WheelMetadataError as e:
+            json_out["metadata_error"] = True
+            json_out["error_type"] = type(e).__name__
+            json_out["error_message"] = str(e)
+            json_out["directory"] = e.directory
+            json_out["member"] = e.member
 
     json_out["warnings"] = [
         {

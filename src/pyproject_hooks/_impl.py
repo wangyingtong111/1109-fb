@@ -68,6 +68,21 @@ class HookMissing(Exception):
         self.hook_name = hook_name
 
 
+class MetadataExtractionError(Exception):
+    """Raised when fallback wheel metadata cannot be selected or delivered."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        directory: Optional[str] = None,
+        member: Optional[str] = None,
+    ) -> None:
+        super().__init__(message)
+        self.directory = directory
+        self.member = member
+
+
 class UnsupportedOperation(Exception):
     """May be raised by build_sdist if the backend indicates that it can't."""
 
@@ -428,6 +443,13 @@ class BuildBackendHookCaller:
                 )
             if data.get("hook_missing"):
                 raise HookMissing(data.get("missing_hook_name") or hook_name)
+            if data.get("metadata_error"):
+                raise MetadataExtractionError(
+                    data.get("error_message")
+                    or "Failed to extract metadata from the built wheel",
+                    directory=data.get("directory"),
+                    member=data.get("member"),
+                )
 
             for w in data.get("warnings", []):
                 warnings.warn_explicit(
