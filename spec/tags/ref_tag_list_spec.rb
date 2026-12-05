@@ -50,4 +50,27 @@ RSpec.describe YARD::Tags::RefTagList do
       expect(t.owner).to eq o
     end
   end
+
+  it "defaults the upstream source name to the local name" do
+    ref = Tags::RefTagList.new('param', :String, 'foo')
+    expect(ref.name).to eq 'foo'
+    expect(ref.source_name).to eq 'foo'
+  end
+
+  it "accepts an explicit upstream source name for renames" do
+    ref = Tags::RefTagList.new('param', :String, 'local', 'upstream')
+    expect(ref.name).to eq 'local'
+    expect(ref.source_name).to eq 'upstream'
+  end
+
+  it "looks up tags by the upstream source name" do
+    o = CodeObjects::ClassObject.new(:root, :Number)
+    upstream = Tags::Tag.new(:param, 'upstream doc', nil, 'upstream')
+    other = Tags::Tag.new(:param, 'other doc', nil, 'other')
+    o.docstring.add_tag(upstream, other)
+
+    ref = Tags::RefTagList.new('param', :Number, 'local', 'upstream')
+    expect(ref.tags.map(&:name)).to eq ['upstream']
+    expect(ref.tags.first.text).to eq 'upstream doc'
+  end
 end

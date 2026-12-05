@@ -206,8 +206,8 @@ module YARD
     # @param [String] tag_buf the text attached to the tag with newlines removed.
     # @return [Tags::Tag, Tags::RefTag] a tag
     def create_tag(tag_name, tag_buf = '')
-      if tag_buf =~ /\A\s*(?:(\S+)\s+)?\(\s*see\s+(\S+)\s*\)\s*\Z/
-        return create_ref_tag(tag_name, $1, $2)
+      if tag_buf =~ /\A\s*(?:(\S+)\s+)?\(\s*see\s+(\S+)(?:\s+(\S+))?\s*\)\s*\Z/
+        return create_ref_tag(tag_name, $1, $2, $3)
       end
 
       if library.has_tag?(tag_name)
@@ -221,9 +221,11 @@ module YARD
                (object ? " in file `#{object.file}` near line #{object.line}" : "")
     end
 
-    # Creates a {Tags::RefTag}
-    def create_ref_tag(tag_name, name, object_name)
-      @tags << Tags::RefTagList.new(tag_name, P(object, object_name), name)
+    # Creates a {Tags::RefTag}. When +source_name+ is provided the reference
+    # maps the local +name+ to a differently named tag (parameter) on the
+    # referenced object.
+    def create_ref_tag(tag_name, name, object_name, source_name = nil)
+      @tags << Tags::RefTagList.new(tag_name, P(object, object_name), name, source_name)
     end
 
     # Creates a new directive using the registered {#library}

@@ -117,6 +117,27 @@ RSpec.describe YARD::Docstring do
     end
   end
 
+  describe "#direct_tags" do
+    it "returns only locally declared tags without expanding references" do
+      o = CodeObjects::MethodObject.new(:root, 'Foo#bar')
+      o.docstring.add_tag Tags::Tag.new('param', 'upstream', nil, 'x')
+      doc = Docstring.new("@param x (see Foo#bar)\n@param y local")
+
+      expect(doc.direct_tags.map(&:name)).to eq ['y']
+      expect(doc.direct_tags(:param).map(&:name)).to eq ['y']
+    end
+
+    it "does not mutate referenced tag objects" do
+      o = CodeObjects::MethodObject.new(:root, 'Foo#baz')
+      tag = Tags::Tag.new('param', 'upstream', nil, 'x')
+      o.docstring.add_tag tag
+      doc = Docstring.new("@param x (see Foo#baz)")
+
+      doc.direct_tags
+      expect(tag).not_to respond_to(:owner)
+    end
+  end
+
   describe "#ref_tags" do
     it "parses reference tag into ref_tags" do
       doc = Docstring.new("@return (see Foo#bar)")

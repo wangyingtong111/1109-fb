@@ -270,6 +270,33 @@ eof
     end
   end
 
+  describe "reference tags" do
+    it "parses a reference without an explicit source name" do
+      doc = docstring("@param foo (see Foo#bar)")
+      ref = doc.ref_tags.first
+      expect(ref).to be_a(Tags::RefTagList)
+      expect(ref.name).to eq "foo"
+      expect(ref.source_name).to eq "foo"
+      expect(ref.owner.path).to eq "Foo#bar"
+    end
+
+    it "parses a reference with an explicit upstream source name" do
+      doc = docstring("@param local (see Foo#bar upstream)")
+      ref = doc.ref_tags.first
+      expect(ref).to be_a(Tags::RefTagList)
+      expect(ref.name).to eq "local"
+      expect(ref.source_name).to eq "upstream"
+      expect(ref.owner.path).to eq "Foo#bar"
+    end
+
+    it "keeps keyword parameter names in source and local names" do
+      doc = docstring("@param renamed: (see #base original:)")
+      ref = doc.ref_tags.first
+      expect(ref.name).to eq "renamed:"
+      expect(ref.source_name).to eq "original:"
+    end
+  end
+
   describe "after_parse (see)" do
     it "does not warn on valid see tag" do
       expect(log).to_not receive(:warn)

@@ -276,6 +276,19 @@ module YARD
       list.select {|tag| tag.tag_name.to_s == name.to_s }
     end
 
+    # Returns only the tags declared directly on this docstring, without
+    # expanding any reference tags. Unlike {#tags}, this method never touches
+    # the referenced objects or their tag instances, which makes it safe for
+    # read-only inspection that must not mutate shared comment objects.
+    #
+    # @param [#to_s] name the tag name to filter by, or nil for all tags
+    # @return [Array<Tags::Tag>] the directly declared tags
+    def direct_tags(name = nil)
+      list = stable_sort_by(@tags, &:tag_name)
+      return list unless name
+      list.select {|tag| tag.tag_name.to_s == name.to_s }
+    end
+
     # Returns true if at least one tag by the name +name+ was declared
     #
     # @param [String] name the tag name to search for
