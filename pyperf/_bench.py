@@ -610,6 +610,30 @@ class Benchmark:
                     del runs[index]
         self._replace_runs(runs)
 
+    def filter_by_time(self, start=0.0, end=None):
+        """Select the stable phase intersecting the [start, end) time window.
+
+        Return a new :class:`Benchmark` restricted to the measured values
+        whose observations intersect the window, and a tuple of
+        :class:`~pyperf._time_window.TimeWindowSample` describing the original
+        position of each retained value.
+
+        ``start`` and ``end`` are elapsed seconds relative to the beginning of
+        the benchmark. The window is half-open (``[start, end)``): an
+        observation starting exactly at ``end`` is excluded. ``end`` may be
+        ``None`` to extend the window up to the last observation.
+
+        Each observation spans its real measurement time (the normalized
+        value multiplied by the loops of its run). Calibration runs and
+        warmup values advance the elapsed time but never enter the result, so
+        they are excluded from the stable-phase statistics. Retained values
+        keep their original unit and point back to their original run instead
+        of being re-sampled.
+        """
+        from pyperf._time_window import filter_benchmark_by_time
+
+        return filter_benchmark_by_time(self, start, end)
+
     def _remove_warmups(self):
         new_runs = [run._remove_warmups() for run in self._runs]
         self._replace_runs(new_runs)

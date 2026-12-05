@@ -694,6 +694,7 @@ Convert or modify a benchmark suite::
         [--include-benchmark=NAME]
         [--exclude-benchmark=NAME]
         [--include-runs=RUNS]
+        [--time-window=START[:END]]
         [--indent]
         [--remove-warmups]
         [--add=FILE]
@@ -714,6 +715,20 @@ Operations:
   list of runs separated by commas, it can include a range using format
   ``first-last`` which includes ``first`` and ``last`` values. Example:
   ``1-3,7`` (1, 2, 3, 7).
+* ``--time-window=START[:END]`` only keeps the measured values intersecting
+  the elapsed-time window ``[START, END)`` expressed in seconds relative to
+  the beginning of the benchmark. The window is half-open: a value starting
+  exactly at ``END`` is excluded. ``END`` is optional and extends the window
+  up to the last observation.
+
+  The real measurement time of an observation is its stored value (normalized
+  per loop iteration) multiplied by the loops used by its run, so runs using
+  different loop counts are positioned correctly on a single timeline.
+  Calibration runs and warmup values advance the elapsed time but are never
+  kept, hence they cannot enter the stable-phase statistics; crossing a
+  calibration-only run does not create zero-valued samples. A traceable
+  report (original run and value position, real duration and normalized value)
+  is written to stderr.
 * ``--remove-warmups``: remove warmup values
 * ``--add=FILE``: Add benchmark runs of benchmark *FILE*
 * ``--extract-metadata=NAME``: Use metadata *NAME* as the new run values

@@ -4,6 +4,13 @@ Changelog
 Version 2.12.0 (unreleased)
 ---------------------------
 
+* Feature: Add ``Benchmark.filter_by_time()`` and the ``pyperf convert
+  --time-window=START[:END]`` option to extract the stable phase from an
+  elapsed-time window. The half-open window positions observations on a single
+  timeline using their real measurement time (normalized value times the loops
+  of their run). Calibration runs and warmups advance time but never enter the
+  stable-phase statistics and no zero-valued sample is synthesized; retained
+  values keep their original unit and their original run position.
 * Bugfix: Remove the Linux version check, which was broken and no longer needed.
   Patch by Michael Greenberg.
 

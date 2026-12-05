@@ -164,6 +164,11 @@ def create_parser():
                      help='Remove the benchmark called NAMED')
     cmd.add_argument('--include-runs', help='Only keep benchmark runs RUNS')
     cmd.add_argument('--exclude-runs', help='Remove specified benchmark runs')
+    cmd.add_argument('--time-window',
+                     help='Only keep measured values intersecting the '
+                          'elapsed-time window START[:END] in seconds '
+                          '(half-open [START, END)); calibration runs and '
+                          'warmups advance time but are never kept')
     cmd.add_argument('--indent', action='store_true',
                      help='Indent JSON (rather using compact JSON)')
     cmd.add_argument('--remove-warmups', action='store_true',
@@ -655,6 +660,33 @@ def cmd_convert(args):
                       % benchmark.get_name(),
                       file=sys.stderr)
                 sys.exit(1)
+
+    if args.time_window:
+        from pyperf._time_window import (parse_time_window,
+                                         filter_benchmark_by_time,
+                                         format_window_report,
+                                         TimeWindowError)
+        try:
+            start, end = parse_time_window(args.time_window)
+        except TimeWindowError as exc:
+            print("ERROR: %s" % exc, file=sys.stderr)
+            sys.exit(1)
+
+        new_benchmarks = []
+        for benchmark in suite:
+            try:
+                filtered, samples = filter_benchmark_by_time(
+                    benchmark, start, end)
+            except TimeWindowError as exc:
+                print("ERROR: Benchmark %r: %s"
+                      % (benchmark.get_name(), exc),
+                      file=sys.stderr)
+                sys.exit(1)
+            for line in format_window_report(filtered, samples, start, end):
+                print("%s: %s" % (benchmark.get_name(), line),
+                      file=sys.stderr)
+            new_benchmarks.append(filtered)
+        suite._replace_benchmarks(new_benchmarks)
 
     if args.remove_warmups:
         for benchmark in suite:

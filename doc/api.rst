@@ -244,6 +244,33 @@ Benchmark class
       Use the ``duration`` metadata of runs, or compute the sum of their
       raw values including warmup values.
 
+   .. method:: filter_by_time(start: float=0.0, end: float=None) -> (Benchmark, tuple)
+
+      Select the stable phase intersecting the elapsed-time window
+      ``[start, end)``.
+
+      Return a tuple of a new :class:`Benchmark` restricted to the measured
+      values intersecting the window, and a tuple describing the original
+      position of each retained value (run index, value index, start time,
+      real duration and normalized value).
+
+      ``start`` and ``end`` are elapsed seconds relative to the beginning of
+      the benchmark. The window is half-open: an observation starting exactly
+      at ``end`` is excluded. ``end`` may be ``None`` to extend the window up
+      to the last observation.
+
+      An observation spans its real measurement time: its normalized stored
+      value multiplied by the loops of its run. Calibration runs and warmup
+      values advance the elapsed time but never enter the result, so they are
+      excluded from the stable-phase statistics, and no zero-valued sample is
+      synthesized when crossing a calibration-only run. Retained values keep
+      their original unit and remain attached to their original run.
+
+      Raise a ``ValueError`` if the window intersects no measured value, if
+      the window is invalid, or if the benchmark unit is not ``'second'``.
+
+      .. versionadded:: 2.12
+
    .. method:: get_loops() -> int or float
 
       Get the number of outer loop iterations of runs.

@@ -851,6 +851,53 @@ class TestConvert(BaseTestCase, unittest.TestCase):
         self.assertEqual(bench3.get_values(), (1.0, 2.0, 3.0, 5.0))
         self.assertEqual(bench4.get_values(), (1.0, 3.0, 5.0))
 
+    def test_time_window(self):
+        normalized = 0.01
+        # First run: warmup loops differ (2) from the measured loops (4).
+        run1 = pyperf.Run(
+            (normalized, normalized),
+            warmups=((2, normalized),),
+            metadata={'name': 'bench', 'loops': 4, 'unit': 'second'},
+            collect_metadata=False)
+        # Calibration-only run: advances time but holds no measured value.
+        calibration = pyperf.Run(
+            (),
+            warmups=((8, 0.012),),
+            metadata={'name': 'bench', 'loops': 8, 'unit': 'second',
+                      'calibrate_loops': 8},
+            collect_metadata=False)
+        # Second run: same normalized values, different total loops (16).
+        run2 = pyperf.Run(
+            (normalized, normalized),
+            warmups=((16, normalized),),
+            metadata={'name': 'bench', 'loops': 16, 'unit': 'second'},
+            collect_metadata=False)
+        bench = pyperf.Benchmark([run1, calibration, run2])
+
+        with tests.temporary_directory() as tmpdir:
+            filename = os.path.join(tmpdir, 'test.json')
+            bench.dump(filename)
+
+            # Window intersecting only the first measured value of run 3.
+            stdout = self.run_command('convert', filename,
+                                      '--time-window', '0.20:0.40',
+                                      '--stdout')
+            filtered = pyperf.Benchmark.loads(stdout)
+
+            # Window fully inside the calibration gap: no value, error exit.
+            proc = tests.get_output(
+                [sys.executable, '-m', 'pyperf', 'convert', filename,
+                 '--time-window', '0.11:0.19', '--stdout'])
+
+        self.assertEqual(filtered.get_values(), (normalized,))
+        self.assertEqual(filtered.get_nrun(), 1)
+        kept_run = filtered.get_runs()[0]
+        self.assertEqual(kept_run.get_loops(), 16)
+        self.assertEqual(kept_run.warmups, ())
+
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(proc.stdout, '')
+        self.assertIn('intersects no measured value', proc.stderr)
 
 if __name__ == "__main__":
     unittest.main()
