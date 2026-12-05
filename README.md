@@ -20,6 +20,60 @@ Psych.safe_load('--- foo') # => 'foo'
 Psych.dump("foo")     # => "--- foo\n...\n"
 ```
 
+## Scoped configuration overrides
+
+Configuration files often use anchors to share default objects between several
+entries. `Psych.override` changes one selected entry without changing the other
+entries that share the same anchor. Objects that are still referenced from
+multiple places inside the selected entry stay shared, so a later dump/load
+cycle keeps those aliases.
+
+```ruby
+yaml = <<~YAML
+  base: &defaults
+    left: &records
+      - {name: build, enabled: true}
+    right: *records
+  linux: *defaults
+  windows: *defaults
+YAML
+
+config = Psych.safe_load(yaml, aliases: true)
+report = Psych.override!(config, "linux", ["left", 0, "name"], "package")
+
+config["linux"]["left"][0]["name"]   # => "package"
+config["linux"]["right"][0]["name"]  # => "package"
+config["windows"]["left"][0]["name"] # => "build"
+
+report.changed_entries              # => ["linux"]
+report.unchanged_entries            # => ["base", "windows"]
+
+Psych.safe_dump(config, aliases: true)
+```
+
+`Psych.override` can also take a YAML string directly (aliases are enabled by
+default); the returned report exposes the updated mapping and `to_yaml`.
+`changed_entries` tracks root references whose identity changed,
+`modified_entries` tracks the entry that was edited even when the update happened
+in place.
+
+A block form is available when the change is easier to express as normal Ruby
+mutation:
+
+```ruby
+Psych.override!(config, "linux") do |entry|
+  entry["left"][0]["name"] = "package"
+end
+```
+
+Passing an empty Array as the value is a real override. Omitting the value and
+the block leaves that entry unchanged instead:
+
+```ruby
+Psych.override!(config, "linux", ["disabled"], [])
+Psych.override!(config, "linux", []) # replace the whole entry with []
+```
+
 ## Dependencies
 
 * libyaml

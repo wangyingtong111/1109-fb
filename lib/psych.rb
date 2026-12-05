@@ -28,6 +28,7 @@ require_relative 'psych/json/tree_builder'
 require_relative 'psych/json/stream'
 require_relative 'psych/handlers/document_stream'
 require_relative 'psych/class_loader'
+require_relative 'psych/override'
 
 ###
 # = Overview
@@ -681,6 +682,33 @@ module Psych
     else
       documents
     end
+  end
+
+  ###
+  # Apply a copy-on-write override to one entry in a configuration mapping.
+  #
+  # The selected entry is changed, while other entries that shared the same
+  # YAML anchor remain untouched. Shared objects inside the selected entry
+  # keep their identity, so dumping the result still emits aliases for them.
+  #
+  # See Psych::Override for the path and block forms, and for the returned
+  # Psych::Override::Report.
+  def self.override source, entry, path = nil, value = Override::UNDEFINED, **keywords, &block
+    if source.is_a?(String)
+      load_options = {}
+      [:aliases, :filename, :fallback, :permitted_classes, :permitted_symbols,
+       :symbolize_names, :freeze, :strict_integer, :parse_symbols].each do |key|
+        load_options[key] = keywords.delete(key) if keywords.key?(key)
+      end
+      load_options[:aliases] = true unless load_options.key?(:aliases)
+      source = safe_load(source, **load_options)
+    end
+
+    Override.apply! source, entry, path, value, **keywords, &block
+  end
+
+  class << self
+    alias :override! :override
   end
 
   ###

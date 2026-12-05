@@ -42,7 +42,7 @@ DESCRIPTION
     "lib/psych/nodes/document.rb", "lib/psych/nodes/mapping.rb",
     "lib/psych/nodes/node.rb", "lib/psych/nodes/scalar.rb",
     "lib/psych/nodes/sequence.rb", "lib/psych/nodes/stream.rb",
-    "lib/psych/omap.rb", "lib/psych/parser.rb", "lib/psych/scalar_scanner.rb",
+    "lib/psych/omap.rb", "lib/psych/override.rb", "lib/psych/parser.rb", "lib/psych/scalar_scanner.rb",
     "lib/psych/set.rb", "lib/psych/stream.rb", "lib/psych/streaming.rb",
     "lib/psych/syntax_error.rb", "lib/psych/tree_builder.rb",
     "lib/psych/versions.rb", "lib/psych/visitors.rb",
