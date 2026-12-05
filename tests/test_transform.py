@@ -643,6 +643,100 @@ def test_transform_in_transaction_allowed_with_foreign_keys_off(fresh_db):
     ]
 
 
+def test_transform_preserves_deferred_and_immediate_foreign_key_timing(fresh_db):
+    fresh_db.conn.isolation_level = None
+    fresh_db.conn.execute("PRAGMA foreign_keys=ON")
+    fresh_db.executescript("""
+        CREATE TABLE parent (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE child (
+            id INTEGER PRIMARY KEY,
+            parent_id INTEGER
+                CONSTRAINT deferred_parent REFERENCES parent(id)
+                DEFERRABLE INITIALLY DEFERRED,
+            required_parent_id INTEGER
+                CONSTRAINT immediate_parent REFERENCES parent(id)
+        );
+        """)
+    fresh_db.table("child").transform(rename={"parent_id": "new_parent_id"})
+    schema = fresh_db.table("child").schema
+    assert (
+        'CONSTRAINT "deferred_parent" REFERENCES "parent"("id") '
+        "DEFERRABLE INITIALLY DEFERRED"
+    ) in schema
+    assert 'CONSTRAINT "immediate_parent" REFERENCES "parent"("id")' in schema
+
+    # The immediate parent exists before the transaction starts
+    fresh_db.conn.execute("INSERT INTO parent (id, name) VALUES (200, 'immediate')")
+    fresh_db.conn.execute("BEGIN")
+    # Missing only the deferred parent is allowed
+    fresh_db.conn.execute(
+        "INSERT INTO child (id, new_parent_id, required_parent_id) "
+        "VALUES (1, 100, 200)"
+    )
+    # Missing the immediate parent fails at the INSERT statement
+    with pytest.raises(sqlite3.IntegrityError):
+        fresh_db.conn.execute(
+            "INSERT INTO child (id, new_parent_id, required_parent_id) "
+            "VALUES (2, 100, 999)"
+        )
+    # Supplying the deferred parent before COMMIT makes the transaction valid
+    fresh_db.conn.execute("INSERT INTO parent (id, name) VALUES (100, 'deferred')")
+    fresh_db.conn.execute("COMMIT")
+    assert list(fresh_db.table("child").rows) == [
+        {"id": 1, "new_parent_id": 100, "required_parent_id": 200}
+    ]
+
+
+@pytest.mark.parametrize("transform_first", (False, True))
+def test_transform_preserves_deferred_foreign_key_on_delete(fresh_db, transform_first):
+    fresh_db.conn.execute("PRAGMA foreign_keys=ON")
+    fresh_db.executescript("""
+        CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE books (
+            id INTEGER PRIMARY KEY,
+            title TEXT,
+            author_id INTEGER
+                CONSTRAINT deferred_author REFERENCES authors(id)
+                ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+        );
+        """)
+    fresh_db.table("authors").insert({"id": 1, "name": "Ursula K. Le Guin"})
+    fresh_db.table("books").insert(
+        {"id": 1, "title": "The Dispossessed", "author_id": 1}
+    )
+    if transform_first:
+        fresh_db.table("books").transform(rename={"title": "book_title"})
+        row = next(fresh_db.table("books").rows)
+        assert row["book_title"] == "The Dispossessed"
+        assert '"deferred_author"' in fresh_db.table("books").schema
+        assert "DEFERRABLE INITIALLY DEFERRED" in fresh_db.table("books").schema
+    fresh_db.execute("DELETE FROM authors WHERE id = 1")
+    assert fresh_db.table("books").count == 0
+
+
+def test_transform_in_transaction_leaves_other_deferred_rows_alone(fresh_db):
+    fresh_db.conn.isolation_level = None
+    fresh_db.conn.execute("PRAGMA foreign_keys=ON")
+    fresh_db.executescript("""
+        CREATE TABLE parent (id INTEGER PRIMARY KEY);
+        CREATE TABLE target (id INTEGER PRIMARY KEY, name TEXT,
+            parent_id INTEGER REFERENCES parent(id));
+        CREATE TABLE other_child (id INTEGER PRIMARY KEY,
+            parent_id INTEGER REFERENCES parent(id));
+        """)
+    fresh_db.conn.execute("BEGIN")
+    fresh_db.conn.execute("PRAGMA defer_foreign_keys=ON")
+    # Another table's deferred violation is still pending
+    fresh_db.conn.execute("INSERT INTO other_child (id, parent_id) VALUES (1, 99)")
+    assert fresh_db.conn.execute("PRAGMA defer_foreign_keys").fetchone()[0]
+    fresh_db.table("target").transform(rename={"name": "title"})
+    # The enclosing transaction's deferred checking state is unchanged
+    assert fresh_db.conn.execute("PRAGMA defer_foreign_keys").fetchone()[0]
+    fresh_db.conn.execute("INSERT INTO parent (id) VALUES (99)")
+    fresh_db.conn.execute("COMMIT")
+    assert list(fresh_db.table("other_child").rows) == [{"id": 1, "parent_id": 99}]
+
+
 def test_transform_add_foreign_keys_from_scratch(fresh_db):
     _add_country_city_continent(fresh_db)
     fresh_db.table("places").insert(_CAVEAU)

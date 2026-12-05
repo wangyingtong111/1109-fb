@@ -959,6 +959,12 @@ To specify ``ON DELETE`` or ``ON UPDATE`` actions, pass ``ForeignKey`` objects i
 
 Foreign key actions are preserved by :ref:`table.transform() <python_api_transform>` - prior to sqlite-utils 4.0 they were silently dropped when a table was transformed.
 
+``ForeignKey`` objects also expose ``name`` for a named ``CONSTRAINT``, plus
+``deferrable`` and ``initially_deferred`` for the corresponding clauses.
+``deferred`` is a shortcut that is true for ``DEFERRABLE INITIALLY DEFERRED``
+constraints. ``table.transform()`` preserves these clauses, so foreign keys that
+are only checked when a transaction commits keep that behavior after a rebuild.
+
 .. _python_api_table_configuration:
 
 Table configuration options

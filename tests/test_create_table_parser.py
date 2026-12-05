@@ -7,6 +7,7 @@ from hypothesis import given
 from sqlite_utils.create_table_parser import (
     Check,
     ColumnComments,
+    ForeignKeyConstraint,
     ParseError,
     Unique,
     UniqueColumn,
@@ -14,6 +15,7 @@ from sqlite_utils.create_table_parser import (
     parse_checks,
     parse_column_collations,
     parse_column_comments,
+    parse_foreign_keys,
     parse_uniques,
 )
 
@@ -213,6 +215,61 @@ def test_parse_column_and_table_uniques():
     uniques = parse_uniques(sql)
     assert uniques[0].sql == "CONSTRAINT unique_email UNIQUE ON CONFLICT IGNORE"
     assert sql[uniques[1].start : uniques[1].end] == uniques[1].sql
+
+
+def test_parse_column_and_table_foreign_keys():
+    sql = """
+        CREATE TABLE child (
+            id INTEGER PRIMARY KEY,
+            parent_id INTEGER
+                CONSTRAINT deferred_parent REFERENCES parent(id)
+                ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+            required_parent_id INTEGER
+                CONSTRAINT immediate_parent REFERENCES parent(id),
+            other_id INTEGER,
+            CONSTRAINT compound_parent FOREIGN KEY (id, other_id)
+                REFERENCES parent(a, b) DEFERRABLE INITIALLY IMMEDIATE
+        )
+    """
+    sqlite3.connect(":memory:").execute(sql)
+    assert parse_foreign_keys(sql) == [
+        ForeignKeyConstraint(
+            ("parent_id",),
+            "parent",
+            ("id",),
+            name="deferred_parent",
+            column="parent_id",
+            on_delete="CASCADE",
+            deferrable=True,
+            initially_deferred=True,
+        ),
+        ForeignKeyConstraint(
+            ("required_parent_id",),
+            "parent",
+            ("id",),
+            name="immediate_parent",
+            column="required_parent_id",
+        ),
+        ForeignKeyConstraint(
+            ("id", "other_id"),
+            "parent",
+            ("a", "b"),
+            name="compound_parent",
+            deferrable=True,
+            initially_deferred=False,
+        ),
+    ]
+
+
+def test_parse_foreign_key_implicit_primary_key_reference():
+    sql = "CREATE TABLE child (parent_id INTEGER REFERENCES parent)"
+    assert parse_foreign_keys(sql) == [
+        ForeignKeyConstraint(
+            ("parent_id",),
+            "parent",
+            column="parent_id",
+        )
+    ]
 
 
 def test_unique_like_text_in_comments_and_checks_is_ignored():

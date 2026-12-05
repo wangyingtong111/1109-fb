@@ -29,6 +29,7 @@ from sqlite_utils.plugins import ensure_plugins_loaded, pm
 from .create_table_parser import (
     Check,
     ColumnComments,
+    ForeignKeyConstraint,
     ParseError,
     Unique,
     UniqueColumn,
@@ -37,6 +38,7 @@ from .create_table_parser import (
     parse_checks,
     parse_column_collations,
     parse_column_comments,
+    parse_foreign_keys,
     parse_uniques,
     rewrite_check_expression,
     sql_ends_in_line_comment,
@@ -263,6 +265,12 @@ class ForeignKey:
     ``on_delete`` and ``on_update`` hold the foreign key actions, e.g.
     ``"CASCADE"`` - ``"NO ACTION"`` if not set.
 
+    ``name`` is the optional ``CONSTRAINT`` name. ``deferrable`` and
+    ``initially_deferred`` mirror the ``DEFERRABLE``/``INITIALLY`` clauses,
+    with ``None`` meaning the clause was not specified. ``deferred`` is a
+    convenience flag that is true for ``DEFERRABLE INITIALLY DEFERRED``
+    constraints - those are only checked when the transaction commits.
+
     Instances are immutable and hashable, so they can be collected into
     sets and used as dictionary keys. Equality covers every compared field,
     including ``on_delete`` and ``on_update`` - two foreign keys differing
@@ -284,6 +292,14 @@ class ForeignKey:
     is_compound: bool = False
     on_delete: str = "NO ACTION"
     on_update: str = "NO ACTION"
+    # These are metadata recovered from the CREATE TABLE statement rather
+    # than PRAGMA foreign_key_list. They are excluded from ordering and
+    # equality so adding them does not change the existing comparison
+    # behavior of ForeignKey objects.
+    name: str = field(default="", compare=False, repr=False)
+    deferrable: bool | None = field(default=None, compare=False, repr=False)
+    initially_deferred: bool | None = field(default=None, compare=False, repr=False)
+    deferred: bool = field(default=False, compare=False, repr=False)
 
     def __post_init__(self):
         # Populate columns/other_columns for single-column foreign keys,
@@ -303,6 +319,24 @@ class ForeignKey:
                 "other_columns",
                 (self.other_column,) if self.other_column is not None else (),
             )
+        if self.initially_deferred is True:
+            object.__setattr__(self, "deferred", True)
+        elif self.deferred and self.initially_deferred is None:
+            # ``deferred=True`` is a convenient shorthand for
+            # DEFERRABLE INITIALLY DEFERRED.
+            object.__setattr__(self, "initially_deferred", True)
+            if self.deferrable is None:
+                object.__setattr__(self, "deferrable", True)
+
+    @property
+    def is_deferred(self) -> bool:
+        "Is this foreign key checked when the transaction commits?"
+        return self.initially_deferred is True
+
+    @property
+    def constraint_name(self) -> str:
+        "Alias for the optional ``CONSTRAINT`` name."
+        return self.name
 
 
 def _fk_actions_sql(fk: ForeignKey) -> str:
@@ -313,6 +347,24 @@ def _fk_actions_sql(fk: ForeignKey) -> str:
     if fk.on_delete and fk.on_delete != "NO ACTION":
         actions += f" ON DELETE {fk.on_delete}"
     return actions
+
+
+def _fk_deferrable_sql(fk: ForeignKey) -> str:
+    "DEFERRABLE/INITIALLY clauses for a foreign key, or an empty string."
+    clauses = []
+    if fk.deferrable is True:
+        clauses.append("DEFERRABLE")
+    elif fk.deferrable is False:
+        clauses.append("NOT DEFERRABLE")
+    elif fk.initially_deferred is not None or fk.deferred:
+        clauses.append("DEFERRABLE")
+    if fk.initially_deferred is True or (
+        fk.initially_deferred is None and fk.deferred
+    ):
+        clauses.append("INITIALLY DEFERRED")
+    elif fk.initially_deferred is False:
+        clauses.append("INITIALLY IMMEDIATE")
+    return (" " + " ".join(clauses)) if clauses else ""
 
 
 Index = namedtuple("Index", ("seq", "name", "unique", "origin", "partial", "columns"))
@@ -1417,6 +1469,10 @@ class Database:
                 is_compound=True,
                 on_delete=fk.on_delete,
                 on_update=fk.on_update,
+                name=fk.name,
+                deferrable=fk.deferrable,
+                initially_deferred=fk.initially_deferred,
+                deferred=fk.deferred,
             )
         return ForeignKey(
             fk.table,
@@ -1425,6 +1481,10 @@ class Database:
             resolved_other_columns[0],
             on_delete=fk.on_delete,
             on_update=fk.on_update,
+            name=fk.name,
+            deferrable=fk.deferrable,
+            initially_deferred=fk.initially_deferred,
+            deferred=fk.deferred,
         )
 
     def create_table_sql(
@@ -1635,9 +1695,14 @@ class Database:
                 )
             if column_name in foreign_keys_by_column:
                 fk = foreign_keys_by_column[column_name]
-                column_extras.append(
-                    f"REFERENCES {quote_identifier(fk.other_table)}({quote_identifier(cast(str, fk.other_column))}){_fk_actions_sql(fk)}"
+                fk_sql = (
+                    f"REFERENCES {quote_identifier(fk.other_table)}"
+                    f"({quote_identifier(cast(str, fk.other_column))})"
+                    f"{_fk_actions_sql(fk)}{_fk_deferrable_sql(fk)}"
                 )
+                if fk.name:
+                    fk_sql = f"CONSTRAINT {quote_identifier(fk.name)} {fk_sql}"
+                column_extras.append(fk_sql)
             column_extras.extend(
                 _unique_constraint_sql(unique)
                 for unique in uniques_by_column.get(column_name, ())
@@ -1679,13 +1744,19 @@ class Database:
                     "No such column: {}".format(", ".join(sorted(missing)))
                 )
             column_defs.append(
-                "   FOREIGN KEY ({columns}) REFERENCES {other_table}({other_columns}){actions}".format(
+                "   {constraint}FOREIGN KEY ({columns}) REFERENCES {other_table}({other_columns}){actions}{deferrable}".format(
+                    constraint=(
+                        f"CONSTRAINT {quote_identifier(fk.name)} "
+                        if fk.name
+                        else ""
+                    ),
                     columns=", ".join(quote_identifier(c) for c in fk.columns),
                     other_table=quote_identifier(fk.other_table),
                     other_columns=", ".join(
                         quote_identifier(c) for c in fk.other_columns
                     ),
                     actions=_fk_actions_sql(fk),
+                    deferrable=_fk_deferrable_sql(fk),
                 )
             )
         column_defs.extend(
@@ -2433,7 +2504,52 @@ class Table(Queryable):
         Compound (multi-column) foreign keys are returned as a single
         ``ForeignKey`` with ``is_compound=True`` and populated
         ``columns``/``other_columns`` lists.
+
+        Constraint names and ``DEFERRABLE``/``INITIALLY DEFERRED`` clauses
+        are recovered from the table's ``CREATE TABLE`` statement, since
+        ``PRAGMA foreign_key_list`` does not report them.
         """
+        parsed_constraints: list[ForeignKeyConstraint] = []
+        if self.exists():
+            schema = self.schema
+            if schema and self.virtual_table_using is None:
+                try:
+                    parsed_constraints = parse_foreign_keys(schema)
+                except ParseError:
+                    # Introspection should keep working for schemas that the
+                    # constraint parser does not understand. Those foreign
+                    # keys are still reported from the pragma, just without
+                    # the optional name/deferrability metadata.
+                    parsed_constraints = []
+
+        def matching_constraint(fk: "ForeignKey") -> ForeignKeyConstraint | None:
+            folded_columns = tuple(fold_identifier_case(c) for c in fk.columns)
+            folded_other_table = fold_identifier_case(fk.other_table)
+            folded_other_columns = tuple(
+                fold_identifier_case(c) for c in fk.other_columns
+            )
+            for constraint in parsed_constraints:
+                if (
+                    tuple(fold_identifier_case(c) for c in constraint.columns)
+                    != folded_columns
+                    or fold_identifier_case(constraint.other_table)
+                    != folded_other_table
+                ):
+                    continue
+                if constraint.other_columns and (
+                    tuple(fold_identifier_case(c) for c in constraint.other_columns)
+                    != folded_other_columns
+                ):
+                    continue
+                if (
+                    constraint.on_delete != fk.on_delete
+                    or constraint.on_update != fk.on_update
+                ):
+                    continue
+                parsed_constraints.remove(constraint)
+                return constraint
+            return None
+
         # PRAGMA foreign_key_list returns one row per column, grouped by "id"
         # with "seq" giving the column order within a compound foreign key.
         by_id: dict[int, list] = {}
@@ -2458,19 +2574,35 @@ class Table(Queryable):
                 if len(other_table_pks) == len(columns):
                     other_columns = other_table_pks
             is_compound = len(rows) > 1
-            fks.append(
-                ForeignKey(
-                    table=self.name,
-                    column=None if is_compound else columns[0],
-                    other_table=other_table,
-                    other_column=None if is_compound else other_columns[0],
-                    columns=columns,
-                    other_columns=other_columns,
-                    is_compound=is_compound,
-                    on_update=rows[0][4],
-                    on_delete=rows[0][5],
-                )
+            fk = ForeignKey(
+                table=self.name,
+                column=None if is_compound else columns[0],
+                other_table=other_table,
+                other_column=None if is_compound else other_columns[0],
+                columns=columns,
+                other_columns=other_columns,
+                is_compound=is_compound,
+                on_update=rows[0][4],
+                on_delete=rows[0][5],
             )
+            constraint = matching_constraint(fk)
+            if constraint is not None:
+                fk = ForeignKey(
+                    table=fk.table,
+                    column=fk.column,
+                    other_table=fk.other_table,
+                    other_column=fk.other_column,
+                    columns=fk.columns,
+                    other_columns=fk.other_columns,
+                    is_compound=fk.is_compound,
+                    on_delete=fk.on_delete,
+                    on_update=fk.on_update,
+                    name=constraint.name,
+                    deferrable=constraint.deferrable,
+                    initially_deferred=constraint.initially_deferred,
+                    deferred=constraint.initially_deferred is True,
+                )
+            fks.append(fk)
         return fks
 
     @property
@@ -2766,8 +2898,18 @@ class Table(Queryable):
                     self.db.execute(sql)
                 # Run the foreign_key_check before we commit
                 if pragma_foreign_keys_was_on:
+                    if already_in_transaction:
+                        # An enclosing transaction may be deliberately
+                        # deferring violations in unrelated tables. Only
+                        # validate the table this transform rebuilt, so
+                        # those pending rows do not make the rebuild fail.
+                        check_sql = "PRAGMA foreign_key_check({});".format(
+                            quote_identifier(self.name)
+                        )
+                    else:
+                        check_sql = "PRAGMA foreign_key_check;"
                     foreign_key_violations = self.db.execute(
-                        "PRAGMA foreign_key_check;"
+                        check_sql
                     ).fetchall()
                     if foreign_key_violations:
                         raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
@@ -2982,6 +3124,10 @@ class Table(Queryable):
                         is_compound=True,
                         on_delete=fk.on_delete,
                         on_update=fk.on_update,
+                        name=fk.name,
+                        deferrable=fk.deferrable,
+                        initially_deferred=fk.initially_deferred,
+                        deferred=fk.deferred,
                     )
                 return ForeignKey(
                     self.name,
@@ -2990,6 +3136,10 @@ class Table(Queryable):
                     fk.other_columns[0],
                     on_delete=fk.on_delete,
                     on_update=fk.on_update,
+                    name=fk.name,
+                    deferrable=fk.deferrable,
+                    initially_deferred=fk.initially_deferred,
+                    deferred=fk.deferred,
                 )
 
             create_table_foreign_keys = []

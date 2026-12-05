@@ -50,6 +50,34 @@ class Unique:
     end: int = field(default=-1, compare=False, repr=False)
 
 
+@dataclass
+class ForeignKeyConstraint:
+    """A foreign key constraint parsed from a CREATE TABLE statement.
+
+    ``PRAGMA foreign_key_list`` does not report constraint names or
+    ``DEFERRABLE``/``INITIALLY`` clauses, so those have to be read from the
+    stored schema instead.
+    """
+
+    columns: tuple[str, ...]
+    other_table: str
+    other_columns: tuple[str, ...] = ()
+    name: str = ""
+    column: str = ""
+    on_delete: str = "NO ACTION"
+    on_update: str = "NO ACTION"
+    match: str = ""
+    deferrable: bool | None = None
+    initially_deferred: bool | None = None
+    sql: str = field(default="", compare=False, repr=False)
+    start: int = field(default=-1, compare=False, repr=False)
+    end: int = field(default=-1, compare=False, repr=False)
+
+    @property
+    def deferred(self) -> bool:
+        return self.initially_deferred is True
+
+
 class ParseError(ValueError):
     pass
 
@@ -788,6 +816,257 @@ def parse_uniques(create_sql: str) -> list[Unique]:
             )
         )
     return uniques
+
+
+_FOREIGN_KEY_ACTIONS = frozenset(
+    ("NO ACTION", "RESTRICT", "SET NULL", "SET DEFAULT", "CASCADE")
+)
+
+
+def _identifier_list(
+    item: str, tokens: list[_Token], open_index: int
+) -> tuple[tuple[str, ...], int]:
+    close = _matching_paren(tokens, open_index)
+    inner = item[tokens[open_index].end : tokens[close].start]
+    names: list[str] = []
+    for raw_column in _split_ranges(inner, _lex(inner)):
+        column_tokens = _meaningful(_lex(raw_column))
+        if (
+            not column_tokens
+            or column_tokens[0].kind not in ("word", "identifier", "string")
+            or len(column_tokens) != 1
+        ):
+            raise ParseError("Foreign key has an invalid column list")
+        names.append(_unquote(column_tokens[0].text))
+    if not names:
+        raise ParseError("Foreign key column list must not be empty")
+    return tuple(names), close + 1
+
+
+def _foreign_key_action(tokens: list[_Token], index: int) -> tuple[str, int]:
+    if index >= len(tokens) or tokens[index].kind != "word":
+        raise ParseError("Foreign key ON clause is missing its action")
+    first = tokens[index].text.upper()
+    if first in ("NO", "SET"):
+        if index + 1 >= len(tokens) or tokens[index + 1].kind != "word":
+            raise ParseError("Foreign key ON clause is missing its action")
+        action = f"{first} {tokens[index + 1].text.upper()}"
+        next_index = index + 2
+    else:
+        action = first
+        next_index = index + 1
+    if action not in _FOREIGN_KEY_ACTIONS:
+        raise ParseError(f"Invalid foreign key action: {action}")
+    return action, next_index
+
+
+def _foreign_key_after(
+    item: str,
+    tokens: list[_Token],
+    references_index: int,
+    name: str,
+    column: str,
+    constraint_start: int,
+    base_offset: int,
+) -> tuple[ForeignKeyConstraint, int]:
+    index = references_index + 1
+    if index >= len(tokens) or tokens[index].kind not in (
+        "word",
+        "identifier",
+        "string",
+    ):
+        raise ParseError("REFERENCES is missing its table name")
+    other_table = _unquote(tokens[index].text)
+    index += 1
+    if (
+        index + 1 < len(tokens)
+        and tokens[index].text == "."
+        and tokens[index + 1].kind in ("word", "identifier", "string")
+    ):
+        other_table = _unquote(tokens[index + 1].text)
+        index += 2
+    other_columns: tuple[str, ...] = ()
+    if index < len(tokens) and tokens[index].text == "(":
+        other_columns, index = _identifier_list(item, tokens, index)
+
+    on_delete = "NO ACTION"
+    on_update = "NO ACTION"
+    match = ""
+    deferrable: bool | None = None
+    initially_deferred: bool | None = None
+    while index < len(tokens):
+        token = tokens[index]
+        if token.is_keyword("ON") and index + 1 < len(tokens):
+            if tokens[index + 1].is_keyword("DELETE"):
+                on_delete, index = _foreign_key_action(tokens, index + 2)
+                continue
+            if tokens[index + 1].is_keyword("UPDATE"):
+                on_update, index = _foreign_key_action(tokens, index + 2)
+                continue
+            break
+        if token.is_keyword("MATCH"):
+            if index + 1 >= len(tokens) or tokens[index + 1].kind != "word":
+                raise ParseError("MATCH is missing its name")
+            match = tokens[index + 1].text.upper()
+            index += 2
+            continue
+        if token.is_keyword("DEFERRABLE"):
+            deferrable = True
+            index += 1
+            continue
+        if (
+            token.is_keyword("NOT")
+            and index + 1 < len(tokens)
+            and tokens[index + 1].is_keyword("DEFERRABLE")
+        ):
+            deferrable = False
+            index += 2
+            continue
+        if (
+            token.is_keyword("INITIALLY")
+            and index + 1 < len(tokens)
+            and (
+                tokens[index + 1].is_keyword("DEFERRED")
+                or tokens[index + 1].is_keyword("IMMEDIATE")
+            )
+        ):
+            initially_deferred = tokens[index + 1].is_keyword("DEFERRED")
+            index += 2
+            continue
+        break
+
+    source_start = (
+        tokens[constraint_start]
+        if constraint_start < index
+        else tokens[references_index]
+    )
+    source_end = tokens[index - 1] if index > references_index else tokens[index]
+    return (
+        ForeignKeyConstraint(
+            columns=(column,) if column else (),
+            other_table=other_table,
+            other_columns=other_columns,
+            name=name,
+            column=column,
+            on_delete=on_delete,
+            on_update=on_update,
+            match=match,
+            deferrable=deferrable,
+            initially_deferred=initially_deferred,
+            sql=item[source_start.start : source_end.end],
+            start=base_offset + source_start.start,
+            end=base_offset + source_end.end,
+        ),
+        index,
+    )
+
+
+def _column_foreign_keys(
+    item: str, tokens: list[_Token], column: str, base_offset: int
+) -> list[ForeignKeyConstraint]:
+    foreign_keys: list[ForeignKeyConstraint] = []
+    pending_name = ""
+    pending_start: int | None = None
+    index = 1
+    while index < len(tokens):
+        token = tokens[index]
+        if token.text == "(":
+            index = _matching_paren(tokens, index) + 1
+            continue
+        if token.is_keyword("CONSTRAINT"):
+            if index + 1 >= len(tokens):
+                raise ParseError("CONSTRAINT is missing its name")
+            pending_name = _unquote(tokens[index + 1].text)
+            pending_start = index
+            index += 2
+            continue
+        if token.is_keyword("REFERENCES"):
+            fk, index = _foreign_key_after(
+                item,
+                tokens,
+                index,
+                pending_name,
+                column,
+                pending_start if pending_start is not None else index,
+                base_offset,
+            )
+            foreign_keys.append(fk)
+            pending_name = ""
+            pending_start = None
+            continue
+        if (
+            token.kind == "word"
+            and token.text.upper() in _OTHER_COLUMN_CONSTRAINT_KEYWORDS
+        ):
+            pending_name = ""
+            pending_start = None
+        index += 1
+    return foreign_keys
+
+
+def parse_foreign_keys(create_sql: str) -> list[ForeignKeyConstraint]:
+    """Return column-level and table-level foreign keys from CREATE TABLE SQL."""
+    body_info = _table_body(create_sql)
+    if body_info is None:
+        return []
+    body, body_start = body_info
+    foreign_keys: list[ForeignKeyConstraint] = []
+    for item, item_start, _ in _split_spans(body, _lex(body)):
+        item_tokens = _meaningful(_lex(item))
+        if not item_tokens:
+            continue
+        item_index = 0
+        constraint_name = ""
+        if item_tokens[item_index].is_keyword("CONSTRAINT"):
+            if len(item_tokens) < 3:
+                raise ParseError("CONSTRAINT is missing its name or constraint")
+            constraint_name = _unquote(item_tokens[1].text)
+            item_index = 2
+        head = item_tokens[item_index]
+        if head.is_keyword("FOREIGN"):
+            if (
+                item_index + 1 >= len(item_tokens)
+                or not item_tokens[item_index + 1].is_keyword("KEY")
+            ):
+                raise ParseError("FOREIGN is not followed by KEY")
+            column_index = item_index + 2
+            if (
+                column_index >= len(item_tokens)
+                or item_tokens[column_index].text != "("
+            ):
+                raise ParseError("FOREIGN KEY must be followed by a column list")
+            columns, next_index = _identifier_list(item, item_tokens, column_index)
+            if (
+                next_index >= len(item_tokens)
+                or not item_tokens[next_index].is_keyword("REFERENCES")
+            ):
+                raise ParseError("FOREIGN KEY must be followed by REFERENCES")
+            fk, next_index = _foreign_key_after(
+                item,
+                item_tokens,
+                next_index,
+                constraint_name,
+                "",
+                0,
+                body_start + item_start,
+            )
+            fk.columns = columns
+            if next_index != len(item_tokens):
+                raise ParseError("Unexpected SQL after FOREIGN KEY constraint")
+            foreign_keys.append(fk)
+            continue
+        if head.kind == "word" and head.text.upper() in _TABLE_CONSTRAINT_KEYWORDS:
+            continue
+        column = _unquote(head.text)
+        foreign_keys.extend(
+            _column_foreign_keys(
+                item,
+                item_tokens,
+                column,
+                body_start + item_start,
+            )
+        )
+    return foreign_keys
 
 
 def parse_column_collations(create_sql: str) -> dict[str, str]:

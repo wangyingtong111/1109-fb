@@ -352,6 +352,34 @@ def test_foreign_key_captures_on_delete_and_on_update():
     assert fk.on_update == "RESTRICT"
 
 
+def test_foreign_key_captures_name_and_deferrability():
+    db = Database(memory=True)
+    db.executescript("""
+    CREATE TABLE parent (id INTEGER PRIMARY KEY);
+    CREATE TABLE child (
+        id INTEGER PRIMARY KEY,
+        deferred_parent_id INTEGER
+            CONSTRAINT deferred_parent REFERENCES parent(id)
+            DEFERRABLE INITIALLY DEFERRED,
+        immediate_parent_id INTEGER
+            CONSTRAINT immediate_parent REFERENCES parent(id)
+    );
+    """)
+    fks = {fk.column: fk for fk in db.table("child").foreign_keys}
+    deferred = fks["deferred_parent_id"]
+    immediate = fks["immediate_parent_id"]
+    assert deferred.name == "deferred_parent"
+    assert deferred.deferrable is True
+    assert deferred.initially_deferred is True
+    assert deferred.deferred is True
+    assert deferred.is_deferred is True
+    assert immediate.name == "immediate_parent"
+    assert immediate.deferrable is None
+    assert immediate.initially_deferred is None
+    assert immediate.deferred is False
+    assert immediate.is_deferred is False
+
+
 def test_foreign_key_on_delete_defaults_to_no_action(fresh_db):
     fresh_db.table("authors").insert({"id": 1}, pk="id")
     fresh_db.table("books").insert({"id": 1, "author_id": 1}, pk="id")

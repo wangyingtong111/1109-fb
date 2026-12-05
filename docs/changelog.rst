@@ -33,6 +33,7 @@ Other fixes:
 - ``table.insert_all(..., truncate=True)`` and ``sqlite-utils insert --truncate`` now delete the existing rows when the new input is empty, for example a JSON ``[]`` or a CSV file with only a header row. Previously the existing rows were left in place. Thanks, `Peter Olkhovets <https://github.com/peterolkhov>`__. (:issue:`935`, `#936 <https://github.com/simonw/sqlite-utils/pull/936>`__)
 - ``sqlite-utils rows --limit 0`` now returns no rows. Previously it returned every row in the table. Thanks, `LucioLiu <https://github.com/LucioLiu>`__. (:issue:`964`, `#965 <https://github.com/simonw/sqlite-utils/pull/965>`__)
 - ``rows_from_file()`` now closes the buffered reader it creates when detecting the format of a JSON file, avoiding a ``ResourceWarning``.
+- ``table.transform()`` now preserves foreign key constraint names and ``DEFERRABLE`` / ``INITIALLY DEFERRED`` clauses. Previously a transform silently recreated every foreign key as immediately checked, so imports that relied on inserting child rows before their parent records in the same transaction failed after the migration. This also applies when only one of several foreign keys sharing a parent table is renamed or has its type changed.
 
 .. _v4_2_1:
 
