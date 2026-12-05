@@ -1755,6 +1755,202 @@ def test_pop_waiting_trial_id_race_condition() -> None:
     assert trial_id == study.trials[2]._trial_id
 
 
+@pytest.mark.parametrize("storage_mode", STORAGE_MODES)
+def test_ask_compatible_claim_picks_compatible_waiting(storage_mode: str) -> None:
+    with StorageSupplier(storage_mode) as storage:
+        study = create_study(storage=storage)
+
+        # The "old" config is registered first and the "live" config second.
+        study.enqueue_trial({"legacy": 1})
+        study.enqueue_trial({"modern": 7})
+
+        live_distributions = {"modern": distributions.IntDistribution(0, 10)}
+
+        # A live-only worker skips the leading incompatible "old" trial and claims the live one.
+        trial = study.ask(fixed_distributions=live_distributions, compatible_claim=True)
+        assert trial.number == 1
+        assert trial.params["modern"] == 7
+        study.tell(trial, 0.0)
+
+        states = {t.number: t.state for t in study.trials}
+        assert states == {0: TrialState.WAITING, 1: TrialState.COMPLETE}
+
+        # A worker that supports the old config can then claim the still-waiting old trial.
+        old_distributions = {
+            "legacy": distributions.IntDistribution(0, 10),
+            "modern": distributions.IntDistribution(0, 10),
+        }
+        old_trial = study.ask(fixed_distributions=old_distributions, compatible_claim=True)
+        assert old_trial.number == 0
+        assert old_trial.params["legacy"] == 1
+        study.tell(old_trial, 0.0)
+
+        assert {t.number: t.state for t in study.trials} == {
+            0: TrialState.COMPLETE,
+            1: TrialState.COMPLETE,
+        }
+
+
+@pytest.mark.parametrize("storage_mode", STORAGE_MODES)
+def test_ask_compatible_claim_creates_new_trial_when_no_candidate(storage_mode: str) -> None:
+    with StorageSupplier(storage_mode) as storage:
+        study = create_study(storage=storage)
+        study.enqueue_trial({"legacy": 1})
+
+        live_distributions = {"modern": distributions.IntDistribution(0, 10)}
+        trial = study.ask(fixed_distributions=live_distributions, compatible_claim=True)
+
+        # No compatible waiting trial exists, so a fresh trial is created.
+        assert trial.number == 1
+        waiting = study.get_trials(states=(TrialState.WAITING,))
+        assert [t.number for t in waiting] == [0]
+        # The incompatible pre-enqueued trial was never marked RUNNING or FAIL.
+        assert all(t.state == TrialState.WAITING for t in waiting)
+        assert not study.get_trials(states=(TrialState.FAIL,))
+
+
+@pytest.mark.parametrize("storage_mode", STORAGE_MODES)
+def test_ask_compatible_claim_skips_out_of_range_value(storage_mode: str) -> None:
+    with StorageSupplier(storage_mode) as storage:
+        study = create_study(storage=storage)
+        study.enqueue_trial({"x": 999})
+
+        narrow = {"x": distributions.IntDistribution(0, 10)}
+        trial = study.ask(fixed_distributions=narrow, compatible_claim=True)
+
+        assert trial.number == 1
+        assert study.trials[0].state == TrialState.WAITING
+
+        # A worker whose range contains the fixed value can claim it.
+        wide = {"x": distributions.IntDistribution(0, 1000)}
+        compatible_trial = study.ask(fixed_distributions=wide, compatible_claim=True)
+        assert compatible_trial.number == 0
+        assert compatible_trial.params["x"] == 999
+
+
+@pytest.mark.parametrize("storage_mode", STORAGE_MODES)
+def test_ask_compatible_claim_skips_unknown_choice(storage_mode: str) -> None:
+    with StorageSupplier(storage_mode) as storage:
+        study = create_study(storage=storage)
+        study.enqueue_trial({"legacy_kind": "old"})
+
+        live_only = {"live_kind": distributions.CategoricalDistribution(["live"])}
+        trial = study.ask(fixed_distributions=live_only, compatible_claim=True)
+        assert trial.number == 1
+        assert study.trials[0].state == TrialState.WAITING
+
+        supports_old = {"legacy_kind": distributions.CategoricalDistribution(["old"])}
+        compatible_trial = study.ask(fixed_distributions=supports_old, compatible_claim=True)
+        assert compatible_trial.number == 0
+        assert compatible_trial.params["legacy_kind"] == "old"
+
+
+@pytest.mark.parametrize("storage_mode", STORAGE_MODES)
+def test_ask_without_compatible_claim_keeps_unconditional_order(storage_mode: str) -> None:
+    with StorageSupplier(storage_mode) as storage:
+        study = create_study(storage=storage)
+        study.enqueue_trial({"legacy": 1})
+        study.enqueue_trial({"modern": 7})
+
+        live_distributions = {"modern": distributions.IntDistribution(0, 10)}
+        # Default behavior: the leading waiting trial is claimed regardless of compatibility.
+        trial = study.ask(fixed_distributions=live_distributions)
+        assert trial.number == 0
+        assert study.trials[0].state == TrialState.RUNNING
+
+
+@pytest.mark.parametrize("storage_mode", STORAGE_MODES)
+def test_ask_compatible_claim_without_distributions_claims_unconditionally(
+    storage_mode: str,
+) -> None:
+    with StorageSupplier(storage_mode) as storage:
+        study = create_study(storage=storage)
+        study.enqueue_trial({"legacy": 1})
+
+        # Without a fixed search space the flag cannot constrain compatibility, so the
+        # leading waiting trial is claimed as usual.
+        trial = study.ask(compatible_claim=True)
+        assert trial.number == 0
+        assert study.trials[0].state == TrialState.RUNNING
+
+
+def test_ask_compatible_claim_logs_skip_reasons(caplog: pytest.LogCaptureFixture) -> None:
+    study = create_study()
+    study.enqueue_trial({"legacy": 1, "x": 999})
+
+    distributions_ = {"x": distributions.IntDistribution(0, 10)}
+    with caplog.at_level(logging.INFO, logger="optuna.study.study"):
+        study.ask(fixed_distributions=distributions_, compatible_claim=True)
+
+    records = [r.getMessage() for r in caplog.records]
+    assert any("Skipping waiting trial 0" in message for message in records)
+    assert any("missing distribution" in message for message in records)
+    assert any("out of range" in message for message in records)
+
+
+def test_pop_waiting_trial_compatible_claim_atomicity() -> None:
+    study = create_study()
+    study.add_trial(create_trial(state=TrialState.COMPLETE, value=0))
+    study.add_trial(create_trial(state=TrialState.RUNNING))
+    waiting = create_trial(
+        state=TrialState.WAITING, system_attrs={"fixed_params": {"x": 1}}
+    )
+    study.add_trial(waiting)
+    waiting_trials = study.get_trials(
+        deepcopy=False, states=(TrialState.WAITING,)
+    )
+
+    # Emulate another worker winning the race for the only compatible waiting trial.
+    study._storage.get_all_trials = MagicMock(  # type: ignore[method-assign]
+        return_value=waiting_trials
+    )
+    state_mock = MagicMock(return_value=False)
+    study._storage.set_trial_state_values = state_mock  # type: ignore[method-assign]
+
+    compatible = {"x": distributions.IntDistribution(0, 10)}
+    assert study._pop_waiting_trial_id(compatible) is None
+    # The compatibility check and the state transition happen for the same waiting trial.
+    state_mock.assert_called_once_with(
+        waiting_trials[0]._trial_id, state=TrialState.RUNNING
+    )
+
+    # When every waiting trial is incompatible, none is ever submitted for a transition.
+    incompatible_study = create_study()
+    incompatible_study.add_trial(
+        create_trial(state=TrialState.WAITING, system_attrs={"fixed_params": {"x": 999}})
+    )
+    incompatible_state_mock = MagicMock(return_value=False)
+    incompatible_study._storage.set_trial_state_values = (  # type: ignore[method-assign]
+        incompatible_state_mock
+    )
+    assert incompatible_study._pop_waiting_trial_id(compatible) is None
+    incompatible_state_mock.assert_not_called()
+
+
+@pytest.mark.parametrize("storage_mode", STORAGE_MODES)
+def test_pop_waiting_trial_compatible_claim_thread_safe(storage_mode: str) -> None:
+    if storage_mode in ("sqlite", "cached_sqlite", "grpc_rdb"):
+        pytest.skip("study._pop_waiting_trial is not thread-safe on SQLite3")
+
+    num_enqueued = 10
+    with StorageSupplier(storage_mode) as storage:
+        study = create_study(storage=storage)
+        for i in range(num_enqueued):
+            study.enqueue_trial({"i": i})
+
+        fixed_distributions = {"i": distributions.IntDistribution(0, num_enqueued)}
+        trial_id_set = set()
+        with ThreadPoolExecutor(10) as pool:
+            futures = [
+                pool.submit(study._pop_waiting_trial_id, fixed_distributions)
+                for _ in range(num_enqueued)
+            ]
+            for future in as_completed(futures):
+                trial_id_set.add(future.result())
+
+        assert len(trial_id_set) == num_enqueued
+
+
 def test_set_metric_names() -> None:
     metric_names = ["v0", "v1"]
     study = create_study(directions=["minimize", "minimize"])

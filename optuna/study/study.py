@@ -62,6 +62,7 @@ _logger = logging.get_logger(__name__)
 class _ThreadLocalStudyAttribute(threading.local):
     in_optimize_loop: bool = False
     cached_all_trials: list[FrozenTrial] | None = None
+    skipped_waiting_trial_ids: set[int] = set()
 
 
 class Study:
@@ -512,7 +513,12 @@ class Study:
             show_progress_bar=show_progress_bar,
         )
 
-    def ask(self, fixed_distributions: dict[str, BaseDistribution] | None = None) -> Trial:
+    def ask(
+        self,
+        fixed_distributions: dict[str, BaseDistribution] | None = None,
+        *,
+        compatible_claim: bool = False,
+    ) -> Trial:
         """Create a new trial from which hyperparameters can be suggested.
 
         This method is part of an alternative to :func:`~optuna.study.Study.optimize` that allows
@@ -571,6 +577,15 @@ class Study:
                 parameter in this dictionary is automatically suggested for the returned trial,
                 even when the suggest method is not explicitly invoked by the user. If this
                 argument is set to :obj:`None`, no parameter is automatically suggested.
+            compatible_claim:
+                When :obj:`True`, only a waiting trial whose fixed parameters can all be
+                represented by ``fixed_distributions`` is claimed. Waiting trials that this worker
+                cannot handle are left in the :obj:`~optuna.trial.TrialState.WAITING` state for
+                another, compatible worker and are recorded for this worker so that the original
+                queue order is preserved. When no compatible waiting trial exists, a new trial is
+                created instead. When :obj:`False` (the default), the next waiting trial is claimed
+                unconditionally as before. This flag has no effect when ``fixed_distributions`` is
+                empty.
 
         Returns:
             A :class:`~optuna.trial.Trial`.
@@ -588,7 +603,16 @@ class Study:
         # Sync storage once every trial.
         self._thread_local.cached_all_trials = None
 
-        trial_id = self._pop_waiting_trial_id()
+        # Each ask() re-evaluates the queue from its head, so skipping a trial here does not
+        # change the unconditional claim order. The recorded ids only avoid repeatedly logging
+        # the same incompatible trial within a single ask() call.
+        self._thread_local.skipped_waiting_trial_ids = set()
+        # An empty fixed search space cannot constrain compatibility, so it falls back to the
+        # unconditional claim behavior.
+        compatibility_filter = (
+            fixed_distributions if (compatible_claim and fixed_distributions) else None
+        )
+        trial_id = self._pop_waiting_trial_id(compatibility_filter)
         if trial_id is None:
             trial_id = self._storage.create_new_trial(self._study_id)
         trial = optuna.Trial(self, trial_id)
@@ -1069,10 +1093,18 @@ class Study:
 
         return len(self.directions) > 1
 
-    def _pop_waiting_trial_id(self) -> int | None:
+    def _pop_waiting_trial_id(
+        self, fixed_distributions: dict[str, BaseDistribution] | None = None
+    ) -> int | None:
         for trial in self._storage.get_all_trials(
             self._study_id, deepcopy=False, states=(TrialState.WAITING,)
         ):
+            if fixed_distributions is not None and not self._can_claim_waiting_trial(
+                trial, fixed_distributions
+            ):
+                self._record_skipped_waiting_trial(trial, fixed_distributions)
+                continue
+
             # Attempt to set the state to RUNNING.
             # - If another process or thread has already changed the state to RUNNING,
             #   set_trial_state_values returns False.
@@ -1091,6 +1123,50 @@ class Study:
             return trial._trial_id
 
         return None
+
+    def _can_claim_waiting_trial(
+        self, trial: FrozenTrial, fixed_distributions: dict[str, BaseDistribution]
+    ) -> bool:
+        fixed_params = trial.system_attrs.get("fixed_params", {})
+        for name, param_value in fixed_params.items():
+            distribution = fixed_distributions.get(name)
+            if distribution is None or not self._distribution_contains(distribution, param_value):
+                return False
+        return True
+
+    @staticmethod
+    def _distribution_contains(distribution: BaseDistribution, param_value: Any) -> bool:
+        try:
+            return distribution._contains(distribution.to_internal_repr(param_value))
+        except (TypeError, ValueError):
+            # e.g. a categorical value that is not one of the distribution's choices.
+            return False
+
+    def _record_skipped_waiting_trial(
+        self, trial: FrozenTrial, fixed_distributions: dict[str, BaseDistribution]
+    ) -> None:
+        if trial._trial_id in self._thread_local.skipped_waiting_trial_ids:
+            return
+        self._thread_local.skipped_waiting_trial_ids.add(trial._trial_id)
+
+        fixed_params = trial.system_attrs.get("fixed_params", {})
+        missing = sorted(name for name in fixed_params if name not in fixed_distributions)
+        out_of_range = sorted(
+            name
+            for name in fixed_params
+            if name in fixed_distributions
+            and not self._distribution_contains(fixed_distributions[name], fixed_params[name])
+        )
+        reasons = []
+        if missing:
+            reasons.append(f"missing distribution for parameter(s) {missing}")
+        if out_of_range:
+            reasons.append(f"value out of range for parameter(s) {out_of_range}")
+        reason = "; ".join(reasons) if reasons else "no matching fixed distribution"
+        _logger.info(
+            f"Skipping waiting trial {trial.number}: this worker cannot handle it "
+            f"because {reason}."
+        )
 
     def _should_skip_enqueue(self, params: Mapping[str, JSONSerializable]) -> bool:
         for trial in self.get_trials(deepcopy=False):
