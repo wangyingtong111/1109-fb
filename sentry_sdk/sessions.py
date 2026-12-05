@@ -51,6 +51,18 @@ def make_aggregate_envelope(aggregate_states: "Any", attrs: "Any") -> "Any":
     return {"attrs": dict(attrs), "aggregates": list(aggregate_states.values())}
 
 
+def _merge_aggregate_states(source: "Any", target: "Any") -> None:
+    for attrs, states in source.items():
+        target_states = target.setdefault(attrs, {})
+        for started, state in states.items():
+            target_state = target_states.setdefault(started, {})
+            for key, value in state.items():
+                if key == "started":
+                    target_state[key] = value
+                else:
+                    target_state[key] = target_state.get(key, 0) + value
+
+
 class SessionFlusher:
     def __init__(
         self,
@@ -63,35 +75,60 @@ class SessionFlusher:
         self.pending_aggregates: "Dict[Any, Any]" = {}
         self._thread: "Optional[Thread]" = None
         self._thread_lock = Lock()
-        self._aggregate_lock = Lock()
+        self._pending_lock = Lock()
+        self._flush_lock = Lock()
         self._thread_for_pid: "Optional[int]" = None
         self.__shutdown_requested = Event()
 
     def flush(self) -> None:
-        pending_sessions = self.pending_sessions
-        self.pending_sessions = []
+        with self._flush_lock:
+            with self._pending_lock:
+                pending_sessions = self.pending_sessions
+                self.pending_sessions = []
+                pending_aggregates = self.pending_aggregates
+                self.pending_aggregates = {}
 
-        with self._aggregate_lock:
-            pending_aggregates = self.pending_aggregates
-            self.pending_aggregates = {}
+            pending_items: "List[Any]" = [
+                ("session", session) for session in pending_sessions
+            ]
+            pending_items.extend(
+                ("aggregate", attrs, states)
+                for attrs, states in pending_aggregates.items()
+            )
 
-        envelope = Envelope()
-        for session in pending_sessions:
-            if len(envelope.items) == MAX_ENVELOPE_ITEMS:
-                self.capture_func(envelope)
+            for start in range(0, len(pending_items), MAX_ENVELOPE_ITEMS):
+                chunk = pending_items[start : start + MAX_ENVELOPE_ITEMS]
                 envelope = Envelope()
+                for item in chunk:
+                    if item[0] == "session":
+                        envelope.add_session(item[1])
+                    else:
+                        envelope.add_sessions(
+                            make_aggregate_envelope(item[2], item[1])
+                        )
 
-            envelope.add_session(session)
+                try:
+                    self.capture_func(envelope)
+                except BaseException:
+                    self._requeue(pending_items[start:])
+                    raise
 
-        for attrs, states in pending_aggregates.items():
-            if len(envelope.items) == MAX_ENVELOPE_ITEMS:
-                self.capture_func(envelope)
-                envelope = Envelope()
+    def _requeue(self, pending_items: "List[Any]") -> None:
+        pending_sessions: "List[Any]" = []
+        pending_aggregates: "Dict[Any, Any]" = {}
 
-            envelope.add_sessions(make_aggregate_envelope(states, attrs))
+        for item in pending_items:
+            if item[0] == "session":
+                pending_sessions.append(item[1])
+            else:
+                _merge_aggregate_states({item[1]: item[2]}, pending_aggregates)
 
-        if len(envelope.items) > 0:
-            self.capture_func(envelope)
+        with self._pending_lock:
+            self.pending_sessions[:0] = pending_sessions
+            merged_aggregates: "Dict[Any, Any]" = {}
+            _merge_aggregate_states(pending_aggregates, merged_aggregates)
+            _merge_aggregate_states(self.pending_aggregates, merged_aggregates)
+            self.pending_aggregates = merged_aggregates
 
     def _ensure_running(self) -> None:
         """
@@ -111,7 +148,10 @@ class SessionFlusher:
                 running = True
                 while running:
                     running = not self.__shutdown_requested.wait(self.flush_interval)
-                    self.flush()
+                    try:
+                        self.flush()
+                    except Exception:
+                        pass
 
             thread = Thread(target=_thread)
             thread.daemon = True
@@ -139,7 +179,7 @@ class SessionFlusher:
         # aggregate per-did.
 
         # For this part we can get away with using the global interpreter lock
-        with self._aggregate_lock:
+        with self._pending_lock:
             attrs = session.get_json_attrs(with_user_info=False)
             primary_key = tuple(sorted(attrs.items()))
             secondary_key = session.truncated_started  # (, session.did)
@@ -166,7 +206,8 @@ class SessionFlusher:
         if session.session_mode == "request":
             self.add_aggregate_session(session)
         else:
-            self.pending_sessions.append(session.to_json())
+            with self._pending_lock:
+                self.pending_sessions.append(session.to_json())
         self._ensure_running()
 
     def kill(self) -> None:

@@ -1,13 +1,44 @@
+import uuid
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+import pytest
+
 import sentry_sdk
-from sentry_sdk.sessions import track_session
+import sentry_sdk.sessions as sessions_module
+from sentry_sdk.session import Session
+from sentry_sdk.sessions import SessionFlusher, track_session
 
 
 def sorted_aggregates(item):
     aggregates = item["aggregates"]
     aggregates.sort(key=lambda item: (item["started"], item.get("did", "")))
     return aggregates
+
+
+def make_session(
+    sid,
+    *,
+    errors=0,
+    started=None,
+    session_mode="application",
+):
+    return Session(
+        sid=uuid.uuid5(uuid.NAMESPACE_DNS, sid),
+        release="fun-release",
+        status="exited",
+        errors=errors,
+        started=started,
+        session_mode=session_mode,
+    )
+
+
+def expected_sid(sid):
+    return str(uuid.uuid5(uuid.NAMESPACE_DNS, sid))
+
+
+def session_sids(envelope):
+    return [item.payload.json["sid"] for item in envelope.items]
 
 
 def test_basic(sentry_init, capture_envelopes):
@@ -192,3 +223,137 @@ def test_top_level_start_session_with_mode(sentry_init, capture_envelopes):
     }
     # Request sessions show up as aggregates
     assert "aggregates" in sess_event
+
+
+def test_flush_requeues_sessions_from_failed_envelope(monkeypatch):
+    monkeypatch.setattr(sessions_module, "MAX_ENVELOPE_ITEMS", 2)
+
+    attempted = []
+    transmitted = []
+
+    def capture(envelope):
+        attempted.append(envelope)
+        if len(attempted) == 2:
+            raise RuntimeError("transport rejected envelope")
+        transmitted.append(envelope)
+
+    flusher = SessionFlusher(capture_func=capture, flush_interval=60)
+    try:
+        flusher.add_session(make_session("session-a"))
+        flusher.add_session(make_session("session-b"))
+        flusher.add_session(make_session("session-c"))
+
+        with pytest.raises(RuntimeError, match="transport rejected envelope"):
+            flusher.flush()
+
+        assert len(attempted) == 2
+        assert len(transmitted) == 1
+        assert session_sids(transmitted[0]) == [
+            expected_sid("session-a"),
+            expected_sid("session-b"),
+        ]
+        assert [session["sid"] for session in flusher.pending_sessions] == [
+            expected_sid("session-c")
+        ]
+
+        flusher.add_session(make_session("session-d"))
+        flusher.flush()
+
+        assert len(attempted) == 3
+        assert len(transmitted) == 2
+        assert session_sids(transmitted[1]) == [
+            expected_sid("session-c"),
+            expected_sid("session-d"),
+        ]
+
+        delivered_sids = [
+            sid for envelope in transmitted for sid in session_sids(envelope)
+        ]
+        assert sorted(delivered_sids) == sorted(
+            [
+                expected_sid("session-a"),
+                expected_sid("session-b"),
+                expected_sid("session-c"),
+                expected_sid("session-d"),
+            ]
+        )
+        assert len(delivered_sids) == 4
+    finally:
+        flusher.kill()
+
+
+def test_flush_merges_requeued_aggregates_in_their_time_windows(monkeypatch):
+    monkeypatch.setattr(sessions_module, "MAX_ENVELOPE_ITEMS", 1)
+
+    attempted = []
+    transmitted = []
+
+    def capture(envelope):
+        attempted.append(envelope)
+        if len(attempted) == 2:
+            raise RuntimeError("transport rejected envelope")
+        transmitted.append(envelope)
+
+    first_window = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    second_window = first_window + timedelta(minutes=1)
+
+    flusher = SessionFlusher(capture_func=capture, flush_interval=60)
+    try:
+        flusher.add_session(make_session("application-session"))
+        flusher.add_session(
+            make_session(
+                "request-with-error",
+                errors=1,
+                started=first_window,
+                session_mode="request",
+            )
+        )
+        flusher.add_session(
+            make_session(
+                "request-exited",
+                started=first_window,
+                session_mode="request",
+            )
+        )
+
+        with pytest.raises(RuntimeError, match="transport rejected envelope"):
+            flusher.flush()
+
+        assert len(transmitted) == 1
+        assert session_sids(transmitted[0]) == [expected_sid("application-session")]
+        assert list(flusher.pending_aggregates.values()) == [
+            {
+                first_window: {
+                    "started": "2026-01-01T12:00:00.000000Z",
+                    "errored": 1,
+                    "exited": 1,
+                }
+            }
+        ]
+
+        flusher.add_session(
+            make_session(
+                "new-request-exited",
+                started=first_window,
+                session_mode="request",
+            )
+        )
+        flusher.add_session(
+            make_session(
+                "later-request-exited",
+                started=second_window,
+                session_mode="request",
+            )
+        )
+        flusher.flush()
+
+        assert len(transmitted) == 2
+        aggregate_envelope = transmitted[1]
+        assert len(aggregate_envelope.items) == 1
+        aggregates = sorted_aggregates(aggregate_envelope.items[0].payload.json)
+        assert len(aggregates) == 2
+        assert aggregates[0]["errored"] == 1
+        assert aggregates[0]["exited"] == 2
+        assert aggregates[1]["exited"] == 1
+    finally:
+        flusher.kill()
