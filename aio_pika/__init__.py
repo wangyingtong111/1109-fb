@@ -11,6 +11,7 @@ from .robust_channel import RobustChannel
 from .robust_connection import RobustConnection, connect_robust
 from .robust_exchange import RobustExchange
 from .robust_queue import RobustQueue
+from .abc import SettlementMethod, SettlementResult, SettlementState
 
 
 from importlib.metadata import Distribution
@@ -39,6 +40,9 @@ __all__ = (
     "RobustConnection",
     "RobustExchange",
     "RobustQueue",
+    "SettlementMethod",
+    "SettlementResult",
+    "SettlementState",
     "__version__",
     "abc",
     "connect",

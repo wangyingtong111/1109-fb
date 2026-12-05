@@ -98,6 +98,73 @@ class DeclarationResult:
     consumer_count: int
 
 
+@unique
+class SettlementMethod(str, Enum):
+    """The terminal action chosen when settling an incoming message."""
+
+    ACK = "ack"
+    NACK = "nack"
+    REJECT = "reject"
+
+
+@unique
+class SettlementState(str, Enum):
+    """Local settlement state of a single :class:`AbstractIncomingMessage`.
+
+    These states describe how far the settlement frame got on the local
+    channel.  They are not broker acknowledgements: a settlement is reported
+    as :attr:`SETTLED` once the local channel accepted the frame for
+    delivery, without waiting for any answer from the broker.
+    """
+
+    #: No settlement has been claimed yet.  A first request is allowed to
+    #: proceed.
+    PENDING = "pending"
+
+    #: The frame has been handed to the local channel (queued for the
+    #: writer) but the channel has not finished writing it yet.  The action
+    #: is already owned and must not be replaced by another settlement.
+    ACCEPTED = "accepted"
+
+    #: The local channel finished writing the frame.  This only proves that
+    #: the bytes left the client; the broker does not confirm acks/nacks.
+    SETTLED = "settled"
+
+    #: The channel refused the action before writing it, so the message is
+    #: still unsettled and another request may try again.
+    FAILED = "failed"
+
+    #: Writing the frame could not be completed and it cannot be determined
+    #: whether it reached the broker.  The settlement stays owned, so a
+    #: second, conflicting action is not allowed.
+    UNDETERMINED = "undetermined"
+
+
+@dataclasses.dataclass(frozen=True)
+class SettlementResult:
+    """Outcome of a single :meth:`AbstractIncomingMessage.settle` request.
+
+    ``state`` always describes the settlement that owns the message.  When
+    another caller already claimed the only available settlement,
+    ``occupied`` is ``True`` and ``method`` reports the action that won; the
+    conflicting request is neither sent nor allowed to replace it.
+    """
+
+    method: SettlementMethod
+    state: SettlementState
+    multiple: bool = False
+    requeue: bool = False
+    occupied: bool = False
+
+    @property
+    def terminal(self) -> bool:
+        """Whether the owning settlement reached a final local state."""
+        return self.state in (
+            SettlementState.SETTLED,
+            SettlementState.UNDETERMINED,
+        )
+
+
 class AbstractTransaction:
     state: TransactionState
 
@@ -241,12 +308,37 @@ class AbstractIncomingMessage(AbstractMessage, ABC):
     async def nack(self, multiple: bool = False, requeue: bool = True) -> None:
         raise NotImplementedError
 
+    @abstractmethod
+    async def settle(
+        self,
+        method: "SettlementMethod",
+        *,
+        multiple: bool = False,
+        requeue: bool = True,
+    ) -> "SettlementResult":
+        """Claim the single settlement slot and submit a terminal action.
+
+        Only the first request for a message owns the settlement.  A later
+        request gets an occupied result describing that first action rather
+        than sending a second, conflicting frame.  The result reflects local
+        channel state only; it is not a broker confirmation.
+        """
+        raise NotImplementedError
+
     def info(self) -> MessageInfo:
         raise NotImplementedError
 
     @property
     @abstractmethod
     def processed(self) -> bool:
+        raise NotImplementedError
+
+    @property
+    @abstractmethod
+    def settlement(self) -> Optional["SettlementResult"]:
+        """The current local settlement, or ``None`` while nothing was
+        claimed.  Remains observable after the awaiting coroutine was
+        cancelled."""
         raise NotImplementedError
 
 
@@ -1174,6 +1266,9 @@ __all__ = (
     "NoneType",
     "SSLOptions",
     "PublishResultType",
+    "SettlementMethod",
+    "SettlementResult",
+    "SettlementState",
     "TimeoutType",
     "TransactionState",
     "UnderlayChannel",

@@ -1,4 +1,6 @@
 import warnings
+import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from functools import singledispatch
 from pprint import pformat
@@ -20,6 +22,9 @@ from .abc import (
     HeadersType,
     MessageInfo,
     NoneType,
+    SettlementMethod,
+    SettlementResult,
+    SettlementState,
 )
 from .exceptions import ChannelInvalidStateError, MessageProcessError
 from .log import get_logger
@@ -356,6 +361,8 @@ class IncomingMessage(Message, AbstractIncomingMessage):
         "__no_ack",
         "__processed",
         "message_count",
+        "__settlement",
+        "__settlement_task",
     )
 
     def __init__(self, message: DeliveredMessage, no_ack: bool = False):
@@ -364,6 +371,10 @@ class IncomingMessage(Message, AbstractIncomingMessage):
         self.__channel = message.channel
         self.__no_ack = no_ack
         self.__processed = False
+        self.__settlement: Optional[SettlementResult] = None
+        self.__settlement_task: Optional[
+            "asyncio.Task[SettlementResult]"
+        ] = None
 
         super().__init__(
             body=message.body,
@@ -438,19 +449,181 @@ class IncomingMessage(Message, AbstractIncomingMessage):
             ignore_processed=ignore_processed,
         )
 
+    async def settle(
+        self,
+        method: SettlementMethod,
+        *,
+        multiple: bool = False,
+        requeue: bool = True,
+    ) -> SettlementResult:
+        """Claim the single settlement slot and submit a terminal action.
+
+        Two consumers of the same message (for example a finishing business
+        task and a timeout cleanup) can race on its acknowledgement.  The
+        first :meth:`settle` call owns the settlement; every later call
+        receives an occupied :class:`SettlementResult` describing the action
+        that won instead of sending a second frame.
+
+        The awaitable may be abandoned by its caller (for instance with
+        ``asyncio.wait_for(..., timeout=...)``).  The actual write keeps
+        running and :attr:`settlement` always reports the real local state,
+        including the window where the channel already accepted the frame but
+        has not finished writing it.
+
+        The state is purely local: :attr:`SettlementState.SETTLED` means the
+        local channel wrote the frame, not that the broker sent any
+        acknowledgement (basic.ack/nack/reject carry none).
+
+        :param method: the terminal action to submit
+        :param multiple: acknowledges up to and including the delivery tag
+                         (ack and nack only)
+        :param requeue: ask the broker to requeue the message (nack and
+                        reject only)
+        """
+        if self.__no_ack:
+            raise TypeError(
+                f"Can't settle message with {method.value!r} "
+                'under the "no_ack" flag',
+            )
+
+        current = self.__settlement
+        if current is not None:
+            if current.state is SettlementState.FAILED:
+                # The channel refused the previous attempt before writing,
+                # so the message is still free to settle.
+                self.__settlement = None
+            else:
+                return replace(current, occupied=True)
+
+        result = SettlementResult(
+            method=method,
+            state=SettlementState.PENDING,
+            multiple=multiple,
+            requeue=requeue,
+        )
+        self.__settlement = result
+
+        loop = asyncio.get_running_loop()
+        waiter: asyncio.Future[SettlementResult] = loop.create_future()
+        task = loop.create_task(
+            self.__settle_once(result),
+            name=f"aio_pika.settle:{method.value}:{self.delivery_tag}",
+        )
+        self.__settlement_task = task
+
+        def _clear_reference(
+            done: "asyncio.Task[SettlementResult]",
+        ) -> None:
+            if self.__settlement_task is done:
+                self.__settlement_task = None
+
+        task.add_done_callback(_clear_reference)
+
+        def _dispatch(
+            done: "asyncio.Task[SettlementResult]",
+        ) -> None:
+            if waiter.done():
+                # The caller already abandoned the wait; keep driving the
+                # settlement state but do not touch its cancelled future.
+                return
+            try:
+                waiter.set_result(done.result())
+            except BaseException as exc:  # pragma: no cover
+                waiter.set_exception(exc)
+
+        task.add_done_callback(_dispatch)
+
+        try:
+            return await waiter
+        except asyncio.CancelledError:
+            # Only the local waiter is cancelled.  The worker task is not
+            # awaited anywhere, so it keeps running and continues updating
+            # self.__settlement.
+            raise
+
+    async def __settle_once(
+        self,
+        result: SettlementResult,
+    ) -> SettlementResult:
+        # Run as its own task so that cancelling the caller that awaits
+        # settle() never cancels the in-flight channel write.
+        method = result.method
+        multiple = result.multiple
+        requeue = result.requeue
+
+        # Pre-write validation.  Anything raised here happens before a frame
+        # reaches the writer, so the message is still free to settle again.
+        if method is SettlementMethod.NACK and not (
+            self.channel.connection.basic_nack
+        ):
+            self.__settlement = replace(
+                result,
+                state=SettlementState.FAILED,
+            )
+            raise RuntimeError("Method not supported on server")
+
+        try:
+            # From here the channel call is considered in flight: a frame is
+            # either already queued for the writer or may have been written,
+            # so the settlement must stay owned and is not retried.
+            self.__settlement = replace(result, state=SettlementState.ACCEPTED)
+
+            if self.delivery_tag is not None:
+                if method is SettlementMethod.ACK:
+                    await self.channel.basic_ack(
+                        delivery_tag=self.delivery_tag,
+                        multiple=multiple,
+                    )
+                elif method is SettlementMethod.NACK:
+                    await self.channel.basic_nack(
+                        delivery_tag=self.delivery_tag,
+                        multiple=multiple,
+                        requeue=requeue,
+                    )
+                else:
+                    await self.channel.basic_reject(
+                        delivery_tag=self.delivery_tag,
+                        requeue=requeue,
+                    )
+
+        except ChannelInvalidStateError as exc:
+            # Raised before the frame reaches the writer (a closed/closing
+            # channel).  Nothing was sent, so the slot is released and the
+            # message may be settled again.
+            self.__settlement = replace(result, state=SettlementState.FAILED)
+            raise exc
+        except BaseException:
+            # The write failed after the frame was accepted.  Whether the
+            # broker ever saw it cannot be decided locally; keep the slot so
+            # that no conflicting second action is sent.
+            self.__settlement = replace(
+                result,
+                state=SettlementState.UNDETERMINED,
+            )
+            self.__processed = True
+            if not self.locked:
+                self.lock()
+            raise
+
+        settled = replace(result, state=SettlementState.SETTLED)
+        self.__settlement = settled
+        self.__processed = True
+
+        if not self.locked:
+            self.lock()
+
+        return settled
+
     async def ack(self, multiple: bool = False) -> None:
-        """Send basic.ack is used for positive acknowledgements
+        """Send basic.ack, a positive acknowledgement.
+
+        Backed by :meth:`settle`, so repeated or racing settlements of the
+        same message raise :class:`MessageProcessError` instead of sending
+        a duplicate frame.
 
         .. note::
-            This method looks like a blocking-method, but actually it just
-            sends bytes to the socket and doesn't require any responses from
-            the broker.
-
-        :param multiple: If set to True, the message's delivery tag is
-                         treated as "up to and including", so that multiple
-                         messages can be acknowledged with a single method.
-                         If set to False, the ack refers to a single message.
-        :return: None
+            This method only sends bytes to the socket and does not wait for
+            any response from the broker.
         """
         if self.__no_ack:
             raise TypeError('Can\'t ack message with "no_ack" flag')
@@ -458,25 +631,23 @@ class IncomingMessage(Message, AbstractIncomingMessage):
         if self.__processed:
             raise MessageProcessError("Message already processed", self)
 
-        if self.delivery_tag is not None:
-            await self.channel.basic_ack(
-                delivery_tag=self.delivery_tag,
-                multiple=multiple,
-            )
+        result = await self.settle(
+            SettlementMethod.ACK,
+            multiple=multiple,
+        )
 
-        self.__processed = True
-
-        if not self.locked:
-            self.lock()
+        if result.occupied:
+            raise MessageProcessError("Message already processed", self)
 
     async def reject(self, requeue: bool = False) -> None:
         """When `requeue=True` the message will be returned to queue.
         Otherwise, message will be dropped.
 
+        Backed by :meth:`settle`.
+
         .. note::
-            This method looks like a blocking-method, but actually it just
-            sends bytes to the socket and doesn't require any responses from
-            the broker.
+            This method only sends bytes to the socket and does not wait for
+            any response from the broker.
 
         :param requeue: bool
         """
@@ -486,22 +657,23 @@ class IncomingMessage(Message, AbstractIncomingMessage):
         if self.__processed:
             raise MessageProcessError("Message already processed", self)
 
-        if self.delivery_tag is not None:
-            await self.channel.basic_reject(
-                delivery_tag=self.delivery_tag,
-                requeue=requeue,
-            )
+        result = await self.settle(
+            SettlementMethod.REJECT,
+            requeue=requeue,
+        )
 
-        self.__processed = True
-        if not self.locked:
-            self.lock()
+        if result.occupied:
+            raise MessageProcessError("Message already processed", self)
 
     async def nack(
         self,
         multiple: bool = False,
         requeue: bool = True,
     ) -> None:
+        """Send basic.nack, a negative acknowledgement.
 
+        Backed by :meth:`settle`.
+        """
         if not self.channel.connection.basic_nack:
             raise RuntimeError("Method not supported on server")
 
@@ -511,17 +683,14 @@ class IncomingMessage(Message, AbstractIncomingMessage):
         if self.__processed:
             raise MessageProcessError("Message already processed", self)
 
-        if self.delivery_tag is not None:
-            await self.channel.basic_nack(
-                delivery_tag=self.delivery_tag,
-                multiple=multiple,
-                requeue=requeue,
-            )
+        result = await self.settle(
+            SettlementMethod.NACK,
+            multiple=multiple,
+            requeue=requeue,
+        )
 
-        self.__processed = True
-
-        if not self.locked:
-            self.lock()
+        if result.occupied:
+            raise MessageProcessError("Message already processed", self)
 
     def info(self) -> MessageInfo:
         """Method returns dict representation of the message"""
@@ -538,6 +707,16 @@ class IncomingMessage(Message, AbstractIncomingMessage):
     @property
     def processed(self) -> bool:
         return self.__processed
+
+    @property
+    def settlement(self) -> Optional[SettlementResult]:
+        """The current local settlement, or ``None`` before any claim.
+
+        Kept up to date even when the coroutine awaiting :meth:`settle` was
+        cancelled, so a later caller sees the real local state of the action
+        the channel already accepted.
+        """
+        return self.__settlement
 
 
 class ReturnedMessage(IncomingMessage):

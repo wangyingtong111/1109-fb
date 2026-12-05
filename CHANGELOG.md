@@ -1,3 +1,9 @@
+10.1.0
+-----
+
+* Added an optional single-settlement entry point `IncomingMessage.settle()` plus the `SettlementMethod`, `SettlementState` and `SettlementResult` types. Two consumers racing for the same message (for example a finishing task and a timeout cleanup) no longer send conflicting frames: the first claim owns the settlement and later requests get an occupied result describing the winning action. `ack()`, `nack()` and `reject()` keep their previous signatures and `MessageProcessError` behaviour on top of the same engine.
+* Settlement state is local to the channel and stays observable through `IncomingMessage.settlement` even when the awaiting coroutine is cancelled after the writer accepted the frame. A pre-write refusal (`ChannelInvalidStateError`, unsupported nack) is reported as `failed` and remains retryable, while a failure after the frame was accepted is `undetermined` and keeps the slot to avoid a second, conflicting action.
+
 9.6.0
 -----
 
