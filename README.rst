@@ -60,6 +60,54 @@ Read
     >>>
     >>> db.close()
 
+Take with a credential (generation-bound pop)
+---------------------------------------------
+
+An ordinary ``del db[key]`` (or ``pop``) removes whatever value is currently
+stored. When a cache entry is handed off between two processes, another
+connection may update the key in between your read and your delete -- even
+writing the very same value back. ``peek``/``take`` let you consume an entry
+only when it is still the exact generation you read.
+
+``peek`` returns the value together with an opaque :class:`~sqlitedict.Token`
+credential bound to that generation. Passing the token to ``take`` deletes the
+entry and returns its value only if nobody modified the key since the
+``peek``; otherwise a :class:`~sqlitedict.StaleTokenError` (a ``KeyError``
+subclass) is raised and the current value is left in place.
+
+.. code-block:: python
+
+    >>> from sqlitedict import SqliteDict, StaleTokenError
+    >>> db = SqliteDict("take-example.sqlite", autocommit=True)
+    >>> db["task_a"] = 8
+    >>> value, token = db.peek("task_a")   # read, but do not delete yet
+    >>> print(value)
+    8
+    >>>
+    >>> # A separate connection writes the key, even back to the same value 8.
+    >>> other = SqliteDict("take-example.sqlite", autocommit=True)
+    >>> other["task_a"] = "different"
+    >>> other["task_a"] = 8
+    >>> other.close()
+    >>> print(db["task_a"])                # the value-only view still sees 8
+    8
+    >>>
+    >>> try:
+    ...     db.take(token)                  # only deletes the generation we read
+    ... except StaleTokenError:
+    ...     print("the entry changed since peek")  # current 8 stays readable
+    the entry changed since peek
+    >>>
+    >>> value, token = db.peek("task_a")   # a fresh credential
+    >>> db.take(token)                     # 8, removed atomically
+    8
+    >>> db.close()
+    >>> import os as _os
+    >>> _os.remove("take-example.sqlite")
+
+The plain read (``db[key]``) and delete (``del db[key]``) interfaces are
+unchanged and continue to work on the current value only.
+
 Efficiency
 ----------
 

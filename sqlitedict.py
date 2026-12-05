@@ -142,6 +142,40 @@ def identity(obj):
     return obj
 
 
+class StaleTokenError(KeyError):
+    """Raised when consuming a :class:`Token` whose generation no longer matches.
+
+    This is a :class:`KeyError` subclass, so callers that already catch
+    ``KeyError`` keep working while more specific callers can distinguish a
+    side-update from a key that was simply never there.
+    """
+
+
+class Token(object):
+    """An opaque credential returned by :meth:`SqliteDict.peek`.
+
+    A token binds a value to the exact *generation* of a key at read time.
+    Pass it to :meth:`SqliteDict.take` to atomically remove the entry only if
+    nobody else has touched that key (even writing the very same value back)
+    since the :meth:`~SqliteDict.peek` call.
+
+    Instances are not meant to be constructed directly; treat them as opaque
+    handles and rely on the documented attributes below for introspection.
+    """
+
+    __slots__ = ('tablename', 'key', 'generation')
+
+    def __init__(self, tablename, key, generation):
+        self.tablename = tablename
+        self.key = key
+        self.generation = generation
+
+    def __repr__(self):
+        return "Token(tablename=%r, key=%r, generation=%r)" % (
+            self.tablename, self.key, self.generation,
+        )
+
+
 class SqliteDict(DictClass):
     VALID_FLAGS = ['c', 'r', 'w', 'n']
 
@@ -227,6 +261,11 @@ class SqliteDict(DictClass):
         else:
             MAKE_TABLE = 'CREATE TABLE IF NOT EXISTS "%s" (key TEXT PRIMARY KEY, value BLOB)' % self.tablename
             self.conn.execute(MAKE_TABLE)
+            MAKE_VERSION_TABLE = (
+                'CREATE TABLE IF NOT EXISTS "%s" '
+                '(tablename TEXT PRIMARY KEY, generation INTEGER NOT NULL)'
+            ) % self.version_table_name
+            self.conn.execute(MAKE_VERSION_TABLE)
             self.conn.commit()
         if flag == 'w':
             self.clear()
@@ -238,6 +277,24 @@ class SqliteDict(DictClass):
             journal_mode=self.journal_mode,
             outer_stack=self._outer_stack,
         )
+
+    @property
+    def version_table_name(self):
+        """Name of the table that tracks the per-table generation counter."""
+        return self.tablename + '__version'
+
+    def _bump_generation(self):
+        """Advance the generation counter of this table by one.
+
+        Called inside the same transaction as every value write, so a token
+        handed out before the write can never match the row again -- even when
+        the new value happens to be equal to the old one.
+        """
+        BUMP_GENERATION = (
+            'INSERT INTO "%s" (tablename, generation) VALUES (?, 1) '
+            'ON CONFLICT(tablename) DO UPDATE SET generation = generation + 1'
+        ) % self.version_table_name
+        self.conn.execute(BUMP_GENERATION, (self.tablename,))
 
     def __enter__(self):
         if not hasattr(self, 'conn') or self.conn is None:
@@ -311,6 +368,7 @@ class SqliteDict(DictClass):
 
         ADD_ITEM = 'REPLACE INTO "%s" (key, value) VALUES (?,?)' % self.tablename
         self.conn.execute(ADD_ITEM, (self.encode_key(key), self.encode(value)))
+        self._bump_generation()
         if self.autocommit:
             self.commit()
 
@@ -322,8 +380,110 @@ class SqliteDict(DictClass):
             raise KeyError(key)
         DEL_ITEM = 'DELETE FROM "%s" WHERE key = ?' % self.tablename
         self.conn.execute(DEL_ITEM, (self.encode_key(key),))
+        self._bump_generation()
         if self.autocommit:
             self.commit()
+
+    def peek(self, key):
+        """Read ``key`` without removing it, returning a value and a credential.
+
+        The returned :class:`Token` is bound to the generation of the key at
+        this exact read. Hand it to :meth:`take` later to consume the entry,
+        which will only succeed if the key was not modified in the meantime.
+
+        Reading here does not mutate the dictionary, so it works on a
+        read-only instance as well.
+
+        :raises KeyError: if ``key`` is not present.
+        """
+        encoded_key = self.encode_key(key)
+        if self._has_version_table():
+            PEEK_ITEM = (
+                'SELECT t.value, v.generation FROM "%s" AS t '
+                'JOIN "%s" AS v ON v.tablename = ? '
+                'WHERE t.key = ?'
+            ) % (self.tablename, self.version_table_name)
+            row = self.conn.select_one(PEEK_ITEM, (self.tablename, encoded_key))
+        else:
+            # Read-only/legacy database without a version table: the value is
+            # still readable, but no generation can be observed. Such a token
+            # can never be consumed (take refuses to write anyway).
+            GET_ITEM = 'SELECT value FROM "%s" WHERE key = ?' % self.tablename
+            row = self.conn.select_one(GET_ITEM, (encoded_key,))
+            row = None if row is None else (row[0], None)
+        if row is None:
+            raise KeyError(key)
+        value, generation = row
+        return self.decode(value), Token(self.tablename, key, generation)
+
+    def _has_version_table(self):
+        HAS_VERSION_TABLE = (
+            'SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?'
+        )
+        return self.conn.select_one(
+            HAS_VERSION_TABLE, ('table', self.version_table_name),
+        ) is not None
+
+    def take(self, token):
+        """Atomically remove the entry referenced by ``token``.
+
+        The delete succeeds only when the key still exists and its generation
+        is exactly the one captured in ``token``. Any intervening write from
+        this or another connection -- including deleting and recreating the
+        key, or writing the very same value back -- advances the generation and
+        therefore makes the token stale.
+
+        :raises RuntimeError: if the instance is read-only.
+        :raises StaleTokenError: if ``token`` no longer matches the current
+            generation (a :class:`KeyError` subclass). The current value is
+            left untouched and remains readable.
+        :returns: the value that was actually deleted.
+        """
+        if self.flag == 'r':
+            raise RuntimeError('Refusing to delete from read-only SqliteDict')
+
+        if not isinstance(token, Token) or token.tablename != self.tablename:
+            raise StaleTokenError(token)
+        if token.generation is None:
+            raise StaleTokenError(token)
+
+        key = token.key
+        # Read the value while we still hold the generation captured in the
+        # token. A concurrent connection cannot interleave between the queued
+        # requests below: the worker thread runs them back to back, and the
+        # DELETE's generation predicate is what actually guarantees the value
+        # still belongs to this exact read.
+        PEEK_ITEM = (
+            'SELECT t.value FROM "%s" AS t '
+            'JOIN "%s" AS v ON v.tablename = ? '
+            'WHERE t.key = ? AND v.generation = ?'
+        ) % (self.tablename, self.version_table_name)
+        value_row = self.conn.select_one(
+            PEEK_ITEM,
+            (self.tablename, self.encode_key(key), token.generation),
+        )
+
+        TAKE_ITEM = (
+            'DELETE FROM "%s" WHERE key = ? AND ('
+            'SELECT generation FROM "%s" WHERE tablename = ?'
+            ') = ?'
+        ) % (self.tablename, self.version_table_name)
+        self.conn.execute(
+            TAKE_ITEM,
+            (self.encode_key(key), self.tablename, token.generation),
+        )
+        deleted = self.conn.select_one('SELECT changes()')[0]
+
+        # Zero rows deleted means the key vanished or its generation moved on:
+        # a side-update happened between peek() and take(). The value read
+        # above is only returned when the guarded delete actually matched.
+        if not deleted:
+            raise StaleTokenError(key)
+
+        self._bump_generation()
+        if self.autocommit:
+            self.commit()
+        return self.decode(value_row[0])
 
     def update(self, items=(), **kwds):
         if self.flag == 'r':
@@ -337,6 +497,8 @@ class SqliteDict(DictClass):
 
         UPDATE_ITEMS = 'REPLACE INTO "%s" (key, value) VALUES (?, ?)' % self.tablename
         self.conn.executemany(UPDATE_ITEMS, items)
+        for _ in items:
+            self._bump_generation()
         if kwds:
             self.update(kwds)
         if self.autocommit:
@@ -353,6 +515,7 @@ class SqliteDict(DictClass):
         CLEAR_ALL = 'DELETE FROM "%s";' % self.tablename
         self.conn.commit()
         self.conn.execute(CLEAR_ALL)
+        self._bump_generation()
         self.conn.commit()
 
     @staticmethod
@@ -360,7 +523,12 @@ class SqliteDict(DictClass):
         """get the names of the tables in an sqlite db as a list"""
         if not os.path.isfile(filename):
             raise IOError('file %s does not exist' % (filename))
-        GET_TABLENAMES = 'SELECT name FROM sqlite_master WHERE type="table"'
+        # Hide the internal "<table>__version" bookkeeping tables used by the
+        # generation-bound peek/take API; callers only expect user tables.
+        GET_TABLENAMES = (
+            'SELECT name FROM sqlite_master '
+            "WHERE type = 'table' AND name NOT LIKE '%\\_\\_version' ESCAPE '\\'"
+        )
         with sqlite3.connect(filename) as conn:
             cursor = conn.execute(GET_TABLENAMES)
             res = cursor.fetchall()

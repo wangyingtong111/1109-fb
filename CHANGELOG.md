@@ -1,5 +1,15 @@
 # Changes
 
+## Unreleased
+
+- Added a generation-bound take API: `SqliteDict.peek(key)` returns the value
+  plus an opaque `Token`, and `SqliteDict.take(token)` atomically removes the
+  entry only when its generation is still the one that was read. A side update
+  from another connection -- including writing the identical value back, or
+  deleting and recreating the key -- makes the token stale and raises
+  `StaleTokenError` (a `KeyError` subclass), leaving the current value readable.
+  Existing read (`db[key]`) and delete (`del db[key]`) behavior is unchanged.
+
 ## 2.1.0, 2022-12-03
 
 - Introduced weak references (PR [#165](https://github.com/RaRe-Technologies/sqlitedict/pull/165), [@mpenkov](https://github.com/mpenkov))
