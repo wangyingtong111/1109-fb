@@ -3,6 +3,15 @@
 ## xxxx.yy.zz Version x.y.z
 
 - 🤖 Honor supplied executors regardless of their truth value.
+- 🤖 Distinguish owned from borrowed executors in `ExecutorEventEmitter`
+  - A supplied executor is treated as borrowed: `shutdown` no longer closes
+    it, and instead waits only for the work that emitter submitted, so other
+    users of a shared pool keep submitting
+  - An emitter that created its own executor still shuts that executor down as before
+  - Add `wait_for_complete` and the `complete` property, matching `AsyncIOEventEmitter`
+  - After `shutdown`, emits no longer schedule new work, while submitted
+    results and `error` callbacks keep their original attribution and remain
+    readable
 
 ## 2026/11/14 Version 16.1.0
 
