@@ -2,6 +2,7 @@
 
 ## xxxx.yy.zz Version x.y.z
 
+- 🤖 Add `EventEmitter#add_listeners` for atomic group registration, with synchronous rollback when a `new_listener` handler rejects an entry.
 - 🤖 Honor supplied executors regardless of their truth value.
 
 ## 2026/11/14 Version 16.1.0

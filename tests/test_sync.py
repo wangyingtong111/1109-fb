@@ -370,3 +370,136 @@ def test_if_serializable():
     ee_copy = loads(dumps(ee))
     assert ee._lock
     assert ee_copy._lock
+
+
+def test_add_listeners():
+    """`add_listeners()` registers a group of handlers at once."""
+
+    call_me = Mock()
+    new_listener_calls = []
+    ee = EventEmitter()
+
+    ee.on("new_listener", lambda event, f: new_listener_calls.append((event, f)))
+
+    def data_handler(data):
+        call_me(data)
+
+    def ready_handler():
+        call_me("ready")
+
+    ee.add_listeners(
+        [
+            ("data", data_handler, False),
+            ("ready", ready_handler, True),
+        ]
+    )
+
+    assert ee.event_names() == {"new_listener", "data", "ready"}
+    assert ee.listeners("data") == [data_handler]
+    assert ee.listeners("ready") == [ready_handler]
+    assert new_listener_calls == [("data", data_handler), ("ready", ready_handler)]
+
+    ee.emit("data", "emitter is emitted!")
+    call_me.assert_called_once_with("emitter is emitted!")
+
+    # The `once` entry removes itself after firing
+    ee.emit("ready")
+    assert ee.listeners("ready") == []
+    assert call_me.call_count == 2
+
+
+def test_add_listeners_rolls_back_on_rejection():
+    """A `new_listener` rejection fails the whole group, restoring prior
+    state while keeping listeners other code registered independently.
+    """
+
+    ee = EventEmitter()
+    once_calls = []
+    observer_calls = []
+
+    def once_handler():
+        once_calls.append("once")
+
+    # Pre-existing state the group will overwrite
+    ee.once("event", once_handler)
+
+    def rejected_handler():
+        pass
+
+    def permanent_handler():
+        pass
+
+    def observer():
+        observer_calls.append("observer")
+
+    def gatekeeper(event, f):
+        if event == "rejected":
+            # Independently registered listeners survive the rollback
+            ee.on("third", observer)
+            raise PyeeTestException("nope")
+
+    ee.on("new_listener", gatekeeper)
+
+    with raises(PyeeTestException):
+        ee.add_listeners(
+            [
+                ("event", permanent_handler, False),
+                ("rejected", rejected_handler, False),
+            ]
+        )
+
+    # The rollback is visible synchronously, with no event loop turns
+    assert ee.listeners("event") == [once_handler]
+    assert ee.listeners("rejected") == []
+    assert ee.listeners("third") == [observer]
+
+    # The overwritten `once` registration was restored, so it fires
+    # exactly once
+    assert ee.emit("event") is True
+    assert once_calls == ["once"]
+    assert ee.emit("event") is False
+    assert once_calls == ["once"]
+
+    # The observer the callback registered independently still works
+    assert ee.emit("third") is True
+    assert observer_calls == ["observer"]
+
+
+def test_add_listeners_rollback_restores_overwritten_entries():
+    """Rollback restores entries the group overwrote and removes entries
+    the group added, even for the same handler on the same event.
+    """
+
+    ee = EventEmitter()
+    calls = []
+
+    def handler():
+        calls.append("handler")
+
+    ee.once("event", handler)
+
+    def gatekeeper(event, f):
+        if event == "other":
+            raise PyeeTestException("nope")
+
+    ee.on("new_listener", gatekeeper)
+
+    def other_handler():
+        pass
+
+    with raises(PyeeTestException):
+        ee.add_listeners(
+            [
+                ("event", handler, False),
+                ("other", other_handler, False),
+            ]
+        )
+
+    # The batch's permanent registration of `handler` overwrote the
+    # `once` wrapper; rollback restores the wrapper, not the batch value
+    assert ee.listeners("event") == [handler]
+    assert ee.event_names() == {"event", "new_listener"}
+
+    assert ee.emit("event") is True
+    assert calls == ["handler"]
+    assert ee.emit("event") is False

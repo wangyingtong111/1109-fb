@@ -1,5 +1,5 @@
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from threading import Lock
 from typing import (
     Any,
@@ -177,6 +177,98 @@ class EventEmitter:
                 self._events[event] = OrderedDict()
             self._events[event][k] = v
 
+    def add_listeners(
+        self: Self,
+        handlers: Iterable[tuple[str, Callable, bool]],
+    ) -> None:
+        """Registers a group of handlers as a single, atomic operation.
+
+        Each entry is an `(event, f, once)` triple, where `event` is the
+        event name, `f` is the handler, and `once` mirrors
+        `EventEmitter#once` when `True` and `EventEmitter#on` when
+        `False`:
+
+        ```py
+        ee.add_listeners([
+            ("data", data_handler, False),
+            ("ready", ready_handler, True),
+        ])
+        ```
+
+        Entries are registered in order, and `new_listener` fires for each
+        entry exactly as it does for `on` and `once`. If a `new_listener`
+        handler raises, the whole group fails: entries the group added are
+        removed and entries the group overwrote are restored to their
+        previous handlers, synchronously, before the exception propagates.
+        Listeners that other code registered independently---including
+        listeners registered by `new_listener` handlers while the group
+        was being added---are left untouched.
+
+        Args:
+            handlers: An iterable of `(event, f, once)` triples to
+                register as one atomic group.
+
+        Raises:
+            Exception: Whatever a `new_listener` handler raised. The
+                emitter is restored to its prior state before the
+                exception propagates.
+        """
+        # Journals the first pre-batch state and the latest batch value
+        # for each (event, handler) pair the group touches, so rollback
+        # can tell entries the group overwrote apart from entries the
+        # group added, and can tell both apart from entries other code
+        # changed after the group touched them.
+        journal: dict[tuple[str, Callable], list[Any]] = {}
+        try:
+            for event, f, once in handlers:
+                v = self._once_handler(event, f) if once else f
+                self._add_event_handler_journaled(event, f, v, journal)
+        except BaseException:
+            self._rollback_listeners(journal)
+            raise
+
+    def _add_event_handler_journaled(
+        self: Self,
+        event: str,
+        k: Callable,
+        v: Callable,
+        journal: dict[tuple[str, Callable], list[Any]],
+    ) -> None:
+        # Fire 'new_listener' *before* adding the new listener!
+        self.emit("new_listener", event, k)
+
+        with self._lock:
+            if event not in self._events:
+                self._events[event] = OrderedDict()
+            handlers = self._events[event]
+            key = (event, k)
+            if key in journal:
+                journal[key][2] = v
+            elif k in handlers:
+                journal[key] = [True, handlers[k], v]
+            else:
+                journal[key] = [False, None, v]
+            handlers[k] = v
+
+    def _rollback_listeners(
+        self: Self,
+        journal: dict[tuple[str, Callable], list[Any]],
+    ) -> None:
+        with self._lock:
+            for event, k in reversed(list(journal.keys())):
+                had_old, old, new = journal[(event, k)]
+                handlers = self._events.get(event)
+                if handlers is None or handlers.get(k) is not new:
+                    # Other code touched this entry after the group did;
+                    # leave it alone.
+                    continue
+                if had_old:
+                    handlers[k] = old
+                else:
+                    del handlers[k]
+                    if not handlers:
+                        del self._events[event]
+
     def _emit_run(
         self: Self,
         f: Callable,
@@ -279,28 +371,31 @@ class EventEmitter:
         """
 
         def _wrapper(f: Callable) -> Callable:
-            def g(
-                *args: Any,
-                **kwargs: Any,
-            ) -> Any:
-                with self._lock:
-                    # Check that the event wasn't removed already right
-                    # before the lock
-                    if event in self._events and f in self._events[event]:
-                        self._remove_listener(event, f)
-                    else:
-                        return None
-                # f may return a coroutine, so we need to return that
-                # result here so that emit can schedule it
-                return f(*args, **kwargs)
-
-            self._add_event_handler(event, f, g)
+            self._add_event_handler(event, f, self._once_handler(event, f))
             return f
 
         if f is None:
             return _wrapper
         else:
             return _wrapper(f)
+
+    def _once_handler(self: Self, event: str, f: Callable) -> Callable:
+        def g(
+            *args: Any,
+            **kwargs: Any,
+        ) -> Any:
+            with self._lock:
+                # Check that the event wasn't removed already right
+                # before the lock
+                if event in self._events and f in self._events[event]:
+                    self._remove_listener(event, f)
+                else:
+                    return None
+            # f may return a coroutine, so we need to return that
+            # result here so that emit can schedule it
+            return f(*args, **kwargs)
+
+        return g
 
     def _remove_listener(self: Self, event: str, f: Callable) -> None:
         """Naked unprotected removal."""
