@@ -14,6 +14,7 @@ from sentry_sdk.client import Client, NonRecordingClient
 from sentry_sdk.scope import (
     Scope,
     ScopeType,
+    collect_breadcrumbs,
     register_external_propagation_context,
     remove_external_propagation_context,
     use_isolation_scope,
@@ -315,6 +316,82 @@ def test_fork():
     forked_scope = scope.fork()
 
     assert scope != forked_scope
+
+
+def test_collect_breadcrumbs_dedupes_inherited(sentry_init):
+    sentry_init()
+
+    root = Scope()
+    root.add_breadcrumb(message="start")
+    child = root.fork()
+    # Same message text, but a distinct record emitted by the child task.
+    child.add_breadcrumb(message="start")
+
+    collection = collect_breadcrumbs(child, root)
+
+    # The inherited record shows up only once, the child's own record is
+    # kept as well, and the order matches the order of observation.
+    assert collection.values == [root._breadcrumbs[0], child._breadcrumbs[-1]]
+    assert collection.inherited == [root._breadcrumbs[0]]
+
+
+def test_collect_breadcrumbs_truncated_counts_distinct_records(sentry_init):
+    sentry_init(max_breadcrumbs=2)
+
+    root = Scope()
+    for i in range(4):
+        root.add_breadcrumb(message=str(i))
+    assert root._n_breadcrumbs_truncated == 2
+
+    child = root.fork()
+    child.add_breadcrumb(message="one more")
+    assert child._n_breadcrumbs_truncated == 3
+
+    collection = collect_breadcrumbs(child, root)
+
+    # Three distinct breadcrumbs hit the capacity limit. The child's
+    # truncation count includes the one inherited from the root, so the
+    # counts must not be summed.
+    assert collection.truncated == 3
+
+
+def test_collect_breadcrumbs_ignores_before_breadcrumb_rejects(sentry_init):
+    sentry_init(
+        max_breadcrumbs=1,
+        before_breadcrumb=lambda crumb, hint: None,
+    )
+
+    scope = Scope()
+    scope.add_breadcrumb(message="dropped")
+
+    collection = collect_breadcrumbs(scope)
+
+    assert collection.values == []
+    assert collection.truncated == 0
+    assert collection.inherited == []
+
+
+def test_breadcrumb_collection_apply_to_event(sentry_init):
+    sentry_init()
+
+    root = Scope()
+    root.add_breadcrumb(message="start")
+    child = root.fork()
+
+    collection = collect_breadcrumbs(child, root)
+    event = {}
+    collection.apply_to_event(event)
+
+    assert event["breadcrumbs"]["values"] == [root._breadcrumbs[0]]
+    assert event["breadcrumbs"]["inherited"] == [root._breadcrumbs[0]]
+
+    # The task finishes later and records more breadcrumbs. The already
+    # delivered event must not gain new breadcrumbs through the shared
+    # records.
+    child.add_breadcrumb(message="done")
+    collect_breadcrumbs(child, root)
+
+    assert event["breadcrumbs"]["values"] == [root._breadcrumbs[0]]
 
 
 def test_get_global_scope_tags():

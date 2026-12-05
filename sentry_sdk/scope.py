@@ -57,6 +57,7 @@ if TYPE_CHECKING:
         List,
         Optional,
         ParamSpec,
+        Set,
         Tuple,
         TypeVar,
         Union,
@@ -1714,6 +1715,110 @@ class Scope:
             del self._attributes[attribute]
         except KeyError:
             pass
+
+
+def _breadcrumb_sort_timestamp(crumb: "Breadcrumb") -> "Any":
+    timestamp = crumb.get("timestamp")
+    if isinstance(timestamp, str):
+        return datetime_from_isoformat(timestamp)
+    return timestamp
+
+
+class BreadcrumbCollection:
+    """
+    The merged view of the breadcrumb buffers of multiple scopes.
+
+    Scopes that were forked from each other share the breadcrumb records
+    that already existed at fork time. Merging their buffers naively would
+    report those inherited records once per scope. This collection keeps
+    every shared record exactly once, while distinct records with identical
+    content (for instance two tasks logging the same message) are all
+    preserved.
+    """
+
+    def __init__(
+        self,
+        values: "List[Breadcrumb]",
+        truncated: int,
+        inherited: "List[Breadcrumb]",
+    ) -> None:
+        #: The merged breadcrumbs, each registered record exactly once,
+        #: sorted by timestamp.
+        self.values = values
+
+        #: The number of distinct breadcrumbs that were dropped because
+        #: they exceeded the breadcrumb capacity of one of the scopes.
+        self.truncated = truncated
+
+        #: The records that were registered in more than one of the
+        #: collected scopes (for instance inherited through forking).
+        self.inherited = inherited
+
+    def apply_to_event(self, event: "Event") -> "Event":
+        """
+        Applies the merged breadcrumbs to the given event.
+
+        The event receives its own snapshot of the merged data, so
+        breadcrumbs recorded after this call are not retroactively added
+        to events that were already delivered.
+        """
+        breadcrumbs = event.setdefault("breadcrumbs", {})
+
+        # This check is just for mypy -
+        if not isinstance(breadcrumbs, AnnotatedValue):
+            breadcrumbs.setdefault("values", []).extend(self.values)
+            if self.truncated:
+                breadcrumbs["truncated"] = self.truncated
+            if self.inherited:
+                breadcrumbs["inherited"] = list(self.inherited)
+
+        return event
+
+
+def collect_breadcrumbs(*scopes: "Scope") -> "BreadcrumbCollection":
+    """
+    Merges the breadcrumb buffers of the given scopes into a single
+    :class:`BreadcrumbCollection`.
+
+    Breadcrumb records are deduplicated by identity: records shared by
+    several scopes (for instance because one scope was forked from the
+    other) are reported only once, while distinct records are all kept,
+    even if their content is identical. The merged records are sorted by
+    timestamp so their order matches the order in which they were
+    recorded.
+
+    Records that were rejected by ``before_breadcrumb`` never entered a
+    buffer and are therefore not part of the collection or its statistics.
+
+    The ``truncated`` count is the number of distinct breadcrumbs that hit
+    a scope's capacity limit. Since a forked scope inherits its parent's
+    truncation count, the counts of related scopes overlap, and the
+    maximum (rather than the sum) is reported.
+    """
+    seen: "Set[int]" = set()
+    seen_inherited: "Set[int]" = set()
+    values: "List[Breadcrumb]" = []
+    inherited: "List[Breadcrumb]" = []
+    truncated = 0
+
+    for scope in scopes:
+        for crumb in scope._breadcrumbs:
+            marker = id(crumb)
+            if marker in seen:
+                if marker not in seen_inherited:
+                    seen_inherited.add(marker)
+                    inherited.append(crumb)
+                continue
+            seen.add(marker)
+            values.append(crumb)
+        truncated = max(truncated, scope._n_breadcrumbs_truncated)
+
+    try:
+        values.sort(key=_breadcrumb_sort_timestamp)
+    except Exception as err:
+        logger.debug("Error when sorting breadcrumbs", exc_info=err)
+
+    return BreadcrumbCollection(values, truncated, inherited)
 
 
 @contextmanager
