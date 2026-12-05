@@ -1738,6 +1738,72 @@ The path is encoded if needed.
          >>> base.join(URL('//python.org/page.html'))
          URL('http://python.org/page.html')
 
+Join caching keys
+-----------------
+
+Joining the same batch of references against many base URLs can reuse its
+results, but :meth:`URL.__eq__` and :meth:`URL.__hash__` are not precise
+enough to key that cache on: two URLs that compare equal can resolve a
+reference differently. :meth:`URL.join_base_key` and
+:meth:`URL.join_ref_key` return the exact identities :meth:`URL.join`
+reads, as plain hashable tuples built from the stored components, without
+joining the reference or serializing either URL.
+
+.. method:: URL.join_base_key()
+
+   Return a hashable key for this URL used as a :meth:`URL.join` base.
+   It covers the scheme, authority, path, query and the compatibility
+   mode that a join reads from the base. The fragment is not part of the
+   key because a base never contributes its fragment, and an explicit
+   empty query stays distinct from a missing query:
+
+   .. doctest::
+
+      >>> base = URL('http://host.example/dir/a.html?base=one#frag')
+      >>> other = URL('http://host.example/dir/a.html?base=one#other')
+      >>> base.join_base_key() == other.join_base_key()
+      True
+      >>> URL('http://host.example/path?').join_base_key() != (
+      ...     URL('http://host.example/path').join_base_key()
+      ... )
+      True
+
+   .. versionadded:: 1.26
+
+.. method:: URL.join_ref_key()
+
+   Return a hashable key for this URL used as a :meth:`URL.join`
+   reference. It covers every stored component, the mask of present but
+   empty components, the mode, and the path :meth:`URL.join` reads when
+   it differs from the parsed path, such as for ``"http:g"``. References
+   that print the same text and compare equal therefore stay separate
+   when they resolve differently:
+
+   .. doctest::
+
+      >>> short = URL('file:page.html')
+      >>> full = URL('file:///page.html')
+      >>> str(short) == str(full) and short == full
+      True
+      >>> short.join_ref_key() != full.join_ref_key()
+      True
+      >>> base = URL('file:///dir/index.html')
+      >>> base.join(short)
+      URL('file:///dir/page.html')
+      >>> base.join(full)
+      URL('file:///page.html')
+
+   Replacing the query or the fragment keeps the join identity, so a key
+   follows such a derived reference, and both keys survive pickling:
+
+   .. doctest::
+
+      >>> ref = URL('http:g')
+      >>> ref.with_fragment('frag').join_ref_key()[7]
+      'g'
+
+   .. versionadded:: 1.26
+
 Human readable representation
 -----------------------------
 

@@ -2645,6 +2645,73 @@ class URL:
             self._scheme, netloc, "/".join(parts), query, fragment, self._mode
         )
 
+    def join_base_key(self) -> "tuple[str, str, str, str, int, Mode]":
+        """Return the identity of this URL as a base for :meth:`join`.
+
+        The key holds exactly the components :meth:`join` reads from a
+        base: the scheme, the authority, the path as written (the whole
+        path, since the last segment is dropped when a relative path is
+        merged), the query and whether it is present, and the
+        compatibility mode, which decides how the reference is resolved.
+        An explicit empty query (``"?"``) is distinguished from a missing
+        one through the empty-component mask.
+
+        The fragment is not part of the key: a base never contributes its
+        fragment to a joined URL. Two bases differing only in the fragment
+        therefore share one key, while bases differing in a component
+        :meth:`join` reads, including the query, do not.
+
+        The key is independent of :meth:`URL.__eq__` and :meth:`URL.__hash__`,
+        which ignore the mode, so URLs that compare equal still get
+        distinct keys when :meth:`join` would resolve a reference
+        differently. It is a plain hashable tuple of the stored components,
+        so building it does not join the reference or serialize the URL.
+        """
+        return (
+            self._scheme,
+            self._netloc,
+            self._path,
+            self._query,
+            self._empty & (EMPTY_AUTHORITY | EMPTY_QUERY),
+            self._mode,
+        )
+
+    def join_ref_key(
+        self,
+    ) -> "tuple[str, str, str, str, str, int, Mode, str | None, bool]":
+        """Return the parsing identity of this URL as a join reference.
+
+        The key holds every component :meth:`join` reads from the
+        reference: the scheme, authority, path, query and fragment as
+        stored, the mask of present-but-empty components, and the
+        compatibility mode. It also keeps the path :meth:`join` reads
+        instead of the parsed path when the two differ, such as the
+        relative path of ``"http:g"`` or a path with ``"\\\\"`` read as
+        ``"/"`` in WHATWG mode, and whether such a join path exists, which
+        switches :meth:`join` to its special-reference handling.
+
+        This distinguishes references that print the same text and compare
+        equal but resolve differently, for example ``URL("file:page.html")``
+        and ``URL("file:///page.html")`` in WHATWG mode. Replacing the
+        query or the fragment, including through pickling, keeps the join
+        path and the rest of the identity, so the key follows it.
+
+        Like :meth:`join_base_key`, this is a plain hashable tuple of the
+        stored components and does not perform a join or serialize the URL.
+        """
+        join_path = self._cache.get("_join_path")
+        return (
+            self._scheme,
+            self._netloc,
+            self._path,
+            self._query,
+            self._fragment,
+            self._empty,
+            self._mode,
+            join_path,
+            join_path is not None,
+        )
+
     def join(self, url: "URL") -> "URL":
         """Join URLs
 

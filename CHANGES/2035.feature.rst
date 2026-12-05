@@ -1,0 +1,8 @@
+Added :meth:`URL.join_base_key() <yarl.URL.join_base_key>` and
+:meth:`URL.join_ref_key() <yarl.URL.join_ref_key>`, hashable tuples that
+identify what :meth:`URL.join() <yarl.URL.join>` reads from a base URL and
+from a reference. The keys distinguish references that compare equal but
+resolve differently, follow the compatibility mode, keep an explicit empty
+query separate from a missing one, and do not change :meth:`URL.__eq__` or
+:meth:`URL.__hash__`.
+-- by :user:`webknjaz`.
