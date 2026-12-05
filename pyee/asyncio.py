@@ -1,10 +1,32 @@
-from asyncio import AbstractEventLoop, Future, ensure_future, iscoroutine, wait
-from collections.abc import Callable
+from asyncio import (
+    AbstractEventLoop,
+    Event,
+    Future,
+    ensure_future,
+    gather,
+    iscoroutine,
+    wait,
+)
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar, Token
 from typing import Any, Self, cast
 
 from pyee.base import EventEmitter
 
 __all__ = ["AsyncIOEventEmitter"]
+
+
+class _Chain:
+    """Outstanding work started by one top-level emit."""
+
+    def __init__(self) -> None:
+        self.pending: set[object] = set()
+        self.complete: Event = Event()
+
+    def begin(self) -> object:
+        token = object()
+        self.pending.add(token)
+        return token
 
 
 class AsyncIOEventEmitter(EventEmitter):
@@ -34,6 +56,11 @@ class AsyncIOEventEmitter(EventEmitter):
     In other words, you do not have to await any results from emit, and the
     coroutine is scheduled in a fire-and-forget fashion.
 
+    Use `emit_and_wait` when you want to wait for the work started by one
+    emit, including events emitted by its handlers. Use `wait_for_complete`
+    to drain all work that is active when it is called, such as during
+    shutdown.
+
     Args:
         loop: Optional event loop passed to `asyncio.ensure_future` when scheduling
             coroutine handlers.
@@ -43,6 +70,43 @@ class AsyncIOEventEmitter(EventEmitter):
         super().__init__()
         self._loop: AbstractEventLoop | None = loop
         self._waiting: set[Future] = set()
+        self._active_chains: set[_Chain] = set()
+        self._chain: ContextVar[_Chain | None] = ContextVar(
+            f"pyee_emitter_chain_{id(self)}", default=None
+        )
+
+    def _new_chain(self: Self) -> _Chain:
+        chain = _Chain()
+        self._active_chains.add(chain)
+        return chain
+
+    def _finish_work(self: Self, chain: _Chain, token: object) -> None:
+        chain.pending.discard(token)
+        if chain.pending or chain not in self._active_chains:
+            return
+        self._active_chains.remove(chain)
+        chain.complete.set()
+
+    def _abort_chain(self: Self, chain: _Chain) -> None:
+        chain.pending.clear()
+        if chain in self._active_chains:
+            self._active_chains.remove(chain)
+            chain.complete.set()
+
+    def _dispatch(
+        self: Self,
+        event: str,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        chain: _Chain,
+    ) -> bool:
+        token = chain.begin()
+        context_token: Token[_Chain | None] = self._chain.set(chain)
+        try:
+            return super().emit(event, *args, **kwargs)
+        finally:
+            self._chain.reset(context_token)
+            self._finish_work(chain, token)
 
     def emit(
         self: Self,
@@ -85,7 +149,10 @@ class AsyncIOEventEmitter(EventEmitter):
                 and the first positional argument is missing or is not an
                 `Exception`.
         """
-        return super().emit(event, *args, **kwargs)
+        chain = self._chain.get()
+        if chain is None or chain not in self._active_chains:
+            chain = self._new_chain()
+        return self._dispatch(event, args, kwargs, chain)
 
     def _emit_run(
         self: Self,
@@ -93,6 +160,13 @@ class AsyncIOEventEmitter(EventEmitter):
         args: tuple[Any, ...],
         kwargs: dict[str, Any],
     ) -> None:
+        chain = self._chain.get()
+        context_token: Token[_Chain | None] | None = None
+        if chain is None or chain not in self._active_chains:
+            chain = self._new_chain()
+            context_token = self._chain.set(chain)
+        work = chain.begin()
+
         try:
             coro: Any = f(*args, **kwargs)
         except Exception as exc:  # noqa
@@ -112,21 +186,96 @@ class AsyncIOEventEmitter(EventEmitter):
             else:
                 return
 
+            future_work = chain.begin()
+
             def callback(f: Future) -> None:
                 self._waiting.discard(f)
 
-                if f.cancelled():
-                    return
+                error_token = self._chain.set(chain)
+                try:
+                    if f.cancelled():
+                        return
 
-                exc: BaseException | None = f.exception()
-                if exc is not None:
-                    self.emit("error", exc)
+                    exc: BaseException | None = f.exception()
+                    if exc is not None:
+                        self.emit("error", exc)
+                finally:
+                    self._chain.reset(error_token)
+                    self._finish_work(chain, future_work)
 
             fut.add_done_callback(callback)
             self._waiting.add(fut)
+        finally:
+            if context_token is not None:
+                self._chain.reset(context_token)
+            self._finish_work(chain, work)
 
-    async def wait_for_complete(self: Self) -> None:
-        """Waits for all pending tasks to complete. For example:
+    async def emit_and_wait(
+        self: Self,
+        event: str,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool:
+        """Emit `event` and wait for only the work it starts.
+
+        The returned value has the same meaning as `emit`. Work emitted by
+        handlers, including handlers that emit before or after an `await`,
+        belongs to the same chain. Unrelated events emitted while this call is
+        waiting are not part of that chain.
+
+        Example:
+
+        ```py
+        @ee.on('root')
+        async def root_handler():
+            await work()
+            ee.emit('child')
+
+        # Waits for root_handler and child_handler, but not unrelated work.
+        handled = await ee.emit_and_wait('root')
+        ```
+
+        Args:
+            event: Event name to emit.
+            args: Positional arguments passed to each handler.
+            kwargs: Keyword arguments passed to each handler.
+
+        Returns:
+            `True` if any handlers are attached to `event`, otherwise
+                `False`.
+        """
+        chain = self._new_chain()
+        handled = self._dispatch(event, args, kwargs, chain)
+        await chain.complete.wait()
+        return handled
+
+    async def wait_for_emit(
+        self: Self,
+        event: str,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool:
+        """Emit `event` and wait for its chain to complete.
+
+        This is an alias for `emit_and_wait`.
+
+        Args:
+            event: Event name to emit.
+            args: Positional arguments passed to each handler.
+            kwargs: Keyword arguments passed to each handler.
+
+        Returns:
+            `True` if any handlers are attached to `event`, otherwise
+                `False`.
+        """
+        return await self.emit_and_wait(event, *args, **kwargs)
+
+    def wait_for_complete(self: Self) -> Awaitable[None]:
+        """Waits for the work that is pending when this method is called.
+
+        Work emitted by those handlers is included, recursively. Independent
+        events emitted after this method is called do not extend the wait.
+        For example:
 
         ```py
         @ee.on('event')
@@ -142,9 +291,21 @@ class AsyncIOEventEmitter(EventEmitter):
         ```
 
         This is useful if you're attempting a graceful shutdown of your
-        application and want to ensure all coroutines have completed execution
-        beforehand.
+        application and want to ensure all coroutines that are currently
+        running have completed execution beforehand. To wait for one emit and
+        its descendants instead, use `emit_and_wait`.
         """
+        chains = list(self._active_chains)
+        if chains:
+            return self._wait_for_chains(chains)
+        return self._drain()
+
+    async def _wait_for_chains(self: Self, chains: list[_Chain]) -> None:
+        await gather(*(chain.complete.wait() for chain in chains))
+
+    async def _drain(self: Self) -> None:
+        # Keep the original drain behavior when no chain is active yet. This
+        # covers callers that start a waiter immediately before emitting.
         while self._waiting:
             await wait(self._waiting)
 
@@ -172,6 +333,8 @@ class AsyncIOEventEmitter(EventEmitter):
             if not fut.done() and not fut.cancelled():
                 fut.cancel()
         self._waiting.clear()
+        for chain in list(self._active_chains):
+            self._abort_chain(chain)
 
     @property
     def complete(self: Self) -> bool:
@@ -199,4 +362,4 @@ class AsyncIOEventEmitter(EventEmitter):
         Returns:
             `True` when no handler futures are pending, otherwise `False`.
         """
-        return not self._waiting
+        return not self._waiting and not self._active_chains

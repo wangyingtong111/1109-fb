@@ -3,6 +3,10 @@
 ## xxxx.yy.zz Version x.y.z
 
 - 🤖 Honor supplied executors regardless of their truth value.
+- 🤖 Add per-emit chain waiting to `AsyncIOEventEmitter`, including work emitted
+  by handlers before and after `await`.
+- 🤖 Make `AsyncIOEventEmitter.wait_for_complete` drain the work active when it
+  is called without waiting for unrelated events emitted later.
 
 ## 2026/11/14 Version 16.1.0
 

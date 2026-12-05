@@ -367,3 +367,237 @@ async def test_error_does_not_check_exception_truthiness(
     assert len(received) == 1
     assert received[0] is error
     assert ee.complete
+
+
+@pytest.mark.asyncio
+async def test_emit_and_wait_drains_nested_handlers() -> None:
+    ee = AsyncIOEventEmitter(loop=get_running_loop())
+
+    release_root = asyncio.Event()
+    after_started = asyncio.Event()
+    release_after = asyncio.Event()
+    seen: list[str] = []
+
+    @ee.on("before")
+    async def before() -> None:
+        seen.append("before")
+
+    @ee.on("after")
+    async def after() -> None:
+        after_started.set()
+        await release_after.wait()
+        seen.append("after")
+
+    @ee.on("root")
+    async def root() -> None:
+        ee.emit("before")
+        await release_root.wait()
+        ee.emit("after")
+
+    waiter = asyncio.create_task(ee.emit_and_wait("root"))
+
+    try:
+        release_root.set()
+        await after_started.wait()
+        await sleep(0)
+
+        assert not waiter.done()
+        assert "before" in seen
+
+        release_after.set()
+        await waiter
+    finally:
+        release_root.set()
+        release_after.set()
+        ee.cancel()
+
+    assert seen == ["before", "after"]
+    assert ee.complete
+
+
+@pytest.mark.asyncio
+async def test_emit_and_wait_ignores_unrelated_chains() -> None:
+    ee = AsyncIOEventEmitter(loop=get_running_loop())
+
+    root_started = asyncio.Event()
+    release_root = asyncio.Event()
+    child_done = asyncio.Event()
+    timer_started = asyncio.Event()
+    release_timer = asyncio.Event()
+    seen: list[str] = []
+
+    @ee.on("root")
+    async def root() -> None:
+        root_started.set()
+        await release_root.wait()
+        seen.append("root")
+        ee.emit("child")
+
+    @ee.on("child")
+    async def child() -> None:
+        seen.append("child")
+        child_done.set()
+
+    @ee.on("timer")
+    async def timer() -> None:
+        timer_started.set()
+        await release_timer.wait()
+        seen.append("timer")
+
+    root_waiter = asyncio.create_task(ee.emit_and_wait("root"))
+
+    try:
+        await root_started.wait()
+
+        timer_waiter = asyncio.create_task(ee.emit_and_wait("timer"))
+        await timer_started.wait()
+
+        release_root.set()
+        await child_done.wait()
+        await root_waiter
+
+        assert seen == ["root", "child"]
+        assert not timer_waiter.done()
+        assert not ee.complete
+
+        release_timer.set()
+        await timer_waiter
+    finally:
+        release_root.set()
+        release_timer.set()
+        ee.cancel()
+
+    assert seen == ["root", "child", "timer"]
+    assert ee.complete
+
+
+@pytest.mark.asyncio
+async def test_emit_and_wait_separates_same_named_chains() -> None:
+    ee = AsyncIOEventEmitter(loop=get_running_loop())
+
+    started = {1: asyncio.Event(), 2: asyncio.Event()}
+    release = {1: asyncio.Event(), 2: asyncio.Event()}
+    seen: list[int] = []
+
+    @ee.on("event")
+    async def event_handler(value: int) -> None:
+        started[value].set()
+        await release[value].wait()
+        seen.append(value)
+
+    first = asyncio.create_task(ee.emit_and_wait("event", 1))
+    second = asyncio.create_task(ee.emit_and_wait("event", 2))
+
+    try:
+        await started[1].wait()
+        await started[2].wait()
+
+        release[1].set()
+        await first
+
+        assert seen == [1]
+        assert not second.done()
+        assert not ee.complete
+
+        release[2].set()
+        await second
+    finally:
+        release[1].set()
+        release[2].set()
+        ee.cancel()
+
+    assert seen == [1, 2]
+    assert ee.complete
+
+
+@pytest.mark.asyncio
+async def test_emit_and_wait_drains_async_error_handler() -> None:
+    ee = AsyncIOEventEmitter(loop=get_running_loop())
+
+    error_started = asyncio.Event()
+    release_error = asyncio.Event()
+    errors: list[Exception] = []
+
+    @ee.on("event")
+    async def event_handler() -> NoReturn:
+        raise PyeeTestError()
+
+    @ee.on("error")
+    async def handle_error(exc: Exception) -> None:
+        error_started.set()
+        await release_error.wait()
+        errors.append(exc)
+
+    waiter = asyncio.create_task(ee.emit_and_wait("event"))
+
+    try:
+        await error_started.wait()
+        await sleep(0)
+
+        assert not waiter.done()
+        assert not ee.complete
+
+        release_error.set()
+        await waiter
+    finally:
+        release_error.set()
+        ee.cancel()
+
+    assert len(errors) == 1
+    assert isinstance(errors[0], PyeeTestError)
+    assert ee.complete
+
+
+@pytest.mark.asyncio
+async def test_wait_for_complete_uses_call_time_chains() -> None:
+    ee = AsyncIOEventEmitter(loop=get_running_loop())
+
+    root_started = asyncio.Event()
+    release_root = asyncio.Event()
+    child_done = asyncio.Event()
+    release_timer = asyncio.Event()
+    seen: list[str] = []
+
+    @ee.on("root")
+    async def root() -> None:
+        root_started.set()
+        await release_root.wait()
+        seen.append("root")
+        ee.emit("child")
+
+    @ee.on("child")
+    async def child() -> None:
+        seen.append("child")
+        child_done.set()
+
+    @ee.on("timer")
+    async def timer() -> None:
+        await release_timer.wait()
+        seen.append("timer")
+
+    ee.emit("root")
+    await root_started.wait()
+
+    waiter = asyncio.create_task(ee.wait_for_complete())
+    ee.emit("timer")
+
+    try:
+        release_root.set()
+        await child_done.wait()
+        for _ in range(8):
+            await sleep(0)
+
+        assert seen == ["root", "child"]
+        assert waiter.done()
+        assert not ee.complete
+
+        release_timer.set()
+        await waiter
+        await ee.wait_for_complete()
+    finally:
+        release_root.set()
+        release_timer.set()
+        ee.cancel()
+
+    assert seen == ["root", "child", "timer"]
+    assert ee.complete
