@@ -11,6 +11,11 @@ module Protocol
 		class ContinuationFrame < Frame
 			OPCODE = 0x0
 			
+			# @returns [Boolean] if the frame contains data.
+			def data?
+				true
+			end
+			
 			# Apply this frame to the specified connection.
 			def apply(connection)
 				connection.receive_continuation(self)

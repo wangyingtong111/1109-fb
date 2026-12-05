@@ -6,6 +6,7 @@
 # Copyright, 2021, by Aurora Nockert.
 
 require_relative "framer"
+require_relative "stream"
 
 module Protocol
 	module WebSocket
@@ -310,6 +311,23 @@ module Protocol
 			rescue ProtocolError => error
 				close(error.code, error.message)
 				raise
+			end
+			
+			# Read a message from the connection as a stream of fragments, which are delivered as they arrive over the wire. This is useful when processing large messages incrementally, as it allows you to start working on the message before it has been fully received. Control frames (e.g. ping) received in the middle of the message are handled as usual.
+			#
+			# If you don't want to receive the rest of the message, call {Stream#skip!} to discard the remaining frames and resume reading at the next message boundary.
+			#
+			# @returns [Stream | Nil] A stream of message fragments, or nil if the connection was closed.
+			def read_stream
+				@framer.flush
+				
+				while read_frame
+					unless @frames.empty?
+						return Stream.new(self)
+					end
+				end
+				
+				return nil
 			end
 		end
 	end

@@ -428,4 +428,137 @@ describe Protocol::WebSocket::Connection do
 			expect(frame.unpack).to be == "Hello World!"
 		end
 	end
+	
+	with "#read_stream" do
+		# "你" = "\xE4\xBD\xA0", "好" = "\xE5\xA5\xBD" in UTF-8.
+		let(:first_frame) do
+			# One complete character, followed by the first two bytes of the next one:
+			Protocol::WebSocket::TextFrame.new(false).tap{|frame| frame.pack("你".b + "好".b.byteslice(0, 2))}
+		end
+		
+		let(:ping_frame) do
+			Protocol::WebSocket::PingFrame.new.tap{|frame| frame.pack("Yo")}
+		end
+		
+		let(:last_frame) do
+			# The final byte which completes the second character:
+			Protocol::WebSocket::ContinuationFrame.new(true).tap{|frame| frame.pack("好".b.byteslice(2, 1))}
+		end
+		
+		it "delivers fragments of complete characters as frames arrive" do
+			client.write_frame(first_frame)
+			client.write_frame(ping_frame)
+			client.write_frame(last_frame)
+			
+			stream = connection.read_stream
+			
+			# The message as a whole is still a text message:
+			expect(stream).to be(:text?)
+			expect(stream.type).to be == :text
+			
+			received = Queue.new
+			resume = Queue.new
+			
+			consumer = Thread.new do
+				stream.each do |fragment|
+					received << fragment
+					# Pause the consumer so the test can inspect the state of the stream:
+					resume.pop
+				end
+				received << nil
+			end
+			
+			# The first fragment contains only the complete character:
+			fragment = received.pop
+			expect(fragment).to be == "你"
+			expect(fragment.encoding).to be == Encoding::UTF_8
+			
+			# Only the first physical frame has been read so far, proving fragments are delivered incrementally rather than being split up when the message completes:
+			expect(stream.frame_count).to be == 1
+			
+			resume << true
+			
+			# Once the remaining bytes arrive, the second character is completed:
+			expect(received.pop).to be == "好"
+			
+			# The ping received in the middle of the message was replied to before the end:
+			expect(client.read_frame).to be == ping_frame.reply
+			
+			resume << true
+			
+			expect(received.pop).to be == nil
+			consumer.join
+			
+			expect(stream).to be(:finished?)
+			expect(stream.frame_count).to be == 3
+		end
+		
+		it "holds back incomplete characters until they are complete" do
+			client.write_frame(Protocol::WebSocket::TextFrame.new(false).tap{|frame| frame.pack("好".b.byteslice(0, 2))})
+			client.write_frame(Protocol::WebSocket::ContinuationFrame.new(true).tap{|frame| frame.pack("好".b.byteslice(2, 1))})
+			
+			stream = connection.read_stream
+			
+			expect(stream.read).to be == "好"
+			expect(stream.read).to be == nil
+		end
+		
+		it "delivers binary fragments as-is" do
+			client.write_frame(Protocol::WebSocket::BinaryFrame.new(false).tap{|frame| frame.pack("Hello ".b)})
+			client.write_frame(Protocol::WebSocket::ContinuationFrame.new(true).tap{|frame| frame.pack("World!".b)})
+			
+			stream = connection.read_stream
+			
+			expect(stream).to be(:binary?)
+			expect(stream.read).to be == "Hello ".b
+			expect(stream.read).to be == "World!".b
+			expect(stream.read).to be == nil
+		end
+		
+		it "can skip the rest of the message and read the next one" do
+			client.write_frame(Protocol::WebSocket::TextFrame.new(false).tap{|frame| frame.pack("Hello ")})
+			client.write_frame(Protocol::WebSocket::ContinuationFrame.new(true).tap{|frame| frame.pack("World!")})
+			client.write_frame(Protocol::WebSocket::TextFrame.new(true).tap{|frame| frame.pack("Next!")})
+			
+			stream = connection.read_stream
+			expect(stream.read).to be == "Hello "
+			
+			stream.skip!
+			expect(stream).to be(:finished?)
+			
+			# The connection is positioned at a frame boundary, ready for the next message:
+			message = connection.read
+			expect(message).to be == "Next!"
+		end
+		
+		it "raises a protocol error for invalid UTF-8" do
+			client.write_frame(Protocol::WebSocket::TextFrame.new(false, "\xce\xba".b))
+			client.write_frame(Protocol::WebSocket::ContinuationFrame.new(true, "\xf4\x90\x80\x80".b))
+			
+			stream = connection.read_stream
+			expect(stream.read).to be == "κ"
+			
+			expect do
+				stream.read
+			end.to raise_exception(Protocol::WebSocket::ProtocolError, message: be =~ /invalid UTF-8/)
+		ensure
+			client.close
+			server.close
+		end
+		
+		it "preserves protocol errors while streaming" do
+			client.write_frame(Protocol::WebSocket::TextFrame.new(false).tap{|frame| frame.pack("Hello ")})
+			client.write_frame(Protocol::WebSocket::TextFrame.new(true).tap{|frame| frame.pack("World!")})
+			
+			stream = connection.read_stream
+			expect(stream.read).to be == "Hello "
+			
+			expect do
+				stream.read
+			end.to raise_exception(Protocol::WebSocket::ProtocolError, message: be =~ /expecting continuation/)
+		ensure
+			client.close
+			server.close
+		end
+	end
 end
