@@ -32,6 +32,7 @@ module Git
   #     │       └─> Git::TimeoutError
   #     ├─> Git::ProcessIOError
   #     ├─> Git::UnexpectedResultError
+  #     ├─> Git::ObjectMissingError
   #     └─> Git::VersionError
   # ```
   #
@@ -44,6 +45,7 @@ module Git
   # | `TimeoutError` | This is a specific type of `SignaledError` that is raised when the git command line operation times out and is killed via the SIGKILL signal. This happens if the operation takes longer than the timeout duration configured in `Git.config.timeout` or via the `:timeout` parameter given in git methods that support timeouts. |
   # | `ProcessIOError` | An error was encountered reading or writing to a subprocess. |
   # | `UnexpectedResultError` | The command line ran without error but did not return the expected results. |
+  # | `ObjectMissingError` | The index names an object that cannot be read from the object store (distinct from a missing conflict side). |
   # | `VersionError` | The installed git version does not meet the requirements of the git gem or a specific command. |
   #
   # @example Rescuing a generic error
@@ -234,6 +236,47 @@ module Git
   # @api public
   #
   class UnexpectedResultError < Git::Error; end
+
+  # Raised when a git object named by the index cannot be read from the object store
+  #
+  # This is distinct from a conflict side that is genuinely absent, which is
+  # reported as `nil` on {Git::ConflictIndexInfo} rather than as an error. It is
+  # raised only when the index does record an object name for a side but the
+  # underlying blob cannot be obtained (for example, a partial clone whose
+  # promisor object is unavailable), so callers can tell "this side does not
+  # exist" apart from "this side exists but its content is missing".
+  #
+  # @example Reading a blob whose object is not present
+  #   begin
+  #     repo.conflict_index_blob('lib/conflict.rb', :ours)
+  #   rescue Git::ObjectMissingError => e
+  #     warn "Recorded blob #{e.sha} is unavailable: #{e.message}"
+  #   end
+  #
+  # @see Git::Repository::StatusOperations#conflict_index_blob
+  #
+  # @api public
+  #
+  class ObjectMissingError < Git::Error
+    # Create an ObjectMissingError for an object name that git cannot read
+    #
+    # @param sha [String] the object name recorded in the index that could not
+    #   be obtained from the object store
+    #
+    # @param message [String, nil] an optional explanation; defaults to a
+    #   message naming the missing object
+    #
+    def initialize(sha, message = nil)
+      @sha = sha
+      super(message || "Git object #{sha} is recorded in the index but cannot be read from the object store")
+    end
+
+    # The object name that could not be read
+    #
+    # @return [String] the full object name
+    #
+    attr_reader :sha
+  end
 
   # Raised when the installed git version does not meet requirements
   #
