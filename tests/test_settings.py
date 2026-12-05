@@ -111,6 +111,19 @@ def test_settings_verify_feature_compatibility() -> None:
         )
 
 
+def test_settings_skip_existing_check_content_defaults_to_false() -> None:
+    """The content-aware check is opt-in and off by default."""
+    s = settings.Settings()
+    assert s.skip_existing is False
+    assert s.skip_existing_check_content is False
+
+
+def test_settings_skip_existing_check_content_can_be_enabled() -> None:
+    """The content-aware check can be enabled explicitly."""
+    s = settings.Settings(skip_existing_check_content=True)
+    assert s.skip_existing_check_content is True
+
+
 @pytest.mark.parametrize(
     "verbose, log_level", [(True, logging.INFO), (False, logging.WARNING)]
 )
@@ -198,3 +211,11 @@ class TestArgumentParsing:
     def test_attestations_flag(self):
         args = self.parse_args(["--attestations"])
         assert args.attestations
+
+    def test_skip_existing_check_content_flag(self):
+        args = self.parse_args(["--skip-existing-check-content"])
+        assert args.skip_existing_check_content is True
+
+    def test_skip_existing_check_content_defaults_off(self):
+        args = self.parse_args([])
+        assert args.skip_existing_check_content is False

@@ -23,6 +23,7 @@ from rich import print
 from twine import commands
 from twine import exceptions
 from twine import package as package_file
+from twine import repository
 from twine import settings
 from twine import utils
 
@@ -126,6 +127,9 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
     """
     upload_settings.check_repository_url()
     upload_settings.verify_feature_capability()
+    # --skip-existing-check-content implies --skip-existing.
+    if upload_settings.skip_existing_check_content:
+        upload_settings.skip_existing = True
     repository_url = cast(str, upload_settings.repository_config["repository"])
 
     # Attestations are only supported on PyPI and TestPyPI at the moment.
@@ -173,7 +177,7 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
                 "information"
             )
 
-    repository = upload_settings.create_repository()
+    repo = upload_settings.create_repository()
     uploaded_packages = []
 
     if signatures and not packages_to_upload:
@@ -190,11 +194,26 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
         # Note: The skip_existing check *needs* to be first, because otherwise
         #       we're going to generate extra HTTP requests against a hardcoded
         #       URL for no reason.
-        if upload_settings.skip_existing and repository.package_is_uploaded(package):
-            logger.warning(skip_message)
-            continue
+        if upload_settings.skip_existing and repo.package_is_uploaded(package):
+            if upload_settings.skip_existing_check_content:
+                # Force a fresh index response for every check so that a
+                # retry never relies on a stale process-wide cache. The
+                # result carries the exact release data it was derived from.
+                precheck = repo.precheck_package(package, bypass_cache=True)
+                if precheck.status is repository.UploadPrecheckStatus.MATCH:
+                    logger.warning(precheck.message)
+                    continue
+                if precheck.status is repository.UploadPrecheckStatus.CONFLICT:
+                    raise exceptions.PackageContentConflict(precheck.message)
+                logger.warning(
+                    f"{skip_message}; however, the contents could not be "
+                    f"confirmed as identical: {precheck.message}"
+                )
+            else:
+                logger.warning(skip_message)
+                continue
 
-        resp = repository.upload(package)
+        resp = repo.upload(package)
         logger.info(f"Response from {resp.url}:\n{resp.status_code} {resp.reason}")
         if resp.text:
             logger.info(resp.text)
@@ -217,7 +236,7 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
 
         uploaded_packages.append(package)
 
-    release_urls = repository.release_urls(uploaded_packages)
+    release_urls = repo.release_urls(uploaded_packages)
     if release_urls:
         print("\n[green]View at:")
         for url in release_urls:
@@ -225,7 +244,7 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
 
     # Bug 28. Try to silence a ResourceWarning by clearing the connection
     # pool.
-    repository.close()
+    repo.close()
 
 
 def main(args: List[str]) -> None:

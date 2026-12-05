@@ -166,6 +166,17 @@ class InvalidPyPIUploadURL(TwineException):
     pass
 
 
+class PackageContentConflict(TwineException):
+    """A same-named file already exists on the index with different contents.
+
+    Raised when an opt-in content pre-check finds that the digest of an
+    existing index file does not match the local package, so that the
+    upload is not silently skipped or overwritten.
+    """
+
+    pass
+
+
 class UnableToReadConfigurationFile(TwineException):
     """Configuration file exists but cannot be read (e.g. encoding issue)."""
 

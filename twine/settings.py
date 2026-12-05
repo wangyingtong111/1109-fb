@@ -55,6 +55,7 @@ class Settings:
         comment: Optional[str] = None,
         config_file: str = utils.DEFAULT_CONFIG_FILE,
         skip_existing: bool = False,
+        skip_existing_check_content: bool = False,
         cacert: Optional[str] = None,
         client_cert: Optional[str] = None,
         repository_name: str = "pypi",
@@ -90,6 +91,12 @@ class Settings:
             Specify whether twine should continue uploading files if one
             of them already exists. This primarily supports PyPI. Other
             package indexes may not be supported.
+        :param skip_existing_check_content:
+            When used with ``skip_existing``, compare the local package's
+            content digests with the digests advertised by the index before
+            deciding to skip. A confirmed match is skipped, a mismatch raises
+            an error, and entries without comparable digests cannot be
+            confirmed and are uploaded normally.
         :param cacert:
             The path to the bundle of certificates used to verify the TLS
             connection to the package index.
@@ -113,6 +120,7 @@ class Settings:
         self.verbose = verbose
         self.disable_progress_bar = disable_progress_bar
         self.skip_existing = skip_existing
+        self.skip_existing_check_content = skip_existing_check_content
         self._handle_repository_options(
             repository_name=repository_name,
             repository_url=repository_url,
@@ -247,6 +255,18 @@ class Settings:
             help="Continue uploading files if one already exists. (Only valid "
             "when uploading to PyPI. Other implementations may not "
             "support this.)",
+        )
+        parser.add_argument(
+            "--skip-existing-check-content",
+            default=False,
+            action="store_true",
+            help=(
+                "When skipping an already existing file, compare the local "
+                "file's content digests with the digests advertised by the "
+                "index before skipping. Skip only on a confirmed match; "
+                "fail on a content conflict and upload normally when the "
+                "contents cannot be confirmed. Implies --skip-existing."
+            ),
         )
         parser.add_argument(
             "--cert",

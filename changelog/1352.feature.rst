@@ -1,0 +1,7 @@
+Add an opt-in ``--skip-existing-check-content`` flag. When a file already
+exists on PyPI, twine can now compare the local package's content digests
+with the digests advertised by the index before skipping. A confirmed match
+is skipped, a content conflict raises an error with per-entry digest
+details, and entries without comparable digests are reported as
+unverifiable and uploaded normally. The filename-only ``--skip-existing``
+behavior is unchanged when the new flag is not used.

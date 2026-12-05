@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import logging
+import json
 from contextlib import contextmanager
+from typing import Dict, List, Optional
 
 import packaging
 import pretend
@@ -23,6 +25,8 @@ from packaging import version
 from twine import package
 from twine import repository
 from twine import utils
+
+from . import helpers
 
 
 @pytest.fixture()
@@ -331,6 +335,375 @@ def test_package_is_uploaded_incorrect_repo_url():
     repo.url = "https://bad.repo.com/legacy"
 
     assert repo.package_is_uploaded(None) is False
+
+
+def _json_response(payload: object) -> requests.Response:
+    """Build a fake 200 JSON response without performing any network I/O."""
+    return response_with(
+        status_code=200,
+        _content=json.dumps(payload).encode("utf-8"),
+        _content_consumed=True,
+    )
+
+
+def _release_entry(
+    filename: str,
+    *,
+    sha256: Optional[str] = None,
+    blake2b: Optional[str] = None,
+    url: str = "https://files.pythonhosted.org/packages/example",
+    **extra: object,
+) -> Dict[str, object]:
+    """Build a single entry as returned by the PyPI JSON API."""
+    digests: Dict[str, str] = {}
+    if sha256 is not None:
+        digests["sha256"] = sha256
+    if blake2b is not None:
+        digests["blake2b"] = blake2b
+    entry: Dict[str, object] = {
+        "filename": filename,
+        "url": url,
+        "digests": digests,
+    }
+    entry.update(extra)
+    return entry
+
+
+def _repo_with_releases(
+    releases: Dict[str, List[Dict[str, object]]],
+) -> repository.Repository:
+    """Return a repository whose session serves a local JSON response."""
+    repo = repository.Repository(
+        repository_url=utils.DEFAULT_REPOSITORY,
+        username="username",
+        password="password",
+    )
+    repo.session = pretend.stub(
+        get=lambda url, headers: _json_response({"releases": releases})
+    )
+    return repo
+
+
+def test_precheck_reports_match_on_equal_digest():
+    """Report a confirmed match when the index advertises equal digests."""
+    pkg = package.PackageFile.from_filename(helpers.WHEEL_FIXTURE, None)
+    releases = {
+        pkg.version: [
+            _release_entry(
+                pkg.basefilename,
+                sha256=pkg.sha2_digest,
+                blake2b=pkg.blake2_256_digest,
+            )
+        ]
+    }
+    repo = _repo_with_releases(releases)
+
+    result = repo.precheck_package(pkg)
+
+    assert result.status is repository.UploadPrecheckStatus.MATCH
+    assert result.package is pkg
+    assert len(result.entries) == 1
+    assert result.entries[0].status is repository.UploadPrecheckStatus.MATCH
+    assert {
+        (comparison.algorithm, comparison.matches)
+        for comparison in result.entries[0].digest_comparisons
+    } == {("sha256", True), ("blake2b", True)}
+    assert result.releases == releases
+
+
+def test_precheck_reports_conflict_on_different_digest():
+    """Report a content conflict when a digest differs from the local file."""
+    pkg = package.PackageFile.from_filename(helpers.WHEEL_FIXTURE, None)
+    releases = {
+        pkg.version: [
+            _release_entry(pkg.basefilename, sha256="not-the-same-digest")
+        ]
+    }
+    repo = _repo_with_releases(releases)
+
+    result = repo.precheck_package(pkg)
+
+    assert result.status is repository.UploadPrecheckStatus.CONFLICT
+    assert result.entries[0].status is repository.UploadPrecheckStatus.CONFLICT
+    sha256_comparison = next(
+        comparison
+        for comparison in result.entries[0].digest_comparisons
+        if comparison.algorithm == "sha256"
+    )
+    assert sha256_comparison.matches is False
+    assert sha256_comparison.local_digest == pkg.sha2_digest
+    assert sha256_comparison.index_digest == "not-the-same-digest"
+    assert pkg.basefilename in result.message
+
+
+def test_precheck_conflict_and_match_do_not_both_succeed():
+    """One matching and one conflicting entry must end in a conflict.
+
+    Two local artifacts of the same release are checked against a stub index
+    listing same-named entries. The matching artifact is confirmed while the
+    other one conflicts; the conflict must never be reported as a success.
+    """
+    wheel = package.PackageFile.from_filename(helpers.WHEEL_FIXTURE, None)
+    sdist = package.PackageFile.from_filename(helpers.SDIST_FIXTURE, None)
+    releases = {
+        wheel.version: [
+            _release_entry(
+                wheel.basefilename,
+                sha256=wheel.sha2_digest,
+                blake2b=wheel.blake2_256_digest,
+            )
+        ],
+        sdist.version: [
+            _release_entry(sdist.basefilename, sha256="different-content")
+        ],
+    }
+    repo = _repo_with_releases(releases)
+
+    wheel_result = repo.precheck_package(wheel)
+    sdist_result = repo.precheck_package(sdist)
+
+    assert wheel_result.status is repository.UploadPrecheckStatus.MATCH
+    assert sdist_result.status is repository.UploadPrecheckStatus.CONFLICT
+    assert not (
+        wheel_result.status is repository.UploadPrecheckStatus.CONFLICT
+        or sdist_result.status is repository.UploadPrecheckStatus.MATCH
+    )
+
+
+def test_precheck_is_unverifiable_when_digest_field_missing():
+    """Return a readable UNVERIFIABLE status without comparable digests."""
+    pkg = package.PackageFile.from_filename(helpers.WHEEL_FIXTURE, None)
+    releases = {
+        pkg.version: [_release_entry(pkg.basefilename)]
+    }
+    repo = _repo_with_releases(releases)
+
+    result = repo.precheck_package(pkg)
+
+    assert result.status is repository.UploadPrecheckStatus.UNVERIFIABLE
+    assert result.entries[0].status is (
+        repository.UploadPrecheckStatus.UNVERIFIABLE
+    )
+    assert all(
+        comparison.matches is None
+        for comparison in result.entries[0].digest_comparisons
+    )
+    assert result.message
+    assert pkg.basefilename in result.message
+
+
+def test_precheck_ignores_other_multi_platform_artifacts():
+    """Only same-named entries of the same release are considered."""
+    pkg = package.PackageFile.from_filename(helpers.WHEEL_FIXTURE, None)
+    releases = {
+        pkg.version: [
+            _release_entry("twine-4.0.2-py3-none-musllinux_x86_64.whl"),
+            _release_entry(
+                pkg.basefilename,
+                sha256=pkg.sha2_digest,
+                blake2b=pkg.blake2_256_digest,
+            ),
+        ]
+    }
+    repo = _repo_with_releases(releases)
+
+    result = repo.precheck_package(pkg)
+
+    assert result.status is repository.UploadPrecheckStatus.MATCH
+    assert [entry.indexed_package.filename for entry in result.entries] == [
+        pkg.basefilename
+    ]
+
+
+def test_precheck_not_present_when_no_same_named_entry():
+    """Return NOT_PRESENT when the release has no matching filename."""
+    pkg = package.PackageFile.from_filename(helpers.WHEEL_FIXTURE, None)
+    releases = {pkg.version: [_release_entry("some-other-file.whl")]}
+    repo = _repo_with_releases(releases)
+
+    result = repo.precheck_package(pkg)
+
+    assert result.status is repository.UploadPrecheckStatus.NOT_PRESENT
+    assert result.entries == []
+    assert result.releases == releases
+
+
+def test_precheck_duplicate_entries_keep_full_diagnostic_information():
+    """Conflicting duplicate entries retain per-entry and per-digest details."""
+    pkg = package.PackageFile.from_filename(helpers.WHEEL_FIXTURE, None)
+    releases = {
+        pkg.version: [
+            _release_entry(
+                pkg.basefilename,
+                sha256=pkg.sha2_digest,
+                blake2b=pkg.blake2_256_digest,
+                url="https://files.example/first",
+            ),
+            _release_entry(
+                pkg.basefilename,
+                sha256="conflicting-digest",
+                url="https://files.example/second",
+            ),
+        ]
+    }
+    repo = _repo_with_releases(releases)
+
+    result = repo.precheck_package(pkg)
+
+    assert result.status is repository.UploadPrecheckStatus.CONFLICT
+    statuses = [entry.status for entry in result.entries]
+    assert repository.UploadPrecheckStatus.MATCH in statuses
+    assert repository.UploadPrecheckStatus.CONFLICT in statuses
+    assert [entry.indexed_package.url for entry in result.entries] == [
+        "https://files.example/first",
+        "https://files.example/second",
+    ]
+    # The readable message carries enough information for a publisher.
+    assert pkg.basefilename in result.message
+    assert "conflicting-digest" in result.message
+    assert pkg.sha2_digest in result.message
+
+
+def test_precheck_distinguishes_digest_algorithms_on_conflict():
+    """A blake2 mismatch conflicts even when sha256 is unavailable locally."""
+    pkg = pretend.stub(
+        safe_name="fake",
+        version="2.12.0",
+        basefilename="fake.whl",
+        sha2_digest=None,
+        blake2_256_digest="local-blake2",
+    )
+    releases = {
+        "2.12.0": [
+            _release_entry(
+                "fake.whl",
+                sha256="index-sha256",
+                blake2b="index-blake2",
+            )
+        ]
+    }
+    repo = _repo_with_releases(releases)
+
+    result = repo.precheck_package(pkg)
+
+    assert result.status is repository.UploadPrecheckStatus.CONFLICT
+    comparisons = {
+        comparison.algorithm: comparison
+        for comparison in result.entries[0].digest_comparisons
+    }
+    assert comparisons["sha256"].matches is None
+    assert comparisons["blake2b"].matches is False
+    assert comparisons["blake2b"].local_digest == "local-blake2"
+    assert comparisons["blake2b"].index_digest == "index-blake2"
+
+
+def test_precheck_bypasses_stale_cache_by_default(default_repo):
+    """A fresh check ignores a stale entry already held in the global cache."""
+    pkg = pretend.stub(
+        safe_name="fake",
+        version="0.1",
+        basefilename="fake.whl",
+        sha2_digest="local-digest",
+        blake2_256_digest=None,
+    )
+    default_repo._releases_json_data = {
+        "fake": {"0.1": [_release_entry("fake.whl", sha256="stale-digest")]}
+    }
+    fresh_releases = {
+        "0.1": [_release_entry("fake.whl", sha256="local-digest")]
+    }
+    default_repo.session = pretend.stub(
+        get=lambda url, headers: _json_response({"releases": fresh_releases})
+    )
+
+    result = default_repo.precheck_package(pkg)
+
+    assert result.status is repository.UploadPrecheckStatus.MATCH
+    assert result.releases == fresh_releases
+    # The global cache is left untouched by the bypassing pre-check.
+    assert default_repo._releases_json_data["fake"]["0.1"][0]["digests"] == {
+        "sha256": "stale-digest"
+    }
+
+
+def test_precheck_retry_does_not_reuse_expired_global_result(default_repo):
+    """Each retry performs a new request instead of reusing cached data."""
+    pkg = pretend.stub(
+        safe_name="fake",
+        version="0.1",
+        basefilename="fake.whl",
+        sha2_digest="local-digest",
+        blake2_256_digest=None,
+    )
+    default_repo._releases_json_data = {
+        "fake": {"0.1": [_release_entry("fake.whl", sha256="stale-digest")]}
+    }
+    responses = [
+        _json_response(
+            {"releases": {"0.1": [_release_entry("fake.whl", sha256=digest)]}}
+        )
+        for digest in ("first-fresh", "second-fresh")
+    ]
+    calls = []
+
+    def get(url, headers):
+        calls.append(url)
+        return responses.pop(0)
+
+    default_repo.session = pretend.stub(get=get)
+
+    first = default_repo.precheck_package(pkg)
+    second = default_repo.precheck_package(pkg)
+
+    assert len(calls) == 2
+    assert first.entries[0].digest_comparisons[0].index_digest == "first-fresh"
+    assert second.entries[0].digest_comparisons[0].index_digest == "second-fresh"
+    assert first.releases is not second.releases
+
+
+def test_precheck_can_use_cache_when_requested(default_repo):
+    """Passing bypass_cache=False reads and populates the shared cache."""
+    pkg = pretend.stub(
+        safe_name="fake",
+        version="0.1",
+        basefilename="fake.whl",
+        sha2_digest="local-digest",
+        blake2_256_digest=None,
+    )
+    fresh_releases = {
+        "0.1": [_release_entry("fake.whl", sha256="local-digest")]
+    }
+    default_repo.session = pretend.stub(
+        get=lambda url, headers: _json_response({"releases": fresh_releases})
+    )
+
+    result = default_repo.precheck_package(pkg, bypass_cache=False)
+
+    assert result.status is repository.UploadPrecheckStatus.MATCH
+    assert default_repo._releases_json_data["fake"] == fresh_releases
+
+    default_repo.session = pretend.stub(
+        get=pretend.raiser(AssertionError("cache should be used"))
+    )
+    cached_result = default_repo.precheck_package(pkg, bypass_cache=False)
+    assert cached_result.status is repository.UploadPrecheckStatus.MATCH
+
+
+def test_precheck_unsupported_repository_url():
+    """Return a readable NOT_PRESENT status on unsupported indexes."""
+    repo = repository.Repository(
+        repository_url="https://bad.repo.com/legacy",
+        username="username",
+        password="password",
+    )
+    pkg = pretend.stub(basefilename="fake.whl")
+
+    result = repo.precheck_package(pkg)
+
+    assert result.status is repository.UploadPrecheckStatus.NOT_PRESENT
+    assert result.entries == []
+    assert result.releases == {}
+    assert result.message
 
 
 @pytest.mark.parametrize(

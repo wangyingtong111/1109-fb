@@ -435,6 +435,136 @@ def test_prints_skip_message_for_response(
     ]
 
 
+def _precheck_result(status, message="precheck message", entries=None, releases=None):
+    """Build a precheck result without performing any network I/O."""
+    from twine import repository
+
+    return repository.UploadPrecheckResult(
+        status=status,
+        package=pretend.stub(),
+        message=message,
+        entries=entries or [],
+        releases=releases or {},
+    )
+
+
+def test_skip_existing_check_content_skips_confirmed_match(
+    upload_settings, stub_repository, caplog
+):
+    """Skip the upload only when the content precheck confirms a match."""
+    from twine import repository
+
+    upload_settings.skip_existing = True
+    upload_settings.skip_existing_check_content = True
+    stub_repository.package_is_uploaded = lambda package: True
+    stub_repository.precheck_package = pretend.call_recorder(
+        lambda package, bypass_cache: _precheck_result(
+            repository.UploadPrecheckStatus.MATCH,
+            message=(
+                "twine-4.0.2-py3-none-any.whl already exists and its content "
+                "digests match the local file; it is safe to skip."
+            ),
+        )
+    )
+
+    result = upload.upload(upload_settings, [helpers.WHEEL_FIXTURE])
+
+    assert result is None
+    assert stub_repository.upload.calls == []
+    assert len(stub_repository.precheck_package.calls) == 1
+    assert stub_repository.precheck_package.calls[0].kwargs == {
+        "bypass_cache": True
+    }
+    assert "digests match" in caplog.messages[0]
+
+
+def test_skip_existing_check_content_raises_on_conflict(
+    upload_settings, stub_repository
+):
+    """Raise a content conflict instead of skipping or uploading."""
+    from twine import repository
+
+    upload_settings.skip_existing = True
+    upload_settings.skip_existing_check_content = True
+    stub_repository.package_is_uploaded = lambda package: True
+    stub_repository.precheck_package = lambda package, bypass_cache: (
+        _precheck_result(
+            repository.UploadPrecheckStatus.CONFLICT,
+            message="content digests differ from the local file",
+        )
+    )
+
+    with pytest.raises(
+        exceptions.PackageContentConflict, match="content digests differ"
+    ):
+        upload.upload(upload_settings, [helpers.WHEEL_FIXTURE])
+
+    assert stub_repository.upload.calls == []
+
+
+def test_skip_existing_check_content_uploads_when_unverifiable(
+    upload_settings, stub_repository, caplog
+):
+    """Upload normally when existing contents cannot be confirmed."""
+    from twine import repository
+
+    upload_settings.skip_existing = True
+    upload_settings.skip_existing_check_content = True
+    stub_repository.package_is_uploaded = lambda package: True
+    stub_repository.precheck_package = lambda package, bypass_cache: (
+        _precheck_result(
+            repository.UploadPrecheckStatus.UNVERIFIABLE,
+            message="the index entry does not advertise a comparable digest",
+        )
+    )
+
+    result = upload.upload(upload_settings, [helpers.WHEEL_FIXTURE])
+
+    assert result is None
+    assert len(stub_repository.upload.calls) == 1
+    assert any("could not be confirmed" in message for message in caplog.messages)
+
+
+def test_skip_existing_check_content_implies_skip_existing(
+    upload_settings, stub_repository, caplog
+):
+    """The content flag alone is enough to opt into the skip-existing flow."""
+    from twine import repository
+
+    upload_settings.skip_existing = False
+    upload_settings.skip_existing_check_content = True
+    stub_repository.package_is_uploaded = lambda package: True
+    stub_repository.precheck_package = lambda package, bypass_cache: (
+        _precheck_result(repository.UploadPrecheckStatus.MATCH, message="match")
+    )
+
+    result = upload.upload(upload_settings, [helpers.WHEEL_FIXTURE])
+
+    assert result is None
+    assert upload_settings.skip_existing is True
+    assert stub_repository.upload.calls == []
+
+
+def test_skip_existing_without_content_check_keeps_filename_flow(
+    upload_settings, stub_repository, caplog
+):
+    """The old filename-only flow never invokes the content precheck."""
+    upload_settings.skip_existing = True
+    upload_settings.skip_existing_check_content = False
+    stub_repository.package_is_uploaded = lambda package: True
+    stub_repository.precheck_package = pretend.raiser(
+        AssertionError("precheck must not run")
+    )
+
+    result = upload.upload(upload_settings, [helpers.WHEEL_FIXTURE])
+
+    assert result is None
+    assert stub_repository.upload.calls == []
+    assert caplog.messages == [
+        "Skipping twine-4.0.2-py3-none-any.whl because it appears to already exist"
+    ]
+
+
 @pytest.mark.parametrize(
     "response_kwargs",
     [
