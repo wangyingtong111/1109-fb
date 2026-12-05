@@ -66,6 +66,20 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+
+class SqliteDictReadViewError(RuntimeError):
+    """Raised when a held read view cannot continue from its snapshot."""
+
+    def __init__(self, reason, cause=None):
+        self.reason = reason
+        self.cause = cause
+        super(SqliteDictReadViewError, self).__init__(reason)
+
+
+class SqliteDictReadViewClosed(SqliteDictReadViewError):
+    """Raised when reading from an explicitly closed read view."""
+
+
 #
 # There's a thread that holds the actual SQL connection (SqliteMultithread).
 # We communicate with this thread via queues (request and responses).
@@ -195,9 +209,16 @@ class SqliteDict(DictClass):
             raise RuntimeError("Unrecognized flag: %s" % flag)
         self.flag = flag
 
+        is_new_database = filename == ':memory:'
+        if not is_new_database:
+            try:
+                is_new_database = not os.path.exists(filename) or os.path.getsize(filename) == 0
+            except OSError:
+                is_new_database = False
         if flag == 'n':
             if os.path.exists(filename):
                 os.remove(filename)
+            is_new_database = True
 
         dirname = os.path.dirname(filename)
         if dirname:
@@ -216,6 +237,7 @@ class SqliteDict(DictClass):
         self.decode = decode
         self.encode_key = encode_key
         self.decode_key = decode_key
+        self.timeout = timeout
         self._outer_stack = outer_stack
 
         logger.debug("opening Sqlite table %r in %r" % (tablename, filename))
@@ -225,11 +247,35 @@ class SqliteDict(DictClass):
                 msg = 'Refusing to create a new table "%s" in read-only DB mode' % tablename
                 raise RuntimeError(msg)
         else:
-            MAKE_TABLE = 'CREATE TABLE IF NOT EXISTS "%s" (key TEXT PRIMARY KEY, value BLOB)' % self.tablename
+            MAKE_TABLE = (
+                'CREATE TABLE IF NOT EXISTS "%s" '
+                '(key TEXT PRIMARY KEY, value BLOB, seq INTEGER)'
+            ) % self.tablename
             self.conn.execute(MAKE_TABLE)
+            self._ensure_insertion_order(check_columns=not is_new_database)
             self.conn.commit()
         if flag == 'w':
             self.clear()
+
+    def _ensure_insertion_order(self, check_columns=True):
+        """Add and populate the persistent insertion-order column if needed."""
+        if check_columns:
+            GET_COLUMNS = 'PRAGMA table_info("%s")' % self.tablename
+            columns = [row[1] for row in self.conn.select(GET_COLUMNS)]
+
+            if 'seq' not in columns:
+                ADD_COLUMN = 'ALTER TABLE "%s" ADD COLUMN seq INTEGER' % self.tablename
+                self.conn.execute(ADD_COLUMN)
+                INITIALISE_ORDER = (
+                    'UPDATE "%s" SET seq = rowid WHERE seq IS NULL'
+                ) % self.tablename
+                self.conn.execute(INITIALISE_ORDER)
+
+        CREATE_ORDER_INDEX = (
+            'CREATE UNIQUE INDEX IF NOT EXISTS "%s__sqlitedict_seq" ON "%s" (seq)'
+        ) % (self.tablename, self.tablename)
+        self.conn.execute(CREATE_ORDER_INDEX)
+        self.conn.commit()
 
     def _new_conn(self):
         return SqliteMultithread(
@@ -270,29 +316,77 @@ class SqliteDict(DictClass):
         # Explicit better than implicit and bla bla
         return True if m is not None else False
 
-    def iterkeys(self):
+    def _iterkeys(self):
         GET_KEYS = 'SELECT key FROM "%s" ORDER BY rowid' % self.tablename
         for key in self.conn.select(GET_KEYS):
             yield self.decode_key(key[0])
 
-    def itervalues(self):
+    def iterkeys(self, page_size=None):
+        if page_size is not None:
+            return self.read_view(page_size=page_size, kind='keys')
+        return self._iterkeys()
+
+    def _itervalues(self):
         GET_VALUES = 'SELECT value FROM "%s" ORDER BY rowid' % self.tablename
         for value in self.conn.select(GET_VALUES):
             yield self.decode(value[0])
 
-    def iteritems(self):
+    def itervalues(self, page_size=None):
+        if page_size is not None:
+            return self.read_view(page_size=page_size, kind='values')
+        return self._itervalues()
+
+    def _iteritems(self):
         GET_ITEMS = 'SELECT key, value FROM "%s" ORDER BY rowid' % self.tablename
         for key, value in self.conn.select(GET_ITEMS):
             yield self.decode_key(key), self.decode(value)
 
-    def keys(self):
-        return self.iterkeys()
+    def iteritems(self, page_size=None):
+        if page_size is not None:
+            return self.read_view(page_size=page_size, kind='items')
+        return self._iteritems()
 
-    def values(self):
-        return self.itervalues()
+    def keys(self, page_size=None):
+        return self.iterkeys(page_size=page_size)
 
-    def items(self):
-        return self.iteritems()
+    def values(self, page_size=None):
+        return self.itervalues(page_size=page_size)
+
+    def items(self, page_size=None):
+        return self.iteritems(page_size=page_size)
+
+    def read_view(self, page_size=100, kind='items', batch_size=None):
+        """Open a held, snapshot-backed read view that is consumed in pages.
+
+        The returned view keeps the rows and their insertion order fixed at the
+        moment it was opened. Each call to ``next_page`` reads at most one page;
+        the complete mapping is never materialised in memory. The snapshot is
+        independent of the normal SqliteDict connection, so another connection
+        may continue to update and commit while this view is being consumed.
+
+        ``kind`` may be ``'items'``, ``'keys'`` or ``'values'``. ``page_size``
+        controls how many rows are returned per page. ``batch_size`` is accepted
+        as a synonym for callers that use batch terminology.
+        """
+        if batch_size is not None:
+            page_size = batch_size
+        return SqliteDictReadView(self, page_size=page_size, kind=kind)
+
+    def iter_pages(self, page_size=100, kind='items', batch_size=None):
+        """Return a held read view; iterating it yields pages of rows."""
+        return self.read_view(page_size=page_size, kind=kind, batch_size=batch_size)
+
+    def paginate(self, page_size=100, kind='items', batch_size=None):
+        """Alias for :meth:`iter_pages`."""
+        return self.iter_pages(page_size=page_size, kind=kind, batch_size=batch_size)
+
+    def iter_batches(self, page_size=100, kind='items', batch_size=None):
+        """Alias for :meth:`iter_pages` for batch-oriented callers."""
+        return self.iter_pages(page_size=page_size, kind=kind, batch_size=batch_size)
+
+    def paged_items(self, page_size=100, batch_size=None):
+        """Return a held read view that yields pages of ``(key, value)`` pairs."""
+        return self.read_view(page_size=page_size, kind='items', batch_size=batch_size)
 
     def __contains__(self, key):
         HAS_ITEM = 'SELECT 1 FROM "%s" WHERE key = ?' % self.tablename
@@ -309,8 +403,18 @@ class SqliteDict(DictClass):
         if self.flag == 'r':
             raise RuntimeError('Refusing to write to read-only SqliteDict')
 
-        ADD_ITEM = 'REPLACE INTO "%s" (key, value) VALUES (?,?)' % self.tablename
-        self.conn.execute(ADD_ITEM, (self.encode_key(key), self.encode(value)))
+        # Keep the normal SQLite rowid semantics (REPLACE gives the rewritten
+        # row a fresh physical position), but carry the persistent insertion
+        # sequence for held read views.  An ordinary value update reuses its
+        # old sequence; a delete followed by insert starts a new one.
+        ADD_ITEM = (
+            'INSERT OR REPLACE INTO "%s" (key, value, seq) '
+            'VALUES (?, ?, COALESCE('
+            '(SELECT seq FROM "%s" WHERE key = ?), '
+            '(SELECT COALESCE(MAX(seq), 0) + 1 FROM "%s")))'
+        ) % (self.tablename, self.tablename, self.tablename)
+        encoded_key = self.encode_key(key)
+        self.conn.execute(ADD_ITEM, (encoded_key, self.encode(value), encoded_key))
         if self.autocommit:
             self.commit()
 
@@ -333,9 +437,14 @@ class SqliteDict(DictClass):
             items = items.items()
         except AttributeError:
             pass
-        items = [(self.encode_key(k), self.encode(v)) for k, v in items]
+        items = [(self.encode_key(k), self.encode(v), self.encode_key(k)) for k, v in items]
 
-        UPDATE_ITEMS = 'REPLACE INTO "%s" (key, value) VALUES (?, ?)' % self.tablename
+        UPDATE_ITEMS = (
+            'INSERT OR REPLACE INTO "%s" (key, value, seq) '
+            'VALUES (?, ?, COALESCE('
+            '(SELECT seq FROM "%s" WHERE key = ?), '
+            '(SELECT COALESCE(MAX(seq), 0) + 1 FROM "%s")))'
+        ) % (self.tablename, self.tablename, self.tablename)
         self.conn.executemany(UPDATE_ITEMS, items)
         if kwds:
             self.update(kwds)
@@ -422,6 +531,230 @@ class SqliteDict(DictClass):
             # closed after connection lost (exceptions are always ignored
             # in __del__ method.
             pass
+
+
+class SqliteDictReadView(object):
+    """A held, snapshot-backed pagination view over a :class:`SqliteDict`.
+
+    Rows are ordered by their SQLite rowid.  ``SqliteDict`` updates an existing
+    key in place, so changing a value keeps its original position; deleting and
+    re-inserting a key gives it a new position.  The snapshot is taken when the
+    view is created, making the view independent from later writes.
+
+    A view reads only the requested page from its snapshot.  Call :meth:`close`
+    (or use it as a context manager) to release the snapshot and its SQLite
+    connection.  An exhausted view closes itself after delivering its last
+    page.
+    """
+
+    VALID_KINDS = ('items', 'keys', 'values')
+
+    def __init__(self, db, page_size=100, kind='items'):
+        if not isinstance(page_size, int) or isinstance(page_size, bool) or page_size <= 0:
+            raise ValueError('page_size must be a positive integer')
+        if kind not in self.VALID_KINDS:
+            raise ValueError('kind must be one of %r' % (self.VALID_KINDS,))
+
+        self.db = db
+        self.page_size = page_size
+        self.batch_size = page_size
+        self.kind = kind
+        self._last_order = None
+        self._order_column = 'rowid'
+        self._exhausted = False
+        self._closed = False
+        self._close_reason = None
+        self._conn = None
+        self._snapshot_path = None
+        self._open_snapshot()
+
+    @property
+    def conn(self):
+        """The private SQLite connection used to read this snapshot."""
+        return self._conn
+
+    @property
+    def snapshot_path(self):
+        """Path to the temporary SQLite snapshot, if one is still held."""
+        return self._snapshot_path
+
+    @property
+    def closed(self):
+        return self._closed
+
+    @property
+    def exhausted(self):
+        return self._exhausted
+
+    @property
+    def close_reason(self):
+        return self._close_reason
+
+    @property
+    def has_more(self):
+        return not self._exhausted and not self._closed
+
+    def _open_snapshot(self):
+        fd, snapshot_path = tempfile.mkstemp(prefix='sqlitedict-read-view-', suffix='.sqlite')
+        os.close(fd)
+        self._snapshot_path = snapshot_path
+
+        source = None
+        try:
+            if self.db.filename == ':memory:':
+                # A normal second connection cannot see an in-memory database.
+                # VACUUM INTO materialises the current database through the
+                # existing worker connection, still without loading it into a
+                # Python list.
+                if self.db.conn is None:
+                    raise RuntimeError('the source SqliteDict is closed')
+                self.db.conn.select_one('VACUUM INTO ?', (snapshot_path,))
+                self._conn = sqlite3.connect(snapshot_path, timeout=self.db.timeout)
+            else:
+                source = sqlite3.connect(self.db.filename, timeout=self.db.timeout)
+                self._conn = sqlite3.connect(snapshot_path, timeout=self.db.timeout)
+                source.backup(self._conn)
+
+            self._conn.execute('PRAGMA query_only = ON')
+            GET_COLUMNS = 'PRAGMA table_info("%s")' % self.db.tablename
+            columns = [row[1] for row in self._conn.execute(GET_COLUMNS)]
+            self._order_column = 'seq' if 'seq' in columns else 'rowid'
+        except Exception as exc:
+            self._release_resources()
+            reason = 'unable to establish held read view: %s' % exc
+            raise SqliteDictReadViewError(reason, cause=exc)
+        finally:
+            if source is not None:
+                source.close()
+
+    def _release_resources(self):
+        conn = self._conn
+        self._conn = None
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+        snapshot_path = self._snapshot_path
+        self._snapshot_path = None
+        if snapshot_path:
+            try:
+                os.remove(snapshot_path)
+            except OSError:
+                pass
+
+    def _query_page(self):
+        limit = self.page_size + 1
+        order_column = self._order_column
+        if self._last_order is None:
+            query = (
+                'SELECT %s, key, value FROM "%s" ORDER BY %s LIMIT ?'
+            ) % (order_column, self.db.tablename, order_column)
+            args = (limit,)
+        else:
+            query = (
+                'SELECT %s, key, value FROM "%s" '
+                'WHERE %s > ? ORDER BY %s LIMIT ?'
+            ) % (order_column, self.db.tablename, order_column, order_column)
+            args = (self._last_order, limit)
+        return self._conn.execute(query, args).fetchall()
+
+    def _decode_page(self, rows):
+        if self.kind == 'keys':
+            return [self.db.decode_key(row[1]) for row in rows]
+        if self.kind == 'values':
+            return [self.db.decode(row[2]) for row in rows]
+        return [(self.db.decode_key(row[1]), self.db.decode(row[2])) for row in rows]
+
+    def next_page(self):
+        """Return the next page, or an empty list once the view is exhausted."""
+        if self._exhausted:
+            return []
+        if self._closed:
+            reason = self._close_reason or 'read view has been released'
+            raise SqliteDictReadViewClosed(
+                'cannot restore held read view: %s' % reason
+            )
+
+        try:
+            rows = self._query_page()
+        except Exception as exc:
+            reason = 'cannot restore held read view from its snapshot: %s' % exc
+            self.close(reason=reason)
+            raise SqliteDictReadViewError(reason, cause=exc)
+
+        has_more = len(rows) > self.page_size
+        rows = rows[:self.page_size]
+        page = self._decode_page(rows)
+
+        if rows:
+            self._last_order = rows[-1][0]
+        if not has_more:
+            self._exhausted = True
+            self.close(reason='read view exhausted')
+        return page
+
+    def read_page(self):
+        """Alias for :meth:`next_page`."""
+        return self.next_page()
+
+    def next_batch(self):
+        """Alias for :meth:`next_page` for batch-oriented callers."""
+        return self.next_page()
+
+    def read_batch(self):
+        """Alias for :meth:`next_page` for batch-oriented callers."""
+        return self.next_page()
+
+    def page(self):
+        """Alias for :meth:`next_page`."""
+        return self.next_page()
+
+    def close(self, reason=None):
+        """Release the snapshot connection and temporary database."""
+        if self._closed:
+            return
+        self._close_reason = reason
+        self._closed = True
+        self._release_resources()
+
+    release = close
+
+    def __enter__(self):
+        if self._closed:
+            raise SqliteDictReadViewClosed('cannot enter a closed read view')
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close(reason='read view closed by context manager')
+        return False
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        page = self.next_page()
+        if not page:
+            raise StopIteration
+        return page
+
+    next = __next__
+
+    def __del__(self):
+        try:
+            self.close(reason='read view garbage collected')
+        except Exception:
+            pass
+
+
+# Friendly aliases for callers that import the view type directly.
+ReadView = SqliteDictReadView
+SqliteDictViewError = SqliteDictReadViewError
 
 
 class SqliteMultithread(threading.Thread):

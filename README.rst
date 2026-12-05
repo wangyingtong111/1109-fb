@@ -161,6 +161,33 @@ More
 
 Functions are well documented, see docstrings directly in ``sqlitedict.py`` or call ``help(sqlitedict)``.
 
+Paged read views
+----------------
+
+For exports that must process a large mapping in stable batches, use a held
+read view instead of reopening a normal iterator for every page:
+
+.. code-block:: python
+
+    >>> from sqlitedict import SqliteDict
+    >>> with SqliteDict("example.sqlite", autocommit=True) as db:
+    ...     with db.read_view(page_size=100) as view:
+    ...         for page in view:
+    ...             for key, value in page:
+    ...                 print(key, value)
+
+The view is a point-in-time snapshot.  Updating an existing key keeps its
+original position in the view, while deleting and re-inserting a key makes it a
+new arrival.  Pages only contain the requested number of rows, so the complete
+mapping is never materialised in memory.  Other connections may keep writing
+and committing while the view is being consumed.  Closing or exhausting the
+view releases its snapshot and temporary SQLite file.
+
+Write-capable opens add an internal insertion sequence to existing databases
+when needed.  The ordinary ``items()``, ``keys()`` and ``values()`` iterators
+continue to use SQLite rowid order and keep their existing one-row-at-a-time
+behaviour.
+
 **Beware**: because of Python semantics, ``sqlitedict`` cannot know when a mutable
 SqliteDict-backed entry was modified in RAM. You'll need to
 explicitly assign the mutated object back to SqliteDict:
