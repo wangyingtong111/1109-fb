@@ -68,6 +68,110 @@ class HookMissing(Exception):
         self.hook_name = hook_name
 
 
+class HookCallError(Exception):
+    """Base class for failures while running a hook in a subprocess.
+
+    The two concrete subclasses describe the two, fundamentally different ways
+    a hook call can go wrong once it has been handed to a subprocess runner:
+
+    * :class:`SubprocessRunnerError` -- the runner itself failed before there
+      is any reason to believe the hook ran. The call is safe to retry.
+    * :class:`HookResultUnavailable` -- the hook process ran, but the JSON
+      result could not be read back. The hook may already have produced its
+      output, so the caller must inspect the relevant directories rather than
+      blindly retrying.
+
+    Every instance carries the ``hook_name`` and, when applicable, the
+    directory paths the hook was supposed to write to together with the files
+    that appeared there during the call.
+    """
+
+    #: Whether simply calling the hook again is expected to be safe.
+    retryable: bool = False
+
+    def __init__(
+        self,
+        hook_name: str,
+        message: str,
+        target_dirs: Optional[Sequence[str]] = None,
+        new_artifacts: Optional[Sequence[str]] = None,
+    ) -> None:
+        self.hook_name = hook_name
+        self.target_dirs = list(target_dirs or [])
+        self.new_artifacts = list(new_artifacts or [])
+        super().__init__(message)
+
+
+class SubprocessRunnerError(HookCallError):
+    """Raised when the subprocess runner fails before the hook can have run.
+
+    Nothing was written to any of the hook's output directories, so there is
+    no ambiguity about partial results: calling the hook again is safe.
+
+    The original exception raised by the runner is preserved as
+    :attr:`__cause__` (and also available on :attr:`runner_error`), so the
+    backend/runner error is never lost and callers never have to parse terminal
+    output to understand what happened.
+    """
+
+    retryable = True
+
+    def __init__(
+        self,
+        hook_name: str,
+        runner_error: BaseException,
+        target_dirs: Optional[Sequence[str]] = None,
+    ) -> None:
+        self.runner_error = runner_error
+        super().__init__(
+            hook_name,
+            f"Subprocess runner failed before the {hook_name!r} hook could "
+            "run; the call can be retried",
+            target_dirs=target_dirs,
+        )
+
+
+class HookResultUnavailable(HookCallError):
+    """Raised when the hook ran but its JSON result could not be read back.
+
+    The subprocess runner reported success (or a hook failure with output),
+    but ``output.json`` is missing or unreadable. The hook may have completed
+    and written its real artifacts before the result was lost, so retrying is
+    not safe in general.
+
+    :attr:`new_artifacts` lists the files that appeared in the hook's output
+    directories during the call. When it is non-empty, the hook very likely
+    succeeded and these paths should be checked instead of rebuilding. When it
+    is empty alongside a runner failure, the situation is genuinely unknown.
+    The original read error, if any, is kept on :attr:`result_error` and as
+    :attr:`__cause__`.
+    """
+
+    retryable = False
+
+    def __init__(
+        self,
+        hook_name: str,
+        target_dirs: Sequence[str],
+        new_artifacts: Sequence[str],
+        result_error: Optional[BaseException] = None,
+    ) -> None:
+        self.result_error = result_error
+        if new_artifacts:
+            message = (
+                f"The {hook_name!r} hook ran and produced output, but its JSON "
+                "result could not be read back; inspect new_artifacts rather "
+                "than retrying"
+            )
+        else:
+            message = (
+                f"The {hook_name!r} hook may have run, but its JSON result "
+                "could not be read back and no new artifacts were found; "
+                "inspect the target directories before retrying"
+            )
+        super().__init__(hook_name, message, target_dirs, new_artifacts)
+
+
 class UnsupportedOperation(Exception):
     """May be raised by build_sdist if the backend indicates that it can't."""
 
@@ -134,6 +238,49 @@ def norm_and_check(source_tree: str, requested: str) -> str:
         raise ValueError("paths must be inside source tree")
 
     return abs_requested
+
+
+# Hook keyword arguments that name directories the backend writes artifacts to.
+_HOOK_OUTPUT_DIR_KWARGS = (
+    "wheel_directory",
+    "sdist_directory",
+    "metadata_directory",
+)
+
+
+def _hook_target_dirs(kwargs: Mapping[str, Any]) -> Sequence[str]:
+    """Return the existing output directories a hook may write into."""
+    dirs = []
+    for name in _HOOK_OUTPUT_DIR_KWARGS:
+        path = kwargs.get(name)
+        if path and os.path.isdir(path):
+            dirs.append(path)
+    return dirs
+
+
+def _snapshot_dirs(dirs: Sequence[str]) -> Mapping[str, set]:
+    """Record the files currently present in each output directory."""
+    snapshot = {}
+    for directory in dirs:
+        snapshot[directory] = set()
+        for root, _dirnames, filenames in os.walk(directory):
+            for filename in filenames:
+                snapshot[directory].add(
+                    os.path.relpath(pjoin(root, filename), directory)
+                )
+    return snapshot
+
+
+def _new_artifacts(
+    dirs: Sequence[str], snapshot: Mapping[str, set]
+) -> Sequence[str]:
+    """Return absolute paths of files created in the output directories."""
+    created = []
+    for directory in dirs:
+        current = _snapshot_dirs([directory]).get(directory, set())
+        for relpath in sorted(current - snapshot.get(directory, set())):
+            created.append(pjoin(directory, relpath))
+    return created
 
 
 class BuildBackendHookCaller:
@@ -403,20 +550,57 @@ class BuildBackendHookCaller:
                 self.backend_path
             )
 
+        target_dirs = _hook_target_dirs(kwargs)
+        before = _snapshot_dirs(target_dirs)
+
         with tempfile.TemporaryDirectory() as td:
             hook_input = {"kwargs": kwargs}
             write_json(hook_input, pjoin(td, "input.json"), indent=2)
 
-            # Run the hook in a subprocess
-            with _in_proc_script_path() as script:
-                python = self.python_executable
-                self._subprocess_runner(
-                    [python, abspath(str(script)), hook_name, td],
-                    cwd=self.source_dir,
-                    extra_environ=extra_environ,
-                )
+            output_path = pjoin(td, "output.json")
+            runner_error = None
+            try:
+                # Run the hook in a subprocess
+                with _in_proc_script_path() as script:
+                    python = self.python_executable
+                    self._subprocess_runner(
+                        [python, abspath(str(script)), hook_name, td],
+                        cwd=self.source_dir,
+                        extra_environ=extra_environ,
+                    )
+            except BaseException as exc:
+                runner_error = exc
 
-            data = read_json(pjoin(td, "output.json"))
+            artifacts = _new_artifacts(target_dirs, before)
+
+            # A runner that fails before the hook ever ran cannot have produced
+            # anything in the output directories. That is the only unambiguously
+            # retryable case; pre-existing files are ignored via the snapshot.
+            if runner_error is not None and not artifacts and not os.path.exists(
+                output_path
+            ):
+                raise SubprocessRunnerError(
+                    hook_name, runner_error, target_dirs=target_dirs
+                ) from runner_error
+
+            try:
+                data = read_json(output_path)
+            except (OSError, ValueError) as exc:
+                # The hook got far enough to leave output behind (or the runner
+                # failed after launching it), but the JSON result is gone. The
+                # real artifacts, if any, must be checked rather than rebuilt.
+                raise HookResultUnavailable(
+                    hook_name,
+                    target_dirs=target_dirs,
+                    new_artifacts=artifacts,
+                    result_error=exc,
+                ) from (runner_error or exc)
+
+            if runner_error is not None:
+                # The runner complained but a complete result was still written;
+                # trust the structured result and surface what happened on it.
+                raise runner_error
+
             if data.get("unsupported"):
                 raise UnsupportedOperation(data.get("traceback", ""))
             if data.get("no_backend"):

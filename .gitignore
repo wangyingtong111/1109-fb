@@ -7,3 +7,12 @@ docs/_build/
 *.egg-info/
 .coverage
 htmlcov/
+.hook-tmp/
+.pytest-tmp/
+.pytest-work/
+.ptfresh*/
+.probe-fresh/
+.tmp/
+acltest_*
+aclcmp_*
+wtest_*

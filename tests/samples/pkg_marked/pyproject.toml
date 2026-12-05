@@ -1,0 +1,7 @@
+[build-system]
+requires = ["marked_buildsys"]
+build-backend = "marked_buildsys"
+
+[project]
+name = "marked"
+version = "1.0"

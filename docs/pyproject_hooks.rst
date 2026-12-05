@@ -55,3 +55,26 @@ Each exception has public attributes with the same name as their constructors.
 .. autoexception:: pyproject_hooks.BackendUnavailable
 .. autoexception:: pyproject_hooks.HookMissing
 .. autoexception:: pyproject_hooks.UnsupportedOperation
+
+Subprocess failures
+^^^^^^^^^^^^^^^^^^^
+
+When a hook runs in a subprocess there are two distinct ways the call can fail,
+exposed as separate exception classes so callers never have to parse terminal
+output. Both inherit from :exc:`pyproject_hooks.HookCallError` and carry a
+boolean ``retryable`` attribute.
+
+* :exc:`pyproject_hooks.SubprocessRunnerError` (``retryable=True``): the
+  subprocess runner failed before the hook could run, and nothing was written
+  to the output directories. The original error raised by the runner is kept on
+  ``runner_error`` (and as the exception cause); retrying the call is safe.
+* :exc:`pyproject_hooks.HookResultUnavailable` (``retryable=False``): the hook
+  process got far enough that it may already have written its real artifacts,
+  but the JSON result could not be read back. ``new_artifacts`` lists the files
+  that appeared in the hook's output directories during the call (pre-existing
+  files are excluded); inspect those instead of blindly rebuilding. Any error
+  encountered while reading the result is kept on ``result_error``.
+
+.. autoexception:: pyproject_hooks.HookCallError
+.. autoexception:: pyproject_hooks.SubprocessRunnerError
+.. autoexception:: pyproject_hooks.HookResultUnavailable

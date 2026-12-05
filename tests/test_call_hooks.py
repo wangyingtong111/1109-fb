@@ -16,6 +16,7 @@ from pyproject_hooks import (
     BackendUnavailable,
     BuildBackendWarning,
     BuildBackendHookCaller,
+    HookResultUnavailable,
     UnsupportedOperation,
     default_subprocess_runner,
 )
@@ -182,7 +183,7 @@ def test_custom_python_executable(monkeypatch, tmpdir):
     hooks = get_hooks("pkg1", runner=runner, python_executable="some-python")
 
     with hooks.subprocess_runner(runner):
-        with pytest.raises(FileNotFoundError):
+        with pytest.raises(HookResultUnavailable):
             # output.json is missing because we didn't actually run the hook
             hooks.get_requires_for_build_wheel()
         runner.assert_called_once()

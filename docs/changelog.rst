@@ -1,6 +1,25 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Distinguish the two ways a hook subprocess call can fail with new,
+  programmatically catchable exceptions rather than relying on terminal text:
+
+  * :exc:`pyproject_hooks.SubprocessRunnerError` is raised when the subprocess
+    runner fails before the hook can run and nothing was produced. It is
+    retryable (``retryable=True``) and preserves the original runner error on
+    ``runner_error`` and as the exception cause.
+  * :exc:`pyproject_hooks.HookResultUnavailable` is raised when the hook ran
+    but its JSON result could not be read back. It is not safe to retry
+    blindly (``retryable=False``); ``new_artifacts`` lists the files the hook
+    wrote into its output directories so callers can check the real output.
+
+  Both inherit from :exc:`pyproject_hooks.HookCallError`. Files already
+  present in an output directory before the call are never reported as this
+  call's artifacts.
+
 v1.3.3
 ------
 
