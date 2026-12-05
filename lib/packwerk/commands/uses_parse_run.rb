@@ -43,6 +43,7 @@ module Packwerk
         ParseRun.new(
           relative_file_set: @files_for_processing.files,
           parallel: configuration.parallel?,
+          progress: check_progress_ledger,
         )
       end
 
@@ -57,6 +58,8 @@ module Packwerk
           ignore_nested_packages: false, #: bool
           formatter_name: nil, #: String?
           parallel: configuration.parallel?,
+          resume: false, #: bool
+          progress_status: false, #: bool
         }
 
         OptionParser.new do |parser|
@@ -73,11 +76,24 @@ module Packwerk
           parser.on("--[no-]parallel", TrueClass, "parallel processing") do |parallel|
             @parsed_options[:parallel] = parallel
           end
+
+          parser.on("--resume", "resume an interrupted check, reusing confirmed file results") do
+            @parsed_options[:resume] = true
+          end
+
+          parser.on("--progress-status", "show per-file check progress and exit") do
+            @parsed_options[:progress_status] = true
+          end
         end.parse!(args)
 
         @parsed_options[:relative_file_paths] = args if @parsed_options[:relative_file_paths].empty?
 
         @parsed_options
+      end
+
+      #: -> CheckProgress::Ledger?
+      def check_progress_ledger
+        nil
       end
     end
 

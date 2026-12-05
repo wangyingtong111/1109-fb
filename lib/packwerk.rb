@@ -70,6 +70,7 @@ module Packwerk
   autoload :NodeProcessorFactory
   autoload :NodeVisitor
   autoload :ParsedConstantDefinitions
+  autoload :CheckProgress
   autoload :ParseRun
   autoload :ReferenceExtractor
   autoload :RunContext

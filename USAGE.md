@@ -16,6 +16,7 @@
   * [Enforcing dependency boundary](#enforcing-dependency-boundary)
 * [Using strict mode](#using-strict-mode)
 * [Checking for violations](#checking-for-violations)
+  * [Resuming interrupted checks](#resuming-interrupted-checks)
 * [Resolving new violations](#resolving-new-violations)
   * [Understanding how to respond to new violations](#understanding-how-to-respond-to-new-violations)
 * [Recording existing violations](#recording-existing-violations)
@@ -199,6 +200,22 @@ Using the following command line option you can also enable or disable parallel 
 In order to keep the package system valid at each version of the application, we recommend running `bin/packwerk check` in your CI pipeline.
 
 See: [TROUBLESHOOT.md - Sample violations](TROUBLESHOOT.md#Sample-violations)
+
+### Resuming interrupted checks
+
+A `bin/packwerk check` run records per-file progress as it goes, so an operator cancel or an interrupted parse does not force already-confirmed files to be analyzed again. Progress is keyed by the actual file identity (a content digest of each source file) together with a fingerprint of the relevant configuration (`packwerk.yml` and every `package.yml`). A file that was checked and found clean is recorded as passed just like a file that produced violations; completion is never inferred from the number of reported offenses.
+
+The ordinary `bin/packwerk check` entry always starts a fresh full pass. To continue a run that was interrupted, use:
+
+    bin/packwerk check --resume
+
+On resume, files with a confirmed result whose source and configuration versions are still unchanged reuse their original review results; files that were interrupted, failed, or never executed are actually analyzed. The reused and newly found offenses are merged back into the original plan order. If a source file changed before the resume, only that file returns to pending; changing `packwerk.yml` or any `package.yml` invalidates the whole plan because the rules may have changed.
+
+To inspect the recorded state of every file in the current plan without running the checks:
+
+    bin/packwerk check --progress-status
+
+Each file is reported as `passed`, `incomplete` (interrupted before completion), `failed` (the analysis raised an error), or `not executed` (planned but never confirmed). A resumed run also lists any files that still are not confirmed as passed after the report. The progress ledger is stored under the configured cache directory (`tmp/cache/packwerk/check-progress.json` by default) and is safe to delete to force a completely fresh plan.
 
 ## Resolving new violations
 
