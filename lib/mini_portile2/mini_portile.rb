@@ -4,6 +4,7 @@ require 'net/https'
 require 'fileutils'
 require 'tempfile'
 require 'digest'
+require 'json'
 require 'open-uri'
 require "cgi/escape"
 require "cgi/util" if RUBY_VERSION < "3.5"
@@ -33,6 +34,15 @@ $MINI_PORTILE_STATIC_LIBS = {}
 
 class MiniPortile
   DEFAULT_TIMEOUT = 10
+
+  # Name of the file, stored next to the extracted sources, that records which
+  # registered patches have been fully applied and where the first failure was.
+  PATCH_STATE_FILE = ".mini_portile.patches.json".freeze
+
+  # Marker written inside the working tree after every successful patch, so a
+  # re-extraction (or any other loss of the applied changes) can be told apart
+  # from a tree that still carries the results of every recorded patch.
+  PATCH_TREE_MARKER = ".mini_portile.patches.applied".freeze
 
   attr_reader :name, :version, :original_host, :source_directory
   attr_writer :configure_options
@@ -166,11 +176,175 @@ class MiniPortile
   end
 
   def patch
-    @patch_files.each do |full_path|
-      next unless File.exist?(full_path)
-      apply_patch(full_path)
+    entries = patch_entries
+    return if entries.empty?
+
+    FileUtils.mkdir_p(tmp_path)
+
+    state = load_patch_state
+    start_index, needs_rebuild = patch_resume_point(entries, state)
+
+    if needs_rebuild
+      rebuild_patch_workspace
+      state = empty_patch_state
+      start_index = 0
+    end
+
+    entries.each_with_index do |entry, index|
+      next if index < start_index
+
+      output "Resuming patching at patch #{index + 1} of #{entries.length}" if index > 0
+
+      begin
+        apply_patch(entry[:path])
+      rescue => e
+        remember_patch_failure(state, index)
+        raise e
+      end
+
+      remember_applied_patch(state, entry, index)
+    end
+
+    remember_patch_completion(state)
+  end
+
+  private
+
+  # Patches in the exact order they were registered, skipping entries whose
+  # backing file does not exist (matching the historical single-attempt loop).
+  def patch_entries
+    @patch_files.select { |full_path| File.exist?(full_path) }.map do |full_path|
+      { :path => full_path, :digest => patch_file_digest(full_path) }
     end
   end
+
+  def patch_file_digest(path)
+    Digest::SHA256.file(path).hexdigest
+  end
+
+  def patch_state_path
+    File.expand_path(PATCH_STATE_FILE, tmp_path)
+  end
+
+  def patch_tree_marker_path
+    work_path ? File.join(work_path, PATCH_TREE_MARKER) : nil
+  end
+
+  def empty_patch_state
+    { "patches" => [], "applied_count" => 0, "failed_index" => nil, "completed" => false }
+  end
+
+  def load_patch_state
+    return empty_patch_state unless File.exist?(patch_state_path)
+
+    parsed = JSON.parse(File.read(patch_state_path))
+    state = empty_patch_state.merge(parsed)
+    state["patches"] ||= []
+    state["completed"] = false unless state.key?("completed")
+    state
+  rescue JSON::ParserError
+    empty_patch_state
+  end
+
+  def save_patch_state(state)
+    FileUtils.mkdir_p(tmp_path)
+    File.write(patch_state_path, JSON.generate(state))
+  end
+
+  # Decide where to resume from and whether the workspace has to be rebuilt.
+  #
+  # Returns [start_index, needs_rebuild]. A rebuild is required when the
+  # previously recorded patches no longer match the current recipe (for example
+  # a patch file changed), or when the working tree no longer carries the
+  # changes produced by the patches already applied (for example it was
+  # re-extracted, or a failed patch left it partially written).
+  def patch_resume_point(entries, state)
+    applied = state["patches"]
+    failed_index = state["failed_index"]
+
+    prefix_match =
+      applied.each_with_index.all? do |recorded, index|
+        current = entries[index]
+        current &&
+          current[:path] == recorded["path"] &&
+          current[:digest] == recorded["digest"]
+      end
+
+    unless prefix_match
+      output "Patch set changed since the previous run; rebuilding workspace"
+      return [0, true]
+    end
+
+    # Nothing recorded yet: the freshly extracted tree is a clean starting point.
+    return [0, false] if applied.empty?
+
+    unless work_tree_carries_applied_patches?(state)
+      output "Working tree does not contain the previously applied patches; rebuilding workspace"
+      return [0, true]
+    end
+
+    # Every registered patch was already applied to a tree that still carries
+    # them, so there is nothing left to do.
+    return [applied.length, false] if state["completed"] && failed_index.nil?
+
+    [failed_index || applied.length, false]
+  end
+
+  # A missing or stale marker means the tree is not a trustworthy carrier of the
+  # recorded patches (for example it was re-extracted or a failed patch left it
+  # partially written), in which case the workspace has to be rebuilt.
+  def work_tree_carries_applied_patches?(state)
+    marker = patch_tree_marker_path
+    return false unless marker && File.exist?(marker)
+
+    File.read(marker) == patch_marker_digest(state)
+  end
+
+  def patch_marker_digest(state)
+    Digest::SHA256.hexdigest(JSON.generate(state["patches"]))
+  end
+
+  def write_patch_tree_marker(state)
+    marker = patch_tree_marker_path
+    return unless marker
+
+    File.write(marker, patch_marker_digest(state))
+  end
+
+  # Re-create a pristine source tree from the already-downloaded archives. The
+  # archives are reused from disk, so no network access is involved, and the
+  # half-written results of a previous failed patch are discarded.
+  def rebuild_patch_workspace
+    FileUtils.rm_rf(work_path) if work_path && File.exist?(work_path)
+    files_hashs.each do |file|
+      verify_file(file)
+      extract_file(file[:local_path], tmp_path)
+    end
+  end
+
+  def remember_applied_patch(state, entry, index)
+    state["patches"] = state["patches"].first(index)
+    state["patches"] << { "path" => entry[:path], "digest" => entry[:digest] }
+    state["applied_count"] = state["patches"].length
+    state["failed_index"] = nil
+    save_patch_state(state)
+    write_patch_tree_marker(state)
+  end
+
+  def remember_patch_failure(state, index)
+    # Keep the earliest failure position even if a later patch run fails again.
+    state["failed_index"] = index if state["failed_index"].nil? || index < state["failed_index"]
+    save_patch_state(state)
+  end
+
+  def remember_patch_completion(state)
+    state["failed_index"] = nil
+    state["applied_count"] = state["patches"].length
+    state["completed"] = true
+    save_patch_state(state)
+  end
+
+  public
 
   def configure_options
     @configure_options ||= configure_defaults

@@ -1,5 +1,13 @@
 ## mini_portile changelog
 
+### next / unreleased
+
+#### Added
+
+- The `patch` step is now resumable across builds. A small state file records the registered patch order, the digest of every fully applied patch, and the position of the first failure. On retry, the already-applied patches are skipped and patching resumes at the first failure, reusing the downloaded archives without any network access.
+- If a registered patch file changed since the previous run, or the extracted sources no longer carry the previously applied patches (for example they were re-extracted, or a failed patch left them partially written), the workspace is rebuilt from the local archives before patching restarts.
+- `apply_patch` remains a single-attempt entry point: calling it directly still applies one patch exactly once and does not perform any resume bookkeeping.
+
 ### 2.8.9 / 2025-05-12
 
 ### Ruby support
