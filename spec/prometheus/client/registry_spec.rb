@@ -117,4 +117,51 @@ describe Prometheus::Client::Registry do
       expect(registry.get(:test)).to eql(nil)
     end
   end
+
+  describe '#snapshot' do
+    it 'returns a fixed view of the metric list and values' do
+      a = registry.counter(:a, docstring: 'a')
+      b = registry.counter(:b, docstring: 'b')
+      a.increment(by: 1)
+      b.increment(by: 2)
+
+      snapshot = registry.snapshot
+
+      b.increment(by: 3)
+      registry.counter(:c, docstring: 'c')
+
+      expect(snapshot.scrape_id).to eql(registry.snapshot.scrape_id - 1)
+      expect(snapshot.metric_names).to eql([:a, :b])
+      expect(snapshot.metric(:a).values).to eql({} => 1.0)
+      expect(snapshot.metric(:b).values).to eql({} => 2.0)
+      expect(snapshot.metric(:c)).to eql(nil)
+    end
+
+    it 'includes updates and registrations in a later snapshot' do
+      registry.counter(:a, docstring: 'a')
+      registry.counter(:b, docstring: 'b').increment(by: 2)
+
+      registry.snapshot
+
+      registry.get(:b).increment(by: 3)
+      registry.counter(:c, docstring: 'c').increment(by: 4)
+
+      snapshot = registry.snapshot
+
+      expect(snapshot.metric_names).to eql([:a, :b, :c])
+      expect(snapshot.metric(:b).values).to eql({} => 5.0)
+      expect(snapshot.metric(:c).values).to eql({} => 4.0)
+    end
+
+    it 'returns the same fixed view when asked for a snapshot again' do
+      registry.counter(:a, docstring: 'a').increment(by: 1)
+
+      snapshot = registry.snapshot
+      registry.get(:a).increment(by: 1)
+
+      expect(snapshot.snapshot).to eql(snapshot)
+      expect(snapshot.scrape_id).to be_a(Integer)
+      expect(snapshot.metrics).to be_frozen
+    end
+  end
 end

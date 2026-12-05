@@ -6,6 +6,7 @@ require 'prometheus/client/counter'
 require 'prometheus/client/summary'
 require 'prometheus/client/gauge'
 require 'prometheus/client/histogram'
+require 'prometheus/client/snapshot'
 
 module Prometheus
   module Client
@@ -16,6 +17,7 @@ module Prometheus
       def initialize
         @metrics = {}
         @mutex = Mutex.new
+        @snapshot_sequence = 0
       end
 
       def register(metric)
@@ -83,6 +85,26 @@ module Prometheus
       def metrics
         @mutex.synchronize { @metrics.values }
       end
+
+      # Returns a fixed view of the registry.
+      #
+      # The metric list is captured while holding the registry lock. Values are
+      # read after releasing it, so formatting and sending a snapshot do not
+      # prevent metrics from being updated or registered.
+      def snapshot(scrape_id: nil)
+        scrape_id, metrics = @mutex.synchronize do
+          @snapshot_sequence += 1
+          [scrape_id || @snapshot_sequence, @metrics.values]
+        end
+
+        Snapshot.new(metrics: metrics.map(&:snapshot), scrape_id: scrape_id)
+      end
+
+      alias scrape snapshot
     end
+
+    Registry::Snapshot = Snapshot
+    Registry::MetricSnapshot = MetricSnapshot
+    Registry::MetricSnapshots = MetricSnapshots
   end
 end

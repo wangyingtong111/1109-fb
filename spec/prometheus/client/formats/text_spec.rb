@@ -79,5 +79,40 @@ xuq_sum{code="ah"} 15.2
 xuq_count{code="ah"} 2.0
       TEXT
     end
+
+    it 'formats a fixed registry snapshot' do
+      snapshot = registry.snapshot
+
+      registry.get(:foo).increment(labels: { code: 'red' }, by: 10)
+      registry.histogram(:new_metric, docstring: 'new metric').observe(1)
+
+      output = subject.marshal(snapshot)
+
+      expect(output).to include('foo{umlauts="Björn",utf="佖佥",code="red"} 42.0')
+      expect(output).not_to include('foo{umlauts="Björn",utf="佖佥",code="red"} 52.0')
+      expect(output).not_to include('new_metric')
+    end
+
+    it 'keeps histogram buckets and labels fixed after the snapshot is taken' do
+      snapshot = registry.snapshot
+
+      registry.get(:xuq).observe(25, labels: { code: 'other' })
+      registry.get(:foo).increment(labels: { code: 'yellow' }, by: 1)
+      registry.counter(:later, docstring: 'later').increment(by: 1)
+
+      output = subject.marshal(snapshot)
+
+      expect(output).to include('xuq_bucket{code="ah",le="10"} 1.0')
+      expect(output).to include('xuq_bucket{code="ah",le="20"} 2.0')
+      expect(output).to include('xuq_bucket{code="ah",le="30"} 2.0')
+      expect(output).not_to include('le="25"')
+      expect(output).not_to include('code="other"')
+      expect(output).not_to include('code="yellow"')
+      expect(output).not_to include('later')
+    end
+
+    it 'keeps supporting direct marshalling of a registry' do
+      expect(subject.marshal(registry)).to include('foo{umlauts="Björn",utf="佖佥",code="red"} 42.0')
+    end
   end
 end

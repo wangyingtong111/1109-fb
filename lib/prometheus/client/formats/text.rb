@@ -21,9 +21,10 @@ module Prometheus
         REPLACE = { "\n" => '\n', '\\' => '\\\\', '"' => '\"' }.freeze
 
         def self.marshal(registry)
+          snapshot = registry.respond_to?(:snapshot) ? registry.snapshot : registry
           lines = []
 
-          registry.metrics.each do |metric|
+          snapshot.metrics.each do |metric|
             lines << format(TYPE_LINE, metric.name, metric.type)
             lines << format(HELP_LINE, metric.name, escape(metric.docstring))
 

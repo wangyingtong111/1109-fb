@@ -127,6 +127,10 @@ module Prometheus
       end
 
       def request(req_class, registry = nil)
+        if registry && registry.respond_to?(:snapshot)
+          registry = registry.snapshot
+        end
+
         validate_no_label_clashes!(registry) if registry
 
         req = req_class.new(@uri)

@@ -2,6 +2,7 @@
 
 require 'thread'
 require 'prometheus/client/label_set_validator'
+require 'prometheus/client/snapshot'
 
 module Prometheus
   module Client
@@ -78,6 +79,11 @@ module Prometheus
       # Returns all label sets with their values
       def values
         @store.all_values
+      end
+
+      # Returns a fixed view of this metric's metadata and values.
+      def snapshot
+        MetricSnapshot.new(self, values)
       end
 
       private

@@ -2,7 +2,8 @@
 
 # Unreleased changes
 
-_None outstanding_
+- Add `Registry#snapshot` and allow formats such as `Formats::Text` to export a
+  fixed view of a registry without blocking subsequent observations.
 
 # 5.0.0 / 2026-08-30
 

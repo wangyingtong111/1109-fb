@@ -65,6 +65,24 @@ Start the server and have a look at the metrics endpoint:
 For further instructions and other scripts to get started, have a look at the
 integrated [example application](examples/rack/README.md).
 
+### Fixed export snapshots
+
+Exports can take a fixed view of the registry, so formatting and sending happen
+against one sample while observations continue normally.
+
+```ruby
+require 'prometheus/client/formats/text'
+
+snapshot = registry.snapshot
+Prometheus::Client::Formats::Text.marshal(snapshot)
+
+snapshot.scrape_id    # stable identifier for this sample
+snapshot.metric_names # the metrics actually read for this sample
+```
+
+Direct `Formats::Text.marshal(registry)` calls remain supported and snapshot the
+registry when formatting starts.
+
 ### Pushgateway
 
 The Ruby client can also be used to push its collected metrics to a
