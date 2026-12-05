@@ -524,4 +524,191 @@ puts Tempfile.new('foo').path
       assert_equal(true, t.autoclose?)
     }
   end
+
+  def test_export_reads_anonymous_file_without_path
+    Dir.mktmpdir {|dir|
+      destination = File.join(dir, "artifact.bin")
+
+      source = Tempfile.create(anonymous: true)
+      assert_equal(File, source.class)
+      source.binmode
+      source.write("abcdef")
+      source.rewind
+
+      assert_equal("ab", source.read(2))
+      position = source.pos
+
+      range = Tempfile.export(source, destination)
+
+      assert_equal("abcdef".b, File.binread(destination))
+      assert_equal(0...6, range)
+      # The caller's reader continues from its own position.
+      assert_equal(position, source.pos)
+      assert_equal("c", source.read(1))
+      # The source object keeps its type and settings, and is still owned
+      # by the caller.
+      assert_equal(File, source.class)
+      assert_predicate(source, :binmode?)
+      assert_not_predicate(source, :closed?)
+
+      source.close
+    }
+  end
+
+  def test_export_writes_requested_byte_range
+    Dir.mktmpdir {|dir|
+      destination = File.join(dir, "range.bin")
+
+      source = Tempfile.create(anonymous: true)
+      source.write("abcdef")
+      source.rewind
+
+      range = Tempfile.export(source, destination, offset: 2, length: 3)
+
+      assert_equal("cde".b, File.binread(destination))
+      assert_equal(2...5, range)
+      assert_equal(0, source.pos)
+
+      source.close
+    }
+  end
+
+  def test_export_clips_length_past_end_of_file
+    Dir.mktmpdir {|dir|
+      destination = File.join(dir, "clip.bin")
+
+      source = Tempfile.create(anonymous: true)
+      source.write("abc")
+      source.rewind
+
+      range = Tempfile.export(source, destination, length: 100)
+
+      assert_equal("abc".b, File.binread(destination))
+      assert_equal(0...3, range)
+
+      source.close
+    }
+  end
+
+  def test_export_leaves_no_partial_artifact_on_failure
+    Dir.mktmpdir {|dir|
+      destination = File.join(dir, "artifact.bin")
+      previous = File.join(dir, "previous.bin")
+      File.binwrite(previous, "untouched")
+
+      source = Tempfile.create(anonymous: true)
+      source.write("abcdef")
+      source.rewind
+
+      original_copy_stream = IO.method(:copy_stream)
+      IO.define_singleton_method(:copy_stream) do |src, dst, length, src_offset|
+        original_copy_stream.call(src, dst, length / 2, src_offset)
+        raise Errno::ENOSPC, "No space left on device"
+      end
+
+      begin
+        assert_raise(Errno::ENOSPC) do
+          Tempfile.export(source, destination)
+        end
+      ensure
+        IO.define_singleton_method(:copy_stream, original_copy_stream)
+      end
+
+      # The destination never appears and no staging file remains.
+      assert_not_path_exist(destination)
+      assert_equal([File.basename(previous)], Dir.children(dir))
+      # Another reader borrowing the source still works, and the owner still
+      # has to close it.
+      borrowed = source.dup
+      borrowed.rewind
+      assert_equal("abcdef", borrowed.read)
+      borrowed.close
+      assert_not_predicate(source, :closed?)
+      source.close
+    }
+  end
+
+  def test_export_does_not_take_ownership_of_source
+    Dir.mktmpdir {|dir|
+      destination = File.join(dir, "owned.bin")
+
+      source = Tempfile.create(anonymous: true)
+      source.write("data")
+
+      Tempfile.export(source, destination)
+
+      assert_not_predicate(source, :closed?)
+      source.rewind
+      assert_equal("data", source.read)
+      source.close
+    }
+  end
+
+  def test_export_only_creates_the_chosen_destination
+    Dir.mktmpdir {|dir|
+      destination = File.join(dir, "only.bin")
+
+      source = Tempfile.create("", dir, anonymous: true)
+      source.write("abc")
+
+      Tempfile.export(source, destination)
+
+      assert_equal([File.basename(destination)], Dir.children(dir))
+      source.close
+    }
+  end
+
+  def test_export_without_exporting_keeps_anonymous_cleanup
+    Dir.mktmpdir {|dir|
+      source = Tempfile.create("", dir, anonymous: true)
+      source.write("abc")
+      source.close
+
+      assert_equal([], Dir.children(dir))
+    }
+  end
+
+  def test_export_rejects_invalid_arguments
+    Dir.mktmpdir {|dir|
+      destination = File.join(dir, "invalid.bin")
+
+      source = Tempfile.create(anonymous: true)
+      source.write("abc")
+      source.rewind
+
+      assert_raise(ArgumentError) do
+        Tempfile.export(source, destination, offset: 10)
+      end
+      assert_raise(ArgumentError) do
+        Tempfile.export(source, destination, length: -1)
+      end
+      assert_not_path_exist(destination)
+
+      source.close
+    }
+  end
+
+  def test_export_zero_length_range
+    Dir.mktmpdir {|dir|
+      destination = File.join(dir, "empty.bin")
+
+      source = Tempfile.create(anonymous: true)
+      source.write("abc")
+      source.rewind
+
+      range = Tempfile.export(source, destination, length: 0)
+
+      assert_equal(0...0, range)
+      assert_equal("", File.binread(destination))
+      assert_equal(0, source.pos)
+
+      source.close
+    }
+  end
+
+  private
+
+  def assert_not_path_exist(path)
+    assert_equal(false, File.exist?(path), "Expected #{path} to not exist")
+  end
 end

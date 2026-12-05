@@ -563,6 +563,90 @@ def Tempfile.create(basename="", tmpdir=nil, mode: 0, anonymous: false, **option
   end
 end
 
+# Copies a byte range from +source+ to a regular file at +destination+.
+#
+# +source+ may be an anonymous file returned by
+# <tt>Tempfile.create(anonymous: true)</tt>: it is read through its open file
+# descriptor, so it does not need a reachable pathname. Any other \IO object
+# supporting +dup+ works as well.
+#
+# The source is never repositioned, closed, or otherwise altered. Reading is
+# done through a duplicated descriptor that is closed before this method
+# returns, so the caller keeps ownership of +source+ (including its class,
+# encoding, binmode and current read position) and remains responsible for
+# closing it.
+#
+# +destination+ is the only pathname this operation creates. The bytes are
+# first written to a temporary file in the same directory and then atomically
+# renamed into place. If copying fails partway through, the temporary file is
+# removed and +destination+ is left untouched: no partial file is ever
+# observable as an artifact.
+#
+# The keyword arguments define the requested byte range:
+#
+# - +offset+: zero-based byte position to start reading from. Defaults to +0+.
+# - +length+: number of bytes to copy. Defaults to +nil+, meaning every byte
+#   from +offset+ to the end of +source+. A +length+ reaching past the end is
+#   clipped to the available bytes.
+#
+# On success it returns the half-open byte \Range actually written,
+# <tt>offset...(offset + written)</tt>.
+#
+# Raises +ArgumentError+ if +offset+ is past the end of +source+ or if
+# +length+ is negative, and re-raises any error encountered while writing.
+#
+#   source = Tempfile.create(anonymous: true)
+#   source.write("abcdef")
+#   source.rewind
+#   source.read(2)                # => "ab"; the reader is now at byte 2
+#   Tempfile.export(source, "artifact.bin")
+#   File.binread("artifact.bin")  # => "abcdef"
+#   source.read(1)                # => "c"; the reader position is untouched
+#   source.close
+#
+def Tempfile.export(source, destination, offset: 0, length: nil)
+  # A duplicated descriptor gives this operation its own lifetime; closing it
+  # never closes the descriptor owned by the caller.
+  borrowed = source.dup
+  stage = nil
+  begin
+    size = borrowed.stat.size
+    raise ArgumentError, "offset #{offset} is larger than file size #{size}" if offset > size
+
+    available = size - offset
+    if length.nil?
+      length = available
+    else
+      raise ArgumentError, "negative length #{length}" if length < 0
+      length = available if length > available
+    end
+
+    Dir::Tmpname.create(".export-", File.dirname(destination)) do |tmpname, n, opts|
+      opts[:perm] = 0600
+      stage = File.open(tmpname, File::RDWR | File::CREAT | File::EXCL, **opts)
+    end
+
+    # Passing the offset explicitly lets the underlying copy keep its own
+    # position. On some platforms (such as Windows) a duplicated descriptor
+    # shares the caller's file offset, so seeking the duplicate would move the
+    # caller's reader.
+    written = IO.copy_stream(borrowed, stage, length, offset)
+    stage.close
+    File.rename(stage.path, destination)
+    stage = nil
+
+    offset ... (offset + written)
+  rescue
+    if stage
+      stage.close unless stage.closed?
+      File.unlink(stage.path) rescue nil
+    end
+    raise
+  ensure
+    borrowed.close if borrowed && !borrowed.closed?
+  end
+end
+
 class << Tempfile
 # :stopdoc:
 
