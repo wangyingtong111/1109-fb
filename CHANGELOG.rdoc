@@ -1,3 +1,9 @@
+=== Unreleased
+
+* Support migrating an existing flat mirror to the hashdir layout. Inventory
+  reports each artifact's selected path, source and migration state while
+  retaining the completed copy until the hashdir copy is verified.
+
 === 1.2.0 / 2018-05-10
 
 * Add only-latest mode with RUBYGEMS_MIRROR_ONLY_LATEST environment variable.

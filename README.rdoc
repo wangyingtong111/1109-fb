@@ -36,11 +36,31 @@ will maintain stability in master.
       delete: false
       skiperror: true
       hashdir: false
+      migration: false
 
 * Either install the gem, then run `gem mirror`, or
 * Clone then run `rake mirror:update`
 * With the environment variable `RUBYGEMS_MIRROR_ONLY_LATEST=TRUE`,
   rubygems-mirror fetches only the latest release of each gem
+
+When an existing mirror is being moved to the hashdir layout, set
+`migration: true` together with `hashdir: true`. During the migration both
+layouts are scanned. A flat file remains authoritative until the hashdir copy
+has been verified, so an incomplete copy in the new layout cannot hide the
+completed old copy. Inventory entries expose the selected path, source layout
+and migration state; `gems_to_delete` only includes artifacts which are no
+longer present in the source index.
+
+`migration_inventory` returns a read-only snapshot of all same-name candidates.
+Each entry exposes `current_path`, `source`, `migration_state`,
+`completion_reason` and `reclaimable_duplicates`. `migration_plan` binds that
+snapshot to a desired index listing; its `completions` describe the sharded
+copies that still need to be fetched, while `reclaim` contains only flat
+duplicates already superseded by a confirmed sharded copy. Call
+`complete_migrations` to fetch missing or failed sharded copies, and
+`reclaim_duplicates` to remove exactly the duplicates reported by the plan.
+An optional `verifier:` callable can be supplied to `Gem::Mirror.new` when
+application-specific validation is required.
 
 === Apache configuration for hashdir
 
