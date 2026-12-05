@@ -1,0 +1,29 @@
+#!ruby
+#
+# Minimal stand in for an autotools "configure" script. It records the
+# arguments it received, (re)writes a Makefile, and can be forced to fail after
+# doing so via the FAIL_CONFIGURE environment variable.
+#
+require "fileutils"
+
+File.write("configure.txt", ARGV.inspect)
+
+File.open("Makefile", "w") do |makefile|
+  makefile.puts(<<~MAKEFILE)
+    all:
+    \truby -e "File.write('compile.txt', ARGV.inspect)" -- "$@"
+    install:
+    \truby -e "File.write('install.txt', ARGV.inspect)" -- "$@"
+  MAKEFILE
+end
+
+if ENV["FAIL_CONFIGURE"] == "1"
+  warn "forced configure failure"
+  exit 1
+end
+
+# Optional mid-execution mutation used to simulate an input changing while
+# configure is still running.
+if (code = ENV["MUTATE_INPUT_DURING_CONFIGURE"])
+  eval(code) # rubocop:disable Security/Eval
+end

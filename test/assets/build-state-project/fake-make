@@ -1,0 +1,27 @@
+#!ruby
+#
+# Tiny replacement for `make` that understands only the Makefile emitted by the
+# bundled configure script. It runs the recipe associated with the requested
+# target (defaulting to "all") using the system shell.
+#
+target = ARGV.last || "all"
+
+makefile = File.read("Makefile")
+recipe = nil
+makefile.each_line do |line|
+  if line =~ /\A#{Regexp.escape(target)}:/
+    recipe = :header
+    next
+  end
+  next unless recipe == :header
+
+  if line.start_with?("\t")
+    recipe = line.strip
+    break
+  end
+  recipe = nil
+end
+
+raise "no recipe for target #{target.inspect}" unless recipe
+
+system(recipe) or exit($?.exitstatus || 1)

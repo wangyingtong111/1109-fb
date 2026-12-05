@@ -10,6 +10,7 @@ require "cgi/util" if RUBY_VERSION < "3.5"
 require 'rbconfig'
 require 'shellwords'
 require 'open3'
+require 'mini_portile2/build_state'
 
 # Monkey patch for Net::HTTP by ruby open-uri fix:
 # https://github.com/ruby/ruby/commit/58835a9
@@ -34,7 +35,7 @@ $MINI_PORTILE_STATIC_LIBS = {}
 class MiniPortile
   DEFAULT_TIMEOUT = 10
 
-  attr_reader :name, :version, :original_host, :source_directory
+  attr_reader :name, :version, :original_host, :source_directory, :configure_inputs
   attr_writer :configure_options
   attr_accessor :host, :files, :patch_files, :target, :logger
 
@@ -104,6 +105,7 @@ class MiniPortile
     @target = 'ports'
     @files = []
     @patch_files = []
+    @configure_inputs = []
     @log_files = {}
     @logger = kwargs[:logger] || STDOUT
     @source_directory = nil
@@ -188,11 +190,21 @@ class MiniPortile
       # Windows doesn't recognize the shebang.
       command.unshift("sh")
     end
-    execute('configure', command + computed_options, altlog: "config.log")
+    run_tracked_phase(:configure) do
+      execute('configure', command + computed_options, altlog: "config.log")
+    end
   end
 
   def compile
-    execute('compile', make_cmd)
+    if build_state.declared_inputs?
+      stale, explanation = build_state.compile_stale?
+      if stale
+        output "Compile result is not reusable (#{explanation[:reason]}): #{explanation[:message]}"
+        run_tracked_phase(:compile) { execute('compile', make_cmd) }
+      end
+    else
+      execute('compile', make_cmd)
+    end
   end
 
   def install
@@ -209,6 +221,34 @@ class MiniPortile
   end
 
   def configured?
+    if build_state.declared_inputs?
+      return build_state.configure_reusable?
+    end
+
+    legacy_configured?
+  end
+
+  #
+  # Detailed, machine readable verdict about the persisted build state. When the
+  # recipe declares configure inputs, this exposes which phase or declared input
+  # invalidated a previously recorded result. Recipes without declared inputs
+  # report an :unknown status and keep using the historical timestamp logic.
+  #
+  def build_status(phase = :configure)
+    return build_state.explain(phase) if build_state.declared_inputs?
+
+    {
+      :phase => phase,
+      :status => MiniPortileBuildState::UNKNOWN,
+      :reason => "no_declared_inputs",
+      :message => "no configure inputs were declared; using timestamp based checks",
+      :details => nil
+    }
+  end
+
+  private
+
+  def legacy_configured?
     configure = File.join((source_directory || work_path), 'configure')
     makefile  = File.join(work_path, 'Makefile')
     cache_file  = File.join(tmp_path, 'configure.options_cache')
@@ -218,6 +258,33 @@ class MiniPortile
 
     (current_options == stored_options) && newer?(makefile, configure)
   end
+
+  def build_state
+    @build_state ||= MiniPortileBuildState.new(
+      File.join(tmp_path, "build_state.json"),
+      :inputs => configure_inputs,
+      :options => computed_options.to_s
+    )
+  end
+
+  #
+  # Run a configure/compile phase while recording the declared inputs both at
+  # the start and during execution, so an input changing mid-execution is
+  # detected on the next verification even if it is changed back afterwards.
+  #
+  def run_tracked_phase(phase)
+    build_state.public_send("begin_#{phase}")
+    success = false
+    begin
+      yield
+      build_state.note_phase_activity(phase)
+      success = true
+    ensure
+      build_state.public_send("finish_#{phase}", success)
+    end
+  end
+
+  public
 
   def installed?
     makefile  = File.join(work_path, 'Makefile')

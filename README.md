@@ -182,6 +182,52 @@ recipe = MiniPortile.new("libiconv", "1.13.1")
 recipe.source_directory = "/path/to/local/source/for/library-1.2.3"
 ```
 
+### Declaring configure inputs
+
+By default, MiniPortile decides whether a `Makefile` is still valid by comparing
+its modification time against the `configure` script. That check is based on
+timestamps, so it cannot notice content that changed while preserving the
+modification time, and it cannot tell a failed configure run or a successful
+configure from a successful build.
+
+A recipe can declare the additional files whose contents determine the configure
+result. When at least one input is declared, MiniPortile switches from timestamp
+checks to content checks (SHA-256 digests) and records the computed configure
+options together with the outcome of the configure and compile phases:
+
+``` ruby
+recipe = MiniPortile.new("libiconv", "1.13.1")
+recipe.configure_inputs << "/path/to/toolchain.cmake"
+recipe.configure_inputs << "/path/to/feature-flags.cfg"
+recipe.cook
+```
+
+Only files listed in `configure_inputs` participate in verification. Files
+produced while compiling (object files, logs, the generated `Makefile`, and so
+on) are not declared inputs and therefore never invalidate a result.
+
+Use `#build_status` to inspect why a recorded result is or is not reusable. The
+returned Hash contains a `:status`, a machine readable `:reason`, and a
+`:message` that names the offending phase or input:
+
+``` ruby
+recipe.build_status(:configure)
+# { phase: :configure, status: "input_changed", reason: "input_changed",
+#   message: "declared input '/path/to/toolchain.cmake' has changed", ... }
+```
+
+The possible statuses are:
+
+- `reusable` — the inputs and options match a record that completed successfully.
+- `input_changed` — a declared input or the configure options changed.
+- `failed` — the previous configure or compile attempt did not complete successfully.
+- `dirty` — a declared input changed while the phase was executing.
+- `unknown` — no build has been recorded yet, or the recipe declared no inputs
+  and keeps using the historical timestamp behaviour.
+
+Recipes that never populate `configure_inputs` are unaffected and continue to
+use the original timestamp based logic.
+
 ### Directory Structure Conventions
 
 `mini_portile2` follows the principle of **convention over configuration** and

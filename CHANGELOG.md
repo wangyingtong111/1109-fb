@@ -1,5 +1,11 @@
 ## mini_portile changelog
 
+### next / unreleased
+
+#### Added
+
+- Recipes may declare content based `configure_inputs`. When present, MiniPortile verifies the SHA-256 digest of each declared input and the computed configure options, and separately records whether configure and compile succeeded. This detects equal-length content changes with preserved modification times, failed configure runs, and inputs that change during execution. `#build_status` reports which phase or input invalidated a result. Recipes without declared inputs keep the existing timestamp based behavior.
+
 ### 2.8.9 / 2025-05-12
 
 ### Ruby support
