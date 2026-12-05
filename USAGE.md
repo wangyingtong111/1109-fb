@@ -110,6 +110,14 @@ Packwerk ships with an cache to help speed up file parsing. You can turn this on
 
 This will write to `tmp/cache/packwerk`.
 
+The cache keeps a separate result for each set of reference discovery rules.
+Results are namespaced inside the cache directory by a fingerprint of the
+Packwerk version, `packwerk.yml`, and the active inflections, so different
+project configurations can share one `cache_directory` without overwriting each
+other. When the configuration or the reference discovery rules change, only the
+matching results stop being reused; results produced by other still-active
+configurations are left intact. No change to your CI invocation is required.
+
 ## Validating the package system
 
 There are some criteria that an application must meet in order to have a valid package system. These criteria include having a valid autoload path cache, package definition files, and application folder structure. The dependency graph within the package system also has to be acyclic.

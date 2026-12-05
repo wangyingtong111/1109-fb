@@ -2,6 +2,20 @@
 # frozen_string_literal: true
 
 require "rails"
+require "rbconfig"
+
+# On Windows there is no system-wide zoneinfo in TZInfo's default search path.
+# RubyInstaller ships one under the bundled MSYS2 toolchain, so point TZInfo
+# at it when the default locations are missing. This is a no-op on other
+# platforms where /usr/share/zoneinfo is present.
+if Gem.win_platform?
+  require "tzinfo"
+
+  msys_zoneinfo = File.join(RbConfig::TOPDIR, "msys64", "ucrt64", "share", "zoneinfo")
+  if File.exist?(File.join(msys_zoneinfo, "zone.tab"))
+    TZInfo::DataSource.set(:zoneinfo, msys_zoneinfo)
+  end
+end
 
 class Dummy < Rails::Application
   class << self
@@ -20,7 +34,7 @@ class Dummy < Rails::Application
     skeleton("vendor", "cache", "gems", "example", "models"),
   ]
   config.root = skeleton(".")
-  config.logger = Logger.new("/dev/null")
+  config.logger = Logger.new(File::NULL)
 end
 
 Rails.application.initialize!

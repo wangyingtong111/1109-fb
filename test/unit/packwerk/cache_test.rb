@@ -57,10 +57,11 @@ module Packwerk
       update_command.run
       update_command.run
 
-      cache_files = Pathname.pwd.join(Pathname.new("tmp/cache/packwerk")).glob("**")
-      assert_equal cache_files.count, 3
+      cache_directory = Pathname.new("tmp/cache/packwerk")
+      config_cache = cache_directory.glob("*").select(&:directory?)
+      assert_equal 1, config_cache.count
 
-      digest_file = Pathname.new("tmp/cache/packwerk").join(Digest::MD5.hexdigest(filepath.to_s))
+      digest_file = config_cache.first.join(Digest::MD5.hexdigest(filepath.to_s))
       cached_result = Cache::CacheContents.deserialize(digest_file.read)
       assert_equal cached_result.unresolved_references, unresolved_references
     end
