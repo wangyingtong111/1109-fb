@@ -150,6 +150,25 @@ class Timecop
       @mock_process_clock ||= false
     end
 
+    # Selects the precision contract used by scaled clocks. Currently only
+    # :nanosecond is supported; the default nil preserves the historical
+    # floating-point scale calculation.
+    def precision=(value)
+      @precision = Timecop::TimeStackItem.normalize_precision(value)
+    end
+
+    def precision
+      @precision
+    end
+
+    def nanosecond_precision=(enabled)
+      self.precision = enabled ? :nanosecond : nil
+    end
+
+    def nanosecond_precision?
+      precision == :nanosecond
+    end
+
     private
     def send_travel(mock_type, *args, &block)
       val = instance.travel(mock_type, *args, &block)

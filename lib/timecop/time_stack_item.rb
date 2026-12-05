@@ -2,17 +2,32 @@ class Timecop
   # A data class for carrying around "time movement" objects.  Makes it easy to keep track of the time
   # movements on a simple stack.
   class TimeStackItem #:nodoc:
-    attr_reader :mock_type
+    NANOSECONDS_PER_SECOND = 1_000_000_000
+
+    attr_reader :mock_type, :precision
 
     def initialize(mock_type, *args)
       raise "Unknown mock_type #{mock_type}" unless [:freeze, :travel, :scale].include?(mock_type)
+      options = extract_precision_options!(args)
       @travel_offset  = @scaling_factor = nil
       @scaling_factor = args.shift if mock_type == :scale
       @mock_type      = mock_type
+      @precision      = self.class.normalize_precision(options[:precision]) || Timecop.precision
       @monotonic      = parse_monotonic_time(*args)
       @time           = parse_time(*args)
       @time_was       = Time.now_without_mock_time
       @travel_offset  = compute_travel_offset
+    end
+
+    def self.normalize_precision(value)
+      case value
+      when nil, false
+        nil
+      when true, :nanosecond, :nsec, :ns, "nanosecond", "nsec", "ns"
+        :nanosecond
+      else
+        raise ArgumentError, "Unsupported time precision: #{value.inspect}; expected :nanosecond"
+      end
     end
 
     def year
@@ -84,6 +99,8 @@ class Timecop
         time
       elsif scaling_factor.nil?
         time_klass.at(Time.now_without_mock_time.to_r + travel_offset)
+      elsif precise_scale?
+        time_klass.at(precise_scaled_time_seconds)
       else
         time_klass.at(scaled_time)
       end
@@ -93,20 +110,86 @@ class Timecop
       (@time + (Time.now_without_mock_time - @time_was) * scaling_factor).to_f
     end
 
+    def precise_scaled_time_seconds
+      source_elapsed = Time.now_without_mock_time.to_r - @time_was.to_r
+      @time.to_r + source_elapsed * scaling_factor_as_rational
+    end
+
+    def nanosecond_realtime
+      time_value = time
+      time_value.to_i * NANOSECONDS_PER_SECOND + time_value.nsec
+    end
+
     def date(date_klass = Date)
       date_klass.jd(time.__send__(:to_date).jd)
     end
 
     def datetime(datetime_klass = DateTime)
+      resolved_time = time
+      if precise_clock?
+        return precise_datetime(resolved_time, datetime_klass)
+      end
+
       if Float.method_defined?(:to_r)
-        fractions_of_a_second = time.to_f % 1
+        fractions_of_a_second = resolved_time.to_f % 1
         datetime_klass.new(year, month, day, hour, min, (fractions_of_a_second + sec), utc_offset_to_rational(utc_offset))
       else
         datetime_klass.new(year, month, day, hour, min, sec, utc_offset_to_rational(utc_offset))
       end
     end
 
+    def precise_datetime(time_value, datetime_klass)
+      subsecond = time_value.respond_to?(:subsec) ? time_value.subsec : Rational(time_value.nsec, NANOSECONDS_PER_SECOND)
+      datetime_klass.new(
+        time_value.year,
+        time_value.month,
+        time_value.day,
+        time_value.hour,
+        time_value.min,
+        time_value.sec + subsecond,
+        utc_offset_to_rational(time_value.utc_offset)
+      )
+    end
+
     private
+
+    def extract_precision_options!(args)
+      options = {}
+
+      if args.last.is_a?(Hash)
+        options = args.pop.dup
+      elsif args.last == :nanosecond || args.last == :nsec || args.last == :ns
+        args.pop
+        options[:precision] = :nanosecond
+      end
+
+      precision = options[:precision] || options["precision"]
+      if precision.nil? && (options[:nanosecond] || options["nanosecond"] ||
+                            options[:nanosecond_precision] || options["nanosecond_precision"] ||
+                            options[:high_precision] || options["high_precision"])
+        precision = :nanosecond
+      end
+
+      { precision: self.class.normalize_precision(precision) }
+    end
+
+    def high_precision_start?
+      @time.respond_to?(:nsec) && @time.nsec.positive?
+    end
+
+    def precise_clock?
+      precision == :nanosecond || high_precision_start?
+    end
+
+    def scaling_factor_as_rational
+      factor = @scaling_factor
+      return factor.to_r if factor.respond_to?(:to_r)
+      Rational(factor)
+    end
+
+    def precise_scale?
+      precise_clock? && @scaling_factor.is_a?(Numeric)
+    end
 
     def rational_to_utc_offset(rational)
       ((24.0 / rational.denominator) * rational.numerator) * (60 * 60)
@@ -131,7 +214,7 @@ class Timecop
       if arg.is_a?(Time)
         arg
       elsif Object.const_defined?(:DateTime) && arg.is_a?(DateTime)
-        time_klass.at(arg.to_time.to_f).getlocal
+        time_klass.at(arg.to_time.to_r).getlocal
       elsif Object.const_defined?(:Date) && arg.is_a?(Date)
         time_klass.local(arg.year, arg.month, arg.day, 0, 0, 0)
       elsif args.empty? && (arg.kind_of?(Integer) || arg.kind_of?(Float))

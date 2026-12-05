@@ -112,6 +112,32 @@ Time.now
 
 See [#42](https://github.com/travisjeffery/timecop/pull/42) for more information, thanks to Ken Mayer, David Holcomb, and Pivotal Labs.
 
+#### Nanosecond precision for distant dates
+
+Scaled clocks normally preserve the historical floating-point epoch calculation.
+For calendar regressions on very distant dates where nanosecond ordering matters,
+request the explicit nanosecond precision contract:
+
+```ruby
+start_at = Time.utc(2400, 1, 1) + Rational(1, 1_000_000_000)
+
+Timecop.scale(2, start_at, precision: :nanosecond) do
+  # A 3-nanosecond source advance is scaled to 6 nanoseconds. Together with
+  # the 1-nanosecond start offset, Time.now.nsec and Process.clock_gettime(
+  #   Process::CLOCK_REALTIME, :nanosecond
+  # ) retain the final 7 nanosecond offset from the whole second.
+  Time.now.nsec
+end
+```
+
+The same contract is available globally with `Timecop.precision = :nanosecond`
+(or `Timecop.nanosecond_precision = true`). It keeps the starting subsecond,
+scaled elapsed time, and timezone offset on a Rational/nanosecond axis for
+`Time`, `DateTime`, and realtime `Process.clock_gettime` reads. Coarse calls
+without the option continue to use the existing Float scaling rules; a
+nanosecond-bearing `Time` start also uses the exact scale axis so the
+distant-date ordering case does not round back to a whole second.
+
 ### Timecop.safe_mode
 
 Safe mode forces you to use Timecop with the block syntax since it always puts time back the way it was. If you are running in safe mode and use Timecop without the block syntax `Timecop::SafeModeException` will be raised to tell the user they are not being safe.

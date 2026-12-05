@@ -228,8 +228,7 @@ module Process #:nodoc:
 
       return nil if mocked_time_stack_item.nil?
 
-      t = mocked_time_stack_item.time
-      t.to_i * 1_000_000_000 + t.nsec
+      mocked_time_stack_item.nanosecond_realtime
     end
   end
 end

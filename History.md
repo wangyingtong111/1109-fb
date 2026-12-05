@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Calculate travel_offset to align with the precision of argument to Timecop.travel ([#447](https://github.com/travisjeffery/timecop/pull/447))
+- Add an opt-in nanosecond precision contract for `Timecop.scale`, preserving distant-date subsecond ordering across `Time`, `DateTime`, and realtime `Process.clock_gettime` reads.
 
 ## v0.9.11
 
