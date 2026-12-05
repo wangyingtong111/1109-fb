@@ -74,6 +74,36 @@ If you favor efficiency, then initialize the DB with outer_stack=False.
     >>> db[1]
     {'name': 'first item'}
 
+Windowed imports
+----------------
+
+``update()`` serializes every key and value before writing, which is
+convenient for short lists but can use a lot of memory for a large, one-shot
+stream. Passing an iterator to ``update()`` uses a bounded serialization
+window instead. The whole stream is written in one transaction, so a later
+encoding failure rolls the round back and leaves the previous committed
+state visible to other connections.
+
+.. code-block:: python
+
+    from sqlitedict import SqliteDict, SqliteImportError
+
+    def records():
+        yield ("base", "new")
+        yield ("extra", "good")
+
+    with SqliteDict("import.sqlite", autocommit=True) as db:
+        report = db.import_items(records(), window_size=1)
+        assert report.imported == 2
+
+``import_items()`` is the explicit form and returns an ``ImportReport``. It
+also supports ``raise_on_error=False``, which returns a failed report carrying
+``failed_position`` and the failing window. By default a
+``SqliteImportError`` is raised with ``position`` (the zero-based index in
+the original input), ``window`` and ``key``; retry with a corrected iterator.
+Only the dictionary's own table is touched, so other tables in the same file
+keep their data, encoder and autocommit configuration.
+
 Context Manager
 ---------------
 

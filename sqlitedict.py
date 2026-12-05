@@ -33,8 +33,15 @@ import tempfile
 import threading
 import logging
 import traceback
+import itertools
+import uuid
 from base64 import b64decode, b64encode
 import weakref
+
+try:
+    from collections.abc import Iterator, Mapping
+except ImportError:
+    from collections import Iterator, Mapping
 
 __version__ = '2.1.0'
 
@@ -81,7 +88,19 @@ logger = logging.getLogger(__name__)
 #
 _REQUEST_CLOSE = '--close--'
 _REQUEST_COMMIT = '--commit--'
+_REQUEST_BEGIN = '--begin--'
+_REQUEST_ROLLBACK = '--rollback--'
+_REQUEST_EXECUTEMANY = '--executemany--'
 _RESPONSE_NO_MORE = '--no more--'
+
+# The number of records serialized at a time when a one-shot iterator is
+# handed to the familiar `SqliteDict.update`.  Keeping this small bounds the
+# peak serialization memory even for very large streams.
+DEFAULT_STREAM_WINDOW_SIZE = 2
+
+# The default window size for the explicit `SqliteDict.import_items` entry
+# point.  Callers can make it smaller when serialized values are large.
+DEFAULT_IMPORT_WINDOW_SIZE = 256
 
 #
 # We work with weak references for better memory efficiency.
@@ -140,6 +159,61 @@ def decode_key(key):
 def identity(obj):
     """Identity f(x) = x function for encoding/decoding."""
     return obj
+
+
+class SqliteImportError(ValueError):
+    """An atomic windowed import could not complete.
+
+    The import transaction is rolled back, so the table keeps the state of the
+    last successful import.  ``position`` is the zero-based index of the
+    failing record in the original input stream (``None`` for failures not
+    tied to a particular record), and ``window`` is the zero-based index of
+    the window being processed.  The original exception is available as
+    ``__cause__``.
+    """
+
+    def __init__(self, message, position=None, window=None, key=None,
+                 round_id=None, report=None):
+        super(SqliteImportError, self).__init__(message)
+        self.position = position
+        self.index = position
+        self.failed_position = position
+        self.window = window
+        self.key = key
+        self.round_id = round_id
+        self.report = report
+
+
+class ImportReport(object):
+    """Outcome of a windowed import.
+
+    On success ``ok`` and ``committed`` are true and ``imported``/``windows``
+    describe the completed round.  On failure ``committed`` is false and
+    ``failed_position``, ``failed_window`` and ``error`` identify the failed
+    input.
+    """
+
+    def __init__(self, round_id, window_size=DEFAULT_IMPORT_WINDOW_SIZE,
+                 imported=0, windows=0, committed=False,
+                 failed_position=None, failed_window=None, error=None):
+        self.round_id = round_id
+        self.window_size = window_size
+        self.imported = imported
+        self.windows = windows
+        self.committed = committed
+        self.failed_position = failed_position
+        self.failed_window = failed_window
+        self.error = error
+
+    @property
+    def ok(self):
+        return self.committed and self.error is None
+
+    def __repr__(self):
+        return ('ImportReport(round_id=%r, imported=%d, windows=%d, '
+                'committed=%s, failed_position=%r)'
+                % (self.round_id, self.imported, self.windows,
+                   self.committed, self.failed_position))
 
 
 class SqliteDict(DictClass):
@@ -329,6 +403,19 @@ class SqliteDict(DictClass):
         if self.flag == 'r':
             raise RuntimeError('Refusing to update read-only SqliteDict')
 
+        # An iterator can only be consumed once.  Route it through the
+        # windowed importer so that keys and values are not all serialized up
+        # front, and so the one outer transaction can be rolled back if a
+        # later item fails to encode.  Lists, tuples and mappings keep the
+        # original eager update behaviour.
+        window_size = kwds.get('window_size')
+        has_input = not (isinstance(items, tuple) and len(items) == 0)
+        if isinstance(items, Iterator) or (window_size is not None and has_input):
+            window_size = kwds.pop('window_size', None)
+            if window_size is None:
+                window_size = DEFAULT_STREAM_WINDOW_SIZE
+            return self.import_items(items, window_size=window_size, **kwds)
+
         try:
             items = items.items()
         except AttributeError:
@@ -341,6 +428,149 @@ class SqliteDict(DictClass):
             self.update(kwds)
         if self.autocommit:
             self.commit()
+
+    def import_items(self, items=(), window_size=DEFAULT_IMPORT_WINDOW_SIZE,
+                     round_id=None, raise_on_error=True, **kwds):
+        """Import a one-shot stream of ``(key, value)`` pairs atomically.
+
+        At most ``window_size`` records are serialized at a time.  Each
+        window is written inside the same transaction, and the transaction is
+        committed only after the complete input has been consumed.  Encoding
+        happens before a window is queued, so an encoder failure rolls back
+        the whole round; other connections continue to see the previous
+        committed snapshot.
+
+        ``items`` may also be a mapping.  Extra keyword arguments are imported
+        after ``items`` with the same semantics as :meth:`update`.
+
+        A failed import raises :class:`SqliteImportError` by default.  With
+        ``raise_on_error=False`` a failed :class:`ImportReport` is returned
+        instead.  A successful call returns an :class:`ImportReport` with
+        ``ok`` and ``committed`` set.
+        """
+        if self.flag == 'r':
+            raise RuntimeError('Refusing to import into read-only SqliteDict')
+        if (not isinstance(window_size, int) or isinstance(window_size, bool)
+                or window_size < 1):
+            raise ValueError('window_size must be a positive integer')
+
+        if round_id is None:
+            round_id = uuid.uuid4().hex
+
+        source = self._iter_import_pairs(items)
+        if kwds:
+            source = itertools.chain(source, kwds.items())
+
+        report = ImportReport(round_id, window_size=window_size)
+        update_sql = 'REPLACE INTO "%s" (key, value) VALUES (?, ?)' % self.tablename
+        begun = False
+        position = 0
+        window_index = 0
+
+        # Start from a known committed point.  This also surfaces any error
+        # queued by an earlier operation before the import transaction starts.
+        self.commit(blocking=True)
+
+        try:
+            self.conn.begin()
+            begun = True
+
+            while True:
+                raw_window = []
+                for _ in range(window_size):
+                    try:
+                        pair = next(source)
+                    except StopIteration:
+                        break
+                    except Exception as exc:
+                        failure = self._make_import_error(
+                            exc, position, window_index, None, round_id, report)
+                        raise failure
+                    raw_window.append((position, pair))
+                    position += 1
+
+                if not raw_window:
+                    break
+
+                encoded_window = []
+                try:
+                    for item_position, pair in raw_window:
+                        key, value = pair
+                        encoded_window.append((
+                            self.encode_key(key), self.encode(value)))
+                except Exception as exc:
+                    key = pair[0] if isinstance(pair, (tuple, list)) and pair else None
+                    failure = self._make_import_error(
+                        exc, item_position, window_index, key, round_id, report)
+                    raise failure
+
+                # executemany is synchronous here: by the time it returns the
+                # worker has consumed this window, so it can be released
+                # before the next window is serialized.
+                self.conn.executemany_blocking(update_sql, encoded_window)
+                report.imported += len(encoded_window)
+                report.windows += 1
+                window_index += 1
+                del encoded_window
+                del raw_window
+
+            self.conn.commit(blocking=True)
+            begun = False
+        except SqliteImportError as failure:
+            if begun:
+                self._rollback_import()
+            return self._finish_import_failure(
+                report, failure, raise_on_error)
+        except Exception as exc:
+            if begun:
+                self._rollback_import()
+            failure = SqliteImportError(
+                'windowed import failed: %s' % exc,
+                round_id=round_id, report=report)
+            failure.__cause__ = exc
+            return self._finish_import_failure(
+                report, failure, raise_on_error)
+
+        report.committed = True
+        logger.debug('imported %d records in %d windows into %s',
+                     report.imported, report.windows, self)
+        return report
+
+    @staticmethod
+    def _iter_import_pairs(items):
+        if isinstance(items, Mapping):
+            return iter(items.items())
+        return iter(items)
+
+    @staticmethod
+    def _make_import_error(exc, position, window, key, round_id, report):
+        if position is None:
+            message = 'windowed import failed: %s' % exc
+        else:
+            message = ('windowed import failed at input position %d '
+                       '(window %d): %s' % (position, window, exc))
+        failure = SqliteImportError(
+            message, position=position, window=window, key=key,
+            round_id=round_id, report=report)
+        failure.__cause__ = exc
+        return failure
+
+    @staticmethod
+    def _finish_import_failure(report, failure, raise_on_error):
+        report.committed = False
+        report.failed_position = failure.position
+        report.failed_window = failure.window
+        report.error = failure
+        failure.report = report
+        if raise_on_error:
+            raise failure
+        return report
+
+    def _rollback_import(self):
+        try:
+            self.conn.rollback()
+        except Exception:
+            logger.exception('rollback of windowed import failed')
 
     def __iter__(self):
         return self.iterkeys()
@@ -437,6 +667,7 @@ class SqliteMultithread(threading.Thread):
         self.filename = filename
         self.autocommit = autocommit
         self.journal_mode = journal_mode
+        self._in_transaction = False
         # use request queue of unlimited size
         self.reqs = Queue()
         self.daemon = True
@@ -515,46 +746,43 @@ class SqliteMultithread(threading.Thread):
                 break
             elif req == _REQUEST_COMMIT:
                 conn.commit()
+                self._in_transaction = False
+                _put(res_ref, _RESPONSE_NO_MORE)
+            elif req == _REQUEST_BEGIN:
+                try:
+                    cursor.execute('BEGIN IMMEDIATE')
+                    self._in_transaction = True
+                except Exception:
+                    with self._lock:
+                        self.exception = sys.exc_info()
+                    self._log_worker_exception(outer_stack)
+                _put(res_ref, _RESPONSE_NO_MORE)
+            elif req == _REQUEST_ROLLBACK:
+                try:
+                    conn.rollback()
+                    self._in_transaction = False
+                except Exception:
+                    with self._lock:
+                        self.exception = sys.exc_info()
+                    self._log_worker_exception(outer_stack)
                 _put(res_ref, _RESPONSE_NO_MORE)
             else:
                 try:
-                    cursor.execute(req, arg)
+                    if req == _REQUEST_EXECUTEMANY:
+                        update_sql, rows = arg
+                        cursor.executemany(update_sql, rows)
+                        # Drop the encoded batch before acknowledging it so
+                        # the caller can serialize the next window without
+                        # the previous window remaining alive in this thread.
+                        rows = None
+                        arg = None
+                    else:
+                        cursor.execute(req, arg)
                 except Exception:
                     with self._lock:
                         self.exception = (e_type, e_value, e_tb) = sys.exc_info()
 
-                    inner_stack = traceback.extract_stack()
-
-                    # An exception occurred in our thread, but we may not
-                    # immediately able to throw it in our calling thread, if it has
-                    # no return `res` queue: log as level ERROR both the inner and
-                    # outer exception immediately.
-                    #
-                    # Any iteration of res.get() or any next call will detect the
-                    # inner exception and re-raise it in the calling Thread; though
-                    # it may be confusing to see an exception for an unrelated
-                    # statement, an ERROR log statement from the 'sqlitedict.*'
-                    # namespace contains the original outer stack location.
-                    self.log.error('Inner exception:')
-                    for item in traceback.format_list(inner_stack):
-                        self.log.error(item)
-                    self.log.error('')  # deliniate traceback & exception w/blank line
-                    for item in traceback.format_exception_only(e_type, e_value):
-                        self.log.error(item)
-
-                    self.log.error('')  # exception & outer stack w/blank line
-
-                    if self._outer_stack:
-                        self.log.error('Outer stack:')
-                        for item in traceback.format_list(outer_stack):
-                            self.log.error(item)
-                        self.log.error('Exception will be re-raised at next call.')
-                    else:
-                        self.log.error(
-                            'Unable to show the outer stack. Pass '
-                            'outer_stack=True when initializing the '
-                            'SqliteDict instance to show the outer stack.'
-                        )
+                    self._log_worker_exception(outer_stack)
 
                 if res_ref:
                     for rec in cursor:
@@ -568,13 +796,48 @@ class SqliteMultithread(threading.Thread):
 
                     _put(res_ref, _RESPONSE_NO_MORE)
 
-                if self.autocommit:
+                if self.autocommit and not self._in_transaction:
                     conn.commit()
 
         self.log.debug('received: %s, send: --no more--', req)
         conn.close()
 
         _put(res_ref, _RESPONSE_NO_MORE)
+
+    def _log_worker_exception(self, outer_stack):
+        e_type, e_value, e_tb = self.exception
+        inner_stack = traceback.extract_stack()
+
+        # An exception occurred in our thread, but we may not
+        # immediately able to throw it in our calling thread, if it has
+        # no return `res` queue: log as level ERROR both the inner and
+        # outer exception immediately.
+        #
+        # Any iteration of res.get() or any next call will detect the
+        # inner exception and re-raise it in the calling Thread; though
+        # it may be confusing to see an exception for an unrelated
+        # statement, an ERROR log statement from the 'sqlitedict.*'
+        # namespace contains the original outer stack location.
+        self.log.error('Inner exception:')
+        for item in traceback.format_list(inner_stack):
+            self.log.error(item)
+        self.log.error('')  # deliniate traceback & exception w/blank line
+        for item in traceback.format_exception_only(e_type, e_value):
+            self.log.error(item)
+
+        self.log.error('')  # exception & outer stack w/blank line
+
+        if self._outer_stack:
+            self.log.error('Outer stack:')
+            for item in traceback.format_list(outer_stack):
+                self.log.error(item)
+            self.log.error('Exception will be re-raised at next call.')
+        else:
+            self.log.error(
+                'Unable to show the outer stack. Pass '
+                'outer_stack=True when initializing the '
+                'SqliteDict instance to show the outer stack.'
+            )
 
     def check_raise_error(self):
         """
@@ -638,6 +901,24 @@ class SqliteMultithread(threading.Thread):
         for item in items:
             self.execute(req, item)
         self.check_raise_error()
+
+    def executemany_blocking(self, req, items, res=None):
+        """Execute one batch and wait for the worker to finish it."""
+        res = res or Queue()
+        self.execute(_REQUEST_EXECUTEMANY, (req, items), res)
+        while True:
+            rec = res.get()
+            self.check_raise_error()
+            if rec == _RESPONSE_NO_MORE:
+                break
+
+    def begin(self):
+        """Begin an explicit transaction in the worker connection."""
+        self.select_one(_REQUEST_BEGIN)
+
+    def rollback(self):
+        """Roll back the worker connection's current transaction."""
+        self.select_one(_REQUEST_ROLLBACK)
 
     def select(self, req, arg=None):
         """
