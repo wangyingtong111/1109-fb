@@ -439,6 +439,334 @@ module TSort
     minimum_id
   end
 
+  # Describes a dependency edge whose upstream result is unavailable but
+  # whose consumer has a confirmed local substitute, so the consumer can
+  # still be scheduled.
+  #
+  # +node+ is the consumer of the edge (the node which declared the
+  # dependency), +dependency+ is the unavailable upstream node and
+  # +source+ is the substitute source object returned by
+  # #tsort_fallback. The stage which actually adopts the substitute data
+  # can verify +source+ itself.
+  class Fallback
+    # The node which continues by consuming the substitute.
+    attr_reader :node
+
+    # The unavailable dependency the substitute replaces.
+    attr_reader :dependency
+
+    # The substitute source object supplied by #tsort_fallback.
+    attr_reader :source
+
+    def initialize(node, dependency, source) # :nodoc:
+      @node = node
+      @dependency = dependency
+      @source = source
+    end
+
+    def inspect # :nodoc:
+      "#<#{self.class}: #{node.inspect} uses fallback #{source.inspect} " \
+        "for #{dependency.inspect}>"
+    end
+
+    alias to_s inspect
+  end
+
+  # Describes one concrete edge path which keeps a node blocked.
+  #
+  # The path follows real dependency edges only: it starts at an
+  # originally failed node and ends at the blocked node.
+  class BlockedPath
+    # The nodes on the path, from the originally failed node to the
+    # blocked node, in that order.
+    attr_reader :nodes
+
+    def initialize(nodes) # :nodoc:
+      @nodes = nodes
+    end
+
+    # The originally failed node at the beginning of the path.
+    def origin
+      nodes.first
+    end
+
+    # The blocked node at the end of the path.
+    def node
+      nodes.last
+    end
+
+    def ==(other) # :nodoc:
+      BlockedPath === other && nodes == other.nodes
+    end
+    alias eql? ==
+
+    def hash # :nodoc:
+      nodes.hash
+    end
+
+    def inspect # :nodoc:
+      "#<#{self.class}: #{nodes.map(&:inspect).join(' -> ')}>"
+    end
+
+    alias to_s inspect
+  end
+
+  # The terminal planning state of one node after failure propagation.
+  #
+  # +status+ is one of:
+  #
+  # [:failed]  the node itself was reported as failed.
+  # [:blocked] at least one hard dependency cannot be satisfied and no
+  #            confirmed substitute exists for it.
+  # [:ready]   every dependency is satisfied; the node can be scheduled.
+  #
+  # A +ready+ node which relied on at least one substitute is said to be
+  # degraded: #degraded? returns true and #fallbacks lists the adopted
+  # substitutes.
+  class NodeStatus
+    # The node this status belongs to.
+    attr_reader :node
+
+    # The terminal state as a Symbol (+:failed+, +:blocked+ or +:ready+).
+    attr_reader :status
+
+    # The BlockedPath objects explaining why the node is blocked.
+    # Empty unless #blocked? is true.
+    attr_reader :blocked_paths
+
+    # The Fallback objects the node actually adopted. Empty unless the
+    # node continued through substitutes.
+    attr_reader :fallbacks
+
+    def initialize(node, status, blocked_paths=[], fallbacks=[]) # :nodoc:
+      @node = node
+      @status = status
+      @blocked_paths = blocked_paths
+      @fallbacks = fallbacks
+    end
+
+    # Returns true if the node itself was reported as failed.
+    def failed?
+      status == :failed
+    end
+
+    # Returns true if the node is blocked by an unsatisfied hard
+    # dependency.
+    def blocked?
+      status == :blocked
+    end
+
+    # Returns true if the node can be scheduled.
+    def ready?
+      status == :ready
+    end
+
+    # Returns true if the node is schedulable but adopted at least one
+    # substitute for an unavailable dependency.
+    def degraded?
+      ready? && !fallbacks.empty?
+    end
+
+    # Returns the originally failed nodes whose failure reaches this
+    # node along the BlockedPath objects. Empty unless #blocked? is true.
+    def origins
+      blocked_paths.map(&:origin).uniq
+    end
+
+    def inspect # :nodoc:
+      "#<#{self.class}: #{node.inspect} #{status}" \
+        "#{" blocked_by=#{blocked_paths.inspect}" unless blocked_paths.empty?}" \
+        "#{" fallbacks=#{fallbacks.inspect}" unless fallbacks.empty?}>"
+    end
+
+    alias to_s inspect
+  end
+
+  # The result of TSort#tsort_failure_report: the terminal NodeStatus of
+  # every node in the graph, in topological order (children first).
+  #
+  # It includes Enumerable and yields NodeStatus objects.
+  class FailureReport
+    include Enumerable
+
+    def initialize(statuses) # :nodoc:
+      @statuses = statuses
+      @by_node = {}
+      statuses.each {|s| @by_node[s.node] = s}
+    end
+
+    # Yields the NodeStatus of each node in topological order.
+    def each(&block)
+      return @statuses.each unless block_given?
+      @statuses.each(&block)
+    end
+
+    # Returns the NodeStatus of +node+, or +nil+ if +node+ is not part of
+    # the graph.
+    def [](node)
+      @by_node[node]
+    end
+
+    # Returns the nodes reported as originally failed.
+    def failed_nodes
+      @by_node.each_value.select(&:failed?).map(&:node)
+    end
+
+    # Returns the nodes blocked by unsatisfied hard dependencies.
+    def blocked_nodes
+      @by_node.each_value.select(&:blocked?).map(&:node)
+    end
+
+    # Returns the nodes which can still be scheduled.
+    def ready_nodes
+      @by_node.each_value.select(&:ready?).map(&:node)
+    end
+
+    # Returns the ready nodes which adopted at least one substitute.
+    def degraded_nodes
+      @by_node.each_value.select(&:degraded?).map(&:node)
+    end
+
+    def inspect # :nodoc:
+      "#<#{self.class}: #{@statuses.inspect}>"
+    end
+
+    alias to_s inspect
+  end
+
+  # Computes the terminal state of every node when +failed_nodes+ did not
+  # produce their results.
+  #
+  # Dependency edges are obtained from #tsort_each_child, exactly as for
+  # #tsort, so a graph whose edges are all mandatory keeps its original
+  # execution order and propagates failure to every downstream node.
+  #
+  # An edge to an unavailable node is degradable only when
+  # #tsort_fallback returns a non-nil, non-false substitute source for
+  # that edge. When no substitute is available the edge behaves as a hard
+  # dependency and the consumer is blocked. A degradable edge never hides
+  # the consumer's other dependencies: every child edge is evaluated and
+  # every unsatisfied hard dependency is reported separately.
+  #
+  # Blocked nodes carry BlockedPath objects which trace the reason back to
+  # the originally failed node along real edges. Each origin keeps the
+  # single terminal state computed for it, even when several paths lead
+  # back to it.
+  #
+  # Raises TSort::Cyclic if the graph contains a cycle, and ArgumentError
+  # if a member of +failed_nodes+ is not yielded by #tsort_each_node.
+  #
+  #   class G
+  #     include TSort
+  #     def initialize(g, substitutes={})
+  #       @g = g
+  #       @substitutes = substitutes
+  #     end
+  #     def tsort_each_node(&b) @g.each_key(&b) end
+  #     def tsort_each_child(n, &b) @g[n].each(&b) end
+  #     def tsort_fallback(node, dependency)
+  #       @substitutes.dig(node, dependency)
+  #     end
+  #   end
+  #
+  #   # B hard-depends on A; C may read a confirmed substitute for A;
+  #   # D depends only on C; E reads both B and C.
+  #   graph = G.new(
+  #     {a: [], b: [:a], c: [:a], d: [:c], e: [:b, :c]},
+  #     {c: {a: "confirmed-substitute-file"}}
+  #   )
+  #   report = graph.tsort_failure_report([:a])
+  #   report.blocked_nodes            #=> [:b, :e]
+  #   report.ready_nodes              #=> [:c, :d]
+  #   report[:e].blocked_paths.map(&:nodes)
+  #   #=> [[:a, :b, :e]]
+  #   report[:c].degraded?            #=> true
+  #
+  def tsort_failure_report(failed_nodes)
+    TSort.tsort_failure_report(
+      method(:tsort_each_node),
+      method(:tsort_each_child),
+      failed_nodes,
+      method(:tsort_fallback)
+    )
+  end
+
+  # The module-function version of #tsort_failure_report.
+  #
+  # _each_node_ and _each_child_ describe the graph as for
+  # TSort.tsort. _fallback_ is an optional callable receiving
+  # <tt>(node, dependency)</tt> and returning the substitute source when
+  # the edge is degradable, or +nil+ / +false+ when it is a hard
+  # dependency. When _fallback_ is omitted every edge is mandatory.
+  #
+  #   g = {a: [], b: [:a], c: [:a], d: [:c], e: [:b, :c]}
+  #   each_node = lambda {|&b| g.each_key(&b) }
+  #   each_child = lambda {|n, &b| g[n].each(&b) }
+  #   fallback = lambda {|node, dep|
+  #     (node == :c && dep == :a) ? "substitute" : nil
+  #   }
+  #   report = TSort.tsort_failure_report(
+  #     each_node, each_child, [:a], fallback
+  #   )
+  #   report.blocked_nodes #=> [:b, :e]
+  #
+  def self.tsort_failure_report(each_node, each_child, failed_nodes,
+                                fallback=nil)
+    failed = Array(failed_nodes)
+
+    # Components are emitted children (upstream dependencies) first, so
+    # the terminal state of every dependency is already known when a
+    # consumer is evaluated.
+    statuses = {}
+    each_strongly_connected_component(each_node, each_child) {|component|
+      raise Cyclic.new("topological sort failed: #{component.inspect}") unless
+        component.size == 1
+      node = component.first
+
+      if failed.include?(node)
+        statuses[node] = NodeStatus.new(node, :failed)
+        next
+      end
+
+      blocked_paths = []
+      adopted_fallbacks = []
+      each_child.call(node) {|dependency|
+        dependency_status = statuses.fetch(dependency)
+        next if dependency_status.ready?
+
+        source = fallback && fallback.call(node, dependency)
+        if source.nil? || source == false
+          if dependency_status.failed?
+            blocked_paths << BlockedPath.new([dependency, node])
+          else
+            dependency_status.blocked_paths.each {|path|
+              blocked_paths << BlockedPath.new(path.nodes + [node])
+            }
+          end
+        else
+          adopted_fallbacks << Fallback.new(node, dependency, source)
+        end
+      }
+      blocked_paths.uniq!
+
+      if blocked_paths.empty?
+        statuses[node] =
+          NodeStatus.new(node, :ready, [], adopted_fallbacks)
+      else
+        statuses[node] =
+          NodeStatus.new(node, :blocked, blocked_paths, [])
+      end
+    }
+
+    unknown = failed.reject {|node| statuses.key?(node)}
+    unless unknown.empty?
+      raise ArgumentError,
+        "unknown failed node#{'s' if unknown.size > 1}: #{unknown.inspect}"
+    end
+
+    FailureReport.new(statuses.values)
+  end
+
   # Should be implemented by a extended class.
   #
   # #tsort_each_node is used to iterate for all nodes over a graph.
@@ -453,5 +781,21 @@ module TSort
   #
   def tsort_each_child(node) # :yields: child
     raise NotImplementedError.new
+  end
+
+  # Optional hook for edges with a fallback condition.
+  #
+  # It is called with _node_ (the consumer of the edge) and _dependency_
+  # (its unavailable upstream node) while building a failure report.
+  # Returning a non-nil, non-false object declares that _node_ has a
+  # confirmed local substitute for _dependency_; the returned object is
+  # recorded on the Fallback so the stage which adopts the data can
+  # verify its source. Returning +nil+ or +false+ means the edge is a
+  # hard dependency.
+  #
+  # The default implementation treats every edge as mandatory, so graphs
+  # which do not implement this hook behave exactly as before.
+  def tsort_fallback(node, dependency) # :yields: substitute source
+    nil
   end
 end
