@@ -24,6 +24,7 @@ from ._exceptions import (
     ApiError,
     ConnectionError,
     ConnectionTimeout,
+    NdjsonLineError,
     SecurityWarning,
     SerializationError,
     SniffingError,
@@ -51,11 +52,13 @@ from ._response import ObjectApiResponse as ObjectApiResponse
 from ._response import TextApiResponse as TextApiResponse
 from ._serializer import (
     JsonSerializer,
+    NdjsonLineReader,
     NdjsonSerializer,
     Serializer,
     SerializerCollection,
     TextSerializer,
 )
+from ._transport import NdjsonStreamResponse
 from ._transport import Transport as Transport
 from ._transport import TransportApiResponse
 from ._utils import fixup_module_metadata
@@ -78,7 +81,10 @@ __all__ = [
     "HttpxHttpNode",
     "JsonSerializer",
     "ListApiResponse",
+    "NdjsonLineError",
+    "NdjsonLineReader",
     "NdjsonSerializer",
+    "NdjsonStreamResponse",
     "NodeConfig",
     "NodePool",
     "NodeSelector",

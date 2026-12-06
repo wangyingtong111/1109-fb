@@ -8,3 +8,6 @@ Transport
 
 .. autoclass:: AsyncTransport
    :members:
+
+.. autoclass:: NdjsonStreamResponse
+   :members:

@@ -64,6 +64,33 @@ class SerializationError(TransportError):
     """
 
 
+class NdjsonLineError(SerializationError):
+    """An NDJSON line could not be decoded while streaming a response.
+
+    :ivar int line_number: 1-based position of the failing line in the raw
+        response body. Line endings are ``\\n`` or ``\\r\\n``; empty lines
+        keep the same ignore rule as :meth:`NdjsonSerializer.loads` but still
+        occupy their physical line position.
+    :ivar bytes line: The raw bytes of the failing line (without its ending).
+    :ivar bool truncated: ``True`` when the failure is the unterminated final
+        line of a chunked/streamed body.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        line_number: int,
+        line: bytes = b"",
+        truncated: bool = False,
+        errors: Tuple[Exception, ...] = (),
+    ):
+        super().__init__(message, errors=errors)
+        self.line_number = line_number
+        self.line = line
+        self.truncated = truncated
+
+
 class ConnectionError(TransportError):
     """Error raised by the HTTP connection"""
 

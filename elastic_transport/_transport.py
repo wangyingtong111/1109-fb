@@ -27,6 +27,7 @@ from typing import (
     Callable,
     Collection,
     Dict,
+    Iterator,
     List,
     Mapping,
     NamedTuple,
@@ -41,6 +42,7 @@ from ._compat import Lock, warn_stacklevel
 from ._exceptions import (
     ConnectionError,
     ConnectionTimeout,
+    SerializationError,
     SniffingError,
     TransportError,
     TransportWarning,
@@ -63,7 +65,12 @@ from ._node import (
 )
 from ._node_pool import NodePool, NodeSelector
 from ._otel import OpenTelemetrySpan
-from ._serializer import DEFAULT_SERIALIZERS, Serializer, SerializerCollection
+from ._serializer import (
+    DEFAULT_SERIALIZERS,
+    NdjsonSerializer,
+    Serializer,
+    SerializerCollection,
+)
 from ._version import __version__
 from .client_utils import client_meta_version, resolve_default
 
@@ -88,6 +95,81 @@ _logger = logging.getLogger("elastic_transport.transport")
 class TransportApiResponse(NamedTuple):
     meta: ApiResponseMeta
     body: Any
+
+
+class NdjsonStreamResponse:
+    """Explicit streaming receipt for an NDJSON batch response.
+
+    Returned by :meth:`Transport.perform_request` when ``stream=True``. It keeps
+    the same :class:`ApiResponseMeta` as a full response (status, headers,
+    HTTP version, ...) and yields one decoded record per complete NDJSON line
+    as the underlying chunks are consumed.
+
+    The wire source continues to be owned and closed by the configured node
+    reader. Calling :meth:`close` (or using the context manager) releases this
+    consumer stream early; an optional ``on_close`` callback lets a caller's
+    own chunk reader release its source. Closing is idempotent and never
+    retries or replays the request.
+    """
+
+    __slots__ = ("meta", "_iterator", "_on_close", "_closed")
+
+    def __init__(
+        self,
+        meta: ApiResponseMeta,
+        lines: Iterator[Any],
+        on_close: Optional[Callable[[], None]] = None,
+    ):
+        self.meta = meta
+        self._iterator = iter(lines)
+        self._on_close = on_close
+        self._closed = False
+
+    @classmethod
+    def from_body(
+        cls,
+        meta: ApiResponseMeta,
+        body: bytes,
+        serializer: NdjsonSerializer,
+        on_close: Optional[Callable[[], None]] = None,
+    ) -> "NdjsonStreamResponse":
+        """Build a stream over a fully received response body.
+
+        The node reader has already assembled the body bytes; the line framer
+        still delivers records one complete line at a time and reports the
+        real line of any truncated tail.
+        """
+        return cls(meta, serializer.iter_lines([body]), on_close=on_close)
+
+    def __iter__(self) -> "NdjsonStreamResponse":
+        return self
+
+    def __next__(self) -> Any:
+        if self._closed:
+            raise StopIteration
+        return next(self._iterator)
+
+    def close(self) -> None:
+        """Release the consumer stream and any configured source reader."""
+        if self._closed:
+            return
+        self._closed = True
+        on_close = self._on_close
+        self._on_close = None
+        if on_close is not None:
+            on_close()
+
+    def __enter__(self) -> "NdjsonStreamResponse":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
+        self.close()
+
+    def __repr__(self) -> str:
+        return (
+            f"<{type(self).__name__}(status={self.meta.status}, "
+            f"closed={self._closed})>"
+        )
 
 
 def backoff_time(attempts: int, base: float = 1, cap: float = 60) -> float:
@@ -293,7 +375,8 @@ class Transport:
         request_timeout: Union[Optional[float], DefaultType] = DEFAULT,
         client_meta: Union[Tuple[Tuple[str, str], ...], DefaultType] = DEFAULT,
         otel_span: Union[OpenTelemetrySpan, DefaultType] = DEFAULT,
-    ) -> TransportApiResponse:
+        stream: bool = False,
+    ) -> Union[TransportApiResponse, NdjsonStreamResponse]:
         """
         Perform the actual request. Retrieve a node from the node
         pool, pass all the information to it's perform_request method and
@@ -319,7 +402,14 @@ class Transport:
         :arg otel_span: OpenTelemetry span used to add metadata to the span.
 
         :returns: Tuple of the :class:`elastic_transport.ApiResponseMeta` with the deserialized response.
+        :arg stream: Opt in to line-by-line NDJSON consumption. When ``True``
+            and the response uses an NDJSON serializer, returns a
+            :class:`NdjsonStreamResponse` carrying the response metadata and
+            yielding one decoded record per complete line. The default
+            ``False`` keeps deserializing the complete response body as before.
         """
+        if not isinstance(stream, bool):
+            raise TypeError("'stream' must be of type bool")
         if headers is DEFAULT:
             request_headers = HttpHeaders()
         else:
@@ -365,7 +455,7 @@ class Transport:
 
             retry = False
             node_failure = False
-            last_response: Optional[TransportApiResponse] = None
+            last_response: Optional[Any] = None
             node = self.node_pool.get()
             start_time = time.time()
             try:
@@ -390,16 +480,27 @@ class Transport:
                     )
                 )
 
-                if method != "HEAD":
-                    body = self.serializers.loads(resp.body, resp.meta.mimetype)
-                else:
+                if method == "HEAD":
                     body = None
+                elif stream:
+                    serializer = self.serializers.get_serializer(resp.meta.mimetype)
+                    iter_lines = getattr(serializer, "iter_lines", None)
+                    if iter_lines is None:
+                        raise SerializationError(
+                            "Streaming NDJSON consumption requires an NDJSON "
+                            f"serializer for mimetype {resp.meta.mimetype!r}"
+                        )
+                    body = NdjsonStreamResponse(resp.meta, iter_lines([resp.body]))
+                else:
+                    body = self.serializers.loads(resp.body, resp.meta.mimetype)
 
                 if resp.meta.status in retry_on_status:
                     retry = True
                     # Keep track of the last response we see so we can return
                     # it in case the retried request returns with a transport error.
-                    last_response = TransportApiResponse(resp.meta, body)
+                    last_response = (
+                        body if stream else TransportApiResponse(resp.meta, body)
+                    )
 
             except TransportError as e:
                 _logger.info(
@@ -485,6 +586,8 @@ class Transport:
                 # we've exhausted all of our retries so we return it.
                 if not retry or attempt >= max_retries:
                     otel_span.set_db_response(resp.meta.status)
+                    if stream:
+                        return body
                     return TransportApiResponse(resp.meta, body)
                 else:
                     _logger.warning(

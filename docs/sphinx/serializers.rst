@@ -17,3 +17,9 @@ Serializers
 
 .. autoclass:: NdjsonSerializer
    :members:
+
+.. autoclass:: NdjsonLineReader
+   :members:
+
+.. autoclass:: NdjsonLineError
+   :members:
