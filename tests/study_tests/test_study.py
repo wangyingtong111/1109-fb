@@ -36,7 +36,10 @@ from optuna import Trial
 from optuna import TrialPruned
 from optuna.exceptions import DuplicatedStudyError
 from optuna.exceptions import ExperimentalWarning
+from optuna.exceptions import TellConflictError
 from optuna.study import StudyDirection
+from optuna.study import TellResult
+from optuna.study import TellStatus
 from optuna.study._constrained_optimization import _CONSTRAINTS_KEY
 from optuna.study.study import _SYSTEM_ATTR_METRIC_NAMES
 from optuna.testing.objectives import fail_objective
@@ -1646,6 +1649,170 @@ def test_tell_duplicate_tell() -> None:
 
     with pytest.raises(ValueError):
         study.tell(trial, 1.0, skip_if_finished=False)
+
+
+@pytest.mark.filterwarnings("ignore::optuna.exceptions.ExperimentalWarning")
+def test_tell_strict_accept_duplicate_and_conflict() -> None:
+    study = create_study(directions=["minimize", "maximize"])
+    trial = study.ask()
+    trial_number = trial.number
+
+    # First submission finishes a running trial and is accepted.
+    first = study.tell(trial, [1.0, 2.0], strict=True)
+    assert isinstance(first, TellResult)
+    assert first.status == TellStatus.ACCEPTED
+    assert first.trial.number == trial_number
+    assert first.trial.state == TrialState.COMPLETE
+    assert first.trial.values == [1.0, 2.0]
+
+    # Resending the same payload via the trial object is a duplicate and keeps the identity.
+    duplicate = study.tell(trial, [1.0, 2.0], strict=True)
+    assert duplicate.status == TellStatus.DUPLICATE
+    assert duplicate.trial.number == trial_number
+    assert duplicate.trial.state == TrialState.COMPLETE
+    assert duplicate.trial.values == [1.0, 2.0]
+
+    # Access via numeric trial number is consistent, including int-vs-float payloads.
+    duplicate_by_number = study.tell(trial_number, [1, 2], strict=True)
+    assert duplicate_by_number.status == TellStatus.DUPLICATE
+    assert duplicate_by_number.trial == duplicate.trial
+
+    # Reversing the two objectives is a conflicting submission and must not overwrite data.
+    with pytest.raises(TellConflictError):
+        study.tell(trial_number, [2.0, 1.0], strict=True)
+
+    # Readers only ever observe the first successful state and ordered metrics.
+    stored = study.trials[trial_number]
+    assert stored.state == TrialState.COMPLETE
+    assert stored.values == [1.0, 2.0]
+    assert study.best_trials[0].values == [1.0, 2.0]
+
+    # The conflict did not corrupt later duplicate handling.
+    assert study.tell(trial, [1.0, 2.0], strict=True).status == TellStatus.DUPLICATE
+
+
+@pytest.mark.filterwarnings("ignore::optuna.exceptions.ExperimentalWarning")
+def test_tell_strict_trial_object_and_number_agree() -> None:
+    study = create_study()
+    trial = study.ask()
+    study.tell(trial, 1.0, strict=True)
+
+    via_object = study.tell(trial, 1.0, strict=True)
+    via_number = study.tell(trial.number, 1.0, strict=True)
+    assert via_object.status == via_number.status == TellStatus.DUPLICATE
+    assert via_object.trial == via_number.trial
+
+
+@pytest.mark.filterwarnings("ignore::optuna.exceptions.ExperimentalWarning")
+def test_tell_strict_conflict_does_not_overwrite_best() -> None:
+    study = create_study(direction="minimize")
+    trial = study.ask()
+    study.tell(trial, 1.0, strict=True)
+
+    # A "better" but conflicting value must be rejected rather than overwriting the best.
+    with pytest.raises(TellConflictError):
+        study.tell(trial.number, 0.0, strict=True)
+
+    assert study.best_value == 1.0
+    assert study.trials[trial.number].values == [1.0]
+
+
+@pytest.mark.filterwarnings("ignore::optuna.exceptions.ExperimentalWarning")
+@pytest.mark.parametrize(
+    "values,state",
+    [
+        ([1.0], None),  # Wrong number of objectives.
+        ([1.0, float("nan")], None),  # NaN is not acceptable.
+        ("a", None),  # Value cannot be cast to float.
+        (None, TrialState.COMPLETE),  # Missing values for a completion.
+        (1.0, TrialState.FAIL),  # Values are forbidden for a failure.
+    ],
+)
+def test_tell_strict_invalid_payload_raises_value_error(
+    values: object, state: TrialState | None
+) -> None:
+    study = create_study(directions=["minimize", "maximize"])
+    trial = study.ask()
+    study.tell(trial, [1.0, 2.0], strict=True)
+
+    # Invalid payloads are distinguishable from a conflict and never touch the stored trial.
+    with pytest.raises(ValueError):
+        study.tell(trial.number, values, state=state, strict=True)  # type: ignore
+    with pytest.raises(ValueError):
+        study.tell(trial, values, state=state, strict=True)  # type: ignore
+
+    assert study.trials[trial.number].values == [1.0, 2.0]
+
+
+@pytest.mark.filterwarnings("ignore::optuna.exceptions.ExperimentalWarning")
+def test_tell_strict_missing_trial_number() -> None:
+    study = create_study()
+    study.ask()
+    with pytest.raises(ValueError, match="since it has not been created"):
+        study.tell(999, 1.0, strict=True)
+
+
+@pytest.mark.filterwarnings("ignore::optuna.exceptions.ExperimentalWarning")
+def test_tell_strict_non_complete_states() -> None:
+    # FAIL submissions can be retried and only identical retries are duplicates.
+    failed_study = create_study()
+    failed_trial = failed_study.ask()
+    result = failed_study.tell(failed_trial, state=TrialState.FAIL, strict=True)
+    assert result.status == TellStatus.ACCEPTED
+    assert result.trial.state == TrialState.FAIL and result.trial.values is None
+
+    assert (
+        failed_study.tell(failed_trial.number, state=TrialState.FAIL, strict=True).status
+        == TellStatus.DUPLICATE
+    )
+    with pytest.raises(TellConflictError):
+        failed_study.tell(failed_trial.number, 1.0, strict=True)
+
+    # PRUNED trials store the last intermediate value and retries remain consistent.
+    pruned_study = create_study()
+    pruned_trial = pruned_study.ask()
+    pruned_trial.report(2.0, step=1)
+    result = pruned_study.tell(pruned_trial, state=TrialState.PRUNED, strict=True)
+    assert result.status == TellStatus.ACCEPTED
+    assert result.trial.state == TrialState.PRUNED and result.trial.values == [2.0]
+    duplicate = pruned_study.tell(
+        pruned_trial.number, state=TrialState.PRUNED, strict=True
+    )
+    assert duplicate.status == TellStatus.DUPLICATE
+    assert duplicate.trial.values == [2.0]
+
+
+def test_tell_strict_emits_experimental_warning() -> None:
+    study = create_study()
+    trial = study.ask()
+    with pytest.warns(ExperimentalWarning, match="strict"):
+        study.tell(trial, 1.0, strict=True)
+
+
+@pytest.mark.filterwarnings("ignore::optuna.exceptions.ExperimentalWarning")
+def test_tell_strict_takes_precedence_over_skip_if_finished() -> None:
+    study = create_study()
+    trial = study.ask()
+    study.tell(trial, 1.0)
+
+    result = study.tell(trial, 1.0, skip_if_finished=True, strict=True)
+    assert isinstance(result, TellResult)
+    assert result.status == TellStatus.DUPLICATE
+
+    with pytest.raises(TellConflictError):
+        study.tell(trial, 2.0, skip_if_finished=True, strict=True)
+
+
+@pytest.mark.filterwarnings("ignore::optuna.exceptions.ExperimentalWarning")
+def test_tell_without_strict_keeps_existing_behavior() -> None:
+    study = create_study()
+    trial = study.ask()
+    returned = study.tell(trial, 1.0)
+    assert isinstance(returned, FrozenTrial)
+
+    study.tell(trial, 1.0, skip_if_finished=True)
+    with pytest.raises(ValueError):
+        study.tell(trial, 1.0)
 
 
 @pytest.mark.parametrize("storage_mode", STORAGE_MODES)

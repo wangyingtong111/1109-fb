@@ -90,6 +90,20 @@ class UpdateFinishedTrialError(OptunaError, RuntimeError):
     pass
 
 
+class TellConflictError(OptunaError):
+    """Exception for conflicting reports to a finished trial.
+
+    This error is raised when :func:`~optuna.study.Study.tell` is called with
+    ``strict=True`` on a trial that has already been finished and the payload of the new
+    request, i.e. its state and values, does not match the payload that finished the trial.
+
+    The stored trial is left untouched, so the originally reported best result is never
+    overwritten by the conflicting request.
+    """
+
+    pass
+
+
 class ExperimentalWarning(Warning):
     """Experimental Warning class.
 

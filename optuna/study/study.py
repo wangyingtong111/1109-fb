@@ -12,6 +12,7 @@ import threading
 from typing import Any
 from typing import cast
 from typing import Literal
+from typing import overload
 from typing import TYPE_CHECKING
 from typing import Union
 
@@ -24,6 +25,7 @@ from optuna import pruners
 from optuna import samplers
 from optuna import storages
 from optuna._experimental import experimental_func
+from optuna._experimental import warn_experimental_argument
 from optuna._imports import _LazyImport
 from optuna._warnings import optuna_warn
 from optuna.distributions import _convert_old_distribution_to_new_distribution
@@ -35,6 +37,8 @@ from optuna.study._multi_objective import _get_pareto_front_trials
 from optuna.study._optimize import _optimize
 from optuna.study._study_direction import StudyDirection
 from optuna.study._study_summary import StudySummary  # NOQA
+from optuna.study._tell import TellResult
+from optuna.study._tell import TellStatus
 from optuna.study._tell import _get_frozen_trial
 from optuna.study._tell import _tell_with_warning
 from optuna.trial import create_trial
@@ -598,13 +602,34 @@ class Study:
 
         return trial
 
+    @overload
     def tell(
         self,
         trial: Trial | int,
         values: float | Sequence[float] | None = None,
         state: TrialState | None = None,
         skip_if_finished: bool = False,
-    ) -> FrozenTrial:
+        strict: Literal[True] = True,
+    ) -> TellResult: ...
+
+    @overload
+    def tell(
+        self,
+        trial: Trial | int,
+        values: float | Sequence[float] | None = None,
+        state: TrialState | None = None,
+        skip_if_finished: bool = False,
+        strict: Literal[False] = False,
+    ) -> FrozenTrial: ...
+
+    def tell(
+        self,
+        trial: Trial | int,
+        values: float | Sequence[float] | None = None,
+        state: TrialState | None = None,
+        skip_if_finished: bool = False,
+        strict: bool = False,
+    ) -> FrozenTrial | TellResult:
         """Finish a trial created with :func:`~optuna.study.Study.ask`.
 
         .. seealso::
@@ -676,20 +701,42 @@ class Study:
                 Flag to control whether exception should be raised when values for already
                 finished trial are told. If :obj:`True`, tell is skipped without any error
                 when the trial is already finished.
+            strict:
+                Flag to enable strict retries for already finished trials. When :obj:`True`,
+                a tell targeting a finished trial is interpreted as a retry instead of raising
+                an error: if the reported ``values`` and ``state`` match the stored ones, the
+                stored trial is returned with status
+                :class:`~optuna.study.TellStatus.DUPLICATE`, while a mismatching payload raises
+                :class:`~optuna.exceptions.TellConflictError` without overwriting the stored
+                trial. A request that finishes a running trial for the first time returns
+                status :class:`~optuna.study.TellStatus.ACCEPTED`. When :obj:`True`, this flag
+                takes precedence over ``skip_if_finished`` and the method returns a
+                :class:`~optuna.study.TellResult` rather than a
+                :class:`~optuna.trial.FrozenTrial`.
 
         Returns:
-            A :class:`~optuna.trial.FrozenTrial` representing the resulting trial.
-            A returned trial is deep copied thus user can modify it as needed.
+            A :class:`~optuna.trial.FrozenTrial` representing the resulting trial when
+            ``strict`` is :obj:`False`. A returned trial is deep copied thus user can modify
+            it as needed. When ``strict`` is :obj:`True`, a :class:`~optuna.study.TellResult`
+            wrapping the stored trial and a :class:`~optuna.study.TellStatus` is returned.
         """
 
-        _tell_with_warning(
+        if strict:
+            warn_experimental_argument("strict")
+
+        _, _, _, tell_status = _tell_with_warning(
             study=self,
             trial=trial,
             value_or_values=values,
             state=state,
             skip_if_finished=skip_if_finished,
+            strict=strict,
         )
-        return copy.deepcopy(_get_frozen_trial(self, trial))
+        frozen_trial = copy.deepcopy(_get_frozen_trial(self, trial))
+        if strict:
+            assert tell_status is not None
+            return TellResult(trial=frozen_trial, status=tell_status)
+        return frozen_trial
 
     def set_user_attr(self, key: str, value: Any) -> None:
         """Set a user attribute to the study.

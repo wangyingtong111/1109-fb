@@ -219,7 +219,7 @@ def _run_trial(
 
     # `_tell_with_warning` may raise during trial post-processing.
     try:
-        updated_state, values, warning_message = _tell_with_warning(
+        updated_state, values, warning_message, _ = _tell_with_warning(
             study=study,
             trial=trial,
             value_or_values=value_or_values,

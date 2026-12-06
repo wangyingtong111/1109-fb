@@ -1,4 +1,6 @@
 from optuna._callbacks import MaxTrialsCallback
+from optuna.study._tell import TellResult
+from optuna.study._tell import TellStatus
 from optuna.study._study_direction import StudyDirection
 from optuna.study._study_summary import StudySummary
 from optuna.study.study import copy_study
@@ -14,6 +16,8 @@ __all__ = [
     "MaxTrialsCallback",
     "StudyDirection",
     "StudySummary",
+    "TellResult",
+    "TellStatus",
     "copy_study",
     "create_study",
     "delete_study",
