@@ -465,6 +465,57 @@ class TestOptimizer(unittest.TestCase):
 
         self.check_file("normalize", normalize, schema=self.schema)
 
+    def test_normalize_regions(self):
+        expression = parse_one(
+            "SELECT * FROM ("
+            "SELECT * FROM x WHERE (a AND b) OR c"
+            ") AS s WHERE "
+            "((a1 AND b1) OR (c1 AND d1)) AND ((e1 AND f1) OR dt BETWEEN 1 AND 2)"
+        )
+        regions = [
+            node
+            for node in expression.walk(prune=lambda node: isinstance(node, exp.Connector))
+            if isinstance(node, exp.Connector)
+        ]
+        skipped = regions[0]
+        skipped.meta["origin"] = "original"
+        skipped_meta = {id(node): dict(node.meta) for node in skipped.walk()}
+        diagnostics = []
+
+        with self.assertLogs("sqlglot", level="INFO") as logs:
+            normalized = optimizer.normalize.normalize(
+                expression,
+                max_distance_by_region={0: 2, 1: 1},
+                diagnostics=diagnostics,
+            )
+
+        self.assertIn("WHERE (a OR c) AND (b OR c)", normalized.sql())
+        self.assertIn("dt BETWEEN 1 AND 2", normalized.sql())
+        self.assertTrue(any(node is skipped for node in normalized.walk()))
+        self.assertEqual(
+            skipped_meta, {id(node): dict(node.meta) for node in skipped.walk()}
+        )
+        self.assertEqual(
+            ["Skipping normalization because distance 4 exceeds max 2"], diagnostics
+        )
+        self.assertEqual(1, len(logs.output))
+
+    def test_normalize_regions_preserve_three_valued_logic(self):
+        expression = parse_one(
+            "SELECT * FROM t WHERE ((a OR NULL) AND (b OR NULL)) OR ((c OR NULL) AND d)"
+        )
+
+        normalized = optimizer.normalize.normalize(
+            expression, max_distance_by_region=[128]
+        )
+
+        self.assertEqual(
+            "SELECT * FROM t WHERE "
+            "(NULL OR a OR c) AND (NULL OR a OR d) AND "
+            "(NULL OR b OR c) AND (NULL OR b OR d)",
+            normalized.sql(),
+        )
+
     def test_qualify_columns_struct_field_and_source_alias(self):
         schema = {
             "customer": {
