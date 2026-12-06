@@ -439,7 +439,12 @@ https://omegaconf.cli.dev/docs/reference/yaml-alias-limits/.
 ### `masked_copy`
 
 ```python
-masked_copy(conf: DictConfig, keys: str | list[str]) -> DictConfig
+masked_copy(
+    conf: DictConfig,
+    keys: str | list[str],
+    *,
+    dependency_closure: bool = False
+) -> DictConfig
 ```
 
 Create a masked copy of of this config that contains a subset of the keys
@@ -448,6 +453,12 @@ Create a masked copy of of this config that contains a subset of the keys
 
 - **conf** (<code>DictConfig</code>) – DictConfig object
 - **keys** (<code>str | list[str]</code>) – keys to preserve in the copy
+- **dependency_closure** (<code>bool</code>) – If ``True``, interpolations in the
+  copied subtree that reference nodes outside the copied keys are replaced
+  with the values they currently resolve to in ``conf``, so the copy can be
+  used on its own. Interpolations that reference nodes inside the copied
+  keys are preserved and keep tracking local changes in the copy. If
+  ``False`` (the default), interpolations are copied as-is.
 
 **Returns:**
 

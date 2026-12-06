@@ -184,7 +184,11 @@ False
 ```
 
 `masked_copy(cfg, keys)` keeps only selected top-level keys from a
-`DictConfig`. `missing_keys()` returns dot/bracket paths, including node
+`DictConfig`. With `dependency_closure=True`, interpolations in the copied
+subtree that reference nodes outside the selected keys are pinned to the
+values they currently resolve to, so the exported subtree can be handed off
+on its own; references within the selected keys stay live and keep tracking
+local changes in the copy. `missing_keys()` returns dot/bracket paths, including node
 interpolations that lead to a missing value. It skips custom resolvers by
 default; use `resolve_custom_resolvers=True` when their results must also be
 checked.

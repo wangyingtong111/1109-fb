@@ -938,6 +938,97 @@ def test_masked_copy_preserves_value_node_types() -> None:
         masked.age = "not an integer"
 
 
+def test_masked_copy_dependency_closure() -> None:
+    cfg = OmegaConf.create(
+        {
+            "shared": "old",
+            "section": {
+                "local": 10,
+                "child": {"a": "${..local}", "b": "${shared}"},
+            },
+        }
+    )
+    masked = OmegaConf.masked_copy(cfg, ["section"], dependency_closure=True)
+    assert isinstance(masked, DictConfig)
+    # The external dependency is pinned to the value confirmed at copy time.
+    assert masked.section.child.b == "old"
+    # Internal references still track local changes in the copy.
+    masked.section.local = 20
+    assert masked.section.child.a == 20
+    # Later changes to the original tree do not leak into the export.
+    cfg.shared = "new"
+    assert masked.section.child.b == "old"
+    # The exported config stands alone: final values and the selected range.
+    assert OmegaConf.to_container(masked, resolve=True) == {
+        "section": {"local": 20, "child": {"a": 20, "b": "old"}}
+    }
+
+
+def test_masked_copy_dependency_closure_default_copies_interpolation() -> None:
+    cfg = OmegaConf.create({"shared": "old", "section": {"x": "${shared}"}})
+    masked = OmegaConf.masked_copy(cfg, ["section"])
+    assert masked._get_node("section")._get_node("x")._value() == "${shared}"
+
+
+def test_masked_copy_dependency_closure_reports_dependency_path() -> None:
+    cfg = OmegaConf.create({"section": {"x": "${missing.dep}"}})
+    with raises(InterpolationKeyError, match=re.escape("dependency 'missing.dep'")):
+        OmegaConf.masked_copy(cfg, ["section"], dependency_closure=True)
+
+
+def test_masked_copy_dependency_closure_absolute_internal_interpolation() -> None:
+    cfg = OmegaConf.create(
+        {"section": {"local": 1, "child": {"a": "${section.local}"}}}
+    )
+    masked = OmegaConf.masked_copy(cfg, ["section"], dependency_closure=True)
+    assert masked.section.child.a == 1
+    masked.section.local = 5
+    assert masked.section.child.a == 5
+
+
+def test_masked_copy_dependency_closure_embedded_interpolation() -> None:
+    cfg = OmegaConf.create({"shared": "S", "section": {"msg": "use ${shared}!"}})
+    masked = OmegaConf.masked_copy(cfg, ["section"], dependency_closure=True)
+    assert masked.section.msg == "use S!"
+    cfg.shared = "T"
+    assert masked.section.msg == "use S!"
+
+
+def test_masked_copy_dependency_closure_container_dependency() -> None:
+    cfg = OmegaConf.create({"ext": {"k": 1}, "section": {"ref": "${ext}"}})
+    masked = OmegaConf.masked_copy(cfg, ["section"], dependency_closure=True)
+    assert masked.section.ref == {"k": 1}
+    cfg.ext.k = 2
+    assert masked.section.ref == {"k": 1}
+
+
+def test_masked_copy_dependency_closure_from_sub_node() -> None:
+    cfg = OmegaConf.create(
+        {
+            "shared": "s",
+            "section": {
+                "local": 10,
+                "child": {"a": "${..local}", "b": "${shared}"},
+            },
+        }
+    )
+    masked = OmegaConf.masked_copy(cfg.section, ["child"], dependency_closure=True)
+    assert masked.child.a == 10
+    assert masked.child.b == "s"
+    cfg.section.local = 99
+    cfg.shared = "t"
+    assert masked.child.a == 10
+    assert masked.child.b == "s"
+
+
+def test_masked_copy_dependency_closure_unselected_sibling() -> None:
+    cfg = OmegaConf.create({"section": {"keep": "${.drop}", "drop": 5}})
+    masked = OmegaConf.masked_copy(cfg.section, ["keep"], dependency_closure=True)
+    assert masked.keep == 5
+    cfg.section.drop = 6
+    assert masked.keep == 5
+
+
 def test_shallow_copy() -> None:
     cfg = OmegaConf.create({"a": 1, "b": 2})
     c = cfg.copy()

@@ -1,4 +1,5 @@
 import copy
+import re
 from contextvars import ContextVar
 from typing import Any
 
@@ -6,11 +7,13 @@ from omegaconf import Container, DictConfig, ListConfig, Node, TupleConfig, Valu
 from omegaconf.errors import (
     ConfigKeyError,
     ConfigTypeError,
+    InterpolationKeyError,
     InterpolationResolutionError,
     InterpolationToMissingValueError,
 )
 from omegaconf.nodes import InterpolationResultNode
 
+from ._key_path import split_key
 from ._utils import (
     _DEFAULT_MARKER_,
     _convert_opaque_missing,
@@ -20,8 +23,13 @@ from ._utils import (
     is_primitive_container,
     is_structured_config,
 )
+from .grammar_parser import _node_path
 
 _eager_resolution: ContextVar[bool] = ContextVar("eager_resolution", default=False)
+
+# Matches simple node interpolations like `${foo.bar}` or `${..foo}` (but not
+# resolver interpolations like `${ns:arg}`), capturing the interpolation key.
+_NODE_INTERPOLATION_PATTERN = re.compile(r"\$\{\s*(" + _node_path + r")\s*\}")
 
 
 def _resolve_owned_container(cfg: Container, value: Container) -> Container:
@@ -220,3 +228,155 @@ def select_node(
         return None
 
     return node
+
+
+def _is_escaped_interpolation(value: str, start: int) -> bool:
+    backslashes = 0
+    idx = start - 1
+    while idx >= 0 and value[idx] == "\\":
+        backslashes += 1
+        idx -= 1
+    return backslashes % 2 == 1
+
+
+def _apply_dependency_closure(
+    source: DictConfig, copy: DictConfig, keys: list[str]
+) -> None:
+    """
+    Pin the external dependencies of a masked copy.
+
+    ``copy`` is a detached copy of the ``keys`` subtree of ``source``.
+    Interpolations in the copy that reference nodes outside the selected
+    subtree are replaced with the values they resolve to in ``source`` right
+    now. Interpolations that stay inside the selected subtree are preserved
+    (rewritten to relative form when absolute), so they keep tracking local
+    changes made to the copy.
+    """
+    from .omegaconf import OmegaConf
+
+    source_root = source._get_root()
+    source_key = source._get_full_key(None)
+    prefix_parts: list[str] = split_key(source_key) if source_key else []
+    selected = {str(key) for key in keys}
+    missing = object()  # sentinel
+
+    replacements: list[tuple[Container, Any, Any, bool]] = []
+
+    def escape_part(part: str) -> str:
+        return part.replace(".", "\\.").replace("[", "\\[").replace("]", "\\]")
+
+    def format_path(parts: list[str]) -> str:
+        return ".".join(escape_part(part) for part in parts)
+
+    def target_parts(raw_key: str, node_parts: list[str]) -> list[str]:
+        if not raw_key.startswith("."):
+            return split_key(raw_key)
+        dots = len(raw_key) - len(raw_key.lstrip("."))
+        if dots > len(node_parts):
+            raise InterpolationKeyError(
+                f"masked_copy: interpolation '${{{raw_key}}}' at "
+                f"'{format_path(node_parts)}' points above the config root"
+            )
+        return node_parts[: len(node_parts) - dots] + split_key(raw_key[dots:])
+
+    def is_internal(parts: list[str]) -> bool:
+        return (
+            len(parts) > len(prefix_parts)
+            and parts[: len(prefix_parts)] == prefix_parts
+            and parts[len(prefix_parts)] in selected
+        )
+
+    def resolve_external(parts: list[str], raw_key: str, node_parts: list[str]) -> Any:
+        path = format_path(parts)
+        resolved = OmegaConf.select(
+            source_root, path, default=missing, throw_on_missing=True
+        )
+        if resolved is missing:
+            raise InterpolationKeyError(
+                f"masked_copy: dependency '{path}' not found "
+                f"(referenced by '${{{raw_key}}}' at '{format_path(node_parts)}')"
+            )
+        if isinstance(resolved, Container):
+            resolved = OmegaConf.to_container(resolved, resolve=True)
+        elif isinstance(resolved, Node):
+            resolved = _get_value(resolved)
+        return resolved
+
+    def relative_key(parts: list[str], node_parts: list[str]) -> str:
+        # Rewrite an absolute interpolation key that targets the selected
+        # subtree into a relative one, so it keeps working in the detached copy.
+        parent_parts = node_parts[len(prefix_parts) : -1]
+        target = parts[len(prefix_parts) :]
+        common = 0
+        for parent_part, target_part in zip(parent_parts, target):
+            if parent_part != target_part:
+                break
+            common += 1
+        dots = len(parent_parts) - common + 1
+        return "." * dots + ".".join(escape_part(part) for part in target[common:])
+
+    def process(value: str, node_parts: list[str]) -> tuple[str, Any]:
+        matches = [
+            match
+            for match in _NODE_INTERPOLATION_PATTERN.finditer(value)
+            if not _is_escaped_interpolation(value, match.start())
+        ]
+        if not matches:
+            return value, missing
+        new_value = value
+        shift = 0
+        for match in matches:
+            raw_key = match.group(1)
+            parts = target_parts(raw_key, node_parts)
+            if is_internal(parts):
+                if raw_key.startswith("."):
+                    continue
+                replacement = "${" + relative_key(parts, node_parts) + "}"
+            else:
+                resolved = resolve_external(parts, raw_key, node_parts)
+                if len(matches) == 1 and match.span() == (0, len(value)):
+                    return value, resolved
+                if is_primitive_container(resolved):
+                    raise InterpolationResolutionError(
+                        f"masked_copy: cannot embed container dependency "
+                        f"'{format_path(parts)}' in the string at "
+                        f"'{format_path(node_parts)}'"
+                    )
+                replacement = str(resolved)
+            start, end = match.span()
+            new_value = (
+                new_value[: start + shift] + replacement + new_value[end + shift :]
+            )
+            shift += len(replacement) - (end - start)
+        return new_value, missing
+
+    def walk(container: Container, rel_parts: list[str]) -> None:
+        if isinstance(container, DictConfig):
+            items = [(key, container._get_node(key)) for key in container.keys()]
+        else:
+            items = [(idx, container._get_node(idx)) for idx in range(len(container))]
+        for key, child in items:
+            if child is None:
+                continue
+            child_parts = rel_parts + [str(key)]
+            if isinstance(child, Container) and not child._is_interpolation():
+                walk(child, child_parts)
+                continue
+            value = child._value()
+            if not (isinstance(value, str) and "${" in value):
+                continue
+            new_value, resolved = process(value, prefix_parts + child_parts)
+            if resolved is not missing:
+                replacements.append((container, key, resolved, True))
+            elif new_value != value:
+                replacements.append((container, key, new_value, False))
+
+    walk(copy, [])
+
+    for parent, key, value, replace_node in replacements:
+        if replace_node:
+            parent[key] = value
+        else:
+            node = parent._get_node(key)
+            assert isinstance(node, Node)
+            node._set_value(value)

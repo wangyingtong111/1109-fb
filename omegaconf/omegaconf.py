@@ -1068,12 +1068,20 @@ class OmegaConf:
         return conf._get_flag("struct")
 
     @staticmethod
-    def masked_copy(conf: DictConfig, keys: str | list[str]) -> DictConfig:
+    def masked_copy(
+        conf: DictConfig, keys: str | list[str], *, dependency_closure: bool = False
+    ) -> DictConfig:
         """
         Create a masked copy of of this config that contains a subset of the keys
 
         :param conf: DictConfig object
         :param keys: keys to preserve in the copy
+        :param dependency_closure: If True, interpolations in the copied subtree
+            that reference nodes outside the copied keys are replaced with the
+            values they currently resolve to in ``conf``, so the copy can be
+            used on its own. Interpolations that reference nodes inside the
+            copied keys are preserved and keep tracking local changes in the
+            copy. If False (the default), interpolations are copied as-is.
         :return: The masked ``DictConfig`` object.
         """
         from .dictconfig import DictConfig
@@ -1085,7 +1093,12 @@ class OmegaConf:
             keys = [keys]
         # Preserve node type and metadata instead of unwrapping ValueNodes.
         content = {key: conf._get_node(key) for key in conf.keys() if key in keys}
-        return DictConfig(content=content)
+        ret = DictConfig(content=content)
+        if dependency_closure:
+            from ._impl import _apply_dependency_closure
+
+            _apply_dependency_closure(source=conf, copy=ret, keys=keys)
+        return ret
 
     @staticmethod
     def to_container(

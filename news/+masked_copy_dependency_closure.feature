@@ -1,0 +1,1 @@
+Add ``dependency_closure=True`` option to ``OmegaConf.masked_copy``: interpolations in the copied subtree that reference nodes outside the copied keys are pinned to the values they currently resolve to, while interpolations referencing nodes inside the copied keys keep tracking local changes in the copy
