@@ -12,6 +12,7 @@ Results:
 - control_dir/output.json
   - {"return_val": ...}
 """
+import hashlib
 import json
 import os
 import os.path
@@ -19,7 +20,6 @@ import re
 import shutil
 import sys
 import traceback
-from glob import glob
 from importlib import import_module
 from importlib.machinery import PathFinder
 from os.path import join as pjoin
@@ -172,6 +172,7 @@ def prepare_metadata_for_build_wheel(
     unless _allow_fallback is False in which case HookMissing is raised.
     """
     backend = _build_backend()
+    _invalidate_prebuilt_wheel(metadata_directory, config_settings, "wheel")
     try:
         hook = backend.prepare_metadata_for_build_wheel
     except AttributeError:
@@ -183,7 +184,7 @@ def prepare_metadata_for_build_wheel(
     # which can be confusing to users and is not relevant
     whl_basename = backend.build_wheel(metadata_directory, config_settings)
     return _get_wheel_metadata_from_wheel(
-        whl_basename, metadata_directory, config_settings
+        whl_basename, metadata_directory, config_settings, "wheel"
     )
 
 
@@ -197,6 +198,7 @@ def prepare_metadata_for_build_editable(
     raised.
     """
     backend = _build_backend()
+    _invalidate_prebuilt_wheel(metadata_directory, config_settings, "editable")
     try:
         hook = backend.prepare_metadata_for_build_editable
     except AttributeError:
@@ -209,7 +211,7 @@ def prepare_metadata_for_build_editable(
         else:
             whl_basename = build_hook(metadata_directory, config_settings)
             return _get_wheel_metadata_from_wheel(
-                whl_basename, metadata_directory, config_settings
+                whl_basename, metadata_directory, config_settings, "editable"
             )
     else:
         return hook(metadata_directory, config_settings)
@@ -230,7 +232,106 @@ def _dist_info_files(whl_zip):
     raise Exception("No .dist-info folder found in wheel")
 
 
-def _get_wheel_metadata_from_wheel(whl_basename, metadata_directory, config_settings):
+def _wheel_digest(whl_file):
+    digest = hashlib.sha256()
+    with open(whl_file, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _build_context():
+    """Return the information identifying the build that produced a wheel."""
+    backend_path_json = os.environ.get("_PYPROJECT_HOOKS_BACKEND_PATH_JSON")
+    backend_path = json.loads(backend_path_json) if backend_path_json else None
+    if backend_path:
+        backend_path = [os.path.normcase(path) for path in backend_path]
+    return {
+        "source_dir": os.path.normcase(os.path.abspath(os.getcwd())),
+        "build_backend": os.environ.get("_PYPROJECT_HOOKS_BUILD_BACKEND"),
+        "backend_path": backend_path,
+    }
+
+
+def _config_settings(config_settings):
+    return {} if config_settings is None else config_settings
+
+
+def _wheel_marker_path(metadata_directory):
+    return pjoin(metadata_directory, WHEEL_BUILT_MARKER)
+
+
+def _read_prebuilt_wheels(metadata_directory):
+    try:
+        data = read_json(_wheel_marker_path(metadata_directory))
+    except (OSError, ValueError):
+        return []
+
+    if not isinstance(data, dict):
+        return []
+    entries = data.get("wheels")
+    if not isinstance(entries, list):
+        return []
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
+def _write_prebuilt_wheels(metadata_directory, entries):
+    write_json({"wheels": entries}, _wheel_marker_path(metadata_directory), indent=2)
+
+
+def _entry_matches(entry, build_context, config_settings, build_kind):
+    return (
+        entry.get("build_kind") == build_kind
+        and entry.get("source_dir") == build_context["source_dir"]
+        and entry.get("build_backend") == build_context["build_backend"]
+        and entry.get("backend_path") == build_context["backend_path"]
+        and entry.get("config_settings") == _config_settings(config_settings)
+    )
+
+
+def _invalidate_prebuilt_wheel(metadata_directory, config_settings, build_kind):
+    """Forget a previous fallback result before preparing fresh metadata."""
+    if not metadata_directory:
+        return
+    build_context = _build_context()
+    entries = _read_prebuilt_wheels(metadata_directory)
+    remaining = [
+        entry
+        for entry in entries
+        if not _entry_matches(entry, build_context, config_settings, build_kind)
+    ]
+    if remaining != entries:
+        _write_prebuilt_wheels(metadata_directory, remaining)
+
+
+def _remember_prebuilt_wheel(
+    whl_basename, metadata_directory, config_settings, build_kind, dist_info
+):
+    whl_file = pjoin(metadata_directory, whl_basename)
+    build_context = _build_context()
+    entry = {
+        "build_kind": build_kind,
+        "source_dir": build_context["source_dir"],
+        "build_backend": build_context["build_backend"],
+        "backend_path": build_context["backend_path"],
+        "config_settings": _config_settings(config_settings),
+        "filename": whl_basename,
+        "dist_info": dist_info,
+        "sha256": _wheel_digest(whl_file),
+    }
+
+    entries = [
+        existing
+        for existing in _read_prebuilt_wheels(metadata_directory)
+        if not _entry_matches(existing, build_context, config_settings, build_kind)
+    ]
+    entries.append(entry)
+    _write_prebuilt_wheels(metadata_directory, entries)
+
+
+def _get_wheel_metadata_from_wheel(
+    whl_basename, metadata_directory, config_settings, build_kind
+):
     """Extract the metadata from a wheel.
 
     Fallback for when the build backend does not
@@ -238,37 +339,46 @@ def _get_wheel_metadata_from_wheel(whl_basename, metadata_directory, config_sett
     """
     from zipfile import ZipFile
 
-    with open(os.path.join(metadata_directory, WHEEL_BUILT_MARKER), "wb"):
-        pass  # Touch marker file
-
     whl_file = os.path.join(metadata_directory, whl_basename)
     with ZipFile(whl_file) as zipf:
         dist_info = _dist_info_files(zipf)
         zipf.extractall(path=metadata_directory, members=dist_info)
-    return dist_info[0].split("/")[0]
+    dist_info_name = dist_info[0].split("/")[0]
+    _remember_prebuilt_wheel(
+        whl_basename, metadata_directory, config_settings, build_kind, dist_info_name
+    )
+    return dist_info_name
 
 
-def _find_already_built_wheel(metadata_directory):
-    """Check for a wheel already built during the get_wheel_metadata hook."""
+def _find_already_built_wheel(metadata_directory, config_settings, build_kind):
+    """Check for a wheel built while preparing metadata in this build."""
     if not metadata_directory:
         return None
+    metadata_directory = os.path.normpath(metadata_directory)
     metadata_parent = os.path.dirname(metadata_directory)
-    if not os.path.isfile(pjoin(metadata_parent, WHEEL_BUILT_MARKER)):
-        return None
+    dist_info = os.path.basename(metadata_directory)
+    build_context = _build_context()
+    for entry in _read_prebuilt_wheels(metadata_parent):
+        if not _entry_matches(entry, build_context, config_settings, build_kind):
+            continue
+        if entry.get("dist_info") != dist_info:
+            continue
 
-    whl_files = glob(os.path.join(metadata_parent, "*.whl"))
-    if not whl_files:
-        print("Found wheel built marker, but no .whl files")
-        return None
-    if len(whl_files) > 1:
-        print(
-            "Found multiple .whl files; unspecified behaviour. "
-            "Will call build_wheel."
-        )
-        return None
+        whl_basename = entry.get("filename")
+        if not isinstance(whl_basename, str):
+            continue
+        whl_file = pjoin(metadata_parent, whl_basename)
+        if not os.path.isfile(whl_file):
+            continue
+        try:
+            digest = _wheel_digest(whl_file)
+        except OSError:
+            continue
+        if entry.get("sha256") != digest:
+            continue
+        return whl_file
 
-    # Exactly one .whl file
-    return whl_files[0]
+    return None
 
 
 def build_wheel(wheel_directory, config_settings, metadata_directory=None):
@@ -278,7 +388,9 @@ def build_wheel(wheel_directory, config_settings, metadata_directory=None):
     prepare_metadata_for_build_wheel fallback, this
     will copy it rather than rebuilding the wheel.
     """
-    prebuilt_whl = _find_already_built_wheel(metadata_directory)
+    prebuilt_whl = _find_already_built_wheel(
+        metadata_directory, config_settings, "wheel"
+    )
     if prebuilt_whl:
         shutil.copy2(prebuilt_whl, wheel_directory)
         return os.path.basename(prebuilt_whl)
@@ -301,7 +413,9 @@ def build_editable(wheel_directory, config_settings, metadata_directory=None):
     except AttributeError:
         raise HookMissing()
     else:
-        prebuilt_whl = _find_already_built_wheel(metadata_directory)
+        prebuilt_whl = _find_already_built_wheel(
+            metadata_directory, config_settings, "editable"
+        )
         if prebuilt_whl:
             shutil.copy2(prebuilt_whl, wheel_directory)
             return os.path.basename(prebuilt_whl)

@@ -267,9 +267,10 @@ class BuildBackendHookCaller:
         .. admonition:: Interaction with fallback
 
             If the ``build_wheel`` hook was called in the fallback for
-            :meth:`prepare_metadata_for_build_wheel`, the build backend would
-            not be invoked. Instead, the previously built wheel will be copied
-            to ``wheel_directory`` and the name of that file will be returned.
+            :meth:`prepare_metadata_for_build_wheel` for the same project and
+            configuration, the build backend would not be invoked. Instead,
+            the previously built wheel will be copied to ``wheel_directory``
+            and the name of that file will be returned.
         """
         if metadata_directory is not None:
             metadata_directory = abspath(metadata_directory)
@@ -349,10 +350,10 @@ class BuildBackendHookCaller:
         .. admonition:: Interaction with fallback
 
             If the ``build_editable`` hook was called in the fallback for
-            :meth:`prepare_metadata_for_build_editable`, the build backend
-            would not be invoked. Instead, the previously built wheel will be
-            copied to ``wheel_directory`` and the name of that file will be
-            returned.
+            :meth:`prepare_metadata_for_build_editable` for the same project
+            and configuration, the build backend would not be invoked. Instead,
+            the previously built wheel will be copied to ``wheel_directory``
+            and the name of that file will be returned.
         """
         if metadata_directory is not None:
             metadata_directory = abspath(metadata_directory)
