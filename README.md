@@ -55,6 +55,41 @@ EXECJS_RUNTIME=Node ruby ...
 
 You can find the list of possible runtimes in [`lib/execjs/runtimes.rb`](https://github.com/rails/execjs/blob/master/lib/execjs/runtimes.rb).
 
+# Per-workspace runtime bindings
+
+When a process serves several build directories, an external runtime can be
+resolved from an explicit workspace instead of relying on the shared process
+`PATH`. Pass an `ExecJS::Workspace` (or a plain hash) when compiling. Its
+directories are searched first, and the `extensions` declare the caller's
+executable suffix convention. The process environment is never modified and a
+missing candidate is never cached, so adding the program later allows a new
+context to succeed.
+
+```ruby
+runtime = ExecJS::ExternalRuntime.new(
+  name:    "My Runtime",
+  command: ["my-runner"],
+  runner_path: "/path/to/runner.js"
+)
+
+workspace = ExecJS::Workspace.new(
+  paths:      ["/build/workspace/bin"],
+  extensions: [".exe", ".cmd"]
+)
+
+context = runtime.compile(source, workspace: workspace)
+context.binary           # => absolute path of the program that was selected
+context.candidate_order  # => locations searched, local paths first
+context.binding_identity # => snapshot of the bound file
+```
+
+The context binds the concrete executable at compile time and keeps using that
+same file. If it is replaced in place or removed, later execution raises
+`ExecJS::RuntimeBindingInvalid` rather than silently switching to another
+program now found on disk; build a new context to bind a runtime again. The
+original `binding_identity` stays queryable on the stale context. When no
+workspace is given, the historical process-environment lookup is used.
+
 # Installation
 
 ```

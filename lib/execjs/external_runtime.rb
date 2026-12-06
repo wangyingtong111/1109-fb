@@ -1,6 +1,7 @@
 require "execjs/runtime"
 require "tmpdir"
 require "json"
+require "execjs/workspace"
 
 module ExecJS
   class ExternalRuntime < Runtime
@@ -10,9 +11,38 @@ module ExecJS
 
         @runtime = runtime
         @source  = source
+        @workspace = Workspace.from(options[:workspace])
+
+        # Resolve and bind the concrete executable at compile time. The choice
+        # is remembered for the lifetime of this context and never re-resolved.
+        @binary, @candidate_order = @runtime.discover(@workspace)
+        @binding_identity = ExternalRuntime.identity_of(@binary)
 
         # Test compile context source
-        exec("")
+        exec("", verify_binding: false)
+      end
+
+      # Absolute path of the executable this context is bound to.
+      attr_reader :binary
+
+      # Ordered candidate locations considered when the binding was made.
+      attr_reader :candidate_order
+
+      # Snapshot identifying the exact file that was selected.
+      attr_reader :binding_identity
+
+      # True when the bound file has vanished or been replaced in place.
+      def binding_stale?
+        ExternalRuntime.identity_of(@binary) != @binding_identity
+      end
+
+      # Raises before any execution when the bound executable is no longer the
+      # same file. Never falls back to another program now found on disk.
+      def verify_binding!
+        return unless binding_stale?
+        raise RuntimeBindingInvalid,
+          "bound runtime #{@runtime.name} at #{@binary} is no longer available " \
+          "or has been replaced; create a new context to bind a runtime again"
       end
 
       def eval(source, options = {})
@@ -24,28 +54,34 @@ module ExecJS
       end
 
       def exec(source, options = {})
-        source = source.encode(Encoding::UTF_8)
-        source = "#{@source}\n#{source}" if @source != ""
-        source = @runtime.compile_source(source)
-
-        tmpfile = write_to_tempfile(source)
-
-        if ExecJS.cygwin?
-          filepath = `cygpath -m #{tmpfile.path}`.rstrip
-        else
-          filepath = tmpfile.path
-        end
-
-        begin
-          extract_result(@runtime.exec_runtime(filepath), filepath)
-        ensure
-          File.unlink(tmpfile)
-        end
+        verify_binding! unless options[:verify_binding] == false
+        run(source)
       end
 
       def call(identifier, *args)
         eval "#{identifier}.apply(this, #{::JSON.generate(args)})"
       end
+
+      private
+        def run(source)
+          source = source.encode(Encoding::UTF_8)
+          source = "#{@source}\n#{source}" if @source != ""
+          source = @runtime.compile_source(source)
+
+          tmpfile = write_to_tempfile(source)
+
+          if ExecJS.cygwin?
+            filepath = `cygpath -m #{tmpfile.path}`.rstrip
+          else
+            filepath = tmpfile.path
+          end
+
+          begin
+            extract_result(@runtime.exec_runtime(filepath, @binary), filepath)
+          ensure
+            File.unlink(tmpfile)
+          end
+        end
 
       protected
         # See Tempfile.create on Ruby 2.1
@@ -122,6 +158,53 @@ module ExecJS
       @deprecated
     end
 
+    # Resolves an executable for the given workspace settings.
+    #
+    # Without a workspace the historical, process environment based lookup is
+    # used and memoized on the runtime as before. A workspace is resolved
+    # independently on every call so a previously missing candidate does not
+    # poison later attempts once the program has been added.
+    #
+    # Returns the absolute path together with the ordered candidates that were
+    # considered. Raises RuntimeUnavailable when nothing matches.
+    def discover(workspace = nil)
+      workspace = Workspace.from(workspace)
+
+      unless workspace
+        path = binary
+        raise RuntimeUnavailable, "#{@name} runtime is not available on this system" unless path
+        return [path, Array(@command)]
+      end
+
+      order = Array(@command).flat_map { |command| workspace.candidates(command) }
+      path = order.find do |candidate|
+        workspace.executable_file?(workspace.program_path(candidate))
+      end
+
+      unless path
+        raise RuntimeUnavailable,
+          "could not find #{@name} in workspace; searched in order: #{order.join(File::PATH_SEPARATOR)}"
+      end
+
+      [path, order]
+    end
+
+    # Captures the on-disk identity of an executable path. The snapshot lets a
+    # context detect in-place replacement or removal without trusting the path
+    # alone.
+    def self.identity_of(path)
+      executable = path.to_s.split(/\s+/, 2).first
+      stat = File.stat(executable)
+      {
+        path:  File.expand_path(executable),
+        size:  stat.size,
+        mtime: stat.mtime,
+        ino:   stat.ino
+      }
+    rescue Errno::ENOENT, Errno::EACCES
+      nil
+    end
+
     private
       def binary
         @binary ||= which(@command)
@@ -166,17 +249,26 @@ module ExecJS
       end
 
       if ExecJS.windows?
-        def exec_runtime(filename)
+        def exec_runtime(filename, bound_binary = binary)
           path = Dir::Tmpname.create(['execjs', 'json']) {}
           begin
-            command = binary.split(" ") << filename
-            `#{shell_escape(*command)} 2>&1 > #{path}`
+            command = bound_binary.split(" ") << filename
+            begin
+              pid = Process.spawn(*command, out: path, err: [:child, :out])
+              Process.wait(pid)
+              success = $?.success?
+            rescue Errno::EACCES, Errno::ENOENT
+              # Restricted environments may forbid Process.spawn; keep the
+              # historical shell-based execution as a fallback.
+              `#{shell_escape(*command)} 2>&1 > #{path}`
+              success = $?.success?
+            end
             output = File.open(path, 'rb', **@popen_options) { |f| f.read }
           ensure
-            File.unlink(path) if path
+            File.unlink(path) if path && File.exist?(path)
           end
 
-          if $?.success?
+          if success
             output
           else
             raise exec_runtime_error(output)
@@ -193,8 +285,8 @@ module ExecJS
       elsif RUBY_ENGINE == 'jruby'
         require 'shellwords'
 
-        def exec_runtime(filename)
-          command = "#{Shellwords.join(binary.split(' ') << filename)}"
+        def exec_runtime(filename, bound_binary = binary)
+          command = "#{Shellwords.join(bound_binary.split(' ') << filename)}"
           io = IO.popen(command, **@popen_options)
           output = io.read
           io.close
@@ -206,8 +298,8 @@ module ExecJS
           end
         end
       else
-        def exec_runtime(filename)
-          io = IO.popen(binary.split(' ') << filename, **@popen_options)
+        def exec_runtime(filename, bound_binary = binary)
+          io = IO.popen(bound_binary.split(' ') << filename, **@popen_options)
           output = io.read
           io.close
 

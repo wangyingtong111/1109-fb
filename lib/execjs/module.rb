@@ -6,6 +6,7 @@ module ExecJS
   class RuntimeError              < Error; end
   class ProgramError              < Error; end
   class RuntimeUnavailable < RuntimeError; end
+  class RuntimeBindingInvalid < RuntimeError; end
 
   class << self
     def runtime=(runtime)
