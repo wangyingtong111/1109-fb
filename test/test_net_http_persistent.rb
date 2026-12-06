@@ -1146,11 +1146,22 @@ class TestNetHttpPersistent < Minitest::Test
     c = connection
 
     post = Net::HTTP::Post.new @uri.path
+    post.add_field 'X-Caller', 'value'
 
     @http.request @uri, post
     req = c.http.req
 
-    assert_same post, req
+    assert_kind_of Net::HTTP::Post, req
+    assert_equal '/path',      req.path
+    assert_equal 'value',      req['X-Caller']
+
+    # Each send synthesizes an isolated message, so the request passed to
+    # Net::HTTP is a per-send copy and client headers are not written back
+    # to the caller's request object.
+    refute_same post, req
+    assert_equal 'keep-alive', req['connection']
+    assert_nil post['connection']
+    assert_nil post['keep-alive']
   end
 
   def test_request_setup

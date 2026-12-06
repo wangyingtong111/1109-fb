@@ -49,6 +49,40 @@ connection is kept alive between requests:
     # minutes
     http.shutdown
 
+== REUSING ONE REQUEST WITH MULTIPLE CLIENTS:
+
+The same Net::HTTP request description can be sent through several
+Net::HTTP::Persistent clients, such as clients for different local
+collectors that each configure their own default headers.  Every #request
+call synthesizes the transmitted message from the caller's request and that
+client's #headers and #override_headers: the caller's request is never
+modified, and multiple values for the same header keep their order:
+
+    request = Net::HTTP::Post.new '/collect'
+    request.add_field 'X-Tag', 'caller-a'
+    request.add_field 'X-Tag', 'caller-b'
+    request['X-Env'] = 'base'
+
+    collector_a = Net::HTTP::Persistent.new
+    collector_a.headers['X-Tag']       = 'first'  # appended
+    collector_a.override_headers['X-Env'] = 'override'
+
+    collector_b = Net::HTTP::Persistent.new
+    collector_b.headers['X-Tag'] = 'next'       # different default
+
+    collector_a.request uri_a, request
+    # server A sees X-Tag: caller-a, caller-b, first and X-Env: override
+    collector_b.request uri_b, request
+    # server B sees X-Tag: caller-a, caller-b, next and X-Env: base
+    # request still has X-Tag: caller-a, caller-b and X-Env: base
+
+Use #request_reuse for the explicit reusable entry point; it behaves like
+#request and forwards a response block.  Header state is copied for each
+send, while a request body or borrowed body_stream is shared with the
+synthesized message: copying headers never reads the stream, and a streamed
+body is consumed by transmission, so rewind the stream or supply a fresh
+one before sending it again.
+
 Please see the documentation on Net::HTTP::Persistent for more information,
 including SSL connection verification, header handling and tunable options.
 

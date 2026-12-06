@@ -943,10 +943,21 @@ class Net::HTTP::Persistent
   # the response will not have been read).
   #
   # +req+ must be a Net::HTTPGenericRequest subclass (see Net::HTTP for a list).
+  #
+  # Each send synthesizes the message that is actually transmitted from the
+  # request passed by the caller and this client's default headers.  The
+  # request's header container is copied first, so the additions from
+  # #headers, the replacements from #override_headers and the persistent
+  # connection headers are applied to the per-send copy only.  The caller's
+  # +req+ keeps exactly the fields it set, which lets one request description
+  # be reused with several Net::HTTP::Persistent clients or sent repeatedly
+  # without one client's configuration leaking into the next send.  See
+  # #request_reuse for the explicit reusable entry point and the borrowed
+  # body stream semantics.
 
   def request uri, req = nil, &block
     uri      = URI uri
-    req      = request_setup req || uri
+    req      = request_setup synthesize_request(req || uri)
     response = nil
 
     connection_for uri do |connection|
@@ -978,6 +989,35 @@ class Net::HTTP::Persistent
   end
 
   ##
+  # Sends one reusable request description through this client.
+  #
+  # This is the explicit reusable counterpart of #request: the original
+  # +req+ is never modified.  Every call builds a fresh, isolated message
+  # from +req+ and this client's #headers and #override_headers, so the same
+  # request object can be passed to multiple clients (for example a client
+  # for each local collector) or sent more than once while each client
+  # observes only its own synthesized defaults and overrides.  Multi-valued
+  # headers keep their field order within every synthesized message and the
+  # original request's header list and overridden fields stay at their
+  # pre-send state.
+  #
+  # Header state is copied deeply, but the request body is borrowed rather
+  # than duplicated: a String body or an existing +body_stream+ /
+  # +body_data+ is shared with the synthesized request.  Copying headers
+  # never reads or rewinds a streaming body, and whether a borrowed stream
+  # can be sent again after a completed transmission follows Net::HTTP's
+  # normal stream position rules (rewind the stream or provide a fresh one
+  # for the next send).
+  #
+  # As with #request, when +req+ is nil a Net::HTTP::Get is performed against
+  # +uri+, and a block is forwarded to Net::HTTP#request so the response
+  # body can be streamed.
+
+  def request_reuse uri, req = nil, &block
+    request uri, req, &block
+  end
+
+  ##
   # Creates a GET request if +req_or_uri+ is a URI and adds headers to the
   # request.
   #
@@ -1004,6 +1044,37 @@ class Net::HTTP::Persistent
     end
 
     req
+  end
+
+  ##
+  # Returns the request to actually transmit for one #request call.
+  #
+  # A URI is passed through untouched so #request_setup creates the GET
+  # request, preserving the ordinary no-request path.  A
+  # Net::HTTPGenericRequest is duplicated and its header container is copied
+  # deeply: the header Hash and each multi-valued field array are independent
+  # of the original, so appending this client's default fields or replacing
+  # an overridden field on the synthesized request cannot mutate the
+  # caller's request or share accumulated values with another client's
+  # synthesis (a shallow +dup+ would share the header Hash and its arrays).
+  #
+  # All other request state, including +body+, +body_stream+ and
+  # +body_data+, is shared by reference; the borrowed body is not read or
+  # copied here.
+
+  def synthesize_request req_or_uri # :nodoc:
+    return req_or_uri if req_or_uri.respond_to? :request_uri
+
+    copy = req_or_uri.dup
+
+    if (original_headers = req_or_uri.instance_variable_get :@header)
+      copied_headers = original_headers.each_with_object({}) do |(name, values), headers|
+        headers[name] = values.dup
+      end
+      copy.instance_variable_set :@header, copied_headers
+    end
+
+    copy
   end
 
   ##
