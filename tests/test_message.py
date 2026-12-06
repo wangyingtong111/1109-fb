@@ -1,7 +1,7 @@
 import asyncio
 import time
 from copy import copy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Tuple
 from unittest.mock import AsyncMock, Mock
 
@@ -12,7 +12,8 @@ from pamqp.header import ContentHeader
 
 import shortuuid
 
-from aio_pika import DeliveryMode, IncomingMessage, Message
+import aio_pika.message as message_module
+from aio_pika import DeliveryMode, Exchange, IncomingMessage, Message
 from aio_pika.abc import FieldValue, HeadersType, MessageInfo
 from aio_pika.exceptions import ChannelInvalidStateError
 
@@ -30,6 +31,66 @@ def test_message_copy():
     msg1.lock()
 
     assert not msg2.locked
+
+
+def test_relative_expiration_lifecycle(monkeypatch):
+    class FrozenDateTime(datetime):
+        current = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    monkeypatch.setattr(message_module, "datetime", FrozenDateTime)
+
+    msg = Message(
+        b"message",
+        expiration=3,
+        headers={"receipt": "r1"},
+    )
+    assert msg.properties.expiration == "3000"
+
+    FrozenDateTime.current += timedelta(seconds=2)
+    assert msg.properties.expiration == "1000"
+
+    FrozenDateTime.current += timedelta(seconds=2)
+    assert msg.properties.expiration is None
+
+    copied = copy(msg)
+    assert copied.properties.expiration == "3000"
+    assert msg.expiration == 3
+    assert msg.headers == {"receipt": "r1"}
+
+
+async def test_expired_message_is_not_published(monkeypatch):
+    class FrozenDateTime(datetime):
+        current = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    monkeypatch.setattr(message_module, "datetime", FrozenDateTime)
+
+    sent = []
+    channel = Mock(is_closed=False)
+    channel.get_underlay_channel = AsyncMock(return_value=channel)
+
+    async def basic_publish(**kwargs):
+        sent.append(kwargs["properties"].expiration)
+
+    channel.basic_publish = AsyncMock(side_effect=basic_publish)
+    exchange = Exchange(channel, "")
+    msg = Message(b"message", expiration=3)
+
+    await exchange.publish(msg, "")
+    FrozenDateTime.current += timedelta(seconds=2)
+    await exchange.publish(msg, "")
+    FrozenDateTime.current += timedelta(seconds=2)
+    assert await exchange.publish(msg, "") is None
+    await exchange.publish(copy(msg), "")
+
+    assert sent == ["3000", "1000", "3000"]
 
 
 def test_message_info():

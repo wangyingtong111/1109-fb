@@ -27,6 +27,9 @@ from .log import get_logger
 
 log = get_logger(__name__)
 
+_datetime = datetime
+_timedelta = timedelta
+
 
 def to_milliseconds(seconds: Union[float, int]) -> int:
     return int(seconds * MILLISECONDS)
@@ -149,6 +152,8 @@ class Message(AbstractMessage):
         "type",
         "user_id",
         "__lock",
+        "_expiration_deadline",
+        "_expiration_expired",
     )
 
     def __init__(
@@ -179,7 +184,9 @@ class Message(AbstractMessage):
         :param priority: priority
         :param correlation_id: correlation id
         :param reply_to: reply to
-        :param expiration: expiration in seconds (or datetime or timedelta)
+        :param expiration: expiration in seconds (or datetime or timedelta).
+            Relative values are fixed to the first preparation of a send and
+            consumed by its retries. A copy starts a new expiration lifecycle.
         :param message_id: message id
         :param timestamp: timestamp
         :param type: type
@@ -188,6 +195,8 @@ class Message(AbstractMessage):
         """
 
         self.__lock = False
+        self._expiration_deadline: Optional[datetime] = None
+        self._expiration_expired = False
         self.body = body if isinstance(body, bytes) else bytes(body)
         self.body_size = len(self.body) if self.body else 0
         self.headers: HeadersType = headers or {}
@@ -263,6 +272,38 @@ class Message(AbstractMessage):
         return bool(self.__lock)
 
     @property
+    def expired(self) -> bool:
+        """Whether preparing the current send found its expiration passed"""
+        return self._expiration_expired
+
+    def _prepare_expiration(self) -> Optional[str]:
+        expiration = self.expiration
+        if expiration is None:
+            return None
+
+        if isinstance(expiration, _datetime):
+            return encode_expiration(expiration)
+
+        if isinstance(expiration, _timedelta):
+            ttl = expiration.total_seconds()
+        elif isinstance(expiration, (int, float)):
+            ttl = float(expiration)
+        else:
+            return encode_expiration(expiration)
+
+        now = datetime.now(tz=timezone.utc)
+        if self._expiration_deadline is None:
+            self._expiration_deadline = now + timedelta(seconds=ttl)
+
+        remaining = (self._expiration_deadline - now).total_seconds()
+        if remaining <= 0:
+            self._expiration_expired = True
+            return None
+
+        self._expiration_expired = False
+        return encode_expiration_number(remaining)
+
+    @property
     def properties(self) -> aiormq.spec.Basic.Properties:
         """Build :class:`aiormq.spec.Basic.Properties` object"""
         return aiormq.spec.Basic.Properties(
@@ -271,8 +312,8 @@ class Message(AbstractMessage):
             content_type=self.content_type,
             correlation_id=self.correlation_id,
             delivery_mode=self.delivery_mode,
-            expiration=encode_expiration(self.expiration),
-            headers=self.headers,
+            expiration=self._prepare_expiration(),
+            headers=dict(self.headers),
             message_id=self.message_id,
             message_type=self.type,
             priority=self.priority,
@@ -291,6 +332,10 @@ class Message(AbstractMessage):
         if not key.startswith("_") and self.locked:
             raise ValueError("Message is locked")
 
+        if key == "expiration":
+            object.__setattr__(self, "_expiration_deadline", None)
+            object.__setattr__(self, "_expiration_expired", False)
+
         return super().__setattr__(key, value)
 
     def __iter__(self) -> Iterator[int]:
@@ -303,7 +348,7 @@ class Message(AbstractMessage):
     def __copy__(self) -> "Message":
         return Message(
             body=self.body,
-            headers=self.headers,
+            headers=dict(self.headers),
             content_encoding=self.content_encoding,
             content_type=self.content_type,
             delivery_mode=self.delivery_mode,

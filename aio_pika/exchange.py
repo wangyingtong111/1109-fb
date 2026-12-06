@@ -243,12 +243,31 @@ class Exchange(AbstractExchange):
                 "%r closed" % self.channel,
             )
 
+        # Start the relative expiration lifecycle before waiting for an
+        # underlay channel.  Retries of the same publication keep the
+        # deadline, while a copied Message starts a new one.
+        properties = message.properties
+        if getattr(message, "expired", False):
+            log.info(
+                "Message expired before publish to exchange %r",
+                self.name,
+            )
+            return None
+
         channel = await self.channel.get_underlay_channel()
+        properties = message.properties
+        if getattr(message, "expired", False):
+            log.info(
+                "Message expired while waiting to publish to exchange %r",
+                self.name,
+            )
+            return None
+
         result = await channel.basic_publish(
             exchange=self.name,
             routing_key=routing_key,
             body=message.body,
-            properties=message.properties,
+            properties=properties,
             mandatory=mandatory,
             immediate=immediate,
             timeout=timeout,
