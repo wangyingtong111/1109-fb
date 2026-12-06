@@ -105,5 +105,45 @@ module Packwerk
         PackageSet.package_paths(".", "**", [])
       )
     end
+
+    test ".load_from returns an independent view that keeps the original package ownership" do
+      original_package_set = PackageSet.load_all_from(app_dir)
+      write_app_file("outer/inner/package.yml", "enforce_dependencies: true\n")
+
+      original_package_set.package_from_path("outer/inner/a.rb")
+
+      updated_package_set = PackageSet.load_from(original_package_set, app_dir, "outer/inner")
+
+      assert_equal(".", original_package_set.package_from_path("outer/inner/a.rb").name)
+      assert_equal(".", original_package_set.package_from_path("outer/inner/b.rb").name)
+      assert_equal("outer/inner", updated_package_set.package_from_path("outer/inner/a.rb").name)
+      assert_equal("outer/inner", updated_package_set.package_from_path("outer/inner/b.rb").name)
+    end
+
+    test ".load_from leaves packages already known to the original view untouched" do
+      original_package_set = PackageSet.load_all_from(app_dir)
+      timeline_package = original_package_set.fetch("components/timeline")
+      write_app_file("outer/inner/package.yml", "enforce_dependencies: true\n")
+
+      assert_nil(original_package_set.fetch("outer/inner"))
+      updated_package_set = PackageSet.load_from(original_package_set, app_dir, "outer/inner")
+
+      assert_same(timeline_package, updated_package_set.fetch("components/timeline"))
+      assert_equal(".", updated_package_set.fetch(".").name)
+      assert_equal("outer/inner", updated_package_set.fetch("outer/inner").name)
+    end
+
+    test ".load_from does not re-read packages outside of the explicit pathspec" do
+      original_package_set = PackageSet.load_all_from(app_dir)
+      write_app_file("outer/inner/package.yml", "enforce_dependencies: true\n")
+
+      PackageSet.expects(:package_paths).with(app_dir, "outer/inner").once.returns(
+        [Pathname.new(File.join(app_dir, "outer/inner/package.yml"))]
+      )
+
+      updated_package_set = PackageSet.load_from(original_package_set, app_dir, "outer/inner")
+
+      assert_equal("outer/inner", updated_package_set.package_from_path("outer/inner/a.rb").name)
+    end
   end
 end

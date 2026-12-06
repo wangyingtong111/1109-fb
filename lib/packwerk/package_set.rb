@@ -19,14 +19,40 @@ module Packwerk
       def load_all_from(root_path, package_pathspec: nil)
         package_paths = package_paths(root_path, package_pathspec || "**")
 
-        packages = package_paths.map do |path|
-          root_relative = path.dirname.relative_path_from(root_path)
-          Package.new(name: root_relative.to_s, config: YAML.load_file(path, fallback: nil))
-        end
+        packages = packages_from_paths(root_path, package_paths)
 
         create_root_package_if_none_in(packages)
 
         new(packages)
+      end
+
+      # Builds a new {PackageSet} view that additionally contains the packages found at
+      # `package_pathspec`. Packages already part of `package_set` are kept as-is, so the
+      # returned view is an explicit, incremental update that does not re-parse any other
+      # package configuration on disk.
+      #
+      # @param package_set [PackageSet] the view to extend
+      # @param root_path [String] the project root used to resolve package paths
+      # @param package_pathspec [path_spec] the location(s) of the newly introduced package(s)
+      #
+      # @return [PackageSet] an independent view containing the original and new packages
+      #: (PackageSet package_set, String root_path, path_spec package_pathspec) -> PackageSet
+      def load_from(package_set, root_path, package_pathspec)
+        existing_packages = package_set.packages.values
+        existing_names = existing_packages.map(&:name).to_set
+
+        new_packages = packages_from_paths(root_path, package_paths(root_path, package_pathspec))
+          .reject { |package| existing_names.include?(package.name) }
+
+        new(existing_packages + new_packages)
+      end
+
+      #: (String root_path, Array[Pathname] package_paths) -> Array[Package]
+      def packages_from_paths(root_path, package_paths)
+        package_paths.map do |path|
+          root_relative = path.dirname.relative_path_from(root_path)
+          Package.new(name: root_relative.to_s, config: YAML.load_file(path, fallback: nil))
+        end
       end
 
       #: (String root_path, path_spec package_pathspec, ?path_spec? exclude_pathspec) -> Array[Pathname]
