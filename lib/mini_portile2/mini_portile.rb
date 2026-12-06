@@ -10,6 +10,7 @@ require "cgi/util" if RUBY_VERSION < "3.5"
 require 'rbconfig'
 require 'shellwords'
 require 'open3'
+require_relative 'activation'
 
 # Monkey patch for Net::HTTP by ruby open-uri fix:
 # https://github.com/ruby/ruby/commit/58835a9
@@ -34,7 +35,7 @@ $MINI_PORTILE_STATIC_LIBS = {}
 class MiniPortile
   DEFAULT_TIMEOUT = 10
 
-  attr_reader :name, :version, :original_host, :source_directory
+  attr_reader :name, :version, :original_host, :source_directory, :activation
   attr_writer :configure_options
   attr_accessor :host, :files, :patch_files, :target, :logger
 
@@ -96,6 +97,43 @@ class MiniPortile
     else
       path
     end
+  end
+
+  # Ownership records for a path in a lookup variable. The result identifies
+  # every activation (and therefore recipe) that owns that normalized path.
+  def self.activation_sources(variable, path)
+    MiniPortile::Activation.sources(variable, path)
+  end
+  class << self
+    alias_method :path_sources, :activation_sources
+    alias_method :sources_for, :activation_sources
+    alias_method :environment_sources, :activation_sources
+  end
+
+  def self.path_source(variable, path)
+    activation_sources(variable, path).first
+  end
+  class << self
+    alias_method :source_for, :path_source
+  end
+
+  # Describes every segment of a normal ENV lookup variable, annotating the
+  # segments that were contributed by activations.
+  def self.describe_activation_env(variable)
+    MiniPortile::Activation.describe(variable)
+  end
+  class << self
+    alias_method :describe_path_env, :describe_activation_env
+    alias_method :describe_environment, :describe_activation_env
+    alias_method :describe_env, :describe_activation_env
+  end
+
+  def self.deactivate(activation)
+    activation.respond_to?(:deactivate) ? activation.deactivate : nil
+  end
+
+  def self.with_activation(recipe, &block)
+    recipe.activate(&block)
   end
 
   def initialize(name, version, **kwargs)
@@ -242,6 +280,11 @@ class MiniPortile
   end
 
   def activate
+    handle = MiniPortile::Activation.new(self)
+    @activation_handles ||= []
+    @activation_handles << handle
+    @activation = handle
+
     vars = {
       'PATH'          => File.join(port_path, 'bin'),
       'CPATH'         => include_path,
@@ -250,27 +293,57 @@ class MiniPortile
 
     output "Activating #{@name} #{@version} (from #{port_path})..."
     vars.each do |var, path|
-      full_path = native_path(path)
-
-      # save current variable value
-      old_value = ENV[var] || ''
-
-      unless old_value.include?(full_path)
-        ENV[var] = "#{full_path}#{File::PATH_SEPARATOR}#{old_value}"
-      end
+      handle.add_path(var, path)
     end
 
     # rely on LDFLAGS when cross-compiling
     if File.exist?(lib_path) && (@host != @original_host)
-      full_path = native_path(lib_path)
+      handle.add_library_flag("LDFLAGS", lib_path)
+    end
 
-      old_value = ENV.fetch("LDFLAGS", "")
-
-      unless old_value.include?(full_path)
-        ENV["LDFLAGS"] = "-L#{full_path} #{old_value}".strip
+    if block_given?
+      begin
+        yield handle
+      ensure
+        handle.deactivate
       end
     end
+
+    handle
   end
+
+  # Releases the most recently activated handle for this recipe. Activations
+  # used without a block are long-lived until this is called.
+  def deactivate
+    handle = activation_handles.reverse.find(&:active?)
+    handle&.deactivate
+    handle
+  end
+  alias_method :release_activation, :deactivate
+  alias_method :release, :deactivate
+  alias_method :deactivate!, :deactivate
+  alias_method :release!, :deactivate
+
+  def activation_handles
+    @activation_handles ||= []
+  end
+
+  def with_activate(&block)
+    activate(&block)
+  end
+  alias_method :with_activation, :with_activate
+
+  def activation_sources(variable, path)
+    MiniPortile::Activation.sources(variable, path)
+  end
+  alias_method :path_sources, :activation_sources
+  alias_method :sources_for, :activation_sources
+  alias_method :environment_sources, :activation_sources
+
+  def path_source(variable, path)
+    activation_sources(variable, path).first
+  end
+  alias_method :source_for, :path_source
 
   # pkg: the pkg-config file name (without the .pc extension)
   # dir: inject the directory path for the pkg-config file (probably only useful for tests)

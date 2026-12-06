@@ -83,6 +83,48 @@ library into a namespaced structure.
 `#activate` ensures GCC will find this library and prefer it over a
 system-wide installation.
 
+#### Scoped activation and release
+
+`#activate` is long-lived by default: the installed directories stay in
+`PATH`, `CPATH`, `LIBRARY_PATH` (and `LDFLAGS` when cross-compiling) for the
+rest of the process.
+
+For a temporary build, pass a block to `#activate`. The activation is released
+when the block finishes, including when it raises:
+
+```ruby
+recipe.activate do |activation|
+  # configure / compile against the activated paths
+end
+# only this activation's own segments were removed; entries appended by
+# unrelated build hooks while the block ran are preserved in order
+```
+
+The same scope can be managed explicitly:
+
+```ruby
+activation = recipe.activate
+# ... temporary work ...
+activation.deactivate
+recipe.deactivate # releases the recipe's most recent active handle
+```
+
+Release is ownership-based and reference counted per `(variable, path)`.
+Several recipes activating the same installed path share one environment
+segment, so releasing one recipe never removes a path still owned by another;
+the segment is removed only when the last owner releases. Cleanup rewrites the
+current variable value segment by segment using the host platform's path rules
+(`File::PATH_SEPARATOR`, absolute expansion, and case-insensitive comparison on
+Windows), rather than restoring a saved whole-string snapshot.
+
+`ENV["CPATH"]` and the other variables remain the ordinary configuration that
+readers use. The source of a segment can be queried separately:
+
+```ruby
+MiniPortile.activation_sources("CPATH", recipe.include_path)
+MiniPortile.describe_activation_env("CPATH")
+```
+
 Some keyword arguments can be passed to the constructor to configure the commands used:
 
 #### `cc_command` and `cxx_command`

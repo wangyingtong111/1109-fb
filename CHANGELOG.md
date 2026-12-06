@@ -1,5 +1,11 @@
 ## mini_portile changelog
 
+### Unreleased
+
+#### Added
+
+- `MiniPortile#activate` now supports scoped, ownership-tracked activation. Pass a block for automatic release, or release the returned `MiniPortile::Activation` handle / call `recipe.deactivate`. Release removes only the segments owned by that activation using platform path identity, reference-counts shared paths across recipes, preserves entries appended by unrelated hooks (and their order), and runs when a block raises. `MiniPortile.activation_sources` and `MiniPortile.describe_activation_env` report the source of each environment segment. Plain long-lived `recipe.activate` is unchanged.
+
 ### 2.8.9 / 2025-05-12
 
 ### Ruby support
