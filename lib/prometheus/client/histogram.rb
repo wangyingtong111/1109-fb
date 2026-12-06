@@ -14,7 +14,7 @@ module Prometheus
       DEFAULT_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1,
                          2.5, 5, 10].freeze
 
-      attr_reader :buckets
+      attr_reader :buckets, :aggregation_member_id, :aggregation_version
 
       # Offer a way to manually specify buckets
       def initialize(name,
@@ -22,10 +22,14 @@ module Prometheus
                      labels: [],
                      preset_labels: {},
                      buckets: DEFAULT_BUCKETS,
+                     aggregation_member_id: nil,
+                     aggregation_version: nil,
                      store_settings: {})
         raise ArgumentError, 'Unsorted buckets, typo?' unless sorted?(buckets)
 
         @buckets = buckets
+        @aggregation_member_id = aggregation_member_id
+        @aggregation_version = aggregation_version
         super(name,
               docstring: docstring,
               labels: labels,
@@ -47,6 +51,8 @@ module Prometheus
                                     labels: @labels,
                                     preset_labels: preset_labels.merge(labels),
                                     buckets: @buckets,
+                                    aggregation_member_id: @aggregation_member_id,
+                                    aggregation_version: @aggregation_version,
                                     store_settings: @store_settings)
 
         # The new metric needs to use the same store as the "main" declared one, otherwise

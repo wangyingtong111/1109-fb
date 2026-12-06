@@ -203,6 +203,50 @@ Histograms provide default buckets of `[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5
 You can specify your own buckets, either explicitly, or using the `Histogram.linear_buckets`
 or `Histogram.exponential_buckets` methods to define regularly spaced buckets.
 
+#### Aggregating processes with different bucket layouts
+
+During a collector rollout two processes can briefly run different histogram
+bucket layouts. `HistogramAggregation` merges their `Histogram#get` snapshots
+without inventing observations for boundaries a process never recorded.
+
+A finite upper bound is only reported as a fleet-wide result when **every**
+active member records it. Boundaries owned by a subset of members stay
+attributed to their source process, while the shared `+Inf` count and the real
+sum are always cumulative across members.
+
+```ruby
+old = Prometheus::Client::Histogram.new(
+  :latency, docstring: '...', buckets: [1, 5],
+  aggregation_member_id: 'process-a', aggregation_version: 'v1'
+)
+new = Prometheus::Client::Histogram.new(
+  :latency, docstring: '...', buckets: [2, 5],
+  aggregation_member_id: 'process-b', aggregation_version: 'v2'
+)
+
+old.observe(0.5)
+new.observe(1.5)
+
+aggregation = Prometheus::Client::HistogramAggregation.from_histograms([old, new])
+
+aggregation.common_buckets     # => [5.0]
+aggregation.exclusive_buckets  # => {1.0=>["process-a"], 2.0=>["process-b"]}
+aggregation.get
+# => {"5"=>2.0, "+Inf"=>2.0, "sum"=>2.0}
+aggregation.member_view('process-a')
+# => {"1"=>1.0, "5"=>1.0, "+Inf"=>1.0, "sum"=>0.5}
+aggregation.rollout
+# => {1.0=>{:members=>["process-a"], :common=>false},
+#     2.0=>{:members=>["process-b"], :common=>false},
+#     5.0=>{:members=>["process-a", "process-b"], :common=>true}}
+```
+
+When every active member has migrated to the new layout, the boundary becomes
+common again. Re-registering a member never clears its previously recorded
+real sum. If a layout cannot be recognized, pass `known_buckets:` to
+`HistogramAggregation.new` and inspect `unrecognized_members`, which reports the
+active version behind the unknown layout instead of guessing its buckets.
+
 ### Summary
 
 Summary, similar to histograms, is an accumulator for samples. It captures
