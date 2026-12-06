@@ -1,3 +1,17 @@
+=== Unreleased
+
+* Only-latest mode can select artifacts per target platform via
+  RUBYGEMS_MIRROR_PLATFORMS or the mirrorrc `platforms` entry.
+* Platform targets match the platform recorded in the real index exactly and
+  rank real Gem::Version values, so prereleases never influence selection.
+* RUBYGEMS_MIRROR_ALLOW_PLATFORM_FALLBACK / `allow_platform_fallback`
+  explicitly permits falling back to the generic (ruby) artifact when a
+  target has no adapted artifact.
+* Gem::Mirror#gem_selections and #selection_for expose whether each mirrored
+  artifact is an exact platform match or an allowed fallback.
+* The only-latest download list is deduplicated by filename, so a generic
+  artifact shared by several targets is downloaded once.
+
 === 1.2.0 / 2018-05-10
 
 * Add only-latest mode with RUBYGEMS_MIRROR_ONLY_LATEST environment variable.

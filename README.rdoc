@@ -41,6 +41,19 @@ will maintain stability in master.
 * Clone then run `rake mirror:update`
 * With the environment variable `RUBYGEMS_MIRROR_ONLY_LATEST=TRUE`,
   rubygems-mirror fetches only the latest release of each gem
+* In only-latest mode, `RUBYGEMS_MIRROR_PLATFORMS` (or the `platforms`
+  mirrorrc entry) selects target platforms, e.g.
+  `RUBYGEMS_MIRROR_PLATFORMS="x64-mingw32,java"`. Each target keeps the
+  latest stable artifact matching its platform exactly; prereleases never
+  affect the ranking.
+* Set `RUBYGEMS_MIRROR_ALLOW_PLATFORM_FALLBACK=TRUE` (or
+  `allow_platform_fallback: true`) to use the generic (ruby) artifact when a
+  target has no adapted artifact. Without it such targets are skipped.
+  Selection details, including exact match vs. allowed fallback, are
+  available through `Gem::Mirror#gem_selections` and
+  `Gem::Mirror#selection_for`.
+* Artifacts chosen for several targets are deduplicated by filename, so a
+  shared generic package is downloaded only once.
 
 === Apache configuration for hashdir
 

@@ -24,6 +24,11 @@ document that looks like this:
     skiperror: true               # whether skip error, optional, def is true. will stop at error if set this to false.
     hashdir: false                # store files by directory hashes, meaning that they can reside on a filesystem
                                   # with directory size limits. Default is false.
+    platforms:                    # in only-latest mode, keep artifacts for these target platforms in
+                                  # addition to the generic package, e.g. "x64-mingw32,java" or a YAML list.
+                                  # Defaults to RUBYGEMS_MIRROR_PLATFORMS.
+    allow_platform_fallback: false # when a target platform has no adapted artifact, allow the generic
+                                  # (ruby) artifact. Defaults to RUBYGEMS_MIRROR_ALLOW_PLATFORM_FALLBACK.
 
 Multiple sources and destinations may be specified.
     EOF
@@ -49,11 +54,17 @@ Multiple sources and destinations may be specified.
       skiperror = mir['skiperror']
       hashdir = mir['hashdir'] || false
       delete = mir['delete']
+      platforms = mir['platforms']
+      allow_platform_fallback = mir['allow_platform_fallback']
 
       raise "Directory not found: #{save_to}" unless File.exist? save_to
       raise "Not a directory: #{save_to}" unless File.directory? save_to
 
-      mirror = Gem::Mirror.new(get_from, save_to, parallelism, retries, skiperror, hashdir)
+      mirror = Gem::Mirror.new(
+        get_from, save_to, parallelism, retries, skiperror, hashdir,
+        platforms: platforms,
+        allow_platform_fallback: allow_platform_fallback
+      )
 
       Gem::Mirror::SPECS_FILES.each do |sf|
         say "Fetching: #{mirror.from(sf)}"

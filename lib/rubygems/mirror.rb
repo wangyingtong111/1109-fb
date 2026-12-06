@@ -6,6 +6,8 @@ require 'rubygems/util'
 class Gem::Mirror
   autoload :Fetcher, 'rubygems/mirror/fetcher'
   autoload :Pool, 'rubygems/mirror/pool'
+  autoload :Selection, 'rubygems/mirror/selector'
+  autoload :Selector, 'rubygems/mirror/selector'
 
   SPECS_FILES = [ "specs.#{Gem.marshal_version}", "prerelease_specs.#{Gem.marshal_version}", "latest_specs.#{Gem.marshal_version}" ]
 
@@ -14,10 +16,35 @@ class Gem::Mirror
 
   RUBY = 'ruby'
 
-  def initialize(from = DEFAULT_URI, to = DEFAULT_TO, parallelism = nil, retries = nil, skiperror = nil, hashdir = false)
+  # Environment variable holding the comma/whitespace separated list of
+  # target platforms to keep in only-latest mode, e.g. "x64-mingw32,java".
+  PLATFORMS_ENV = 'RUBYGEMS_MIRROR_PLATFORMS'
+
+  # Environment variable that allows a target platform without an adapted
+  # artifact to fall back to the generic (ruby) artifact.
+  ALLOW_FALLBACK_ENV = 'RUBYGEMS_MIRROR_ALLOW_PLATFORM_FALLBACK'
+
+  def initialize(from = DEFAULT_URI, to = DEFAULT_TO, parallelism = nil, retries = nil, skiperror = nil, hashdir = false, platforms: nil, allow_platform_fallback: nil)
     @from, @to, @hashdir = from, to, hashdir
     @fetcher = Fetcher.new :retries => retries, :skiperror => skiperror
     @pool = Pool.new(parallelism || 10)
+    @platforms = Selector.parse_platforms(platforms || ENV[PLATFORMS_ENV])
+    @allow_platform_fallback =
+      if allow_platform_fallback.nil?
+        ENV[ALLOW_FALLBACK_ENV].to_s.upcase == 'TRUE'
+      else
+        allow_platform_fallback
+      end
+  end
+
+  # Target platforms requested for the only-latest selection. An empty list
+  # means the original generic (ruby) only behavior is used.
+  def platforms
+    @platforms
+  end
+
+  def allow_platform_fallback?
+    @allow_platform_fallback
   end
 
   def from(*args)
@@ -53,15 +80,25 @@ class Gem::Mirror
     ENV["RUBYGEMS_MIRROR_ONLY_LATEST"].to_s.upcase != "TRUE"
   end
 
-  def gems
-    gems = []
+  # Loads the raw [name, version, platform] tuples from the real repository
+  # index files (specs, prerelease_specs and latest_specs). Prerelease tuples
+  # are kept here and filtered by the caller so version comparison always
+  # happens against real Gem::Version objects.
+  def index_specs
+    specs = []
 
     SPECS_FILES.each do |sf|
       path = to(sf)
       update_specs unless File.exist?(path)
 
-      gems += Marshal.load(File.binread(path))
+      specs += Marshal.load(File.binread(path))
     end
+
+    specs
+  end
+
+  def gems
+    gems = index_specs
 
     if all_gems?
       gems.map! do |name, ver, plat|
@@ -69,20 +106,36 @@ class Gem::Mirror
         "#{name}-#{ver}#{"-#{plat}" unless plat == RUBY}.gem"
       end
     else
-      latest_gems = {}
-
-      gems.each do |name, ver, plat|
-        next if ver.prerelease?
-        next unless plat == RUBY
-        latest_gems[name] = ver
-      end
-
-      gems = latest_gems.map do |name, ver|
-        "#{name}-#{ver}.gem"
-      end
+      gems = latest_gem_selections.map(&:filename).uniq
     end
 
     gems
+  end
+
+  # Returns the Selection objects backing the only-latest gem list.
+  #
+  # Without configured target platforms this keeps the historical behavior:
+  # one generic (ruby) stable artifact per gem name. With target platforms,
+  # each target gets either an exact platform match or, when fallback is
+  # explicitly enabled and no adapted artifact exists, the generic artifact.
+  def latest_gem_selections
+    targets = @platforms.empty? ? [RUBY] : @platforms
+
+    Selector.new(index_specs, targets, fallback_enabled?).selections
+  end
+
+  # Selection objects keyed by the actual filename that will be downloaded.
+  # Several target platforms may resolve to the same generic artifact; the
+  # map keeps every rationale while the download list stays deduplicated.
+  def gem_selections
+    latest_gem_selections.group_by(&:filename)
+  end
+
+  # Look up how a mirrored filename was selected. Returns an array of
+  # Selection objects (one per requesting target platform) or nil when the
+  # filename is not part of the only-latest selection.
+  def selection_for(filename)
+    gem_selections[filename]
   end
 
   def existing_gems
@@ -148,5 +201,13 @@ class Gem::Mirror
     update_specs
     update_gems
     delete_gems
+  end
+
+  private
+
+  # The generic-only legacy mode always uses ruby artifacts directly. In
+  # platform mode fallback only happens when explicitly enabled.
+  def fallback_enabled?
+    @platforms.empty? || @allow_platform_fallback
   end
 end
