@@ -35,7 +35,10 @@ module Packwerk
           end
         end
 
-        offense_collection = OffenseCollection.new(configuration.root_path)
+        offense_collection = OffenseCollection.new(
+          configuration.root_path,
+          package_todo_format: configuration.package_todo_format,
+        )
         offense_collection.add_offenses(offenses)
         offense_collection.persist_package_todo_files(run_context.package_set)
 

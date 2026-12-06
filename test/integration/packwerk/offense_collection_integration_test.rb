@@ -43,8 +43,8 @@ module Packwerk
 
       expected = {
         "components/destination" => {
-          "::Bar" => { "violations" => ["dependency"], "files" => ["some/path.rb"] },
-          "::Foo" => { "violations" => ["dependency"], "files" => ["some/path.rb"] },
+          "::Bar" => { "files" => { "some/path.rb" => ["dependency"] } },
+          "::Foo" => { "files" => { "some/path.rb" => ["dependency"] } },
         },
       }
       assert_equal expected, YAML.load_file("package_todo.yml")

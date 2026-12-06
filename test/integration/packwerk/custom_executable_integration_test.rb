@@ -122,7 +122,7 @@ module Packwerk
 
         timeline_package_todo_content = File.read(timeline_package_todo_path)
         assert_match(
-          "components/sales:\n  \"::Order\":\n    violations:\n    - dependency",
+          "components/sales:\n  \"::Order\":\n    files:\n      components/timeline/app/models/timeline_comment.rb:\n      - dependency",
           timeline_package_todo_content
         )
 

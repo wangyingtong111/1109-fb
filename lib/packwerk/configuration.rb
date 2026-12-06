@@ -59,6 +59,9 @@ module Packwerk
     #: Pathname
     attr_reader(:cache_directory)
 
+    #: String
+    attr_reader(:package_todo_format)
+
     #: bool
     attr_writer(:parallel)
 
@@ -74,6 +77,7 @@ module Packwerk
       @parallel = configs.key?("parallel") ? configs["parallel"] : true #: bool
       @cache_enabled = configs.key?("cache") ? configs["cache"] : false #: bool
       @cache_directory = Pathname.new(configs["cache_directory"] || "tmp/cache/packwerk") #: Pathname
+      @package_todo_format = configs["package_todo_format"] || PackageTodo::DEFAULT_FORMAT #: String
       @config_path = config_path
 
       @offenses_formatter_identifier = configs["offenses_formatter"] || Formatters::DefaultOffensesFormatter::IDENTIFIER #: String

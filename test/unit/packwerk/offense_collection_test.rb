@@ -59,7 +59,7 @@ module Packwerk
         .returns(true)
       Packwerk::PackageTodo
         .stubs(:new)
-        .with(package, "./buyer/package_todo.yml")
+        .with(package, "./buyer/package_todo.yml", format: PackageTodo::DEFAULT_FORMAT)
         .returns(package_todo)
 
       offense = Packwerk::ReferenceOffense.new(

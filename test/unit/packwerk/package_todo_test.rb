@@ -132,6 +132,63 @@ module Packwerk
       )
     end
 
+    test "#stale_violations? returns false if the recorded associations are still found in their files" do
+      package = Package.new(name: "buyers", config: { "enforce_dependencies" => true })
+
+      package_todo = PackageTodo.new(package, "test/fixtures/package_todo_new_format.yml")
+      package_todo.add_entries(
+        build_reference(
+          destination_package: package,
+          path: "orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb",
+          constant_name: "::Buyers::Document"
+        ),
+        "dependency"
+      )
+      package_todo.add_entries(
+        build_reference(
+          destination_package: package,
+          path: "orders/app/models/orders/services/adjustment_engine.rb",
+          constant_name: "::Buyers::Document"
+        ),
+        "privacy"
+      )
+
+      refute package_todo.stale_violations?(Set.new([
+        "orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb",
+        "orders/app/models/orders/services/adjustment_engine.rb",
+      ]))
+    end
+
+    test "#stale_violations? returns true if a violation type no longer occurs in the file it was recorded for" do
+      Tempfile.create("test_file.yml") do |file|
+        file.write(<<~YAML)
+          ---
+          buyers:
+            "::Buyers::Document":
+              files:
+                orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb:
+                - dependency
+                - privacy
+        YAML
+        file.flush
+
+        package = Package.new(name: "buyers", config: { "enforce_dependencies" => true })
+        package_todo = PackageTodo.new(package, file.path)
+        package_todo.add_entries(
+          build_reference(
+            destination_package: package,
+            path: "orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb",
+            constant_name: "::Buyers::Document"
+          ),
+          "dependency"
+        )
+
+        assert package_todo.stale_violations?(
+          Set.new(["orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb"])
+        )
+      end
+    end
+
     test "#listed? returns false if constant is not violated" do
       reference = build_reference(destination_package: destination_package)
       package_todo = PackageTodo.new(destination_package, "test/fixtures/package_todo.yml")
@@ -155,6 +212,87 @@ module Packwerk
       )
     end
 
+    test "#listed? matches violation types to the exact file they were recorded for" do
+      package_todo = PackageTodo.new(destination_package, "test/fixtures/package_todo_new_format.yml")
+
+      dependency_reference = build_reference(
+        destination_package: destination_package,
+        path: "orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb",
+        constant_name: "::Buyers::Document"
+      )
+      privacy_reference = build_reference(
+        destination_package: destination_package,
+        path: "orders/app/models/orders/services/adjustment_engine.rb",
+        constant_name: "::Buyers::Document"
+      )
+
+      assert package_todo.listed?(dependency_reference, violation_type: "dependency")
+      assert package_todo.listed?(privacy_reference, violation_type: "privacy")
+
+      refute package_todo.listed?(dependency_reference, violation_type: "privacy")
+      refute package_todo.listed?(privacy_reference, violation_type: "dependency")
+    end
+
+    test "#listed? interprets legacy entries as every file being associated with every violation type" do
+      Tempfile.create("test_file.yml") do |file|
+        file.write(<<~YAML)
+          ---
+          buyers:
+            "::Buyers::Document":
+              violations:
+              - dependency
+              - privacy
+              files:
+              - orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb
+              - orders/app/models/orders/services/adjustment_engine.rb
+        YAML
+        file.flush
+
+        package_todo = PackageTodo.new(destination_package, file.path)
+
+        ["orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb",
+         "orders/app/models/orders/services/adjustment_engine.rb"].each do |path|
+          reference = build_reference(
+            destination_package: destination_package,
+            path: path,
+            constant_name: "::Buyers::Document"
+          )
+
+          assert package_todo.listed?(reference, violation_type: "dependency")
+          assert package_todo.listed?(reference, violation_type: "privacy")
+        end
+      end
+    end
+
+    test "#listed? finds the same associations after entries are dumped and reloaded" do
+      Tempfile.create("test_file.yml") do |file|
+        package = Package.new(name: "buyers", config: {})
+        dependency_reference = build_reference(
+          destination_package: package,
+          path: "orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb",
+          constant_name: "::Buyers::Document"
+        )
+        privacy_reference = build_reference(
+          destination_package: package,
+          path: "orders/app/models/orders/services/adjustment_engine.rb",
+          constant_name: "::Buyers::Document"
+        )
+
+        package_todo = PackageTodo.new(package, file.path)
+        package_todo.add_entries(dependency_reference, "dependency")
+        package_todo.add_entries(privacy_reference, "privacy")
+        package_todo.dump
+
+        reloaded_package_todo = PackageTodo.new(package, file.path)
+
+        assert reloaded_package_todo.listed?(dependency_reference, violation_type: "dependency")
+        assert reloaded_package_todo.listed?(privacy_reference, violation_type: "privacy")
+
+        refute reloaded_package_todo.listed?(dependency_reference, violation_type: "privacy")
+        refute reloaded_package_todo.listed?(privacy_reference, violation_type: "dependency")
+      end
+    end
+
     test "#add_entries and #dump adds constant violation to file in the appropriate format" do
       Tempfile.create("test_file.yml") do |file|
         reference = build_reference
@@ -166,7 +304,7 @@ module Packwerk
 
         expected_output = {
           reference.constant.package.name => {
-            reference.constant.name => { "violations" => ["dependency"], "files" => [reference.relative_path] },
+            reference.constant.name => { "files" => { reference.relative_path => ["dependency"] } },
           },
         }
 
@@ -177,11 +315,16 @@ module Packwerk
     test "#dump dumps a package TODO file with sorted and unique package, constant and file violations" do
       expected_output = {
         "a_package" => {
-          "::Checkout::Wallet" => { "violations" => ["dependency"], "files" => ["some/violated/path.rb"] },
+          "::Checkout::Wallet" => { "files" => { "some/violated/path.rb" => ["dependency"] } },
         },
         "another_package" => {
-          "::Abc::Constant" => { "violations" => ["dependency"], "files" => ["a/b/c.rb", "this/should/come/last.rb"] },
-          "::Checkout::Wallet" => { "violations" => ["dependency"], "files" => ["some/violated/path.rb"] },
+          "::Abc::Constant" => {
+            "files" => {
+              "a/b/c.rb" => ["dependency"],
+              "this/should/come/last.rb" => ["dependency"],
+            },
+          },
+          "::Checkout::Wallet" => { "files" => { "some/violated/path.rb" => ["dependency"] } },
         },
       }
 
@@ -230,6 +373,42 @@ module Packwerk
         package_todo.dump
 
         assert_equal expected_output.to_a, YAML.load_file(file.path).to_a
+      end
+    end
+
+    test "#dump writes the legacy format when the legacy format is requested" do
+      Tempfile.create("test_file.yml") do |file|
+        package = Package.new(name: "buyers", config: {})
+        package_todo = PackageTodo.new(package, file.path, format: PackageTodo::LEGACY_FORMAT)
+
+        dependency_reference = build_reference(
+          destination_package: package,
+          path: "orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb",
+          constant_name: "::Buyers::Document"
+        )
+        privacy_reference = build_reference(
+          destination_package: package,
+          path: "orders/app/models/orders/services/adjustment_engine.rb",
+          constant_name: "::Buyers::Document"
+        )
+
+        package_todo.add_entries(dependency_reference, "dependency")
+        package_todo.add_entries(privacy_reference, "privacy")
+        package_todo.dump
+
+        expected_output = {
+          "buyers" => {
+            "::Buyers::Document" => {
+              "violations" => ["dependency", "privacy"],
+              "files" => [
+                "orders/app/jobs/orders/sweepers/purge_old_document_rows_task.rb",
+                "orders/app/models/orders/services/adjustment_engine.rb",
+              ],
+            },
+          },
+        }
+
+        assert_equal expected_output, YAML.load_file(file.path)
       end
     end
 

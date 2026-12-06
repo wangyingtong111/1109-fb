@@ -20,6 +20,7 @@
   * [Understanding how to respond to new violations](#understanding-how-to-respond-to-new-violations)
 * [Recording existing violations](#recording-existing-violations)
   * [Understanding the package todo file](#understanding-the-package-todo-file)
+  * [Package todo file format](#package-todo-file-format)
 * [Loading extensions](#loading-extensions)
 
 ## What problem does Packwerk solve?
@@ -231,20 +232,29 @@ The package TODO list should not be added to, but worked off over time.
 ```yaml
 components/merchant:
   "::Checkouts::Core::CheckoutId":
-    violations:
-    - dependency
     files:
-    - components/merchant/app/public/merchant/generate_order.rb
+      components/merchant/app/public/merchant/generate_order.rb:
+      - dependency
 ```
 
 Above is an example of a constant violation entry in `package_todo.yml`.
 
 * `components/merchant` - package where the constant violation is found
 * `::Checkouts::Core::CheckoutId` - violated constant in question
-* `dependency` - type of violation, typically dependency
 * `components/merchant/app/public/merchant/generate_order.rb` - path to the file containing the violated constant
+* `dependency` - type of violation recorded for that file, typically dependency
 
 Violations exist within the package that makes a violating reference.
+
+### Package todo file format
+
+Each entry in `package_todo.yml` records the exact violation types that occur in each file. Previously, violation types and files were listed in separate arrays, losing the association between them. Files in the previous format are still understood: every listed file is treated as being associated with every listed violation type. Running `bin/packwerk update-todo` rewrites the file in the new format.
+
+If you rely on tools that consume `package_todo.yml` and do not understand the new format yet, you can explicitly opt into compatible output for your project in `packwerk.yml`:
+
+```yaml
+package_todo_format: legacy
+```
 
 # Loading Extensions
 

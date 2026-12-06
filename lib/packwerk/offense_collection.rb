@@ -5,10 +5,11 @@ require "pathname"
 
 module Packwerk
   class OffenseCollection
-    #: (String root_path, ?Hash[Packwerk::Package, Packwerk::PackageTodo] package_todos) -> void
-    def initialize(root_path, package_todos = {})
+    #: (String root_path, ?Hash[Packwerk::Package, Packwerk::PackageTodo] package_todos, ?package_todo_format: String) -> void
+    def initialize(root_path, package_todos = {}, package_todo_format: PackageTodo::DEFAULT_FORMAT)
       @root_path = root_path
       @package_todos = package_todos #: Hash[Packwerk::Package, Packwerk::PackageTodo]
+      @package_todo_format = package_todo_format
       @new_violations = [] #: Array[Packwerk::ReferenceOffense]
       @strict_mode_violations = [] #: Array[Packwerk::ReferenceOffense]
       @errors = [] #: Array[Packwerk::Offense]
@@ -119,6 +120,7 @@ module Packwerk
       @package_todos[package] ||= Packwerk::PackageTodo.new(
         package,
         package_todo_file_for(package),
+        format: @package_todo_format,
       )
     end
 

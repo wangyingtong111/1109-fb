@@ -66,6 +66,16 @@ module Packwerk
       Configuration.from_path
     end
 
+    test "#package_todo_format defaults to the new format" do
+      assert_equal PackageTodo::DEFAULT_FORMAT, Configuration.new.package_todo_format
+    end
+
+    test "#package_todo_format can be configured to request compatible output" do
+      configuration = Configuration.new({ "package_todo_format" => "legacy" })
+
+      assert_equal "legacy", configuration.package_todo_format
+    end
+
     test "require works when referencing a local file" do
       refute defined?(MyLocalExtension)
       use_template(:extended)
