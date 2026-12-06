@@ -171,6 +171,67 @@ class TestPsych < Psych::TestCase
     assert_raise(Psych::SyntaxError) { Psych.safe_load_stream("--- `") }
   end
 
+  def test_safe_load_each_returns_enumerator
+    docs = Psych.safe_load_each("--- foo\n...\n--- bar\n...")
+    assert_kind_of Enumerator, docs
+    assert_equal %w{ foo bar }, docs.to_a
+  end
+
+  def test_safe_load_each_with_block
+    list = []
+    assert_nil Psych.safe_load_each("--- foo\n...\n--- bar\n...") { |ruby| list << ruby }
+    assert_equal %w{ foo bar }, list
+  end
+
+  def test_safe_load_each_empty_stream
+    assert_equal [], Psych.safe_load_each("").to_a
+  end
+
+  def test_safe_load_each_symbolize_names
+    docs = Psych.safe_load_each("---\nfoo: bar", symbolize_names: true)
+    assert_equal [{foo: 'bar'}], docs.to_a
+  end
+
+  def test_safe_load_each_does_not_build_later_documents
+    yaml = "--- foo\n--- !ruby/object:DoesNotExist {}\n"
+    enum = Psych.safe_load_each(yaml)
+    assert_equal 'foo', enum.next
+    assert_raise(Psych::DisallowedClass) { enum.next }
+  end
+
+  def test_safe_load_each_multiline_document_separator
+    yaml = <<~YAML
+      ---
+      field: |
+        alpha
+        ---
+        omega
+      ---
+      - one
+      - [two
+    YAML
+    enum = Psych.safe_load_each(yaml, filename: 'stream.yml')
+    assert_equal({ 'field' => "alpha\n---\nomega\n" }, enum.next)
+    error = assert_raise(Psych::SyntaxError) { enum.next }
+    assert_equal 8, error.line
+    assert_equal 'stream.yml', error.file
+  end
+
+  def test_safe_load_each_alias_scope_is_per_document
+    enum = Psych.safe_load_each("--- &a foo\n--- *a\n", aliases: true)
+    assert_equal 'foo', enum.next
+    assert_raise(Psych::AnchorNotDefined) { enum.next }
+  end
+
+  def test_safe_load_each_does_not_close_io
+    io = StringIO.new("--- a\n--- b\n")
+    enum = Psych.safe_load_each(io)
+    assert_equal 'a', enum.next
+    enum = nil
+    GC.start
+    refute io.closed?
+  end
+
   def test_parse_stream
     docs = Psych.parse_stream("--- foo\n...\n--- bar\n...")
     assert_equal(%w[foo bar], docs.children.map(&:transform))

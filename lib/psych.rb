@@ -668,6 +668,9 @@ module Psych
   #   end
   #   list # => ['foo', 'bar']
   #
+  # See Psych.safe_load_each for a lazy alternative that delivers one
+  # document at a time.
+  #
   def self.safe_load_stream yaml, filename: nil, permitted_classes: [], aliases: false
     documents = parse_stream(yaml, filename: filename).children.map do |child|
       stream = Psych::Nodes::Stream.new
@@ -680,6 +683,64 @@ module Psych
       nil
     else
       documents
+    end
+  end
+
+  ###
+  # Lazily load multiple documents given in +yaml+.  Returns an Enumerator
+  # that safely loads and delivers one document at a time, so a consumer
+  # can stop after any document without parsing or deserializing the rest
+  # of the stream.  Documents already delivered stay valid when a later
+  # document fails to load; the failure is reported by the Enumerator when
+  # the offending document is requested, with the position of that document
+  # in the stream.
+  #
+  # Anchors and aliases are scoped to a single document, just like
+  # Psych.safe_load: a document cannot reference anchors defined by an
+  # earlier document in the same stream.
+  #
+  # When +yaml+ is an IO, it is read incrementally and never closed by
+  # this method.  Abandoning the Enumerator releases the parser state
+  # held by this reader.
+  #
+  # Accepts the same options as Psych.safe_load.
+  #
+  # Example:
+  #
+  #   enum = Psych.safe_load_each("--- foo\n...\n--- bar\n...")
+  #   enum.next # => 'foo'
+  #   enum.next # => 'bar'
+  #
+  #   list = []
+  #   Psych.safe_load_each("--- foo\n...\n--- bar\n...") do |ruby|
+  #     list << ruby
+  #   end
+  #   list # => ['foo', 'bar']
+  #
+  def self.safe_load_each yaml, filename: nil, permitted_classes: [], permitted_symbols: [], aliases: false, symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true
+    class_loader = ClassLoader::Restricted.new(permitted_classes.map(&:to_s),
+                                               permitted_symbols.map(&:to_s))
+    scanner      = ScalarScanner.new class_loader, strict_integer: strict_integer, parse_symbols: parse_symbols
+
+    enum = Enumerator.new do |yielder|
+      handler = Handlers::DocumentStream.new do |document|
+        # A fresh visitor per document keeps anchors and aliases scoped
+        # to the document being loaded.
+        visitor = if aliases
+                    Visitors::ToRuby.new scanner, class_loader, symbolize_names: symbolize_names, freeze: freeze
+                  else
+                    Visitors::NoAliasRuby.new scanner, class_loader, symbolize_names: symbolize_names, freeze: freeze
+                  end
+        yielder << visitor.accept(document)
+      end
+      Psych::Parser.new(handler).parse(yaml, filename)
+    end
+
+    if block_given?
+      enum.each { |document| yield document }
+      nil
+    else
+      enum
     end
   end
 
