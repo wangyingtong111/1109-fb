@@ -20,6 +20,40 @@ Psych.safe_load('--- foo') # => 'foo'
 Psych.dump("foo")     # => "--- foo\n...\n"
 ```
 
+## String path views
+
+`Psych::StringView` provides string-form paths for configuration consumers while preserving the original Ruby key types and definition locations. Keys such as `1` and `"1"` resolve to the same string path but remain separate candidates instead of letting one Hash assignment overwrite the other.
+
+```ruby
+yaml = <<~YAML
+  defaults: &defaults
+    1: numeric-value
+  config:
+    <<: *defaults
+    "1": string-value
+    name: demo
+YAML
+
+view = Psych::StringView.parse(yaml, filename: "config.yml")
+query = view.query(["config", "1"])
+
+query.conflict? # => true
+query.candidates.each do |candidate|
+  candidate.key       # => 1 or "1"
+  candidate.key_type # => Integer or String
+  candidate.value     # => "numeric-value" or "string-value"
+  candidate.location  # => Psych::StringView::Location
+end
+
+view["config", "name"]      # => "demo"
+query.choose(key: 1)        # => "numeric-value"
+
+Psych.load(yaml, aliases: true)["config"][1]   # => "numeric-value"
+Psych.load(yaml, aliases: true)["config"]["1"]  # => "string-value"
+```
+
+A later key with the same Ruby type and value replaces the earlier binding as a normal Hash override; it does not create another conflict. Sequence element indices are reported as `:sequence_index` entries and are never treated as mapping keys.
+
 ## Dependencies
 
 * libyaml

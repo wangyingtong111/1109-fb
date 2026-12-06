@@ -28,6 +28,7 @@ require_relative 'psych/json/tree_builder'
 require_relative 'psych/json/stream'
 require_relative 'psych/handlers/document_stream'
 require_relative 'psych/class_loader'
+require_relative 'psych/string_view'
 
 ###
 # = Overview
@@ -403,6 +404,22 @@ module Psych
     end
 
     false
+  end
+
+  ###
+  # Build a string-path view of a YAML document.  Mapping keys with different
+  # Ruby types but the same string form are retained as separate candidates
+  # instead of being collapsed by a Hash assignment.
+  def self.string_view source = nil, **options
+    StringView.new(source, **options)
+  end
+
+  def self.string_path_view source = nil, **options
+    StringPathView.new(source, **options)
+  end
+
+  def self.string_path source = nil, **options
+    StringPath.new(source, **options)
   end
 
   ###
