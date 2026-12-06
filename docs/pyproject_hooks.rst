@@ -5,6 +5,24 @@
    :special-members: __init__
    :members:
 
+Tracked build results
+---------------------
+
+The explicit sdist-to-wheel fallback entry point
+:meth:`~pyproject_hooks.BuildBackendHookCaller.build_sdist_with_wheel_fallback`
+returns a :class:`~pyproject_hooks.BuildResult` instead of the plain artifact
+name returned by the legacy ``build_sdist`` / ``build_wheel`` entry points.
+The result records which artifact the call produced (and whether the wheel
+fallback was used) and the files the call created or touched, so callers can
+tell a partial output left by a failed sdist attempt apart from publishing
+records that already existed.
+
+.. autoclass:: pyproject_hooks.BuildResult
+   :members:
+
+.. autoclass:: pyproject_hooks.TrackedFile
+   :members:
+
 .. _Subprocess Runners:
 
 Subprocess Runners

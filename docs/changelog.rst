@@ -1,6 +1,23 @@
 Changelog
 =========
 
+v1.4.0 (unreleased)
+-------------------
+
+- Add
+  :meth:`BuildBackendHookCaller.build_sdist_with_wheel_fallback`
+  (and the ``build_sdist_with_fallback`` / ``build_sdist_or_wheel`` /
+  ``build_sdist_fallback`` / ``build_distribution`` aliases) for explicitly
+  opting into an sdist-to-wheel fallback when ``build_sdist`` raises
+  :class:`UnsupportedOperation`. The call returns a
+  :class:`BuildResult` attributing the produced artifact (``sdist`` or
+  ``wheel``) and listing the files created or touched by the call, including
+  partial output left by a failed sdist attempt and pre-existing publish
+  records. Only ``UnsupportedOperation`` triggers the fallback; other hook
+  errors propagate unchanged and ``build_wheel`` is not called. The legacy
+  ``build_sdist`` and ``build_wheel`` methods keep returning the
+  backend-chosen artifact name as a string.
+
 v1.3.3
 ------
 
