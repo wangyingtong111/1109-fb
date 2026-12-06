@@ -165,6 +165,33 @@ RSpec.describe Git::Diff do
     end
   end
 
+  describe '#path_records' do
+    let(:move_record) do
+      Git::DiffPathRecord.new(old_path: 'lib/part', new_path: 'tools/part', status: 'R100')
+    end
+
+    it 'forwards the comparison and path filter to the repository record view' do
+      expect(repository_base).to receive(:diff_path_records)
+        .with('HEAD~1', 'HEAD', path_limiter: 'lib/')
+        .at_least(:once)
+        .and_return([move_record])
+      diff = described_class.new(repository_base, 'HEAD~1', 'HEAD').path('lib/')
+
+      expect(diff.path_records).to eq([move_record])
+      expect(diff.records).to eq([move_record])
+      expect(diff.migration_records).to eq([move_record])
+      expect(diff.migration_report).to eq([move_record])
+    end
+
+    it 'passes a nil path limiter when no path filter was configured' do
+      allow(repository_base).to receive(:diff_path_records).and_return([])
+      described_instance.path_records
+
+      expect(repository_base).to have_received(:diff_path_records)
+        .with('HEAD~1', 'HEAD', path_limiter: nil)
+    end
+  end
+
   describe '#lines' do
     subject(:lines) { described_instance.lines }
 

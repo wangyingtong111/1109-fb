@@ -9,6 +9,7 @@ require 'git/diff'
 require 'git/diff_path_status'
 require 'git/diff_stats'
 require 'git/escaped_path'
+require 'git/parsers/diff_path_records'
 require 'git/repository/shared_private'
 
 module Git
@@ -366,7 +367,102 @@ module Git
         pathspecs = Private.normalize_pathspecs(opts[:path_limiter], 'path limiter')
 
         result = Private.call_diff_command(@execution_context, from, to, pathspecs)
-        Git::DiffPathStatus.new(Private.extract_name_status_from_raw(result.stdout))
+        status = Git::DiffPathStatus.new(Private.extract_name_status_from_raw(result.stdout))
+        status.record_provider = -> { diff_path_records(from, to, path_limiter: opts[:path_limiter]) }
+        status
+      end
+
+      # Option keys accepted by {#diff_path_records}
+      #
+      # @return [Array<Symbol>]
+      #
+      # @api private
+      #
+      DIFF_PATH_RECORDS_ALLOWED_OPTS = %i[path_limiter cached].freeze
+      private_constant :DIFF_PATH_RECORDS_ALLOWED_OPTS
+
+      # Returns paired path records for a migration-oriented diff report
+      #
+      # Unlike {#diff_path_status}, which returns the legacy one-path
+      # `path => status` mapping, this method returns an array of
+      # {Git::DiffPathRecord} objects. Each record keeps both endpoints of a
+      # matched change: a rename or copy has `old_path` and `new_path`, a true
+      # addition has a `nil` old path, and a true deletion has a `nil` new
+      # path.
+      #
+      # Renames are paired by Git on the *complete* comparison before the path
+      # scope is applied. The `path_limiter` only selects which completed
+      # records are returned - a record is shown when either endpoint matches
+      # a supplied literal path or directory scope. Filtering by `lib/`
+      # therefore returns a `lib/part -> tools/part` move together with the
+      # ordinary `lib/` changes; filtering by `tools/` returns the very same
+      # move record. Changes whose endpoints are both outside the scope are
+      # excluded.
+      #
+      # The comparison layer follows the same `from`/`to` rules as
+      # {#diff_path_status}:
+      #
+      # * `diff_path_records('previous', 'HEAD')` compares two commits.
+      # * `diff_path_records(nil, nil)` compares the index with the working
+      #   tree (unstaged changes).
+      # * `diff_path_records('HEAD', nil)` compares `HEAD` with the working
+      #   tree (staged plus unstaged changes).
+      # * `diff_path_records('HEAD', nil, cached: true)` compares the index
+      #   with `HEAD` (staged changes), corresponding to `git diff --cached`.
+      #
+      # Each layer is queried independently, so a rename staged in the index
+      # and later edited in the working tree is reported as one staged move and
+      # separate unstaged modifications rather than being merged into a
+      # synthetic commit-level rename.
+      #
+      # @example Show a cross-directory move from the old module scope
+      #   records = repo.diff_path_records('HEAD~1', 'HEAD', path_limiter: 'lib')
+      #   records.map(&:to_a)
+      #   # => [["lib/part", "tools/part", "R"], ["lib/other.rb", "lib/other.rb", "M"]]
+      #
+      # @example Show the same move from the destination module scope
+      #   records = repo.diff_path_records('HEAD~1', 'HEAD', path_limiter: 'tools')
+      #   records.map(&:to_a)
+      #   # => [["lib/part", "tools/part", "R"]]
+      #
+      # @example Query the staged layer with a spaced filename
+      #   repo.diff_path_records('HEAD', nil, cached: true, path_limiter: 'lib')
+      #   # => [#<Git::DiffPathRecord old_path="lib/project part" ...>]
+      #
+      # @param from [String, nil] the first commit or object to compare; defaults to
+      #   `'HEAD'`
+      #
+      # @param to [String, nil] the second commit or object to compare
+      #
+      # @param opts [Hash] options
+      #
+      # @option opts [String, Pathname, Array<String, Pathname>, nil] :path_limiter (nil)
+      #   display records having either endpoint in these literal path(s) or
+      #   directory scope(s); accepts the same value types as {#diff_path_status}
+      #
+      # @option opts [Boolean, nil] :cached (nil) when true, compare the index
+      #   against `from` (or `HEAD` when `from` is omitted) using
+      #   `git diff --cached`
+      #
+      # @return [Array<Git::DiffPathRecord>] paired records in Git output order
+      #
+      # @raise [ArgumentError] if unsupported options are provided
+      #
+      # @raise [ArgumentError] if `from` is `nil` but `to` is not OR if `from` or `to` starts with `"-"`
+      #
+      # @raise [Git::FailedError] if git exits outside the allowed range (exit code > 2)
+      #
+      # @see https://git-scm.com/docs/git-diff git-diff documentation
+      #
+      def diff_path_records(from = 'HEAD', to = nil, opts = {})
+        SharedPrivate.assert_valid_opts!(DIFF_PATH_RECORDS_ALLOWED_OPTS, **opts)
+        raise ArgumentError, 'Invalid arguments: `from` is nil but `to` is not' if from.nil? && !to.nil?
+
+        pathscope = Private.normalize_pathspecs(opts[:path_limiter], 'path limiter')
+        cached = opts[:cached] ? true : false
+        result = Private.call_path_records_command(@execution_context, from, to, cached: cached)
+        records = Git::Parsers::DiffPathRecords.parse(result.stdout)
+        records.select { |record| record.matches_path_scope?(pathscope) }
       end
 
       # Compares the index and the working directory
@@ -520,6 +616,38 @@ module Git
             src_prefix: 'a/', dst_prefix: 'b/',
             path: pathspecs
           )
+        end
+
+        # Runs rename-aware `git diff --raw` without a display pathspec
+        #
+        # The complete raw stream is required so Git can pair a rename whose
+        # endpoints fall on different sides of a caller's directory scope.
+        # Rename detection is enabled explicitly so pairing does not depend on
+        # the repository's `diff.renames` configuration. The path scope is
+        # applied afterwards by {Git::DiffPathRecord#matches_path_scope?}.
+        #
+        # @param execution_context [Git::ExecutionContext] the execution context
+        #   used to run git commands
+        #
+        # @param from [String, nil] first ref
+        #
+        # @param to [String, nil] second ref
+        #
+        # @param cached [Boolean] whether to compare the index with `from`
+        #   (`git diff --cached`)
+        #
+        # @return [Git::CommandLine::Result] the result of calling `git diff`
+        #
+        def call_path_records_command(execution_context, from, to, cached:)
+          options = {
+            raw: true,
+            find_renames: true,
+            src_prefix: 'a/',
+            dst_prefix: 'b/'
+          }
+          options[:cached] = true if cached
+
+          Git::Commands::Diff.new(execution_context).call(*[from, to].compact, **options)
         end
 
         # Normalizes path specifications for Git commands

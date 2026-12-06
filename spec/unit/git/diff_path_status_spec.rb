@@ -85,4 +85,54 @@ RSpec.describe Git::DiffPathStatus do
       expect(result).to be_a(Enumerator)
     end
   end
+
+  describe '#records' do
+    let(:move_record) do
+      Git::DiffPathRecord.new(old_path: 'lib/part', new_path: 'tools/part', status: 'R100')
+    end
+
+    it 'returns pre-parsed records for the hash-backed form' do
+      status = described_class.new(name_status_hash)
+      status.records = [move_record]
+
+      expect(status.records).to eq([move_record])
+      expect(status.migration_records).to eq([move_record])
+    end
+
+    it 'calls a record provider when records were not supplied' do
+      status = described_class.new(name_status_hash)
+      status.record_provider = -> { [move_record] }
+
+      expect(status.records).to eq([move_record])
+    end
+
+    it 'memoizes provider results' do
+      calls = 0
+      status = described_class.new(name_status_hash)
+      provider = lambda do
+        calls += 1
+        [move_record]
+      end
+      status.record_provider = provider
+
+      status.records
+      status.records
+      expect(calls).to eq(1)
+    end
+
+    it 'returns no records for a hash-backed status without a provider' do
+      expect(described_class.new(name_status_hash).records).to eq([])
+    end
+
+    it 'delegates the legacy form to the repository pairing-aware method' do
+      allow(repository_base).to receive(:diff_path_records)
+        .with('HEAD~1', 'HEAD', path_limiter: 'lib/')
+        .and_return([move_record])
+      status = described_class.new(repository_base, 'HEAD~1', 'HEAD', 'lib/')
+
+      expect(status.records).to eq([move_record])
+      expect(status.each_record.to_a).to eq([move_record])
+      expect(status.each_record).to be_a(Enumerator)
+    end
+  end
 end

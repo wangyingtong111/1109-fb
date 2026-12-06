@@ -172,6 +172,27 @@ module Git
       path_status_provider.to_h
     end
 
+    # Returns paired migration records for this diff and its current path filter
+    #
+    # The underlying comparison is matched as a complete set without the path
+    # filter, so a rename crossing the selected directory boundary keeps both
+    # endpoints in one {Git::DiffPathRecord}. The path set configured with
+    # {#path} only selects which completed records are returned.
+    #
+    # @example View a move from the old module directory
+    #   diff = repo.diff('HEAD~1', 'HEAD').path('lib/')
+    #   diff.path_records.map(&:to_a)
+    #   # => [["lib/part", "tools/part", "R"], ["lib/other.rb", "lib/other.rb", "M"]]
+    #
+    # @return [Array<Git::DiffPathRecord>] paired records filtered by {#path}
+    #
+    def path_records
+      @base.diff_path_records(@from, @to, path_limiter: @path)
+    end
+    alias records path_records
+    alias migration_records path_records
+    alias migration_report path_records
+
     # Returns the total number of changed lines in the diff
     #
     # @example

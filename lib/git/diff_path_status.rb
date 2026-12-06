@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'diff_path_record'
+
 module Git
   # The files and their status (e.g., added, modified, deleted) between two commits
   #
@@ -11,6 +13,23 @@ module Git
   #
   class DiffPathStatus
     include Enumerable
+
+    # Supplies pre-parsed paired records for the migration-oriented view
+    #
+    # @param records [Array<Git::DiffPathRecord>] the paired records
+    #
+    # @return [Array<Git::DiffPathRecord>]
+    #
+    attr_writer :records
+
+    # Supplies a callable that lazily builds the paired records
+    #
+    # @param record_provider [#call, nil] a callable returning
+    #   `Array<Git::DiffPathRecord>`
+    #
+    # @return [#call, nil]
+    #
+    attr_writer :record_provider
 
     # @private
     #
@@ -27,6 +46,9 @@ module Git
     #   diff when using legacy initialization
     #
     def initialize(base_or_hash, from = nil, to = nil, path_limiter = nil)
+      @records = nil
+      @record_provider = nil
+
       if base_or_hash.is_a?(Hash)
         # New form: pre-fetched hash passed directly from Git::Repository::Diffing
         @fetch_path_status = base_or_hash
@@ -68,6 +90,50 @@ module Git
     #
     def to_h
       fetch_path_status
+    end
+
+    # Returns paired path records for the migration-oriented report
+    #
+    # Records are matched from the complete comparison before the configured
+    # path scope is applied, so a rename crossing the selected directory
+    # boundary remains one record carrying both endpoints. The hash mapping
+    # from {#to_h} keeps its original one-path semantics and is unaffected.
+    #
+    # @example List paired records for a directory scope
+    #   status = repo.diff_path_status('HEAD~1', 'HEAD', path_limiter: 'lib/')
+    #   status.records.map(&:to_a)
+    #   # => [["lib/part", "tools/part", "R"], ["lib/other.rb", "lib/other.rb", "M"]]
+    #
+    # @return [Array<Git::DiffPathRecord>] the paired records for the scope
+    #
+    def records
+      @records ||=
+        if @record_provider
+          @record_provider.call
+        elsif @base
+          @base.diff_path_records(@from, @to, path_limiter: @path_limiter)
+        else
+          []
+        end
+    end
+    alias migration_records records
+
+    # Iterates over the paired path records
+    #
+    # @overload each_record
+    #   @return [Enumerator<Git::DiffPathRecord>] an enumerator over records
+    #
+    # @overload each_record(&block)
+    #   @yield [record] each paired path record
+    #
+    #   @yieldparam record [Git::DiffPathRecord] a paired diff record
+    #
+    #   @return [Array<Git::DiffPathRecord>] the records
+    #
+    def each_record(&)
+      return enum_for(:each_record) unless block_given?
+
+      records.each(&)
     end
 
     private
