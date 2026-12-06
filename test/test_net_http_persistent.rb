@@ -1276,6 +1276,82 @@ class TestNetHttpPersistent < Minitest::Test
     refute c2.http.finished?, 'present generation connection must not be finished'
   end
 
+  def test_reload_during_request
+    old = connection
+    old_generation = @http.pool.current_generation
+    net_http_args = ['example.com', 80, nil, nil, nil, nil]
+    new = nil
+
+    @http.request @uri do
+      @http.reload
+
+      assert old_generation.retired?
+      refute @http.pool.current_generation.retired?
+
+      new = connection
+      @http.request @uri
+
+      borrowed = @http.pool.checkout net_http_args
+      @http.pool.checkin net_http_args
+
+      assert_same new, borrowed
+      refute_same old, borrowed
+    end
+
+    assert old.http.finished?, 'retired connection must be finished'
+    assert_equal 1, old.http.finished, 'connection must only finish once'
+
+    @http.request @uri
+
+    reused = @http.pool.checkout net_http_args
+    @http.pool.checkin net_http_args
+
+    assert_same new, reused, 'third request must reuse the new generation'
+    refute_same old, reused, 'retired connection must not enter the new pool'
+  end
+
+  def test_reload_during_request_preserves_error
+    old = connection
+    error = Class.new StandardError
+    released = []
+
+    e = assert_raises error do
+      @http.request @uri do
+        @http.reload do |connection|
+          released << connection
+          connection.finish
+        end
+        raise error, 'response callback failed'
+      end
+    end
+
+    assert_equal 'response callback failed', e.message
+    assert_equal 1, old.http.finished, 'failure path must only finish once'
+    assert_empty released, 'failure path must not release the connection twice'
+
+    new = @http.pool.checkout ['example.com', 80, nil, nil, nil, nil]
+    @http.pool.checkin ['example.com', 80, nil, nil, nil, nil]
+
+    refute_same old, new
+  end
+
+  def test_shutdown_after_reload
+    connection
+
+    @http.reload
+    generation = @http.pool.current_generation
+
+    @http.shutdown
+
+    assert generation.retired?
+    assert generation.shutdown?
+    assert @http.pool.shutdown?
+
+    assert_raises ConnectionPool::PoolShuttingDownError do
+      @http.request @uri
+    end
+  end
+
   def test_ssl
     skip 'OpenSSL is missing' unless HAVE_OPENSSL
 

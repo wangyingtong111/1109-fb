@@ -648,6 +648,7 @@ class Net::HTTP::Persistent
       if not http.started? then
         ssl   http if use_ssl
         start http
+        connection.open if connection.respond_to? :open
       elsif expired? connection then
         reset connection
       end
@@ -925,6 +926,7 @@ class Net::HTTP::Persistent
     finish connection
 
     start http
+    connection.open if connection.respond_to? :open
   rescue Errno::ECONNREFUSED
     e = Error.new "connection refused: #{http.address}:#{http.port}"
     e.set_backtrace $@
@@ -1020,15 +1022,18 @@ class Net::HTTP::Persistent
   end
 
   ##
-  # Discard all existing connections. Subsequent checkouts will create
-  # new connections as needed.
+  # Retire the current connection generation and start a new one.
   #
-  # If any thread is still using a connection it may cause an error!  Call
-  # #reload when you are completely done making requests!
+  # Idle connections are shut down immediately.  Connections that are checked
+  # out continue to work until their response has been received and they are
+  # checked back in.  Subsequent checkouts will use the new generation.
 
-  def reload
-    @pool.reload { |http| http.finish }
+  def reload *args, &block
+    finish = block || proc { |http| http.finish }
+
+    @pool.reload(*args, &finish)
   end
+  alias_method :rotate, :reload
 
   ##
   # Enables SSL on +connection+

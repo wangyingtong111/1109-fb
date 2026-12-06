@@ -39,21 +39,76 @@ class Net::HTTP::Persistent::TimedStackMulti < ConnectionPool::TimedStack # :nod
   private
 
   def connection_stored? options = {} # :nodoc:
-    !@ques[options[:connection_args]].empty?
+    connection_args = options[:connection_args]
+    generation      = options[:generation]
+
+    @ques[connection_args].any? do |connection|
+      connection_for_generation? connection, generation
+    end
   end
 
   def fetch_connection options = {} # :nodoc:
     connection_args = options[:connection_args]
+    generation      = options[:generation]
+    connections     = @ques[connection_args]
+    index           = connections.rindex do |connection|
+      connection_for_generation? connection, generation
+    end
+
+    return unless index
 
     @enqueued -= 1
     lru_update connection_args
-    @ques[connection_args].pop
+    connections.delete_at index
+  end
+
+  def connection_for_generation? connection, generation # :nodoc:
+    return true if generation.nil?
+    return true unless connection.respond_to? :pool_generation
+
+    connection.pool_generation.nil? || connection.pool_generation == generation
   end
 
   def lru_update connection_args # :nodoc:
     @lru.delete connection_args
     @lru[connection_args] = true
   end
+
+  public
+
+  def discard # :nodoc:
+    @mutex.synchronize do
+      @created -= 1 unless @created.zero?
+      @resource.broadcast
+    end
+  end
+
+  def retire_generation generation, &block # :nodoc:
+    @mutex.synchronize do
+      @ques.each do |connection_args, connections|
+        connections.delete_if do |connection|
+          next false unless connection_for_generation? connection, generation
+
+          @created -= 1 unless @created.zero?
+          @enqueued -= 1 unless @enqueued.zero?
+          block.call connection
+          true
+        end
+
+        unless connections.empty?
+          lru_update connection_args
+          next
+        end
+
+        @ques.delete connection_args
+        @lru.delete connection_args
+      end
+
+      @resource.broadcast
+    end
+  end
+
+  private
 
   def shutdown_connections # :nodoc:
     @ques.each_key do |key|

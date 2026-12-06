@@ -8,24 +8,44 @@ class Net::HTTP::Persistent::Connection # :nodoc:
 
   attr_accessor :last_use
 
+  attr_accessor :pool_generation
+
   attr_accessor :requests
 
   attr_accessor :ssl_generation
 
+  def generation
+    @pool_generation
+  end
+
   def initialize http_class, http_args, ssl_generation
     @http           = http_class.new(*http_args)
     @ssl_generation = ssl_generation
+    @pool_generation = nil
+    @closed         = false
 
     reset
   end
 
   def finish
+    return if @closed
+
+    @closed = true
+
     @http.finish
   rescue IOError
   ensure
     reset
   end
   alias_method :close, :finish
+
+  def open
+    @closed = false
+  end
+
+  def closed?
+    @closed
+  end
 
   def reset
     @last_use = Net::HTTP::Persistent::EPOCH
