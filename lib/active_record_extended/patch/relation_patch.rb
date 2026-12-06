@@ -6,7 +6,7 @@ module ActiveRecordExtended
       module QueryDelegation
         AR_EX_QUERY_METHODS = (
           [
-            :with, :define_window, :select_window, :foster_select,
+            :with, :with_dependencies, :define_window, :select_window, :foster_select,
             :either_join, :either_joins, :either_order, :either_orders
           ] +
           ActiveRecordExtended::QueryMethods::Unionize::UNIONIZE_METHODS +
@@ -43,7 +43,9 @@ module ActiveRecordExtended
 
           return relation.with!.recursive(other.cte) if other.recursive_value? && !relation.recursive_value?
 
-          merge_by_values(relation, other)
+          merged = merge_by_values(relation, other)
+          merged.cte&.merge_dependencies!(other.cte)
+          merged
         end
 
         private

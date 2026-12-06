@@ -24,6 +24,7 @@
     - [Either Order](#either-order)
   - [Common Table Expressions (CTE)](#common-table-expressions-cte)
     - [Subquery CTE Gotchas](#subquery-cte-gotchas)
+    - [Dependency-aware CTE ordering](#dependency-aware-cte-ordering)
   - [JSON Query Methods](#json-query-methods)
     - [Row To JSON](#row-to-json)
     - [JSON/B Build Object](#jsonb-build-object)
@@ -411,6 +412,47 @@ SELECT "users".*
 FROM "users"
 JOIN highly_liked ON highly_liked.user_id = users.id
 ```
+
+#### Dependency-aware CTE ordering
+
+By default CTEs are emitted in the order the fragments are registered
+(first-come, first-served), and the `materialized` / `not_materialized`
+markers stay attached to the exact definition they were declared on.
+
+When several fragments are merged out of dependency order, opt a query into
+dependency planning with `dependencies`. The planner builds one relationship
+graph for the outer `WITH` and uses that same graph for both SQL compilation
+and the dependency checks. Declare each CTE's actual dependencies; the
+compiled `WITH` is topologically ordered so a depended-on CTE is prepared
+first, while unrelated CTEs keep their registration order:
+
+```ruby
+alpha = User.where("name IN (SELECT name FROM z_source)")
+
+query = User.with(alpha: alpha)
+            .with.dependencies(alpha: [:z_source])
+            .with.materialized(z_source: User.where(personal_id: 2))
+
+query.cte.with_keys #=> [:z_source, :alpha]
+query.to_sql
+# WITH "z_source" AS MATERIALIZED (SELECT "users".* FROM "users" WHERE ...),
+#      "alpha" AS (SELECT ... FROM ... WHERE name IN (SELECT name FROM z_source) ...)
+```
+
+A same-named CTE declared inside a nested subquery remains scoped to that
+subquery and is never hoisted into (or reordered in) the outer graph; only the
+outer definition carries the `MATERIALIZED` marker. Dependency edges can also
+be supplied on the relation directly with `User.with_dependencies(alpha: [:z_source])`,
+and merged fragments carry their plan through `Relation#merge`.
+
+The shared graph is available as `query.cte_dependency_graph` (or
+`query.cte.dependency_graph`). Calling `query.validate_cte_dependencies!`
+(or simply `query.to_sql`) resolves the graph and raises
+`ActiveRecordExtended::CTEDependencyError` when a dependency names an outer
+CTE that was never provided; the error message identifies the referencing CTE
+and the missing name. Circular dependencies raise
+`ActiveRecordExtended::CTECycleError`. Existing `WITH RECURSIVE` queries are
+left in their registration order so self-referential CTEs keep working.
 
 #### Subquery CTE Gotchas
  In order keep queries PG valid, subquery explicit methods (like Unions and JSON methods)
