@@ -182,6 +182,113 @@ def test_listing_oids(memfs, mocker, traverse):
     assert set(odb.oids_exist(oids)) == {"123456"}
 
 
+class TrackingIterator:
+    """Iterable that records how many items were pulled from it."""
+
+    def __init__(self, items):
+        self.items = list(items)
+        self.consumed = 0
+
+    def __iter__(self):
+        for item in self.items:
+            self.consumed += 1
+            yield item
+
+
+def test_iter_oids_exist_windows_and_order(memfs, mocker):
+    odb = ObjectDB(memfs, "/odb")
+    odb.add_bytes("111111", b"content")
+    odb.add_bytes("222222", b"content")
+
+    stream = TrackingIterator(["111111", "222222", "111111", "missing"])
+    exists = mocker.patch.object(odb.fs, "exists", wraps=odb.fs.exists)
+
+    result = odb.iter_oids_exist(iter(stream), window=2)
+
+    # consuming the first window does not pull the rest of the stream
+    first = [next(result), next(result)]
+    assert stream.consumed == 2
+    assert first == [(0, "111111", True), (1, "222222", True)]
+
+    # resuming pulls the next window, including the repeated oid's new
+    # position and the missing oid's result
+    assert list(result) == [
+        (2, "111111", True),
+        (3, "missing", False),
+    ]
+    assert stream.consumed == 4
+
+    # each window issues a single batched existence query
+    assert exists.call_count == 2
+
+
+def test_iter_oids_exist_duplicates_share_check(memfs, mocker):
+    odb = ObjectDB(memfs, "/odb")
+    odb.add_bytes("111111", b"content")
+    exists = mocker.patch.object(odb.fs, "exists", wraps=odb.fs.exists)
+
+    result = list(odb.iter_oids_exist(["111111", "111111"], window=2))
+
+    assert result == [(0, "111111", True), (1, "111111", True)]
+    # the duplicate only results in one underlying path check
+    assert exists.call_count == 1
+    checked_paths, kwargs = exists.call_args
+    assert checked_paths[0] == [odb.oid_to_path("111111")]
+    assert kwargs == {"batch_size": None}
+
+
+def test_iter_oids_exist_keeps_missing_position(memfs):
+    odb = ObjectDB(memfs, "/odb")
+    odb.add_bytes("111111", b"content")
+    odb.add_bytes("333333", b"content")
+
+    result = list(
+        odb.iter_oids_exist(["111111", "unknown", "333333"], window=3)
+    )
+
+    assert result == [
+        (0, "111111", True),
+        (1, "unknown", False),
+        (2, "333333", True),
+    ]
+
+
+def test_iter_oids_exist_does_not_drain_source(memfs):
+    odb = ObjectDB(memfs, "/odb")
+    odb.add_bytes("111111", b"content")
+    stream = TrackingIterator(["111111", "222222", "333333"])
+
+    result = odb.iter_oids_exist(iter(stream), window=2)
+    next(result)
+    del result  # stop mid-stream without computing a total
+
+    assert stream.consumed == 2
+
+
+def test_iter_oids_exist_window_limits_batch(memfs, mocker):
+    odb = ObjectDB(memfs, "/odb")
+    stream = TrackingIterator(["111111", "222222", "333333", "444444", "555555"])
+    exists = mocker.patch.object(odb.fs, "exists")
+    exists.side_effect = lambda paths, batch_size=None: [False] * len(paths)
+
+    list(odb.iter_oids_exist(iter(stream), window=2))
+
+    assert stream.consumed == 5
+    batch_sizes = [call.args[0] for call in exists.call_args_list]
+    assert [len(paths) for paths in batch_sizes] == [2, 2, 1]
+
+
+def test_iter_oids_exist_empty(memfs):
+    odb = ObjectDB(memfs, "/odb")
+    assert list(odb.iter_oids_exist([], window=2)) == []
+
+
+def test_iter_oids_exist_invalid_window(memfs):
+    odb = ObjectDB(memfs, "/odb")
+    with pytest.raises(ValueError):  # noqa: PT011
+        list(odb.iter_oids_exist(["111111"], window=0))
+
+
 def test_oids_exist_non_traverse_fs(mocker):
     odb = ObjectDB(FileSystem(), "/odb")
 

@@ -366,6 +366,56 @@ class ObjectDB:
         in_remote = self.fs.exists(paths, batch_size=jobs)
         yield from itertools.compress(oids, in_remote)
 
+    def iter_oids_exist(
+        self,
+        oids: Iterable[str],
+        window: Optional[int] = None,
+        jobs: Optional[int] = None,
+    ) -> Iterator[tuple[int, str, bool]]:
+        """Check if the given oids exist, consuming them in fixed windows.
+
+        The source iterable is consumed lazily, at most ``window`` items at a
+        time, so callers streaming oids (e.g. from a listing) can pause without
+        pulling the rest of the stream. Stopping iteration never drains the
+        unconsumed part of the source.
+
+        Repeated oids within a window share a single underlying existence
+        check, while every input position still gets its own result.
+
+        Yields ``(index, oid, exists)`` tuples in the order of the input, where
+        ``index`` is the zero-based position of the oid in the source stream.
+        Missing oids are yielded with ``exists`` set to ``False`` and keep
+        their position.
+        """
+        if window is not None and window <= 0:
+            raise ValueError("window must be a positive integer")
+
+        iterator = iter(oids)
+        batch_size = window or jobs or self.fs.jobs
+        position = 0
+        while True:
+            batch = list(itertools.islice(iterator, batch_size))
+            if not batch:
+                return
+
+            unique_paths: dict[str, str] = {}
+            for oid in batch:
+                unique_paths.setdefault(oid, self.oid_to_path(oid))
+
+            logger.debug(
+                "Querying %s unique oids (from %s inputs) via object_exists",
+                len(unique_paths),
+                len(batch),
+            )
+            in_remote = self.fs.exists(
+                list(unique_paths.values()), batch_size=jobs
+            )
+            exists = dict(zip(unique_paths, in_remote))
+
+            for offset, oid in enumerate(batch):
+                yield position + offset, oid, exists[oid]
+            position += len(batch)
+
     def oids_exist(self, oids, jobs=None, progress=noop):
         """Check if the given oids are stored in the remote.
 
