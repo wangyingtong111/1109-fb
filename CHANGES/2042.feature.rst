@@ -1,0 +1,4 @@
+Added :meth:`URL.update_query_at() <yarl.URL.update_query_at>`, which updates
+one occurrence of a query key while preserving the raw representation of all
+unselected query entries, including duplicate keys, empty fields,
+percent-encoded bytes, and the fragment -- by :user:`codex`.

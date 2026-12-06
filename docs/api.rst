@@ -1498,6 +1498,40 @@ section generates a new :class:`URL` instance.
       Support subclasses of :class:`int` (except :class:`bool`) and :class:`float`
       as a query parameter value.
 
+.. method:: URL.update_query_at(query, occurrence=0)
+            URL.update_query_at(key, value, occurrence=0)
+            URL.update_query_at(**kwargs)
+
+   Returns a new URL with the selected occurrence of each query key updated.
+
+   Unlike :meth:`update_query`, this method does not rebuild the query from
+   decoded values.  It changes only the selected value and preserves the
+   original representation of every other entry, including duplicate keys,
+   empty fields, percent-encoded bytes, and the fragment.  Occurrences are
+   zero-based and counted among entries with the same decoded key.
+
+   The *query* argument accepts the same forms as :meth:`update_query`, so
+   the new value is encoded using the usual query encoding rules.  The
+   single-key form accepts a *key* and a *value* directly.
+
+   A value of ``None`` removes the selected occurrence.  An empty query
+   component is kept if the original query contained an empty field.
+
+   Raises :class:`IndexError` if the requested occurrence does not exist.
+
+   .. doctest::
+
+      >>> URL('http://example.com/?a=1&a=2&a=3#fragment').update_query_at(
+      ...     a='new', occurrence=1
+      ... )
+      URL('http://example.com/?a=1&a=new&a=3#fragment')
+      >>> URL('http://example.com/?a=1&flag&a=2&empty=#fragment').update_query_at(
+      ...     {'a': None}, occurrence=1
+      ... )
+      URL('http://example.com/?a=1&flag&empty=#fragment')
+
+   .. versionadded:: 1.26.0
+
 .. method:: URL.without_query_params(*query_params)
 
    Return a new URL whose *query* part does not contain specified ``query_params``.

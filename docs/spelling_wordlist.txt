@@ -28,6 +28,7 @@ bools
 changelog
 changelogs
 codspeed
+codex
 config
 de
 decodable

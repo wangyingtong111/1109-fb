@@ -1,6 +1,6 @@
 import re
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum, StrEnum
 from functools import _CacheInfo, lru_cache
 from importlib.util import find_spec
@@ -66,6 +66,7 @@ from ._query import (
     get_str_query,
     get_str_query_from_iterable,
     get_str_query_from_sequence_iterable,
+    query_var,
 )
 from ._quoters import (
     FRAGMENT_QUOTER,
@@ -75,10 +76,12 @@ from ._quoters import (
     PATH_SAFE_UNQUOTER,
     QS_UNQUOTER,
     QUERY_QUOTER,
+    QUERY_PART_QUOTER,
     QUERY_REQUOTER,
     QUOTER,
     REQUOTER,
     UNQUOTER,
+    UNQUOTER_PLUS,
     WHATWG_FRAGMENT_REQUOTER,
     WHATWG_PATH_REQUOTER,
     WHATWG_QUERY_REQUOTER,
@@ -928,6 +931,68 @@ def _kept_empty(keep_query: bool, keep_fragment: bool) -> int:
         | (EMPTY_QUERY if keep_query else 0)
         | (EMPTY_FRAGMENT if keep_fragment else 0)
     )
+
+
+_MISSING = object()
+
+
+class QueryOccurrenceError(IndexError, KeyError, ValueError):
+    """A selected query occurrence does not exist."""
+
+
+def _is_index(value: object) -> bool:
+    return type(value) is int
+
+
+def _pop_query_occurrence(kwargs: dict[str, Any]) -> int:
+    occurrence: Any = _MISSING
+    for name in ("occurrence", "index", "position", "at"):
+        if name in kwargs:
+            if occurrence is not _MISSING:
+                msg = "Only one of occurrence, index or position may be passed"
+                raise ValueError(msg)
+            occurrence = kwargs.pop(name)
+    if occurrence is _MISSING:
+        return 0
+    if not _is_index(occurrence):
+        raise TypeError("occurrence must be a non-negative integer")
+    return cast(int, occurrence)
+
+
+def _is_query_and_occurrence(query: object, occurrence: object) -> bool:
+    if not _is_index(occurrence):
+        return False
+    if isinstance(query, (Mapping, Sequence)) and not isinstance(
+        query, (str, bytes, bytearray, memoryview)
+    ):
+        return True
+    return isinstance(query, str) and ("=" in query or "&" in query)
+
+
+def _query_at_updates(
+    query: Any,
+) -> Iterable[tuple[Any, SimpleQuery | None]]:
+    if isinstance(query, Mapping):
+        for key, value in query.items():
+            if type(value) is not str and isinstance(value, (list, tuple)):
+                for item in value:
+                    yield key, item
+            else:
+                yield key, value
+    elif isinstance(query, str):
+        yield from query_to_pairs(query)
+    elif isinstance(query, (bytes, bytearray, memoryview)):
+        msg = "Invalid query type: bytes, bytearray and memoryview are forbidden"
+        raise TypeError(msg)
+    elif isinstance(query, Sequence):
+        for item in query:
+            key, value = item
+            yield key, value
+    else:
+        raise TypeError(
+            "Invalid query type: only str, mapping or "
+            "sequence of (key, value) pairs is allowed"
+        )
 
 
 def from_parts_uncached(
@@ -2467,6 +2532,179 @@ class URL:
             )
         # An empty query stays when nothing is added, "None" removes it.
         if (empty := self._empty) and (query or in_query is None):
+            empty &= ~EMPTY_QUERY
+        url = from_parts_uncached(
+            self._scheme,
+            self._netloc,
+            self._path,
+            query,
+            self._fragment,
+            self._mode,
+            empty,
+        )
+        if "_join_path" in self._cache:
+            self._keep_join_path(url)
+        return url
+
+    def update_query_at(self, *args: Any, **kwargs: Any) -> "URL":
+        """Return a new URL with selected query occurrences updated.
+
+        Unlike :meth:`update_query`, this method changes only the selected
+        occurrence of each key.  The raw representation of every other query
+        entry is preserved.  An occurrence is zero-based and counted among
+        the entries with the same decoded key.
+
+        A value of ``None`` removes the selected occurrence.  The query part
+        is removed when its last non-empty entry is removed.
+
+        ``update_query_at(query, occurrence)`` accepts the same *query*
+        arguments as :meth:`update_query`.  ``update_query_at(key, value,
+        occurrence)`` updates a single key.  The *occurrence* can also be
+        passed as ``occurrence=`` (or ``index=``) keyword.
+
+        Example:
+        >>> url = URL('http://example.com/?a=1&a=2&a=3#frag')
+        >>> url.update_query_at(a="value", occurrence=1)
+        URL('http://example.com/?a=1&a=value&a=3#frag')
+        >>> url.update_query_at({"a": None}, occurrence=1)
+        URL('http://example.com/?a=1&a=3#frag')
+        """
+        occurrence = _pop_query_occurrence(kwargs)
+
+        single_key = _MISSING
+        single_value = _MISSING
+        in_query: Any = _MISSING
+
+        if not args:
+            if "key" in kwargs and "value" in kwargs and len(kwargs) == 2:
+                single_key = kwargs.pop("key")
+                single_value = kwargs.pop("value")
+            elif "query" in kwargs and len(kwargs) == 1:
+                in_query = kwargs.pop("query")
+            elif kwargs:
+                in_query = kwargs
+            else:
+                msg = "Either kwargs or single query parameter must be present"
+                raise ValueError(msg)
+        elif len(args) == 1:
+            if "value" in kwargs and "key" not in kwargs and len(kwargs) == 1:
+                single_key = args[0]
+                single_value = kwargs.pop("value")
+            elif "key" in kwargs and "value" not in kwargs and len(kwargs) == 1:
+                single_key = kwargs.pop("key")
+                single_value = args[0]
+            else:
+                in_query = args[0]
+        elif len(args) == 2:
+            first, second = args
+            if _is_query_and_occurrence(first, second):
+                in_query = first
+                occurrence = second
+            elif (
+                _is_index(first)
+                and isinstance(second, (Mapping, Sequence))
+                and not isinstance(second, (bytes, bytearray, memoryview))
+            ):
+                occurrence = first
+                in_query = second
+            else:
+                single_key, single_value = first, second
+        elif len(args) == 3:
+            if _is_index(args[2]):
+                single_key, single_value, occurrence = args
+            elif _is_index(args[1]):
+                single_key, occurrence, single_value = args
+            elif _is_index(args[0]):
+                occurrence, single_key, single_value = args
+            else:
+                raise TypeError("occurrence must be a non-negative integer")
+        else:
+            msg = "Either kwargs or single query parameter must be present"
+            raise ValueError(msg)
+
+        if args and kwargs:
+            msg = "Either kwargs or single query parameter must be present"
+            raise ValueError(msg)
+
+        if occurrence < 0:
+            raise ValueError("occurrence must be a non-negative integer")
+
+        if single_key is not _MISSING:
+            if type(single_value) is not str and isinstance(
+                single_value, (list, tuple)
+            ):
+                updates = [(single_key, value) for value in single_value]
+            else:
+                updates = [(single_key, single_value)]
+        elif in_query is None:
+            return self.with_query(None)
+        else:
+            updates = list(_query_at_updates(in_query))
+
+        return self._update_query_at(updates, occurrence)
+
+    update_query_param = update_query_at
+    update_query_params = update_query_at
+    update_query_param_at = update_query_at
+    replace_query_param = update_query_at
+
+    def _update_query_at(
+        self, updates: list[tuple[Any, Any]], occurrence: int
+    ) -> "URL":
+        """Apply occurrence-positioned updates to the raw query string."""
+        if not updates:
+            return self
+
+        grouped: dict[Any, list[Any]] = {}
+        for key, value in updates:
+            grouped.setdefault(key, []).append(value)
+
+        parts = self._query.split("&")
+        decoded_names = [
+            UNQUOTER_PLUS(part.partition("=")[0]) if part else None
+            for part in parts
+        ]
+        replacements: dict[int, str] = {}
+        removals: set[int] = set()
+
+        for key, values in grouped.items():
+            matches = [
+                index
+                for index, name in enumerate(decoded_names)
+                if name is not None and name == key
+            ]
+            if occurrence >= len(matches) or occurrence + len(values) > len(matches):
+                raise QueryOccurrenceError(
+                    f"{key!r} has no occurrence {occurrence}"
+                    if len(values) == 1
+                    else f"{key!r} has no occurrence range "
+                    f"{occurrence}..{occurrence + len(values) - 1}"
+                )
+            for offset, value in enumerate(values):
+                position = matches[occurrence + offset]
+                if value is None:
+                    removals.add(position)
+                else:
+                    quoted = QUERY_PART_QUOTER(
+                        value if type(value) is str else query_var(value)
+                    )
+                    replacements[position] = (
+                        f"{parts[position].partition('=')[0]}={quoted}"
+                    )
+
+        parts = [
+            replacements.get(index, part)
+            for index, part in enumerate(parts)
+            if index not in removals
+        ]
+
+        query = "&".join(parts)
+        empty = self._empty
+        if query:
+            empty &= ~EMPTY_QUERY
+        elif "" in self._query.split("&"):
+            empty |= EMPTY_QUERY
+        else:
             empty &= ~EMPTY_QUERY
         url = from_parts_uncached(
             self._scheme,

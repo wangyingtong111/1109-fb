@@ -381,6 +381,78 @@ def test_update_query_with_non_ascii_as_str() -> None:
     assert url.update_query("𝕦=𝕦") == url
 
 
+def test_update_query_at_occurrence_preserves_raw_query() -> None:
+    url = URL(
+        "http://example.com/path"
+        "?a=1&flag&a=2&empty=&encoded=a%20b&a=3#fragment"
+    )
+    new_url = url.update_query_at("a", "replacement", 1)
+
+    assert str(new_url) == (
+        "http://example.com/path"
+        "?a=1&flag&a=replacement&empty=&encoded=a%20b&a=3#fragment"
+    )
+    assert new_url.query.getall("a") == ["1", "replacement", "3"]
+    assert new_url.query["flag"] == ""
+    assert new_url.query["empty"] == ""
+    assert new_url.query["encoded"] == "a b"
+
+
+def test_update_query_at_mapping_and_query_string() -> None:
+    url = URL("http://example.com/?a=1&a=2&a=3")
+
+    assert str(url.update_query_at({"a": "new"}, occurrence=1)) == (
+        "http://example.com/?a=1&a=new&a=3"
+    )
+    assert str(url.update_query_at("a=new", 1)) == (
+        "http://example.com/?a=1&a=new&a=3"
+    )
+    assert str(url.update_query_at(a="new", occurrence=1)) == (
+        "http://example.com/?a=1&a=new&a=3"
+    )
+
+
+def test_update_query_at_delete_occurrence() -> None:
+    url = URL("http://example.com/?a=1&flag&a=2&empty=&a=3#fragment")
+    new_url = url.update_query_at({"a": None}, 1)
+
+    assert str(new_url) == (
+        "http://example.com/?a=1&flag&empty=&a=3#fragment"
+    )
+    assert new_url.query.getall("a") == ["1", "3"]
+
+
+def test_update_query_at_preserves_empty_separator() -> None:
+    url = URL("http://example.com/?a=1&&a=2&b=3#fragment")
+
+    assert str(url.update_query_at("a", "new", 1)) == (
+        "http://example.com/?a=1&&a=new&b=3#fragment"
+    )
+    assert str(url.update_query_at({"a": None}, 1)) == (
+        "http://example.com/?a=1&&b=3#fragment"
+    )
+
+
+def test_update_query_at_keeps_empty_query_component() -> None:
+    url = URL("http://example.com/?a=1&")
+
+    assert str(url.update_query_at({"a": None}, 0)) == "http://example.com/?"
+
+
+def test_update_query_at_missing_occurrence() -> None:
+    url = URL("http://example.com/?a=1&a=2")
+
+    with pytest.raises(IndexError):
+        url.update_query_at("a", "new", 2)
+
+
+def test_update_query_at_rejects_negative_occurrence() -> None:
+    url = URL("http://example.com/?a=1")
+
+    with pytest.raises(ValueError):
+        url.update_query_at("a", "new", -1)
+
+
 # mod operator
 
 
