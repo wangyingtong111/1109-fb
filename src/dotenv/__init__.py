@@ -1,6 +1,19 @@
 from typing import Any, Optional
 
-from .main import dotenv_values, find_dotenv, get_key, load_dotenv, set_key, unset_key
+from .main import (
+    DotenvEditor,
+    DotenvVersionConflict,
+    EditConflict,
+    FileVersion,
+    MISSING,
+    dotenv_values,
+    edit_dotenv,
+    find_dotenv,
+    get_key,
+    load_dotenv,
+    set_key,
+    unset_key,
+)
 
 
 def load_ipython_extension(ipython: Any) -> None:
@@ -46,6 +59,12 @@ __all__ = [
     "get_key",
     "set_key",
     "unset_key",
+    "edit_dotenv",
+    "DotenvEditor",
+    "FileVersion",
+    "EditConflict",
+    "DotenvVersionConflict",
+    "MISSING",
     "find_dotenv",
     "load_ipython_extension",
 ]

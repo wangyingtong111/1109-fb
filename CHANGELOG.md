@@ -10,6 +10,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Add support for Python 3.15.
+- Add `edit_dotenv` and the `DotenvEditor` class for version-checked, atomic `.env` edits. The editor snapshots the file on entry and merges staged changes over the current text at commit time, so writes from other processes to unrelated keys are kept. A key changed by both writers raises `DotenvVersionConflict` (or returns `EditConflict` objects with `on_conflict="return"`) instead of silently overwriting the committed value. `set_key` and `unset_key` remain available as the unconditional whole-file rewrite entry points.
 
 ### Fixed
 

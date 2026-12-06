@@ -948,3 +948,266 @@ def test_dotenv_values_empty_value_with_inline_comment(string, expected):
     result = dotenv.dotenv_values(stream=io.StringIO(string))
 
     assert result == expected
+
+
+def test_edit_dotenv_set_and_unset_merge_independent_writer(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\n# keep this comment\nB=2\nA=duplicate\n")
+
+    with dotenv.edit_dotenv(dotenv_path) as editor:
+        editor.set("A", "100").set("C", "3")
+        # Another process changes an unrelated key through the original entry.
+        dotenv.set_key(dotenv_path, "B", "200")
+
+    text = dotenv_path.read_text()
+    assert text == (
+        "A='100'\n"
+        "# keep this comment\n"
+        "B='200'\n"
+        "A='100'\n"
+        "C='3'\n"
+    )
+
+
+def test_edit_dotenv_conflict_keeps_committed_other_write(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\nB=2\n")
+
+    with pytest.raises(dotenv.DotenvVersionConflict) as exc_info:
+        with dotenv.edit_dotenv(dotenv_path) as editor:
+            editor.set("A", "mine")
+            dotenv.set_key(dotenv_path, "A", "theirs")
+
+    [conflict] = exc_info.value.conflicts
+    assert conflict == dotenv.EditConflict(
+        key="A",
+        operation="set",
+        base_value="1",
+        current_value="theirs",
+    )
+    # The other writer's value stays in place; this edit did not take effect.
+    assert dotenv.get_key(dotenv_path, "A") == "theirs"
+    assert dotenv.get_key(dotenv_path, "B") == "2"
+
+
+def test_edit_dotenv_on_conflict_return_leaves_file_untouched(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\nB=2\n")
+
+    with dotenv.edit_dotenv(dotenv_path, on_conflict="return") as editor:
+        editor.set("A", "mine")
+        dotenv.set_key(dotenv_path, "A", "theirs")
+        result = editor.commit()
+
+    assert isinstance(result, list)
+    assert result[0].key == "A"
+    assert dotenv.get_key(dotenv_path, "A") == "theirs"
+
+
+def test_edit_dotenv_unset_conflict_reports_missing(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\n")
+
+    with pytest.raises(dotenv.DotenvVersionConflict) as exc_info:
+        with dotenv.edit_dotenv(dotenv_path) as editor:
+            editor.unset("A")
+            dotenv_path.write_text("B=2\n")
+
+    conflict = exc_info.value.conflicts[0]
+    assert conflict.operation == "unset"
+    assert conflict.base_value == "1"
+    assert conflict.current_value is dotenv.MISSING
+
+
+def test_edit_dotenv_unrelated_change_does_not_conflict(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\nB=2\n")
+
+    with dotenv.edit_dotenv(dotenv_path) as editor:
+        editor.set("A", "updated")
+        dotenv.set_key(dotenv_path, "B", "changed")
+
+    assert dotenv.dotenv_values(dotenv_path) == {"A": "updated", "B": "changed"}
+
+
+def test_edit_dotenv_preserves_comments_and_unselected_keys(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("# header\nA=1\n\nB=2 # inline\n")
+
+    with dotenv.edit_dotenv(dotenv_path) as editor:
+        editor.set("A", "x")
+
+    assert dotenv_path.read_text() == "# header\nA='x'\n\nB=2 # inline\n"
+
+
+def test_edit_dotenv_retry_uses_fresh_version(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\nB=2\n")
+
+    editor = dotenv.DotenvEditor(dotenv_path)
+    editor.set("A", "mine")
+    dotenv.set_key(dotenv_path, "A", "theirs")
+
+    with pytest.raises(dotenv.DotenvVersionConflict):
+        editor.commit()
+
+    # After the failed attempt the baseline points at the current data version.
+    fresh = editor.current_version()
+    assert editor.base_version == fresh
+
+    editor.set("A", "merged")
+    new_version = editor.commit()
+    assert new_version == editor.current_version()
+    assert dotenv.get_key(dotenv_path, "A") == "merged"
+    assert dotenv.get_key(dotenv_path, "B") == "2"
+
+
+def test_edit_dotenv_failed_commit_leaves_no_temp_file(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\n")
+
+    editor = dotenv.DotenvEditor(dotenv_path)
+    editor.set("A", "mine")
+    dotenv.set_key(dotenv_path, "A", "theirs")
+
+    with pytest.raises(dotenv.DotenvVersionConflict):
+        editor.commit()
+
+    assert list(dotenv_path.parent.glob(".tmp_*")) == []
+
+
+def test_edit_dotenv_preview_does_not_modify_file(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\nB=2\n")
+
+    editor = dotenv.DotenvEditor(dotenv_path)
+    base_version = editor.base_version
+    editor.set("A", "preview")
+
+    preview = editor.preview()
+    assert preview == "A='preview'\nB=2\n"
+    assert dotenv_path.read_text() == "A=1\nB=2\n"
+    # A normal query still reads the version the preview was based on.
+    assert dotenv.get_key(dotenv_path, "A") == "1"
+    assert editor.current_version() == base_version
+
+    committed = editor.commit()
+    assert committed != base_version
+    assert dotenv.get_key(dotenv_path, "A") == "preview"
+
+
+def test_edit_dotenv_creates_missing_file(tmp_path):
+    dotenv_path = tmp_path / "missing.env"
+
+    with dotenv.edit_dotenv(dotenv_path) as editor:
+        editor.set("A", "b")
+
+    assert dotenv_path.read_text() == "A='b'\n"
+    assert editor.base_version.exists
+
+
+def test_edit_dotenv_export_and_quote_mode(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("")
+
+    with dotenv.edit_dotenv(dotenv_path, export=True, quote_mode="never") as editor:
+        editor.set("A", "plain")
+
+    assert dotenv_path.read_text() == "export A=plain\n"
+
+
+def test_edit_dotenv_invalid_on_conflict(tmp_path):
+    with pytest.raises(ValueError):
+        dotenv.DotenvEditor(tmp_path / ".env", on_conflict="boom")
+
+
+def test_edit_dotenv_encoding(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("", encoding="latin-1")
+
+    with dotenv.edit_dotenv(dotenv_path, encoding="latin-1") as editor:
+        editor.set("A", "é")
+
+    assert dotenv_path.read_text(encoding="latin-1") == "A='é'\n"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="file mode bits behave differently on Windows"
+)
+def test_edit_dotenv_preserves_file_mode(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\n")
+    dotenv_path.chmod(0o640)
+
+    with dotenv.edit_dotenv(dotenv_path) as editor:
+        editor.set("A", "2")
+
+    assert stat.S_IMODE(dotenv_path.stat().st_mode) == 0o640
+
+
+def test_edit_dotenv_commit_is_idempotent(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\n")
+
+    editor = dotenv.DotenvEditor(dotenv_path)
+    editor.set("A", "2")
+    first = editor.commit()
+    second = editor.commit()
+
+    assert first == second
+    assert not editor.changes_pending
+
+
+def test_edit_dotenv_explicit_commit_interleaves_other_writer(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\nB=2\n")
+
+    editor = dotenv.DotenvEditor(dotenv_path)
+    editor.set("A", "100")
+
+    # The file is not replaced until commit; the other writer goes first.
+    assert dotenv_path.read_text() == "A=1\nB=2\n"
+    dotenv.set_key(dotenv_path, "B", "200")
+
+    editor.commit()
+
+    assert dotenv.dotenv_values(dotenv_path) == {"A": "100", "B": "200"}
+
+
+def test_edit_dotenv_conflict_when_both_add_same_new_key(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("")
+
+    with pytest.raises(dotenv.DotenvVersionConflict) as exc_info:
+        with dotenv.edit_dotenv(dotenv_path) as editor:
+            editor.set("NEW", "mine")
+            dotenv.set_key(dotenv_path, "NEW", "theirs")
+
+    conflict = exc_info.value.conflicts[0]
+    assert conflict.key == "NEW"
+    assert conflict.base_value is dotenv.MISSING
+    assert conflict.current_value == "theirs"
+    assert dotenv.get_key(dotenv_path, "NEW") == "theirs"
+
+
+def test_edit_dotenv_no_conflict_when_other_removes_unselected_key(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\nB=2\n")
+
+    with dotenv.edit_dotenv(dotenv_path) as editor:
+        editor.set("A", "updated")
+        dotenv.unset_key(dotenv_path, "B")
+
+    assert dotenv.dotenv_values(dotenv_path) == {"A": "updated"}
+
+
+def test_edit_dotenv_does_not_commit_when_block_raises(tmp_path):
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("A=1\n")
+
+    with pytest.raises(RuntimeError):
+        with dotenv.edit_dotenv(dotenv_path) as editor:
+            editor.set("A", "updated")
+            raise RuntimeError("boom")
+
+    assert dotenv_path.read_text() == "A=1\n"
