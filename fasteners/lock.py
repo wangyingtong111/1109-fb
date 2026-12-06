@@ -20,10 +20,26 @@
 import collections
 import contextlib
 import functools
+import inspect
 import threading
 from typing import Optional
 
 from fasteners import _utils
+
+
+class GenerationError(RuntimeError):
+    """Raised when a stepwise read can no longer continue on its fixed version.
+
+    A stepwise (generator based) reader records the lock version when it first
+    reads the shared object. If a writer commits a change while the reader is
+    paused between items, the recorded version becomes stale. The next
+    resumption then raises this error instead of silently returning data that
+    no longer represents one consistent snapshot of the object.
+    """
+
+
+# Kept as a descriptive alias; some callers think of this as a "stale read".
+StaleGenerationError = GenerationError
 
 
 class ReaderWriterLock(object):
@@ -49,6 +65,20 @@ class ReaderWriterLock(object):
         self._readers = {}
         self._cond = condition_cls()
         self._current_thread = current_thread_functor
+        # Bumped every time a writer fully releases the lock (i.e. commits a
+        # modification). Stepwise readers pin this value so they can notice a
+        # committed change while they are paused between items.
+        self._version = 0
+
+    @property
+    def version(self) -> int:
+        """Monotonic version of the guarded object's state.
+
+        The version is advanced each time a writer releases its last write
+        lock. Readers can capture it before they start and compare it on
+        resumption to detect a modification committed during a pause.
+        """
+        return self._version
 
     @property
     def has_pending_writers(self) -> bool:
@@ -194,6 +224,9 @@ class ReaderWriterLock(object):
         with self._cond:
             self._writer = None
             self._writer_entries = 0
+            # A writer that fully releases the lock has committed its change,
+            # so any pinned reader version is now potentially out of date.
+            self._version += 1
             self._cond.notify_all()
 
     def acquire_write_lock(self):
@@ -340,6 +373,196 @@ def read_locked(*args, **kwargs):
             return decorator(args[0])
         else:
             return decorator
+
+
+class ReadLockedIterator(object):
+    """Drives a generator function one item at a time under a read lock.
+
+    The wrapped ``generator_factory`` returns a generator when called; nothing
+    is executed until the first item is requested. Each resumption acquires
+    the :class:`ReaderWriterLock` read lock, advances the source generator by
+    exactly one step, and releases the read lock again before handing the item
+    back. The lock is therefore never held while the caller is paused between
+    items, so an independent writer can make progress during that time.
+
+    A lock version is captured on the first successful read and pinned for the
+    whole traversal. If a writer commits a change while the iterator is
+    paused, the next resumption detects the mismatch. With
+    ``raise_on_stale=True`` (the default) it raises :class:`GenerationError`;
+    with ``raise_on_stale=False`` it returns ``None`` to signal that the round
+    can not safely continue on its fixed version. Closing the iterator only
+    tears down the generator (its observation of the shared object) and does
+    not trigger another full read of the list.
+
+    A plain, un-locked iteration does not need this entry point at all: just
+    iterate over the generator function directly.
+
+    Args:
+        generator_factory:
+            Callable returning a generator (typically a generator function).
+        rw_lock:
+            The :class:`ReaderWriterLock` guarding the shared object.
+        raise_on_stale:
+            Whether to raise :class:`GenerationError` when a committed write
+            invalidates the pinned version; when ``False`` ``None`` is
+            returned instead.
+    """
+
+    def __init__(self, generator_factory, rw_lock, raise_on_stale=True):
+        self._factory = generator_factory
+        self._lock = rw_lock
+        self._raise_on_stale = raise_on_stale
+        self._generator = None
+        self._pinned_version = None
+        self._exhausted = False
+        self._closed = False
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._closed:
+            raise StopIteration
+        if self._exhausted:
+            raise StopIteration
+
+        me = self._lock._current_thread()
+        self._lock._acquire_read_lock(me)
+        try:
+            current_version = self._lock.version
+            if self._pinned_version is None:
+                # First actual read: pin the version we observe the object in.
+                self._pinned_version = current_version
+            elif current_version != self._pinned_version:
+                # A writer committed while we were paused; our fixed snapshot
+                # is no longer the live state.
+                self._exhausted = True
+                if self._raise_on_stale:
+                    raise GenerationError(
+                        "Shared object changed (version %s -> %s) while the"
+                        " stepwise read was paused; the pinned version %s can"
+                        " no longer be continued safely."
+                        % (self._pinned_version, current_version,
+                           self._pinned_version))
+                return None
+
+            if self._generator is None:
+                self._generator = self._factory()
+
+            try:
+                item = next(self._generator)
+            except StopIteration:
+                self._exhausted = True
+                raise
+            return item
+        finally:
+            self._lock._release_read_lock(me, raise_on_not_owned=False)
+
+    # Python 2 spelling is harmless on Python 3 and keeps the class usable as
+    # an iterator on either runtime.
+    next = __next__
+
+    @property
+    def is_read_locked(self) -> bool:
+        """Whether the calling thread currently holds the read lock.
+
+        Only meaningful while the source generator is actually being advanced
+        (for example checked from inside the wrapped generator); the lock is
+        released as soon as an item has been delivered and the iterator is
+        paused.
+        """
+        return self._lock.is_reader()
+
+    @property
+    def pinned_version(self):
+        """Version captured at the first read, or ``None`` before it."""
+        return self._pinned_version
+
+    @property
+    def is_stale(self) -> bool:
+        """Whether a committed write has invalidated the pinned version."""
+        if self._pinned_version is None:
+            return False
+        return self._lock.version != self._pinned_version
+
+    @property
+    def closed(self) -> bool:
+        """Whether this iterator has been closed or fully exhausted."""
+        return self._closed or self._exhausted
+
+    def close(self):
+        """Stop observing the shared object and tear down the generator.
+
+        This only closes the underlying generator so it can run any local
+        cleanup; it never re-reads the whole list. A closed iterator can not
+        be restarted: a fresh one must be created for a new traversal.
+        """
+        if self._closed:
+            return
+        self._closed = True
+        self._exhausted = True
+        generator = self._generator
+        self._generator = None
+        if generator is not None:
+            generator.close()
+
+    def __del__(self):
+        # Make sure a generator abandoned mid-traversal still gets a chance
+        # to run its own cleanup.
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+def read_locked_iter(*args, **kwargs):
+    """Decorate a generator function for stepwise, read-locked traversal.
+
+    The decorated function must be a generator function (it uses ``yield``).
+    Calling the decorated method does **not** start reading yet; it returns a
+    :class:`ReadLockedIterator`. Each ``next`` on that iterator acquires the
+    read lock found on the instance, advances the generator by one item, and
+    releases the read lock before returning the item. The ordinary
+    :func:`read_locked` decorator keeps its original "read the whole object in
+    one critical section" behaviour for non-generator functions.
+
+    Keyword arguments:
+        lock:
+            Name of the :class:`ReaderWriterLock` attribute on the instance
+            (defaults to ``'_lock'``).
+        raise_on_stale:
+            When ``True`` (default) a write committed between reads raises
+            :class:`GenerationError`; when ``False`` the stale round returns
+            ``None`` instead.
+    """
+
+    def decorator(generator_func):
+        attr_name = kwargs.get('lock', '_lock')
+        raise_on_stale = kwargs.get('raise_on_stale', True)
+
+        if not inspect.isgeneratorfunction(generator_func):
+            raise TypeError(
+                "%s is not a generator function; use read_locked to wrap a"
+                " regular callable in a single read-locked section."
+                % generator_func)
+
+        @functools.wraps(generator_func)
+        def wrapper(self, *f_args, **f_kwargs):
+            rw_lock = getattr(self, attr_name)
+
+            def generator_factory():
+                return generator_func(self, *f_args, **f_kwargs)
+
+            return ReadLockedIterator(generator_factory, rw_lock,
+                                      raise_on_stale=raise_on_stale)
+
+        return wrapper
+
+    if kwargs or not args:
+        return decorator
+    if len(args) == 1:
+        return decorator(args[0])
+    return decorator
 
 
 def write_locked(*args, **kwargs):

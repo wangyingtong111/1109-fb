@@ -22,6 +22,9 @@ from __future__ import absolute_import
 
 from fasteners.lock import locked
 from fasteners.lock import read_locked
+from fasteners.lock import read_locked_iter
+from fasteners.lock import ReadLockedIterator
+from fasteners.lock import GenerationError
 from fasteners.lock import ReaderWriterLock
 from fasteners.lock import try_lock
 from fasteners.lock import write_locked
@@ -37,6 +40,9 @@ __all__ = [
     '__version__',
     'locked',
     'read_locked',
+    'read_locked_iter',
+    'ReadLockedIterator',
+    'GenerationError',
     'ReaderWriterLock',
     'try_lock',
     'write_locked',

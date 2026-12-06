@@ -3,6 +3,15 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
+  - Add a stepwise, read-locked generator reader. `read_locked_iter` wraps a
+    generator function and returns a `ReadLockedIterator` that takes the read
+    lock only while advancing by one item, releasing it between items so an
+    independent writer can make progress during the pause. The inter-thread
+    `ReaderWriterLock` now exposes a monotonic `version`; the iterator pins the
+    version at its first read and raises `GenerationError` (or returns `None`
+    with `raise_on_stale=False`) when a committed write invalidates the fixed
+    version. Closing the iterator tears down the generator without re-reading
+    the whole collection. The existing `read_locked` behaviour is unchanged.
 
 ## [0.20]
   - InterProcessLock now catches OSError and handles BlockingIOError correctly.
