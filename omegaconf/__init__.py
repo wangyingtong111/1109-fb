@@ -3,6 +3,11 @@ from .version import __version__
 
 # isort: split
 from .base import Container, DictKeyType, Node, SCMode, UnionNode
+from .basecontainer import (
+    LIST_MERGE_DEDUPE_BY_TYPE,
+    LIST_MERGE_OVERRIDE,
+    ListMergeMode,
+)
 from .dictconfig import DictConfig
 from .errors import (
     KeyValidationError,
@@ -46,6 +51,9 @@ __all__ = [
     "KeyValidationError",
     "Container",
     "UnionNode",
+    "ListMergeMode",
+    "LIST_MERGE_OVERRIDE",
+    "LIST_MERGE_DEDUPE_BY_TYPE",
     "ListConfig",
     "TupleConfig",
     "DictConfig",

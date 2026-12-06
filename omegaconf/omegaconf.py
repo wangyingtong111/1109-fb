@@ -61,7 +61,11 @@ from ._utils import (
 )
 from ._yaml import _DEFAULT_MAX_YAML_EXPANDED_NODES, get_yaml_loader
 from .base import Box, Container, Node, SCMode, UnionNode
-from .basecontainer import BaseContainer
+from .basecontainer import (
+    LIST_MERGE_DEDUPE_BY_TYPE,
+    BaseContainer,
+    normalize_list_merge_mode,
+)
 from .errors import (
     ConfigKeyError,
     ConfigTypeError,
@@ -216,6 +220,53 @@ def register_default_resolvers() -> None:
     OmegaConf.register_resolver(
         "oc.dict.values", oc.dict.values, annotation_validation="off"
     )
+
+
+_LIST_MERGE_MODE_KWARGS = {
+    "mode",
+    "strategy",
+    "merge_mode",
+    "merge_strategy",
+    "list_merge_mode",
+    "list_merge_strategy",
+    "list_merge_behavior",
+    "list_mode",
+}
+
+
+def _resolve_list_merge_option(
+    *,
+    list_merge: str | None,
+    dedup: bool,
+    dedupe: bool,
+    list_dedup: bool,
+    kwargs: dict[str, Any],
+) -> str:
+    mode = normalize_list_merge_mode(
+        list_merge,
+        dedup=dedup,
+        dedupe=dedupe,
+        list_dedup=list_dedup,
+    )
+    for key, value in kwargs.items():
+        normalized_key = key.lower()
+        if normalized_key in _LIST_MERGE_MODE_KWARGS:
+            if value is None:
+                continue
+            if isinstance(value, bool):
+                mode = (
+                    LIST_MERGE_DEDUPE_BY_TYPE if value else normalize_list_merge_mode()
+                )
+            else:
+                mode = normalize_list_merge_mode(value)
+        elif any(token in normalized_key for token in ("dedup", "unique", "distinct")):
+            if value:
+                mode = LIST_MERGE_DEDUPE_BY_TYPE
+        else:
+            raise TypeError(
+                f"OmegaConf.merge() got an unexpected keyword argument {key!r}"
+            )
+    return mode
 
 
 class OmegaConf:
@@ -547,6 +598,11 @@ class OmegaConf:
             | tuple[Any, ...]
             | Any
         ),
+        list_merge: str | None = None,
+        dedup: bool = False,
+        dedupe: bool = False,
+        list_dedup: bool = False,
+        **kwargs: Any,
     ) -> ListConfig | TupleConfig | DictConfig:
         """
         Merge a list of previously created configs into a single one
@@ -555,9 +611,26 @@ class OmegaConf:
         whether OmegaConf.unsafe_merge() needs the same coverage.
 
         :param configs: Input configs
+        :param list_merge: Strategy for merging list nodes. ``"override"``
+            (the default) replaces destination lists with the overlay lists,
+            preserving the historical merge behavior. ``"dedupe_by_type"``
+            concatenates the layers in order and keeps the first occurrence
+            of each item that matches in both exact configuration value type
+            and value (so ``False`` and ``0`` remain distinct), preserving
+            the original list nodes and interpolation references.
+        :param dedup: Shorthand for ``list_merge="dedupe_by_type"``.
+        :param dedupe: Alias for ``dedup``.
+        :param list_dedup: Alias for ``dedup``.
         :return: the merged config object.
         """
         assert len(configs) > 0
+        mode = _resolve_list_merge_option(
+            list_merge=list_merge,
+            dedup=dedup,
+            dedupe=dedupe,
+            list_dedup=list_dedup,
+            kwargs=kwargs,
+        )
         target = copy.deepcopy(configs[0])
         target = _ensure_container(target)
         assert isinstance(target, (DictConfig, ListConfig, TupleConfig))
@@ -565,9 +638,36 @@ class OmegaConf:
         target._merge_with(
             *configs[1:],
             _allow_readonly_target=True,
+            _list_merge_mode=mode,
         )
 
         return target
+
+    @staticmethod
+    def merge_deduplicated(
+        *configs: (
+            DictConfig
+            | ListConfig
+            | TupleConfig
+            | dict[DictKeyType, Any]
+            | list[Any]
+            | tuple[Any, ...]
+            | Any
+        ),
+    ) -> ListConfig | TupleConfig | DictConfig:
+        """
+        Merge configs with type-aware list deduplication.
+
+        Lists are combined in layer order and deduplicated by the exact
+        configuration value type plus value: ``False`` (a bool) and ``0`` (an
+        int) are distinct items even though Python considers them equal. The
+        first occurrence of each matching item is retained, so the original
+        occurrence order, normal list nodes, and interpolation references are
+        preserved in the merged config.
+
+        Equivalent to ``OmegaConf.merge(*configs, list_merge="dedupe_by_type")``.
+        """
+        return OmegaConf.merge(*configs, list_merge=LIST_MERGE_DEDUPE_BY_TYPE)
 
     @staticmethod
     def unsafe_merge(
@@ -580,6 +680,11 @@ class OmegaConf:
             | tuple[Any, ...]
             | Any
         ),
+        list_merge: str | None = None,
+        dedup: bool = False,
+        dedupe: bool = False,
+        list_dedup: bool = False,
+        **kwargs: Any,
     ) -> ListConfig | TupleConfig | DictConfig:
         """
         Merge a list of previously created configs into a single one
@@ -587,9 +692,20 @@ class OmegaConf:
         However, the input configs must not be used after this operation as will become inconsistent.
 
         :param configs: Input configs
+        :param list_merge: List merge strategy, same as :meth:`merge`.
+        :param dedup: Shorthand for ``list_merge="dedupe_by_type"``.
+        :param dedupe: Alias for ``dedup``.
+        :param list_dedup: Alias for ``dedup``.
         :return: the merged config object.
         """
         assert len(configs) > 0
+        mode = _resolve_list_merge_option(
+            list_merge=list_merge,
+            dedup=dedup,
+            dedupe=dedupe,
+            list_dedup=list_dedup,
+            kwargs=kwargs,
+        )
         target = configs[0]
         target = _ensure_container(target)
         if isinstance(target, TupleConfig):
@@ -602,6 +718,7 @@ class OmegaConf:
             target._merge_with(
                 *configs[1:],
                 _allow_readonly_target=True,
+                _list_merge_mode=mode,
             )
             turned_readonly = target._get_flag("readonly") is True
 

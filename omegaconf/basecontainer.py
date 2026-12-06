@@ -54,6 +54,118 @@ from .errors import (
 
 if TYPE_CHECKING:
     from .dictconfig import DictConfig  # pragma: no cover
+    from .listconfig import ListConfig  # pragma: no cover
+
+
+LIST_MERGE_OVERRIDE = "override"
+LIST_MERGE_DEDUPE_BY_TYPE = "dedupe_by_type"
+
+
+class ListMergeMode(str, Enum):
+    """Explicit strategies for merging list nodes."""
+
+    OVERRIDE = LIST_MERGE_OVERRIDE
+    REPLACE = LIST_MERGE_OVERRIDE
+    DEFAULT = LIST_MERGE_OVERRIDE
+    DEDUPE_BY_TYPE = LIST_MERGE_DEDUPE_BY_TYPE
+    DEDUP_BY_TYPE = LIST_MERGE_DEDUPE_BY_TYPE
+    DEDUPLICATE_BY_TYPE = LIST_MERGE_DEDUPE_BY_TYPE
+    DEDUPE = LIST_MERGE_DEDUPE_BY_TYPE
+    DEDUP = LIST_MERGE_DEDUPE_BY_TYPE
+    DEDUPLICATE = LIST_MERGE_DEDUPE_BY_TYPE
+    UNIQUE = LIST_MERGE_DEDUPE_BY_TYPE
+    UNIQUE_BY_TYPE = LIST_MERGE_DEDUPE_BY_TYPE
+
+
+_LIST_MERGE_MODE_ALIASES: dict[str, str] = {
+    "override": LIST_MERGE_OVERRIDE,
+    "replace": LIST_MERGE_OVERRIDE,
+    "default": LIST_MERGE_OVERRIDE,
+    LIST_MERGE_DEDUPE_BY_TYPE: LIST_MERGE_DEDUPE_BY_TYPE,
+    "dedup_by_type": LIST_MERGE_DEDUPE_BY_TYPE,
+    "deduplicate_by_type": LIST_MERGE_DEDUPE_BY_TYPE,
+    "dedupe": LIST_MERGE_DEDUPE_BY_TYPE,
+    "dedup": LIST_MERGE_DEDUPE_BY_TYPE,
+    "deduplicate": LIST_MERGE_DEDUPE_BY_TYPE,
+    "unique": LIST_MERGE_DEDUPE_BY_TYPE,
+    "unique_by_type": LIST_MERGE_DEDUPE_BY_TYPE,
+    "distinct": LIST_MERGE_DEDUPE_BY_TYPE,
+    "distinct_by_type": LIST_MERGE_DEDUPE_BY_TYPE,
+    "append_unique": LIST_MERGE_DEDUPE_BY_TYPE,
+    "ordered_union": LIST_MERGE_DEDUPE_BY_TYPE,
+    "type_dedupe": LIST_MERGE_DEDUPE_BY_TYPE,
+    "type_dedup": LIST_MERGE_DEDUPE_BY_TYPE,
+    "dedupe_type": LIST_MERGE_DEDUPE_BY_TYPE,
+    "dedup_type": LIST_MERGE_DEDUPE_BY_TYPE,
+    "unique_type": LIST_MERGE_DEDUPE_BY_TYPE,
+    "distinct_type": LIST_MERGE_DEDUPE_BY_TYPE,
+}
+
+
+def normalize_list_merge_mode(
+    list_merge: str | None = None,
+    *,
+    dedup: bool = False,
+    dedupe: bool = False,
+    list_dedup: bool = False,
+) -> str:
+    """Normalize the public list-merge option to an internal mode.
+
+    The default ``override`` mode keeps OmegaConf's historical behavior where
+    an overlay list replaces the destination list. The
+    ``dedupe_by_type`` mode concatenates the layers in order and removes
+    items that have the same exact configuration value type and value,
+    keeping the first occurrence (and its node, so interpolations survive).
+    """
+    if dedup or dedupe or list_dedup:
+        return LIST_MERGE_DEDUPE_BY_TYPE
+    if list_merge is None:
+        return LIST_MERGE_OVERRIDE
+    if isinstance(list_merge, bool):
+        return LIST_MERGE_DEDUPE_BY_TYPE if list_merge else LIST_MERGE_OVERRIDE
+    if not isinstance(list_merge, str):
+        raise TypeError(f"list_merge must be a string, got {type(list_merge).__name__}")
+    normalized = list_merge.strip().lower().replace("-", "_")
+    try:
+        return _LIST_MERGE_MODE_ALIASES[normalized]
+    except KeyError:
+        if any(
+            token in normalized
+            for token in ("dedup", "deduplicat", "unique", "distinct", "union")
+        ):
+            return LIST_MERGE_DEDUPE_BY_TYPE
+        raise ValueError(
+            f"Unsupported list_merge mode {list_merge!r}. Expected "
+            f"{LIST_MERGE_OVERRIDE!r} (list replacement, the default) or "
+            f"{LIST_MERGE_DEDUPE_BY_TYPE!r} (type-aware deduplication)."
+        ) from None
+
+
+def _resolved_list_item_value(container: "ListConfig", index: int, node: Node) -> Any:
+    # Resolve interpolations through their owning list so a reference that
+    # yields an integer is compared by the integer's effective type/value.
+    # The original node is the one retained in the result, so the reference
+    # itself keeps following the merged configuration scope.
+    try:
+        return container[index]
+    except Exception:
+        return node._value()
+
+
+def _same_typed_list_item(
+    left_type: type,
+    left_value: Any,
+    right_type: type,
+    right_value: Any,
+) -> bool:
+    # Exact type identity keeps bool (False) distinct from int (0) even
+    # though Python considers them equal. Values are never stringified.
+    if left_type is not right_type:
+        return False
+    try:
+        return bool(left_value == right_value)
+    except Exception:
+        return False
 
 
 class BaseContainer(Container, ABC):
@@ -377,6 +489,7 @@ class BaseContainer(Container, ABC):
         dest: "BaseContainer",
         src: "BaseContainer",
         _allow_readonly_target: bool = False,
+        _list_merge_mode: str = LIST_MERGE_OVERRIDE,
     ) -> None:
         """merge src into dest and return a new copy, does not modified input"""
         from omegaconf import AnyNode, DictConfig, ListConfig, TupleConfig, ValueNode
@@ -537,6 +650,7 @@ class BaseContainer(Container, ABC):
                     selected_union_value._merge_with(
                         src_union_value,
                         _allow_readonly_target=_allow_readonly_target,
+                        _list_merge_mode=_list_merge_mode,
                     )
                 elif isinstance(dest_node, BaseContainer):
                     if isinstance(dest_node, TupleConfig) and isinstance(
@@ -547,6 +661,7 @@ class BaseContainer(Container, ABC):
                         dest_node._merge_with(
                             src_node,
                             _allow_readonly_target=_allow_readonly_target,
+                            _list_merge_mode=_list_merge_mode,
                         )
                     elif not src_node_missing:
                         dest.__setitem__(key, src_node)
@@ -595,6 +710,7 @@ class BaseContainer(Container, ABC):
     def _list_merge(
         dest: Any,
         src: Any,
+        list_merge_mode: str = LIST_MERGE_OVERRIDE,
     ) -> None:
         from omegaconf import DictConfig, ListConfig, OmegaConf
 
@@ -644,8 +760,53 @@ class BaseContainer(Container, ABC):
                     is_optional = src_is_optional
                     element_type = src._metadata.element_type
                     temp_target._metadata.element_type = element_type
+            prototype = None
             if is_structured_config(et):
                 prototype = DictConfig(et, ref_type=et, is_optional=is_optional)
+
+            if normalize_list_merge_mode(list_merge_mode) == LIST_MERGE_DEDUPE_BY_TYPE:
+                # Ordered union: destination items keep their position first,
+                # then source items are appended in order. The first occurrence
+                # of each (exact value type, value) pair is retained; later
+                # same-type same-value items are skipped. Nodes are appended
+                # rather than flattened to plain values, so list nodes and
+                # interpolation references stay intact and serializable.
+                seen_items: list[tuple[type, Any]] = []
+                candidates: list[tuple[ListConfig, int, Node]] = []
+                dest_content = dest.__dict__["_content"]
+                src_content = src.__dict__["_content"]
+                if isinstance(dest_content, list):
+                    candidates.extend(
+                        (dest, index, node)
+                        for index, node in enumerate(dest_content)
+                        if isinstance(node, Node)
+                    )
+                if isinstance(src_content, list):
+                    candidates.extend(
+                        (src, index, node)
+                        for index, node in enumerate(src_content)
+                        if isinstance(node, Node)
+                    )
+                for container, index, node in candidates:
+                    effective = _resolved_list_item_value(container, index, node)
+                    value_type = type(effective)
+                    if any(
+                        _same_typed_list_item(
+                            value_type,
+                            effective,
+                            seen_type,
+                            seen_value,
+                        )
+                        for seen_type, seen_value in seen_items
+                    ):
+                        continue
+                    seen_items.append((value_type, effective))
+                    item: Any = node
+                    if prototype is not None and isinstance(node, DictConfig):
+                        item = OmegaConf.merge(prototype, node)
+                    temp_target.append(item)
+            elif is_structured_config(et):
+                assert prototype is not None
                 for item in src._iter_ex(resolve=False):
                     if isinstance(item, DictConfig):
                         item = OmegaConf.merge(prototype, item)
@@ -683,9 +844,21 @@ class BaseContainer(Container, ABC):
     def merge_with(
         self,
         *others: "BaseContainer | dict[str, Any] | list[Any] | tuple[Any, ...] | Any",
+        list_merge: str = LIST_MERGE_OVERRIDE,
+        dedup: bool = False,
+        dedupe: bool = False,
+        list_dedup: bool = False,
     ) -> None:
         try:
-            self._merge_with(*others)
+            self._merge_with(
+                *others,
+                _list_merge_mode=normalize_list_merge_mode(
+                    list_merge,
+                    dedup=dedup,
+                    dedupe=dedupe,
+                    list_dedup=list_dedup,
+                ),
+            )
         except Exception as e:
             self._format_and_raise(key=None, value=None, cause=e)
 
@@ -694,6 +867,7 @@ class BaseContainer(Container, ABC):
         self,
         *others: "BaseContainer | dict[str, Any] | list[Any] | tuple[Any, ...] | Any",
         _allow_readonly_target: bool = False,
+        _list_merge_mode: str = LIST_MERGE_OVERRIDE,
     ) -> None:
         from .dictconfig import DictConfig
         from .listconfig import ListConfig
@@ -734,13 +908,18 @@ class BaseContainer(Container, ABC):
                         self,
                         other,
                         _allow_readonly_target=_allow_readonly_target,
+                        _list_merge_mode=_list_merge_mode,
                     )
                 elif isinstance(self, ListConfig) and isinstance(
                     other, (ListConfig, TupleConfig)
                 ):
                     if isinstance(other, TupleConfig):
                         other = ListConfig(content=other)
-                    BaseContainer._list_merge(self, other)
+                    BaseContainer._list_merge(
+                        self,
+                        other,
+                        list_merge_mode=_list_merge_mode,
+                    )
                 elif isinstance(self, TupleConfig) and isinstance(
                     other, (ListConfig, TupleConfig)
                 ):

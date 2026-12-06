@@ -35,6 +35,26 @@ a later list replaces an earlier list. The input configs are unchanged.
 
 ```
 
+## Type-aware list deduplication
+
+Set `dedup=True` (or `list_merge="dedupe_by_type"`) to append overlay list
+items instead of replacing the base list, keeping only the first occurrence of
+each matching item. Matching uses the exact configuration value type as well as
+the value, so `False` and `0` remain distinct.
+
+```python
+>>> base = OmegaConf.create({"choices": [False, "x", 0]})
+>>> override = OmegaConf.create({"choices": [0, False, "x", 5]})
+>>> merged = OmegaConf.merge(base, override, dedup=True)
+>>> OmegaConf.to_container(merged)
+{'choices': [False, 'x', 0, 5]}
+
+```
+
+The resulting items are still normal `ListConfig` nodes, including
+interpolation references. Without this option, a later list still replaces an
+earlier list.
+
 ## Missing values
 
 A missing value (`???`) on the source side means “no value to apply,” so it
