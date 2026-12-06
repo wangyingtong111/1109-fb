@@ -2,6 +2,11 @@
 
 ## xxxx.yy.zz Version x.y.z
 
+- 🤖 Allow an `EventEmitter` to be uplifted into several independent
+  adapters. Each `uplift` relationship now keeps its own links and
+  tears down independently, so `unwrap` on one adapter leaves the other
+  adapters and the underlying emitter's behavior intact until its last
+  relationship is removed.
 - 🤖 Honor supplied executors regardless of their truth value.
 
 ## 2026/11/14 Version 16.1.0

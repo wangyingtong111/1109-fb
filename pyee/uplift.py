@@ -5,72 +5,156 @@ from typing import Any, Literal, cast
 
 from pyee.base import EventEmitter
 
-EMIT_WRAPPERS: dict[EventEmitter, Callable[[], None]] = {}
+
+class _Link:
+    """One directional half of an uplift relationship.
+
+    A link records how events emitted on one side of a bridge are delivered
+    to the other side, including the choices made when the relationship was
+    established.
+    """
+
+    def __init__(
+        self,
+        bridge: "_Bridge",
+        owner: EventEmitter,
+        peer: EventEmitter,
+        proxy_new_listener: bool,
+        error_handler: EventEmitter,
+    ) -> None:
+        self.bridge = bridge
+        self.owner = owner
+        self.peer = peer
+        self.proxy_new_listener = proxy_new_listener
+        self.error_handler = error_handler
+
+
+class _Bridge:
+    """A relationship joining two uplifted event emitters.
+
+    Tearing the relationship down removes only its own links, leaving any
+    other adapters of the same emitters untouched.
+    """
+
+    def __init__(self) -> None:
+        self.links: list[_Link] = []
+
+    def detach(self) -> None:
+        for link in list(self.links):
+            emitter = link.owner
+            state = _UPLIFT_STATES.get(emitter)
+            if state is not None and link in state.links:
+                state.links.remove(link)
+                if not state.links:
+                    _restore_emitter(emitter, state)
+        self.links.clear()
+
+
+class _EmitterState:
+    """Bookkeeping for every bridge an emitter currently participates in."""
+
+    def __init__(self, original_emit: Callable[..., bool]) -> None:
+        self.original_emit = original_emit
+        self.links: list[_Link] = []
+
+
+_UPLIFT_STATES: dict[EventEmitter, _EmitterState] = {}
+
+
+def _restore_emitter(emitter: EventEmitter, state: _EmitterState) -> None:
+    if _UPLIFT_STATES.get(emitter) is not state:
+        return
+
+    del _UPLIFT_STATES[emitter]
+    cast(Any, emitter).emit = state.original_emit
+    del emitter.unwrap  # type: ignore
+
+
+def _bridged_emit(
+    emitter: EventEmitter,
+    event: str,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+) -> bool:
+    state = _UPLIFT_STATES.get(emitter)
+
+    if state is None:
+        handled = emitter._call_handlers(event, args, kwargs)
+        if not handled:
+            emitter._emit_handle_potential_error(event, args[0] if args else None)
+        return handled
+
+    # Snapshot the links so a relationship removed by a handler while an
+    # event is being dispatched still finishes that in-flight event, while
+    # events emitted afterwards skip the removed relationship.
+    links = list(state.links)
+
+    handled = emitter._call_handlers(event, args, kwargs)
+
+    consulted_links: list[_Link] = []
+    for link in links:
+        if link.proxy_new_listener or event != "new_listener":
+            consulted_links.append(link)
+            if link.peer._call_handlers(event, args, kwargs):
+                handled = True
+
+    if not handled:
+        invoked_error_handlers: set[EventEmitter] = set()
+        for link in consulted_links:
+            error_handler = link.error_handler
+            if error_handler not in invoked_error_handlers:
+                invoked_error_handlers.add(error_handler)
+                error_handler._emit_handle_potential_error(
+                    event, args[0] if args else None
+                )
+
+    return handled
+
+
+def _attach_link(emitter: EventEmitter, link: _Link) -> None:
+    state = _UPLIFT_STATES.get(emitter)
+
+    if state is None:
+        original_emit = emitter.emit
+
+        @wraps(original_emit)
+        def patched_emit(event: str, *args: Any, **kwargs: Any) -> bool:
+            return _bridged_emit(emitter, event, args, kwargs)
+
+        def _unwrap() -> None:
+            warnings.warn(
+                DeprecationWarning(
+                    "Patched ee.unwrap() is deprecated and will be removed in a "
+                    "future release. Use pyee.uplift.unwrap instead."
+                )
+            )
+            unwrap(emitter)
+
+        state = _EmitterState(original_emit)
+        _UPLIFT_STATES[emitter] = state
+        cast(Any, emitter).emit = patched_emit
+        cast(Any, emitter).unwrap = _unwrap
+
+    state.links.append(link)
 
 
 def unwrap(event_emitter: EventEmitter) -> None:
     """Unwrap an uplifted EventEmitter, returning it to its prior state.
 
+    Only the relationships involving this emitter are torn down, so
+    unwrapping one adapter leaves any other adapters of the same
+    underlying emitter in place. When the emitter is an underlying with
+    several adapters, every one of those relationships is removed.
+
     Args:
         event_emitter: Emitter to restore. No effect when this emitter is
             not uplifted.
     """
-    if event_emitter in EMIT_WRAPPERS:
-        EMIT_WRAPPERS[event_emitter]()
-
-
-def _wrap(
-    left: EventEmitter,
-    right: EventEmitter,
-    error_handler: Any,
-    proxy_new_listener: bool,
-) -> None:
-    left_emit = left.emit
-    left_unwrap: Callable[[], None] | None = EMIT_WRAPPERS.get(left)
-
-    @wraps(left_emit)
-    def wrapped_emit(event: str, *args: Any, **kwargs: Any) -> bool:
-        left_handled: bool = left._call_handlers(event, args, kwargs)
-
-        # Do it for the right side
-        if proxy_new_listener or event != "new_listener":
-            right_handled = right._call_handlers(event, args, kwargs)
-        else:
-            right_handled = False
-
-        handled = left_handled or right_handled
-
-        # Use the error handling on `error_handler` (should either be
-        # `left` or `right`)
-        if not handled:
-            error_handler._emit_handle_potential_error(event, args[0] if args else None)
-
-        return handled
-
-    def _unwrap() -> None:
-        warnings.warn(
-            DeprecationWarning(
-                "Patched ee.unwrap() is deprecated and will be removed in a future "
-                "release. Use pyee.uplift.unwrap instead."
-            )
-        )
-        unwrap(left)
-
-    def unwrap_hook() -> None:
-        cast(Any, left).emit = left_emit
-        if left_unwrap:
-            EMIT_WRAPPERS[left] = left_unwrap
-        else:
-            del EMIT_WRAPPERS[left]
-            del left.unwrap  # type: ignore
-        cast(Any, left).emit = left_emit
-
-        unwrap(right)
-
-    cast(Any, left).emit = wrapped_emit
-
-    EMIT_WRAPPERS[left] = unwrap_hook
-    left.unwrap = _unwrap  # type: ignore
+    state = _UPLIFT_STATES.get(event_emitter)
+    if state is not None:
+        bridges = {link.bridge for link in state.links}
+        for bridge in bridges:
+            bridge.detach()
 
 
 _PROXY_NEW_LISTENER_SETTINGS: dict[str, tuple[bool, bool]] = {
@@ -112,8 +196,13 @@ def uplift[UpliftingEventEmitter: EventEmitter](
     method was handled by either emitter. Execution order prefers the event
     emitter on which `emit` was called.
 
-    The `unwrap` function may be called on either instance; this will
-    unwrap both `emit` methods.
+    The same `underlying` emitter may be uplifted into more than one new
+    emitter. Each call establishes an independent relationship with its
+    own links and its own `error_handling` and `proxy_new_listener`
+    choices. Calling `unwrap` on one adapter tears down only that
+    relationship; the other adapters keep working, and the underlying
+    emitter's original `emit` method is only restored once its last
+    relationship is removed.
 
     The `error_handling` flag can be configured to control what happens to
     unhandled errors:
@@ -146,9 +235,10 @@ def uplift[UpliftingEventEmitter: EventEmitter](
     handlers, such as asyncio coroutines.
 
     Each event emitter tracks its own internal table of handlers.
-    `remove_listener`, `remove_all_listeners` and `listeners` all
-    work independently. This means you will have to remember which event
-    emitter an event handler was added to!
+    `remove_listener`, `remove_all_listeners` and `listeners` only ever
+    inspect the emitter they are called on, preserving the order in which
+    handlers were registered on that emitter. This means you will have to
+    remember which event emitter an event handler was added to!
 
     Note that both the new event emitter returned by `cls` and the
     underlying event emitter should inherit from `EventEmitter`, or at
@@ -189,9 +279,29 @@ def uplift[UpliftingEventEmitter: EventEmitter](
         "neither": (new, underlying),
     }
 
-    new_error_handler, underlying_error_handler = uplift_error_handlers[error_handling]
+    new_error_handler, underlying_error_handler = uplift_error_handlers[
+        error_handling
+    ]
 
-    _wrap(new, underlying, new_error_handler, new_proxy_new_listener)
-    _wrap(underlying, new, underlying_error_handler, underlying_proxy_new_listener)
+    bridge = _Bridge()
+
+    new_link = _Link(
+        bridge=bridge,
+        owner=new,
+        peer=underlying,
+        proxy_new_listener=new_proxy_new_listener,
+        error_handler=new_error_handler,
+    )
+    underlying_link = _Link(
+        bridge=bridge,
+        owner=underlying,
+        peer=new,
+        proxy_new_listener=underlying_proxy_new_listener,
+        error_handler=underlying_error_handler,
+    )
+
+    bridge.links.extend((new_link, underlying_link))
+    _attach_link(new, new_link)
+    _attach_link(underlying, underlying_link)
 
     return new
