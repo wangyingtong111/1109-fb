@@ -65,6 +65,44 @@ DatabaseCleaner[:active_record].strategy = DatabaseCleaner::ActiveRecord::Deleti
 
 * `:truncate_option` - Only valid for PostgreSQL. Acceptable values are `:restrict` and `:cascade`. Default is `:restrict`
 
+### Inspecting a truncation plan
+
+`DatabaseCleaner::ActiveRecord::Truncation#plan` returns an immutable, inspectable
+snapshot of the tables that a cleanup would use right now. It keeps the explicit
+`:only` and `:except` options separate from the tables discovered on the current
+connection, and records the views and migration tables that are automatically
+excluded.
+
+```ruby
+strategy = DatabaseCleaner::ActiveRecord::Truncation.new(
+  only: ["users"],
+  cache_tables: false
+)
+
+plan = strategy.plan
+plan.only          # => ["users"] (explicit :only option)
+plan.candidates    # => tables discovered on the current connection
+plan.views         # => views excluded from this connection
+plan.migrations    # => migration tables present on this connection
+plan.tables        # => final tables that would be truncated
+plan.to_h          # => all of the above, plus connection/database/schema details
+```
+
+Pass the plan back to the normal cleanup entry point to execute it. Before the
+first table is touched, the strategy verifies that the plan still matches the
+current database, schema, and table/view identities. If a table was dropped and
+recreated, or the strategy was switched to another database, a
+`DatabaseCleaner::ActiveRecord::Truncation::StalePlanError` is raised and the
+plan must be rebuilt with `#plan`. This prevents a preview from partially
+cleaning a different set of objects.
+
+```ruby
+plan = strategy.plan
+plan.clean
+# Equivalent:
+strategy.clean(plan)
+```
+
 ## Adapter configuration options
 
 `#db` defaults to the default ActiveRecord database, but can be specified manually in a few ways:

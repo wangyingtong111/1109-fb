@@ -1,5 +1,8 @@
 # Development (unreleased)
 
+* Add `Truncation#plan` for inspecting explicit, discovered, view, and migration
+  table roles, with stale-plan detection before cleanup.
+
 ## v2.2.2 2025-07-30
 
 * Release database connections after cleaning: https://github.com/DatabaseCleaner/database_cleaner-active_record/pull/122
