@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 require_relative '../class_loader'
 require_relative '../scalar_scanner'
+require_relative '../source'
 
 module Psych
   module Nodes
@@ -45,8 +46,10 @@ module Psych
       # Convert this node to Ruby.
       #
       # See also Psych::Visitors::ToRuby
-      def to_ruby(symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true)
-        Visitors::ToRuby.create(symbolize_names: symbolize_names, freeze: freeze, strict_integer: strict_integer, parse_symbols: parse_symbols).accept(self)
+      def to_ruby(symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true, source: nil, **options)
+        requested = SourceOptions.normalize(source, options)
+        source = source.nil? ? true : requested
+        Visitors::ToRuby.create(symbolize_names: symbolize_names, freeze: freeze, strict_integer: strict_integer, parse_symbols: parse_symbols, source: source).accept(self)
       end
       alias :transform :to_ruby
 

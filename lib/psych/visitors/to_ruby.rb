@@ -2,6 +2,7 @@
 require_relative '../scalar_scanner'
 require_relative '../class_loader'
 require_relative '../exception'
+require_relative '../source'
 
 unless defined?(Regexp::NOENCODING)
   Regexp::NOENCODING = 32
@@ -16,15 +17,15 @@ module Psych
         DATA_INITIALIZE = Data.instance_method(:initialize)
       end
 
-      def self.create(symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true)
+      def self.create(symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true, source: false)
         class_loader = ClassLoader.new
         scanner      = ScalarScanner.new class_loader, strict_integer: strict_integer, parse_symbols: parse_symbols
-        new(scanner, class_loader, symbolize_names: symbolize_names, freeze: freeze)
+        new(scanner, class_loader, symbolize_names: symbolize_names, freeze: freeze, source: source)
       end
 
       attr_reader :class_loader
 
-      def initialize ss, class_loader, symbolize_names: false, freeze: false
+      def initialize ss, class_loader, symbolize_names: false, freeze: false, source: false
         super()
         @st = {}
         @ss = ss
@@ -33,6 +34,8 @@ module Psych
         @class_loader = class_loader
         @symbolize_names = symbolize_names
         @freeze = freeze
+        @track_source = source
+        @source_node = {}.compare_by_identity if @track_source
       end
 
       def accept target
@@ -170,7 +173,7 @@ module Psych
         if @load_tags[o.tag]
           return revive(resolve_class(@load_tags[o.tag]), o)
         end
-        return revive_hash(register(o, {}), o) unless o.tag
+        return revive_hash(register(o, new_hash(o)), o) unless o.tag
 
         case o.tag
         when /^!ruby\/struct:?(.*)?$/
@@ -240,7 +243,7 @@ module Psych
             h = Hash[*o.children.map { |c| accept c }]
             register o, Rational(h['numerator'], h['denominator'])
           elsif name == 'Hash'
-            revive_hash(register(o, {}), o)
+            revive_hash(register(o, new_hash(o)), o)
           else
             obj = revive((resolve_class(name) || class_loader.object), o)
             obj
@@ -332,7 +335,7 @@ module Psych
           obj = register(o, klass.allocate)
 
           if obj.respond_to?(:init_with)
-            init_with(obj, revive_hash({}, o), o)
+            init_with(obj, revive_hash(new_hash(o), o), o)
           elsif obj.respond_to?(:marshal_load)
             marshal_data = o.children.map(&method(:accept))
             obj.marshal_load(marshal_data)
@@ -342,7 +345,7 @@ module Psych
           end
 
         else
-          revive_hash(register(o, {}), o)
+          revive_hash(register(o, new_hash(o)), o)
         end
       end
 
@@ -362,7 +365,14 @@ module Psych
 
       def register node, object
         @st[node.anchor] = object if node.anchor
+        @source_node[object] = node if @track_source && node && object.respond_to?(:__psych_set_source)
         object
+      end
+
+      def new_hash node = nil
+        hash = @track_source ? SourceHash.new : {}
+        @source_node[hash] = node if @track_source && node
+        hash
       end
 
       def register_empty object
@@ -394,22 +404,25 @@ module Psych
             case v
             when Nodes::Alias, Nodes::Mapping
               begin
-                hash.merge! val
+                merge_hash hash, val, v
               rescue TypeError
                 hash[key] = val
+                source_local(hash, k, v, key, val)
               end
             when Nodes::Sequence
               begin
-                h = {}
-                val.reverse_each do |value|
-                  h.merge! value
+                h = new_hash
+                val.each_index.reverse_each do |index|
+                  merge_hash h, val[index], v.children[index]
                 end
-                hash.merge! h
+                merge_hash hash, h, v
               rescue TypeError
                 hash[key] = val
+                source_local(hash, k, v, key, val)
               end
             else
               hash[key] = val
+              source_local(hash, k, v, key, val)
             end
           else
             if !tagged && @symbolize_names && key.is_a?(String)
@@ -419,10 +432,68 @@ module Psych
             end
 
             hash[key] = val
+            source_local(hash, k, v, key, val)
           end
 
         }
         hash
+      end
+
+      def merge_hash hash, source, merge_node
+        hash.merge! source
+        return hash unless @track_source && hash.respond_to?(:__psych_set_source)
+
+        source.each_pair do |key, value|
+          record = source.__psych_source_record(key) if source.respond_to?(:__psych_source_record)
+          if record
+            site = merge_site(merge_node, value)
+            path = site ? [site] + record.path : record.path
+            hash.__psych_set_source(key, record.with_path(path, direct: false))
+          else
+            hash.__psych_set_source(key, merge_site(merge_node, value, key, value))
+          end
+        end
+        hash
+      end
+
+      def source_local hash, key_node, value_node, key, value
+        return unless @track_source && hash.respond_to?(:__psych_set_source)
+        mapping_node = @source_node[hash]
+        anchor = mapping_node.anchor if mapping_node
+        children = value if value.is_a?(SourceHash)
+        hash.__psych_set_source(key, SourceLocation.from_node(
+          key_node,
+          anchor: anchor,
+          kind: :key,
+          key: key,
+          value: value,
+          key_node: key_node,
+          value_node: value_node,
+          mapping_node: mapping_node,
+          direct: true,
+          children: children
+        ))
+      end
+
+      def merge_site node, value, key = nil, record_value = nil
+        return nil unless node
+        kind = case node
+               when Nodes::Alias then :alias
+               when Nodes::Sequence then :merge_sequence
+               when Nodes::Mapping then :merge_mapping
+               else :merge
+               end
+        anchor = node.anchor if node.respond_to?(:anchor)
+        children = value if value.is_a?(SourceHash)
+        SourceLocation.from_node(
+          node,
+          anchor: anchor,
+          kind: kind,
+          key: key,
+          value: record_value,
+          direct: false,
+          children: children
+        )
       end
 
       if RUBY_VERSION < '2.7'
@@ -447,7 +518,7 @@ module Psych
 
       def revive klass, node
         s = register(node, klass.allocate)
-        init_with(s, revive_hash({}, node, true), node)
+        init_with(s, revive_hash(new_hash(node), node, true), node)
       end
 
       def init_with o, h, node

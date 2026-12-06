@@ -269,10 +269,12 @@ module Psych
   # YAML documents that are supplied via user input.  Instead, please use the
   # load method or the safe_load method.
   #
-  def self.unsafe_load yaml, filename: nil, fallback: false, symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true
+  def self.unsafe_load yaml, filename: nil, fallback: false, symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true, source: nil, **options
+    requested = source_requested?(source, options)
     result = parse(yaml, filename: filename)
     return fallback unless result
-    result.to_ruby(symbolize_names: symbolize_names, freeze: freeze, strict_integer: strict_integer, parse_symbols: parse_symbols)
+    source = source.nil? ? true : requested
+    result.to_ruby(symbolize_names: symbolize_names, freeze: freeze, strict_integer: strict_integer, parse_symbols: parse_symbols, source: source)
   end
 
   ###
@@ -320,17 +322,32 @@ module Psych
   #   Psych.safe_load("---\n foo: bar")                         # => {"foo"=>"bar"}
   #   Psych.safe_load("---\n foo: bar", symbolize_names: true)  # => {:foo=>"bar"}
   #
-  def self.safe_load yaml, permitted_classes: [], permitted_symbols: [], aliases: false, filename: nil, fallback: nil, symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true
+  # When the optional +source+ keyword argument is true, the returned Hash
+  # can report where each effective mapping entry was defined:
+  #
+  #   yaml = "defaults: &defaults\n  mode: same\napp:\n  <<: *defaults\n"
+  #   data = Psych.safe_load(yaml, aliases: true, source: true)
+  #   data.source_line("app", "mode") # => 2
+  #
+  # The first argument is the effective key path.  The returned SourceLocation
+  # also exposes +line+, +anchor+, +path+, and +direct?+.
+  #
+  # Alias-enabled loads retain this information by default; pass
+  # <tt>source: false</tt> to opt out.
+  #
+  def self.safe_load yaml, permitted_classes: [], permitted_symbols: [], aliases: false, filename: nil, fallback: nil, symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true, source: nil, **options
+    requested = source_requested?(source, options)
     result = parse(yaml, filename: filename)
     return fallback unless result
+    source = source.nil? ? (aliases || requested) : requested
 
     class_loader = ClassLoader::Restricted.new(permitted_classes.map(&:to_s),
                                                permitted_symbols.map(&:to_s))
     scanner      = ScalarScanner.new class_loader, strict_integer: strict_integer, parse_symbols: parse_symbols
     visitor = if aliases
-                Visitors::ToRuby.new scanner, class_loader, symbolize_names: symbolize_names, freeze: freeze
+                Visitors::ToRuby.new scanner, class_loader, symbolize_names: symbolize_names, freeze: freeze, source: source
               else
-                Visitors::NoAliasRuby.new scanner, class_loader, symbolize_names: symbolize_names, freeze: freeze
+                Visitors::NoAliasRuby.new scanner, class_loader, symbolize_names: symbolize_names, freeze: freeze, source: source
               end
     result = visitor.accept result
     result
@@ -366,7 +383,7 @@ module Psych
   # Raises a TypeError when `yaml` parameter is NilClass.  This method is
   # similar to `safe_load` except that `Symbol` objects are allowed by default.
   #
-  def self.load yaml, permitted_classes: [Symbol], permitted_symbols: [], aliases: false, filename: nil, fallback: nil, symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true
+  def self.load yaml, permitted_classes: [Symbol], permitted_symbols: [], aliases: false, filename: nil, fallback: nil, symbolize_names: false, freeze: false, strict_integer: false, parse_symbols: true, source: nil, **options
     safe_load yaml, permitted_classes: permitted_classes,
                     permitted_symbols: permitted_symbols,
                     aliases: aliases,
@@ -375,7 +392,37 @@ module Psych
                     symbolize_names: symbolize_names,
                     freeze: freeze,
                     strict_integer: strict_integer,
-                    parse_symbols: parse_symbols
+                    parse_symbols: parse_symbols,
+                    source: source,
+                    **options
+  end
+
+  def self.source_requested? source, options
+    SourceOptions.normalize(source, options)
+  end
+  private_class_method :source_requested?
+
+  ###
+  # Return the source location of an effective mapping entry.
+  #
+  # This is the module-level equivalent of calling +source+ on a Hash returned
+  # by +safe_load+ or +load+ with the +source+ option enabled.
+  def self.source data, *path
+    data.source(*path) if data.respond_to?(:source)
+  end
+
+  def self.source_location data, *path
+    data.source_location(*path) if data.respond_to?(:source_location)
+  end
+
+  def self.source_line data, *path
+    location = source_location(data, *path)
+    location && location.line
+  end
+
+  def self.source_path data, *path
+    location = source_location(data, *path)
+    location && location.path
   end
 
   ###
