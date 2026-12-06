@@ -1,5 +1,7 @@
 # Development (unreleased)
 
+* Track each transaction-strategy `start` as an owned session (connection plus the exact transaction/savepoint boundary) and roll back only that session on `clean`, so parallel cases sharing a connection pool never roll back each other's transactions; repeated `clean` is idempotent and lease reclamation is counted per started session with session-localized errors.
+
 ## v2.2.2 2025-07-30
 
 * Release database connections after cleaning: https://github.com/DatabaseCleaner/database_cleaner-active_record/pull/122
