@@ -17,7 +17,7 @@ from sqlglot import exp, optimizer, parse_one
 from sqlglot.errors import ANSI_RESET, ANSI_UNDERLINE, OptimizeError, SchemaError
 from sqlglot.optimizer.annotate_types import TypeAnnotator, annotate_types
 from sqlglot.optimizer.canonicalize_internal_names import canonicalize_internal_names
-from sqlglot.optimizer.journal import record, revert
+from sqlglot.optimizer.journal import checkpoint, record, revert
 from sqlglot.optimizer.normalize import normalization_distance
 from sqlglot.optimizer.qualify import qualify
 from sqlglot.optimizer.resolver import Resolver
@@ -3101,6 +3101,89 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
 
         revert(journal)
         self.assertEqual(expression, original)
+
+    def test_journal_checkpoint(self):
+        journal = []
+        expression = parse_one("SELECT amount AS prior FROM data")
+        alias = expression.expressions[0]
+        column = alias.this
+
+        # Accepted outer work is recorded before the checkpoint and survives an
+        # inner attempt being rolled back.
+        alias.set("alias", exp.to_identifier("published"))
+        self.assertEqual(expression.sql(), "SELECT amount AS published FROM data")
+
+        start = len(journal)
+        scope = checkpoint(journal)
+        self.assertEqual(scope.start, start)
+        record(journal, expression, "expressions")
+        replacement = exp.column("changed")
+        column.replace(replacement)
+
+        restored = revert(journal, scope)
+        self.assertIs(restored, scope)
+        self.assertTrue(scope.reverted)
+        self.assertGreater(scope.restored, 0)
+
+        alias = expression.expressions[0]
+        self.assertEqual(alias.alias, "published")
+        self.assertEqual(alias.this.name, "amount")
+        self.assertIs(alias.this, column)
+        self.assertIs(column.parent, alias)
+        self.assertEqual(column.arg_key, "this")
+
+        # The abandoned replacement no longer participates in the live tree.
+        self.assertIsNone(replacement.parent)
+        self.assertEqual(list(expression.walk()).count(replacement), 0)
+
+        # Unfinished scopes only roll back what they registered themselves.
+        expression = parse_one("SELECT x AS a, y AS b FROM t")
+        first, second = expression.expressions
+        first_column, second_column = first.this, second.this
+
+        first_scope = checkpoint(journal)
+        record(journal, first, "this")
+        first_column.replace(exp.column("changed_a"))
+
+        second_scope = checkpoint(journal)
+        record(journal, second, "this")
+        second_column.replace(exp.column("changed_b"))
+
+        revert(journal, second_scope)
+        self.assertEqual(second.this.name, "y")
+        self.assertIs(second_column.parent, second)
+        self.assertEqual(first.this.name, "changed_a")
+
+        revert(journal, first_scope)
+        self.assertEqual(first.this.name, "x")
+        self.assertIs(first_column.parent, first)
+        self.assertEqual(expression.sql(), "SELECT x AS a, y AS b FROM t")
+
+        # Reverting an earlier unfinished scope does not discard a later successful
+        # scope that recorded its own changes in the meantime.
+        first_scope = checkpoint(journal)
+        record(journal, first, "this")
+        first_column.replace(exp.column("changed_a"))
+
+        second_scope = checkpoint(journal)
+        record(journal, second, "this")
+        second_column.replace(exp.column("changed_b"))
+
+        revert(journal, first_scope)
+        self.assertEqual(first.this.name, "x")
+        self.assertEqual(second.this.name, "changed_b")
+
+        revert(journal, second_scope)
+        self.assertEqual(second.this.name, "y")
+        self.assertEqual(expression.sql(), "SELECT x AS a, y AS b FROM t")
+
+        # A checkpoint that was already reverted is a no-op if presented again.
+        stale = checkpoint(journal)
+        record(journal, first, "this")
+        first.this.replace(exp.column("temporary"))
+        self.assertGreater(revert(journal, stale).restored, 0)
+        self.assertEqual(revert(journal, stale).restored, 0)
+        self.assertEqual(first.this.name, "x")
 
     @patch("sqlglot.generator.logger")
     def test_merge_subqueries(self, logger):
