@@ -7,6 +7,9 @@ module HTTP
     class Error < StandardError
     end
 
+    class RewindError < Error
+    end
+
     type formdata = Multipart | Urlencoded
 
     # Selects encoder type based on given data

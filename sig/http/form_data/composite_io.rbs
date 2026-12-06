@@ -4,6 +4,7 @@ module HTTP
       @index: Integer
       @ios: Array[untyped]
       @size: Integer?
+      @consumed: Array[untyped]
 
       # Creates a new CompositeIO from an array of IO-like objects
       def initialize: (Array[untyped] ios) -> void
@@ -11,22 +12,35 @@ module HTTP
       # Reads and returns content across multiple IO objects
       def read: (?Integer? length, ?String? outbuf) -> String?
 
-      # Returns sum of all IO sizes
-      def size: () -> Integer
+      # Returns the full content as a String
+      def to_s: () -> String
+
+      # Returns sum of all IO sizes, or nil when an IO has unknown size
+      def size: () -> Integer?
+
+      # Tells whether every wrapped IO can be rewound and replayed
+      def rewindable?: () -> bool
 
       # Rewinds all IO objects and resets cursor
+      # @raise [RewindError] when a consumed IO can not be rewound
       def rewind: () -> void
 
       private
+
+      # Rewinds a single wrapped IO
+      def rewind_io: (untyped io) -> void
+
+      # Tells whether a single wrapped IO can be rewound
+      def rewindable_io?: (untyped io) -> bool
+
+      # Raises when a consumed non-rewindable IO is asked to replay
+      def ensure_rewindable!: (untyped io) -> void
 
       # Yields chunks with total length up to `length`
       def read_chunks: (Integer? length) { (String chunk) -> void } -> void
 
       # Reads chunk from current IO with length up to `max_length`
       def readpartial: (Integer? max_length) -> String?
-
-      # Advances cursor to the next IO object
-      def advance_io: () -> void
     end
   end
 end

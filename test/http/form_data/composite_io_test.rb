@@ -246,4 +246,104 @@ class CompositeIOTest < Minitest::Test
 
     assert_equal Encoding::BINARY, outbuf.encoding
   end
+
+  # --- One-shot (unknown length, non-rewindable) streams ---
+
+  # A minimal one-shot stream: only chunked reads are supported, there is no
+  # way to know the total size up front, and it can not be rewound.
+  def one_shot_io(content, chunk_size: 3)
+    bytes = content.b
+    offset = 0
+
+    Object.new.tap do |io|
+      io.define_singleton_method(:read) do |length = nil, outbuf = nil|
+        return nil if offset >= bytes.bytesize
+
+        limit = length || chunk_size
+        chunk = bytes.byteslice(offset, [limit, chunk_size].min)
+        offset += chunk.bytesize
+        outbuf ? outbuf.replace(chunk) : chunk
+      end
+    end
+  end
+
+  def test_size_returns_nil_for_unknown_size_io
+    io = HTTP::FormData::CompositeIO.new(["head", one_shot_io("stream")])
+
+    assert_nil io.size
+  end
+
+  def test_size_does_not_consume_unknown_size_io
+    stream = one_shot_io("stream")
+    io = HTTP::FormData::CompositeIO.new(["head", stream])
+
+    io.size
+
+    assert_equal "headstream", io.read
+  end
+
+  def test_known_size_remains_integer
+    io = HTTP::FormData::CompositeIO.new(["head", StringIO.new("tail")])
+
+    assert_equal 8, io.size
+  end
+
+  def test_empty_body_is_zero_not_nil
+    assert_equal 0, HTTP::FormData::CompositeIO.new([]).size
+    assert_equal 0, HTTP::FormData::CompositeIO.new([StringIO.new("")]).size
+  end
+
+  def test_reads_unknown_size_stream_in_chunks_to_end
+    io = HTTP::FormData::CompositeIO.new(["head-", one_shot_io("stream-body"), "-tail"])
+
+    assert_equal "head-stream-body-tail", io.read
+  end
+
+  def test_unknown_size_stream_reads_only_requested_bytes
+    io = HTTP::FormData::CompositeIO.new(["ab", one_shot_io("cdefgh"), "ij"])
+
+    assert_equal "abc", io.read(3)
+    assert_equal "de", io.read(2)
+    assert_equal "fghij", io.read
+  end
+
+  def test_rewind_allowed_before_one_shot_stream_is_consumed
+    io = HTTP::FormData::CompositeIO.new(["head-", one_shot_io("stream")])
+
+    io.read(5) # only "head-" is read, the stream stays untouched
+    io.rewind
+
+    assert_equal "head-stream", io.read
+  end
+
+  def test_rewind_raises_after_one_shot_stream_is_consumed
+    io = HTTP::FormData::CompositeIO.new(["head-", one_shot_io("stream")])
+    io.read
+
+    error = assert_raises(HTTP::FormData::RewindError) { io.rewind }
+
+    assert_kind_of HTTP::FormData::Error, error
+  end
+
+  def test_rewind_raises_before_any_new_body_is_written
+    io = HTTP::FormData::CompositeIO.new([one_shot_io("stream")])
+    io.read
+
+    assert_raises(HTTP::FormData::RewindError) { io.rewind }
+    assert_nil io.read(1)
+  end
+
+  def test_rewind_still_works_for_rewindable_ios
+    io = HTTP::FormData::CompositeIO.new(["hello", StringIO.new("world")])
+    io.read
+    io.rewind
+
+    assert_equal "helloworld", io.read
+  end
+
+  def test_to_s_works_on_first_pass_with_one_shot_stream
+    io = HTTP::FormData::CompositeIO.new(["head-", one_shot_io("stream")])
+
+    assert_equal "head-stream", io.to_s
+  end
 end

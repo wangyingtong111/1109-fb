@@ -34,6 +34,10 @@ module HTTP
     # Generic FormData error.
     class Error < StandardError; end
 
+    # Raised when an IO that can not be rewound (e.g. a one-shot stream) is
+    # asked to be rewound after it has been consumed.
+    class RewindError < Error; end
+
     class << self
       # Selects encoder type based on given data
       #

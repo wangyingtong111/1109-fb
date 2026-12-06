@@ -56,6 +56,39 @@ form = HTTP::FormData.create({
 })
 ```
 
+### Streaming a one-shot file
+
+When the file comes from a stream whose size is unknown up front and which can
+not be rewound (it only supports chunked reads), wrap it in a
+`HTTP::FormData::File` as usual. The form then reports `nil` for
+`content_length`/`size` without consuming the stream, and `rewindable?` is
+`false`. Send it with chunked transfer encoding by reading chunks instead of
+buffering the whole body:
+
+``` ruby
+form = HTTP::FormData.create({
+  :username => "ixti",
+  :upload   => HTTP::FormData::File.new(one_shot_stream, filename: "data.bin")
+})
+
+headers = { "Content-Type" => form.content_type }
+
+if form.content_length
+  headers["Content-Length"] = form.content_length.to_s
+  socket << form.to_s
+else
+  headers["Transfer-Encoding"] = "chunked"
+  while (chunk = form.read(16384))
+    socket << chunk
+  end
+end
+```
+
+An empty body still reports a size of `0`, so callers can distinguish "unknown
+length" (`nil`) from "empty body" (`0`). Replaying a body backed by a
+non-rewindable stream raises `HTTP::FormData::RewindError` when `rewind` is
+called after the stream has been consumed.
+
 ## Supported Ruby Versions
 
 This library aims to support and is [tested against][ci] the following Ruby

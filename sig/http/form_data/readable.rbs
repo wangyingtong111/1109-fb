@@ -1,7 +1,7 @@
 module HTTP
   module FormData
     module Readable
-      @io: StringIO | CompositeIO
+      @io: untyped
 
       # Returns IO content as a String
       def to_s: () -> String
@@ -9,10 +9,14 @@ module HTTP
       # Reads and returns part of IO content
       def read: (?Integer? length, ?String? outbuf) -> String?
 
-      # Returns IO size in bytes
-      def size: () -> Integer
+      # Returns IO size in bytes, or nil when the size is unknown
+      def size: () -> Integer?
+
+      # Tells whether the underlying IO can be rewound and replayed
+      def rewindable?: () -> bool
 
       # Rewinds the IO to the beginning
+      # @raise [RewindError] when a consumed IO can not be rewound
       def rewind: () -> void
     end
   end

@@ -291,4 +291,126 @@ class MultipartTest < Minitest::Test
 
     assert_includes body, "v\r\n--b--"
   end
+
+  # --- One-shot (unknown length, non-rewindable) stream file ---
+
+  # Builds a stream that only supports chunked reads, exposes no size and can
+  # not be rewound. Records every requested length for later assertions.
+  def one_shot_stream(content, requested = nil, chunk_size: 4)
+    bytes = content.b
+    offset = 0
+    requested&.clear
+
+    Object.new.tap do |io|
+      io.define_singleton_method(:bytes_read) { offset }
+      io.define_singleton_method(:read) do |length = nil, outbuf = nil|
+        return nil if offset >= bytes.bytesize
+
+        limit = length || chunk_size
+        size = [limit, chunk_size].min
+        requested&. << limit
+        chunk = bytes.byteslice(offset, size)
+        offset += size
+        outbuf ? outbuf.replace(chunk) : chunk
+      end
+    end
+  end
+
+  def test_content_length_is_nil_with_unknown_size_stream
+    stream = one_shot_stream("file contents")
+    form = HTTP::FormData::Multipart.new({ note: "hi", upload: HTTP::FormData::File.new(stream, filename: "up.bin") })
+
+    assert_nil form.content_length
+    assert_nil form.size
+  end
+
+  def test_querying_size_does_not_consume_stream
+    requested = []
+    stream = one_shot_stream("file contents", requested)
+    form = HTTP::FormData::Multipart.new({ note: "hi", upload: HTTP::FormData::File.new(stream, filename: "up.bin") })
+
+    form.size
+
+    assert_empty requested
+    assert_equal "hifile contents", form.read.scan(/hi|file contents/).join
+  end
+
+  def test_partial_read_cancels_before_file_touches_stream
+    requested = []
+    stream = one_shot_stream("file contents", requested)
+    form = HTTP::FormData::Multipart.new(
+      { note: "hi", upload: HTTP::FormData::File.new(stream, filename: "up.bin") },
+      boundary: "b"
+    )
+
+    expected_prefix = "--b\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n"
+    prefix = form.read(expected_prefix.bytesize)
+
+    assert_equal expected_prefix, prefix
+    assert_empty requested
+    assert_equal 0, stream.bytes_read
+  end
+
+  def test_rewindable_predicate_reflects_stream_capability
+    one_shot = HTTP::FormData::Multipart.new(
+      { upload: HTTP::FormData::File.new(one_shot_stream("data"), filename: "u.bin") },
+      boundary: "b"
+    )
+    regular = HTTP::FormData::Multipart.new({ note: "hi" }, boundary: "b")
+
+    refute one_shot.rewindable?
+    assert regular.rewindable?
+  end
+
+  def test_full_streaming_send_ends_with_boundary
+    stream = one_shot_stream("file contents")
+    form = HTTP::FormData::Multipart.new(
+      { note: "hi", upload: HTTP::FormData::File.new(stream, filename: "up.bin") },
+      boundary: "b"
+    )
+
+    chunks = []
+    while (chunk = form.read(5))
+      chunks << chunk
+    end
+    body = chunks.join
+
+    assert_includes body, "name=\"note\"\r\n\r\nhi\r\n"
+    assert_includes body, "name=\"upload\"; filename=\"up.bin\""
+    assert_includes body, "\r\n\r\nfile contents\r\n"
+    assert(body.end_with?("--b--\r\n"))
+  end
+
+  def test_streaming_only_requests_needed_bytes
+    requested = []
+    stream = one_shot_stream("abcdefgh", requested, chunk_size: 3)
+    form = HTTP::FormData::Multipart.new(
+      { note: "x", upload: HTTP::FormData::File.new(stream, filename: "up.bin") },
+      boundary: "b"
+    )
+
+    form.read # drain the whole body
+
+    assert(requested.all? { |length| length.positive? })
+    refute_includes requested, nil
+  end
+
+  def test_replay_raises_before_writing_new_body
+    stream = one_shot_stream("file contents")
+    form = HTTP::FormData::Multipart.new(
+      { note: "hi", upload: HTTP::FormData::File.new(stream, filename: "up.bin") },
+      boundary: "b"
+    )
+    form.read
+
+    assert_raises(HTTP::FormData::RewindError) { form.rewind }
+  end
+
+  def test_normal_file_keeps_known_length_without_enumerating
+    file = HTTP::FormData::File.new(StringIO.new("regular file"))
+    form = HTTP::FormData::Multipart.new({ note: "hi", upload: file }, boundary: "b")
+
+    assert_equal form.to_s.bytesize, form.size
+    assert_equal form.size, form.content_length
+  end
 end

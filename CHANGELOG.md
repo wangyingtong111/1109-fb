@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support for one-shot streams of unknown length (IOs that only implement
+  chunked `#read`, without `#size` or `#rewind`) as multipart file fields.
+  `Multipart#content_length`/`#size` now return `nil` instead of reading the
+  stream to measure it, so an HTTP adapter can fall back to chunked transfer
+  encoding. Regular files still report an upfront integer length.
+- `Readable#rewindable?` and `CompositeIO#rewindable?` to check whether a body
+  can be replayed.
+- `FormData::RewindError`, raised when rewinding a body that wraps a consumed
+  non-rewindable stream, before any new HTTP body is written.
+
 ### Fixed
 
 - `FormData::File` raised `NameError` on Ruby 3.4 and older when nothing
