@@ -16,6 +16,7 @@ Cursors
 -------
 
 .. autoclass:: aiosqlite.cursor.Cursor
+    :members: handoff, transfer, hand_off, closed, is_owner, owns_cursor, current_owner
     :special-members: __aiter__, __anext__, __aenter__, __aexit__
 
 Errors

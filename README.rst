@@ -55,6 +55,34 @@ aiosqlite also replicates most of the advanced features of ``sqlite3``:
         assert db.total_changes > 0
 
 
+Transferring a cursor
+~~~~~~~~~~~~~~~~~~~~~
+
+A chunked async iterator may already have fetched a page and materialized
+some rows before it pauses. Use ``Cursor.handoff()`` to transfer that
+logical position to another owner without re-executing the SQL:
+
+.. code-block:: python
+
+    cursor = await db.execute("SELECT id, calculated(id) FROM items ORDER BY id")
+    iterator = cursor.__aiter__()
+    first_row = await iterator.__anext__()
+
+    owner = cursor.handoff()
+    second_row = await owner.fetchone()
+    third_row = await owner.fetchone()
+    async for row in owner:
+        ...
+
+The new owner can mix ``fetchone()``, ``fetchmany()``, and async iteration.
+Rows already present in the transferred chunk are delivered before SQLite
+is queried again; changing ``owner.row_factory`` only affects rows fetched
+after the handoff. The original cursor reports ``is_owner == False`` and
+must not close the shared SQLite cursor; the returned owner reports
+``closed`` after its own ``close()`` call. ``Cursor.transfer()`` and
+``Cursor.hand_off()`` are aliases for ``handoff()``.
+
+
 Install
 -------
 
