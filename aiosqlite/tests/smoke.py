@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from sqlite3 import OperationalError
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from unittest import IsolatedAsyncioTestCase, SkipTest
 from unittest.mock import patch
 
@@ -406,6 +406,91 @@ class SmokeTest(IsolatedAsyncioTestCase):
         if connection._running:
             connection.stop()
             raise AssertionError("connection thread was not stopped")
+
+    async def test_connect_waiters_share_connection(self):
+        entered = Event()
+        release = Event()
+        calls = 0
+
+        def connector():
+            nonlocal calls
+            calls += 1
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return sqlite3.connect(":memory:")
+
+        connection = aiosqlite.Connection(connector, 64)
+
+        async def wait_connection():
+            return await connection
+
+        precheck = asyncio.create_task(wait_connection())
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+
+        traffic = asyncio.create_task(wait_connection())
+        await asyncio.sleep(0)
+
+        precheck.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await precheck
+
+        release.set()
+        opened = await traffic
+        self.assertIs(opened, connection)
+        self.assertEqual(calls, 1)
+
+        await connection.execute("create table waiters (i integer, k text)")
+        await connection.execute("insert into waiters values (1, 'ok')")
+        await connection.commit()
+        async with connection.execute("select i, k from waiters") as cursor:
+            self.assertEqual(await cursor.fetchall(), [(1, "ok")])
+
+        await connection.close()
+        self.assertIsNone(connection._connection)
+        self.assertFalse(connection._running)
+
+    async def test_connect_waiters_share_error(self):
+        entered = Event()
+        release = Event()
+        calls = 0
+
+        def connector():
+            nonlocal calls
+            calls += 1
+            entered.set()
+            self.assertTrue(release.wait(5))
+            raise sqlite3.OperationalError("factory failed")
+
+        connection = aiosqlite.Connection(connector, 64)
+
+        async def wait_connection():
+            return await connection
+
+        precheck = asyncio.create_task(wait_connection())
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+
+        traffic = asyncio.create_task(wait_connection())
+        await asyncio.sleep(0)
+
+        precheck.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await precheck
+
+        release.set()
+        with self.assertRaisesRegex(sqlite3.OperationalError, "factory failed"):
+            await traffic
+
+        self.assertTrue(precheck.cancelled())
+        self.assertIsInstance(traffic.exception(), sqlite3.OperationalError)
+        self.assertEqual(calls, 1)
+        self.assertIsNone(connection._connection)
+        self.assertFalse(connection._running)
+        self.assertFalse(connection._thread.is_alive())
+
+        with self.assertRaisesRegex(sqlite3.OperationalError, "factory failed"):
+            await connection
 
     async def test_iterdump(self):
         async with aiosqlite.connect(":memory:") as db:

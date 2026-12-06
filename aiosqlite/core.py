@@ -88,6 +88,9 @@ class Connection:
         self._tx: _TxQueue = SimpleQueue()
         self._iter_chunk_size = iter_chunk_size
         self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
+        self._thread_started = False
+        self._connect_future: Optional[asyncio.Future] = None
+        self._stop_future: Optional[asyncio.Future] = None
 
         if loop is not None:
             warn(
@@ -131,6 +134,40 @@ class Connection:
         self._tx.put_nowait((future, close_and_stop))
         return future
 
+    def _start_thread(self) -> None:
+        if not self._thread_started:
+            self._thread.start()
+            self._thread_started = True
+
+    def _connect_done(self, future: asyncio.Future) -> None:
+        if future.cancelled():
+            self._connection = None
+            self._connect_future = None
+            self._stop_future = self.stop()
+            return
+
+        error = future.exception()
+        if error is not None:
+            self._connection = None
+            self._stop_future = self.stop()
+            return
+
+        self._connection = future.result()
+        self._connect_future = None
+
+    async def _wait_for_connect_cleanup(self) -> None:
+        future = self._stop_future
+        if future is None:
+            return
+
+        try:
+            await asyncio.shield(future)
+            self._thread.join()
+        except asyncio.CancelledError:
+            raise
+        except BaseException:
+            LOG.debug("exception occurred while stopping connection", exc_info=True)
+
     @property
     def _conn(self) -> sqlite3.Connection:
         if self._connection is None:
@@ -161,20 +198,36 @@ class Connection:
 
     async def _connect(self) -> "Connection":
         """Connect to the actual sqlite database."""
-        if self._connection is None:
-            try:
-                future = asyncio.get_event_loop().create_future()
-                self._tx.put_nowait((future, self._connector))
-                self._connection = await future
-            except BaseException:
-                self.stop()
-                self._connection = None
-                raise
+        if self._connection is not None:
+            return self
 
+        self._start_thread()
+
+        if self._connect_future is None:
+            if not self._running:
+                raise ValueError("Connection closed")
+            future = asyncio.get_event_loop().create_future()
+            self._connect_future = future
+            future.add_done_callback(self._connect_done)
+            self._tx.put_nowait((future, self._connector))
+
+        future = self._connect_future
+        assert future is not None
+        try:
+            connection = await asyncio.shield(future)
+        except asyncio.CancelledError:
+            if future.done():
+                await self._wait_for_connect_cleanup()
+            raise
+        except BaseException:
+            await self._wait_for_connect_cleanup()
+            raise
+
+        self._connection = connection
         return self
 
     def __await__(self) -> Generator[Any, None, "Connection"]:
-        self._thread.start()
+        self._start_thread()
         return self._connect().__await__()
 
     async def __aenter__(self) -> "Connection":
