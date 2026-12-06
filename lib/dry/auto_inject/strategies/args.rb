@@ -13,7 +13,7 @@ module Dry
 
             define_method :new do |*args|
               deps = deps_with_indices.map do |identifier, i|
-                args[i] || container[identifier]
+                args[i] || ResolutionContext.resolve(container, identifier)
               end
 
               super(*deps, *args.drop(deps.size))

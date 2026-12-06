@@ -13,7 +13,7 @@ module Dry
 
             define_method :new do |options = {}|
               deps = deps_map.transform_values do |identifier|
-                options[identifier] || container[identifier]
+                options[identifier] || ResolutionContext.resolve(container, identifier)
               end
 
               super({**deps, **options})

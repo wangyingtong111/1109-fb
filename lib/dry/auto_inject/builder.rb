@@ -20,6 +20,18 @@ module Dry
       # @api public
       def [](*dependency_names) = default[*dependency_names]
 
+      # @api public
+      def versioned(*dependency_names) = dependency_names.empty? ? self : self[*dependency_names]
+
+      # @api public
+      def versioned_view(*dependency_names) = dependency_names.empty? ? self : self[*dependency_names]
+
+      # @api public
+      def view(*dependency_names) = dependency_names.empty? ? self : self[*dependency_names]
+
+      # @api public
+      def snapshot(*dependency_names) = dependency_names.empty? ? self : self[*dependency_names]
+
       def respond_to_missing?(name, _ = false) = strategies.key?(name)
 
       private

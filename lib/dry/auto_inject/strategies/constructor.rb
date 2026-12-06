@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "dry/auto_inject/resolution_context"
+
 module Dry
   module AutoInject
     class Strategies
@@ -29,6 +31,7 @@ module Dry
 
           klass.send(:include, instance_mod)
           klass.extend(class_mod)
+          klass.extend(resolution_mod)
 
           super
         end
@@ -49,6 +52,17 @@ module Dry
 
         def define_initialize(_klass)
           raise NotImplementedError, "must be implemented by a subclass"
+        end
+
+        def resolution_mod
+          container = self.container
+          ::Module.new do
+            define_method :new do |*args, **kwargs, &block|
+              ResolutionContext.with(container) do
+                super(*args, **kwargs, &block)
+              end
+            end
+          end
         end
       end
     end

@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Support versioned container views so all default dependencies resolved during a
+  single object construction come from the same generation. Containers that only
+  implement subscript lookup keep their existing behavior.
+
 ### Changed
 
 ### Deprecated

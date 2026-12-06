@@ -13,6 +13,10 @@ module Dry
 
       register :args, proc { Strategies::Args }
       register :hash, proc { Strategies::Hash }
+      register :versioned, proc { Strategies::Kwargs }
+      register :versioned_view, proc { Strategies::Kwargs }
+      register :view, proc { Strategies::Kwargs }
+      register :snapshot, proc { Strategies::Kwargs }
       register_default :kwargs, proc { Strategies::Kwargs }
     end
   end

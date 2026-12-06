@@ -13,7 +13,7 @@ module Dry
 
             define_method :new do |*args, **kwargs, &block|
               map.each do |name, identifier|
-                kwargs[name] = container[identifier] unless kwargs.key?(name)
+                kwargs[name] = ResolutionContext.resolve(container, identifier) unless kwargs.key?(name)
               end
 
               super(*args, **kwargs, &block)
