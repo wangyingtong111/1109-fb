@@ -15,12 +15,14 @@
 #  specific language governing permissions and limitations
 #  under the License.
 
+import logging
 import random
 import re
 import ssl
 import threading
 import time
 import warnings
+from typing import Any, List
 from unittest import mock
 
 import pytest
@@ -720,3 +722,319 @@ def test_backoff_time():
     for i in range(10):
         ceiling = min(600, 60 * exp[i])
         assert ceiling / 2 <= backoff_time(i + 1, 60, 600) <= ceiling
+
+
+class FakeClock:
+    """Monotonic virtual clock. Time only moves forward through ``sleep()``."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps: List[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        assert seconds >= 0
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class TimedDummyNode(DummyNode):
+    """DummyNode that advances the virtual clock while "performing" a request."""
+
+    def __init__(self, config: NodeConfig, clock: FakeClock):
+        super().__init__(config)
+        self._clock = clock
+        self.duration = config._extras.pop("duration", 0.0)
+
+    def perform_request(self, *args: Any, **kwargs: Any) -> Any:
+        self._clock.sleep(self.duration)
+        return super().perform_request(*args, **kwargs)
+
+
+class ClockNodeFactory:
+    """Builds TimedDummyNode instances bound to a single virtual clock."""
+
+    def __init__(self, clock: FakeClock) -> None:
+        self.clock = clock
+
+    def __call__(self, config: NodeConfig) -> TimedDummyNode:
+        return TimedDummyNode(config, self.clock)
+
+    # Allows Transport.__init__() to verify the sync/async node interface.
+    def perform_request(self) -> None:
+        pass
+
+
+def _make_timed_transport(clock: FakeClock, *node_configs: NodeConfig, **kwargs: Any):
+    return Transport(
+        list(node_configs), node_class=ClockNodeFactory(clock), **kwargs
+    )
+
+
+def test_max_timeout_does_not_start_next_attempt_when_backoff_exhausts_budget():
+    clock = FakeClock()
+    t = _make_timed_transport(
+        clock,
+        NodeConfig(
+            "http",
+            "localhost",
+            80,
+            _extras={
+                "exception": ConnectionError("first node failed"),
+                "duration": 3.0,
+            },
+        ),
+        NodeConfig("http", "localhost", 81, _extras={"duration": 0.0}),
+        max_retries=3,
+        retry_backoff_base=2,
+        retry_backoff_cap=2,
+        randomize_nodes_in_pool=False,
+        meta_header=False,
+    )
+
+    with (
+        mock.patch("elastic_transport._transport.time.monotonic", clock.monotonic),
+        mock.patch("elastic_transport._transport.time.sleep", clock.sleep),
+        mock.patch("elastic_transport._transport.backoff_time", return_value=2.0),
+    ):
+        with pytest.raises(ConnectionTimeout) as exc_info:
+            t.perform_request("GET", "/", max_timeout=4.0)
+
+    # Only the first node was ever contacted; the second node never ran.
+    first_node, second_node = t.node_pool.all()
+    assert len(first_node.calls) == 1
+    assert len(second_node.calls) == 0
+
+    # No real sleeping happened and the 2s backoff was refused, not awaited.
+    assert clock.sleeps == [3.0]
+
+    error = exc_info.value
+    assert "backoff" in str(error)
+    # The receipt keeps the actually attempted sequence: the first failure plus
+    # the stage at which the total budget was exhausted.
+    assert len(error.errors) == 1
+    assert isinstance(error.errors[0], ConnectionError)
+    assert error.errors[0].message == "first node failed"
+
+
+def test_max_timeout_second_attempt_sees_only_remaining_budget():
+    clock = FakeClock()
+    t = _make_timed_transport(
+        clock,
+        NodeConfig(
+            "http",
+            "localhost",
+            80,
+            _extras={
+                "exception": ConnectionError("first node failed"),
+                "duration": 3.0,
+            },
+        ),
+        NodeConfig("http", "localhost", 81),
+        max_retries=1,
+        retry_backoff_base=0,
+        retry_backoff_cap=0,
+        randomize_nodes_in_pool=False,
+        meta_header=False,
+    )
+
+    with (
+        mock.patch("elastic_transport._transport.time.monotonic", clock.monotonic),
+        mock.patch("elastic_transport._transport.time.sleep", clock.sleep),
+    ):
+        t.perform_request("GET", "/", max_timeout=4.0)
+
+    first_node, second_node = t.node_pool.all()
+    assert len(first_node.calls) == 1
+    assert len(second_node.calls) == 1
+
+    # The second attempt is handed exactly the 1s left in the total budget.
+    second_timeout = second_node.calls[0][1]["request_timeout"]
+    assert second_timeout == pytest.approx(1.0)
+    assert clock.sleeps == [3.0, 0.0]
+
+
+def test_max_timeout_uses_smaller_of_request_timeout_and_remaining_budget():
+    clock = FakeClock()
+    t = _make_timed_transport(
+        clock,
+        NodeConfig("http", "localhost", 80),
+        meta_header=False,
+    )
+
+    with (
+        mock.patch("elastic_transport._transport.time.monotonic", clock.monotonic),
+        mock.patch("elastic_transport._transport.time.sleep", clock.sleep),
+    ):
+        # The per-attempt timeout is the tighter of the two limits.
+        t.perform_request("GET", "/", request_timeout=2.0, max_timeout=10.0)
+        assert t.node_pool.get().calls[0][1]["request_timeout"] == 2.0
+
+        # A fresh request anchors a new deadline; the first node burns 9s and
+        # fails so the retry only has 1s of the original 10s budget left.
+        late_transport = _make_timed_transport(
+            clock,
+            NodeConfig(
+                "http",
+                "localhost",
+                82,
+                _extras={
+                    "exception": ConnectionError("slow node"),
+                    "duration": 9.0,
+                },
+            ),
+            NodeConfig("http", "localhost", 83),
+            max_retries=1,
+            randomize_nodes_in_pool=False,
+            meta_header=False,
+        )
+        late_transport.perform_request(
+            "GET", "/", request_timeout=2.0, max_timeout=10.0
+        )
+        _, retry_node = late_transport.node_pool.all()
+        assert retry_node.calls[0][1]["request_timeout"] == pytest.approx(1.0)
+
+
+def test_max_timeout_exhausted_while_preparing_attempt():
+    clock = FakeClock()
+    t = _make_timed_transport(
+        clock,
+        NodeConfig(
+            "http",
+            "localhost",
+            80,
+            _extras={
+                "exception": ConnectionError("first node failed"),
+                "duration": 3.0,
+            },
+        ),
+        NodeConfig("http", "localhost", 81),
+        max_retries=1,
+        retry_backoff_base=0,
+        retry_backoff_cap=0,
+        randomize_nodes_in_pool=False,
+        meta_header=False,
+    )
+
+    with (
+        mock.patch("elastic_transport._transport.time.monotonic", clock.monotonic),
+        mock.patch("elastic_transport._transport.time.sleep", clock.sleep),
+    ):
+        with pytest.raises(ConnectionTimeout) as exc_info:
+            t.perform_request("GET", "/", max_timeout=3.0)
+
+    first_node, second_node = t.node_pool.all()
+    assert len(first_node.calls) == 1
+    assert len(second_node.calls) == 0
+
+    error = exc_info.value
+    assert "preparing" in str(error)
+    assert len(error.errors) == 1
+    assert isinstance(error.errors[0], ConnectionError)
+
+
+def test_max_timeout_during_request_keeps_attempt_timeout_and_errors():
+    clock = FakeClock()
+    t = _make_timed_transport(
+        clock,
+        NodeConfig(
+            "http",
+            "localhost",
+            80,
+            _extras={
+                "exception": ConnectionTimeout("node timed out"),
+                "duration": 1.0,
+            },
+        ),
+        max_retries=0,
+        retry_on_timeout=True,
+        meta_header=False,
+    )
+
+    with (
+        mock.patch("elastic_transport._transport.time.monotonic", clock.monotonic),
+        mock.patch("elastic_transport._transport.time.sleep", clock.sleep),
+    ):
+        with pytest.raises(ConnectionTimeout) as exc_info:
+            t.perform_request("GET", "/", max_timeout=4.0)
+
+    node = t.node_pool.get()
+    assert len(node.calls) == 1
+    # The single attempt receives the full remaining budget on its first run.
+    assert node.calls[0][1]["request_timeout"] == pytest.approx(4.0)
+    assert "node timed out" in str(exc_info.value)
+    assert exc_info.value.errors == ()
+
+
+def test_max_timeout_logs_actual_attempt_durations(caplog):
+    clock = FakeClock()
+    t = _make_timed_transport(
+        clock,
+        NodeConfig(
+            "http",
+            "localhost",
+            80,
+            _extras={
+                "exception": ConnectionError("first node failed"),
+                "duration": 3.0,
+            },
+        ),
+        NodeConfig("http", "localhost", 81),
+        max_retries=1,
+        retry_backoff_base=0,
+        retry_backoff_cap=0,
+        randomize_nodes_in_pool=False,
+        meta_header=False,
+    )
+
+    with (
+        mock.patch("elastic_transport._transport.time.monotonic", clock.monotonic),
+        mock.patch("elastic_transport._transport.time.sleep", clock.sleep),
+    ):
+        with caplog.at_level(logging.INFO, logger="elastic_transport.transport"):
+            t.perform_request("GET", "/", max_timeout=4.0)
+
+    duration_logs = [
+        record.getMessage()
+        for record in caplog.records
+        if "duration:" in record.getMessage()
+    ]
+    # The first attempt's real 3s duration is preserved even though a total
+    # deadline governs the whole request.
+    assert any("duration:3.000s" in message for message in duration_logs)
+    assert any("duration:0.000s" in message for message in duration_logs)
+
+
+def test_max_timeout_invalid_value_raises():
+    with pytest.raises(ValueError, match="max_timeout"):
+        Transport(
+            [NodeConfig("http", "localhost", 80)],
+            node_class=DummyNode,
+            max_timeout=0,
+        )
+
+    t = Transport(
+        [NodeConfig("http", "localhost", 80)],
+        node_class=DummyNode,
+    )
+    with pytest.raises(ValueError, match="max_timeout"):
+        t.perform_request("GET", "/", max_timeout=-1)
+
+
+def test_max_timeout_default_keeps_per_request_timeout_only():
+    clock = FakeClock()
+    t = _make_timed_transport(
+        clock,
+        NodeConfig("http", "localhost", 80),
+        meta_header=False,
+    )
+
+    with (
+        mock.patch("elastic_transport._transport.time.monotonic", clock.monotonic),
+        mock.patch("elastic_transport._transport.time.sleep", clock.sleep),
+    ):
+        t.perform_request("GET", "/", request_timeout=7.0)
+
+    assert t.node_pool.get().calls[0][1]["request_timeout"] == 7.0

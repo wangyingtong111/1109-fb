@@ -82,6 +82,7 @@ class AsyncTransport(Transport):
         retry_on_timeout: bool = False,
         retry_backoff_base: float = 0,
         retry_backoff_cap: float = 0,
+        max_timeout: Optional[float] = None,
         sniff_on_start: bool = False,
         sniff_before_requests: bool = False,
         sniff_on_node_failure: bool = False,
@@ -129,6 +130,14 @@ class AsyncTransport(Transport):
             ``retry_backoff_base``. Note that ``retry_backoff_base`` and
             ``retry_backoff_cap`` must both be greater than zero for backoff delays
             to be used. The default value for this argument is 0.
+        :arg max_timeout: Optional maximum amount of time, in seconds, that the
+            whole request is allowed to take. The budget covers node selection,
+            retry backoff waits and the actual request attempts. A new attempt is
+            only started while time remains and each attempt's ``request_timeout``
+            is capped to the time left in the budget. When both ``max_timeout``
+            and ``request_timeout`` are set the smaller of the two applies to each
+            attempt. The default value is ``None``, which leaves the per-attempt
+            ``request_timeout`` as the only time limit.
         :arg sniff_on_start: If ``True`` will sniff for additional nodes as soon
             as possible, guaranteed before the first request.
         :arg sniff_on_node_failure: If ``True`` will sniff for additional nodees
@@ -171,6 +180,7 @@ class AsyncTransport(Transport):
             retry_on_timeout=retry_on_timeout,
             retry_backoff_base=retry_backoff_base,
             retry_backoff_cap=retry_backoff_cap,
+            max_timeout=max_timeout,
             sniff_timeout=sniff_timeout,
             min_delay_between_sniffing=min_delay_between_sniffing,
             meta_header=meta_header,
@@ -208,6 +218,7 @@ class AsyncTransport(Transport):
         retry_backoff_base: Union[float, DefaultType] = DEFAULT,
         retry_backoff_cap: Union[float, DefaultType] = DEFAULT,
         request_timeout: Union[Optional[float], DefaultType] = DEFAULT,
+        max_timeout: Union[Optional[float], DefaultType] = DEFAULT,
         client_meta: Union[Tuple[Tuple[str, str], ...], DefaultType] = DEFAULT,
         otel_span: Union[OpenTelemetrySpan, DefaultType] = DEFAULT,
     ) -> TransportApiResponse:
@@ -232,6 +243,11 @@ class AsyncTransport(Transport):
         :arg retry_on_status: Collection of HTTP status codes to retry.
         :arg retry_on_timeout: Set to true to retry after timeout errors.
         :arg request_timeout: Amount of time to wait for a response to fail with a timeout error.
+        :arg max_timeout: Amount of time, in seconds, that the whole request may take,
+            including node selection, retry backoff waits and every request attempt.
+            Another attempt is only started while time remains and each attempt's
+            ``request_timeout`` is capped to the remaining budget. When both
+            ``max_timeout`` and ``request_timeout`` are set the smaller value wins.
         :arg client_meta: Extra client metadata key-value pairs to send in the client meta header.
         :arg otel_span: OpenTelemetry span used to add metadata to the span.
         :returns: Tuple of the :class:`elastic_transport.ApiResponseMeta` with the deserialized response.
@@ -249,6 +265,9 @@ class AsyncTransport(Transport):
             retry_backoff_base, self.retry_backoff_base
         )
         retry_backoff_cap = resolve_default(retry_backoff_cap, self.retry_backoff_cap)
+        max_timeout = resolve_default(max_timeout, self.max_timeout)
+        if max_timeout is not None and max_timeout <= 0:
+            raise ValueError("'max_timeout' must be greater than 0")
         otel_span = resolve_default(otel_span, OpenTelemetrySpan(None))
 
         if self.meta_header:
@@ -275,7 +294,34 @@ class AsyncTransport(Transport):
         # Errors are stored from (oldest->newest)
         errors: List[Exception] = []
 
+        # The deadline is anchored once on a monotonic clock so that node
+        # selection, backoff waits and the actual requests all share one budget
+        # that can never move backwards.
+        deadline: Optional[float] = None
+        if max_timeout is not None:
+            deadline = time.monotonic() + max_timeout
+
         for attempt in range(max_retries + 1):
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timeout_error = ConnectionTimeout(
+                        f"Timed out preparing next request attempt "
+                        f"(attempt {attempt + 1} of {max_retries + 1}): "
+                        f"max_timeout of {max_timeout}s exhausted "
+                        f"before selecting a node"
+                    )
+                    timeout_error.errors = tuple(errors)
+                    _logger.warning(
+                        "Total request timeout of %.3fs exhausted while preparing "
+                        "request attempt %d of %d",
+                        max_timeout,
+                        attempt + 1,
+                        max_retries + 1,
+                        exc_info=timeout_error,
+                    )
+                    raise timeout_error
+
             # If we sniff before requests are made we want to do so before
             # 'node_pool.get()' is called so our sniffed nodes show up in the pool.
             if self._sniff_before_requests:
@@ -286,6 +332,15 @@ class AsyncTransport(Transport):
             last_response: Optional[TransportApiResponse] = None
             node: BaseAsyncNode = self.node_pool.get()  # type: ignore[assignment]
             start_time = time.monotonic()
+            attempt_request_timeout: Union[Optional[float], DefaultType] = (
+                request_timeout
+            )
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if attempt_request_timeout is DEFAULT:
+                    attempt_request_timeout = remaining
+                else:
+                    attempt_request_timeout = min(attempt_request_timeout, remaining)
             try:
                 otel_span.set_node_metadata(
                     node.host, node.port, node.base_url, target, method
@@ -295,7 +350,7 @@ class AsyncTransport(Transport):
                     target,
                     body=request_body,
                     headers=request_headers,
-                    request_timeout=request_timeout,
+                    request_timeout=attempt_request_timeout,
                 )
                 _logger.info(
                     "%s %s%s [status:%s duration:%.3fs]"
@@ -363,10 +418,31 @@ class AsyncTransport(Transport):
                     e.errors = tuple(errors)
                     raise
                 else:
+                    errors.append(e)
                     sleep_time = backoff_time(
                         attempt, retry_backoff_base, retry_backoff_cap
                     )
                     if sleep_time:
+                        if deadline is not None:
+                            remaining = deadline - time.monotonic()
+                            if sleep_time > remaining:
+                                timeout_error = ConnectionTimeout(
+                                    f"Timed out waiting for retry backoff "
+                                    f"(attempt {attempt + 1} of {max_retries + 1}): "
+                                    f"backoff of {sleep_time:.3f}s does not fit in "
+                                    f"{remaining:.3f}s left of the {max_timeout}s "
+                                    f"max_timeout budget"
+                                )
+                                timeout_error.errors = tuple(errors)
+                                _logger.warning(
+                                    "Total request timeout of %.3fs exhausted while "
+                                    "waiting %.3fs before retrying (%.3fs remaining)",
+                                    max_timeout,
+                                    sleep_time,
+                                    remaining,
+                                    exc_info=timeout_error,
+                                )
+                                raise timeout_error
                         _logger.warning(
                             "Request failure, sleeping for %.1fs before retrying",
                             sleep_time,
@@ -378,7 +454,6 @@ class AsyncTransport(Transport):
                         max_retries,
                         exc_info=e,
                     )
-                    errors.append(e)
 
             else:
                 # If we got back a response we need to check if that status

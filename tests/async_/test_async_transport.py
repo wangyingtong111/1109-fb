@@ -22,6 +22,7 @@ import ssl
 import sys
 import time
 import warnings
+from typing import Any, List
 from unittest import mock
 
 import anyio
@@ -723,3 +724,217 @@ async def test_httpbin(httpbin_node_config):
     resp = await t.perform_request("GET", "/anything")
     assert resp.meta.status == 200
     assert isinstance(resp.body, dict)
+
+
+class AsyncFakeClock:
+    """Monotonic virtual clock for async transport retry tests."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps: List[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        assert seconds >= 0
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class TimedAsyncDummyNode(AsyncDummyNode):
+    def __init__(self, config: NodeConfig, clock: AsyncFakeClock):
+        super().__init__(config)
+        self._clock = clock
+        self.duration = config._extras.pop("duration", 0.0)
+
+    async def perform_request(self, *args: Any, **kwargs: Any) -> Any:
+        await self._clock.sleep(self.duration)
+        return await super().perform_request(*args, **kwargs)
+
+
+class AsyncClockNodeFactory:
+    def __init__(self, clock: AsyncFakeClock):
+        self.clock = clock
+
+    def __call__(self, config: NodeConfig) -> TimedAsyncDummyNode:
+        return TimedAsyncDummyNode(config, self.clock)
+
+    async def perform_request(self) -> None:
+        pass
+
+
+def _make_async_timed_transport(
+    clock: AsyncFakeClock, *node_configs: NodeConfig, **kwargs: Any
+) -> AsyncTransport:
+    return AsyncTransport(
+        list(node_configs), node_class=AsyncClockNodeFactory(clock), **kwargs
+    )
+
+
+@pytest.mark.anyio
+async def test_async_max_timeout_backoff_exhausts_budget():
+    clock = AsyncFakeClock()
+    t = _make_async_timed_transport(
+        clock,
+        NodeConfig(
+            "http",
+            "localhost",
+            80,
+            _extras={
+                "exception": ConnectionError("first node failed"),
+                "duration": 3.0,
+            },
+        ),
+        NodeConfig("http", "localhost", 81),
+        max_retries=3,
+        retry_backoff_base=2,
+        retry_backoff_cap=2,
+        randomize_nodes_in_pool=False,
+        meta_header=False,
+    )
+
+    with (
+        mock.patch(
+            "elastic_transport._async_transport.time.monotonic", clock.monotonic
+        ),
+        mock.patch(
+            "elastic_transport._async_transport.asyncio.sleep", clock.sleep
+        ),
+        mock.patch(
+            "elastic_transport._async_transport.backoff_time", return_value=2.0
+        ),
+    ):
+        with pytest.raises(ConnectionTimeout) as exc_info:
+            await t.perform_request("GET", "/", max_timeout=4.0)
+
+    first_node, second_node = t.node_pool.all()
+    assert len(first_node.calls) == 1
+    assert len(second_node.calls) == 0
+    assert clock.sleeps == [3.0]
+
+    error = exc_info.value
+    assert "backoff" in error.message
+    assert len(error.errors) == 1
+    assert isinstance(error.errors[0], ConnectionError)
+
+
+@pytest.mark.anyio
+async def test_async_max_timeout_second_attempt_remaining_budget():
+    clock = AsyncFakeClock()
+    t = _make_async_timed_transport(
+        clock,
+        NodeConfig(
+            "http",
+            "localhost",
+            80,
+            _extras={
+                "exception": ConnectionError("first node failed"),
+                "duration": 3.0,
+            },
+        ),
+        NodeConfig("http", "localhost", 81),
+        max_retries=1,
+        randomize_nodes_in_pool=False,
+        meta_header=False,
+    )
+
+    with (
+        mock.patch(
+            "elastic_transport._async_transport.time.monotonic", clock.monotonic
+        ),
+        mock.patch(
+            "elastic_transport._async_transport.asyncio.sleep", clock.sleep
+        ),
+    ):
+        await t.perform_request("GET", "/", max_timeout=4.0)
+
+    first_node, second_node = t.node_pool.all()
+    assert len(first_node.calls) == 1
+    assert len(second_node.calls) == 1
+    assert second_node.calls[0][1]["request_timeout"] == pytest.approx(1.0)
+    assert clock.sleeps == [3.0, 0.0]
+
+
+@pytest.mark.anyio
+async def test_async_max_timeout_prepare_stage():
+    clock = AsyncFakeClock()
+    t = _make_async_timed_transport(
+        clock,
+        NodeConfig(
+            "http",
+            "localhost",
+            80,
+            _extras={
+                "exception": ConnectionError("first node failed"),
+                "duration": 3.0,
+            },
+        ),
+        NodeConfig("http", "localhost", 81),
+        max_retries=1,
+        randomize_nodes_in_pool=False,
+        meta_header=False,
+    )
+
+    with (
+        mock.patch(
+            "elastic_transport._async_transport.time.monotonic", clock.monotonic
+        ),
+        mock.patch(
+            "elastic_transport._async_transport.asyncio.sleep", clock.sleep
+        ),
+    ):
+        with pytest.raises(ConnectionTimeout) as exc_info:
+            await t.perform_request("GET", "/", max_timeout=3.0)
+
+    first_node, second_node = t.node_pool.all()
+    assert len(first_node.calls) == 1
+    assert len(second_node.calls) == 0
+    assert "preparing" in exc_info.value.message
+    assert len(exc_info.value.errors) == 1
+
+
+@pytest.mark.anyio
+async def test_async_max_timeout_uses_smaller_timeout():
+    clock = AsyncFakeClock()
+    t = _make_async_timed_transport(
+        clock,
+        NodeConfig(
+            "http",
+            "localhost",
+            80,
+            _extras={
+                "exception": ConnectionError("slow node"),
+                "duration": 9.0,
+            },
+        ),
+        NodeConfig("http", "localhost", 81),
+        max_retries=1,
+        randomize_nodes_in_pool=False,
+        meta_header=False,
+    )
+
+    with (
+        mock.patch(
+            "elastic_transport._async_transport.time.monotonic", clock.monotonic
+        ),
+        mock.patch(
+            "elastic_transport._async_transport.asyncio.sleep", clock.sleep
+        ),
+    ):
+        await t.perform_request(
+            "GET", "/", request_timeout=2.0, max_timeout=10.0
+        )
+
+    _, retry_node = t.node_pool.all()
+    assert retry_node.calls[0][1]["request_timeout"] == pytest.approx(1.0)
+
+
+@pytest.mark.anyio
+async def test_async_max_timeout_invalid_value_raises():
+    with pytest.raises(ValueError, match="max_timeout"):
+        AsyncTransport(
+            [NodeConfig("http", "localhost", 80)],
+            node_class=AsyncDummyNode,
+            max_timeout=0,
+        )

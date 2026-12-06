@@ -89,7 +89,19 @@ class ConnectionTimeout(TransportError):
 
     def __str__(self) -> str:
         if self.errors:
-            return f"Connection timeout caused by: {self.errors[0].__class__.__name__}({self.errors[0]})"
+            error = self.errors[0]
+            caused_by = (
+                "Connection timeout caused by: "
+                f"{error.__class__.__name__}({error})"
+            )
+            # Keep the stage-specific message (e.g. total-budget exhaustion
+            # while preparing an attempt or waiting out retry backoff) visible
+            # even when the timeout carries errors from earlier attempts.
+            if self.message:
+                return f"{self.message}; {caused_by}"
+            return caused_by
+        if self.message:
+            return str(self.message)
         return "Connection timed out"
 
 

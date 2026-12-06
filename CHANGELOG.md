@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* Add optional ``max_timeout`` to ``Transport`` and ``AsyncTransport`` (also accepted per call on ``perform_request``). The value bounds the whole request, including node selection, retry backoff waits and every request attempt: a new attempt only starts while time remains, and each attempt's ``request_timeout`` is capped to the remaining budget, so the smaller of ``max_timeout`` and ``request_timeout`` always applies. Timeouts raised while preparing the next attempt, executing a request, or waiting for retry backoff carry distinct ``ConnectionTimeout`` messages and the sequence of errors from the attempts that actually ran.
+
 ## 9.4.3 (2026-11-11)
 
 * `ssl_assert_fingerprint` on `Urllib3HttpNode`, `RequestsHttpNode`, and `AiohttpHttpNode` pins the matching certificate as the only trust anchor ([#313](https://github.com/elastic/elastic-transport-python/pull/313)). Signature and expiry are now checked, so a pinned expired or untrusted-chain certificate that used to connect now raises `TlsError`. Hostname checks stay off unless `ssl_assert_hostname` is `True` or a hostname, and that option can be combined with the fingerprint (`AiohttpHttpNode` accepts only `True` or `False`). `verify_certs=False`, `ca_certs` and `ssl_context` raise `ValueError`; use `client_cert`, `client_key` and `ssl_version` instead. The pin is taken on the first request and kept: pin the CA Elasticsearch prints at startup, or restart when a pinned leaf rotates. The requests node dials the probe through the same http:// proxy as the request; an https:// proxy raises `TlsError`. `HttpxHttpNode` still refuses pinning.
