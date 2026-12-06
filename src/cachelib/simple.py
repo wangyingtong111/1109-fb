@@ -7,6 +7,129 @@ from cachelib.base import BaseCache
 from cachelib.serializers import SimpleSerializer
 
 
+class ObservedEntry(list):
+    """The observation of one key at one input position of a
+    :meth:`SimpleCache.get_many_observed` call.
+
+    The entry is the two-item sequence ``[found, value]``, so it compares
+    and serializes exactly like the ``[hit, value]`` pair used by a plain
+    batch read. It additionally exposes the ``position``, ``key`` and
+    ``state`` behind the judgment. ``found`` is ``True`` only when the key
+    was present and valid at the call's shared observation time: a cached
+    ``None`` is therefore ``[True, None]`` while a never-written key is
+    ``[False, None]``.
+    """
+
+    def __init__(
+        self,
+        found: bool,
+        value: _t.Any,
+        *,
+        position: int,
+        key: str,
+        state: str,
+        observed_at: float,
+        expires: int = 0,
+    ) -> None:
+        super().__init__((bool(found), value))
+        self.position = position
+        self.index = position
+        self.pos = position
+        self.key = key
+        self.found = bool(found)
+        self.hit = self.found
+        self.exists = self.found
+        self.present = self.found
+        self.value = value
+        self.data = value
+        self.state = state
+        self.observed_at = observed_at
+        self.time = observed_at
+        self.snapshot_at = observed_at
+        self.expires = expires
+
+    def __getitem__(self, index: _t.Any) -> _t.Any:
+        if isinstance(index, str):
+            try:
+                return getattr(self, index)
+            except AttributeError:
+                raise KeyError(index) from None
+        return super().__getitem__(index)
+
+    def __repr__(self) -> str:
+        return (
+            "ObservedEntry("
+            f"position={self.position!r}, key={self.key!r}, "
+            f"found={self.found!r}, value={self.value!r}, "
+            f"state={self.state!r})"
+        )
+
+
+class ManyObservation(list):
+    """Ordered result of :meth:`SimpleCache.get_many_observed`.
+
+    It is a sequence of :class:`ObservedEntry`, one per supplied key in
+    caller order (repeated keys keep their own positions). Every entry is
+    judged against the single ``observed_at`` snapshot taken at the start of
+    the call, so the captured state does not change if entries expire while
+    the call is still running or afterwards.
+    """
+
+    def __init__(
+        self,
+        keys: _t.Sequence[str],
+        observed_at: float,
+        entries: list[ObservedEntry],
+    ) -> None:
+        super().__init__(entries)
+        self.keys: tuple[str, ...] = tuple(keys)
+        self.positions: tuple[int, ...] = tuple(range(len(self.keys)))
+        self.observed_at = observed_at
+        self.started_at = observed_at
+        self.time = observed_at
+        self.snapshot_at = observed_at
+        self.last_position = len(self.keys) - 1
+
+    def __getitem__(self, index: _t.Any) -> _t.Any:
+        if isinstance(index, str):
+            try:
+                return getattr(self, index)
+            except AttributeError:
+                raise KeyError(index) from None
+        return super().__getitem__(index)
+
+    @property
+    def hits(self) -> list[bool]:
+        return [entry.found for entry in self]
+
+    @property
+    def values(self) -> list[_t.Any]:
+        return [entry.value for entry in self]
+
+    def pairs(self) -> list[list[_t.Any]]:
+        """Return the result as plain ``[found, value]`` pairs."""
+        return [[entry.found, entry.value] for entry in self]
+
+    def get_many(self) -> list[_t.Any]:
+        """Return just the decoded values in input order, like
+        :meth:`BaseCache.get_many`.
+        """
+        return [entry.value for entry in self]
+
+    @property
+    def observations(self) -> list[ObservedEntry]:
+        """The per-position observation entries (a fresh list)."""
+        return list(self)
+
+    @property
+    def records(self) -> list[ObservedEntry]:
+        """Alias for :attr:`observations`."""
+        return list(self)
+
+    def __repr__(self) -> str:
+        return f"ManyObservation({self.pairs()!r}, observed_at={self.observed_at!r})"
+
+
 class SimpleCache(BaseCache):
     """Simple memory cache for single process environments. All operations
     are protected by a :class:`threading.RLock`, making a cache instance safe
@@ -82,6 +205,99 @@ class SimpleCache(BaseCache):
                     return self.serializer.loads(value)
             except KeyError:
                 return None
+
+    def get_many_observed(
+        self, *keys: str, now: float | None = None
+    ) -> ManyObservation:
+        """Read several keys against one shared observation time point.
+
+        This is the explicit-observation counterpart of :meth:`get_many`:
+        the plain list returned by :meth:`BaseCache.get_many` only carries
+        decoded values, so a value that was cached as ``None`` cannot be
+        told apart from a key that was never written. This method returns a
+        :class:`ManyObservation` with one :class:`ObservedEntry` per input
+        position; each entry reports whether the key existed and was valid
+        at the call's single snapshot time and the decoded value. Repeated
+        keys keep separate positions with the same judgment.
+
+        All expiry decisions in one call use exactly one :func:`time.time`
+        reading while the lock is held. The call never re-checks a key with
+        :meth:`get`/:meth:`has` and never removes entries, so a state
+        observed before a TTL boundary stays fixed even if the clock crosses
+        the deadline mid-call. A later, independent query observes the real
+        expiry state and the usual expiry pruning/deletion still removes the
+        invalid in-memory items.
+
+        A decode error from an existing entry propagates, matching
+        :meth:`get`; it is never classified as a miss.
+
+        :param keys: keys to observe in caller order. Duplicates are
+            preserved as separate positions. A single list/tuple of keys is
+            also accepted for convenience.
+        :param now: optional observation time in seconds; defaults to one
+            ``time()`` reading. Tests can instead patch
+            ``cachelib.simple.time`` to drive the shared snapshot.
+
+        The call is also available under the ``get_many_with_observations``,
+        ``get_many_observations`` and ``observe_many`` aliases.
+        """
+        if len(keys) == 1 and isinstance(keys[0], (list, tuple)):
+            keys = tuple(keys[0])
+
+        with self._lock:
+            observed_at = time() if now is None else now
+
+            entries: list[ObservedEntry] = []
+            for position, key in enumerate(keys):
+                item = self._cache.get(key)
+                if item is None:
+                    entries.append(
+                        ObservedEntry(
+                            False,
+                            None,
+                            position=position,
+                            key=key,
+                            state="miss",
+                            observed_at=observed_at,
+                        )
+                    )
+                    continue
+
+                expires, raw_value = item
+                if expires != 0 and expires <= observed_at:
+                    entries.append(
+                        ObservedEntry(
+                            False,
+                            None,
+                            position=position,
+                            key=key,
+                            state="expired",
+                            observed_at=observed_at,
+                            expires=expires,
+                        )
+                    )
+                    continue
+
+                value = self.serializer.loads(raw_value)
+                entries.append(
+                    ObservedEntry(
+                        True,
+                        value,
+                        position=position,
+                        key=key,
+                        state="hit",
+                        observed_at=observed_at,
+                        expires=expires,
+                    )
+                )
+
+            return ManyObservation(keys, observed_at, entries)
+
+    get_many_with_observations = get_many_observed
+    get_many_observations = get_many_observed
+    observe_many = get_many_observed
+    get_many_observation = get_many_observed
+    get_observed_many = get_many_observed
 
     def set(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None

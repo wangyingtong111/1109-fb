@@ -1,3 +1,14 @@
+Unreleased
+----------
+
+- Add ``SimpleCache.get_many_observed`` returning a ``ManyObservation`` of
+  ``ObservedEntry`` records. All keys in one call are judged against a single
+  snapshot time, and each input position reports whether the key was present
+  and valid together with the decoded value, so a cached ``None`` is distinct
+  from a miss and a TTL boundary crossed during the call does not alter the
+  observed state. The list-returning ``get_many`` API is unchanged.
+
+
 Version 0.17.2
 --------------
 

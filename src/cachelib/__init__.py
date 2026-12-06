@@ -10,6 +10,8 @@ from cachelib.mongodb import MongoDbCache
 from cachelib.redis import RedisCache
 from cachelib.redis import RedisClusterCache
 from cachelib.redis import RedisSentinelCache
+from cachelib.simple import ManyObservation
+from cachelib.simple import ObservedEntry
 from cachelib.simple import SimpleCache
 from cachelib.uwsgi import UWSGICache
 from cachelib.valkey import ValkeyCache
@@ -18,6 +20,8 @@ __all__ = [
     "BaseCache",
     "NullCache",
     "SimpleCache",
+    "ManyObservation",
+    "ObservedEntry",
     "DynamoDbCache",
     "FileSystemCache",
     "GoogleCloudStorageCache",
