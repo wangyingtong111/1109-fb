@@ -12,6 +12,7 @@ from optuna import distributions
 from optuna import logging
 from optuna import pruners
 from optuna._deprecated import deprecated_func
+from optuna._experimental import experimental_func
 from optuna._warnings import optuna_warn
 from optuna.distributions import BaseDistribution
 from optuna.distributions import CategoricalChoiceType
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 
 _logger = logging.get_logger(__name__)
 _suggest_deprecated_msg = "Use suggest_float{args} instead."
+_CHECKPOINT_RESUME_KEY = "optuna:checkpoint_resume"
 
 
 class Trial(BaseTrial):
@@ -69,6 +71,8 @@ class Trial(BaseTrial):
         self.relative_search_space: dict[str, BaseDistribution] | None = None
         self._relative_params: dict[str, Any] | None = None
         self._fixed_params = self._cached_frozen_trial.system_attrs.get("fixed_params", {})
+        self._resume_checkpoint_step: int | None = None
+        self._resume_attempt = 0
 
     @property
     def relative_params(self) -> dict[str, Any]:
@@ -429,6 +433,12 @@ class Trial(BaseTrial):
             from the second time are ignored.
 
         .. note::
+            If :func:`~optuna.trial.Trial.resume_from_checkpoint` has been called for this
+            trial, steps beyond the checkpoint follow the takeover rules described there:
+            the resuming process replaces the unconfirmed values, and late reports from the
+            previous process are ignored.
+
+        .. note::
             :func:`~optuna.trial.Trial.report` does not support multi-objective
             optimization.
 
@@ -500,6 +510,50 @@ class Trial(BaseTrial):
         if step < 0:
             raise ValueError(f"`{step=}` must be non-negative.")
 
+        resume_metadata = self._get_checkpoint_resume_metadata()
+
+        if resume_metadata is not None:
+            checkpoint_step = resume_metadata["checkpoint_step"]
+            if step > checkpoint_step and self._resume_attempt < resume_metadata["attempt"]:
+                # This handle belongs to an attempt that has been taken over. Its report
+                # arrives too late to enter the window owned by the resuming attempt, so it
+                # is recorded as a late report and discarded.
+                resume_metadata["late_reports"].append(
+                    {"step": step, "value": value, "attempt": self._resume_attempt}
+                )
+                self._set_checkpoint_resume_metadata(resume_metadata)
+                optuna_warn(
+                    f"The reported value is ignored because this `{step=}` is beyond the "
+                    f"checkpoint at step {checkpoint_step} from which this trial has been "
+                    "resumed by another attempt."
+                )
+                return
+            if self._resume_checkpoint_step is not None and step > checkpoint_step:
+                # This handle took over the steps beyond the checkpoint.
+                if step in resume_metadata["current_attempt_steps"]:
+                    # Do nothing if already reported by the current attempt.
+                    optuna_warn(
+                        f"The reported value is ignored because this `{step=}` is already "
+                        "reported."
+                    )
+                    return
+                latest_values = self.storage.get_trial(self._trial_id).intermediate_values
+                if step in latest_values:
+                    # Keep the unconfirmed value left by the previous attempt attributable
+                    # to that attempt before replacing it.
+                    resume_metadata["superseded"].append(
+                        {
+                            "step": step,
+                            "value": latest_values[step],
+                            "attempt": resume_metadata["previous_attempt"],
+                        }
+                    )
+                resume_metadata["current_attempt_steps"].append(step)
+                self._set_checkpoint_resume_metadata(resume_metadata)
+                self.storage.set_trial_intermediate_value(self._trial_id, step, value)
+                self._cached_frozen_trial.intermediate_values[step] = value
+                return
+
         if step in self._cached_frozen_trial.intermediate_values:
             # Do nothing if already reported.
             optuna_warn(
@@ -509,6 +563,111 @@ class Trial(BaseTrial):
 
         self.storage.set_trial_intermediate_value(self._trial_id, step, value)
         self._cached_frozen_trial.intermediate_values[step] = value
+
+    @experimental_func("5.2.0")
+    def resume_from_checkpoint(self, checkpoint_step: int) -> None:
+        """Take over this trial's progress reporting by resuming from a checkpoint.
+
+        When a trial's training is restarted from a checkpoint (e.g., after a preemption or
+        a crash), the run records may already contain intermediate values reported beyond
+        the checkpoint by the previously responsible process. Those values do not correspond
+        to any retained checkpoint. Calling this method declares that the current process
+        resumes training from ``checkpoint_step`` and takes over the reporting of all later
+        steps:
+
+        - Intermediate values at steps less than or equal to ``checkpoint_step`` are treated
+          as confirmed history and are left untouched.
+        - The first value reported at each step greater than ``checkpoint_step`` after this
+          call replaces the unconfirmed value left by the previous attempt. The replaced
+          value is kept in the trial's system attrs under the ``"optuna:checkpoint_resume"``
+          key together with the attempt that reported it, so readers can still verify which
+          attempt the original value belonged to.
+        - Reports at steps greater than ``checkpoint_step`` from handles that did not take
+          over (e.g., a late report from the previously responsible process) are ignored
+          with a warning and recorded as late reports under the same key, so they never
+          change the values read by :func:`~optuna.trial.Trial.should_prune`.
+
+        Duplicate reports at the same step within the resuming attempt follow the same
+        behavior as :func:`~optuna.trial.Trial.report` without a resume: only the first
+        value is stored and later ones are ignored with a warning. Trials that never call
+        this method, including all records created before the resume, are unaffected.
+
+        Example:
+
+            .. testcode::
+
+                import optuna
+
+
+                def objective(trial):
+                    # Take over the trial from the checkpoint retained at step 4.
+                    trial.resume_from_checkpoint(4)
+                    for step in range(4, 10):
+                        trial.report(1.0 / (step + 1), step=step)
+                        if trial.should_prune():
+                            raise optuna.TrialPruned()
+                    return 0.1
+
+
+                study = optuna.create_study()
+                study.optimize(objective, n_trials=1)
+
+        Args:
+            checkpoint_step:
+                The step of the checkpoint that training resumes from. It must be a
+                non-negative integer. Intermediate values reported at steps greater than
+                this value are considered unconfirmed and may be replaced by the resuming
+                attempt.
+        """
+
+        try:
+            # For convenience, we allow a step that can be cast to `int`.
+            checkpoint_step = int(checkpoint_step)
+        except (TypeError, ValueError):
+            message = (
+                f"The `checkpoint_step` argument is of type '{type(checkpoint_step)}' "
+                "but supposed to be an int."
+            )
+            raise TypeError(message) from None
+
+        if checkpoint_step < 0:
+            raise ValueError(f"`{checkpoint_step=}` must be non-negative.")
+
+        metadata = self._get_checkpoint_resume_metadata()
+        if metadata is None:
+            metadata = {
+                "checkpoint_step": checkpoint_step,
+                "attempt": 1,
+                "previous_attempt": 0,
+                "current_attempt_steps": [],
+                "superseded": [],
+                "late_reports": [],
+            }
+            self._set_checkpoint_resume_metadata(metadata)
+        elif metadata["checkpoint_step"] != checkpoint_step:
+            # A later resume from another checkpoint starts a new attempt.
+            metadata["previous_attempt"] = metadata["attempt"]
+            metadata["attempt"] += 1
+            metadata["checkpoint_step"] = checkpoint_step
+            metadata["current_attempt_steps"] = []
+            self._set_checkpoint_resume_metadata(metadata)
+        # Otherwise, this handle rejoins the current attempt (e.g., after a reconnect).
+
+        self._resume_checkpoint_step = checkpoint_step
+        self._resume_attempt = metadata["attempt"]
+        self._cached_frozen_trial = self.storage.get_trial(self._trial_id)
+
+    def _get_checkpoint_resume_metadata(self) -> dict[str, Any] | None:
+        metadata = self.storage.get_trial_system_attrs(self._trial_id).get(
+            _CHECKPOINT_RESUME_KEY
+        )
+        if metadata is None:
+            return None
+        return copy.deepcopy(metadata)
+
+    def _set_checkpoint_resume_metadata(self, metadata: dict[str, Any]) -> None:
+        self.storage.set_trial_system_attr(self._trial_id, _CHECKPOINT_RESUME_KEY, metadata)
+        self._cached_frozen_trial.system_attrs[_CHECKPOINT_RESUME_KEY] = copy.deepcopy(metadata)
 
     def should_prune(self) -> bool:
         """Suggest whether the trial should be pruned or not.

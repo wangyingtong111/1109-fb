@@ -28,6 +28,7 @@ from optuna.testing.tempfile_pool import NamedTemporaryFilePool
 from optuna.trial import FrozenTrial
 from optuna.trial import Trial
 from optuna.trial import TrialState
+from optuna.trial._trial import _CHECKPOINT_RESUME_KEY
 from optuna.trial._trial import _LazyTrialSystemAttrs
 
 
@@ -650,6 +651,102 @@ def test_report_warning() -> None:
     # Warn if multiple times call report method at the same step
     with pytest.warns(UserWarning):
         trial.report(1, 1)
+
+
+def test_report_takeover_after_resume_from_checkpoint() -> None:
+    study = create_study()
+    trial = study.ask()
+    trial_id = trial._trial_id
+
+    # The previous process reports two consecutive steps, but only the earlier one is
+    # backed by a retained checkpoint.
+    trial.report(0.4, step=4)
+    trial.report(0.5, step=5)
+
+    # A new process takes over from the checkpoint at step 4 and reports a new value for
+    # the later step, replacing the unconfirmed one.
+    resumed_trial = Trial(study, trial_id)
+    resumed_trial.resume_from_checkpoint(4)
+    resumed_trial.report(0.6, step=5)
+
+    # A late report from the previous process for the same step is explicitly discarded
+    # and does not change the values that `should_prune` reads.
+    late_trial = Trial(study, trial_id)
+    with pytest.warns(UserWarning):
+        late_trial.report(0.7, step=5)
+
+    frozen_trial = study.trials[0]
+    assert frozen_trial.intermediate_values == {4: 0.4, 5: 0.6}
+    assert resumed_trial._get_latest_trial().intermediate_values == {4: 0.4, 5: 0.6}
+
+    # The displaced value and the late report remain attributable to the previous attempt.
+    metadata = frozen_trial.system_attrs[_CHECKPOINT_RESUME_KEY]
+    assert metadata["checkpoint_step"] == 4
+    assert metadata["attempt"] == 1
+    assert metadata["superseded"] == [{"step": 5, "value": 0.5, "attempt": 0}]
+    assert metadata["late_reports"] == [{"step": 5, "value": 0.7, "attempt": 0}]
+
+
+def test_report_duplicate_after_resume_from_checkpoint() -> None:
+    study = create_study()
+    trial = study.ask()
+    trial_id = trial._trial_id
+
+    trial.report(0.5, step=5)
+
+    resumed_trial = Trial(study, trial_id)
+    resumed_trial.resume_from_checkpoint(4)
+    resumed_trial.report(0.6, step=5)
+
+    # A duplicate report at the same step within the resuming attempt keeps the first
+    # value, following the same behavior as a report without a takeover.
+    with pytest.warns(UserWarning):
+        resumed_trial.report(0.7, step=5)
+    assert study.trials[0].intermediate_values == {5: 0.6}
+
+    # A reconnected handle of the resuming process rejoins the same attempt: it can report
+    # new steps beyond the checkpoint, but cannot report the same step twice.
+    rejoined_trial = Trial(study, trial_id)
+    rejoined_trial.resume_from_checkpoint(4)
+    with pytest.warns(UserWarning):
+        rejoined_trial.report(0.8, step=5)
+    rejoined_trial.report(0.9, step=6)
+
+    frozen_trial = study.trials[0]
+    assert frozen_trial.intermediate_values == {5: 0.6, 6: 0.9}
+    metadata = frozen_trial.system_attrs[_CHECKPOINT_RESUME_KEY]
+    assert metadata["attempt"] == 1
+    assert metadata["superseded"] == [{"step": 5, "value": 0.5, "attempt": 0}]
+
+
+def test_report_confirmed_history_after_resume_from_checkpoint() -> None:
+    study = create_study()
+    trial = study.ask()
+    trial_id = trial._trial_id
+
+    trial.report(0.4, step=4)
+
+    resumed_trial = Trial(study, trial_id)
+    resumed_trial.resume_from_checkpoint(4)
+
+    # Confirmed history is not overwritten even by the resuming process.
+    with pytest.warns(UserWarning):
+        resumed_trial.report(0.5, step=4)
+    assert study.trials[0].intermediate_values == {4: 0.4}
+
+
+def test_resume_from_checkpoint_invalid_step() -> None:
+    study = create_study()
+    trial = study.ask()
+
+    with pytest.raises(TypeError):
+        trial.resume_from_checkpoint(None)  # type: ignore
+
+    with pytest.raises(TypeError):
+        trial.resume_from_checkpoint("foo")  # type: ignore
+
+    with pytest.raises(ValueError):
+        trial.resume_from_checkpoint(-1)
 
 
 def test_suggest_with_multi_objectives() -> None:
