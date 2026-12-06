@@ -220,6 +220,7 @@ class AbstractRunner(ABC):
         self._set_manager_datasets(catalog)
 
         load_counts = Counter(chain.from_iterable(n.inputs for n in pipeline.nodes))
+        release_groups = _build_release_groups(catalog, pipeline.datasets())
         node_dependencies = pipeline.node_dependencies
         todo_nodes = set(node_dependencies.keys())
         done_nodes: set[Node] = set()
@@ -246,7 +247,9 @@ class AbstractRunner(ABC):
                 self._logger.info(
                     "Completed %d out of %d tasks", len(done_nodes), len(nodes)
                 )
-                self._release_datasets(node, catalog, load_counts, pipeline)
+                self._release_datasets(
+                    node, catalog, load_counts, pipeline, release_groups
+                )
 
             return  # Exit early since everything runs sequentially
 
@@ -281,7 +284,9 @@ class AbstractRunner(ABC):
                     self._logger.info(
                         "Completed %d out of %d tasks", len(done_nodes), len(nodes)
                     )
-                    self._release_datasets(node, catalog, load_counts, pipeline)
+                    self._release_datasets(
+                        node, catalog, load_counts, pipeline, release_groups
+                    )
 
     @staticmethod
     def _raise_runtime_error(
@@ -349,15 +354,42 @@ class AbstractRunner(ABC):
         catalog: CatalogProtocol | SharedMemoryCatalogProtocol,
         load_counts: dict,
         pipeline: Pipeline,
+        release_groups: dict[str, set[str]] | None = None,
     ) -> None:
-        """Decrement dataset load counts and release any datasets we've finished with"""
-        for dataset in node.inputs:
-            load_counts[dataset] -= 1
-            if load_counts[dataset] < 1 and dataset not in pipeline.inputs():
-                catalog.release(dataset)
-        for dataset in node.outputs:
-            if load_counts[dataset] < 1 and dataset not in pipeline.outputs():
-                catalog.release(dataset)
+        """Decrement dataset load counts and release datasets we've finished with.
+
+        Logical dataset names are what the runner graph sees, but the catalog
+        may point several of them at the same physical dataset object.  A
+        physical resource is only released once every name in its release
+        group has finished, and only when none of those names is still held
+        as a pipeline input or output.  Groups with a single name keep the
+        previous "release with the last load" behaviour.
+        """
+        released: set[Any] = set()
+        retained = pipeline.inputs() | pipeline.outputs()
+
+        def _candidates() -> list[str]:
+            candidates = []
+            for dataset in node.inputs:
+                load_counts[dataset] -= 1
+                if load_counts[dataset] < 1 and dataset not in pipeline.inputs():
+                    candidates.append(dataset)
+            for dataset in node.outputs:
+                if load_counts[dataset] < 1 and dataset not in pipeline.outputs():
+                    candidates.append(dataset)
+            return candidates
+
+        for dataset in _candidates():
+            group = _release_group(dataset, release_groups)
+            group_key = frozenset(group)
+            if group_key in released:
+                continue
+            if any(load_counts[name] > 0 for name in group):
+                continue
+            if any(name in retained for name in group):
+                continue
+            catalog.release(dataset)
+            released.add(group_key)
 
     def _validate_catalog(
         self, catalog: CatalogProtocol | SharedMemoryCatalogProtocol
@@ -401,6 +433,103 @@ class AbstractRunner(ABC):
             raise ValueError("max_workers should be positive")
 
         return max_workers
+
+
+_RESOURCE_IDENTITY_ATTRS = (
+    "resource_id",
+    "_resource_id",
+    "release_key",
+    "_release_key",
+    "lease_key",
+    "_lease_key",
+    "shared_resource",
+    "_shared_resource",
+    "shared_buffer",
+    "_shared_buffer",
+    "shared_memory_dataset",
+    "_shared_memory_dataset",
+    "buffer",
+    "_buffer",
+    "resource",
+    "_resource",
+    "storage",
+    "_storage",
+    "shared",
+    "_shared",
+    "_dataset",
+)
+
+_RESOURCE_IDENTITY_METHODS = (
+    "get_resource_id",
+    "get_release_key",
+    "get_lease_key",
+    "resource_identity",
+    "release_identity",
+)
+
+
+def _resource_identity(marker: Any) -> tuple[str, Any]:
+    """Return an identity key for a shared-resource marker."""
+    if isinstance(marker, (str, int, float, bool, bytes)):
+        return ("value", marker)
+    return ("id", id(marker))
+
+
+def _dataset_resource_identity(
+    dataset: Any, dataset_name: str
+) -> tuple[str, Any]:
+    """Resolve the physical resource that backs a logical catalog entry.
+
+    By default a catalog entry is its own resource.  Wrappers that explicitly
+    expose their backing object (for example ``CachedDataset`` or
+    ``SharedMemoryDataset``) let several logical names share that backing
+    object, in which case they must share one release lifetime.
+    """
+    if dataset is None:
+        return ("name", dataset_name)
+
+    for method_name in _RESOURCE_IDENTITY_METHODS:
+        if callable(getattr(type(dataset), method_name, None)):
+            try:
+                marker = getattr(dataset, method_name)()
+            except TypeError:
+                continue
+            if marker is not None:
+                return _resource_identity(marker)
+
+    for attr_name in _RESOURCE_IDENTITY_ATTRS:
+        marker = getattr(dataset, attr_name, None)
+        if marker is not None:
+            return _resource_identity(marker)
+
+    return ("id", id(dataset))
+
+
+def _build_release_groups(
+    catalog: CatalogProtocol | SharedMemoryCatalogProtocol,
+    dataset_names: Collection[str],
+) -> dict[str, set[str]]:
+    """Map each logical name to the names sharing its physical resource."""
+    groups_by_resource: dict[Any, set[str]] = {}
+    for dataset_name in dataset_names:
+        dataset = catalog.get(dataset_name, fallback_to_runtime_pattern=True)
+        resource = _dataset_resource_identity(dataset, dataset_name)
+        groups_by_resource.setdefault(resource, set()).add(dataset_name)
+
+    return {
+        dataset_name: names
+        for names in groups_by_resource.values()
+        for dataset_name in names
+    }
+
+
+def _release_group(
+    dataset_name: str,
+    release_groups: dict[str, set[str]] | None,
+) -> set[str]:
+    if release_groups is None:
+        return {dataset_name}
+    return release_groups.get(dataset_name, {dataset_name})
 
 
 def _find_nodes_to_resume_from(
