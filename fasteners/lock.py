@@ -21,9 +21,21 @@ import collections
 import contextlib
 import functools
 import threading
+import time
 from typing import Optional
 
 from fasteners import _utils
+
+
+UpgradeResult = collections.namedtuple('UpgradeResult',
+                                       ['acquired', 'timed_out', 'observation'])
+UpgradeResult.__doc__ = (
+    "Outcome of an explicit read-to-write upgrade request.\n\n"
+    "    acquired: whether the write lock was obtained.\n"
+    "    timed_out: whether the request gave up after its timeout elapsed.\n"
+    "    observation: opaque token the caller tagged the request with, used\n"
+    "        to identify the read-side observation that was validated."
+)
 
 
 class ReaderWriterLock(object):
@@ -47,6 +59,7 @@ class ReaderWriterLock(object):
         self._writer_entries = 0
         self._pending_writers = collections.deque()
         self._readers = {}
+        self._handoff_results = collections.deque()
         self._cond = condition_cls()
         self._current_thread = current_thread_functor
 
@@ -157,6 +170,111 @@ class ReaderWriterLock(object):
                 if raise_on_not_owned:
                     raise RuntimeError(f"Thread {me} does not own a read lock")
             self._cond.notify_all()
+
+    @property
+    def handoff_result_count(self) -> int:
+        """Number of handoff results produced by completed upgrade requests.
+
+        Each completed :meth:`upgrade_read_lock` request records one result,
+        in completion order. Results are consumed with
+        :meth:`pop_handoff_result`.
+
+        Returns:
+            How many unconsumed handoff results are queued.
+        """
+        with self._cond:
+            return len(self._handoff_results)
+
+    def pop_handoff_result(self):
+        """Pop the oldest recorded upgrade handoff result, if any.
+
+        This never blocks; it lets a coordinator (for example a test or a
+        service layer) inspect the ordered outcomes of explicit
+        read-to-write upgrades.
+
+        Returns:
+            The oldest :class:`UpgradeResult`, or ``None`` if none is queued.
+        """
+        with self._cond:
+            if self._handoff_results:
+                return self._handoff_results.popleft()
+            return None
+
+    def upgrade_read_lock(self, timeout=None, observation=None):
+        """Explicitly upgrade a held read lock into a write lock.
+
+        This is the supported way to move from reading to writing. The
+        caller must hold exactly one read lock. The read lock is released
+        first and the thread then joins the *back* of the pending-writer
+        queue, so writers that were already waiting keep their FIFO
+        position. Because the read lock is dropped before the write lock is
+        taken, the value observed while reading can change in the meantime;
+        the caller must re-check its version once ``acquired`` is true
+        instead of assuming the old observation is still current.
+
+        Automatic escalation through :meth:`acquire_write_lock` /
+        :meth:`write_lock` stays forbidden and continues to raise
+        ``RuntimeError`` for an active reader.
+
+        Args:
+            timeout:
+                Maximum time (seconds) to wait for the write lock. ``None``
+                waits indefinitely.
+            observation:
+                Opaque token identifying the read-side observation this
+                request is based on. It is echoed back in the
+                :class:`UpgradeResult`, including on timeout, so a cancelled
+                caller can tell exactly which observation was abandoned.
+
+        Returns:
+            UpgradeResult: the request outcome. ``acquired`` is true only
+            when the write lock is held by the caller; on timeout both
+            ``acquired`` and the read lock are released.
+
+        Raises:
+            RuntimeError: if the caller does not hold exactly one read
+                lock, already holds a write lock, or is a pending writer.
+        """
+        me = self._current_thread()
+        with self._cond:
+            if self._writer == me:
+                raise RuntimeError("Writer %s can not upgrade a read lock"
+                                   " while holding the write lock" % me)
+            if me not in self._readers:
+                raise RuntimeError("Thread %s can not upgrade without"
+                                   " holding a read lock" % me)
+            if self._readers[me] != 1:
+                raise RuntimeError("Thread %s must hold exactly one read"
+                                   " lock to upgrade" % me)
+
+            # Drop the read capability before requesting the write lock so
+            # that other queued writers are neither blocked nor overtaken.
+            self._readers.pop(me)
+            self._cond.notify_all()
+
+            self._pending_writers.append(me)
+            deadline = None if timeout is None else time.monotonic() + timeout
+            while True:
+                if (len(self._readers) == 0 and self._writer is None
+                        and self._pending_writers[0] == me):
+                    self._writer = self._pending_writers.popleft()
+                    self._writer_entries = 1
+                    result = UpgradeResult(acquired=True, timed_out=False,
+                                           observation=observation)
+                    self._handoff_results.append(result)
+                    return result
+
+                remaining = None
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        self._pending_writers.remove(me)
+                        self._cond.notify_all()
+                        result = UpgradeResult(acquired=False, timed_out=True,
+                                               observation=observation)
+                        self._handoff_results.append(result)
+                        return result
+                self._cond.wait(remaining)
 
     @contextlib.contextmanager
     def read_lock(self):

@@ -24,6 +24,7 @@ from fasteners.lock import locked
 from fasteners.lock import read_locked
 from fasteners.lock import ReaderWriterLock
 from fasteners.lock import try_lock
+from fasteners.lock import UpgradeResult
 from fasteners.lock import write_locked
 from fasteners.process_lock import interprocess_locked
 from fasteners.process_lock import interprocess_read_locked
@@ -39,6 +40,7 @@ __all__ = [
     'read_locked',
     'ReaderWriterLock',
     'try_lock',
+    'UpgradeResult',
     'write_locked',
     'interprocess_locked',
     'interprocess_read_locked',
