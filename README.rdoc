@@ -42,6 +42,22 @@ will maintain stability in master.
 * With the environment variable `RUBYGEMS_MIRROR_ONLY_LATEST=TRUE`,
   rubygems-mirror fetches only the latest release of each gem
 
+=== Conditional requests
+
+When a source confirms a version of a file with an +ETag+ or +Last-Modified+
+response header, rubygems-mirror stores those validators in a
++<file>.validators+ sidecar next to the mirrored file. Subsequent requests for
+the same source reuse that record with +If-None-Match+ and
++If-Modified-Since+, so restoring a backup, moving the mirror directory or
+rewriting identical content no longer changes what is sent to the source.
+
+Records are scoped to their source URI and to each file: switching sources or
+fetching another file never reuses an unrelated record, and a download that
+fails before publication leaves the previously confirmed record untouched. A
+304 response keeps the completed file already on disk. Sources that never
+return validators continue to use the local file modification time and no
+sidecar is created for them.
+
 === Apache configuration for hashdir
 
 When rubygem-mirror is configured with hashdir: true, additional configuration

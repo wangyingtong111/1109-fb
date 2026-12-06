@@ -6,6 +6,7 @@ require 'rubygems/util'
 class Gem::Mirror
   autoload :Fetcher, 'rubygems/mirror/fetcher'
   autoload :Pool, 'rubygems/mirror/pool'
+  autoload :ValidatorStore, 'rubygems/mirror/validator_store'
 
   SPECS_FILES = [ "specs.#{Gem.marshal_version}", "prerelease_specs.#{Gem.marshal_version}", "latest_specs.#{Gem.marshal_version}" ]
 
@@ -14,11 +15,15 @@ class Gem::Mirror
 
   RUBY = 'ruby'
 
-  def initialize(from = DEFAULT_URI, to = DEFAULT_TO, parallelism = nil, retries = nil, skiperror = nil, hashdir = false)
+  def initialize(from = DEFAULT_URI, to = DEFAULT_TO, parallelism = nil, retries = nil, skiperror = nil, hashdir = false, **fetcher_opts)
     @from, @to, @hashdir = from, to, hashdir
-    @fetcher = Fetcher.new :retries => retries, :skiperror => skiperror
+    fetcher_opts[:retries] = retries
+    fetcher_opts[:skiperror] = skiperror
+    @fetcher = Fetcher.new(from, **fetcher_opts)
     @pool = Pool.new(parallelism || 10)
   end
+
+  attr_reader :fetcher
 
   def from(*args)
     File.join(@from, *args)
