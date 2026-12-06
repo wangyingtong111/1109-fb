@@ -5,6 +5,20 @@ import pytest
 from dotenv.parser import Binding, Original, parse_stream
 
 
+class ChunkedStream:
+    def __init__(self, *chunks):
+        self.chunks = list(chunks)
+        self.reads = 0
+
+    def read(self, size=-1):
+        if size <= 0:
+            raise AssertionError("the parser must not read the whole stream")
+        if not self.chunks:
+            return ""
+        self.reads += 1
+        return self.chunks.pop(0)
+
+
 @pytest.mark.parametrize(
     "test_input,expected",
     [
@@ -761,3 +775,35 @@ def test_parse_stream(test_input, expected):
     result = parse_stream(io.StringIO(test_input))
 
     assert list(result) == expected
+
+
+def test_parse_stream_reads_chunks_lazily():
+    test_input = 'a="b\nc"\nd=e\n'
+    stream = ChunkedStream('a="b\n', 'c"\n', "d=e\n")
+    result = parse_stream(stream)
+
+    first = next(result)
+    assert stream.reads == 2
+    assert first == Binding(
+        key="a",
+        value="b\nc",
+        original=Original(string='a="b\nc"\n', line=1),
+        error=False,
+    )
+
+    second = next(result)
+    assert stream.reads == 3
+    assert second == Binding(
+        key="d",
+        value="e",
+        original=Original(string="d=e\n", line=3),
+        error=False,
+    )
+
+
+def test_parse_stream_recovers_after_unterminated_value():
+    test_input = 'a="b\nc=d\ne=f\n'
+    stream = ChunkedStream('a="b\nc', "=d\ne", "=f\n")
+    result = list(parse_stream(stream))
+
+    assert result == list(parse_stream(io.StringIO(test_input)))

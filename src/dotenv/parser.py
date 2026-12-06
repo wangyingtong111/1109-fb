@@ -70,12 +70,29 @@ class Error(Exception):
 
 class Reader:
     def __init__(self, stream: IO[str]) -> None:
-        self.string = stream.read().removeprefix("\ufeff")
+        self.stream = stream
+        self.string = ""
+        self.eof = False
+        self._started = False
         self.position = Position.start()
         self.mark = Position.start()
 
     def has_next(self) -> bool:
+        while not self.eof and self.position.chars >= len(self.string):
+            self._read_more()
         return self.position.chars < len(self.string)
+
+    def _read_more(self) -> None:
+        if self.eof:
+            return
+        chunk = self.stream.read(4096)
+        if not chunk:
+            self.eof = True
+            return
+        if not self._started:
+            chunk = chunk.removeprefix("\ufeff")
+            self._started = True
+        self.string += chunk
 
     def set_mark(self) -> None:
         self.mark.set(self.position)
@@ -87,21 +104,55 @@ class Reader:
         )
 
     def peek(self, count: int) -> str:
+        while not self.eof and len(self.string) - self.position.chars < count:
+            self._read_more()
         return self.string[self.position.chars : self.position.chars + count]
 
     def read(self, count: int) -> str:
+        while not self.eof and len(self.string) - self.position.chars < count:
+            self._read_more()
         result = self.string[self.position.chars : self.position.chars + count]
         if len(result) < count:
             raise Error("read: End of string")
         self.position.advance(result)
         return result
 
-    def read_regex(self, regex: Pattern[str]) -> Sequence[str]:
-        match = regex.match(self.string, self.position.chars)
-        if match is None:
-            raise Error("read_regex: Pattern not found")
-        self.position.advance(self.string[match.start() : match.end()])
-        return match.groups()
+    def read_regex(
+        self, regex: Pattern[str], end_is_definitive: bool = False
+    ) -> Sequence[str]:
+        while True:
+            match = regex.match(self.string, self.position.chars)
+            if match is None:
+                if self.eof:
+                    raise Error("read_regex: Pattern not found")
+                self._read_more()
+                continue
+            if match.end() == self.position.chars and not self.eof:
+                # Optional patterns can match the empty alternative when only
+                # part of their prefix has been buffered, so wait for enough
+                # input to decide.
+                prefix = self.string[self.position.chars :]
+                if regex is _export and "export".startswith(prefix):
+                    self._read_more()
+                    continue
+                if regex is _comment and _whitespace.fullmatch(prefix):
+                    self._read_more()
+                    continue
+            if match.end() == len(self.string) and not self.eof:
+                # A match ending exactly at the end of the buffer may only
+                # exist because the buffer is incomplete. Read another chunk
+                # unless the match proves that it cannot be extended. Quoted
+                # values and keys end on a closing quote, and line-oriented
+                # matches followed by a newline are already complete.
+                matched = self.string[match.start() : match.end()]
+                if not end_is_definitive and not (
+                    matched.endswith("\n")
+                    and regex is not _multiline_whitespace
+                ):
+                    self._read_more()
+                    continue
+            self.position.advance(self.string[match.start() : match.end()])
+            return match.groups()
 
 
 def decode_escapes(regex: Pattern[str], string: str) -> str:
@@ -116,7 +167,7 @@ def parse_key(reader: Reader) -> Optional[str]:
     if char == "#":
         return None
     elif char == "'":
-        (key,) = reader.read_regex(_single_quoted_key)
+        (key,) = reader.read_regex(_single_quoted_key, end_is_definitive=True)
     else:
         (key,) = reader.read_regex(_unquoted_key)
     return key
@@ -130,10 +181,10 @@ def parse_unquoted_value(reader: Reader) -> str:
 def parse_value(reader: Reader) -> str:
     char = reader.peek(1)
     if char == "'":
-        (value,) = reader.read_regex(_single_quoted_value)
+        (value,) = reader.read_regex(_single_quoted_value, end_is_definitive=True)
         return decode_escapes(_single_quote_escapes, value)
     elif char == '"':
-        (value,) = reader.read_regex(_double_quoted_value)
+        (value,) = reader.read_regex(_double_quoted_value, end_is_definitive=True)
         return decode_escapes(_double_quote_escapes, value)
     elif char in ("", "\n", "\r"):
         return ""
