@@ -11,12 +11,25 @@ Connection
 
 .. autoclass:: Connection
     :special-members: __aenter__, __aexit__, __await__
+    :members: submit, submit_execute
 
 Cursors
 -------
 
 .. autoclass:: aiosqlite.cursor.Cursor
     :special-members: __aiter__, __anext__, __aenter__, __aexit__
+
+Receipts
+--------
+
+.. autoclass:: aiosqlite.receipt.Receipt
+    :members:
+
+.. autoclass:: aiosqlite.receipt.OperationState
+    :members:
+
+.. autoclass:: aiosqlite.receipt.TransactionRecord
+    :members:
 
 Errors
 ------

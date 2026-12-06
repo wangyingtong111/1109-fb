@@ -18,8 +18,9 @@ from warnings import warn
 
 from .context import contextmanager
 from .cursor import Cursor
+from .receipt import Receipt, TransactionRecord
 
-__all__ = ["connect", "Connection", "Cursor"]
+__all__ = ["connect", "Connection", "Cursor", "Receipt"]
 
 AuthorizerCallback = Callable[[int, str, str, str, str], int]
 
@@ -42,37 +43,8 @@ def set_exception(fut: asyncio.Future, e: BaseException) -> None:
 
 
 _STOP_RUNNING_SENTINEL = object()
-_TxQueue = SimpleQueue[tuple[Optional[asyncio.Future], Callable[[], Any]]]
-
-
-def _connection_worker_thread(tx: _TxQueue):
-    """
-    Execute function calls on a separate thread.
-
-    :meta private:
-    """
-    while True:
-        # Continues running until all queue items are processed,
-        # even after connection is closed (so we can finalize all
-        # futures)
-
-        future, function = tx.get()
-
-        try:
-            LOG.debug("executing %s", function)
-            result = function()
-
-            if future:
-                future.get_loop().call_soon_threadsafe(set_result, future, result)
-            LOG.debug("operation %s completed", function)
-
-            if result is _STOP_RUNNING_SENTINEL:
-                break
-
-        except BaseException as e:  # noqa B036
-            LOG.debug("returning exception %s", e)
-            if future:
-                future.get_loop().call_soon_threadsafe(set_exception, future, e)
+_TxItem = tuple[Optional[asyncio.Future], Callable[[], Any], Optional[Receipt]]
+_TxQueue = SimpleQueue[_TxItem]
 
 
 class Connection:
@@ -87,13 +59,93 @@ class Connection:
         self._connector = connector
         self._tx: _TxQueue = SimpleQueue()
         self._iter_chunk_size = iter_chunk_size
-        self._thread = Thread(target=_connection_worker_thread, args=(self._tx,))
+        self._thread = Thread(target=self._run_worker)
+
+        # Transaction ledger, touched only by the worker thread.
+        self._tx_serial = 0
+        self._tx_open = False
+        self._tx_current: Optional[TransactionRecord] = None
 
         if loop is not None:
             warn(
                 "aiosqlite.Connection no longer uses the `loop` parameter",
                 DeprecationWarning,
             )
+
+    def _run_worker(self) -> None:
+        """
+        Execute queued functions on a dedicated thread.
+
+        Continues running until every queued item is processed, even after the
+        connection is closed so pending futures can be finalized.
+        """
+        while True:
+            future, function, receipt = self._tx.get()
+
+            if receipt is not None and not receipt._mark_started():
+                # Cancelled while still queued: keep FIFO position but never
+                # touch SQLite so the operation cannot start behind the back
+                # of the waiter that revoked it.
+                continue
+
+            try:
+                LOG.debug("executing %s", function)
+                result = function()
+
+                if receipt is not None:
+                    receipt._attach_transaction(self._note_transaction())
+                    receipt._succeed(result)
+
+                if future:
+                    future.get_loop().call_soon_threadsafe(
+                        set_result, future, result
+                    )
+                LOG.debug("operation %s completed", function)
+
+                if result is _STOP_RUNNING_SENTINEL:
+                    break
+
+            except BaseException as e:  # noqa B036
+                LOG.debug("returning exception %s", e)
+                if receipt is not None:
+                    receipt._fail(e)
+                if future:
+                    future.get_loop().call_soon_threadsafe(
+                        set_exception, future, e
+                    )
+
+    def _note_transaction(self) -> Optional[TransactionRecord]:
+        """
+        Attribute a completed operation to the connection's transaction.
+
+        Runs only on the worker thread, which is also the only place the
+        sqlite3 connection and its transaction state change.
+        """
+        if self._connection is None or not self._connection.in_transaction:
+            self._tx_open = False
+            self._tx_current = None
+            return None
+
+        if not self._tx_open or self._tx_current is None:
+            self._tx_serial += 1
+            self._tx_current = TransactionRecord(self._tx_serial)
+            self._tx_open = True
+
+        return self._tx_current
+
+    def _commit(self) -> None:
+        self._conn.commit()
+        if self._tx_current is not None:
+            self._tx_current.committed = True
+        self._tx_open = False
+        self._tx_current = None
+
+    def _rollback(self) -> None:
+        self._conn.rollback()
+        if self._tx_current is not None:
+            self._tx_current.rolled_back = True
+        self._tx_open = False
+        self._tx_current = None
 
     def __del__(self):
         if self._connection is None:
@@ -128,7 +180,7 @@ class Connection:
         except Exception:
             future = None
 
-        self._tx.put_nowait((future, close_and_stop))
+        self._tx.put_nowait((future, close_and_stop, None))
         return future
 
     @property
@@ -155,16 +207,56 @@ class Connection:
         function = partial(fn, *args, **kwargs)
         future = asyncio.get_event_loop().create_future()
 
-        self._tx.put_nowait((future, function))
+        self._tx.put_nowait((future, function, None))
 
         return await future
+
+    def submit(
+        self, fn: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> Receipt:
+        """
+        Queue ``fn`` for the worker thread and return a retainable receipt.
+
+        Unlike awaiting :meth:`_execute`, the receipt keeps track of the
+        operation after the submitting task is cancelled: it distinguishes an
+        operation revoked before it started from one that already entered
+        SQLite, and records its transaction's eventual commit or rollback.
+        """
+        if not self._running or not self._connection:
+            raise ValueError("Connection closed")
+
+        function = partial(fn, *args, **kwargs)
+        future: asyncio.Future = asyncio.get_event_loop().create_future()
+        receipt = Receipt(future)
+        self._tx.put_nowait((None, function, receipt))
+        return receipt
+
+    def submit_execute(
+        self,
+        sql: str,
+        parameters: Optional[Iterable[Any]] = None,
+    ) -> Receipt:
+        """
+        Queue a SQL statement and return a retainable receipt.
+
+        The raw sqlite3 cursor is available through ``receipt.result`` once
+        the statement succeeds; existing :meth:`execute` usage and its cursor
+        proxy are unchanged.
+        """
+        if parameters is None:
+            parameters = []
+        future: asyncio.Future = asyncio.get_event_loop().create_future()
+        receipt = Receipt(future, sql=sql, parameters=parameters)
+        function = partial(self._conn.execute, sql, parameters)
+        self._tx.put_nowait((None, function, receipt))
+        return receipt
 
     async def _connect(self) -> "Connection":
         """Connect to the actual sqlite database."""
         if self._connection is None:
             try:
                 future = asyncio.get_event_loop().create_future()
-                self._tx.put_nowait((future, self._connector))
+                self._tx.put_nowait((future, self._connector, None))
                 self._connection = await future
             except BaseException:
                 self.stop()
@@ -190,11 +282,11 @@ class Connection:
 
     async def commit(self) -> None:
         """Commit the current transaction."""
-        await self._execute(self._conn.commit)
+        await self._execute(self._commit)
 
     async def rollback(self) -> None:
         """Roll back the current transaction."""
-        await self._execute(self._conn.rollback)
+        await self._execute(self._rollback)
 
     async def close(self) -> None:
         """Complete queued queries/cursors and close the connection."""

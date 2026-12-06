@@ -55,6 +55,37 @@ aiosqlite also replicates most of the advanced features of ``sqlite3``:
         assert db.total_changes > 0
 
 
+Retainable receipts
+~~~~~~~~~~~~~~~~~~~
+
+When a waiting task is cancelled, it can no longer tell whether its queued
+write was removed before reaching SQLite or had already started running.
+Writers that need a definitive answer can opt in with
+``Connection.submit`` or ``Connection.submit_execute``, which return a
+``Receipt`` instead of blocking for the result:
+
+.. code-block:: python
+
+    receipt = db.submit_execute("INSERT INTO some_table ...")
+    try:
+        await receipt.wait()
+    except asyncio.CancelledError:
+        if receipt.revoked:
+            ...  # never reached the worker thread
+        else:
+            ...  # the SQLite function kept running
+
+    # Inspect the outcome at any later point:
+    receipt.state            # queued / running / revoked / succeeded / failed
+    receipt.started          # did the SQLite function actually run?
+    receipt.result           # sqlite3 cursor, once succeeded
+    receipt.transaction_id   # which transaction the statement belongs to
+    receipt.committed        # whether that transaction was later committed
+
+A revoked operation keeps its place in the queue but is skipped without ever
+touching SQLite. The conventional ``execute`` and cursor APIs are unchanged.
+
+
 Install
 -------
 

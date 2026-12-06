@@ -1,5 +1,6 @@
 README
 test.db*
+aiosqlite/tests/_receipts_tmp/
 html/
 
 # Byte-compiled / optimized / DLL files
