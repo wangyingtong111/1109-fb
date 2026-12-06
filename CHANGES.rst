@@ -1,3 +1,13 @@
+Unreleased
+----------
+
+- Rework ``FileSystemCache.add`` so an expired entry can be claimed like an
+  empty placeholder table slot. Claims are serialized with a per-key lock and
+  only the contender that actually publishes its value returns ``True``, even
+  when multiple processes observe the same expired entry concurrently. ``set``
+  keeps overwriting explicitly, while ``get`` and ``has`` keep treating expired
+  entries as absent.
+
 Version 0.17.2
 --------------
 

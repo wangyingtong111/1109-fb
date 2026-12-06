@@ -46,6 +46,8 @@ class FileSystemCache(BaseCache):
 
     #: used for temporary files by the FileSystemCache
     _fs_transaction_suffix = ".__wz_cache"
+    #: suffix of the per-key lock directories used by :meth:`add`
+    _fs_lock_suffix = ".lock"
     #: keep amount of files in a cache element
     _fs_count_file = "__wz_cache_count"
 
@@ -113,7 +115,11 @@ class FileSystemCache(BaseCache):
 
     def _is_mgmt(self, name: str) -> bool:
         fshash = self._get_filename(self._fs_count_file).split(os.sep)[-1]
-        return name == fshash or name.endswith(self._fs_transaction_suffix)
+        return (
+            name == fshash
+            or name.endswith(self._fs_transaction_suffix)
+            or name.endswith(self._fs_lock_suffix)
+        )
 
     def _list_dir(self) -> _t.Generator[str, None, None]:
         """return a list of (fully qualified) cache filenames"""
@@ -200,6 +206,18 @@ class FileSystemCache(BaseCache):
                 )
                 self._update_count(delta=-i)
                 return False
+        # Locks are excluded from _list_dir; remove any abandoned ones so
+        # a cleared cache directory does not retain claim artifacts.
+        for fname in os.listdir(self._path):
+            if fname.endswith(self._fs_lock_suffix):
+                try:
+                    os.rmdir(os.path.join(self._path, fname))
+                except OSError:
+                    logging.warning(
+                        "Exception raised while removing lock directory '%s'",
+                        fname,
+                        exc_info=True,
+                    )
         self._update_count(value=0)
         return True
 
@@ -215,8 +233,7 @@ class FileSystemCache(BaseCache):
         filename = self._get_filename(key)
         try:
             with self._safe_stream_open(filename, "rb") as f:
-                pickle_time = struct.unpack("I", f.read(4))[0]
-                if pickle_time == 0 or pickle_time >= time():
+                if self._entry_is_current(f):
                     return self.serializer.load(f)
         except FileNotFoundError:
             pass
@@ -228,13 +245,185 @@ class FileSystemCache(BaseCache):
             )
         return None
 
+    def _entry_is_current(self, stream: _t.IO[bytes]) -> bool:
+        """Return whether an open cache entry has not expired.
+
+        The four leading bytes of an entry hold its expiration timestamp;
+        a value of ``0`` means the entry never expires.
+        """
+        pickle_time = struct.unpack("I", stream.read(4))[0]
+        return pickle_time == 0 or pickle_time >= time()
+
+    def _is_free_to_occupy(self, filename: str) -> bool:
+        """Return whether ``filename`` can be claimed by :meth:`add`.
+
+        A missing entry is free, an expired entry (its file may still be
+        on disk) is free, while a current entry is occupied. Entries whose
+        state cannot be determined are treated as occupied so that an
+        unreadable file is never silently replaced.
+        """
+        try:
+            with self._safe_stream_open(filename, "rb") as f:
+                return not self._entry_is_current(f)
+        except FileNotFoundError:
+            return True
+        except (OSError, EOFError, struct.error):
+            logging.warning(
+                "Exception raised while handling cache file '%s'",
+                filename,
+                exc_info=True,
+            )
+            return False
+
+    def _publish(self, tmp: str, filename: str) -> bool:
+        """Atomically move a staged temporary file into place.
+
+        A per-key lock directory serializes contenders: ``mkdir`` fails
+        atomically when another contender holds the lock, so at most one
+        contender publishes. The destination is treated as a placeholder
+        table slot: an expired entry is removed after verifying it is still
+        the same unowned entry, while a current entry appearing in the
+        meantime aborts the claim. No empty placeholder is ever exposed at
+        the destination because :func:`os.replace` moves fully written
+        content in a single step. If an outcome cannot be established (for
+        example when retries are exhausted on a locking filesystem), the
+        actual filesystem state decides: only a file holding our staged
+        content counts as a successful claim.
+        """
+        lock_dir = f"{filename}{self._fs_lock_suffix}"
+        try:
+            if not self._acquire_lock(lock_dir):
+                return False
+            try:
+                if not self._replace_staged(tmp, filename):
+                    return False
+            finally:
+                self._release_lock(lock_dir)
+        except OSError:
+            return False
+
+        return True
+
+    def _acquire_lock(self, lock_dir: str) -> bool:
+        """Atomically acquire the per-key publication lock."""
+        for _ in range(3):
+            try:
+                os.mkdir(lock_dir)
+                return True
+            except FileExistsError:
+                if not self._is_stale_lock(lock_dir):
+                    return False
+                # Only break a lock left behind by a dead contender, and
+                # only when it is still the same abandoned directory.
+                try:
+                    stale_inode = os.stat(lock_dir).st_ino
+                except FileNotFoundError:
+                    continue
+                self._run_safely(os.rmdir, lock_dir)
+                try:
+                    current = os.stat(lock_dir)
+                except FileNotFoundError:
+                    continue
+                if current.st_ino != stale_inode:
+                    return False
+        return False
+
+    def _is_stale_lock(self, lock_dir: str) -> bool:
+        """A lock is stale only when abandoned long before this claim."""
+        try:
+            age = time() - os.stat(lock_dir).st_mtime
+        except OSError:
+            return False
+        return age > 30
+
+    def _release_lock(self, lock_dir: str) -> None:
+        try:
+            os.rmdir(lock_dir)
+        except OSError:
+            logging.warning(
+                "Exception raised while removing lock directory '%s'",
+                lock_dir,
+                exc_info=True,
+            )
+
+    def _replace_staged(self, tmp: str, filename: str) -> bool:
+        """Publish staged content while holding the per-key lock."""
+        with open(tmp, "rb") as staged:
+            expected_header = staged.read(4)
+
+        if os.path.lexists(filename):
+            if not self._is_free_to_occupy(filename):
+                return False
+            try:
+                stale_inode = os.stat(filename).st_ino
+            except FileNotFoundError:
+                stale_inode = None
+            self._run_safely(os.remove, filename)
+            if stale_inode is not None:
+                try:
+                    current = os.stat(filename)
+                except FileNotFoundError:
+                    current = None
+                if current is not None and (
+                    current.st_ino != stale_inode
+                    or not self._is_free_to_occupy(filename)
+                ):
+                    return False
+
+        published = self._run_safely(os.replace, tmp, filename)
+        if published is None:
+            try:
+                # Publication was not confirmed; trust only the observed
+                # state where the destination holds our staged header.
+                with open(filename, "rb") as f:
+                    if f.read(4) != expected_header:
+                        return False
+            except OSError:
+                return False
+        return True
+
     def add(
         self, key: str, value: _t.Any, timeout: int | dt.timedelta | None = None
     ) -> bool:
         filename = self._get_filename(key)
-        if not os.path.exists(filename):
-            return self.set(key, value, timeout)
-        return False
+        existed = os.path.lexists(filename)
+        if not self._is_free_to_occupy(filename):
+            return False
+
+        normalized_timeout = self._normalize_timeout(timeout)
+        tmp = None
+        try:
+            fd, tmp = tempfile.mkstemp(
+                suffix=self._fs_transaction_suffix, dir=self._path
+            )
+            with os.fdopen(fd, "wb") as f:
+                f.write(struct.pack("I", normalized_timeout))
+                self.serializer.dump(value, f)
+
+            if not self._publish(tmp, filename):
+                return False
+
+            self._run_safely(os.chmod, filename, self._mode)
+            fsize = Path(filename).stat().st_size
+        except OSError:
+            logging.warning(
+                "Exception raised while handling cache file '%s'",
+                filename,
+                exc_info=True,
+            )
+            return False
+        else:
+            # An expired entry already contributed to the count, so only a
+            # genuinely new key moves the file counter.
+            if fsize > 0 and not existed:
+                self._update_count(delta=1)
+            return fsize > 0
+        finally:
+            if tmp is not None:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
     def set(
         self,
@@ -297,11 +486,7 @@ class FileSystemCache(BaseCache):
         filename = self._get_filename(key)
         try:
             with self._safe_stream_open(filename, "rb") as f:
-                pickle_time = struct.unpack("I", f.read(4))[0]
-                if pickle_time == 0 or pickle_time >= time():
-                    return True
-                else:
-                    return False
+                return self._entry_is_current(f)
         except FileNotFoundError:  # if there is no file there is no key
             return False
         except (OSError, EOFError, struct.error):
