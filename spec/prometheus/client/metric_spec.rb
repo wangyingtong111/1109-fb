@@ -88,11 +88,47 @@ describe Prometheus::Client::Metric do
 
         expect(counter.values).to eql({test: 'value'} => 0.0)
       end
+
+      it 'resets values that were already recorded' do
+        counter.increment(by: 2, labels: { test: 'value' })
+
+        counter.init_label_set(test: 'value')
+
+        expect(counter.values).to eql({test: 'value'} => 0.0)
+      end
     end
 
     context "without labels" do
       it 'automatically initializes the metric' do
         expect(counter.values).to eql({} => 0.0)
+      end
+    end
+  end
+
+  describe '#init_label_set_if_needed' do
+    context "with labels" do
+      let(:expected_labels) { [:test] }
+
+      it 'initializes unseen label sets and returns the initialized label set' do
+        expect(counter.init_label_set_if_needed(test: 'value')).to eql({ test: 'value' })
+
+        expect(counter.values).to eql({test: 'value'} => 0.0)
+      end
+
+      it 'keeps existing values and returns nil when already initialized' do
+        counter.increment(by: 2, labels: { test: 'value' })
+
+        expect(counter.init_label_set_if_needed(test: 'value')).to be_nil
+        expect(counter.values).to eql({test: 'value'} => 2.0)
+      end
+    end
+
+    context "without labels" do
+      it 'does not reset the automatically initialized label set' do
+        counter.increment
+
+        expect(counter.init_label_set_if_needed({})).to be_nil
+        expect(counter.get).to eql(1.0)
       end
     end
   end

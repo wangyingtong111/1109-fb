@@ -2,7 +2,14 @@
 
 # Unreleased changes
 
-_None outstanding_
+## Small improvements
+
+- Add `init_label_set_if_needed` to all metric types: Like `init_label_set`, but
+    it only initializes the time series that are missing from the store, leaving
+    any recorded observations untouched. This makes it safe to call repeatedly,
+    and from multiple processes, even after observations have been recorded. It
+    returns the initialized label set, or `nil` if the label set was already
+    fully initialized.
 
 # 5.0.0 / 2026-08-30
 

@@ -312,6 +312,8 @@ The time series of a metric are not initialized until something happens. For cou
 
 To get around this problem the client provides the `init_label_set` method that can be used to initialise the time series of a metric for a given label set.
 
+Note that `init_label_set` resets the time series to zero, even if observations have already been recorded for it. If you want to make sure a label set is initialized without wiping existing data - for example, when multiple processes initialize the same label set at startup, and some of them may have started recording already - use `init_label_set_if_needed` instead. It only fills in the time series that are missing (for histograms, it checks every bucket and the sum, not just one of them), and returns the initialized label set, or `nil` if the label set was already fully initialized.
+
 ### Reserved labels
 
 The following labels are reserved by the client library, and attempting to use them in a

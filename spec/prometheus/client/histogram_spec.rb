@@ -136,6 +136,16 @@ describe Prometheus::Client::Histogram do
           { status: 'foo' } => { "2.5" => 0.0, "5" => 0.0, "10" => 0.0, "+Inf" => 0.0, "sum" => 0.0 },
         )
       end
+
+      it 'resets values that were already recorded' do
+        histogram.observe(5, labels: { status: 'bar' })
+
+        histogram.init_label_set(status: 'bar')
+
+        expect(histogram.get(labels: { status: 'bar' })).to eql(
+          "2.5" => 0.0, "5" => 0.0, "10" => 0.0, "+Inf" => 0.0, "sum" => 0.0
+        )
+      end
     end
 
     context "without labels" do
@@ -144,6 +154,63 @@ describe Prometheus::Client::Histogram do
           {} => { "2.5" => 0.0, "5" => 0.0, "10" => 0.0, "+Inf" => 0.0, "sum" => 0.0 },
         )
       end
+    end
+  end
+
+  describe '#init_label_set_if_needed' do
+    let(:expected_labels) { [:state] }
+
+    it 'initializes unseen label sets to a consistent zero state' do
+      expect(histogram.init_label_set_if_needed(state: 'dry')).to eql({ state: 'dry' })
+
+      expect(histogram.values).to eql(
+        { state: 'dry' } => { "2.5" => 0.0, "5" => 0.0, "10" => 0.0, "+Inf" => 0.0, "sum" => 0.0 },
+      )
+    end
+
+    it 'keeps observed data when re-initialized by another program sharing the store' do
+      histogram.init_label_set_if_needed(state: 'run')
+      histogram.observe(3, labels: { state: 'run' })
+      histogram.observe(5, labels: { state: 'run' })
+      histogram.observe(7, labels: { state: 'other' })
+
+      # A second program connecting to the same metric store, initializing
+      # both an already-recorded label set and an unseen one
+      other_program = histogram.with_labels(state: 'run')
+
+      expect(other_program.init_label_set_if_needed({})).to be_nil
+      expect(histogram.init_label_set_if_needed(state: 'dry')).to eql({ state: 'dry' })
+
+      expect(histogram.get(labels: { state: 'run' })).to eql(
+        "2.5" => 0.0, "5" => 2.0, "10" => 2.0, "+Inf" => 2.0, "sum" => 8.0
+      )
+      expect(histogram.get(labels: { state: 'dry' })).to eql(
+        "2.5" => 0.0, "5" => 0.0, "10" => 0.0, "+Inf" => 0.0, "sum" => 0.0
+      )
+
+      # Re-scraping still reports both label sets, and leaves the
+      # already-existing samples of other label sets untouched
+      expect(histogram.values).to eql(
+        { state: 'run' } => { "2.5" => 0.0, "5" => 2.0, "10" => 2.0, "+Inf" => 2.0, "sum" => 8.0 },
+        { state: 'other' } => { "2.5" => 0.0, "5" => 0.0, "10" => 1.0, "+Inf" => 1.0, "sum" => 7.0 },
+        { state: 'dry' } => { "2.5" => 0.0, "5" => 0.0, "10" => 0.0, "+Inf" => 0.0, "sum" => 0.0 },
+      )
+    end
+
+    it 'distinguishes fully initialized label sets from partially recorded ones' do
+      # Observations without initialization only record some of the buckets
+      histogram.observe(4, labels: { state: 'run' })
+
+      expect(histogram.init_label_set_if_needed(state: 'run')).to eql({ state: 'run' })
+      expect(histogram.get(labels: { state: 'run' })).to eql(
+        "2.5" => 0.0, "5" => 1.0, "10" => 1.0, "+Inf" => 1.0, "sum" => 4.0
+      )
+
+      # Once fully initialized, it neither re-initializes nor reports so
+      expect(histogram.init_label_set_if_needed(state: 'run')).to be_nil
+      expect(histogram.get(labels: { state: 'run' })).to eql(
+        "2.5" => 0.0, "5" => 1.0, "10" => 1.0, "+Inf" => 1.0, "sum" => 4.0
+      )
     end
   end
 

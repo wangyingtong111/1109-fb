@@ -101,6 +101,16 @@ describe Prometheus::Client::Summary do
           { status: 'foo' } => { "count" => 0.0, "sum" => 0.0 },
         )
       end
+
+      it 'resets values that were already recorded' do
+        summary.observe(5, labels: { status: 'bar' })
+
+        summary.init_label_set(status: 'bar')
+
+        expect(summary.get(labels: { status: 'bar' })).to eql(
+          "count" => 0.0, "sum" => 0.0
+        )
+      end
     end
 
     context "without labels" do
@@ -109,6 +119,42 @@ describe Prometheus::Client::Summary do
           {} => { "count" => 0.0, "sum" => 0.0 },
         )
       end
+    end
+  end
+
+  describe '#init_label_set_if_needed' do
+    let(:expected_labels) { [:status] }
+
+    it 'initializes unseen label sets to a consistent zero state' do
+      expect(summary.init_label_set_if_needed(status: 'dry')).to eql({ status: 'dry' })
+
+      expect(summary.values).to eql(
+        { status: 'dry' } => { "count" => 0.0, "sum" => 0.0 },
+      )
+    end
+
+    it 'keeps observed data when re-initialized by another program sharing the store' do
+      summary.init_label_set_if_needed(status: 'run')
+      summary.observe(3, labels: { status: 'run' })
+      summary.observe(5, labels: { status: 'run' })
+
+      expect(summary.init_label_set_if_needed(status: 'run')).to be_nil
+      expect(summary.init_label_set_if_needed(status: 'dry')).to eql({ status: 'dry' })
+
+      expect(summary.values).to eql(
+        { status: 'run' } => { "count" => 2.0, "sum" => 8.0 },
+        { status: 'dry' } => { "count" => 0.0, "sum" => 0.0 },
+      )
+    end
+
+    it 'distinguishes fully initialized label sets from partially recorded ones' do
+      # Observations without initialization only record the count and sum
+      summary.observe(4, labels: { status: 'run' })
+
+      expect(summary.init_label_set_if_needed(status: 'run')).to be_nil
+      expect(summary.get(labels: { status: 'run' })).to eql(
+        "count" => 1.0, "sum" => 4.0
+      )
     end
   end
 end

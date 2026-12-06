@@ -43,7 +43,7 @@ module Prometheus
 
         # WARNING: Our internal store can be replaced later by `with_labels`
         # Everything we do after this point needs to still work if @store gets replaced
-        init_label_set({}) if labels.empty?
+        init_label_set_if_needed({}) if labels.empty?
       end
 
       protected def replace_internal_store(new_store)
@@ -75,12 +75,44 @@ module Prometheus
         @store.set(labels: label_set_for(labels), val: 0)
       end
 
+      # Initializes the time series for the given label set to zero, unless
+      # it's already present in the store. Unlike `init_label_set`, this never
+      # resets existing values, so it's safe to call it repeatedly, and from
+      # multiple processes, even after observations have been recorded.
+      #
+      # Returns the initialized label set if any initialization was performed,
+      # or `nil` if the label set was already fully initialized.
+      def init_label_set_if_needed(labels)
+        label_set = label_set_for(labels)
+
+        init_store_label_sets_if_missing(label_set, [label_set])
+      end
+
       # Returns all label sets with their values
       def values
         @store.all_values
       end
 
       private
+
+      # Sets `store_label_sets` to zero in the store, skipping the ones that
+      # are already there. Returns `base_label_set` if anything was
+      # initialized, or `nil` if every label set was already present.
+      def init_store_label_sets_if_missing(base_label_set, store_label_sets)
+        existing_label_sets = @store.all_values
+        missing_label_sets = store_label_sets.reject do |label_set|
+          existing_label_sets.has_key?(label_set)
+        end
+        return nil if missing_label_sets.empty?
+
+        @store.synchronize do
+          missing_label_sets.each do |label_set|
+            @store.set(labels: label_set, val: 0)
+          end
+        end
+
+        base_label_set
+      end
 
       def reserved_labels
         []

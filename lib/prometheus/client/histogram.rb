@@ -124,6 +124,24 @@ module Prometheus
         end
       end
 
+      # Like `init_label_set`, but only initializes the buckets and sum that
+      # are missing from the store, leaving any recorded observations
+      # untouched. A label set is only considered initialized once *all* of
+      # its buckets and its sum are present, so a partially recorded label
+      # set gets completed rather than skipped.
+      #
+      # Returns the initialized label set if any initialization was performed,
+      # or `nil` if the label set was already fully initialized.
+      def init_label_set_if_needed(labels)
+        base_label_set = label_set_for(labels)
+
+        store_label_sets = (buckets + ["+Inf", "sum"]).map do |bucket|
+          base_label_set.merge(le: bucket.to_s)
+        end
+
+        init_store_label_sets_if_missing(base_label_set, store_label_sets)
+      end
+
       private
 
       # Modifies the passed in parameter

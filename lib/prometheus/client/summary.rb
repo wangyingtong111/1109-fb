@@ -59,6 +59,21 @@ module Prometheus
         end
       end
 
+      # Like `init_label_set`, but only initializes the count and sum that are
+      # missing from the store, leaving any recorded observations untouched.
+      #
+      # Returns the initialized label set if any initialization was performed,
+      # or `nil` if the label set was already fully initialized.
+      def init_label_set_if_needed(labels)
+        base_label_set = label_set_for(labels)
+
+        store_label_sets = ["count", "sum"].map do |quantile|
+          base_label_set.merge(quantile: quantile)
+        end
+
+        init_store_label_sets_if_missing(base_label_set, store_label_sets)
+      end
+
       private
 
       def reserved_labels
