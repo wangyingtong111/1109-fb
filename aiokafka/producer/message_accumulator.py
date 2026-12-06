@@ -4,6 +4,7 @@ import copy
 import logging
 import time
 from collections.abc import Sequence
+from typing import NamedTuple, Optional
 
 from aiokafka.errors import (
     KafkaTimeoutError,
@@ -13,7 +14,7 @@ from aiokafka.errors import (
 )
 from aiokafka.listeners import ProducerListener, _collect_callbacks
 from aiokafka.record.default_records import DefaultRecordBatchBuilder
-from aiokafka.structs import RecordMetadata
+from aiokafka.structs import RecordMetadata, TopicPartition
 
 log = logging.getLogger(__name__)
 
@@ -382,6 +383,66 @@ class MessageBatch:
         return self._retry_count
 
 
+class BatchDeliveryResult(NamedTuple):
+    """Final outcome of a single batch observed by a ``DeliveryObserver``."""
+
+    tp: TopicPartition
+    "The real topic-partition the batch was recorded for"
+
+    metadata: Optional[RecordMetadata]
+    "The delivery receipt, None if the batch failed or needed no ack"
+
+    exception: Optional[BaseException]
+    "The failure reason, None if the batch was delivered"
+
+
+class DeliveryObserver:
+    """Passive observation over a fixed scope of batches.
+
+    Created by ``MessageAccumulator.observe_delivery()``. It snapshots the
+    batches pending at creation time and resolves once every one of them
+    reaches a final state. Batches re-enqueued by the sender keep their
+    identity, so retries are tracked transparently and each batch is
+    reported exactly once with its final state.
+    """
+
+    def __init__(self, batches):
+        self._batches = tuple(batches)
+
+    @property
+    def batches(self):
+        """The batches recorded for this observation scope."""
+        return self._batches
+
+    async def wait(self):
+        """Wait for all batches in scope and return their final results.
+
+        Returns a list of ``BatchDeliveryResult``, one per recorded batch.
+        Abandoning this wait (eg. by cancellation) does not cancel the
+        batches themselves: delivery on the sender side continues.
+        """
+        waiters = [batch.future for batch in self._batches]
+        if waiters:
+            # asyncio.wait() never cancels the passed futures, so an
+            # abandoned observation leaves delivery untouched.
+            await asyncio.wait(waiters)
+        results = []
+        for batch in self._batches:
+            future = batch.future
+            if future.cancelled():
+                results.append(
+                    BatchDeliveryResult(batch.tp, None, asyncio.CancelledError())
+                )
+                continue
+            exception = future.exception()
+            metadata = None if exception is not None else future.result()
+            results.append(BatchDeliveryResult(batch.tp, metadata, exception))
+        return results
+
+    def __await__(self):
+        return self.wait().__await__()
+
+
 class MessageAccumulator:
     """Accumulator of messages batched by topic-partition
 
@@ -453,6 +514,23 @@ class MessageAccumulator:
         # transaction
         if waiters:
             await asyncio.wait(waiters)
+
+    def observe_delivery(self):
+        """Define an observation scope over the currently pending batches.
+
+        Returns a ``DeliveryObserver`` that resolves once every batch
+        recorded at this point (queued or already with the sender, including
+        ones the sender will return to the queue for a retry) reaches its
+        final state, reporting the actual per-batch results.
+
+        Unlike ``flush_for_commit()`` this is a passive observation: it does
+        not close any builders nor wake the sender, so data appended after
+        this call is not delivered any earlier, and batches created after
+        this call are left for the next observation scope.
+        """
+        batches = [batch for batches in self._batches.values() for batch in batches]
+        batches.extend(self._pending_batches)
+        return DeliveryObserver(batches)
 
     def fail_all(self, exception):
         # Close all batches with this exception

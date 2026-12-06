@@ -12,6 +12,7 @@ from aiokafka.errors import (
 )
 from aiokafka.producer.message_accumulator import (
     BatchBuilder,
+    DeliveryObserver,
     MessageAccumulator,
     MessageBatch,
 )
@@ -365,3 +366,117 @@ class TestMessageAccumulator(unittest.TestCase):
         self.assertEqual(batch.retry_count, 3)
         self.assertFalse(ma._pending_batches)
         self.assertFalse(ma._batches)
+
+    @run_until_complete
+    async def test_observe_delivery(self):
+        tp0 = TopicPartition("test-topic", 0)
+        tp1 = TopicPartition("test-topic", 1)
+        tp2 = TopicPartition("test-topic", 2)
+
+        def mocked_leader_for_partition(tp):
+            return 0
+
+        cluster = ClusterMetadata(metadata_max_age_ms=10000)
+        cluster.leader_for_partition = mock.MagicMock()
+        cluster.leader_for_partition.side_effect = mocked_leader_for_partition
+
+        ma = MessageAccumulator(cluster, 1000, 0, 30)
+
+        # Empty scope resolves immediately with no results
+        self.assertEqual(await ma.observe_delivery(), [])
+
+        fut0 = await ma.add_message(tp0, None, b"msg for tp@0", timeout=2)
+        fut1 = await ma.add_message(tp1, None, b"msg for tp@1", timeout=2)
+
+        observer = ma.observe_delivery()
+        self.assertIsInstance(observer, DeliveryObserver)
+        self.assertEqual(len(observer.batches), 2)
+
+        # Appended after the scope was defined: left for the next round
+        fut2 = await ma.add_message(tp2, None, b"late msg for tp@2", timeout=2)
+
+        # Sender takes both batches of the scope (and the late one, which
+        # it keeps unfinished for now)
+        batches, _ = ma.drain_by_nodes(ignore_nodes=[])
+        batch0 = batches[0][tp0]
+        batch1 = batches[0][tp1]
+        batch2 = batches[0][tp2]
+
+        # tp0's batch is returned to the queue by the sender for a retry,
+        # tp1's batch completes normally
+        ma.reenqueue(batch0)
+        batch1.done(base_offset=5)
+
+        wait_task = asyncio.create_task(observer.wait())
+        done, _ = await asyncio.wait([wait_task], timeout=0.1)
+        self.assertFalse(bool(done))  # reenqueued batch still pending
+
+        # Sender retries tp0's batch and it ends up failed
+        batches, _ = ma.drain_by_nodes(ignore_nodes=[])
+        self.assertIs(batches[0][tp0], batch0)
+        err = KafkaTimeoutError()
+        batch0.failure(exception=err)
+
+        results = await wait_task
+        self.assertEqual(len(results), 2)
+        by_tp = {res.tp: res for res in results}
+        self.assertEqual(set(by_tp), {tp0, tp1})
+
+        # The reenqueued batch is reported exactly once, with the final
+        # failure reason and its real partition
+        self.assertIs(by_tp[tp0].exception, err)
+        self.assertIsNone(by_tp[tp0].metadata)
+        self.assertEqual(by_tp[tp0].tp, tp0)
+
+        # The successful batch's receipt stays readable
+        self.assertIsNone(by_tp[tp1].exception)
+        self.assertEqual(by_tp[tp1].tp, tp1)
+        self.assertEqual(by_tp[tp1].metadata.partition, 1)
+        self.assertEqual(by_tp[tp1].metadata.offset, 5)
+
+        # Per-message futures keep working as before
+        with self.assertRaises(KafkaTimeoutError):
+            await fut0
+        self.assertEqual((await fut1).offset, 5)
+
+        # The late batch was not part of the first scope, even though it
+        # is still nowhere near delivered...
+        self.assertFalse(fut2.done())
+
+        # ...and is handled by the next observation, all successful here
+        observer2 = ma.observe_delivery()
+        batch2.done(base_offset=0)
+        results2 = await observer2
+        self.assertEqual(len(results2), 1)
+        self.assertEqual(results2[0].tp, tp2)
+        self.assertIsNone(results2[0].exception)
+        self.assertEqual(results2[0].metadata.partition, 2)
+
+    @run_until_complete
+    async def test_observe_delivery_abandoned(self):
+        tp0 = TopicPartition("test-topic", 0)
+
+        def mocked_leader_for_partition(tp):
+            return 0
+
+        cluster = ClusterMetadata(metadata_max_age_ms=10000)
+        cluster.leader_for_partition = mock.MagicMock()
+        cluster.leader_for_partition.side_effect = mocked_leader_for_partition
+
+        ma = MessageAccumulator(cluster, 1000, 0, 30)
+        fut = await ma.add_message(tp0, None, b"msg for tp@0", timeout=2)
+
+        observer = ma.observe_delivery()
+        wait_task = asyncio.create_task(observer.wait())
+        await asyncio.sleep(0)
+
+        # The waiter gives up on the observation...
+        wait_task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await wait_task
+
+        # ...but the batch's delivery on the sender side continues
+        self.assertFalse(fut.done())
+        batches, _ = ma.drain_by_nodes(ignore_nodes=[])
+        batches[0][tp0].done(base_offset=3)
+        self.assertEqual((await fut).offset, 3)
