@@ -4,6 +4,14 @@ require "json"
 
 module ExecJS
   class ExternalRuntime < Runtime
+    # Outcome of a single adapter process.
+    #
+    # +output+ holds everything written to stdout/stderr (the adapter's logs),
+    # +result+ holds the payload delivered through the dedicated result channel
+    # (or +nil+ when the adapter never used it) and +status+ is the real
+    # Process::Status of the process.
+    Run = Struct.new(:output, :result, :status)
+
     class Context < Runtime::Context
       def initialize(runtime, source = "", options = {})
         source = source.encode(Encoding::UTF_8)
@@ -11,8 +19,10 @@ module ExecJS
         @runtime = runtime
         @source  = source
 
-        # Test compile context source
-        exec("")
+        # Test compile context source. This only surfaces explicit program
+        # errors (for example a syntax error); it never validates the result
+        # channel, which is the responsibility of the value/result entries.
+        check_compile
       end
 
       def eval(source, options = {})
@@ -37,7 +47,29 @@ module ExecJS
         end
 
         begin
-          extract_result(@runtime.exec_runtime(filepath), filepath)
+          output = @runtime.exec_runtime(filepath)
+          extract_result(output, filepath)
+        ensure
+          File.unlink(tmpfile)
+        end
+      end
+
+      def exec_result(source, options = {})
+        source = source.encode(Encoding::UTF_8)
+        source = "#{@source}\n#{source}" if @source != ""
+        source = @runtime.compile_source(source)
+
+        tmpfile = write_to_tempfile(source)
+
+        if ExecJS.cygwin?
+          filepath = `cygpath -m #{tmpfile.path}`.rstrip
+        else
+          filepath = tmpfile.path
+        end
+
+        begin
+          run = @runtime.exec_runtime_with_result(filepath)
+          build_result(run, filepath)
         ensure
           File.unlink(tmpfile)
         end
@@ -48,6 +80,35 @@ module ExecJS
       end
 
       protected
+        def check_compile
+          source = @runtime.compile_source(@source)
+          tmpfile = write_to_tempfile(source)
+          filepath = tmpfile.path
+
+          begin
+            run = @runtime.exec_runtime_with_result(filepath)
+            unless run.status.success?
+              raise @runtime.send(:exec_runtime_error, run.output)
+            end
+
+            envelope = parse_envelope(run.result || run.output)
+            status, value, stack = envelope
+            raise program_error(value, stack, filepath) if status == "err"
+          ensure
+            File.unlink(tmpfile)
+          end
+        end
+
+        # Lenient envelope parsing used by the compile check. A disconnected or
+        # malformed result is ignored here; the result entry reports it later.
+        def parse_envelope(payload)
+          return [] if payload.nil? || payload.empty?
+          parsed = ::JSON.parse(payload)
+          parsed.is_a?(Array) ? parsed : [parsed]
+        rescue ::JSON::JSONError
+          []
+        end
+
         # See Tempfile.create on Ruby 2.1
         def create_tempfile(basename)
           tmpfile = nil
@@ -65,25 +126,72 @@ module ExecJS
           tmpfile
         end
 
+        def build_result(run, filename)
+          logs = split_logs(run.output)
+
+          status, value, stack = read_result(run)
+
+          if status == "ok"
+            Result.new(value, logs, run.status)
+          else
+            raise program_error(value, stack, filename)
+          end
+        end
+
+        def read_result(run)
+          channel = run.result
+
+          if channel.nil?
+            raise ExecJS::ResultError,
+              "expected a result but the adapter wrote nothing (process exited #{run.status.exitstatus.inspect})"
+          end
+
+          unless channel.valid_encoding?
+            raise ExecJS::ResultError,
+              "the result stream was disconnected and returned malformed output"
+          end
+
+          begin
+            parsed = ::JSON.parse(channel)
+          rescue ::JSON::JSONError
+            raise ExecJS::ResultError,
+              "the result stream was disconnected before a complete result was delivered"
+          end
+
+          parsed = [parsed] unless parsed.is_a?(Array)
+          parsed
+        end
+
+        def program_error(value, stack, filename)
+          stack ||= ""
+          real_filename = File.realpath(filename)
+          stack = stack.split("\n").map do |line|
+            line.sub(" at ", "")
+                .sub(real_filename, "(execjs)")
+                .sub(filename, "(execjs)")
+                .strip
+          end
+          stack.reject! { |line| ["eval code", "eval code@", "eval@[native code]"].include?(line) }
+          stack.shift unless stack[0].to_s.include?("(execjs)")
+          error_class = value =~ /SyntaxError:/ ? RuntimeError : ProgramError
+          error = error_class.new(value)
+          error.set_backtrace(stack + caller)
+          error
+        end
+
+        def split_logs(output)
+          return [] if output.nil? || output.empty?
+          lines = output.split("\n", -1)
+          lines.pop if lines.last == ""
+          lines
+        end
+
         def extract_result(output, filename)
           status, value, stack = output.empty? ? [] : ::JSON.parse(output)
           if status == "ok"
             value
           else
-            stack ||= ""
-            real_filename = File.realpath(filename)
-            stack = stack.split("\n").map do |line|
-              line.sub(" at ", "")
-                  .sub(real_filename, "(execjs)")
-                  .sub(filename, "(execjs)")
-                  .strip
-            end
-            stack.reject! { |line| ["eval code", "eval code@", "eval@[native code]"].include?(line) }
-            stack.shift unless stack[0].to_s.include?("(execjs)")
-            error_class = value =~ /SyntaxError:/ ? RuntimeError : ProgramError
-            error = error_class.new(value)
-            error.set_backtrace(stack + caller)
-            raise error
+            raise program_error(value, stack, filename)
           end
         end
     end
@@ -165,61 +273,72 @@ module ExecJS
         end
       end
 
-      if ExecJS.windows?
-        def exec_runtime(filename)
-          path = Dir::Tmpname.create(['execjs', 'json']) {}
-          begin
-            command = binary.split(" ") << filename
-            `#{shell_escape(*command)} 2>&1 > #{path}`
-            output = File.open(path, 'rb', **@popen_options) { |f| f.read }
-          ensure
-            File.unlink(path) if path
-          end
+      # Spawns the adapter, capturing its stdout/stderr into a log file and
+      # opening a dedicated result file whose path is handed to the adapter
+      # through EXECJS_RESULT_PATH. Returns a Run describing the real outcome.
+      #
+      # Using files (rather than an extra pipe) keeps the result channel
+      # independent of the log stream on every platform, including Windows, so
+      # JSON emitted purely as log output can never be mistaken for a result.
+      def run_process(filename)
+        output_path = make_tempname(['execjs', 'log'])
+        result_path = make_tempname(['execjs', 'result'])
 
-          if $?.success?
-            output
-          else
-            raise exec_runtime_error(output)
-          end
+        command = binary.split(" ") << filename
+        begin
+          output_file = File.open(output_path, 'wb')
+          pid = spawn(
+            { "EXECJS_RESULT_PATH" => result_path },
+            *command,
+            out: output_file,
+            err: [:child, :out]
+          )
+          Process.wait(pid)
+          status = $?
+        ensure
+          output_file&.close
         end
 
-        def shell_escape(*args)
-          # see http://technet.microsoft.com/en-us/library/cc723564.aspx#XSLTsection123121120120
-          args.map { |arg|
-            arg = %Q("#{arg.gsub('"','""')}") if arg.match(/[&|()<>^ "]/)
-            arg
-          }.join(" ")
-        end
-      elsif RUBY_ENGINE == 'jruby'
-        require 'shellwords'
+        output = read_capture(output_path)
+        result = read_capture(result_path)
 
-        def exec_runtime(filename)
-          command = "#{Shellwords.join(binary.split(' ') << filename)}"
-          io = IO.popen(command, **@popen_options)
-          output = io.read
-          io.close
+        Run.new(output, result, status)
+      ensure
+        File.unlink(output_path) if output_path && File.exist?(output_path)
+        File.unlink(result_path) if result_path && File.exist?(result_path)
+      end
 
-          if $?.success?
-            output
-          else
-            raise exec_runtime_error(output)
-          end
-        end
-      else
-        def exec_runtime(filename)
-          io = IO.popen(binary.split(' ') << filename, **@popen_options)
-          output = io.read
-          io.close
+      # Backwards-compatible entry used by the value-only Context#exec path.
+      # Raises on a failed process exactly like the historical behavior.
+      def exec_runtime(filename)
+        run = run_process(filename)
 
-          if $?.success?
-            output
-          else
-            raise exec_runtime_error(output)
-          end
+        if run.status.success?
+          # Adapters that predate the result channel still print the result as
+          # the single line of stdout; surface that untouched output.
+          run.result || run.output
+        else
+          raise exec_runtime_error(run.output)
         end
       end
+
       # Internally exposed for Context.
       public :exec_runtime
+
+      # Used by the result-aware Context#exec_result path.
+      def exec_runtime_with_result(filename)
+        run_process(filename)
+      end
+      public :exec_runtime_with_result
+
+      def make_tempname(suffix)
+        Dir::Tmpname.create(suffix) {}
+      end
+
+      def read_capture(path)
+        return nil unless File.exist?(path)
+        File.open(path, 'rb', **@popen_options) { |file| file.read }
+      end
 
       def exec_runtime_error(output)
         error = RuntimeError.new(output)

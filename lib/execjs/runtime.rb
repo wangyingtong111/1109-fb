@@ -14,6 +14,12 @@ module ExecJS
         raise NotImplementedError
       end
 
+      # Like #exec, but returns an ExecJS::Result receipt that carries the
+      # value, the adapter logs and the real process status separately.
+      def exec_result(source, options = {})
+        raise NotImplementedError
+      end
+
       # Evaluates the +source+ as an expression and returns the result.
       #
       #   context.eval("1")        # => 1
@@ -48,6 +54,16 @@ module ExecJS
         context.exec(source)
       else
         context.exec(source, options)
+      end
+    end
+
+    def exec_result(source, options = {})
+      context = compile("", options)
+
+      if context.method(:exec_result).arity == 1
+        context.exec_result(source)
+      else
+        context.exec_result(source, options)
       end
     end
 
