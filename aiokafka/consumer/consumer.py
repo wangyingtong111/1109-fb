@@ -21,7 +21,7 @@ from aiokafka.util import commit_structure_validate
 
 from .fetcher import Fetcher, OffsetResetStrategy
 from .group_coordinator import GroupCoordinator, NoGroupCoordinator
-from .subscription_state import SubscriptionState
+from .subscription_state import PauseToken, SubscriptionState
 
 log = logging.getLogger(__name__)
 
@@ -1208,11 +1208,16 @@ class AIOKafkaConsumer:
             )
         return records
 
-    def pause(self, *partitions):
+    def pause(self, *partitions, source=None, token=None, reason=None):
         """Suspend fetching from the requested partitions.
 
         Future calls to :meth:`.getmany` will not return any records from these
         partitions until they have been resumed using :meth:`.resume`.
+
+        Calling this method returns a pause token. A token belongs to the
+        current partition assignment and to one independent source, so several
+        sources may pause the same partition at the same time and release
+        their pauses independently.
 
         Note: This method does not affect partition subscription.
         In particular, it does not cause a group rebalance when automatic
@@ -1221,12 +1226,25 @@ class AIOKafkaConsumer:
         Arguments:
             *partitions (list[TopicPartition]): Partitions to pause.
         """
+        if reason is not None and source is None:
+            source = reason
+        if token is not None and source is None:
+            source = token
+        if partitions and not isinstance(partitions[-1], TopicPartition):
+            source = partitions[-1]
+            partitions = partitions[:-1]
+
         if not all(isinstance(p, TopicPartition) for p in partitions):
             raise TypeError("partitions must be TopicPartition namedtuples")
 
+        pause_tokens = []
         for partition in partitions:
             log.debug("Pausing partition %s", partition)
-            self._subscription.pause(partition)
+            pause_tokens.append(self._subscription.pause(partition, source))
+
+        if len(pause_tokens) == 1:
+            return pause_tokens[0]
+        return pause_tokens or None
 
     def paused(self):
         """Get the partitions that were previously paused using
@@ -1237,18 +1255,39 @@ class AIOKafkaConsumer:
         """
         return self._subscription.paused_partitions()
 
-    def resume(self, *partitions):
+    def resume(self, *partitions, source=None, token=None, reason=None):
         """Resume fetching from the specified (paused) partitions.
 
         Arguments:
             *partitions (list[TopicPartition]): Partitions to resume.
         """
-        if not all(isinstance(p, TopicPartition) for p in partitions):
+        if reason is not None and source is None:
+            source = reason
+        if isinstance(token, PauseToken):
+            token.release()
+            return
+        if token is not None and source is None:
+            source = token
+        if partitions and not isinstance(partitions[-1], (TopicPartition, PauseToken)):
+            source = partitions[-1]
+            partitions = partitions[:-1]
+
+        if not partitions:
+            if source is not None:
+                self._subscription.resume(source)
+            return
+
+        if not all(
+            isinstance(p, TopicPartition | PauseToken) for p in partitions
+        ):
             raise TypeError("partitions must be TopicPartition namedtuples")
 
         for partition in partitions:
-            log.debug("Resuming partition %s", partition)
-            self._subscription.resume(partition)
+            if isinstance(partition, PauseToken):
+                partition.release()
+            else:
+                log.debug("Resuming partition %s", partition)
+                self._subscription.resume(partition, source=source)
 
     def __aiter__(self):
         if self._closed:

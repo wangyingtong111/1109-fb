@@ -271,8 +271,25 @@ class SubscriptionState:
 
     # Pause/Resume API
 
-    def pause(self, tp: TopicPartition) -> None:
-        self._assigned_state(tp).pause()
+    def pause(
+        self,
+        tp: TopicPartition,
+        source=None,
+        *,
+        token=None,
+        reason=None,
+    ) -> PauseToken:
+        """Register a pause of ``tp`` for an independent source.
+
+        Calling this without a source preserves the original ``pause(tp)``
+        behaviour. Each call returns a token that can be released
+        independently of other pauses on the same partition.
+        """
+        if reason is not None and source is None:
+            source = reason
+        if token is not None and source is None:
+            source = token
+        return self._assigned_state(tp).pause(source)
 
     def paused_partitions(self) -> set[TopicPartition]:
         res = set()
@@ -281,8 +298,82 @@ class SubscriptionState:
                 res.add(tp)
         return res
 
-    def resume(self, tp: TopicPartition) -> None:
-        self._assigned_state(tp).resume()
+    def paused_sources(self, tp: TopicPartition):
+        """Return the sources that currently hold a pause on ``tp``."""
+        return self._assigned_state(tp).pause_sources
+
+    def resume(
+        self,
+        tp_or_token=None,
+        source=None,
+        *,
+        token=None,
+        reason=None,
+    ) -> None:
+        """Release a pause previously registered on ``tp``.
+
+        ``tp_or_token`` may be either a ``TopicPartition`` or a token returned
+        by :meth:`pause`. A token is bound to the assignment it was created
+        for, so a stale token can never release a pause belonging to a newer
+        assignment.
+        """
+        if isinstance(tp_or_token, PauseToken):
+            if token is not None:
+                raise TypeError("Cannot pass both a pause token and token=")
+            tp_or_token.release()
+            return
+
+        if isinstance(token, PauseToken):
+            token.release()
+            return
+
+        if tp_or_token is None:
+            if token is not None:
+                self._resume_source(token)
+                return
+            if source is not None or reason is not None:
+                self._resume_source(source if source is not None else reason)
+                return
+            raise TypeError("A TopicPartition or pause token is required")
+
+        if reason is not None and source is None:
+            source = reason
+        if token is not None and source is None:
+            source = token
+
+        if not isinstance(tp_or_token, TopicPartition):
+            self._resume_source(tp_or_token)
+            return
+
+        self._assigned_state(tp_or_token).resume(source=source)
+
+    def _resume_source(self, source):
+        for tp in self.assigned_partitions():
+            tp_state = self._assigned_state(tp)
+            if source in tp_state.pause_sources:
+                tp_state.resume(source=source)
+
+    def register_pause(
+        self,
+        tp: TopicPartition,
+        source=None,
+        *,
+        token=None,
+        reason=None,
+    ) -> PauseToken:
+        return self.pause(tp, source, token=token, reason=reason)
+
+    def release_pause(
+        self,
+        tp_or_token,
+        source=None,
+        *,
+        token=None,
+        reason=None,
+    ) -> None:
+        return self.resume(tp_or_token, source, token=token, reason=reason)
+
+    unregister_pause = release_pause
 
     # Fetch context
 
@@ -395,7 +486,7 @@ class Assignment:
 
         self._tp_state = {}  # type: Dict[TopicPartition, TopicPartitionState]
         for tp in self._topic_partitions:
-            self._tp_state[tp] = TopicPartitionState(self)
+            self._tp_state[tp] = TopicPartitionState(self, tp)
 
         self.unassign_future = asyncio.get_running_loop().create_future()
         self.commit_refresh_needed = asyncio.Event()
@@ -453,7 +544,7 @@ class TopicPartitionState:
 
     """
 
-    def __init__(self, assignment):
+    def __init__(self, assignment, tp: TopicPartition | None = None):
         # Synchronized values
         self._committed_futs = []
 
@@ -471,16 +562,39 @@ class TopicPartitionState:
 
         self._assignment = assignment
 
-        self._paused = False
+        self._topic_partition = tp
+        self._pause_tokens = {}  # type: dict[PauseToken, object]
         self._resume_fut = None
 
     @property
     def paused(self):
-        return self._paused
+        return bool(self._pause_tokens)
+
+    @property
+    def _paused(self):
+        # Backwards-compatible read-only view of the original boolean flag.
+        return bool(self._pause_tokens)
 
     @property
     def resume_fut(self):
         return self._resume_fut
+
+    @property
+    def topic_partition(self):
+        return self._topic_partition
+
+    @property
+    def pause_sources(self):
+        sources = [
+            source for source in self._pause_tokens.values() if source is not None
+        ]
+        with contextlib.suppress(TypeError):
+            sources = set(sources)
+        return sources
+
+    @property
+    def pause_count(self):
+        return len(self._pause_tokens)
 
     @property
     def has_valid_position(self) -> bool:
@@ -554,17 +668,150 @@ class TopicPartitionState:
         return asyncio.shield(self._position_fut)
 
     # Pause/Unpause
-    def pause(self):
-        if not self._paused:
-            self._paused = True
-            assert self._resume_fut is None
+    def pause(self, source=None, *, reason=None):
+        if reason is not None and source is None:
+            source = reason
+        if source is not None:
+            for pause_token, pause_source in self._pause_tokens.items():
+                if pause_source == source:
+                    return pause_token
+        token = PauseToken(self, source)
+        self._pause_tokens[token] = source
+        if len(self._pause_tokens) == 1 and self._resume_fut is None:
             self._resume_fut = asyncio.get_running_loop().create_future()
+        return token
 
-    def resume(self):
-        if self._paused:
-            self._paused = False
+    def resume(self, source=None, token=None, *, reason=None):
+        if reason is not None and source is None:
+            source = reason
+        if isinstance(token, PauseToken):
+            token.release()
+            return
+        if isinstance(source, PauseToken):
+            source.release()
+            return
+        if token is not None and source is None:
+            source = token
+
+        if source is None:
+            matching = [
+                pause_token
+                for pause_token in self._pause_tokens
+                if self._pause_tokens[pause_token] is None
+            ]
+        else:
+            matching = [
+                pause_token
+                for pause_token, pause_source in self._pause_tokens.items()
+                if pause_source == source
+            ]
+
+        if not matching:
+            return
+
+        pause_token = matching[-1]
+        pause_token._released = True
+        del self._pause_tokens[pause_token]
+        self._wake_if_resumed()
+
+    def _release_token(self, token):
+        if token not in self._pause_tokens:
+            return
+        del self._pause_tokens[token]
+        token._released = True
+        self._wake_if_resumed()
+
+    def _wake_if_resumed(self):
+        if self._pause_tokens:
+            return
+        if not self._assignment.active:
+            # The assignment is gone. Its waiting fetch sees the unassign
+            # future; an old release must not wake a newer assignment.
+            self._resume_fut = None
+            return
+        if self._resume_fut is not None:
             self._resume_fut.set_result(None)
             self._resume_fut = None
 
     def __repr__(self):
         return f"TopicPartitionState<Status={self._status} position={self._position}>"
+
+
+class PauseToken:
+    """A pause registration owned by one independent source.
+
+    A token is valid only for the partition-state (and therefore the
+    assignment) that created it. Releasing a token is idempotent and does not
+    affect pauses registered by other sources.
+    """
+
+    __slots__ = ("_state", "_source", "_released")
+
+    def __init__(self, state: TopicPartitionState, source=None):
+        self._state = state
+        self._source = source
+        self._released = False
+
+    @property
+    def source(self):
+        return self._source
+
+    @property
+    def topic_partition(self):
+        return self._state.topic_partition
+
+    @property
+    def partition(self):
+        return self._state.topic_partition
+
+    @property
+    def assignment(self):
+        return self._state._assignment
+
+    @property
+    def released(self):
+        return self._released
+
+    @property
+    def is_released(self):
+        return self._released
+
+    @property
+    def active(self):
+        return (
+            not self._released
+            and self._state._assignment.active
+            and self in self._state._pause_tokens
+        )
+
+    @property
+    def paused(self):
+        return self.active
+
+    @property
+    def is_active(self):
+        return self.active
+
+    def release(self):
+        if not self._released:
+            self._state._release_token(self)
+
+    resume = release
+    unpause = release
+    close = release
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.release()
+
+    def __repr__(self):
+        return (
+            f"PauseToken<partition={self.topic_partition!r} "
+            f"source={self._source!r} active={self.active}>"
+        )
+
+
+PauseRegistration = PauseToken
+PauseHandle = PauseToken

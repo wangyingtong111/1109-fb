@@ -3,6 +3,7 @@ __version__ = "0.15.0"
 from .abc import ConsumerRebalanceListener
 from .client import AIOKafkaClient
 from .consumer import AIOKafkaConsumer
+from .consumer.subscription_state import PauseToken
 from .errors import ConsumerStoppedError, IllegalOperation
 from .listeners import ProducerListener
 from .producer import AIOKafkaProducer
@@ -18,6 +19,7 @@ __all__ = [  # noqa: RUF022
     "AIOKafkaProducer",
     "AIOKafkaConsumer",
     "AIOKafkaClient",
+    "PauseToken",
     # Event listeners
     "ProducerListener",
     # ABC's

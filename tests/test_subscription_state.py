@@ -186,3 +186,67 @@ async def test_begin_reassignment(subscription_state):
 
     # After unsubscribe we should not fail begin_reassignment, just ignore it
     subscription_state.begin_reassignment()
+
+
+async def test_pause_tokens_are_independent(subscription_state):
+    tp = TopicPartition("topic", 0)
+    subscription_state.subscribe({"topic"})
+    subscription_state.assign_from_subscribed({tp})
+
+    operator = subscription_state.pause(tp, source="operator")
+    backlog = subscription_state.pause(tp, source="backlog")
+    assert subscription_state.pause(tp, source="backlog") is backlog
+
+    assert tp in subscription_state.paused_partitions()
+    operator.release()
+    operator.release()
+    assert tp in subscription_state.paused_partitions()
+
+    backlog.release()
+    assert tp not in subscription_state.paused_partitions()
+
+
+async def test_pause_tokens_do_not_cross_assignments(subscription_state):
+    tp = TopicPartition("topic", 0)
+    subscription_state.subscribe({"topic"})
+    subscription_state.assign_from_subscribed({tp})
+
+    old_assignment = subscription_state.subscription.assignment
+    old_state = old_assignment.state_value(tp)
+    old_operator = subscription_state.pause(tp, source="operator")
+    old_backlog = subscription_state.pause(tp, source="backlog")
+    old_operator.release()
+
+    subscription_state.assign_from_subscribed({tp})
+    new_assignment = subscription_state.subscription.assignment
+    new_state = new_assignment.state_value(tp)
+    assert new_assignment is not old_assignment
+    assert new_state is not old_state
+
+    subscription_state.seek(tp, 42)
+    new_backlog = subscription_state.pause(tp, source="backlog")
+    new_backlog.release()
+    assert tp not in subscription_state.paused_partitions()
+
+    old_backlog.release()
+    assert not old_backlog.active
+    assert tp not in subscription_state.paused_partitions()
+    assert new_state.position == 42
+
+
+async def test_pause_future_is_kept_while_paused(subscription_state):
+    tp = TopicPartition("topic", 0)
+    subscription_state.subscribe({"topic"})
+    subscription_state.assign_from_subscribed({tp})
+    tp_state = subscription_state.subscription.assignment.state_value(tp)
+
+    first = subscription_state.pause(tp, source="first")
+    resume_fut = tp_state.resume_fut
+    second = subscription_state.pause(tp, source="second")
+    assert tp_state.resume_fut is resume_fut
+
+    first.release()
+    assert not resume_fut.done()
+
+    second.release()
+    assert resume_fut.done()
