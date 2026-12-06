@@ -1,11 +1,18 @@
 import math
 from io import BytesIO
+from typing import TYPE_CHECKING
 
 import pytest
+from fsspec.callbacks import Callback
 
 from dvc_objects.db import ObjectDB
 from dvc_objects.errors import ObjectDBPermissionError
+from dvc_objects.fs import generic
 from dvc_objects.fs.base import FileSystem
+from dvc_objects.fs.local import LocalFileSystem
+
+if TYPE_CHECKING:
+    from dvc_objects.db import AddReceipt
 
 
 def test_odb(memfs):
@@ -46,6 +53,188 @@ def test_odb_add(memfs):
     # should not allow writing to an already existing object
     odb.add("/bar", memfs, "1234")
     assert memfs.cat_file("/odb/12/34") == b"foo"
+
+
+def test_add_merges_repeated_oid_candidates(memfs, monkeypatch):
+    oid = "00" + "a" * 30
+    other_oid = "11" + "b" * 30
+    memfs.pipe(
+        {
+            "/sources/second": b"from-second",
+            "/sources/third": b"from-third",
+            "/sources/other": b"other-payload",
+        }
+    )
+
+    odb = ObjectDB(memfs, "/odb")
+    original_open = memfs.open
+    open_calls = []
+
+    def spy_open(path, mode="r", **kwargs):
+        open_calls.append(path)
+        return original_open(path, mode=mode, **kwargs)
+
+    monkeypatch.setattr(memfs, "open", spy_open)
+    legacy_errors = []
+    receipts: list[AddReceipt] = []
+    callback = Callback()
+
+    added = odb.add(
+        [
+            "/sources/missing",
+            "/sources/second",
+            "/sources/third",
+            "/sources/other",
+        ],
+        memfs,
+        [oid, oid, oid, other_oid],
+        callback=callback,
+        on_error=lambda object_id, exc: legacy_errors.append((object_id, exc)),
+        receipts=receipts,
+    )
+
+    assert added == 2
+    assert set(odb.all()) == {oid, other_oid}
+    assert memfs.cat(odb.oid_to_path(oid)) == b"from-second"
+    assert memfs.cat(odb.oid_to_path(other_oid)) == b"other-payload"
+
+    source_opens = [path for path in open_calls if str(path).startswith("/sources/")]
+    assert "/sources/missing" in source_opens
+    assert source_opens.count("/sources/second") == 1
+    assert "/sources/third" not in source_opens
+
+    assert legacy_errors == []
+    assert (callback.size, callback.value) == (2, 2)
+
+    receipts_by_oid = {receipt.oid: receipt for receipt in receipts}
+    receipt = receipts_by_oid[oid]
+    assert receipt.succeeded
+    assert receipt.selected_source == "/sources/second"
+    assert [attempt.source for attempt in receipt.attempts] == [
+        "/sources/missing",
+        "/sources/second",
+    ]
+    assert not receipt.attempts[0].succeeded
+    assert isinstance(receipt.attempts[0].error, FileNotFoundError)
+    assert receipt.attempts[1].succeeded
+    assert receipts_by_oid[other_oid].selected_source == "/sources/other"
+
+
+def test_add_duplicate_oid_all_candidates_fail_uses_legacy_error(memfs):
+    oid = "00" + "a" * 30
+    odb = ObjectDB(memfs, "/odb")
+    legacy_errors = []
+    receipts: list[AddReceipt] = []
+
+    added = odb.add(
+        ["/missing-1", "/missing-2", "/missing-3"],
+        memfs,
+        [oid, oid, oid],
+        on_error=lambda object_id, exc: legacy_errors.append((object_id, exc)),
+        receipts=receipts,
+    )
+
+    assert added == 0
+    assert not odb.exists(oid)
+    assert len(legacy_errors) == 1
+    reported_oid, error = legacy_errors[0]
+    assert reported_oid == oid
+    assert isinstance(error, FileNotFoundError)
+
+    receipt = receipts[0]
+    assert receipt.oid == oid
+    assert not receipt.succeeded
+    assert receipt.selected_source is None
+    assert [attempt.source for attempt in receipt.attempts] == [
+        "/missing-1",
+        "/missing-2",
+        "/missing-3",
+    ]
+    assert all(not attempt.succeeded for attempt in receipt.attempts)
+    assert all(
+        isinstance(attempt.error, FileNotFoundError) for attempt in receipt.attempts
+    )
+    assert isinstance(receipt.error, FileNotFoundError)
+
+
+def test_add_duplicate_oid_existing_object_keeps_check_exists(memfs, monkeypatch):
+    memfs.pipe({"/existing-source": b"original", "/replacement": b"replacement"})
+    odb = ObjectDB(memfs, "/odb")
+    odb.add("/existing-source", memfs, "1234")
+
+    original_open = memfs.open
+    open_calls = []
+
+    def spy_open(path, mode="r", **kwargs):
+        open_calls.append(path)
+        return original_open(path, mode=mode, **kwargs)
+
+    monkeypatch.setattr(memfs, "open", spy_open)
+    legacy_errors = []
+    receipts: list[AddReceipt] = []
+
+    added = odb.add(
+        ["/replacement", "/another-replacement"],
+        memfs,
+        ["1234", "1234"],
+        on_error=lambda object_id, exc: legacy_errors.append((object_id, exc)),
+        receipts=receipts,
+    )
+
+    assert added == 0
+    assert memfs.cat(odb.oid_to_path("1234")) == b"original"
+    assert legacy_errors == []
+    assert receipts == []
+    assert not [
+        path for path in open_calls if path in {"/replacement", "/another-replacement"}
+    ]
+
+
+def test_add_merges_local_duplicate_copies(tmp_path, monkeypatch):
+    root = tmp_path
+    missing = root / "missing-copy"
+    second = root / "second-copy"
+    third = root / "third-copy"
+    independent = root / "independent"
+    second.write_bytes(b"payload")
+    third.write_bytes(b"payload")
+    independent.write_bytes(b"independent")
+
+    oid = "00" + "a" * 30
+    other_oid = "11" + "b" * 30
+    odb = ObjectDB(LocalFileSystem(), str(root / "odb"))
+    original_transfer = generic.transfer
+    transfer_calls = []
+
+    def spy_transfer(*args, **kwargs):
+        transfer_calls.append(args)
+        return original_transfer(*args, **kwargs)
+
+    monkeypatch.setattr(generic, "transfer", spy_transfer)
+    receipts: list[AddReceipt] = []
+
+    added = odb.add(
+        [str(missing), str(second), str(third), str(independent)],
+        LocalFileSystem(),
+        [oid, oid, oid, other_oid],
+        receipts=receipts,
+    )
+
+    assert added == 2
+    assert odb.fs.cat(odb.oid_to_path(oid)) == b"payload"
+    assert odb.fs.cat(odb.oid_to_path(other_oid)) == b"independent"
+
+    transferred_sources = [source for args in transfer_calls for source in args[1]]
+    assert str(missing) in transferred_sources
+    assert str(second) in transferred_sources
+    assert str(third) not in transferred_sources
+
+    receipt = next(receipt for receipt in receipts if receipt.oid == oid)
+    assert receipt.selected_source == str(second)
+    assert [attempt.source for attempt in receipt.attempts] == [
+        str(missing),
+        str(second),
+    ]
 
 
 def test_delete(memfs):

@@ -2,8 +2,10 @@ import itertools
 import logging
 from collections.abc import Iterable, Iterator
 from contextlib import suppress
+from dataclasses import dataclass
 from functools import partial
 from io import BytesIO
+from threading import Lock
 from typing import (
     TYPE_CHECKING,
     BinaryIO,
@@ -13,14 +15,12 @@ from typing import (
     cast,
 )
 
-from fsspec.callbacks import DEFAULT_CALLBACK
+from fsspec.callbacks import DEFAULT_CALLBACK, Callback
 
 from .errors import ObjectDBPermissionError
 from .obj import Object
 
 if TYPE_CHECKING:
-    from fsspec import Callback
-
     from .fs.base import AnyFSPath, FileSystem
 
 
@@ -35,6 +35,70 @@ def wrap_iter(iterable, callback):
     for index, item in enumerate(iterable, start=1):
         yield item
         callback(index)
+
+
+@dataclass
+class AddAttempt:
+    source: str
+    succeeded: bool = False
+    error: Optional[BaseException] = None
+
+
+class AddReceipt:
+    """Audit information for one oid submitted to :meth:`ObjectDB.add`."""
+
+    __slots__ = ("attempts", "error", "oid", "selected_source")
+
+    def __init__(self, oid: str) -> None:
+        self.oid = oid
+        self.attempts: list[AddAttempt] = []
+        self.selected_source: Optional[str] = None
+        self.error: Optional[BaseException] = None
+
+    @property
+    def succeeded(self) -> bool:
+        return self.selected_source is not None and self.error is None
+
+
+class _AddGroup:
+    __slots__ = ("next_index", "oid", "receipt", "sources", "target")
+
+    def __init__(
+        self,
+        oid: str,
+        target: str,
+        sources: list[str],
+        receipt: AddReceipt,
+    ) -> None:
+        self.oid = oid
+        self.target = target
+        self.sources = sources
+        self.receipt = receipt
+        self.next_index = 0
+
+
+class _ObjectProgressCallback(Callback):
+    """Report completion once per merged oid instead of per candidate."""
+
+    def __init__(self, callback: "Callback", total: int) -> None:
+        super().__init__()
+        self._callback = callback
+        self._total = total
+
+    def set_size(self, size: Optional[int]) -> None:
+        self._callback.set_size(self._total)
+
+    def relative_update(self, inc: int = 1) -> None:
+        return None
+
+    def wrap(self, iterable):
+        yield from iterable
+
+    def branched(self, path_1: str, path_2: str, **kwargs):
+        return self._callback.branched(path_1, path_2, **kwargs)
+
+    def __getattr__(self, name: str):
+        return getattr(self._callback, name)
 
 
 class ObjectDB:
@@ -134,6 +198,40 @@ class ObjectDB:
         path = self.oid_to_path(oid)
         self.fs.put_file(fobj, path, size=size)
 
+    def _group_add_inputs(
+        self,
+        paths: list[str],
+        oids: list[str],
+        check_exists: bool,
+    ) -> list[_AddGroup]:
+        groups: dict[str, _AddGroup] = {}
+        group_order: list[str] = []
+        seen_oids: set[str] = set()
+        existing_oids: set[str] = set()
+
+        for source_path, object_id in zip(paths, oids):
+            if check_exists and object_id not in seen_oids:
+                seen_oids.add(object_id)
+                if self.exists(object_id):
+                    existing_oids.add(object_id)
+
+            if object_id in existing_oids:
+                continue
+
+            group = groups.get(object_id)
+            if group is None:
+                group = _AddGroup(
+                    oid=object_id,
+                    target=self.oid_to_path(object_id),
+                    sources=[],
+                    receipt=AddReceipt(object_id),
+                )
+                groups[object_id] = group
+                group_order.append(object_id)
+            group.sources.append(source_path)
+
+        return [groups[object_id] for object_id in group_order]
+
     def add(
         self,
         path: Union["AnyFSPath", list["AnyFSPath"]],
@@ -143,10 +241,20 @@ class ObjectDB:
         callback: "Callback" = DEFAULT_CALLBACK,
         check_exists: bool = True,
         on_error: Optional[Callable[[str, BaseException], None]] = None,
+        receipts: Optional[list[AddReceipt]] = None,
         **kwargs,
     ) -> int:
-        from dvc_objects.fs import generic
+        """Add local sources, merging repeated candidates for one oid.
 
+        Input positions are paired by ``path[i]`` and ``oid[i]``.  Repeated
+        oids in the same call form one ordered candidate list.  Candidates are
+        tried in caller order and only the first successful candidate is
+        written to the object path; later candidates are not opened.  The
+        returned count and the legacy ``on_error`` failures are counted by
+        unique oid.  Per-candidate errors remain available in ``receipts``.
+        Existing oids are still skipped according to ``check_exists``; this
+        grouping only applies to the source list submitted in this call.
+        """
         if self.read_only:
             raise ObjectDBPermissionError("Cannot add to read-only ODB")
 
@@ -156,45 +264,115 @@ class ObjectDB:
             oid = [oid]
         assert len(path) == len(oid)
 
-        if check_exists:
-            to_add = [
-                (from_p, to_oid)
-                for from_p, to_oid in zip(path, oid)
-                if not self.exists(to_oid)
-            ]
-        else:
-            to_add = list(zip(path, oid))
-        if not to_add:
+        object_groups = self._group_add_inputs(path, oid, check_exists)
+        if not object_groups:
             return 0
 
-        for parts in {self._oid_parts(to_oid)[0] for _, to_oid in to_add}:
+        for parts in {self._oid_parts(group.oid)[0] for group in object_groups}:
             self._init(parts)
 
-        failed = 0
-
-        def _on_error(_from_p: str, _to_p: str, exc: BaseException):
-            assert on_error is not None
-            nonlocal failed
-            failed += 1
-            oid = self.path_to_oid(_to_p)
-            on_error(oid, exc)
-
-        from_paths, to_oids = zip(*to_add)
         jobs: Optional[int] = kwargs.get("batch_size", kwargs.get("jobs"))
 
-        callback.set_size(len(from_paths))
-
-        generic.transfer(
+        final_errors = self._transfer_merged_groups(
+            object_groups,
             fs,
-            list(from_paths),
-            self.fs,
-            [self.oid_to_path(to_oid) for to_oid in to_oids],
-            hardlink=hardlink,
             callback=callback,
-            batch_size=jobs,
-            on_error=_on_error if on_error is not None else None,
+            hardlink=hardlink,
+            jobs=jobs,
         )
-        return len(to_add) - failed
+
+        if receipts is not None:
+            receipts.extend(group.receipt for group in object_groups)
+
+        if on_error is not None:
+            for object_id, error in final_errors:
+                on_error(object_id, error)
+        elif final_errors:
+            raise final_errors[0][1]
+
+        return len(object_groups) - len(final_errors)
+
+    def _transfer_merged_groups(
+        self,
+        groups: list[_AddGroup],
+        source_fs: "FileSystem",
+        callback: "Callback",
+        hardlink: bool,
+        jobs: Optional[int],
+    ) -> list[tuple[str, BaseException]]:
+        from dvc_objects.fs import generic
+
+        callback.set_size(len(groups))
+        progress_callback = _ObjectProgressCallback(callback, len(groups))
+        candidate_errors: dict[tuple[str, str], BaseException] = {}
+        errors_lock = Lock()
+
+        def record_candidate_error(
+            from_path: str,
+            to_path: str,
+            exc: BaseException,
+        ) -> None:
+            with errors_lock:
+                candidate_errors[(from_path, to_path)] = exc
+            logger.debug(
+                "candidate '%s' for object '%s' failed",
+                from_path,
+                to_path,
+                exc_info=exc,
+            )
+
+        pending_groups = groups
+        final_errors: list[tuple[str, BaseException]] = []
+
+        while pending_groups:
+            round_groups = pending_groups
+            pending_groups = []
+            from_paths: list[str] = []
+            to_paths: list[str] = []
+            round_items: list[tuple[_AddGroup, str, AddAttempt]] = []
+
+            for group in round_groups:
+                source_path = group.sources[group.next_index]
+                attempt = AddAttempt(source=source_path)
+                group.receipt.attempts.append(attempt)
+                round_items.append((group, source_path, attempt))
+                from_paths.append(source_path)
+                to_paths.append(group.target)
+
+            candidate_errors.clear()
+            generic.transfer(
+                source_fs,
+                from_paths,
+                self.fs,
+                to_paths,
+                hardlink=hardlink,
+                callback=progress_callback,
+                batch_size=jobs,
+                on_error=record_candidate_error,
+            )
+
+            for group, source_path, attempt in round_items:
+                error = candidate_errors.get((source_path, group.target))
+                if error is None and not self.fs.isfile(group.target):
+                    error = FileNotFoundError(group.target)
+
+                if error is None:
+                    attempt.succeeded = True
+                    group.receipt.selected_source = source_path
+                    group.receipt.error = None
+                    callback.relative_update()
+                    continue
+
+                attempt.error = error
+                group.receipt.error = error
+                group.next_index += 1
+                if group.next_index < len(group.sources):
+                    pending_groups.append(group)
+                else:
+                    final_errors.append((group.oid, error))
+                    callback.relative_update()
+
+        return final_errors
 
     def delete(self, oid: str):
         self.fs.remove(self.oid_to_path(oid))
