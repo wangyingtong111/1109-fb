@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-import itertools as it
 import multiprocessing
 from collections.abc import Iterator
 from concurrent.futures import (
@@ -14,14 +13,17 @@ from concurrent.futures import (
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from more_itertools import interleave
-
 from kedro.framework.hooks.manager import (
     _create_hook_manager,
     _register_hooks,
     _register_hooks_entry_points,
 )
 from kedro.framework.project import settings
+from kedro.pipeline.generators import (
+    GeneratorChunkStream,
+    _single_output_rows,
+    iter_streamed_saves,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -180,12 +182,22 @@ class Task:
             # the keys and the chunk streams are in the same order
             # [a, b, c]
             keys = list(outputs.keys())
-            # [Iterator[chunk_a], Iterator[chunk_b], Iterator[chunk_c]]
             streams = list(outputs.values())
-            # zip an endless cycle of the keys
-            # with an interleaved iterator of the streams
-            # [(a, chunk_a), (b, chunk_b), ...] until all outputs complete
-            items = zip(it.cycle(keys), interleave(*streams))
+            if len(keys) == 1:
+                if isinstance(streams[0], GeneratorChunkStream):
+                    # A list/tuple/dict output with a single declared slot:
+                    # every chunk is a one-element row.
+                    items = iter_streamed_saves(keys, streams[0].rows)
+                else:
+                    # A plain single-output generator yields values directly;
+                    # ``SKIP`` saves nothing for the round and ``END`` stops it.
+                    items = iter_streamed_saves(
+                        keys, _single_output_rows(streams[0])
+                    )
+            else:
+                # Every entry points at the same ``GeneratorChunkStream``:
+                # its rows carry one value per output slot in each round.
+                items = iter_streamed_saves(keys, streams[0].rows)
 
         for name, data in items:
             hook_manager.hook.before_dataset_saved(

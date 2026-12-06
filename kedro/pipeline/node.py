@@ -17,8 +17,9 @@ from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any
 from warnings import warn
 
-from more_itertools import spy, unzip
+from more_itertools import spy
 
+from kedro.pipeline.generators import GeneratorChunkStream, _ChunkMarker
 from kedro.utils import KedroExperimentalWarning
 
 from .transcoding import _strip_transcoding
@@ -631,8 +632,17 @@ class Node:
                     f"do not match with the returned output's keys {set(result.keys())}."
                 )
             if iterator:
-                exploded = map(lambda x: tuple(x[k] for k in keys), iterator)  # type: ignore[index]
-                result = unzip(exploded)
+                # Keep the chunks row-wise instead of unzipping into per-slot
+                # streams: a slot may skip a round or end early, which only
+                # makes sense while the chunks stay aligned. The runner takes
+                # the single row iterator and decides which slots to save each
+                # round. ``spy`` leaves the peeked first chunk in ``iterator``.
+                def _rows() -> Generator:
+                    for chunk in iterator:
+                        yield tuple(chunk[k] for k in keys)
+
+                stream = GeneratorChunkStream(_rows())
+                result = tuple(stream for _ in keys)
             else:
                 # evaluate this eagerly so we can reuse variable name
                 result = tuple(result[k] for k in keys)
@@ -644,14 +654,17 @@ class Node:
             if inspect.isgenerator(outputs):
                 (result,), iterator = spy(outputs)
 
-            if not isinstance(result, (list | tuple)):
+            is_marker_chunk = iterator is not None and isinstance(
+                result, _ChunkMarker
+            )
+            if not is_marker_chunk and not isinstance(result, (list | tuple)):
                 raise ValueError(
                     f"Failed to save outputs of node {self!s}.\n"
                     f"The node definition contains a list of "
                     f"outputs {self._outputs}, whereas the node function "
                     f"returned a '{type(result).__name__}'."
                 )
-            if len(result) != len(self._outputs):
+            if not is_marker_chunk and len(result) != len(self._outputs):
                 raise ValueError(
                     f"Failed to save outputs of node {self!s}.\n"
                     f"The node function returned {len(result)} output(s), "
@@ -660,7 +673,32 @@ class Node:
                 )
 
             if iterator:
-                result = unzip(iterator)  # type: ignore[arg-type]
+                # Keep the chunks row-wise (see ``_from_dict``): markers such
+                # as ``SKIP`` and ``END`` only stay meaningful while the
+                # slots of a chunk remain aligned. ``spy`` leaves the peeked
+                # first chunk in ``iterator``.
+                def _rows() -> Generator:
+                    for chunk in iterator:
+                        # A single-slot node may yield a bare marker instead
+                        # of a one-element tuple/list.
+                        if isinstance(chunk, _ChunkMarker):
+                            yield (chunk,)
+                        elif len(self._outputs) == 1:
+                            yield (chunk,)
+                        else:
+                            if not isinstance(chunk, (list, tuple)) or len(
+                                chunk
+                            ) != len(self._outputs):
+                                raise ValueError(
+                                    "Failed to save outputs of a generator "
+                                    f"node {self!s}.\nEach chunk must contain "
+                                    f"{len(self._outputs)} output(s), got "
+                                    f"'{type(chunk).__name__}' instead."
+                                )
+                            yield tuple(chunk)
+
+                stream = GeneratorChunkStream(_rows())
+                result = tuple(stream for _ in self._outputs)
             return dict(zip(self._outputs, result))
 
         if self._outputs is None:

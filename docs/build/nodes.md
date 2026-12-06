@@ -369,6 +369,42 @@ If you decorate a generator function with a decorator that uses `functools.wraps
 
     Generator nodes, whether decorated or not, cannot be run with asynchronous data loading and saving. Kedro raises a `ValueError` if you use `--async` with a generator node.
 
+### Skip a slot or end one stream early in a multi-output generator node
+
+When a generator node has more than one output, every chunk it yields holds one value per output, and Kedro saves each value to its corresponding dataset as the chunks arrive. Two situations are awkward to express with plain values:
+
+- an output has no data for a given round while the other outputs still produce something;
+- one output will never produce data again while the other outputs keep streaming.
+
+Kedro provides two markers, importable from `kedro.runner` (or `kedro.pipeline`), that you place inside a chunk in the position of the output they concern:
+
+- `SKIP` means "no data for this slot in this round". Kedro does not call `save` for that dataset in this round, but the other slots of the same chunk are still saved.
+- `END` means "this slot will not produce data again". Kedro retires the slot while the remaining outputs keep streaming.
+
+`None` is **not** a marker: it is an ordinary value, such as an empty observation, and is passed to the dataset's `save` method like any other piece of data. Use a [custom dataset](../extend/how_to_create_a_custom_dataset.md) that accepts `None` if you need to store empty observations.
+
+```python
+from kedro.runner import END, SKIP
+
+
+def generate_two_streams():
+    # First round: "left" has nothing yet, "right" reports an empty observation.
+    yield SKIP, None
+    # Second round: "left" produces a value and the "right" stream ends.
+    yield 7, END
+
+
+node(
+    generate_two_streams,
+    inputs=None,
+    outputs=["left", "right"],
+)
+```
+
+With a null-aware custom dataset, the `right` dataset stores the single `None` value and the `left` dataset stores `7`. The skipped position never reaches storage. A round made entirely of `SKIP` markers still advances the generator without saving anything, and the `confirm` method of a dataset is only called once, when the whole node has finished.
+
+The same markers work with dictionary outputs (`{"left": SKIP, "right": None}`) and with a single-output generator, where `SKIP` simply produces no save for that round and `END` stops the stream.
+
 ## How to add preview functions to nodes
 
 !!! warning

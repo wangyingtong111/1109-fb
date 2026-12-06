@@ -5,11 +5,20 @@ from collections.abc import Iterator
 from functools import partial, update_wrapper, wraps
 
 import numpy as np
+import pytest
 
 from kedro.framework.hooks.manager import _NullPluginManager
 from kedro.io import AbstractDataset, SharedMemoryDataCatalog
 from kedro.pipeline import Pipeline, node
-from kedro.runner import ParallelRunner, SequentialRunner
+from kedro.runner import (
+    END,
+    SKIP,
+    EndStream,
+    ParallelRunner,
+    SequentialRunner,
+    SkipChunk,
+    Task,
+)
 
 node_module = importlib.import_module("kedro.pipeline.node")
 
@@ -452,3 +461,236 @@ class TestNonGeneratorIterables:
         assert right.save.call_count == 1
         (saved_right,), _ = right.save.call_args
         assert saved_right is right_array
+
+
+class NullAwareRecordingDataset(AbstractDataset):
+    """Dataset that allows saving ``None`` as a genuine field value.
+
+    Mirrors a real adapter whose observations can legitimately be empty;
+    ``AbstractDataset.save`` otherwise rejects ``None`` outright.
+    """
+
+    def __init__(self):
+        self.saves = []
+        self.confirms = 0
+        # Bypass the generic None guard in the wrapped save, like
+        # ``MemoryDataset`` does.
+        self.save = self._record
+
+    def _record(self, data):
+        self.saves.append(data)
+
+    def _load(self):
+        return list(self.saves)
+
+    def _save(self, data):
+        self._record(data)
+
+    def _describe(self):
+        return {}
+
+    def confirm(self):
+        self.confirms += 1
+
+
+class TestGeneratorNodeMarkers:
+    """``SKIP`` marks a slot with no data for the round while ``END`` retires
+    a slot early; ``None`` stays an ordinary, saveable value."""
+
+    def test_skip_marker_and_none_value(self, catalog):
+        left = NullAwareRecordingDataset()
+        right = NullAwareRecordingDataset()
+        catalog["left"] = left
+        catalog["right"] = right
+
+        def generate():
+            yield SKIP, None  # left has no data, right yields empty observation
+            yield 7, END  # left value, right stream ends
+
+        n = node(
+            generate,
+            inputs=None,
+            outputs=["left", "right"],
+            confirms=["left", "right"],
+        )
+        SequentialRunner().run(Pipeline([n]), catalog, _NullPluginManager())
+
+        # Only real values reached storage; the skipped slot never saved.
+        assert left.saves == [7]
+        assert right.saves == [None]
+        # A null-aware adapter reads the empty observation back unchanged.
+        assert catalog.load("right") == [None]
+        assert catalog.load("left") == [7]
+        # Confirmation happens once, when the whole node finishes.
+        assert left.confirms == 1
+        assert right.confirms == 1
+
+    def test_markers_with_dict_outputs(self, catalog):
+        left = NullAwareRecordingDataset()
+        right = NullAwareRecordingDataset()
+        catalog["left"] = left
+        catalog["right"] = right
+
+        def generate():
+            yield {"idx": SKIP, "square": None}
+            yield {"idx": 7, "square": END}
+
+        n = node(
+            generate,
+            inputs=None,
+            outputs={"idx": "left", "square": "right"},
+        )
+        SequentialRunner().run(Pipeline([n]), catalog, _NullPluginManager())
+
+        assert left.saves == [7]
+        assert right.saves == [None]
+
+    def test_all_missing_round_advances_without_saving(self, catalog):
+        left = NullAwareRecordingDataset()
+        right = NullAwareRecordingDataset()
+        catalog["left"] = left
+        catalog["right"] = right
+
+        def generate():
+            yield SKIP, SKIP  # round with no data anywhere
+            yield 1, SKIP
+            yield SKIP, "b"
+
+        n = node(generate, inputs=None, outputs=["left", "right"])
+        SequentialRunner().run(Pipeline([n]), catalog, _NullPluginManager())
+
+        assert left.saves == [1]
+        assert right.saves == ["b"]
+
+    def test_one_stream_ends_while_other_continues_until_generator_stops(
+        self, catalog
+    ):
+        left = NullAwareRecordingDataset()
+        right = NullAwareRecordingDataset()
+        catalog["left"] = left
+        catalog["right"] = right
+
+        def generate():
+            yield 0, "a"
+            yield 1, END
+
+        n = node(generate, inputs=None, outputs=["left", "right"])
+        SequentialRunner().run(Pipeline([n]), catalog, _NullPluginManager())
+
+        assert left.saves == [0, 1]
+        assert right.saves == ["a"]
+
+    def test_data_after_end_raises(self, catalog):
+        left = NullAwareRecordingDataset()
+        right = NullAwareRecordingDataset()
+        catalog["left"] = left
+        catalog["right"] = right
+
+        def generate():
+            yield 1, "a"
+            yield SKIP, END
+            yield 2, "b"  # right already ended
+
+        n = node(generate, inputs=None, outputs=["left", "right"])
+        with pytest.raises(ValueError, match="already ended"):
+            SequentialRunner().run(
+                Pipeline([n]), catalog, _NullPluginManager()
+            )
+
+    def test_repeated_end_is_idempotent(self, catalog):
+        left = NullAwareRecordingDataset()
+        right = NullAwareRecordingDataset()
+        catalog["left"] = left
+        catalog["right"] = right
+
+        def generate():
+            yield 1, "a"
+            yield SKIP, END
+            yield 2, END
+
+        n = node(generate, inputs=None, outputs=["left", "right"])
+        SequentialRunner().run(Pipeline([n]), catalog, _NullPluginManager())
+
+        assert left.saves == [1, 2]
+        assert right.saves == ["a"]
+
+    def test_markers_work_for_single_slot_list_output(self, catalog):
+        only = NullAwareRecordingDataset()
+        catalog["only"] = only
+
+        def generate():
+            yield SKIP
+            yield 1
+            yield END
+
+        n = node(generate, inputs=None, outputs=["only"])
+        SequentialRunner().run(Pipeline([n]), catalog, _NullPluginManager())
+
+        assert only.saves == [1]
+
+    def test_markers_work_for_single_string_output(self, catalog):
+        only = NullAwareRecordingDataset()
+        catalog["only"] = only
+
+        def generate():
+            yield None
+            yield SKIP
+            yield "x"
+
+        n = node(generate, inputs=None, outputs="only")
+        SequentialRunner().run(Pipeline([n]), catalog, _NullPluginManager())
+
+        assert only.saves == [None, "x"]
+
+    def test_save_hook_order_preserved_with_markers(self, mocker, catalog):
+        left = mocker.Mock()
+        right = mocker.Mock()
+        mocker.patch.object(
+            catalog,
+            "get",
+            side_effect=lambda ds_name, **kwargs: left
+            if ds_name == "left"
+            else right,
+        )
+        hook_manager = mocker.Mock()
+
+        def generate():
+            yield SKIP, None
+            yield 7, END
+
+        n = node(generate, inputs=None, outputs=["left", "right"])
+        Task(
+            node=n,
+            catalog=catalog,
+            hook_manager=hook_manager,
+            is_async=False,
+        ).execute()
+
+        before_calls = hook_manager.hook.before_dataset_saved.call_args_list
+        saved = [call.args[0] for call in before_calls]
+        assert [name for name, _ in saved] == ["right", "left"]
+        assert [data for _, data in saved] == [None, 7]
+        after_calls = hook_manager.hook.after_dataset_saved.call_args_list
+        after_saved = [call.args[0] for call in after_calls]
+        assert [name for name, _ in after_saved] == ["right", "left"]
+
+
+class TestGeneratorMarkerImports:
+    def test_markers_exported_from_runner_and_pipeline(self):
+        from kedro.pipeline import END as pipeline_end
+        from kedro.pipeline import SKIP as pipeline_skip
+
+        assert pipeline_skip is SKIP
+        assert pipeline_end is END
+        assert isinstance(SKIP, SkipChunk)
+        assert isinstance(END, EndStream)
+
+    def test_markers_are_singletons(self):
+        from kedro.pipeline.generators import EndStream, SkipChunk
+
+        assert SkipChunk() is SKIP
+        assert EndStream() is END
+        assert repr(SKIP) == "SkipChunk"
+        assert repr(END) == "EndStream"
+
+
