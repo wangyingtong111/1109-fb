@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- `transaction_group` helper to observe a sealed group of transactions (possibly on different database connections) and get a single notification reporting which of them committed and which rolled back.
+
+  Every transaction still commits or rolls back on its own: the group only observes the outcomes and does not provide any atomicity guarantees.
+
 ## 1.3.0 (2022-10-28)
 
 ### Added

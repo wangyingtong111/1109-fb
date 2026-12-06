@@ -5,6 +5,7 @@ require "active_support/core_ext/module/delegation"
 
 require "after_commit_everywhere/version"
 require "after_commit_everywhere/wrap"
+require "after_commit_everywhere/transaction_group"
 
 # Module allowing to use ActiveRecord transactional callbacks outside of
 # ActiveRecord models, literally everywhere in your application.
@@ -13,7 +14,7 @@ require "after_commit_everywhere/wrap"
 module AfterCommitEverywhere
   class NotInTransaction < RuntimeError; end
 
-  delegate :after_commit, :before_commit, :after_rollback, to: AfterCommitEverywhere
+  delegate :after_commit, :before_commit, :after_rollback, :transaction_group, to: AfterCommitEverywhere
   delegate :in_transaction?, :in_transaction, to: AfterCommitEverywhere
 
   # Causes {before_commit} and {after_commit} to raise an exception when
@@ -97,6 +98,19 @@ module AfterCommitEverywhere
         callback: callback,
         without_tx: RAISE,
       )
+    end
+
+    # Builds a new transaction group: an observer for a sealed set of
+    # transactions (possibly belonging to different database connections)
+    # which notifies exactly once when every registered transaction is
+    # finalized, reporting which of them committed and which rolled back.
+    #
+    # It does NOT wrap the transactions into a single atomic database
+    # transaction: every transaction commits or rolls back on its own.
+    #
+    # @return [TransactionGroup]
+    def transaction_group
+      TransactionGroup.new
     end
 
     # @api private

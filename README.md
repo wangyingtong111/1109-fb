@@ -186,6 +186,40 @@ end
 # => prints "We're in a transaction!"
 ```
 
+#### `transaction_group`
+
+Builds an observer for a sealed group of transactions (possibly belonging to different database connections) which notifies exactly once when every registered transaction is finalized, reporting which of them committed and which of them rolled back.
+
+It does NOT wrap the transactions into a single atomic database transaction (no two-phase commit): every transaction commits or rolls back on its own, the group only observes the outcomes.
+
+```rb
+group = AfterCommitEverywhere.transaction_group
+
+ActiveRecord::Base.transaction do
+  AnotherDb.transaction do
+    group.register(transaction: ActiveRecord::Base.connection.current_transaction)
+    group.register(transaction: AnotherDb.connection.current_transaction)
+
+    # sealing forbids further registrations and returns
+    # the list of transactions that were registered
+    group.seal # => [#<ActiveRecord::ConnectionAdapters::RealTransaction ...>, ...]
+
+    group.after_complete do |result|
+      result.committed   # => array of committed transactions
+      result.rolled_back # => array of rolled back transactions
+    end
+  end
+end
+```
+
+Notes:
+
+ - Register the transactions explicitly: only transactions passed to `register` before `seal` become members of the group. Registering after `seal` raises `AfterCommitEverywhere::TransactionGroup::AlreadySealed`.
+ - If registration happens inside a savepoint (nested transaction), the member is attributed to the outermost real transaction: its fate (and only its) determines the member's outcome.
+ - A member's outcome is updated only when the database actually finalizes its transaction.
+ - The `after_complete` callback is called exactly once, after the last registered transaction is finalized. If the group is already completed, it is called immediately.
+ - Create a new group for every round of work: a completed group never affects a new one, even on the same connection.
+
 ### Available callback options
 
  - `without_tx` allows to change default callback behavior if called without transaction open.
