@@ -27,11 +27,13 @@ module Dry
       def initialize(events: EMPTY_HASH, listeners: LISTENERS_HASH.dup)
         @listeners = listeners
         @events = events
+        @dispatch_depth = 0
+        @dispatch_listeners = nil
       end
 
       # @api private
       def process(event_id, payload)
-        listeners[event_id].each do |listener, filter|
+        current_listeners(event_id).each do |listener, filter|
           event = events[event_id].payload(payload)
 
           if filter.(payload)
@@ -41,9 +43,16 @@ module Dry
       end
 
       # @api private
+      #
+      # Listeners are snapshotted once, when the outermost (top-level) dispatch
+      # starts. Every synchronous dispatch triggered from within a callback keeps
+      # using that snapshot, so subscription changes made mid-dispatch only become
+      # visible from the next independent top-level dispatch onwards.
       def publish(event_id, payload)
-        process(event_id, payload) do |event, listener|
-          listener.(event)
+        with_dispatch_boundary do
+          process(event_id, payload) do |event, listener|
+            listener.(event)
+          end
         end
       end
 
@@ -99,6 +108,47 @@ module Dry
             .map(&:listener_method)
             .any?(&object_or_event_id.method(:respond_to?))
         end
+      end
+
+      private
+
+      # Establish the subscription boundary for a top-level dispatch and share it
+      # with every synchronous dispatch nested inside its call stack.
+      #
+      # @api private
+      def with_dispatch_boundary
+        @dispatch_listeners = snapshot_listeners if @dispatch_depth.zero?
+        @dispatch_depth += 1
+
+        yield
+      ensure
+        @dispatch_depth -= 1
+        @dispatch_listeners = nil if @dispatch_depth.zero?
+      end
+
+      # Listeners used by the dispatch in progress, falling back to the live set
+      # when invoked outside of a publish boundary (e.g. a standalone {#process}).
+      #
+      # @api private
+      def current_listeners(event_id)
+        if @dispatch_listeners
+          @dispatch_listeners.fetch(event_id, EMPTY_ARRAY)
+        else
+          listeners[event_id]
+        end
+      end
+
+      # Freeze the subscriptions existing at the start of a top-level dispatch.
+      #
+      # @api private
+      def snapshot_listeners
+        snapshot = {}
+
+        listeners.each do |event_id, callbacks|
+          snapshot[event_id] = callbacks.dup
+        end
+
+        snapshot
       end
     end
   end
