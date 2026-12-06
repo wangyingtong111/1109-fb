@@ -157,6 +157,89 @@ shared_examples "TestProf::MemoryProf::Tracker" do
       end
     end
   end
+
+  describe "concurrent examples" do
+    let(:first) { double("first example") }
+    let(:second) { double("second example") }
+    let(:first_item) { {name: "A", location: "a_spec.rb:1"} }
+    let(:second_item) { {name: "B", location: "b_spec.rb:1"} }
+
+    before do
+      allow(subject).to receive(:track).and_return(100, 100, 110, 120, 130, 130)
+
+      subject.start
+      subject.example_started(first, first_item)
+      subject.example_started(second, second_item)
+      subject.example_finished(first)
+      subject.example_finished(second)
+      subject.finish
+    end
+
+    it "finishes an earlier example without stopping the later one" do
+      expect(subject.examples).to match_array([
+        {**first_item, memory: 10},
+        {**second_item, memory: 10}
+      ])
+    end
+
+    it "doesn't attribute or count the overlapping RSS twice" do
+      expect(subject.total_memory).to eq(30)
+      expect(subject.shared_memory).to eq(10)
+      expect(subject.shared.length).to eq(1)
+      expect(subject.shared.first).to include(
+        active: [first, second],
+        active_examples: [first, second],
+        memory: 10,
+        before: 110,
+        after: 120
+      )
+      expect(subject.intervals.map { |interval| interval[:active] }).to eq([
+        [first],
+        [first, second],
+        [second]
+      ])
+    end
+
+    it "records the examples running for every sample" do
+      expect(subject.samples.map { |sample| sample[:running] }).to eq([
+        [],
+        [first],
+        [first, second],
+        [second],
+        [],
+        []
+      ])
+    end
+  end
+
+  describe "concurrent examples with decreasing RSS" do
+    let(:first) { double("first example") }
+    let(:second) { double("second example") }
+    let(:first_item) { {name: "A", location: "a_spec.rb:1"} }
+    let(:second_item) { {name: "B", location: "b_spec.rb:1"} }
+
+    before do
+      allow(subject).to receive(:track).and_return(100, 100, 130, 120, 130, 130)
+
+      subject.start
+      subject.example_started(first, first_item)
+      subject.example_started(second, second_item)
+      subject.example_finished(first)
+      subject.example_finished(second)
+      subject.finish
+    end
+
+    it "reports the decrease as a shared observation with both examples running" do
+      expect(subject.shared.first).to include(
+        active: [first, second],
+        memory: -10,
+        before: 130,
+        after: 120
+      )
+      expect(subject.shared.first[:before_sample][:running]).to eq([first, second])
+      expect(subject.shared.first[:after_sample][:running]).to eq([second])
+    end
+  end
 end
 
 describe TestProf::MemoryProf::AllocTracker do

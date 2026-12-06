@@ -26,6 +26,28 @@ fails (./spec/shared_examples/controllers/invalid_examples.rb:3) – +32KB (5.00
 
 The output shows the amount of memory used by each example and top-level example group (typically, a test file).
 
+## Concurrent examples
+
+MemoryProf also supports examples that are active at the same time in the same process. The sample
+timeline is split into intervals: an interval with a single running example is attributed to that
+example, while an interval with multiple running examples is reported as a shared interval.
+
+For example, if the process RSS starts at 100 and examples A and B overlap:
+
+```text
+t0: A starts      100
+t1: B starts      110
+t2: A finishes    120
+t3: B finishes    130
+```
+
+The report contains A's exclusive interval (`+10`), B's exclusive interval (`+10`), and the shared
+A/B interval (`+10`). The overall RSS increase is `+30`; the shared `+10` is not attributed to A or
+B and is not counted twice. Shared intervals include the identifiers of the examples that were
+running during the interval, and every sample includes the examples that were running when it was
+taken. Decreases are reported with the before/after samples instead of being attributed to the
+example that happened to finish at that moment.
+
 ## Instructions
 
 To activate MemoryProf with:

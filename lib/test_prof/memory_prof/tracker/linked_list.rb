@@ -15,6 +15,10 @@ module TestProf
       # If we picture a linked list as a tree with root being the top level group and leaves being
       # current examples/groups, then the head node will always point to a leaf in that tree.
       #
+      # Examples and groups that run concurrently don't form a parent-child relationship. Such nodes
+      # are siblings in the tree and are kept in the `active_nodes` collection until they finish.
+      # This allows us to finish an example that was started before another still running example.
+      #
       # For example, if we have the following spec:
       #
       #   describe Question do
@@ -49,43 +53,85 @@ module TestProf
       # of memory used by its nested examples/groups, and thus we will be able to calculate the memory
       # used by hooks and other code inside a group by subtracting nested_memory from total_memory.
       class LinkedList
-        attr_reader :head
+        attr_reader :head, :active_nodes
 
         def initialize(memory_at_start)
-          add_node(:total, :total, memory_at_start)
+          @root = LinkedListNode.new(
+            id: :total,
+            item: :total,
+            previous: nil,
+            memory_at_start: memory_at_start
+          )
+          @head = @root
+          @active_nodes = []
         end
 
-        def add_node(id, item, memory_at_start)
+        def add_node(id, item, memory_at_start, kind: nil)
+          previous = node_parent(kind)
+
           @head = LinkedListNode.new(
             id: id,
             item: item,
-            previous: head,
-            memory_at_start: memory_at_start
+            previous: previous,
+            memory_at_start: memory_at_start,
+            kind: kind
           )
+
+          active_nodes << @head
+          @head
         end
 
-        def remove_node(id, memory_at_finish)
-          return if head.id != id
-          head.finish(memory_at_finish)
+        def find_node(id)
+          return @root if id == :total
 
-          current = head
-          @head = head.previous
+          active_nodes.find { |node| node.id == id }
+        end
+
+        def remove_node(id, memory_at_finish, attributed_memory: nil)
+          current = find_node(id)
+          return unless current
+
+          current.attributed_memory = attributed_memory
+          current.finish(memory_at_finish)
+
+          active_nodes.delete(current)
+          active_nodes.each do |node|
+            node.reparent(current.previous) if node.previous == current
+          end
+
+          @head = active_nodes.last || @root
 
           current
+        end
+
+        private
+
+        def node_parent(kind)
+          return head if kind.nil?
+
+          case kind
+          when :example
+            active_nodes.reverse.find { |node| node.kind == :group } || @root
+          else
+            @root
+          end
         end
       end
 
       class LinkedListNode
-        attr_reader :id, :item, :previous, :memory_at_start, :memory_at_finish, :nested_memory
+        attr_reader :id, :item, :previous, :memory_at_start, :memory_at_finish, :nested_memory, :kind
+        attr_accessor :attributed_memory
 
-        def initialize(id:, item:, memory_at_start:, previous:)
+        def initialize(id:, item:, memory_at_start:, previous:, kind: nil)
           @id = id
           @item = item
           @previous = previous
+          @kind = kind
 
           @memory_at_start = memory_at_start || 0
           @memory_at_finish = nil
           @nested_memory = 0
+          @attributed_memory = nil
         end
 
         def total_memory
@@ -110,10 +156,14 @@ module TestProf
           previous&.add_nested(self)
         end
 
+        def reparent(node)
+          @previous = node
+        end
+
         protected
 
         def add_nested(node)
-          @nested_memory += node.total_memory
+          @nested_memory += node.attributed_memory || node.total_memory
         end
       end
     end

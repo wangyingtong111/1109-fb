@@ -19,6 +19,7 @@ module TestProf
         messages = [
           "MemoryProf results\n\n",
           print_total,
+          print_shared,
           print_block("groups", tracker.groups),
           print_block("examples", tracker.examples)
         ]
@@ -40,6 +41,52 @@ module TestProf
         GROUP
       end
 
+      def print_shared
+        return unless tracker.respond_to?(:shared)
+
+        shared = tracker.shared
+        return if shared.empty?
+
+        <<~SHARED
+          Shared #{mode} (by overlapping examples):
+
+          #{print_shared_items(shared)}
+          #{print_samples}
+        SHARED
+      end
+
+      def print_shared_items(items)
+        items.map do |item|
+          delta = "#{memory_delta(item)} (#{memory_percentage(item)}%)"
+          observations = "#{observation_amount(item[:before])} -> #{observation_amount(item[:after])}"
+
+          <<~ITEM
+            #{example_names(item[:examples]).truncate(30)} – #{delta} (#{observations})
+          ITEM
+        end.join
+      end
+
+      def print_samples
+        return unless tracker.respond_to?(:concurrent?) && tracker.concurrent?
+        return unless tracker.respond_to?(:samples)
+
+        samples = tracker.samples
+        return if samples.empty?
+
+        messages = samples.map do |sample|
+          <<~SAMPLE
+            #{observation_amount(sample[:memory])} – running: #{example_names(sample[:running_examples])}
+          SAMPLE
+        end
+
+        <<~SAMPLES
+
+          #{mode} samples:
+
+          #{messages.join}
+        SAMPLES
+      end
+
       def print_items(items)
         messages =
           items.map do |item|
@@ -57,8 +104,28 @@ module TestProf
         (100.0 * item[:memory] / tracker.total_memory).round(2)
       end
 
+      def memory_delta(item)
+        sign = item[:memory].positive? ? "+" : ""
+        "#{sign}#{memory_amount(item)}"
+      end
+
+      def example_names(items)
+        names = items.map do |item|
+          item.is_a?(Hash) ? item[:name] : item
+        end
+
+        names = names.compact.map(&:to_s)
+        return "(none)" if names.empty?
+
+        names.join(", ")
+      end
+
       def number_to_human(value)
         NumberToHuman.convert(value)
+      end
+
+      def observation_amount(value)
+        number_to_human(value)
       end
     end
 
@@ -75,6 +142,10 @@ module TestProf
 
       def memory_amount(item)
         item[:memory]
+      end
+
+      def observation_amount(value)
+        value.to_s
       end
     end
 
@@ -121,6 +192,14 @@ module TestProf
 
       def gc_time(item)
         (item[:memory].to_f / 1_000_000_000).duration
+      end
+
+      def memory_amount(item)
+        gc_time(item)
+      end
+
+      def observation_amount(value)
+        (value.to_f / 1_000_000_000).duration
       end
     end
   end

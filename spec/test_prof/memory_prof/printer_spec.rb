@@ -247,3 +247,52 @@ describe TestProf::MemoryProf::RssPrinter do
     end
   end
 end
+
+describe TestProf::MemoryProf::RssPrinter, "with concurrent examples" do
+  subject { described_class.new(tracker) }
+
+  let(:first) { {name: "A", location: "a_spec.rb:1", memory: 10} }
+  let(:second) { {name: "B", location: "b_spec.rb:1", memory: 10} }
+  let(:samples) do
+    [
+      {memory: 100, running_examples: []},
+      {memory: 110, running_examples: [first, second]},
+      {memory: 120, running_examples: [second]}
+    ]
+  end
+  let(:tracker) do
+    instance_double(
+      TestProf::MemoryProf::Tracker,
+      top_count: 5,
+      total_memory: 30,
+      groups: [],
+      examples: [first, second],
+      shared: [
+        {
+          active: [:first, :second],
+          examples: [first, second],
+          memory: 10,
+          before: 110,
+          after: 120
+        }
+      ],
+      concurrent?: true,
+      samples: samples
+    )
+  end
+
+  before do
+    allow(subject).to receive(:log)
+  end
+
+  it "prints shared intervals and the running examples for samples" do
+    subject.print
+
+    expect(subject).to have_received(:log).with(:info, a_string_including(
+      "Shared RSS (by overlapping examples):",
+      "A, B – +10B (33.33%) (110B -> 120B)",
+      "RSS samples:",
+      "110B – running: A, B"
+    ))
+  end
+end
