@@ -367,3 +367,129 @@ async def test_error_does_not_check_exception_truthiness(
     assert len(received) == 1
     assert received[0] is error
     assert ee.complete
+
+
+@pytest.mark.asyncio
+async def test_cancel_detaches_borrowed_futures() -> None:
+    """Canceling an emitter detaches borrowed futures instead of canceling
+    them, so shared work keeps running for its other participants.
+    """
+
+    loop = get_running_loop()
+    ee_a = AsyncIOEventEmitter(loop=loop)
+    ee_b = AsyncIOEventEmitter(loop=loop)
+
+    release_shared = asyncio.Event()
+    shared_seen_cancel = asyncio.Event()
+
+    async def shared_work() -> str:
+        try:
+            await release_shared.wait()
+        except asyncio.CancelledError:
+            shared_seen_cancel.set()
+            raise
+        return "shared-result"
+
+    shared_task = asyncio.ensure_future(shared_work())
+    ee_a.borrow(shared_task)
+    ee_b.borrow(shared_task)
+
+    normal_cancelled = asyncio.Event()
+
+    @ee_a.on("event")
+    async def normal_handler() -> None:
+        try:
+            await sleep(10)
+        except asyncio.CancelledError:
+            normal_cancelled.set()
+            raise
+
+    ee_a.on("event", lambda: shared_task)
+    ee_b.on("event", lambda: shared_task)
+
+    ee_a.emit("event")
+    ee_b.emit("event")
+
+    await sleep(0)
+    assert not ee_a.complete
+    assert not ee_b.complete
+
+    # Stopping ee_a's dispatch cancels its own handler but only detaches
+    # from the shared task
+    ee_a.cancel()
+
+    await wait_for(normal_cancelled.wait(), 0.1)
+    assert ee_a.complete
+    assert not shared_task.done()
+    assert not ee_b.complete
+
+    # The shared task finishes normally for its remaining participants
+    release_shared.set()
+    assert await wait_for(shared_task, 0.1) == "shared-result"
+    assert not shared_seen_cancel.is_set()
+
+    await ee_b.wait_for_complete()
+    assert ee_b.complete
+
+
+@pytest.mark.asyncio
+async def test_borrowed_future_error_only_emitted_by_waiting_emitters() -> None:
+    """When shared borrowed work fails after one emitter detached, only the
+    emitter still waiting on it emits the `error` event.
+    """
+
+    loop = get_running_loop()
+    ee_a = AsyncIOEventEmitter(loop=loop)
+    ee_b = AsyncIOEventEmitter(loop=loop)
+
+    async def shared_work() -> NoReturn:
+        await sleep(10)
+        raise PyeeTestError()
+
+    shared_task = asyncio.ensure_future(shared_work())
+    ee_a.borrow(shared_task)
+    ee_b.borrow(shared_task)
+
+    ee_a.on("event", lambda: shared_task)
+    ee_b.on("event", lambda: shared_task)
+
+    errors_a: list[Exception] = []
+    errors_b: list[Exception] = []
+    ee_a.on("error", errors_a.append)
+    ee_b.on("error", errors_b.append)
+
+    ee_a.emit("event")
+    ee_b.emit("event")
+
+    await sleep(0)
+    ee_a.cancel()
+
+    # Fail the shared work after ee_a has detached
+    shared_task.get_loop().call_soon(shared_task.cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await shared_task
+
+    # Neither side reports cancellation as an error
+    assert errors_a == []
+    assert errors_b == []
+
+    # A real failure is only reported by the emitter still waiting
+    failing: Future[None] = Future(loop=loop)
+    error = PyeeTestError()
+    ee_a.borrow(failing)
+    ee_b.borrow(failing)
+    ee_a.on("other", lambda: failing)
+    ee_b.on("other", lambda: failing)
+
+    ee_a.emit("other")
+    ee_b.emit("other")
+
+    await sleep(0)
+    ee_a.cancel()
+
+    loop.call_soon(failing.set_exception, error)
+    await ee_b.wait_for_complete()
+    await sleep(0)
+
+    assert errors_a == []
+    assert errors_b == [error]

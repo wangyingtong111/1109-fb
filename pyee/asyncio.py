@@ -43,6 +43,7 @@ class AsyncIOEventEmitter(EventEmitter):
         super().__init__()
         self._loop: AbstractEventLoop | None = loop
         self._waiting: set[Future] = set()
+        self._borrowed: set[Future] = set()
 
     def emit(
         self: Self,
@@ -113,6 +114,14 @@ class AsyncIOEventEmitter(EventEmitter):
                 return
 
             def callback(f: Future) -> None:
+                self._borrowed.discard(f)
+
+                if f not in self._waiting:
+                    # The emitter already detached from this future (for
+                    # example, a borrowed future left behind by `cancel`), so
+                    # it must not emit a late `error` event.
+                    return
+
                 self._waiting.discard(f)
 
                 if f.cancelled():
@@ -124,6 +133,34 @@ class AsyncIOEventEmitter(EventEmitter):
 
             fut.add_done_callback(callback)
             self._waiting.add(fut)
+
+    def borrow(self: Self, fut: Future) -> Future:
+        """Mark a `Future` as borrowed from its caller. Handlers sometimes
+        return a `Task` that the framework created up front so that several
+        emitters can share the same background work; such futures are lent
+        to this emitter rather than owned by it.
+
+        Borrowed futures are tracked like any other handler future, so
+        `wait_for_complete` still waits for them and their exceptions are
+        still emitted on the `error` event. Unlike futures the emitter
+        started itself, however, `cancel` only detaches from them: it ends
+        this emitter's own waiting without canceling the shared work, and
+        the detached emitter stays silent if the future fails later.
+
+        ```py
+        task = asyncio.create_task(background_work())
+        ee_a.borrow(task)
+        ee_b.borrow(task)
+        ```
+
+        Args:
+            fut: The future lent to this emitter by its caller.
+
+        Returns:
+            The same future, for convenient chaining.
+        """
+        self._borrowed.add(fut)
+        return fut
 
     async def wait_for_complete(self: Self) -> None:
         """Waits for all pending tasks to complete. For example:
@@ -167,8 +204,14 @@ class AsyncIOEventEmitter(EventEmitter):
 
         This is useful if you're attempting to shut down your application and
         attempts at a graceful shutdown via `wait_for_complete` have failed.
+
+        Futures marked as borrowed via `borrow` are not canceled; the emitter
+        merely stops waiting on them, leaving the shared work running for its
+        other participants.
         """
         for fut in self._waiting:
+            if fut in self._borrowed:
+                continue
             if not fut.done() and not fut.cancelled():
                 fut.cancel()
         self._waiting.clear()
