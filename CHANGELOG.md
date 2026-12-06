@@ -1,5 +1,14 @@
 ## mini_portile changelog
 
+### Unreleased
+
+#### Added
+
+- Local source builds can opt into staged installation with `update_install: true`. The previous
+  installation remains available through `include_path` until the new tree has completed its
+  install and been safely swapped into place. Failed builds leave the previous installation in
+  place, and `#installed?` only reports completed installations.
+
 ### 2.8.9 / 2025-05-12
 
 ### Ruby support

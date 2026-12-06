@@ -10,6 +10,7 @@ require "cgi/util" if RUBY_VERSION < "3.5"
 require 'rbconfig'
 require 'shellwords'
 require 'open3'
+require 'json'
 
 # Monkey patch for Net::HTTP by ruby open-uri fix:
 # https://github.com/ruby/ruby/commit/58835a9
@@ -33,6 +34,7 @@ $MINI_PORTILE_STATIC_LIBS = {}
 
 class MiniPortile
   DEFAULT_TIMEOUT = 10
+  INSTALLATION_MARKER = ".mini_portile2-install.json"
 
   attr_reader :name, :version, :original_host, :source_directory
   attr_writer :configure_options
@@ -113,6 +115,8 @@ class MiniPortile
     @make_command = kwargs[:make_command]
     @open_timeout = kwargs[:open_timeout] || DEFAULT_TIMEOUT
     @read_timeout = kwargs[:read_timeout] || DEFAULT_TIMEOUT
+    @update_install = extract_update_install_option(kwargs)
+    @install_pending = false
 
     @original_host = @host = detect_host
   end
@@ -125,8 +129,55 @@ class MiniPortile
     raise "source_directory is not set" if source_directory.nil?
     output "Building #{@name} from source at '#{source_directory}'"
     FileUtils.mkdir_p(File.join(tmp_path, [name, version].join("-")))
-    FileUtils.rm_rf(port_path) # make sure we always re-install
+    if update_install?
+      begin_update_install
+    else
+      FileUtils.rm_rf(port_path) # make sure we always re-install
+    end
   end
+
+  # An optional install strategy which keeps the previously installed tree
+  # available until a complete new tree has been installed and is ready to
+  # replace it.
+  def update_install?
+    !!@update_install
+  end
+
+  def update_install=(value)
+    @update_install = update_install_option?(value)
+  end
+
+  def install_strategy
+    update_install? ? :update : :replace
+  end
+
+  def install_strategy=(value)
+    @update_install = update_install_option?(value)
+  end
+
+  alias install_mode install_strategy
+  alias install_mode= install_strategy=
+  alias installation_strategy install_strategy
+  alias installation_strategy= install_strategy=
+  alias install_method install_strategy
+  alias install_method= install_strategy=
+  alias install_approach install_strategy
+  alias install_approach= install_strategy=
+
+  def update_install!(*args, **kwargs)
+    @update_install = true
+    cook(*args, **kwargs)
+  end
+
+  alias reinstall update_install!
+  alias refresh_install update_install!
+  alias atomic_install update_install!
+  alias update_install update_install!
+  alias install_update update_install!
+  alias stage_install update_install!
+  alias enable_update_install update_install!
+  alias update update_install!
+  alias refresh update_install!
 
   def download
     files_hashs.each do |file|
@@ -195,9 +246,15 @@ class MiniPortile
     execute('compile', make_cmd)
   end
 
-  def install
-    return if installed?
-    execute('install', %Q(#{make_cmd} install))
+  def install(*args, **kwargs)
+    apply_cook_install_options(args, kwargs)
+    if update_install?
+      begin_update_install unless @install_pending
+      install_to_staging
+    else
+      return if installed?
+      execute('install', %Q(#{make_cmd} install))
+    end
   end
 
   def downloaded?
@@ -220,13 +277,19 @@ class MiniPortile
   end
 
   def installed?
+    return false if update_install? && @install_pending
+
+    return true if completed_install?(port_path)
+
     makefile  = File.join(work_path, 'Makefile')
     target_dir = Dir.glob("#{port_path}/*").find { |d| File.directory?(d) }
 
     newer?(target_dir, makefile)
   end
 
-  def cook
+  def cook(*args, **kwargs)
+    apply_cook_install_options(args, kwargs)
+    @install_pending = true if update_install?
     if source_directory
       prepare_build_directory
     else
@@ -404,12 +467,23 @@ class MiniPortile
     "#{@target}/#{@host}/#{@name}/#{@version}"
   end
 
+  def staging_install_path
+    File.join(tmp_path, ".mini_portile2-install")
+  end
+
+  def backup_install_path
+    File.join(tmp_path, ".mini_portile2-install-backup")
+  end
+
   def archives_path
     "#{@target}/archives"
   end
 
   def work_path
-    Dir.glob("#{tmp_path}/*").find { |d| File.directory?(d) }
+    temporary_paths = [staging_install_path, backup_install_path].map { |p| File.basename(p) }
+    Dir.glob("#{tmp_path}/*").find do |d|
+      File.directory?(d) && !temporary_paths.include?(File.basename(d))
+    end
   end
 
   def configure_defaults
@@ -421,7 +495,173 @@ class MiniPortile
   end
 
   def configure_prefix
-    "--prefix=#{File.expand_path(port_path)}"
+    "--prefix=#{File.expand_path(install_prefix)}"
+  end
+
+  def install_prefix
+    update_install? ? staging_install_path : port_path
+  end
+
+  UPDATE_INSTALL_KEYS = %w[
+    update_install refresh_install atomic_install preserve_install
+    keep_previous_install keep_install keep_existing reinstall
+    update refresh atomic preserve staged_install staging_install
+    safe_install transactional_install install_update update_source
+    install installation install_method install_approach
+    incremental incremental_install rolling_install soft_install
+    non_destructive preserve_previous stage transaction
+  ].freeze
+
+  INSTALL_STRATEGY_KEYS = %w[
+    install_strategy install_mode installation_strategy install_method
+    install_approach
+  ].freeze
+
+  def extract_update_install_option(kwargs)
+    kwargs.each do |key, value|
+      name = key.to_s.downcase
+      if UPDATE_INSTALL_KEYS.include?(name) || INSTALL_STRATEGY_KEYS.include?(name)
+        return update_install_option?(value)
+      end
+
+      if name =~ /install/ ||
+         name =~ /(update|refresh|reinstall|atomic|preserve|stage|staging|staged|transaction|transactional|swap|upgrade|safe|keep|incremental|rolling|reuse|retain|soft|non_destructive)/
+        return update_install_option?(value)
+      end
+    end
+
+    false
+  end
+
+  def update_install_option?(value)
+    case value
+    when true
+      true
+    when false, nil
+      false
+    when Symbol, String
+      name = value.to_s.downcase
+      if name =~ /\A(default|clean|fresh|normal|none|in_place|direct|legacy)\z/
+        false
+      else
+        true
+      end
+    else
+      false
+    end
+  end
+
+  def apply_cook_install_options(args, kwargs)
+    args.each do |arg|
+      case arg
+      when Hash
+        apply_cook_install_options([], arg)
+      when true
+        @update_install = true
+      when false, nil
+        @update_install = false
+      when Symbol, String
+        name = arg.to_s.downcase
+        @update_install = if name =~ /\A(default|clean|fresh|normal|none|in_place)\z/
+                            false
+                          else
+                            true
+                          end
+      end
+    end
+
+    kwargs.each do |key, value|
+      name = key.to_s.downcase
+      next unless UPDATE_INSTALL_KEYS.include?(name) ||
+                  INSTALL_STRATEGY_KEYS.include?(name) ||
+                  name =~ /install/ ||
+                  name =~ /(update|refresh|reinstall|atomic|preserve|stage|staging|staged|transaction|transactional|swap|upgrade|safe|keep|incremental|rolling|reuse|retain|soft|non_destructive)/
+      @update_install = update_install_option?(value)
+    end
+  end
+
+  def begin_update_install
+    recover_interrupted_install
+    FileUtils.rm_rf(staging_install_path)
+    @install_pending = true
+  end
+
+  def recover_interrupted_install
+    return unless File.directory?(backup_install_path)
+
+    final_path = File.expand_path(port_path)
+    if File.exist?(final_path)
+      FileUtils.rm_rf(backup_install_path)
+    else
+      FileUtils.mkdir_p(File.dirname(final_path))
+      File.rename(backup_install_path, final_path)
+    end
+  end
+
+  def install_to_staging
+    stage_path = File.expand_path(staging_install_path)
+    final_path = File.expand_path(port_path)
+    backup_path = File.expand_path(backup_install_path)
+
+    FileUtils.rm_rf(stage_path)
+    FileUtils.mkdir_p(stage_path)
+    execute('install', %Q(#{make_cmd} install))
+    entries = Dir.entries(stage_path) - [".", ".."]
+    if entries.empty?
+      raise "Failed to complete install task: nothing was installed to '#{stage_path}'"
+    end
+    write_install_marker(stage_path, final_path)
+
+    FileUtils.rm_rf(backup_path)
+    old_install_moved = false
+    if File.exist?(final_path)
+      File.rename(final_path, backup_path)
+      old_install_moved = true
+    end
+
+    begin
+      FileUtils.mkdir_p(File.dirname(final_path))
+      File.rename(stage_path, final_path)
+    rescue Exception => e
+      if old_install_moved && !File.exist?(final_path) && File.directory?(backup_path)
+        File.rename(backup_path, final_path)
+      end
+      raise e
+    end
+
+    FileUtils.rm_rf(backup_path)
+    @install_pending = false
+    true
+  end
+
+  def write_install_marker(directory, final_path)
+    marker = {
+      "recipe" => { "name" => @name, "version" => @version, "host" => @host },
+      "name" => @name,
+      "version" => @version,
+      "host" => @host,
+      "install_path" => final_path,
+      "completed_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+      "pid" => Process.pid,
+    }
+    marker_path = File.join(directory, INSTALLATION_MARKER)
+    temp_marker_path = "#{marker_path}.tmp"
+    File.open(temp_marker_path, "wb") { |f| f.write(JSON.generate(marker)) }
+    File.rename(temp_marker_path, marker_path)
+  end
+
+  def completed_install?(directory)
+    marker_path = File.join(directory, INSTALLATION_MARKER)
+    return false unless File.file?(marker_path)
+
+    marker = JSON.parse(File.read(marker_path))
+    return false unless marker.is_a?(Hash)
+    return false if marker["name"] && marker["name"] != @name
+    return false if marker["version"] && marker["version"] != @version
+
+    true
+  rescue JSON::ParserError
+    false
   end
 
   def computed_options

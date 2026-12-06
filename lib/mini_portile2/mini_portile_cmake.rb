@@ -5,7 +5,7 @@ class MiniPortileCMake < MiniPortile
   attr_accessor :system_name
 
   def configure_prefix
-    "-DCMAKE_INSTALL_PREFIX=#{File.expand_path(port_path)}"
+    "-DCMAKE_INSTALL_PREFIX=#{File.expand_path(install_prefix)}"
   end
 
   def initialize(name, version, **kwargs)

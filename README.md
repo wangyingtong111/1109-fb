@@ -182,6 +182,27 @@ recipe = MiniPortile.new("libiconv", "1.13.1")
 recipe.source_directory = "/path/to/local/source/for/library-1.2.3"
 ```
 
+#### Keeping the previous install available while rebuilding
+
+By default, a local source build removes the previous install before it starts
+rebuilding. If another process may still be reading the previous `include_path`
+while the new tree is being configured and compiled, opt into staged
+replacement:
+
+``` ruby
+recipe = MiniPortile.new("libiconv", "1.13.1", update_install: true)
+recipe.source_directory = "/path/to/local/source/for/library-1.2.3"
+recipe.cook
+```
+
+The new tree is installed into a temporary location and moved into
+`recipe.path` only after the install finishes successfully. If configure,
+compile, or install fails, the previous installation remains in place and
+readable. A completed install is recorded so `#installed?` does not mistake a
+partial or failed staging directory for a usable installation. If the old tree
+cannot be replaced (for example, because a file is still open on Windows), the
+error is raised to the caller and the previous install is left untouched.
+
 ### Directory Structure Conventions
 
 `mini_portile2` follows the principle of **convention over configuration** and
