@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## master (unreleased)
+
+### Added
+
+- `collecting_after_commit` method to register a group of callbacks for a single commit round and get a receipt for it.
+
+  Exceptions raised by individual callbacks are collected into the receipt instead of being propagated, so remaining callbacks still run in their registration order. Failed actions can be re-run later via `receipt.retry_failed` (executed immediately, outside of any transaction), and the same receipt always reflects the latest attempt.
+
 ## 1.3.0 (2022-10-28)
 
 ### Added

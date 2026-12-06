@@ -113,6 +113,39 @@ If called outside transaction will raise an exception!
 
 Please keep in mind ActiveRecord's [limitations for rolling back nested transactions](http://api.rubyonrails.org/classes/ActiveRecord/Transactions/ClassMethods.html#module-ActiveRecord::Transactions::ClassMethods-label-Nested+transactions). See [`in_transaction`](#in_transaction) for a workaround to this limitation. 
 
+#### `collecting_after_commit`
+
+Registers a group of callbacks for a single commit round and returns a receipt for it. Unlike `after_commit`, an exception raised by one callback doesn't propagate and doesn't prevent the remaining callbacks from running — errors are collected into the receipt instead:
+
+```ruby
+receipt = nil
+
+ActiveRecord::Base.transaction do
+  post.save!
+  receipt = AfterCommitEverywhere.collecting_after_commit do |c|
+    c.add(:sync_posts_index) { PostsIndex.sync(post) }
+    c.add(:sync_authors_index) { AuthorsIndex.sync(post.author) }
+    c.add(:sync_tags_index) { TagsIndex.sync(post.tags) }
+  end
+end
+
+# The transaction is sealed, the write is visible in the database,
+# and the receipt tells you how every post-commit action went:
+receipt.committed? # => true
+receipt.success? # => false
+receipt.failures.map(&:name) # => [:sync_authors_index]
+receipt.entry(:sync_authors_index).error # => the original exception
+
+# Re-run only the failed actions of this commit round (immediately,
+# outside of any transaction — no second database commit is performed):
+receipt.retry_failed
+receipt.success? # => true
+```
+
+Receipts are scoped to their own commit round: actions from other transactions are never touched, even if they share the same name. If the transaction is rolled back, the receipt becomes `rolled_back?` and there is nothing to retry. Actions that still fail after a retry stay in `receipt.failures`, and reading the same receipt again always reflects the latest attempt.
+
+If called outside transaction will execute callbacks immediately and return an already fulfilled receipt (use `without_tx: AfterCommitEverywhere::RAISE` to raise an exception instead, like with `after_commit`).
+
 ### Available helper methods
 
 #### `in_transaction`

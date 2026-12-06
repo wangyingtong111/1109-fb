@@ -594,4 +594,195 @@ RSpec.describe AfterCommitEverywhere do
     let(:receiver) { described_class }
     include_examples "verify in_transaction behavior"
   end
+
+  describe ".collecting_after_commit" do
+    before(:all) do
+      ActiveRecord::Base.connection.create_table(:sync_logs, force: true) do |t|
+        t.string :name
+      end
+    end
+
+    after(:all) do
+      ActiveRecord::Base.connection.drop_table(:sync_logs, if_exists: true)
+    end
+
+    def insert_row(name)
+      quoted = ActiveRecord::Base.connection.quote(name)
+      ActiveRecord::Base.connection.execute("INSERT INTO sync_logs (name) VALUES (#{quoted})")
+    end
+
+    def row_count(name)
+      quoted = ActiveRecord::Base.connection.quote(name)
+      ActiveRecord::Base.connection.select_value(
+        "SELECT COUNT(*) FROM sync_logs WHERE name = #{quoted}"
+      ).to_i
+    end
+
+    it "collects failures, runs remaining callbacks in order, and retries failed actions" do
+      calls = []
+      b_attempts = 0
+      tx_open_during_b = []
+      receipt = nil
+
+      ActiveRecord::Base.transaction do
+        insert_row("widget")
+        receipt = described_class.collecting_after_commit do |c|
+          c.add(:a) { calls << :a }
+          c.add(:b) do
+            b_attempts += 1
+            tx_open_during_b << ActiveRecord::Base.connection.transaction_open?
+            raise "boom" if b_attempts == 1
+
+            calls << :b
+          end
+          c.add(:c) { calls << :c }
+        end
+      end
+
+      # the write is really committed and visible in the database
+      expect(row_count("widget")).to eq(1)
+      # B failed but C still ran, in registration order
+      expect(calls).to eq(%i[a c])
+      expect(receipt).to be_committed
+      expect(receipt).not_to be_success
+      expect(receipt.failures.map(&:name)).to eq(%i[b])
+      expect(receipt.entry(:b).error.message).to eq("boom")
+      expect(receipt.entry(:b).attempts).to eq(1)
+
+      receipt.retry_failed
+
+      # only B was re-run, once, outside of any transaction
+      expect(calls).to eq(%i[a c b])
+      expect(tx_open_during_b).to eq([false, false])
+      expect(receipt.entry(:b)).to be_success
+      expect(receipt.entry(:b).attempts).to eq(2)
+      expect(receipt).to be_success
+      expect(receipt.failures).to be_empty
+    end
+
+    it "doesn't produce a retryable committed receipt on rollback" do
+      calls = []
+      receipt = nil
+
+      ActiveRecord::Base.transaction do
+        insert_row("rolled-back")
+        receipt = described_class.collecting_after_commit do |c|
+          c.add(:a) { calls << :a }
+        end
+        raise ActiveRecord::Rollback
+      end
+
+      expect(row_count("rolled-back")).to eq(0)
+      expect(calls).to be_empty
+      expect(receipt).to be_rolled_back
+      expect(receipt).not_to be_committed
+      expect(receipt).not_to be_success
+      expect(receipt.failures).to be_empty
+
+      expect { receipt.retry_failed }.not_to(change { calls })
+    end
+
+    it "scopes failures to their own commit round even with same-named actions" do
+      calls = []
+      should_fail = true
+      receipt_one = receipt_two = nil
+
+      ActiveRecord::Base.transaction do
+        receipt_one = described_class.collecting_after_commit do |c|
+          c.add(:sync) do
+            raise "boom" if should_fail
+
+            calls << :one
+          end
+        end
+      end
+
+      ActiveRecord::Base.transaction do
+        receipt_two = described_class.collecting_after_commit do |c|
+          c.add(:sync) { calls << :two }
+        end
+      end
+
+      expect(calls).to eq(%i[two])
+      expect(receipt_one.failures.map(&:name)).to eq(%i[sync])
+      expect(receipt_two).to be_success
+
+      should_fail = false
+      receipt_one.retry_failed
+
+      expect(calls).to eq(%i[two one])
+      expect(receipt_one).to be_success
+      expect(receipt_two.entry(:sync).attempts).to eq(1)
+    end
+
+    it "keeps still-failing actions in the receipt with the latest attempt visible" do
+      attempts = 0
+      receipt = nil
+
+      ActiveRecord::Base.transaction do
+        receipt = described_class.collecting_after_commit do |c|
+          c.add(:flaky) do
+            attempts += 1
+            raise "failure ##{attempts}"
+          end
+        end
+      end
+
+      expect(receipt.entry(:flaky).error.message).to eq("failure #1")
+
+      receipt.retry_failed
+
+      expect(receipt.entry(:flaky).attempts).to eq(2)
+      expect(receipt.entry(:flaky).error.message).to eq("failure #2")
+      expect(receipt.failures.map(&:name)).to eq(%i[flaky])
+      expect(receipt).not_to be_success
+    end
+
+    it "raises when retrying before the transaction is sealed" do
+      receipt = nil
+
+      ActiveRecord::Base.transaction do
+        receipt = described_class.collecting_after_commit do |c|
+          c.add(:a) { handler.call }
+        end
+        expect { receipt.retry_failed }.to raise_error(/hasn't been committed/)
+      end
+
+      expect(handler).to have_received(:call)
+    end
+
+    context "without transaction" do
+      it "executes callbacks immediately and returns a committed receipt" do
+        receipt = described_class.collecting_after_commit do |c|
+          c.add(:a) { handler.call }
+        end
+
+        expect(handler).to have_received(:call)
+        expect(receipt).to be_committed
+        expect(receipt).to be_success
+      end
+
+      it "raises with without_tx set to RAISE" do
+        expect do
+          described_class.collecting_after_commit(without_tx: described_class::RAISE) do |c|
+            c.add(:a) { handler.call }
+          end
+        end.to raise_error(AfterCommitEverywhere::NotInTransaction)
+        expect(handler).not_to have_received(:call)
+      end
+    end
+
+    it "is available on including classes" do
+      receipt = nil
+
+      ActiveRecord::Base.transaction do
+        receipt = example_class.new.collecting_after_commit do |c|
+          c.add(:a) { handler.call }
+        end
+      end
+
+      expect(handler).to have_received(:call)
+      expect(receipt).to be_success
+    end
+  end
 end

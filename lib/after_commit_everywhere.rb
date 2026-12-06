@@ -5,6 +5,8 @@ require "active_support/core_ext/module/delegation"
 
 require "after_commit_everywhere/version"
 require "after_commit_everywhere/wrap"
+require "after_commit_everywhere/collector"
+require "after_commit_everywhere/receipt"
 
 # Module allowing to use ActiveRecord transactional callbacks outside of
 # ActiveRecord models, literally everywhere in your application.
@@ -13,7 +15,8 @@ require "after_commit_everywhere/wrap"
 module AfterCommitEverywhere
   class NotInTransaction < RuntimeError; end
 
-  delegate :after_commit, :before_commit, :after_rollback, to: AfterCommitEverywhere
+  delegate :after_commit, :before_commit, :after_rollback, :collecting_after_commit,
+    to: AfterCommitEverywhere
   delegate :in_transaction?, :in_transaction, to: AfterCommitEverywhere
 
   # Causes {before_commit} and {after_commit} to raise an exception when
@@ -99,6 +102,49 @@ module AfterCommitEverywhere
       )
     end
 
+    # Registers a group of callbacks to be run after successful commit of
+    # outermost transaction for +connection+ and returns a {Receipt} for
+    # this commit round.
+    #
+    # Unlike {after_commit}, exceptions raised by individual callbacks are
+    # collected into the receipt instead of being propagated: remaining
+    # callbacks still run in their registration order. Failed callbacks can
+    # be re-run later via {Receipt#retry_failed}.
+    #
+    # @example
+    #   receipt = AfterCommitEverywhere.collecting_after_commit do |c|
+    #     c.add(:sync_users_index) { UsersIndex.sync }
+    #     c.add(:sync_teams_index) { TeamsIndex.sync }
+    #   end
+    #   receipt.failures # => [#<Receipt::Entry name=:sync_teams_index ...>]
+    #   receipt.retry_failed
+    #
+    # @param connection [ActiveRecord::ConnectionAdapters::AbstractAdapter] Database connection to operate in. Defaults to +ActiveRecord::Base.connection+
+    # @param without_tx [Symbol] Determines the behavior of this function when
+    #   called without an open transaction.
+    #
+    #   Must be one of: {RAISE}, {EXECUTE}, or {WARN_AND_EXECUTE}.
+    #
+    # @yieldparam collector [Collector] Collector to register callbacks on
+    # @return [Receipt] Receipt of this commit round
+    def collecting_after_commit(connection: nil, without_tx: EXECUTE)
+      raise ArgumentError, "Provide a block to #{__method__}" unless block_given?
+
+      collector = Collector.new
+      yield collector
+
+      return execute_collector_without_tx(collector, without_tx) unless in_transaction?(connection)
+
+      connection ||= default_connection
+      wrap = Wrap.new(
+        connection: connection,
+        after_commit: -> { collector.committed! },
+        after_rollback: -> { collector.rolledback! },
+      )
+      connection.add_transaction_record(wrap)
+      collector.receipt
+    end
+
     # @api private
     def register_callback(connection: nil, name:, without_tx:, callback:)
       raise ArgumentError, "Provide callback to #{name}" unless callback
@@ -153,6 +199,21 @@ module AfterCommitEverywhere
     end
 
     private
+
+    def execute_collector_without_tx(collector, without_tx)
+      case without_tx
+      when WARN_AND_EXECUTE
+        warn "collecting_after_commit: No transaction open. Executing callbacks immediately."
+        collector.committed!
+      when EXECUTE
+        collector.committed!
+      when RAISE
+        raise NotInTransaction, "collecting_after_commit is useless outside transaction"
+      else
+        raise ArgumentError, "Invalid \"without_tx\": \"#{without_tx}\""
+      end
+      collector.receipt
+    end
 
     def default_connection
       ActiveRecord::Base.connection
