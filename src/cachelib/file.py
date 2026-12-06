@@ -1,12 +1,14 @@
 import datetime as dt
 import errno
 import hashlib
+import importlib
 import logging
 import os
 import platform
 import stat
 import struct
 import tempfile
+import threading
 import typing as _t
 from contextlib import contextmanager
 from pathlib import Path
@@ -48,6 +50,11 @@ class FileSystemCache(BaseCache):
     _fs_transaction_suffix = ".__wz_cache"
     #: keep amount of files in a cache element
     _fs_count_file = "__wz_cache_count"
+    #: serialize count updates between processes sharing the cache directory
+    _fs_lock_file = "__wz_cache_count_lock"
+
+    _lock_registry: dict[str, _t.Any] = {}
+    _lock_registry_guard = threading.Lock()
 
     serializer = FileSystemSerializer()
 
@@ -83,7 +90,7 @@ class FileSystemCache(BaseCache):
         # If there are many files and a zero threshold,
         # the list_dir can slow initialisation massively
         if self._threshold != 0:
-            self._update_count(value=len(list(self._list_dir())))
+            self._update_count()
 
     def _get_compatible_platform_mode(self) -> int:
         mode = 0o600  # nix systems
@@ -93,17 +100,87 @@ class FileSystemCache(BaseCache):
 
     @property
     def _file_count(self) -> int:
-        return self.get(self._fs_count_file) or 0
+        if self._threshold == 0:
+            return 0
+        count = self.get(self._fs_count_file)
+        if isinstance(count, int) and not isinstance(count, bool):
+            return count
+        return sum(1 for _ in self._list_dir())
 
     def _update_count(self, delta: int | None = None, value: int | None = None) -> None:
         # If we have no threshold, don't count files
         if self._threshold == 0:
             return
-        if delta:
-            new_count = self._file_count + delta
-        else:
-            new_count = value or 0
-        self.set(self._fs_count_file, new_count, mgmt_element=True)
+        with self._count_lock():
+            if value is not None:
+                new_count = value
+            else:
+                new_count = sum(1 for _ in self._list_dir())
+            if not self.set(self._fs_count_file, new_count, mgmt_element=True):
+                filename = self._get_filename(self._fs_count_file)
+                try:
+                    os.remove(filename)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    logging.warning(
+                        "Exception raised while removing cache count file '%s'",
+                        filename,
+                        exc_info=True,
+                    )
+
+    def _get_path_lock(self) -> _t.Any:
+        path = os.path.normcase(os.path.abspath(self._path))
+        with self._lock_registry_guard:
+            return self._lock_registry.setdefault(path, threading.RLock())
+
+    @contextmanager
+    def _count_lock(self) -> _t.Generator[None, None, None]:
+        if self._threshold == 0:
+            yield
+            return
+
+        with self._get_path_lock():
+            lock_path = self._get_filename(self._fs_lock_file)
+            fd = self._run_safely(
+                os.open, lock_path, os.O_CREAT | os.O_RDWR, self._mode
+            )
+            if fd is None:
+                raise OSError(f"Unable to open cache count lock '{lock_path}'")
+
+            locked = False
+            try:
+                if os.name == "nt":
+                    msvcrt = importlib.import_module("msvcrt")
+                    deadline = time() + 10
+                    while not locked:
+                        try:
+                            os.lseek(fd, 0, os.SEEK_SET)
+                            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                        except OSError:
+                            if time() >= deadline:
+                                raise TimeoutError(
+                                    "Timed out waiting for cache count lock"
+                                ) from None
+                            sleep(0.01)
+                        else:
+                            locked = True
+                else:
+                    fcntl = importlib.import_module("fcntl")
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    locked = True
+
+                yield
+            finally:
+                if locked:
+                    if os.name == "nt":
+                        msvcrt = importlib.import_module("msvcrt")
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    else:
+                        fcntl = importlib.import_module("fcntl")
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
 
     def _normalize_timeout(self, timeout: int | dt.timedelta | None) -> int:
         normalized_timeout = BaseCache._normalize_timeout(self, timeout)
@@ -112,8 +189,11 @@ class FileSystemCache(BaseCache):
         return int(normalized_timeout)
 
     def _is_mgmt(self, name: str) -> bool:
-        fshash = self._get_filename(self._fs_count_file).split(os.sep)[-1]
-        return name == fshash or name.endswith(self._fs_transaction_suffix)
+        mgmt_hashes = {
+            os.path.basename(self._get_filename(key))
+            for key in (self._fs_count_file, self._fs_lock_file)
+        }
+        return name in mgmt_hashes or name.endswith(self._fs_transaction_suffix)
 
     def _list_dir(self) -> _t.Generator[str, None, None]:
         """return a list of (fully qualified) cache filenames"""
@@ -127,13 +207,14 @@ class FileSystemCache(BaseCache):
         return self._threshold != 0 and self._file_count > self._threshold
 
     def _remove_expired(self, now: float) -> None:
+        removed = False
         for fname in self._list_dir():
             try:
                 with self._safe_stream_open(fname, "rb") as f:
                     expires = struct.unpack("I", f.read(4))[0]
                 if expires != 0 and expires < now:
                     os.remove(fname)
-                    self._update_count(delta=-1)
+                    removed = True
             except FileNotFoundError:
                 pass
             except (OSError, EOFError, struct.error):
@@ -142,6 +223,8 @@ class FileSystemCache(BaseCache):
                     fname,
                     exc_info=True,
                 )
+        if removed:
+            self._update_count()
 
     def _remove_older(self) -> bool:
         exp_fname_tuples = []
@@ -164,7 +247,7 @@ class FileSystemCache(BaseCache):
         for fname in fname_sorted:
             try:
                 os.remove(fname)
-                self._update_count(delta=-1)
+                self._update_count()
             except FileNotFoundError:
                 pass
             except OSError:
@@ -179,6 +262,9 @@ class FileSystemCache(BaseCache):
         return True
 
     def _prune(self) -> None:
+        if self._threshold == 0:
+            return
+        self._update_count()
         if self._over_threshold():
             now = time()
             self._remove_expired(now)
@@ -187,7 +273,7 @@ class FileSystemCache(BaseCache):
             self._remove_older()
 
     def clear(self) -> bool:
-        for i, fname in enumerate(self._list_dir()):
+        for fname in self._list_dir():
             try:
                 os.remove(fname)
             except FileNotFoundError:
@@ -198,9 +284,9 @@ class FileSystemCache(BaseCache):
                     fname,
                     exc_info=True,
                 )
-                self._update_count(delta=-i)
+                self._update_count()
                 return False
-        self._update_count(value=0)
+        self._update_count()
         return True
 
     def _get_filename(self, key: str | _t.Any) -> str:
@@ -252,7 +338,10 @@ class FileSystemCache(BaseCache):
 
         normalized_timeout = self._normalize_timeout(timeout)
         filename = self._get_filename(key)
-        overwrite = os.path.isfile(filename)
+        tmp = None
+        published = False
+        fsize = 0
+        failed = False
 
         try:
             fd, tmp = tempfile.mkstemp(
@@ -263,6 +352,10 @@ class FileSystemCache(BaseCache):
                 self.serializer.dump(value, f)
 
             self._run_safely(os.replace, tmp, filename)
+            if os.path.exists(tmp):
+                raise OSError(errno.EIO, "Failed to replace cache file")
+
+            published = True
             self._run_safely(os.chmod, filename, self._mode)
 
             fsize = Path(filename).stat().st_size
@@ -272,12 +365,25 @@ class FileSystemCache(BaseCache):
                 filename,
                 exc_info=True,
             )
-            return False
-        else:
-            # Management elements should not count towards threshold
-            if not overwrite and not mgmt_element:
-                self._update_count(delta=1)
-            return fsize > 0  # function should fail if file is empty
+            failed = True
+        finally:
+            if tmp is not None:
+                try:
+                    os.remove(tmp)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    logging.warning(
+                        "Exception raised while removing temporary cache file '%s'",
+                        tmp,
+                        exc_info=True,
+                    )
+
+        # The published file is real even if a later metadata step failed.
+        # Management elements should not count towards the threshold.
+        if published and not mgmt_element:
+            self._update_count()
+        return not failed and fsize > 0
 
     def delete(self, key: str, mgmt_element: bool = False) -> bool:
         try:
@@ -290,7 +396,7 @@ class FileSystemCache(BaseCache):
         else:
             # Management elements should not count towards threshold
             if not mgmt_element:
-                self._update_count(delta=-1)
+                self._update_count()
             return True
 
     def has(self, key: str) -> bool:
