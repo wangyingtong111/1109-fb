@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An opt-in indexed urlencoded encoder for sparse arrays of objects. It encodes
+  elements as `key[0][field]`, marks explicitly empty structures with
+  `key[n][__present]=1`, and preserves repeated top-level keys.
+
 ### Fixed
 
 - `FormData::File` raised `NameError` on Ruby 3.4 and older when nothing

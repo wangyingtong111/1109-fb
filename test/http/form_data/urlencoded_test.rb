@@ -51,6 +51,45 @@ class UrlencodedTest < Minitest::Test
     assert_equal "foo", HTTP::FormData::Urlencoded.new({ "foo" => nil }).to_s
   end
 
+  def test_to_s_with_indexed_sparse_objects
+    data = [
+      ["rows", [{ "code" => "a" }, {}, { "value" => "" }]],
+      ["rows[0]", "literal"],
+      ["plain", "a"],
+      ["plain", "b"]
+    ]
+    form_data = HTTP::FormData::Urlencoded.new(data, encoder: :indexed)
+
+    assert_equal(
+      "rows[0][code]=a&rows[1][__present]=1&rows[2][value]=&rows%5B0%5D=literal&plain=a&plain=b",
+      form_data.to_s
+    )
+    assert_equal form_data.to_s.bytesize, form_data.content_length
+  end
+
+  def test_indexed_encoder_is_opt_in
+    data = { "rows" => [{ "code" => "a" }, {}, { "value" => "" }] }
+
+    assert_equal "rows[][code]=a&&rows[][value]=",
+                 HTTP::FormData::Urlencoded.new(data).to_s
+    assert_equal "rows[0][code]=a&rows[1][__present]=1&rows[2][value]=",
+                 HTTP::FormData::Urlencoded.new(data, encoder: HTTP::FormData::Urlencoded::IndexedEncoder).to_s
+  end
+
+  def test_indexed_encoder_distinguishes_empty_values
+    data = [["blank", ""], ["nil", nil], ["empty", {}], ["array", []]]
+
+    assert_equal "blank=&nil&empty[__present]=1&array[__present]=1",
+                 HTTP::FormData::Urlencoded.new(data, encoder: :indexed).to_s
+  end
+
+  def test_indexed_encoder_supports_nested_indices
+    data = { "groups" => [{ "items" => [{ "code" => "a" }, {}] }] }
+
+    assert_equal "groups[0][items][0][code]=a&groups[0][items][1][__present]=1",
+                 HTTP::FormData::Urlencoded.new(data, encoder: :sparse_arrays).to_s
+  end
+
   def test_to_s_rewinds_content
     form_data = HTTP::FormData::Urlencoded.new({ "foo[bar]" => "test" })
     content = form_data.read
@@ -91,6 +130,16 @@ class UrlencodedTest < Minitest::Test
     HTTP::FormData::Urlencoded.encoder = original_encoder
   end
 
+  def test_class_level_named_encoder
+    original_encoder = HTTP::FormData::Urlencoded.encoder
+    HTTP::FormData::Urlencoded.encoder = "sparse"
+    form_data = HTTP::FormData::Urlencoded.new({ "rows" => [{ "code" => "a" }] })
+
+    assert_equal "rows[0][code]=a", form_data.to_s
+  ensure
+    HTTP::FormData::Urlencoded.encoder = original_encoder
+  end
+
   def test_encoder_rejects_non_callable
     assert_raises(ArgumentError) { HTTP::FormData::Urlencoded.encoder = "not callable" }
   end
@@ -108,6 +157,23 @@ class UrlencodedTest < Minitest::Test
 
   def test_default_encoder_encodes_correctly
     assert_equal "key=value", HTTP::FormData::Urlencoded.encoder.call({ "key" => "value" })
+  end
+
+  def test_indexed_encoder_is_callable
+    assert_equal "key=value", HTTP::FormData::Urlencoded.indexed_encoder.call({ "key" => "value" })
+    assert_same HTTP::FormData::Urlencoded::IndexedEncoder,
+                HTTP::FormData::Urlencoded::SparseEncoder
+  end
+
+  def test_indexed_encoder_requires_a_prefix_for_scalars
+    assert_raises(ArgumentError) do
+      HTTP::FormData::Urlencoded::IndexedEncoder.encode("value")
+    end
+  end
+
+  def test_indexed_encoder_encodes_empty_top_level_structure
+    assert_equal "", HTTP::FormData::Urlencoded::IndexedEncoder.encode({})
+    assert_equal "", HTTP::FormData::Urlencoded::IndexedEncoder.encode([])
   end
 
   def test_nil_encoder_uses_class_default

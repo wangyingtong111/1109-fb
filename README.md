@@ -56,6 +56,24 @@ form = HTTP::FormData.create({
 })
 ```
 
+Sparse arrays of objects can use the opt-in indexed encoder. Every array
+element gets an explicit position, and an empty object is represented by a
+`__present` marker:
+
+``` ruby
+form = HTTP::FormData::Urlencoded.new(
+  [["rows", [{ "code" => "a" }, {}, { "value" => "" }]]],
+  encoder: :indexed
+)
+
+form.to_s
+# => "rows[0][code]=a&rows[1][__present]=1&rows[2][value]="
+```
+
+The default encoder and the `encoder:` custom callable entry point are
+unchanged. With the indexed encoder, a missing value is a bare key, an empty
+string is `key=`, and an empty object or array is `key[__present]=1`.
+
 ## Supported Ruby Versions
 
 This library aims to support and is [tested against][ci] the following Ruby

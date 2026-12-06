@@ -10,7 +10,7 @@ module HTTP
     type formdata = Multipart | Urlencoded
 
     # Selects encoder type based on given data
-    def self.create: (untyped data, ?encoder: _Encoder?) -> formdata
+    def self.create: (untyped data, ?encoder: _Encoder? | Symbol | String) -> formdata
 
     # Coerces obj to Hash
     def self.ensure_hash: (untyped obj) -> Hash[untyped, untyped]
