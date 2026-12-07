@@ -465,6 +465,14 @@ class InvalidColumns(Exception):
     "Specified columns do not exist"
 
 
+class AmbiguousMatch(Exception):
+    "More than one existing lookup row matches a value being extracted"
+
+    def __init__(self, message: str, ambiguities: list["ExtractAmbiguity"]) -> None:
+        super().__init__(message)
+        self.ambiguities = ambiguities
+
+
 class TransactionError(Exception):
     "Operation cannot be performed while a transaction is open"
 
@@ -2260,6 +2268,77 @@ class Queryable:
         ).fetchone()[0]
 
 
+@dataclass
+class ExtractCandidate:
+    """
+    One existing lookup-table row that matched a value being extracted.
+
+    :param id: Primary key of the existing lookup row
+    :param row: Full lookup row, keyed by the lookup table's column names
+    """
+
+    id: Any
+    row: dict[str, Any]
+
+
+@dataclass
+class ExtractMatch:
+    """
+    The result of matching one distinct extracted value against the lookup table.
+
+    :param value: The extracted value, keyed by the source table's column names
+    :param candidates: Every existing lookup row that matched ``value``
+    :param selected_id: Primary key of the candidate that was selected, or
+      ``None`` if a new lookup row was inserted
+    """
+
+    value: dict[str, Any]
+    candidates: list[ExtractCandidate]
+    selected_id: Any | None
+
+
+@dataclass
+class ExtractAmbiguity:
+    """
+    A value that matched more than one existing lookup row and therefore
+    needed an explicit ``resolve`` strategy.
+
+    :param value: The extracted value, keyed by the source table's column names
+    :param candidates: Every existing lookup row that matched ``value``
+    """
+
+    value: dict[str, Any]
+    candidates: list[ExtractCandidate]
+
+
+@dataclass
+class ExtractResult:
+    """
+    Receipt returned by :py:meth:`Table.extract` describing how every distinct
+    extracted value was resolved against the lookup table.
+
+    :param table: The :py:class:`Table` the columns were extracted from
+    :param lookup_table: The lookup table the values were extracted into
+    :param matches: One :py:class:`ExtractMatch` per distinct extracted value,
+      including any candidates found in the lookup table and the id selected
+    :param inserted: Values for which a brand new lookup row was inserted
+    """
+
+    table: "Table"
+    lookup_table: "Table"
+    matches: list[ExtractMatch]
+    inserted: list[dict[str, Any]]
+
+    @property
+    def ambiguities(self) -> list[ExtractAmbiguity]:
+        "Values that had more than one matching lookup row."
+        return [
+            ExtractAmbiguity(value=match.value, candidates=match.candidates)
+            for match in self.matches
+            if len(match.candidates) > 1
+        ]
+
+
 class Table(Queryable):
     """
     Tables should usually be initialized using the ``db.table(table_name)`` or
@@ -3277,7 +3356,9 @@ class Table(Queryable):
         table: str | None = None,
         fk_column: str | None = None,
         rename: dict[str, str] | None = None,
-    ) -> "Table":
+        ignore_case: bool = False,
+        resolve: Callable[[ExtractAmbiguity], Any] | None = None,
+    ) -> ExtractResult:
         """
         Extract specified columns into a separate table.
 
@@ -3287,6 +3368,15 @@ class Table(Queryable):
         :param table: Name of table in which the new records should be created
         :param fk_column: Name of the foreign key column to populate in the original table
         :param rename: Dictionary of columns that should be renamed when populating the new table
+        :param ignore_case: Match existing lookup rows case-insensitively, so
+          ``"oak"`` can reuse a dictionary entry stored as ``"Oak"``. All of
+          the extracted columns are compared together to establish the logical
+          identity of a label. Exact matches always take priority.
+        :param resolve: Callback invoked for each distinct value that matches
+          more than one existing lookup row. It receives an
+          :class:`ExtractAmbiguity` and must return the id of the candidate to
+          use. If omitted, an :class:`AmbiguousMatch` is raised and nothing is
+          changed.
         """
         rename = rename or {}
         if isinstance(columns, str):
@@ -3297,10 +3387,158 @@ class Table(Queryable):
             raise InvalidColumns(
                 f"Invalid columns {columns} for table with columns {list(self.columns_dict.keys())}"
             )
+        table = table or "_".join(columns)
+        lookup_table = self.db.table(table)
+        fk_column = fk_column or f"{table}_id"
+        lookup_columns = [(rename.get(col) or col) for col in columns]
+
+        def _fold(value: Any) -> Any:
+            # Text columns are compared case-insensitively; every other
+            # SQLite type keeps its ordinary equality semantics
+            if isinstance(value, str):
+                return value.casefold()
+            return value
+
+        def _row_matches(
+            source_row: dict[str, Any], lookup_row: dict[str, Any]
+        ) -> bool:
+            for source_column, lookup_column in zip(columns, lookup_columns):
+                source_value = source_row[source_column]
+                lookup_value = lookup_row[lookup_column]
+                if source_value is None or lookup_value is None:
+                    if source_value is not lookup_value:
+                        return False
+                elif ignore_case:
+                    if _fold(source_value) != _fold(lookup_value):
+                        return False
+                elif source_value != lookup_value:
+                    return False
+            return True
+
+        # Distinct non-null values still living in the source table. Rows
+        # where every extracted column is null keep a null foreign key and
+        # never produce a lookup record, see #186
+        distinct_cursor = self.db.execute(
+            "SELECT DISTINCT {cols} FROM {source} WHERE NOT ({all_null})".format(
+                cols=", ".join(quote_identifier(c) for c in columns),
+                source=quote_identifier(self.name),
+                all_null=" AND ".join(
+                    f"{quote_identifier(c)} IS NULL" for c in columns
+                ),
+            )
+        )
+        distinct_names = [column[0] for column in distinct_cursor.description]
+        distinct_values = [
+            dict(zip(distinct_names, row)) for row in distinct_cursor.fetchall()
+        ]
+
+        existing_rows: list[dict[str, Any]] = []
+        if lookup_table.exists():
+            if (
+                self.strict
+                and ANY
+                in {
+                    typ
+                    for col, typ in self.columns_dict.items()
+                    if col in columns
+                }
+                and not lookup_table.strict
+            ):
+                raise InvalidColumns(
+                    f"Lookup table {table} already exists but is not STRICT, "
+                    "so it cannot preserve ANY column values"
+                )
+            lookup_columns_definition = {
+                (rename.get(col) or col): typ
+                for col, typ in self.columns_dict.items()
+                if col in columns
+            }
+            if not set(lookup_columns_definition.items()).issubset(
+                lookup_table.columns_dict.items()
+            ):
+                raise InvalidColumns(
+                    f"Lookup table {table} already exists but does not have columns {lookup_columns_definition}"
+                )
+            existing_rows = list(lookup_table.rows)
+
+        # Build the explicit matching receipt before touching any data. Exact
+        # matches always win; case-insensitive candidates only matter when no
+        # exact lookup row exists.
+        matches: list[ExtractMatch] = []
+        ambiguities: list[ExtractAmbiguity] = []
+        selected_by_value: dict[tuple[Any, ...], Any] = {}
+        for value in distinct_values:
+            value_tuple = tuple(value[column] for column in columns)
+            exact_candidates = [
+                row
+                for row in existing_rows
+                if all(
+                    value[column] is not None
+                    and value[column] == row[lookup_column]
+                    for column, lookup_column in zip(columns, lookup_columns)
+                )
+            ]
+            if exact_candidates:
+                selected = exact_candidates[0]["id"]
+                matches.append(
+                    ExtractMatch(
+                        value=value,
+                        candidates=[
+                            ExtractCandidate(id=row["id"], row=row)
+                            for row in exact_candidates
+                        ],
+                        selected_id=selected,
+                    )
+                )
+                selected_by_value[value_tuple] = selected
+                continue
+            loose_candidates = (
+                [row for row in existing_rows if _row_matches(value, row)]
+                if ignore_case
+                else []
+            )
+            if not loose_candidates:
+                matches.append(
+                    ExtractMatch(value=value, candidates=[], selected_id=None)
+                )
+                continue
+            candidates = [
+                ExtractCandidate(id=row["id"], row=row)
+                for row in loose_candidates
+            ]
+            ambiguity = ExtractAmbiguity(value=value, candidates=candidates)
+            if len(candidates) == 1:
+                selected = candidates[0].id
+            elif resolve is None:
+                ambiguities.append(ambiguity)
+                continue
+            else:
+                selected = resolve(ambiguity)
+                valid_ids = {candidate.id for candidate in candidates}
+                if selected not in valid_ids:
+                    raise AmbiguousMatch(
+                        f"resolve() returned {selected!r}, which is not one of "
+                        f"the candidate ids {sorted(valid_ids)}",
+                        [ambiguity],
+                    )
+            matches.append(
+                ExtractMatch(
+                    value=value,
+                    candidates=candidates,
+                    selected_id=selected,
+                )
+            )
+            selected_by_value[value_tuple] = selected
+
+        if ambiguities:
+            raise AmbiguousMatch(
+                "Ambiguous case-insensitive match(es) found while extracting "
+                f"into {table}; pass a resolve= callback to choose between "
+                "candidates. Nothing was changed.",
+                ambiguities,
+            )
+
         with self.db.atomic():
-            table = table or "_".join(columns)
-            lookup_table = self.db.table(table)
-            fk_column = fk_column or f"{table}_id"
             magic_lookup_column = f"{fk_column}_{os.urandom(6).hex()}"
 
             # Populate the lookup table with all of the extracted unique values
@@ -3309,23 +3547,7 @@ class Table(Queryable):
                 for col, typ in self.columns_dict.items()
                 if col in columns
             }
-            if lookup_table.exists():
-                if (
-                    self.strict
-                    and ANY in lookup_columns_definition.values()
-                    and not lookup_table.strict
-                ):
-                    raise InvalidColumns(
-                        f"Lookup table {table} already exists but is not STRICT, "
-                        "so it cannot preserve ANY column values"
-                    )
-                if not set(lookup_columns_definition.items()).issubset(
-                    lookup_table.columns_dict.items()
-                ):
-                    raise InvalidColumns(
-                        f"Lookup table {table} already exists but does not have columns {lookup_columns_definition}"
-                    )
-            else:
+            if not lookup_table.exists():
                 lookup_table.create(
                     {
                         "id": int,
@@ -3334,55 +3556,95 @@ class Table(Queryable):
                     pk="id",
                     strict=self.strict,
                 )
-            lookup_columns = [(rename.get(col) or col) for col in columns]
             lookup_table.create_index(lookup_columns, unique=True, if_not_exists=True)
             # Rows where every extracted column is null are left alone - they
             # get a null foreign key and no lookup table record, see #186
             all_columns_are_null = " AND ".join(
                 f"{quote_identifier(c)} IS NULL" for c in columns
             )
-            # INSERT OR IGNORE dedupes against the unique index, but unique
-            # indexes treat NULLs as distinct - the NOT EXISTS guard uses IS
-            # comparison so NULL-containing rows match existing lookup rows
-            # instead of being inserted again
-            already_in_lookup = " AND ".join(
-                f"{quote_identifier(table)}.{quote_identifier(rename.get(column) or column)} IS {quote_identifier(self.name)}.{quote_identifier(column)}"
-                for column in columns
-            )
-            self.db.execute(
-                "INSERT OR IGNORE INTO {} ({lookup_columns}) SELECT DISTINCT {table_cols} FROM {} "
-                "WHERE NOT ({all_null}) AND NOT EXISTS (SELECT 1 FROM {lookup} WHERE {already_in_lookup})".format(
-                    quote_identifier(table),
-                    quote_identifier(self.name),
-                    lookup_columns=", ".join(
-                        quote_identifier(c) for c in lookup_columns
+            inserted: list[dict[str, Any]] = []
+            for match in matches:
+                if match.selected_id is not None:
+                    continue
+                value = match.value
+                # Skip values already present with an exact match - another
+                # process may have inserted them during the preflight check
+                placeholders = ", ".join("?" for _ in lookup_columns)
+                already_exists = self.db.execute(
+                    "SELECT 1 FROM {lookup} WHERE {where} LIMIT 1".format(
+                        lookup=quote_identifier(table),
+                        where=" AND ".join(
+                            f"{quote_identifier(lookup_column)} IS ?"
+                            for lookup_column in lookup_columns
+                        ),
                     ),
-                    table_cols=", ".join(quote_identifier(c) for c in columns),
-                    all_null=all_columns_are_null,
-                    lookup=quote_identifier(table),
-                    already_in_lookup=already_in_lookup,
+                    tuple(value[column] for column in columns),
+                ).fetchone()
+                if already_exists:
+                    existing_cursor = self.db.execute(
+                        "SELECT * FROM {lookup} WHERE {where} LIMIT 1".format(
+                            lookup=quote_identifier(table),
+                            where=" AND ".join(
+                                f"{quote_identifier(lookup_column)} IS ?"
+                                for lookup_column in lookup_columns
+                            ),
+                        ),
+                        tuple(value[column] for column in columns),
+                    )
+                    existing = dict(
+                        zip(
+                            [col[0] for col in existing_cursor.description],
+                            existing_cursor.fetchone(),
+                        )
+                    )
+                    match.selected_id = existing["id"]
+                    match.candidates = [
+                        ExtractCandidate(id=existing["id"], row=dict(existing))
+                    ]
+                    selected_by_value[
+                        tuple(value[column] for column in columns)
+                    ] = existing["id"]
+                    continue
+                cur = self.db.execute(
+                    "INSERT INTO {lookup} ({lookup_columns}) "
+                    "VALUES ({placeholders})".format(
+                        lookup=quote_identifier(table),
+                        lookup_columns=", ".join(
+                            quote_identifier(c) for c in lookup_columns
+                        ),
+                        placeholders=placeholders,
+                    ),
+                    tuple(value[column] for column in columns),
                 )
-            )
+                inserted.append(value)
+                match.selected_id = cur.lastrowid
+                selected_by_value[
+                    tuple(value[column] for column in columns)
+                ] = cur.lastrowid
 
             # Now add the new fk_column
             self.add_column(magic_lookup_column, int)
 
-            # And populate it
-            self.db.execute(
-                "UPDATE {} SET {} = (SELECT id FROM {} WHERE {where}) WHERE NOT ({all_null})".format(
-                    quote_identifier(self.name),
-                    quote_identifier(magic_lookup_column),
-                    quote_identifier(table),
-                    where=" AND ".join(
-                        f"{quote_identifier(self.name)}."
-                        f"{quote_identifier(column)} IS "
-                        f"{quote_identifier(table)}."
-                        f"{quote_identifier(rename.get(column) or column)}"
-                        for column in columns
-                    ),
-                    all_null=all_columns_are_null,
+            # And populate it, one distinct value at a time, so selected
+            # candidates and freshly inserted rows both resolve to an id
+            for value in distinct_values:
+                selected_id = selected_by_value[
+                    tuple(value[column] for column in columns)
+                ]
+                where = " AND ".join(
+                    f"{quote_identifier(self.name)}.{quote_identifier(column)} IS ?"
+                    for column in columns
                 )
-            )
+                self.db.execute(
+                    "UPDATE {source} SET {fk} = ? "
+                    "WHERE NOT ({all_null}) AND {where}".format(
+                        source=quote_identifier(self.name),
+                        fk=quote_identifier(magic_lookup_column),
+                        all_null=all_columns_are_null,
+                        where=where,
+                    ),
+                    (selected_id, *[value[column] for column in columns]),
+                )
             # Figure out the right column order
             column_order = []
             for c in self.columns:
@@ -3402,7 +3664,12 @@ class Table(Queryable):
 
             # And add the foreign key constraint
             self.add_foreign_key(fk_column, table, "id")
-        return self
+        return ExtractResult(
+            table=self,
+            lookup_table=lookup_table,
+            matches=matches,
+            inserted=inserted,
+        )
 
     def create_index(
         self,

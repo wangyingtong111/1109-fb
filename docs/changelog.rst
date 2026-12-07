@@ -4,6 +4,16 @@
  Changelog
 ===========
 
+.. _v4_3:
+
+4.3 (unreleased)
+----------------
+
+- ``table.extract()`` now accepts ``ignore_case=True`` to match existing lookup table rows case-insensitively. When multiple columns are extracted, all of the columns are compared together to determine the logical identity of a label, and exact matches always take priority.
+- ``table.extract()`` now returns an ``ExtractResult`` receipt listing every distinct extracted value, the existing candidate rows it matched and the id that was selected. Newly inserted lookup rows are available on the ``inserted`` property.
+- Ambiguous case-insensitive matches now raise a new ``AmbiguousMatch`` exception carrying the unresolved values and their candidate rows. Pass a ``resolve=`` callable to choose the candidate id explicitly; without one nothing is changed, so the source table keeps its original structure and the operation can be retried.
+- The ``sqlite-utils extract`` command gains an ``--ignore-case`` option.
+
 .. _v4_2_2:
 
 4.2.2 (2026-11-29)

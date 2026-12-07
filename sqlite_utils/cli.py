@@ -23,6 +23,7 @@ import sqlite_utils
 from sqlite_utils import recipes
 from sqlite_utils.db import (
     DEFAULT,
+    AmbiguousMatch,
     AlterError,
     BadMultiValues,
     DescIndex,
@@ -2842,6 +2843,11 @@ def transform(
     multiple=True,
     help="Rename this column in extracted table",
 )
+@click.option(
+    "--ignore-case",
+    is_flag=True,
+    help="Match existing lookup table values case-insensitively",
+)
 @load_extension_option
 def extract(
     path,
@@ -2850,6 +2856,7 @@ def extract(
     other_table,
     fk_column,
     rename,
+    ignore_case,
     load_extension,
 ):
     """Extract one or more columns into a separate table
@@ -2867,10 +2874,11 @@ def extract(
         "table": other_table,
         "fk_column": fk_column,
         "rename": dict(rename),
+        "ignore_case": ignore_case,
     }
     try:
         db.table(table).extract(**kwargs)
-    except (NoTable, InvalidColumns) as e:
+    except (NoTable, InvalidColumns, AmbiguousMatch) as e:
         raise click.ClickException(str(e))
 
 

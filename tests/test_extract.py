@@ -3,7 +3,11 @@ import itertools
 import pytest
 
 from sqlite_utils import ANY
-from sqlite_utils.db import InvalidColumns
+from sqlite_utils.db import (
+    AmbiguousMatch,
+    ExtractResult,
+    InvalidColumns,
+)
 
 
 @pytest.mark.parametrize("table", [None, "Species"])
@@ -341,3 +345,188 @@ def test_extract_strict_any_rejects_non_strict_lookup(fresh_db):
         "text",
         "000123",
     )
+
+
+def _make_casefold_database(fresh_db):
+    # The dictionary already holds Oak and OAK as two distinct, referenced
+    # ids, plus an Oak belonging to a different group
+    fresh_db.table("labels").insert_all(
+        [
+            {"id": 1, "name": "Oak", "group_name": "tree"},
+            {"id": 2, "name": "OAK", "group_name": "tree"},
+            {"id": 3, "name": "Oak", "group_name": "shrub"},
+        ],
+        pk="id",
+    )
+    fresh_db.table("other_table").insert_all(
+        [{"id": 1, "label_id": 1}, {"id": 2, "label_id": 2}], pk="id"
+    )
+    fresh_db.table("raw").insert_all(
+        [
+            {"id": 1, "name": "oak", "group_name": "tree"},
+            {"id": 2, "name": "oak", "group_name": "shrub"},
+            {"id": 3, "name": "elm", "group_name": "tree"},
+        ],
+        pk="id",
+    )
+
+
+def test_extract_returns_receipt_with_exact_matches(fresh_db):
+    fresh_db.table("labels").insert({"id": 1, "name": "Oak"}, pk="id")
+    fresh_db.table("raw").insert_all(
+        [{"id": 1, "name": "Oak"}, {"id": 2, "name": "Elm"}], pk="id"
+    )
+    result = fresh_db.table("raw").extract("name", table="labels")
+    assert isinstance(result, ExtractResult)
+    assert result.lookup_table.name == "labels"
+    by_value = {tuple(match.value.values()): match for match in result.matches}
+    oak_match = by_value[("Oak",)]
+    assert oak_match.selected_id == 1
+    assert [candidate.id for candidate in oak_match.candidates] == [1]
+    elm_match = by_value[("Elm",)]
+    assert elm_match.selected_id is not None
+    assert elm_match.candidates == []
+    assert result.inserted == [{"name": "Elm"}]
+
+
+def test_extract_default_matching_is_case_sensitive(fresh_db):
+    fresh_db.table("labels").insert({"id": 1, "name": "Oak"}, pk="id")
+    fresh_db.table("raw").insert({"id": 1, "name": "oak"}, pk="id")
+    result = fresh_db.table("raw").extract("name", table="labels")
+    # Lowercase oak does not match the Oak dictionary row
+    assert list(fresh_db.table("labels").rows) == [
+        {"id": 1, "name": "Oak"},
+        {"id": 2, "name": "oak"},
+    ]
+    assert list(fresh_db.table("raw").rows) == [{"id": 1, "labels_id": 2}]
+    assert result.matches[0].candidates == []
+
+
+def test_extract_ambiguous_without_resolve_leaves_everything_in_place(fresh_db):
+    _make_casefold_database(fresh_db)
+    original_schema = fresh_db.table("raw").schema
+    original_rows = list(fresh_db.table("raw").rows)
+    with pytest.raises(AmbiguousMatch) as exc_info:
+        fresh_db.table("raw").extract(
+            ["name", "group_name"], table="labels", ignore_case=True
+        )
+    ambiguity = exc_info.value.ambiguities[0]
+    assert ambiguity.value == {"name": "oak", "group_name": "tree"}
+    assert [candidate.id for candidate in ambiguity.candidates] == [1, 2]
+    # The source table keeps its old structure and data so it can be retried
+    assert fresh_db.table("raw").schema == original_schema
+    assert list(fresh_db.table("raw").rows) == original_rows
+    # Neither the dictionary rows nor their existing references change
+    assert list(fresh_db.table("labels").rows) == [
+        {"id": 1, "name": "Oak", "group_name": "tree"},
+        {"id": 2, "name": "OAK", "group_name": "tree"},
+        {"id": 3, "name": "Oak", "group_name": "shrub"},
+    ]
+    assert list(fresh_db.table("other_table").rows) == [
+        {"id": 1, "label_id": 1},
+        {"id": 2, "label_id": 2},
+    ]
+
+
+def test_extract_ambiguous_can_be_retried_with_resolve(fresh_db):
+    _make_casefold_database(fresh_db)
+    with pytest.raises(AmbiguousMatch):
+        fresh_db.table("raw").extract(
+            ["name", "group_name"], table="labels", ignore_case=True
+        )
+    # Retrying with an explicit strategy succeeds against the old structure
+    result = fresh_db.table("raw").extract(
+        ["name", "group_name"],
+        table="labels",
+        ignore_case=True,
+        resolve=lambda ambiguity: min(
+            candidate.id for candidate in ambiguity.candidates
+        ),
+    )
+    assert list(fresh_db.table("raw").rows) == [
+        {"id": 1, "labels_id": 1},
+        {"id": 2, "labels_id": 3},
+        {"id": 3, "labels_id": 4},
+    ]
+    assert list(fresh_db.table("labels").rows) == [
+        {"id": 1, "name": "Oak", "group_name": "tree"},
+        {"id": 2, "name": "OAK", "group_name": "tree"},
+        {"id": 3, "name": "Oak", "group_name": "shrub"},
+        {"id": 4, "name": "elm", "group_name": "tree"},
+    ]
+    # Existing references to the old ids are untouched
+    assert list(fresh_db.table("other_table").rows) == [
+        {"id": 1, "label_id": 1},
+        {"id": 2, "label_id": 2},
+    ]
+    by_value = {
+        (match.value["name"], match.value["group_name"]): match
+        for match in result.matches
+    }
+    tree_match = by_value[("oak", "tree")]
+    assert tree_match.selected_id == 1
+    assert [candidate.id for candidate in tree_match.candidates] == [1, 2]
+    shrub_match = by_value[("oak", "shrub")]
+    assert shrub_match.selected_id == 3
+    assert [candidate.id for candidate in shrub_match.candidates] == [3]
+    elm_match = by_value[("elm", "tree")]
+    assert elm_match.selected_id == 4
+    assert elm_match.candidates == []
+    assert result.ambiguities[0].value == {"name": "oak", "group_name": "tree"}
+
+
+def test_extract_ignore_case_single_candidate_is_selected(fresh_db):
+    fresh_db.table("labels").insert({"id": 1, "name": "Oak"}, pk="id")
+    fresh_db.table("raw").insert({"id": 1, "name": "OAK"}, pk="id")
+    result = fresh_db.table(
+        "raw"
+    ).extract("name", table="labels", ignore_case=True)
+    assert list(fresh_db.table("labels").rows) == [{"id": 1, "name": "Oak"}]
+    assert list(fresh_db.table("raw").rows) == [{"id": 1, "labels_id": 1}]
+    match = result.matches[0]
+    assert match.selected_id == 1
+    assert [candidate.id for candidate in match.candidates] == [1]
+
+
+def test_extract_resolve_returning_unknown_id_is_rejected(fresh_db):
+    fresh_db.table("labels").insert_all(
+        [{"id": 1, "name": "Oak"}, {"id": 2, "name": "OAK"}], pk="id"
+    )
+    fresh_db.table("raw").insert({"id": 1, "name": "oak"}, pk="id")
+    with pytest.raises(AmbiguousMatch, match="not one of the candidate ids"):
+        fresh_db.table("raw").extract(
+            "name",
+            table="labels",
+            ignore_case=True,
+            resolve=lambda ambiguity: 99,
+        )
+    assert fresh_db.table("raw").columns_dict == {"id": int, "name": str}
+    assert list(fresh_db.table("labels").rows) == [
+        {"id": 1, "name": "Oak"},
+        {"id": 2, "name": "OAK"},
+    ]
+
+
+def test_extract_ignore_case_keeps_all_null_semantics(fresh_db):
+    fresh_db.table("labels").insert(
+        {"id": 1, "name": "Oak", "group_name": "tree"}, pk="id"
+    )
+    fresh_db.table("raw").insert_all(
+        [
+            {"id": 1, "name": None, "group_name": None},
+            {"id": 2, "name": "oak", "group_name": "tree"},
+        ],
+        pk="id",
+    )
+    result = fresh_db.table("raw").extract(
+        ["name", "group_name"], table="labels", ignore_case=True
+    )
+    assert list(fresh_db.table("raw").rows) == [
+        {"id": 1, "labels_id": None},
+        {"id": 2, "labels_id": 1},
+    ]
+    assert list(fresh_db.table("labels").rows) == [
+        {"id": 1, "name": "Oak", "group_name": "tree"},
+    ]
+    # The all-null row never appears in the receipt or the lookup table
+    assert all(match.value["name"] is not None for match in result.matches)

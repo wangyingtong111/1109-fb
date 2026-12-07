@@ -2432,6 +2432,9 @@ The command takes the following options:
 ``--rename <TEXT TEXT>``
     Use this option to rename the columns created in the new lookup table.
 
+``--ignore-case``
+    Match existing lookup table values case-insensitively, so a source value such as ``"oak"`` reuses an existing ``"Oak"`` dictionary row. If a value matches more than one existing row the command fails without changing anything; use the Python API's ``resolve=`` argument to pick between the candidates.
+
 ``--silent``
     Don't display the progress bar.
 

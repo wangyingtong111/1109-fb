@@ -2188,6 +2188,38 @@ def test_extract(db_path, args, expected_table_schema, expected_other_schema):
     assert other_schema == expected_other_schema
 
 
+def test_extract_ignore_case_cli(db_path):
+    db = Database(db_path)
+    with db.conn:
+        db.table("labels").insert({"id": 1, "name": "Oak"}, pk="id")
+        db.table("raw").insert({"id": 1, "name": "OAK"}, pk="id")
+    result = CliRunner().invoke(
+        cli.cli,
+        ["extract", db_path, "raw", "name", "--table", "labels", "--ignore-case"],
+    )
+    assert result.exit_code == 0
+    assert list(db.table("raw").rows) == [{"id": 1, "labels_id": 1}]
+    assert list(db.table("labels").rows) == [{"id": 1, "name": "Oak"}]
+
+
+def test_extract_ambiguous_cli_leaves_table_unchanged(db_path):
+    db = Database(db_path)
+    with db.conn:
+        db.table("labels").insert_all(
+            [{"id": 1, "name": "Oak"}, {"id": 2, "name": "OAK"}], pk="id"
+        )
+        db.table("raw").insert({"id": 1, "name": "oak"}, pk="id")
+    result = CliRunner().invoke(
+        cli.cli,
+        ["extract", db_path, "raw", "name", "--table", "labels", "--ignore-case"],
+    )
+    assert result.exit_code == 1
+    assert "Ambiguous" in result.output
+    # The old structure is preserved so the operation can be retried
+    assert db.table("raw").columns_dict == {"id": int, "name": str}
+    assert list(db.table("raw").rows) == [{"id": 1, "name": "oak"}]
+
+
 def test_insert_encoding(tmpdir):
     db_path = str(tmpdir / "test.db")
     latin1_csv = (

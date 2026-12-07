@@ -2229,6 +2229,36 @@ This produces a lookup table like so:
 
 Rows where every extracted column is ``null`` are not extracted: no record is created for them in the lookup table and their foreign key column is left as ``null``. When extracting multiple columns, rows where at least one of the extracted columns has a value will be extracted as usual.
 
+Matching existing lookup rows and resolving ambiguity
+-----------------------------------------------------
+
+When the lookup table already contains rows, ``.extract()`` matches each distinct extracted value against those rows so that values already represented in the dictionary reuse their existing id instead of inserting a duplicate row.
+
+Matching is exact and case-sensitive by default: ``"oak"`` is a different value from ``"Oak"``. Pass ``ignore_case=True`` to compare text values case-insensitively instead. When more than one column is extracted, all of the columns are compared together - two fields together determine the logical identity of the label, so an ``"Oak"`` in one group is never confused with an ``"Oak"`` in another. Exact matches always take priority over case-insensitive ones:
+
+.. code-block:: python
+    result = db.table("raw").extract(
+        ["name", "group_name"], table="labels", ignore_case=True
+    )
+
+``.extract()`` returns an ``ExtractResult`` receipt describing how every distinct value was resolved. Each ``ExtractMatch`` carries the source ``value``, every ``candidates`` row found in the lookup table (each with its ``id`` and full ``row``), and the ``selected_id`` that the foreign key was pointed at. Values that had no match got a brand new lookup row, listed in ``inserted``:
+
+.. code-block:: python
+    for match in result.matches:
+        print(match.value, match.selected_id, [c.id for c in match.candidates])
+
+If a value matches more than one existing lookup row case-insensitively (for example a dictionary that already holds both ``"Oak"`` and ``"OAK"`` with different ids), the match is ambiguous. Pass a ``resolve=`` callable to choose the id explicitly; it receives an ``ExtractAmbiguity`` and must return one of the candidate ids:
+
+.. code-block:: python
+    result = db.table("raw").extract(
+        ["name", "group_name"],
+        table="labels",
+        ignore_case=True,
+        resolve=lambda ambiguity: min(candidate.id for candidate in ambiguity.candidates),
+    )
+
+Without a ``resolve=`` callable an ``AmbiguousMatch`` exception is raised instead. The check happens before any data is modified and the whole operation runs in a transaction, so the source table keeps its original columns and rows and can be read, written and retried using its old structure. The exception object exposes the unresolved ``ambiguities``, each with its value and candidate rows, so callers can inspect them before retrying.
+
 .. note::
     In the CLI: :ref:`sqlite-utils extract <cli_extract>`
 
