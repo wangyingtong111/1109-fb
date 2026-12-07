@@ -89,6 +89,101 @@ describe BACKEND_CLASS do
     @bus.global_backlog.length.must_equal 2
   end
 
+  it "keeps a channel's own backlog even when another channel drives global pruning" do
+    @bus.max_global_backlog_size = 10
+
+    low = "/low-frequency"
+    high = "/high-frequency"
+
+    # The low frequency channel opts into a two-message backlog; the busy
+    # channel keeps the default, much larger per-channel capacity.
+    @bus.publish low, "A", max_backlog_size: 2
+    10.times { |i| @bus.publish high, "h#{i}" }
+    @bus.publish low, "B", max_backlog_size: 2
+
+    # The per-channel limit retains the two most recent messages on the low
+    # frequency channel regardless of the traffic on the busy channel.
+    @bus.backlog(low).map(&:data).must_equal ["A", "B"]
+
+    @bus.publish low, "C", max_backlog_size: 2
+
+    @bus.backlog(low).map(&:data).must_equal ["B", "C"]
+
+    # The same cursor keeps working with the original message id field: a
+    # re-read from the last delivered id returns nothing new, while an older
+    # cursor replays the retained window.
+    b_id = @bus.backlog(low).find { |m| m.data == "B" }.message_id
+    c_id = @bus.backlog(low).find { |m| m.data == "C" }.message_id
+
+    @bus.backlog(low, c_id).must_be_empty
+    @bus.backlog(low, b_id).map(&:data).must_equal ["C"]
+
+    # Pruning never advances the channel's tail id, so a publisher can still
+    # inspect the real last publication with last_id.
+    @bus.last_id(low).must_equal c_id
+  end
+
+  it "only uses the global limit to reclaim the global history" do
+    @bus.max_global_backlog_size = 10
+
+    low = "/low-frequency"
+    high = "/high-frequency"
+
+    @bus.publish low, "A", max_backlog_size: 2
+    10.times { |i| @bus.publish high, "h#{i}" }
+    @bus.publish low, "B", max_backlog_size: 2
+    @bus.publish low, "C", max_backlog_size: 2
+
+    # The global backlog stays bounded by the global capacity across channels.
+    @bus.global_backlog.length.must_equal 10
+
+    # Shrinking the global capacity reclaims global history, including the low
+    # frequency channel's older message, without touching the per-channel
+    # backlog that its own limit still protects.
+    @bus.max_global_backlog_size = 2
+    @bus.publish high, "trigger"
+
+    @bus.global_backlog.length.must_equal 2
+    @bus.global_backlog.map(&:data).wont_include "B"
+    @bus.backlog(low).map(&:data).must_equal ["B", "C"]
+  end
+
+  it "reports the true pruning boundary through existing cursors" do
+    @bus.max_global_backlog_size = 10
+
+    low = "/low-frequency"
+    high = "/high-frequency"
+
+    @bus.publish low, "A", max_backlog_size: 2
+    10.times { |i| @bus.publish high, "h#{i}" }
+    @bus.publish low, "B", max_backlog_size: 2
+
+    first_read = @bus.backlog(low)
+    first_read.map(&:data).must_equal ["A", "B"]
+
+    @bus.publish low, "C", max_backlog_size: 2
+
+    # A second read starting at the cursor handed out by the first read sees
+    # exactly the message published afterwards; the dropped A is not replayed.
+    @bus.backlog(low, first_read.last.message_id).map(&:data).must_equal ["C"]
+
+    # A cursor older than the retained window only returns messages still in
+    # the backlog, never the globally reclaimed A.
+    @bus.backlog(low, 0).map(&:data).must_equal ["B", "C"]
+  end
+
+  it "applies the channel limit during the regular pruning cycle" do
+    @bus.max_backlog_size = 2
+    @bus.clear_every = 5
+
+    6.times { |i| @bus.publish "/foo", i.to_s }
+
+    # Trimming is driven by the publication id modulo clear_every, not by a
+    # constant check on every publication: the 5th publication is the only one
+    # that prunes (down to two), and the 6th is retained until the next cycle.
+    @bus.backlog("/foo").map(&:data).must_equal ["3", "4", "5"]
+  end
+
   it "should be able to grab a message by id" do
     id1 = @bus.publish "/foo", "bar"
     id2 = @bus.publish "/foo", "baz"
@@ -119,6 +214,25 @@ describe BACKEND_CLASS do
     @bus.last_id("/foo").must_equal 0
     @bus.publish("/foo", "one")
     @bus.last_id("/foo").must_equal 1
+  end
+
+  it "keeps last_id stable when global pruning reclaims a channel's messages" do
+    # A generous per-channel limit means the channel's own backlog is never
+    # trimmed; only the global limit reclaims its history.
+    @bus.max_backlog_size = 100
+    @bus.max_global_backlog_size = 2
+
+    cold_id = @bus.publish "/cold", "one"
+    3.times { |i| @bus.publish "/hot", i.to_s }
+
+    # Global history no longer contains the cold channel's message...
+    @bus.global_backlog.map(&:channel).wont_include "/cold"
+
+    # ...and backends that keep a dedicated channel id pointer still report the
+    # real tail id, so pruning is never mistaken for a new publication. The
+    # postgres backend derives last_id from surviving rows and has no separate
+    # pointer, so it cannot retain the id once the row is globally reclaimed.
+    @bus.last_id("/cold").must_equal cold_id if CURRENT_BACKEND != :postgres
   end
 
   it "should allow us to get multiple last_ids" do

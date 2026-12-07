@@ -3,7 +3,10 @@
 module MessageBus
   module Backends
     # The memory backend stores published messages in a simple array per
-    # channel, and does not store a separate global backlog.
+    # channel, together with a separate global backlog that references every
+    # publication across all channels. The per-channel and global backlogs are
+    # pruned independently, so an aggressive global limit can never evict
+    # messages that a channel's own backlog limit is meant to retain.
     #
     # @note This backend diverges from the standard in Base in the following ways:
     #
@@ -32,10 +35,11 @@ module MessageBus
         end
 
         class Channel
-          attr_accessor :backlog, :ttl
+          attr_accessor :backlog, :ttl, :last_id
 
           def initialize(ttl:)
             @backlog = []
+            @last_id = 0
             @ttl = ttl
           end
 
@@ -49,6 +53,11 @@ module MessageBus
             return true unless last_publication_time
 
             last_publication_time < Time.now - ttl
+          end
+
+          def add(id, value, published_at)
+            @last_id = id
+            backlog << [id, value, published_at]
           end
         end
 
@@ -69,7 +78,9 @@ module MessageBus
           sync do
             id = @global_id += 1
             channel_object = chan(channel)
-            channel_object.backlog << [id, value, Time.now]
+            published_at = Time.now
+            channel_object.add(id, value, published_at)
+            @global_backlog << [id, channel, value, published_at]
             if max_backlog_age
               channel_object.ttl = max_backlog_age
             end
@@ -83,25 +94,34 @@ module MessageBus
 
         def expire
           sync do
-            @channels.delete_if { |_name, channel| channel.expired? }
+            @channels.delete_if do |_name, channel|
+              expired = channel.expired?
+              if expired
+                pruned_ids = channel.backlog.map(&:first)
+                @global_backlog.delete_if { |id, *_| pruned_ids.include?(id) }
+              end
+              expired
+            end
           end
         end
 
         def clear_global_backlog(backlog_id, num_to_keep)
           if backlog_id > num_to_keep
             oldest = backlog_id - num_to_keep
-            sync do
-              @channels.each_value do |channel|
-                channel.backlog.delete_if { |id, _| id <= oldest }
-              end
-            end
+            sync { @global_backlog.delete_if { |id, *_| id <= oldest } }
             nil
           end
         end
 
         def clear_channel_backlog(channel, backlog_id, num_to_keep)
-          oldest = backlog_id - num_to_keep
-          sync { chan(channel).backlog.delete_if { |id, _| id <= oldest } }
+          sync do
+            channel_backlog = chan(channel).backlog
+            if channel_backlog.length > num_to_keep
+              pruned = channel_backlog.shift(channel_backlog.length - num_to_keep)
+              pruned_ids = pruned.map(&:first)
+              @global_backlog.delete_if { |id, *_| pruned_ids.include?(id) }
+            end
+          end
           nil
         end
 
@@ -111,9 +131,7 @@ module MessageBus
 
         def global_backlog(backlog_id)
           sync do
-            @channels.dup.flat_map do |channel_name, channel|
-              channel.backlog.select { |id, _| id > backlog_id }.map { |id, value| [id, channel_name, value] }
-            end.sort
+            @global_backlog.select { |id, *_| id > backlog_id }.map { |id, channel_name, value| [id, channel_name, value] }
           end
         end
 
@@ -126,6 +144,7 @@ module MessageBus
           sync do
             @global_id = 0
             @channels = {}
+            @global_backlog = []
           end
         end
 
@@ -138,18 +157,15 @@ module MessageBus
             else
               @channels = {}
             end
+            @global_backlog = []
           end
         end
 
         def max_id(channel = nil)
           if channel
-            sync do
-              if entry = chan(channel).backlog.last
-                entry.first
-              end
-            end
+            sync { chan(channel).last_id }
           else
-            sync { @global_id - 1 }
+            sync { @global_id }
           end || 0
         end
 
