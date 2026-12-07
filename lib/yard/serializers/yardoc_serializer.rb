@@ -6,6 +6,11 @@ module YARD
   class StubProxy
     instance_methods.each {|m| undef_method(m) unless m.to_s =~ /^__|^object_id$/ }
 
+    # The registry stubs resolve against for a single deserialization call.
+    # Set around a {Marshal.load} by a {RegistryStore} that belongs to a
+    # {RegistryHandle}; nil means the global {Registry} is used.
+    THREAD_REGISTRY_KEY = :__yard_stub_registry__
+
     def _dump(_depth) @path end
     def self._load(str) new(str) end
     def hash; @path.hash end
@@ -18,7 +23,7 @@ module YARD
     def method_missing(meth, *args, &block)
       return true if meth == :respond_to? && args.first == :_dump
       @object = nil if @transient
-      @object ||= Registry.at(@path)
+      @object ||= (Thread.current[THREAD_REGISTRY_KEY] || Registry).at(@path)
       @object.send(meth, *args, &block)
     rescue NoMethodError => e
       e.backtrace.delete_if {|l| l[0, FILELEN] == __FILE__ }

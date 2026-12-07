@@ -147,6 +147,32 @@ module YARD
         self
       end
 
+      # Opens an isolated, version-pinned read handle onto a yardoc index.
+      # Unlike {load_yardoc}, this does not touch the process-wide registry, so
+      # multiple indexes can be read at the same time without interfering with
+      # each other.
+      #
+      # @param [String] file the yardoc file/directory to read
+      # @yield [RegistryHandle] if a block is given, it is passed the handle,
+      #   which is closed automatically when the block returns
+      # @return [RegistryHandle] the open handle (or the block's result)
+      # @raise [Errno::ENOENT] if +file+ does not exist
+      # @raise [IncompleteIndexError] if +file+ exists but is not complete
+      # @see RegistryHandle.open
+      def open_handle(file = yardoc_file, &block)
+        RegistryHandle.open(file, &block)
+      end
+
+      # Opens a handle onto the process-wide default index. If the default
+      # index is missing or incomplete, the last successfully opened index is
+      # used instead.
+      #
+      # @return [RegistryHandle] a handle onto the default index
+      # @see RegistryHandle.open_default
+      def open_default_handle(&block)
+        RegistryHandle.open_default(&block)
+      end
+
       # Forces all objects cached on disk into memory
       #
       # @example Loads all objects from disk

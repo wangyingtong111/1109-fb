@@ -11,6 +11,10 @@ module YARD
     attr_reader :proxy_types
     attr_reader :file, :checksums
 
+    # @return [#at, nil] object that deserialized {StubProxy} references resolve
+    #   against. When nil, stubs resolve through the global {Registry}.
+    attr_accessor :registry
+
     def initialize
       @file = nil
       @checksums = {}
@@ -21,6 +25,7 @@ module YARD
       @loaded_objects = 0
       @available_objects = 0
       @locales = {}
+      @registry = nil
       @store[:root] = CodeObjects::RootObject.allocate
       @store[:root].send(:initialize, nil, :root)
     end
@@ -38,7 +43,7 @@ module YARD
 
       # check disk
       return if @notfound[key]
-      obj = @serializer.deserialize(key)
+      obj = with_stub_registry { @serializer.deserialize(key) }
       if obj
         @loaded_objects += 1
         put(key, obj)
@@ -157,7 +162,7 @@ module YARD
       objects = []
 
       all_disk_objects.sort_by(&:size).each do |path|
-        obj = @serializer.deserialize(path, true)
+        obj = with_stub_registry { @serializer.deserialize(path, true) }
         objects << obj if obj
       end
 
@@ -269,7 +274,9 @@ module YARD
     private
 
     def load_yardoc_old
-      @store, @proxy_types = *Marshal.load(File.read_binary(@file))
+      @store, @proxy_types = *with_stub_registry do
+        Marshal.load(File.read_binary(@file))
+      end
     end
 
     # @deprecated The registry no longer tracks proxy types
@@ -297,7 +304,7 @@ module YARD
     end
 
     def load_root
-      root = @serializer.deserialize('root')
+      root = with_stub_registry { @serializer.deserialize('root') }
       return if root.nil?
 
       @loaded_objects += 1
@@ -318,6 +325,16 @@ module YARD
 
     def all_disk_objects
       Dir.glob(File.join(objects_path, '**/*')).select {|f| File.file?(f) }
+    end
+
+    # Runs +block+ while deserialized {StubProxy} objects are bound to this
+    # store's target registry, restoring the previous binding afterwards.
+    def with_stub_registry
+      previous = Thread.current[StubProxy::THREAD_REGISTRY_KEY]
+      Thread.current[StubProxy::THREAD_REGISTRY_KEY] = @registry
+      yield
+    ensure
+      Thread.current[StubProxy::THREAD_REGISTRY_KEY] = previous
     end
 
     # @deprecated The registry no longer tracks proxy types
