@@ -39,22 +39,13 @@ module Zeitwerk::Loader::EagerLoad
 
     raise Zeitwerk::Error.new("#{abspath} is not a directory") unless @fs.dir?(abspath)
 
-    paths = []
+    root_namespace, paths = locate_managed_dir(abspath)
 
-    root_namespace = nil
-    @fs.walk_up(abspath) do |dir|
-      return if ignored_path?(dir)
-      return if eager_load_exclusions.member?(dir)
+    return if root_namespace.nil?
 
-      break if root_namespace = roots[dir]
+    raise Zeitwerk::Error.new("I do not manage #{abspath}") if root_namespace == :unmanaged
 
-      basename = File.basename(dir)
-      return if @fs.hidden?(basename)
-
-      paths << [basename, dir] unless collapse?(dir)
-    end
-
-    raise Zeitwerk::Error.new("I do not manage #{abspath}") unless root_namespace
+    return if excluded_from_eager_load?(abspath)
 
     return if @eager_loaded
 
@@ -70,6 +61,57 @@ module Zeitwerk::Loader::EagerLoad
     # A shortcircuiting test depends on the invocation of this method. Please
     # keep them in sync if refactored.
     actual_eager_load_dir(abspath, namespace)
+  end
+
+  # Eager loads a given Ruby file, or all the Ruby files in a given directory
+  # (recursively). This is a file system-based interface, complementary to the
+  # regular eager load: it lets you load a subtree that opted out of it with
+  # `do_not_eager_load` at some later point, without having to eager load the
+  # rest of the project or to call `setup` again.
+  #
+  # Unlike `eager_load_dir`, eager load exclusions are honored only for the
+  # ancestors used to reach the argument; the argument itself and its contents
+  # are loaded regardless of `do_not_eager_load`. This is why the method is able
+  # to activate an optional part of the project on demand. Ignored paths remain
+  # impossible to load, they are out of the reach of the loader.
+  #
+  # Since this is a file system-based interface, eager load exclusions are
+  # interpreted according to the actual physical location. In a namespace
+  # spread over several physical directories, only the physical directory you
+  # pass gets loaded, the others stay autoloadable.
+  #
+  #: (String | Pathname) -> void
+  def eager_load_path(path)
+    raise Zeitwerk::SetupRequired unless @setup
+
+    abspath = File.expand_path(path)
+
+    raise Zeitwerk::Error.new("#{abspath} does not exist") unless File.exist?(abspath)
+
+    if @fs.dir?(abspath)
+      root_namespace, ancestor_paths = locate_managed_dir(abspath, force: true)
+
+      return if root_namespace.nil?
+
+      raise Zeitwerk::Error.new("I do not manage #{abspath}") if root_namespace == :unmanaged
+
+      # The target may be an eager load exclusion whose contents have not had
+      # their autoloads set yet. Triggering the namespace autoloads on the way
+      # down makes the loader scan those directories. This is why we descend
+      # with `const_get` instead of merely checking `const_defined?`.
+      namespace = root_namespace
+      ancestor_paths.reverse_each do |basename, dir|
+        cname = cname_for(basename, dir)
+        return unless namespace.const_defined?(cname, false)
+        namespace = namespace.const_get(cname, false)
+      end
+
+      actual_eager_load_dir(abspath, namespace, force: true)
+    else
+      raise Zeitwerk::Error.new("#{abspath} is not a Ruby file") unless @fs.rb_extension?(abspath)
+
+      load_file(abspath)
+    end
   end
 
   #: (Module) -> void
@@ -186,6 +228,47 @@ module Zeitwerk::Loader::EagerLoad
     end
 
     log { "eager load directory #{dir} end" }
+  end
+
+  # Walks up from the given directory looking for its root namespace, collecting
+  # the non-collapsed ancestor segments needed to descend back to it.
+  #
+  # The first element of the result is one of:
+  #
+  #   - The root namespace, if a managed root directory is found.
+  #   - The symbol `:unmanaged`, if the walk reaches the file system without
+  #     finding a managed root. The caller is expected to raise in that case.
+  #   - `nil`, if an ignored path, a hidden directory, or an eager load
+  #     exclusion makes the directory out of reach. The caller is expected to
+  #     return silently.
+  #
+  # Eager load exclusions are interpreted against the actual physical locations
+  # visited during the walk. By default, an excluded ancestor (including the
+  # argument itself) makes the walk return early. When `force` is true, the
+  # argument is allowed to be excluded, since the point of an on-demand load is
+  # precisely to activate such a subtree; its ancestors still have to be
+  # reachable.
+  #
+  #: (String, ?force: boolish) -> [Module | Symbol | nil, Array[[String, String]]]
+  private def locate_managed_dir(dir, force: false)
+    paths = []
+    root_namespace = nil
+
+    @fs.walk_up(dir) do |current_dir|
+      return [nil, paths] if ignored_path?(current_dir)
+
+      # With `force`, the target itself may be excluded; its ancestors may not.
+      return [nil, paths] if eager_load_exclusions.member?(current_dir) && !(force && current_dir == dir)
+
+      break if root_namespace = roots[current_dir]
+
+      basename = File.basename(current_dir)
+      return [nil, paths] if @fs.hidden?(basename)
+
+      paths << [basename, current_dir] unless collapse?(current_dir)
+    end
+
+    [root_namespace || :unmanaged, paths]
   end
 
   # In order to invoke this method, the caller has to ensure `child` is a

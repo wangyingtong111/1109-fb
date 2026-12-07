@@ -621,6 +621,30 @@ Nested root directories which are descendants of the argument are skipped. Those
 
 Attempting to eager load a directory without previously calling `setup` raises `Zeitwerk::SetupRequired`.
 
+<a id="markdown-eager-load-paths" name="eager-load-paths"></a>
+#### Eager load paths on demand
+
+The method `Zeitwerk::Loader#eager_load_path` eager loads a given Ruby file, or a given directory recursively:
+
+```ruby
+loader.eager_load_path("#{__dir__}/billing/payment_gateways")
+loader.eager_load_path("#{__dir__}/billing/payment_gateways/stripe.rb")
+```
+
+This is useful for projects that eager load on boot, but want to keep some optional parts out of that first wave. You configure those parts with [`do_not_eager_load`](#eager-load-exclusions), run the regular eager load, and activate a chosen part later on with this method. The constants loaded in the first wave are left untouched, and there is no need to call `setup` again.
+
+Both strings and `Pathname` objects are supported as arguments.
+
+This is a file system-based interface. Eager load exclusions are interpreted according to the actual physical location: activating one directory does not pull sibling directories that conform the same namespace. Those remain available for autoloading, or for their own later activation.
+
+The chosen path itself is loaded even if it had been configured with `do_not_eager_load`. Excluded ancestors still cannot be crossed. [Ignored files and directories](#ignoring-parts-of-the-project) remain impossible to load, and a [shadowed file](#shadowed-files) raises `Zeitwerk::Error`.
+
+Like `eager_load_dir`, this method is idempotent. Calling it more than once for the same path does not load its constants twice and does not fire repeated `on_load` callbacks. It is also compatible with reloading.
+
+Unlike `eager_load_dir`, this method does not return fast when a regular eager load has already run. That is precisely the moment at which an on-demand activation is most useful.
+
+Attempting to eager load a path without previously calling `setup` raises `Zeitwerk::SetupRequired`, and passing a path not managed by the receiver raises `Zeitwerk::Error`.
+
 <a id="markdown-eager-load-namespaces" name="eager-load-namespaces"></a>
 #### Eager load namespaces
 

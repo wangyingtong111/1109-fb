@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+* Adds `Zeitwerk::Loader#eager_load_path`, a file system-based interface to eager load a Ruby file, or a directory recursively, on demand.
+
+  This complements the regular eager load for projects that keep optional parts out of the boot wave with `do_not_eager_load`. A chosen subtree can be activated later without unloading the constants already loaded and without calling `setup` again. Eager load exclusions are interpreted against the actual physical location, ignored paths remain unreachable, and the call is idempotent.
+
 ## 2.8.3 (1 Aug 2026)
 
 * 2.8.0 introduced a regression: Collapsed directories that were also configured as eager load exclusions were eager loaded. The exclusion was not honored. This has been fixed.
