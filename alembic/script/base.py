@@ -329,6 +329,29 @@ class ScriptDirectory:
             self.revision_map.iterate_revisions(upper, lower, **kw),
         )
 
+    def build_plan(
+        self,
+        upper: str | tuple[str, ...] = "heads",
+        lower: str | tuple[str, ...] | None = None,
+        **kw: Any,
+    ) -> revision.MigrationPlan:
+        """Build a stable, reproducible upgrade plan for this directory.
+
+        This is the :class:`.ScriptDirectory` entry point to
+        :meth:`.RevisionMap.build_plan`.  The returned
+        :class:`.MigrationPlan` is ordered by the real directed revision
+        graph with deterministic tie-breaking among independent
+        revisions, and each step carries the reasons for its inclusion.
+        It is intended for comparing plans produced by different
+        Alembic environments in code review; the ordinary upgrade
+        execution path via :meth:`_upgrade_revs` is unchanged.
+
+        .. versionadded:: 1.20.2
+
+        """
+        with self._catch_revision_errors():
+            return self.revision_map.build_plan(upper, lower, **kw)
+
     def get_current_head(self) -> str | None:
         """Return the current head revision.
 

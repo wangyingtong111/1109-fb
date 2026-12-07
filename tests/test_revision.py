@@ -1,10 +1,14 @@
+import json
+
 from sqlalchemy.testing import util as sqla_testing_util
 
 from alembic.script.revision import CycleDetected
 from alembic.script.revision import DependencyCycleDetected
 from alembic.script.revision import DependencyLoopDetected
 from alembic.script.revision import LoopDetected
+from alembic.script.revision import MigrationPlan
 from alembic.script.revision import MultipleHeads
+from alembic.script.revision import PlanStep
 from alembic.script.revision import Revision
 from alembic.script.revision import RevisionError
 from alembic.script.revision import RevisionMap
@@ -1681,3 +1685,321 @@ class NormalizedDownRevTest(DownIterateTest):
             implicit_base=True,
             map_=map_,
         )
+
+
+class StableMigrationPlanTest(TestBase):
+    """Stable, reproducible plan reading built from synthetic
+    :class:`RevisionMap` graphs (no on-disk project state)."""
+
+    def _cross_branch_graph(self):
+        revisions = [
+            Revision("aa_root", (), branch_labels="branch_a"),
+            Revision("ab_step", "aa_root"),
+            Revision("ac_head", "ab_step"),
+            Revision("ba_root", (), branch_labels="branch_b"),
+            Revision("bb_step", "ba_root"),
+            Revision(
+                "bc_head",
+                "bb_step",
+                dependencies="ab_step",
+            ),
+        ]
+        return {revision.revision: revision for revision in revisions}
+
+    def _map_in_order(self, order):
+        graph = self._cross_branch_graph()
+        return RevisionMap(
+            lambda: [graph[revision_id] for revision_id in order]
+        )
+
+    def _assert_edges_precede_steps(self, plan, map_):
+        positions = {
+            step.revision: step.index for step in plan.steps
+        }
+        for revision in map_._revision_map.values():
+            if not isinstance(revision, Revision):
+                continue
+            for parent_token in revision._all_down_revisions:
+                parent = map_._revision_map.get(parent_token)
+                if (
+                    isinstance(parent, Revision)
+                    and parent.revision in positions
+                    and revision.revision in positions
+                ):
+                    assert positions[parent.revision] < positions[
+                        revision.revision
+                    ], (
+                        "edge %s -> %s violates plan order %s"
+                        % (
+                            parent.revision,
+                            revision.revision,
+                            plan.revision_ids,
+                        )
+                    )
+
+    def test_full_plan_stable_across_discovery_orders(self):
+        forward = [
+            "aa_root",
+            "ab_step",
+            "ac_head",
+            "ba_root",
+            "bb_step",
+            "bc_head",
+        ]
+        reversed_order = list(reversed(forward))
+
+        map_forward = self._map_in_order(forward)
+        map_reversed = self._map_in_order(reversed_order)
+
+        assert [rev.revision for rev in map_forward._generator()] == forward
+        assert [rev.revision for rev in map_reversed._generator()] == (
+            reversed_order
+        )
+        assert set(map_forward.heads) == {"ac_head", "bc_head"}
+        assert set(map_reversed.heads) == {"ac_head", "bc_head"}
+
+        plan_forward = map_forward.build_plan("heads")
+        plan_reversed = map_reversed.build_plan("heads")
+
+        expected_order = (
+            "aa_root",
+            "ab_step",
+            "ac_head",
+            "ba_root",
+            "bb_step",
+            "bc_head",
+        )
+        assert plan_forward.revision_ids == expected_order
+        assert plan_reversed.revision_ids == expected_order
+        assert plan_forward == plan_reversed
+        assert plan_forward.to_dict() == plan_reversed.to_dict()
+
+        assert isinstance(plan_forward, MigrationPlan)
+        assert len(plan_forward) == 6
+        assert all(isinstance(step, PlanStep) for step in plan_forward)
+        assert [step.index for step in plan_forward.steps] == list(range(6))
+
+        self._assert_edges_precede_steps(plan_forward, map_forward)
+        self._assert_edges_precede_steps(plan_reversed, map_reversed)
+
+        assert plan_forward.targets == ("ac_head", "bc_head")
+        assert plan_forward.explain("ac_head") == (
+            "explicitly requested as a plan target",
+        )
+        assert plan_forward.explain("bc_head") == (
+            "explicitly requested as a plan target",
+        )
+        assert plan_forward.explain("ab_step") == (
+            "required by 'ac_head' through its down_revision",
+            "required by 'bc_head' through a cross-branch depends_on",
+        )
+        assert plan_forward.explain("aa_root") == (
+            "required by 'ab_step' through its down_revision",
+        )
+        assert plan_forward.step("bc_head").predecessors == (
+            "ab_step",
+            "bb_step",
+        )
+
+        encoded = json.dumps(plan_forward.to_dict(), sort_keys=True)
+        assert "bc_head" in encoded
+
+    def test_targeted_head_plan_only_covers_that_head_closure(self):
+        forward = [
+            "aa_root",
+            "ab_step",
+            "ac_head",
+            "ba_root",
+            "bb_step",
+            "bc_head",
+        ]
+        map_forward = self._map_in_order(forward)
+        map_reversed = self._map_in_order(list(reversed(forward)))
+
+        plan = map_forward.build_plan("bc_head")
+        plan_other_order = map_reversed.build_plan("bc_head")
+
+        expected = ("aa_root", "ab_step", "ba_root", "bb_step", "bc_head")
+        assert plan.revision_ids == expected
+        assert plan_other_order.revision_ids == expected
+        assert plan == plan_other_order
+        assert plan.targets == ("bc_head",)
+        assert "bc_head" in plan
+        assert "ac_head" not in plan
+        assert all(
+            step["revision"] != "ac_head" for step in plan.to_dict()["steps"]
+        )
+
+        self._assert_edges_precede_steps(plan, map_forward)
+        assert plan.explain("ab_step") == (
+            "required by 'bc_head' through a cross-branch depends_on",
+        )
+
+    def test_explicit_branch_selection_keeps_cross_branch_dependency(self):
+        map_ = self._map_in_order(
+            [
+                "aa_root",
+                "ab_step",
+                "ac_head",
+                "ba_root",
+                "bb_step",
+                "bc_head",
+            ]
+        )
+
+        branch_a = map_.build_plan("branch_a@head")
+        assert branch_a.targets == ("ac_head",)
+        assert branch_a.revision_ids == ("aa_root", "ab_step", "ac_head")
+        assert "bc_head" not in branch_a
+
+        branch_b = map_.build_plan("branch_b@head")
+        assert branch_b.targets == ("bc_head",)
+        assert branch_b.revision_ids == (
+            "aa_root",
+            "ab_step",
+            "ba_root",
+            "bb_step",
+            "bc_head",
+        )
+        assert "ac_head" not in branch_b
+        assert branch_b.explain("ab_step") == (
+            "required by 'bc_head' through a cross-branch depends_on",
+        )
+        self._assert_edges_precede_steps(branch_b, map_)
+
+    def test_independent_candidates_sorted_by_real_revision_id(self):
+        graph = [
+            Revision("r_zeta", (), branch_labels="label_alpha"),
+            Revision("r_zeta_mid", "r_zeta"),
+            Revision("r_zeta_head", "r_zeta_mid"),
+            Revision("r_alpha", (), branch_labels="label_zeta"),
+            Revision("r_alpha_mid", "r_alpha"),
+            Revision("r_alpha_head", "r_alpha_mid"),
+            Revision(
+                "r_merge",
+                "r_alpha_head",
+                dependencies=(
+                    "label_alpha",
+                    "r_zeta_mid",
+                    "r_alpha_mid",
+                ),
+            ),
+        ]
+
+        def make_map(order):
+            by_id = {revision.revision: revision for revision in graph}
+            return RevisionMap(lambda: [by_id[rev_id] for rev_id in order])
+
+        order = [
+            "r_zeta_head",
+            "r_merge",
+            "r_alpha_head",
+            "r_alpha_mid",
+            "r_alpha",
+            "r_zeta_mid",
+            "r_zeta",
+        ]
+        map_ = make_map(order)
+        plan = map_.build_plan("heads")
+
+        assert plan.revision_ids == (
+            "r_alpha",
+            "r_alpha_mid",
+            "r_alpha_head",
+            "r_zeta",
+            "r_zeta_mid",
+            "r_merge",
+            "r_zeta_head",
+        )
+        assert plan.step("r_merge").predecessors == (
+            "r_alpha_head",
+            "r_alpha_mid",
+            "r_zeta",
+            "r_zeta_mid",
+        )
+        dependency_reasons = [
+            reason
+            for step in plan.steps
+            for reason in step.reasons
+            if reason.kind == "depends_on"
+        ]
+        assert all(
+            reason.revision == "r_merge"
+            for reason in dependency_reasons
+        )
+        assert {
+            reason.revision for reason in dependency_reasons
+        } == {"r_merge"}
+
+        serialized = json.dumps(plan.to_dict())
+        assert "label_alpha" not in serialized
+        assert "label_zeta" not in serialized
+
+        reversed_map = make_map(list(reversed(order)))
+        assert reversed_map.build_plan("heads") == plan
+        self._assert_edges_precede_steps(plan, map_)
+
+    def test_plan_respects_existing_lower_revisions(self):
+        map_ = self._map_in_order(
+            [
+                "aa_root",
+                "ab_step",
+                "ac_head",
+                "ba_root",
+                "bb_step",
+                "bc_head",
+            ]
+        )
+
+        plan = map_.build_plan("bc_head", ("bb_step",))
+        assert plan.revision_ids == ("aa_root", "ab_step", "bc_head")
+        assert plan.targets == ("bc_head",)
+        self._assert_edges_precede_steps(plan, map_)
+
+    def test_legacy_iteration_still_follows_discovery_order(self):
+        forward = self._map_in_order(
+            [
+                "aa_root",
+                "ab_step",
+                "ac_head",
+                "ba_root",
+                "bb_step",
+                "bc_head",
+            ]
+        )
+        reversed_map = self._map_in_order(
+            [
+                "bc_head",
+                "bb_step",
+                "ba_root",
+                "ac_head",
+                "ab_step",
+                "aa_root",
+            ]
+        )
+        legacy_forward = [
+            rev.revision
+            for rev in forward.iterate_revisions(
+                "heads", None, implicit_base=True
+            )
+        ]
+        legacy_reversed = [
+            rev.revision
+            for rev in reversed_map.iterate_revisions(
+                "heads", None, implicit_base=True
+            )
+        ]
+        assert legacy_forward != legacy_reversed
+        assert forward.build_plan("heads") == reversed_map.build_plan("heads")
+
+    def test_empty_map_produces_empty_plan(self):
+        map_ = RevisionMap(lambda: [])
+        plan = map_.build_plan("heads")
+        assert plan.revision_ids == ()
+        assert plan.targets == ()
+        assert len(plan) == 0
+        assert plan.to_dict() == {
+            "direction": "upgrade",
+            "targets": [],
+            "steps": [],
+        }

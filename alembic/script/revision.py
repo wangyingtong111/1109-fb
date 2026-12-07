@@ -4,7 +4,10 @@ import collections
 from collections.abc import Collection
 from collections.abc import Iterable
 from collections.abc import Iterator
+from collections.abc import Mapping
 from collections.abc import Sequence
+from dataclasses import dataclass
+from dataclasses import field
 import re
 from typing import Any
 from typing import Callable
@@ -116,6 +119,220 @@ class DependencyLoopDetected(DependencyCycleDetected, LoopDetected):
 
     def __init__(self, revision: Sequence[str]) -> None:
         super().__init__(revision)
+
+
+_PLAN_REASON_TARGET = "target"
+_PLAN_REASON_DOWN_REVISION = "down_revision"
+_PLAN_REASON_DEPENDENCY = "depends_on"
+_PLAN_REASON_INCLUSIVE = "inclusive"
+
+_PLAN_REASON_ORDER = {
+    _PLAN_REASON_TARGET: 0,
+    _PLAN_REASON_DOWN_REVISION: 1,
+    _PLAN_REASON_DEPENDENCY: 2,
+    _PLAN_REASON_INCLUSIVE: 3,
+}
+
+
+@dataclass(frozen=True)
+class PlanReason:
+    """A single, stable explanation for why a revision is in a plan.
+
+    .. versionadded:: 1.20.2
+
+    """
+
+    kind: str
+    """The reason kind: ``"target"``, ``"down_revision"``,
+    ``"depends_on"`` or ``"inclusive"``."""
+
+    revision: Optional[str]
+    """The real revision identifier the reason refers to.
+
+    For a ``target`` reason this is the step's own revision; for an edge
+    reason it is the child revision that declares the ``down_revision``
+    or ``dependencies`` edge.  Branch labels and other symbolic names are
+    resolved to real revision identifiers before being recorded.
+    """
+
+    message: str
+    """A stable, human-readable explanation."""
+
+    def to_dict(self) -> dict[str, Optional[str]]:
+        """Return a JSON-safe representation of this reason."""
+
+        return {
+            "kind": self.kind,
+            "revision": self.revision,
+            "message": self.message,
+        }
+
+
+@dataclass(frozen=True)
+class PlanStep:
+    """One revision in a :class:`MigrationPlan`.
+
+    Steps are ordered in actual upgrade execution order, so every
+    predecessor listed in :attr:`predecessors` appears at a lower
+    :attr:`index`.
+
+    .. versionadded:: 1.20.2
+
+    """
+
+    revision: str
+    """The real revision identifier of this step (never a branch label
+    or display name)."""
+
+    index: int
+    """Zero-based position of this step in the plan's execution order."""
+
+    predecessors: tuple[str, ...] = field(default_factory=tuple)
+    """Real identifiers of the revisions that must be applied before
+    this step, restricted to revisions contained in the same plan."""
+
+    reasons: tuple[PlanReason, ...] = field(default_factory=tuple)
+    """Canonically ordered explanations for why this step is present."""
+
+    def explain(self) -> tuple[str, ...]:
+        """Return the stable human-readable reason messages for this
+        step."""
+
+        return tuple(reason.message for reason in self.reasons)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-safe representation of this step."""
+
+        return {
+            "revision": self.revision,
+            "index": self.index,
+            "predecessors": list(self.predecessors),
+            "reasons": [reason.to_dict() for reason in self.reasons],
+        }
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class MigrationPlan:
+    """A stable, reproducible migration plan.
+
+    The plan's :attr:`steps` are stored in actual execution order
+    (ancestors before descendants).  Hard ordering constraints come
+    from the real directed revision graph: both ``down_revision`` edges
+    and cross-branch ``dependencies`` (``depends_on``) edges are
+    honoured.  Revisions that are genuinely independent at a given
+    point are ordered solely by their real revision identifier, so two
+    :class:`RevisionMap` instances that discovered the same revisions in
+    different directory traversal orders produce equal plans.
+
+    Use :meth:`RevisionMap.build_plan` to construct one.
+
+    .. versionadded:: 1.20.2
+
+    """
+
+    steps: tuple[PlanStep, ...]
+    """The plan steps in execution order."""
+
+    targets: tuple[str, ...] = ()
+    """The canonical, sorted real revision identifiers that were
+    requested as plan targets."""
+
+    direction: str = "upgrade"
+    """The plan direction, currently ``"upgrade"``."""
+
+    @property
+    def revision_ids(self) -> tuple[str, ...]:
+        """The real revision identifiers of the steps in execution
+        order."""
+
+        return tuple(step.revision for step in self.steps)
+
+    def __iter__(self) -> Iterator[PlanStep]:
+        return iter(self.steps)
+
+    def __len__(self) -> int:
+        return len(self.steps)
+
+    def __contains__(self, revision: object) -> bool:
+        return any(step.revision == revision for step in self.steps)
+
+    def step(self, revision: str) -> PlanStep:
+        """Return the :class:`PlanStep` for the given real revision id.
+
+        :raises KeyError: if the revision is not part of this plan.
+
+        """
+
+        for step in self.steps:
+            if step.revision == revision:
+                return step
+        raise KeyError(revision)
+
+    def explain(self, revision: str) -> tuple[str, ...]:
+        """Return the reason messages explaining why ``revision`` is in
+        the plan."""
+
+        return self.step(revision).explain()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-safe, order-stable representation suitable for
+        comparing plans produced by different environments."""
+
+        return {
+            "direction": self.direction,
+            "targets": list(self.targets),
+            "steps": [step.to_dict() for step in self.steps],
+        }
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, MigrationPlan):
+            return NotImplemented
+        return self.to_dict() == other.to_dict()
+
+    def __hash__(self) -> int:
+        return hash((self.direction, self.targets, self.revision_ids))
+
+    def __repr__(self) -> str:
+        return "MigrationPlan(%s)" % ", ".join(self.revision_ids)
+
+
+def _stable_topological_order(
+    nodes: Collection[str],
+    predecessors: Mapping[str, Collection[str]],
+) -> list[str]:
+    """Return a canonical topological execution order for ``nodes``.
+
+    ``predecessors[node]`` maps a node to the real revision ids that
+    must be applied before it.  Whenever more than one node is ready at
+    the same time -- that is, the candidates are genuinely independent
+    of one another -- the smallest real revision identifier is chosen.
+    The result therefore depends only on the directed graph and the
+    revision identifiers, never on generator or directory traversal
+    order.
+
+    """
+
+    remaining = set(nodes)
+    emitted: list[str] = []
+    done: set[str] = set()
+
+    while remaining:
+        ready = sorted(
+            (
+                node
+                for node in remaining
+                if all(pred in done for pred in predecessors.get(node, ()))
+            ),
+            key=lambda revision_id: revision_id,
+        )
+        if not ready:
+            raise CycleDetected(sorted(remaining))
+        next_revision = ready[0]
+        emitted.append(next_revision)
+        done.add(next_revision)
+        remaining.remove(next_revision)
+
+    return emitted
 
 
 class RevisionMap:
@@ -1526,6 +1743,160 @@ class RevisionMap:
             self._get_ancestor_nodes(list(top_revs), include_dependencies=True)
         )
         return self._filter_into_branch_heads(top_revs)
+
+    def build_plan(
+        self,
+        upper: _RevisionIdentifierType = "heads",
+        lower: _RevisionIdentifierType | None = None,
+        *,
+        inclusive: bool = False,
+        implicit_base: bool = True,
+    ) -> MigrationPlan:
+        """Build a stable, reproducible upgrade plan for a revision range.
+
+        The plan contains exactly the revisions required to upgrade from
+        ``lower`` (the revisions already applied to the database, or
+        ``None`` for an empty database) to ``upper`` (a head revision,
+        ``"heads"`` for every head, a branch selector such as
+        ``"branch@head"``, or any other identifier accepted by
+        :meth:`iterate_revisions`).
+
+        The returned :class:`MigrationPlan` is ordered in actual
+        execution order.  Hard precedence constraints are derived from the
+        real directed graph: every ``down_revision`` edge and every
+        cross-branch ``dependencies`` (``depends_on``) edge is honoured.
+        Only revisions that are genuinely independent candidates are
+        tie-broken, using their real revision identifier; branch labels
+        and display names are resolved to revision ids first.  The plan
+        is therefore identical for two maps that discovered the same
+        revisions in different directory traversal orders.
+
+        This is a read-only planning helper.  The legacy execution entry
+        points (:meth:`iterate_revisions` and the
+        :meth:`~alembic.script.base.ScriptDirectory._upgrade_revs`
+        method used by the ordinary ``alembic upgrade`` entry point)
+        keep their existing traversal order and behaviour.
+
+        Each :class:`PlanStep` records the reasons why the revision was
+        included, including the target it serves and the edges that pull
+        it in, so plan differences can be explained during code review.
+
+        .. versionadded:: 1.20.2
+
+        """
+
+        needed, target_revisions = self._collect_upgrade_revisions(
+            upper,
+            lower,  # type: ignore[arg-type]
+            inclusive=inclusive,
+            implicit_base=implicit_base,
+            assert_relative_length=True,
+        )
+
+        def real_revision_id(token: str) -> str:
+            resolved = self._revision_map.get(token)
+            if isinstance(resolved, Revision):
+                return resolved.revision
+            return token
+
+        planned_ids = {revision.revision for revision in needed}
+
+        predecessors: dict[str, set[str]] = {
+            revision.revision: set() for revision in needed
+        }
+        edge_kind: dict[tuple[str, str], str] = {}
+
+        for revision in needed:
+            child_id = revision.revision
+            for down_revision in util.to_tuple(
+                revision._versioned_down_revisions, default=()
+            ):
+                parent_id = real_revision_id(down_revision)
+                if parent_id in planned_ids:
+                    predecessors[child_id].add(parent_id)
+                    edge_kind[(child_id, parent_id)] = (
+                        _PLAN_REASON_DOWN_REVISION
+                    )
+            for dependency in revision._resolved_dependencies:
+                parent_id = real_revision_id(dependency)
+                if parent_id in planned_ids:
+                    predecessors[child_id].add(parent_id)
+                    edge_kind.setdefault(
+                        (child_id, parent_id), _PLAN_REASON_DEPENDENCY
+                    )
+
+        ordered_ids = _stable_topological_order(planned_ids, predecessors)
+
+        target_ids = tuple(
+            sorted(
+                {
+                    revision.revision
+                    for revision in target_revisions
+                    if revision.revision in planned_ids
+                }
+            )
+        )
+
+        reasons: dict[str, list[PlanReason]] = {
+            revision_id: [] for revision_id in ordered_ids
+        }
+
+        for target_id in target_ids:
+            reasons[target_id].append(
+                PlanReason(
+                    _PLAN_REASON_TARGET,
+                    target_id,
+                    "explicitly requested as a plan target",
+                )
+            )
+
+        for (child_id, parent_id), kind in edge_kind.items():
+            if kind == _PLAN_REASON_DOWN_REVISION:
+                message = (
+                    f"required by '{child_id}' through its "
+                    "down_revision"
+                )
+            else:
+                message = (
+                    f"required by '{child_id}' through a cross-branch "
+                    "depends_on"
+                )
+            reasons[parent_id].append(PlanReason(kind, child_id, message))
+
+        if inclusive and lower is not None:
+            for current in self.get_revisions(lower):
+                if (
+                    isinstance(current, Revision)
+                    and current.revision in reasons
+                ):
+                    reasons[current.revision].append(
+                        PlanReason(
+                            _PLAN_REASON_INCLUSIVE,
+                            current.revision,
+                            "included as the inclusive lower bound",
+                        )
+                    )
+
+        steps = tuple(
+            PlanStep(
+                revision=revision_id,
+                index=index,
+                predecessors=tuple(sorted(predecessors[revision_id])),
+                reasons=tuple(
+                    sorted(
+                        reasons[revision_id],
+                        key=lambda reason: (
+                            _PLAN_REASON_ORDER.get(reason.kind, 99),
+                            reason.revision or "",
+                            reason.message,
+                        ),
+                    )
+                ),
+            )
+            for index, revision_id in enumerate(ordered_ids)
+        )
+
+        return MigrationPlan(steps=steps, targets=target_ids)
 
 
 class Revision:
