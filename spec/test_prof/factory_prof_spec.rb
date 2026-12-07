@@ -153,5 +153,66 @@ describe TestProf::FactoryProf, :transactional do
         )
       end
     end
+
+    context "when factories are created concurrently" do
+      it "tracks depth and stacks per execution context" do
+        entered = Queue.new
+        proceed = Queue.new
+
+        thread = Thread.new do
+          described_class.track(:post, variation: "") do
+            entered << true
+            proceed.pop
+            described_class.track(:comment, variation: "") { true }
+          end
+        end
+
+        entered.pop
+        described_class.track(:user, variation: "") { true }
+        proceed << true
+        thread.join
+
+        expect(result.stacks).to contain_exactly(
+          [:user],
+          %i[post comment]
+        )
+        expect(without_time(result.stats)).to contain_exactly(
+          {name: :post, total_count: 1, top_level_count: 1, variations: []},
+          {name: :user, total_count: 1, top_level_count: 1, variations: []},
+          {name: :comment, total_count: 1, top_level_count: 0, variations: []}
+        )
+      end
+
+      it "keeps other contexts unaffected when a factory raises" do
+        entered = Queue.new
+        proceed = Queue.new
+
+        thread = Thread.new do
+          described_class.track(:post, variation: "") do
+            entered << true
+            proceed.pop
+            raise "factory failure"
+          end
+        end
+        thread.report_on_exception = false
+
+        entered.pop
+        described_class.track(:user, variation: "") { true }
+        proceed << true
+        expect { thread.join }.to raise_error("factory failure")
+
+        described_class.track(:post, variation: "") { true }
+
+        expect(result.stacks).to contain_exactly(
+          [:user],
+          [:post],
+          [:post]
+        )
+        expect(without_time(result.stats)).to contain_exactly(
+          {name: :post, total_count: 2, top_level_count: 2, variations: []},
+          {name: :user, total_count: 1, top_level_count: 1, variations: []}
+        )
+      end
+    end
   end
 end

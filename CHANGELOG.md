@@ -2,6 +2,8 @@
 
 ## master (unreleased)
 
+- Make `FactoryProf` track the factory nesting depth and flamegraph stacks per execution context (thread/fiber), so factories created concurrently (e.g., in parallel tests or background threads) are each reported as top-level with their own stacks, while the run-wide stats keep aggregating.
+
 - Fix Vernier report export failing on macOS with `Errno::EINVAL` when the report is 2 GiB or larger. ([@vitallium][])
 
 - Use `#lease_connection` instead of the deprecated `#connection` for checking out Active Record connections in `before_all` and `any_fixture` (with a fallback to `#connection` for older Rails versions). ([@viralpraxis][])
