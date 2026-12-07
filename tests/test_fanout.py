@@ -348,6 +348,57 @@ def test_tag_index(cache):
     assert cache.tag_index == 0
 
 
+def test_transact_get_many(cache):
+    keys = [
+        (count_key, list_key)
+        for count_key in range(100)
+        for list_key in range(count_key + 1, 100)
+        if cache._hash(count_key) % cache._count
+        != cache._hash(list_key) % cache._count
+    ]
+    count_key, list_key = keys[0]
+
+    cache.set(count_key, 1)
+    cache.set(list_key, ['a'])
+    first = cache.get_many([count_key, list_key])
+    assert first == {count_key: 1, list_key: ['a']}
+
+    with cache.transact():
+        cache.set(count_key, 2)
+        cache.set(list_key, ['a', 'b'])
+
+    second = cache.get_many([count_key, list_key])
+    assert second == {count_key: 2, list_key: ['a', 'b']}
+    assert second.generation == first.generation + 1
+
+
+def test_transact_get_many_rollback(cache):
+    keys = [
+        (count_key, list_key)
+        for count_key in range(100)
+        for list_key in range(count_key + 1, 100)
+        if cache._hash(count_key) % cache._count
+        != cache._hash(list_key) % cache._count
+    ]
+    count_key, list_key = keys[0]
+
+    cache.set(count_key, 1)
+    cache.set(list_key, ['a'])
+    generation = cache.generation
+
+    with pytest.raises(RuntimeError):
+        with cache.transact():
+            cache.set(count_key, 2)
+            cache.set(list_key, ['a', 'b'])
+            raise RuntimeError('temporary upload failed')
+
+    assert cache.get_many([count_key, list_key]) == {
+        count_key: 1,
+        list_key: ['a'],
+    }
+    assert cache.generation == generation
+
+
 def test_read(cache):
     cache.set(0, b'abcd' * 2**20)
     with cache.read(0) as reader:

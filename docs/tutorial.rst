@@ -438,6 +438,21 @@ is one gigabyte and there are four shards so each cache shard has a size limit
 of 256 megabytes. Items that are larger than the size limit are immediately
 culled.
 
+Transactions spanning multiple shards publish only at their end. Use
+:meth:`get_many <diskcache.FanoutCache.get_many>` to read a group of keys from
+one publication::
+
+    >>> with cache.transact():
+    ...     cache['total'] = 123.4
+    ...     cache['items'] = ['a', 'b']
+    >>> values = cache.get_many(['total', 'items'])
+    >>> values['total'], values['items']
+    (123.4, ['a', 'b'])
+
+The returned mapping has a ``generation`` attribute identifying the
+publication. Individual reads such as :meth:`get <diskcache.FanoutCache.get>`
+continue to work as before, including for data written by older versions.
+
 Caches have an additional feature: :meth:`memoizing
 <diskcache.FanoutCache.memoize>` decorator. The decorator wraps a callable and
 caches arguments and return values.

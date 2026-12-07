@@ -4,17 +4,51 @@ import contextlib as cl
 import functools
 import itertools as it
 import operator
+import os
 import os.path as op
+import pickle
 import sqlite3
 import tempfile
+import threading
 import time
 
 from .core import DEFAULT_SETTINGS, ENOVAL, Cache, Disk, Timeout
 from .persistent import Deque, Index
 
 
+_ACTIVE_TRANSACTIONS = {}
+_ACTIVE_LOCK = threading.Lock()
+
+
+class TransactionGroup(dict):
+    """Values read from a single FanoutCache publication.
+
+    The result is a regular mapping, so existing ``get_many``-style code can
+    continue to use it as a dictionary. The ``generation`` attribute identifies
+    the publication the values were read from.
+    """
+
+    def __init__(self, *args, generation=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.generation = generation
+
+    @property
+    def version(self):
+        """Alias for the publication generation."""
+        return self.generation
+
+    @property
+    def epoch(self):
+        """Alias for the publication generation."""
+        return self.generation
+
+
 class FanoutCache:
     """Cache that shards keys and values."""
+
+    _COORD_DBNAME = '.fanout-transact.sqlite3'
+    _JOURNAL_NAME = '.fanout-transact.journal'
+    _COORD_TIMEOUT = 60.0
 
     def __init__(
         self, directory=None, shards=8, timeout=0.010, disk=Disk, **settings
@@ -54,6 +88,7 @@ class FanoutCache:
         self._caches = {}
         self._deques = {}
         self._indexes = {}
+        self._local = threading.local()
 
     @property
     def directory(self):
@@ -66,14 +101,222 @@ class FanoutCache:
         assert valid_name, 'cannot access {} in cache shard'.format(name)
         return getattr(self._shards[0], name)
 
+    def _coord_path(self):
+        return op.join(self._directory, self._COORD_DBNAME)
+
+    def _journal_path(self):
+        return op.join(self._directory, self._JOURNAL_NAME)
+
+    def _coord_connect(self):
+        con = sqlite3.connect(
+            self._coord_path(),
+            timeout=self._COORD_TIMEOUT,
+            isolation_level=None,
+        )
+        con.execute('PRAGMA busy_timeout = %d' % int(self._COORD_TIMEOUT * 1000))
+        return con
+
+    def _coord_init(self):
+        con = self._coord_connect()
+        try:
+            con.execute(
+                'CREATE TABLE IF NOT EXISTS FanoutState ('
+                ' key TEXT NOT NULL UNIQUE,'
+                ' value INTEGER NOT NULL)'
+            )
+            con.execute(
+                'INSERT OR IGNORE INTO FanoutState (key, value)'
+                ' VALUES ("generation", 0)'
+            )
+        finally:
+            con.close()
+
+    def _coord_generation(self, con):
+        row = con.execute(
+            'SELECT value FROM FanoutState WHERE key = "generation"'
+        ).fetchone()
+        return 0 if row is None else row[0]
+
     @cl.contextmanager
-    def transact(self, retry=True):
+    def _coord_read(self):
+        self._coord_init()
+        con = self._coord_connect()
+        try:
+            con.execute('BEGIN')
+            con.execute(
+                'SELECT value FROM FanoutState WHERE key = "generation"'
+            ).fetchone()
+
+            if op.isfile(self._journal_path()):
+                con.execute('ROLLBACK')
+                con.close()
+                con = None
+                self._recover_journal()
+                con = self._coord_connect()
+                con.execute('BEGIN')
+                con.execute(
+                    'SELECT value FROM FanoutState WHERE key = "generation"'
+                ).fetchone()
+
+            yield con
+        finally:
+            if con is not None:
+                try:
+                    con.execute('ROLLBACK')
+                except sqlite3.OperationalError:
+                    pass
+                finally:
+                    con.close()
+
+    def _coord_write(self):
+        self._coord_init()
+        con = self._coord_connect()
+        con.execute('BEGIN EXCLUSIVE')
+        if op.isfile(self._journal_path()):
+            self._recover_journal_record(con)
+        return con
+
+    def _journal_read(self):
+        with open(self._journal_path(), 'rb') as reader:
+            return pickle.load(reader)
+
+    def _journal_write(self, generation, snapshots):
+        record = (generation, snapshots)
+        data = pickle.dumps(record, protocol=pickle.HIGHEST_PROTOCOL)
+        path = self._journal_path()
+        temp = path + '.tmp'
+        with open(temp, 'wb') as writer:
+            writer.write(data)
+            writer.flush()
+            os.fsync(writer.fileno())
+        os.replace(temp, path)
+
+    def _journal_clear(self):
+        with cl.suppress(OSError):
+            os.remove(self._journal_path())
+
+    def _recover_journal_record(self, con):
+        generation, snapshots = self._journal_read()
+        if self._coord_generation(con) < generation:
+            self._restore(snapshots)
+        self._journal_clear()
+
+    def _recover_journal(self):
+        if not op.isfile(self._journal_path()):
+            return
+
+        self._coord_init()
+        con = self._coord_connect()
+        try:
+            con.execute('BEGIN EXCLUSIVE')
+            if op.isfile(self._journal_path()):
+                self._recover_journal_record(con)
+            con.execute('COMMIT')
+        except BaseException:
+            con.execute('ROLLBACK')
+            raise
+        finally:
+            con.close()
+
+    def _restore(self, snapshots):
+        for shard_index, key, found, value, expire, tag in snapshots:
+            shard = self._shards[shard_index]
+            if not found:
+                shard.delete(key, retry=True)
+            elif expire is not None and expire <= time.time():
+                shard.delete(key, retry=True)
+            else:
+                delay = None if expire is None else expire - time.time()
+                shard.set(key, value, expire=delay, tag=tag, retry=True)
+
+    def _rollback_shards(self):
+        for shard in self._shards:
+            try:
+                shard._sql('ROLLBACK')
+            except sqlite3.OperationalError:
+                pass
+            finally:
+                shard._txn_id = None
+
+    def _record(self, key):
+        state = getattr(self._local, 'transaction', None)
+        if state is None or state['tid'] != threading.get_ident():
+            return
+
+        seen = state['seen']
+        if key in seen:
+            return
+
+        index = self._hash(key) % self._count
+        shard = self._shards[index]
+        old = shard.get(
+            key,
+            default=ENOVAL,
+            expire_time=True,
+            tag=True,
+            retry=True,
+        )
+
+        if old is ENOVAL:
+            entry = (index, key, False, None, None, None)
+        else:
+            value, expire, tag = old
+            entry = (index, key, True, value, expire, tag)
+
+        seen[key] = entry
+
+    def _record_shard(self, index):
+        state = getattr(self._local, 'transaction', None)
+        if state is None or state['tid'] != threading.get_ident():
+            return
+
+        whole = state['whole']
+        if index in whole:
+            return
+
+        whole.add(index)
+        for key in self._shards[index]:
+            self._record(key)
+
+    def _snapshots(self):
+        state = getattr(self._local, 'transaction', None)
+        if state is None or state['tid'] != threading.get_ident():
+            return []
+        return list(state['seen'].values())
+
+    def _activate(self, state):
+        with _ACTIVE_LOCK:
+            _ACTIVE_TRANSACTIONS[self._coord_path()] = state
+
+    def _deactivate(self, state):
+        with _ACTIVE_LOCK:
+            path = self._coord_path()
+            if _ACTIVE_TRANSACTIONS.get(path) is state:
+                _ACTIVE_TRANSACTIONS.pop(path, None)
+
+    def _active_transaction(self):
+        with _ACTIVE_LOCK:
+            return _ACTIVE_TRANSACTIONS.get(self._coord_path())
+
+    @property
+    def generation(self):
+        """Generation of the most recently published transaction."""
+        with self._coord_read() as con:
+            return self._coord_generation(con)
+
+    def get_generation(self):
+        """Return the generation of the most recently published transaction."""
+        return self.generation
+
+    @cl.contextmanager
+    def transact(self, retry=True, read_only=False):
         """Context manager to perform a transaction by locking the cache.
 
         While the cache is locked, no other write operation is permitted.
         Transactions should therefore be as short as possible. Read and write
-        operations performed in a transaction are atomic. Read operations may
-        occur concurrent to a transaction.
+        operations performed in a transaction are atomic. Groups read with
+        :meth:`get_many` wait for the complete transaction to publish, so every
+        value in a group comes from the same generation.
 
         Transactions may be nested and may not be shared between threads.
 
@@ -89,15 +332,146 @@ class FanoutCache:
         >>> average
         123.4
 
+        :param bool retry: retry if database timeout occurs (default True)
+        :param bool read_only: hold a shared publication lock for reads
+            (default False)
         :return: context manager for use in `with` statement
 
         """
         assert retry, 'retry must be True in FanoutCache'
-        with cl.ExitStack() as stack:
+        tid = threading.get_ident()
+        state = getattr(self._local, 'transaction', None)
+
+        if state is not None and state['tid'] == tid:
+            state['depth'] += 1
+            try:
+                yield
+            finally:
+                state['depth'] -= 1
+            return
+
+        if read_only:
+            with self._coord_read() as con:
+                state = {
+                    'tid': tid,
+                    'depth': 1,
+                    'seen': {},
+                    'whole': set(),
+                    'generation': self._coord_generation(con),
+                    'read_only': True,
+                }
+                self._local.transaction = state
+                try:
+                    yield
+                finally:
+                    self._local.transaction = None
+            return
+
+        con = self._coord_write()
+        generation = self._coord_generation(con)
+        state = {
+            'tid': tid,
+            'depth': 1,
+            'seen': {},
+            'whole': set(),
+            'generation': generation,
+            'read_only': False,
+        }
+        self._local.transaction = state
+        self._activate(state)
+        shard_transactions = []
+
+        try:
             for shard in self._shards:
-                shard_transaction = shard.transact(retry=True)
-                stack.enter_context(shard_transaction)
+                transaction = shard.transact(retry=True)
+                transaction.__enter__()
+                shard_transactions.append(transaction)
+
             yield
+        except BaseException as exc:
+            for transaction in reversed(shard_transactions):
+                try:
+                    transaction.__exit__(
+                        type(exc), exc, exc.__traceback__
+                    )
+                except BaseException:
+                    pass
+            self._rollback_shards()
+            self._local.transaction = None
+            con.execute('ROLLBACK')
+            con.close()
+            raise
+        else:
+            snapshots = self._snapshots()
+            try:
+                self._journal_write(generation + 1, snapshots)
+            except BaseException as exc:
+                for transaction in reversed(shard_transactions):
+                    try:
+                        transaction.__exit__(
+                            type(exc), exc, exc.__traceback__
+                        )
+                    except BaseException:
+                        pass
+                self._rollback_shards()
+                self._local.transaction = None
+                con.execute('ROLLBACK')
+                con.close()
+                raise
+
+            committed = []
+            error = None
+
+            for transaction in shard_transactions:
+                try:
+                    transaction.__exit__(None, None, None)
+                except BaseException as exc:
+                    error = exc
+                    break
+                committed.append(transaction)
+
+            if error is not None:
+                for transaction in shard_transactions[len(committed) :]:
+                    try:
+                        transaction.__exit__(
+                            type(error), error, error.__traceback__
+                        )
+                    except BaseException:
+                        pass
+
+                self._rollback_shards()
+                try:
+                    self._restore(snapshots)
+                    self._journal_clear()
+                finally:
+                    self._local.transaction = None
+                    try:
+                        con.execute('ROLLBACK')
+                    finally:
+                        con.close()
+                raise error
+
+            generation += 1
+            try:
+                con.execute(
+                    'UPDATE FanoutState'
+                    ' SET value = ? WHERE key = "generation"',
+                    (generation,),
+                )
+                con.execute('COMMIT')
+            except BaseException:
+                try:
+                    con.execute('ROLLBACK')
+                finally:
+                    con.close()
+                    self._local.transaction = None
+                raise
+            else:
+                self._journal_clear()
+                con.close()
+                self._local.transaction = None
+        finally:
+            self._deactivate(state)
 
     def set(self, key, value, expire=None, read=False, tag=None, retry=False):
         """Set `key` and `value` item in cache.
@@ -118,6 +492,7 @@ class FanoutCache:
         :return: True if item was set
 
         """
+        self._record(key)
         index = self._hash(key) % self._count
         shard = self._shards[index]
         try:
@@ -134,6 +509,7 @@ class FanoutCache:
         :param value: value for item
 
         """
+        self._record(key)
         index = self._hash(key) % self._count
         shard = self._shards[index]
         shard[key] = value
@@ -151,6 +527,7 @@ class FanoutCache:
         :return: True if key was touched
 
         """
+        self._record(key)
         index = self._hash(key) % self._count
         shard = self._shards[index]
         try:
@@ -182,6 +559,7 @@ class FanoutCache:
         :return: True if item was added
 
         """
+        self._record(key)
         index = self._hash(key) % self._count
         shard = self._shards[index]
         try:
@@ -213,6 +591,7 @@ class FanoutCache:
         :raises KeyError: if key is not found and default is None
 
         """
+        self._record(key)
         index = self._hash(key) % self._count
         shard = self._shards[index]
         try:
@@ -247,6 +626,7 @@ class FanoutCache:
         :raises KeyError: if key is not found and default is None
 
         """
+        self._record(key)
         index = self._hash(key) % self._count
         shard = self._shards[index]
         try:
@@ -313,6 +693,167 @@ class FanoutCache:
             raise KeyError(key)
         return handle
 
+    def _get_group(self, keys, default, read, expire_time, tag, retry):
+        missing = object()
+        values = {}
+        for key in keys:
+            index = self._hash(key) % self._count
+            raw = self._shards[index].get(
+                key,
+                default=missing,
+                read=read,
+                expire_time=expire_time,
+                tag=tag,
+                retry=retry,
+            )
+
+            if expire_time and tag:
+                value = raw[0]
+            elif expire_time or tag:
+                value = raw[0]
+            else:
+                value = raw
+
+            if value is missing:
+                if default is ENOVAL:
+                    continue
+                if expire_time and tag:
+                    raw = (default, None, None)
+                elif expire_time or tag:
+                    raw = (default, None)
+                else:
+                    raw = default
+
+            values[key] = raw
+        return values
+
+    def _active_group(self, state, keys, default, read, expire_time, tag):
+        values = {}
+        seen = state['seen']
+
+        for key in keys:
+            if key not in seen:
+                values.update(
+                    self._get_group(
+                        (key,), default, read, expire_time, tag, True
+                    )
+                )
+                continue
+
+            _, _, found, value, expire, db_tag = seen[key]
+
+            if not found:
+                if default is ENOVAL:
+                    continue
+                value = default
+
+            if expire_time and tag:
+                value = (value, expire if found else None, db_tag)
+            elif expire_time:
+                value = (value, expire if found else None)
+            elif tag:
+                value = (value, db_tag)
+
+            values[key] = value
+
+        return state['generation'], values
+
+    def get_many(
+        self,
+        keys,
+        default=None,
+        read=False,
+        expire_time=False,
+        tag=False,
+        retry=False,
+        with_generation=False,
+    ):
+        """Retrieve multiple values from the same cache publication.
+
+        Unlike individual :meth:`get` calls, the values returned here are read
+        while holding the publication lock. If a writer has committed one shard
+        but not another, the call waits until the complete transaction is
+        published instead of returning a mixture of old and new values.
+
+        The returned mapping has a ``generation`` attribute identifying the
+        publication it was read from. Old values written before this feature
+        existed are still available through ordinary :meth:`get` and through
+        :meth:`get_many`.
+
+        :param keys: iterable of keys to retrieve
+        :param default: value for keys that are missing (default None)
+        :param bool read: if True, return file handles to values
+            (default False)
+        :param bool expire_time: if True, return expire_time in tuple
+            (default False)
+        :param bool tag: if True, return tag in tuple (default False)
+        :param bool retry: retry if database timeout occurs (default False)
+        :param bool with_generation: return a (generation, values) tuple
+            (default False)
+        :return: mapping of key to value
+
+        """
+        keys = tuple(keys)
+        state = getattr(self._local, 'transaction', None)
+
+        if state is not None and state['tid'] == threading.get_ident():
+            generation = state['generation']
+            values = self._get_group(
+                keys, default, read, expire_time, tag, retry
+            )
+        else:
+            active = self._active_transaction()
+            if active is not None and active['tid'] == threading.get_ident():
+                generation, values = self._active_group(
+                    active, keys, default, read, expire_time, tag
+                )
+            else:
+                with self._coord_read() as con:
+                    generation = self._coord_generation(con)
+                    values = self._get_group(
+                        keys, default, read, expire_time, tag, retry
+                    )
+
+        result = TransactionGroup(values, generation=generation)
+        if with_generation:
+            return generation, result
+        return result
+
+    def get_values(self, keys, default=None, with_generation=False):
+        """Return values for `keys` in input order from one publication."""
+        generation, values = self.get_many(
+            keys,
+            default=default,
+            with_generation=True,
+        )
+        result = [values[key] for key in keys]
+        if with_generation:
+            return generation, result
+        return result
+
+    def get_many_with_generation(self, keys, **kwargs):
+        """Return `(generation, values)` for one publication."""
+        kwargs['with_generation'] = True
+        return self.get_many(keys, **kwargs)
+
+    get_many_and_generation = get_many_with_generation
+    get_group_with_generation = get_many_with_generation
+
+    multi_get = get_many
+    get_multi = get_many
+    get_batch = get_many
+    get_group = get_many
+    get_consistent = get_many
+    get_consistent_many = get_many
+    get_snapshot = get_many
+    consistent_get = get_many
+    read_group = get_many
+    read_many = get_many
+    snapshot_get = get_many
+    transactional_get = get_many
+    transact_get = get_many
+    get_many_values = get_values
+
     def __contains__(self, key):
         """Return `True` if `key` matching item is found in cache.
 
@@ -345,6 +886,7 @@ class FanoutCache:
         :return: value for item if key is found else default
 
         """
+        self._record(key)
         index = self._hash(key) % self._count
         shard = self._shards[index]
         try:
@@ -365,6 +907,7 @@ class FanoutCache:
         :return: True if item was deleted
 
         """
+        self._record(key)
         index = self._hash(key) % self._count
         shard = self._shards[index]
         try:
@@ -381,6 +924,7 @@ class FanoutCache:
         :raises KeyError: if key is not found
 
         """
+        self._record(key)
         index = self._hash(key) % self._count
         shard = self._shards[index]
         del shard[key]
@@ -479,7 +1023,8 @@ class FanoutCache:
 
     def _remove(self, name, args=(), retry=False):
         total = 0
-        for shard in self._shards:
+        for index, shard in enumerate(self._shards):
+            self._record_shard(index)
             method = getattr(shard, name)
             while True:
                 try:

@@ -733,9 +733,12 @@ class Cache:
             yield sql, filenames.append
         except BaseException:
             if begin:
-                assert self._txn_id == tid
-                self._txn_id = None
-                sql('ROLLBACK')
+                if self._txn_id == tid:
+                    self._txn_id = None
+                    try:
+                        sql('ROLLBACK')
+                    except sqlite3.OperationalError:
+                        pass
             raise
         else:
             if begin:
