@@ -21,6 +21,13 @@ module Zeitwerk
     end
   end
 
+  class InvalidOnUnloadErrorOption < Error
+    #: (untyped) -> void
+    def initialize(option)
+      super("#{option.inspect} is not a valid option for on_unload_error, valid options are :raise and :collect")
+    end
+  end
+
   class ConflictingNamespaceDefinitionError < Error
     #: (String, location: String?, conflicting_file: String) -> void
     def initialize(cpath, location:, conflicting_file:)

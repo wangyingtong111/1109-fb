@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## Unreleased
+
+* `unload` and `reload` accept `on_unload_error: :collect`. By default, an
+  exception raised by an `on_unload` callback still propagates. With
+  `:collect`, all callbacks run, their errors are collected in the returned
+  `Zeitwerk::UnloadReport` (one `Zeitwerk::UnloadFailure` per failure, with
+  `cpath`, `value`, `abspath`, and `error`), and unloading still completes.
+
 ## 2.8.3 (1 Aug 2026)
 
 * 2.8.0 introduced a regression: Collapsed directories that were also configured as eager load exclusions were eager loaded. The exclusion was not honored. This has been fixed.

@@ -11,6 +11,7 @@ module Zeitwerk
   require_relative 'zeitwerk/gem_inflector'
   require_relative 'zeitwerk/null_inflector'
   require_relative 'zeitwerk/error'
+  require_relative 'zeitwerk/unload_report'
   require_relative 'zeitwerk/version'
 
   require_relative 'zeitwerk/core_ext/kernel'

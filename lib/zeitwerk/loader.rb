@@ -152,18 +152,24 @@ module Zeitwerk
     # means `unload` + `setup`. This one is available to be used together with
     # `unregister`, which is undocumented too.
     #
-    #: () -> void
-    def unload
+    # By default, if an `on_unload` callback raises, the exception propagates
+    # and the remaining callbacks are not invoked. Pass
+    # `on_unload_error: :collect` to instead run every callback and collect the
+    # errors in the returned report. Unloading itself always completes.
+    #
+    #: (?on_unload_error: :raise | :collect) -> Zeitwerk::UnloadReport
+    def unload(on_unload_error: :raise)
       mutex.synchronize do
         raise SetupRequired unless @setup
-        __unload
+        raise InvalidOnUnloadErrorOption.new(on_unload_error) unless on_unload_error == :raise || on_unload_error == :collect
+        __unload(on_unload_error: on_unload_error)
       end
     end
 
     # This is an internal method.
     #
-    #: () -> void
-    def __unload
+    #: (?on_unload_error: :raise | :collect) -> Zeitwerk::UnloadReport
+    def __unload(on_unload_error: :raise)
       # We are going to keep track of the files that were required by our
       # autoloads to later remove them from $LOADED_FEATURES, thus making them
       # loadable by Kernel#require again.
@@ -171,6 +177,7 @@ module Zeitwerk
       # Directories are not stored in $LOADED_FEATURES, keeping track of files
       # is enough.
       unloaded_files = Set.new
+      report = Zeitwerk::UnloadReport.new
 
       autoloads.each do |abspath, cref|
         if cref.autoload?
@@ -193,7 +200,8 @@ module Zeitwerk
             # autoload failed to define the expected constant but the user
             # rescued the exception.
           else
-            run_on_unload_callbacks(cref, value, abspath)
+            run_on_unload_callbacks(cref, value, abspath, on_unload_error, report)
+            report.unloaded << abspath
           end
         end
 
@@ -229,6 +237,8 @@ module Zeitwerk
 
       @setup        = false
       @eager_loaded = false
+
+      report
     end
 
     # Unloads all loaded code, and calls setup again so that the loader is able
@@ -237,18 +247,20 @@ module Zeitwerk
     # This method is not thread-safe, please see how this can be achieved by
     # client code in the README of the project.
     #
-    #: () -> void ! Zeitwerk::Error
-    def reload
+    #: (?on_unload_error: :raise | :collect) -> Zeitwerk::UnloadReport ! Zeitwerk::Error
+    def reload(on_unload_error: :raise)
       raise ReloadingDisabledError unless reloading_enabled?
       raise SetupRequired unless @setup
 
-      unload
+      report = unload(on_unload_error: on_unload_error)
 
       recompute_ignored_paths
       recompute_collapse_dirs
       recompute_collapse_parents
 
       setup
+
+      report
     end
 
     # Returns a hash that maps the absolute paths of the managed files and
@@ -659,11 +671,30 @@ module Zeitwerk
       end
     end
 
-    #: (String, top, String) -> void
-    private def run_on_unload_callbacks(cref, value, abspath)
+    #: (Zeitwerk::Cref, top, String, Symbol, Zeitwerk::UnloadReport) -> void
+    private def run_on_unload_callbacks(cref, value, abspath, on_unload_error, report)
+      cpath = cref.path
+
       # Order matters. If present, run the most specific one.
-      on_unload_callbacks[cref.path]&.each { |c| c.call(value, abspath) }
-      on_unload_callbacks[:ANY]&.each { |c| c.call(cref.path, value, abspath) }
+      run_unload_callbacks(on_unload_callbacks[cpath], cpath, value, abspath, on_unload_error, report) { |callback| callback.call(value, abspath) }
+      run_unload_callbacks(on_unload_callbacks[:ANY], cpath, value, abspath, on_unload_error, report) { |callback| callback.call(cpath, value, abspath) }
+    end
+
+    #: (Array[Proc]?, String, top, String, Symbol, Zeitwerk::UnloadReport) { (Proc) -> void } -> void
+    private def run_unload_callbacks(callbacks, cpath, value, abspath, on_unload_error, report)
+      return unless callbacks
+
+      callbacks.each do |callback|
+        if on_unload_error == :collect
+          begin
+            yield callback
+          rescue ::Exception => error
+            report.failures << Zeitwerk::UnloadFailure.new(cpath, value, abspath, error)
+          end
+        else
+          yield callback
+        end
+      end
     end
 
     #: (Zeitwerk::Cref) -> void

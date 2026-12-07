@@ -1050,6 +1050,23 @@ Multiple callbacks like these are supported, and they run in order of definition
 
 If both types of callbacks are defined, the specific ones run first.
 
+##### Collecting callback errors
+
+By default, if an `on_unload` callback raises, the exception propagates and the remaining callbacks are not invoked. That is convenient to notice problems, but it interrupts the unloading of the current generation.
+
+If you prefer to always run every callback and get a summary of what happened, pass `on_unload_error: :collect` to `unload` or `reload`:
+
+```ruby
+report = loader.reload(on_unload_error: :collect)
+```
+
+In this mode, callback errors do not interrupt unloading. The returned `Zeitwerk::UnloadReport` exposes:
+
+* `unloaded`: absolute paths of the constants whose callbacks ran in this generation.
+* `failures`: array of `Zeitwerk::UnloadFailure` entries, one per callback that raised. Each entry exposes `cpath`, `value`, `abspath`, and `error`, so every failure can be traced back to the constant and value involved at the time.
+
+Use `report.failures?` to check whether any callback failed. Loaded constants and configured autoloads are still cleaned up, and `$LOADED_FEATURES` is still cleared, so the next generation reloads files as usual. Callbacks that raised are not executed again on a subsequent retry: each generation runs its own callbacks once. Root namespaces registered externally are never removed by the loader.
+
 <a id="markdown-technical-details" name="technical-details"></a>
 #### Technical details
 
