@@ -119,6 +119,38 @@ Note: Writes are serialized, having multiple tables does not improve performance
 In case you're wondering, the unnamed table comes from the previous examples,
 where we did not specify a table name.
 
+Atomic updates across tables
+----------------------------
+
+Each table keeps its own encoders and can still be opened, read and committed
+on its own. When an index update has to change several tables at once, use
+``Transaction`` (or the ``atomic_update`` helper) to give them a single shared
+commit boundary. Either every table change becomes visible together, or none
+of them does. Values are always encoded with the encoder of the SqliteDict
+that owns the target table -- encoders are never mixed between tables.
+
+.. code-block:: python
+
+    >>> from sqlitedict import SqliteDict, Transaction, atomic_update
+    >>>
+    >>> left = SqliteDict("example.sqlite", tablename="left")
+    >>> right = SqliteDict("example.sqlite", tablename="right")
+    >>>
+    >>> # Explicit form: one commit for both tables.
+    >>> with Transaction(left, right) as transaction:
+    ...     transaction.update(left, {"key": "new left value"})
+    ...     transaction.update(right, {"key": "new right value"})
+    ...     transaction.commit()
+    >>>
+    >>> # Compact form, equivalent to the block above.
+    >>> atomic_update((left, {"key": "new left value"}), (right, {"key": "new right value"}))
+
+Until the shared commit runs, other readers keep seeing the previously
+committed values; a half-formed new version is never visible. If an encoder
+rejects a value or the write lock cannot be acquired, the whole batch is
+rolled back, both tables keep their previous version, and the original
+exception is re-raised.
+
 Serialization
 -------------
 

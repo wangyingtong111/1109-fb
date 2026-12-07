@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Added `Transaction` and `atomic_update()` for atomically updating several tables in one database file with a single shared commit. Each table keeps using its own encoders; on encoder failure or lock contention the whole batch is rolled back and the original exception is re-raised.
+
 ## 2.1.0, 2022-12-03
 
 - Introduced weak references (PR [#165](https://github.com/RaRe-Technologies/sqlitedict/pull/165), [@mpenkov](https://github.com/mpenkov))

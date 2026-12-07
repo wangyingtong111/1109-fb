@@ -424,6 +424,157 @@ class SqliteDict(DictClass):
             pass
 
 
+class Transaction(object):
+    """An atomic, shared-commit boundary across several SqliteDict tables.
+
+    A Transaction opens one dedicated sqlite connection to the same database
+    file and groups updates to several tables (each its own SqliteDict with
+    its own encoders) under a single transaction. Either every table update
+    is committed together, or none of them is.
+
+    Values are serialized with the encoder of the SqliteDict that owns the
+    target table, so encoders of different tables are never mixed. Until
+    `commit()` runs, other readers keep seeing the previously committed
+    values: a half-formed new version is never visible.
+
+    Use it as a context manager::
+
+        with Transaction(left, right) as tx:
+            tx.update(left, {'key': new_left_value})
+            tx.update(right, {'key': new_right_value})
+
+    Exiting the `with` block without committing rolls every pending update
+    back. The first exception raised (for example an encoder rejecting a
+    value) is re-raised unchanged.
+    """
+
+    def __init__(self, *dicts, **kwargs):
+        if not dicts:
+            raise ValueError('Transaction requires at least one SqliteDict')
+
+        filename = dicts[0].filename
+        for d in dicts:
+            if not isinstance(d, SqliteDict):
+                raise TypeError('Transaction only accepts SqliteDict instances')
+            if d.flag == 'r':
+                raise RuntimeError('Refusing to update read-only SqliteDict')
+            if d.filename != filename:
+                raise ValueError('All SqliteDict tables must live in the same file')
+
+        timeout = kwargs.get('timeout', 5)
+
+        self.filename = filename
+        self.dicts = dicts
+        self.timeout = timeout
+        self._conn = None
+        self._committed = False
+
+    def __enter__(self):
+        # Acquire the write lock up front (BEGIN IMMEDIATE) so that, if a
+        # direct writer already holds the lock, the failure is reported here
+        # rather than silently after we have prepared a new version.
+        self._conn = sqlite3.connect(self.filename, timeout=self.timeout)
+        try:
+            self._conn.execute('BEGIN IMMEDIATE')
+        except Exception:
+            self._conn.close()
+            self._conn = None
+            raise
+        return self
+
+    def update(self, d, items=(), **kwds):
+        """Stage updates for the table owned by SqliteDict `d`.
+
+        The semantics mirror `dict.update` and `SqliteDict.update`: a mapping
+        or an iterable of (key, value) pairs, plus keyword arguments. Keys and
+        values are encoded with `d`'s own encoders only.
+        """
+        if self._conn is None:
+            raise RuntimeError('Transaction is not open')
+        if d not in self.dicts:
+            raise ValueError('SqliteDict is not part of this Transaction')
+
+        try:
+            items = items.items()
+        except AttributeError:
+            items = iter(items)
+
+        # Encode every value before touching the database. If an encoder
+        # rejects a value, the original exception propagates and the whole
+        # transaction is rolled back, leaving the committed data untouched.
+        encoded = [
+            (d.encode_key(key), d.encode(value))
+            for key, value in items
+        ]
+        encoded.extend(
+            (d.encode_key(key), d.encode(value))
+            for key, value in kwds.items()
+        )
+
+        replace = 'REPLACE INTO "%s" (key, value) VALUES (?, ?)' % d.tablename
+        self._conn.execute(
+            'CREATE TABLE IF NOT EXISTS "%s" (key TEXT PRIMARY KEY, value BLOB)' % d.tablename
+        )
+        self._conn.executemany(replace, encoded)
+
+    def commit(self):
+        """Commit every staged table update in a single shared commit."""
+        if self._conn is None:
+            raise RuntimeError('Transaction is not open')
+        self._conn.commit()
+        self._committed = True
+        logger.debug(
+            "committed transaction across tables %r in %r",
+            [d.tablename for d in self.dicts], self.filename
+        )
+
+    def rollback(self):
+        """Discard every staged table update."""
+        if self._conn is not None and not self._committed:
+            self._conn.rollback()
+
+    def __exit__(self, exc_type, exc_value, exc_tb):
+        try:
+            if exc_type is not None and self._conn is not None:
+                self._conn.rollback()
+        finally:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                except Exception:
+                    # A failure while closing must not mask the original
+                    # exception that triggered the rollback.
+                    if exc_type is None:
+                        raise
+                self._conn = None
+        return False
+
+
+def atomic_update(*updates, **kwargs):
+    """Apply updates to several SqliteDict tables with one shared commit.
+
+    Each argument is an (SqliteDict, items) pair, where `items` is anything
+    accepted by `SqliteDict.update` (a mapping or an iterable of key/value
+    pairs). All pairs must target tables in the same database file. The
+    updates are encoded with each table's own encoder and made visible
+    together by a single commit; if any encoder fails or the write lock
+    cannot be acquired, nothing is committed and the original exception is
+    re-raised.
+
+        >>> atomic_update((left, {'key': new_left}), (right, {'key': new_right}))
+    """
+    if not updates:
+        raise ValueError('atomic_update requires at least one (SqliteDict, items) pair')
+
+    dicts = tuple(pair[0] for pair in updates)
+    timeout = kwargs.get('timeout', 5)
+
+    with Transaction(*dicts, timeout=timeout) as transaction:
+        for d, items in updates:
+            transaction.update(d, items)
+        transaction.commit()
+
+
 class SqliteMultithread(threading.Thread):
     """
     Wrap sqlite connection in a way that allows concurrent requests from multiple threads.
