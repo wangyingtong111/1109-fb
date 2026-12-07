@@ -40,18 +40,27 @@ end
 
 accepted_headers # => ["permessage-deflate;client_max_window_bits=15"]
 
-client_extensions.accept(accepted_headers)
+# `accept` hands back an immutable manifest of the plan agreed in this round:
+client_plan = client_extensions.accept(accepted_headers)
 ~~~
 
 We can check the extensions are accepted:
 
 ~~~ ruby
-server_extensions.accepted
-# => [[Protocol::WebSocket::Extension::Compression, {:client_max_window_bits=>15}]]
+server_extensions.manifest.names
+# => ["permessage-deflate"]
 
-client_extensions.accepted
-# => [[Protocol::WebSocket::Extension::Compression, {:client_max_window_bits=>15}]]
+client_plan.names
+# => ["permessage-deflate"]
+
+client_plan.options("permessage-deflate")
+# => {:client_max_window_bits=>15}
+
+# `accepted` is retained as an alias for the latest negotiated manifest:
+client_extensions.accepted # => #<Protocol::WebSocket::Extensions::Manifest ...>
 ~~~
+
+The same extension configuration is reused across many connections, while each successful negotiation produces its own immutable manifest. Re-negotiating for a later connection can therefore never corrupt the plan already handed to an existing one: if a round fails partway through, no half-negotiated plan is published and the previous manifest stays in effect. Entries are always kept in the stable order of the offered extensions, regardless of the order of the response headers.
 
 Once the extensions are negotiated, they can be applied to the connection:
 
