@@ -208,6 +208,7 @@ class CSV
       end
 
       @mode  = :col_or_row
+      @separated = true
     end
 
     # The current access mode for indexing and iteration.
@@ -334,6 +335,34 @@ class CSV
       @mode = :row
 
       self
+    end
+
+    # :call-seq:
+    #   table.branch -> csv_table
+    #
+    # Returns a new \CSV::Table that initially shares the rows and
+    # headers of +self+, but becomes independent of +self+ at the first
+    # modification made through the returned table.
+    #
+    # Unlike #by_col, #by_row, and #by_col_or_row, which are intended for
+    # one-shot access and keep sharing the same \CSV::Row objects, a branch
+    # delays copying the rows until a row or a column is actually changed:
+    #   source = "Name,Value\nfoo,0\nbar,1\n"
+    #   table = CSV.parse(source, headers: true)
+    #   branch = table.branch
+    #   branch[0].equal?(table[0]) # => true # No rows are copied yet
+    #   branch['Value'] = ['9', '8']
+    #   branch[0].equal?(table[0]) # => false # Copied at the first change
+    #   branch.to_csv # => "Name,Value\nfoo,9\nbar,8\n"
+    #   table.to_csv  # => "Name,Value\nfoo,0\nbar,1\n"
+    #
+    # Reads, including mode changes with #by_col!, #by_row!, and
+    # #by_col_or_row!, do not cause the rows to be copied.
+    # The access mode of +self+ is preserved.
+    def branch
+      self.class.allocate.tap do |branched_table|
+        branched_table.send(:initialize_branch, self)
+      end
     end
 
     # :call-seq:
@@ -647,6 +676,7 @@ class CSV
     #   table['Value'] = 'bat'
     #   table['Value'] # => ["bat", "bat", "bat"]
     def []=(index_or_header, value)
+      separate!
       if @mode == :row or  # by index
          (@mode == :col_or_row and index_or_header.is_a? Integer)
         if value.is_a? Array
@@ -760,6 +790,7 @@ class CSV
     #   table << ['bam', 4]
     #   table[4] # => #<CSV::Row "Name":"bam" "Value":4>
     def <<(row_or_array)
+      separate!
       if row_or_array.is_a? Array  # append Array
         @table << Row.new(headers, row_or_array)
       else                         # append Row
@@ -835,6 +866,7 @@ class CSV
       if indexes_or_headers.empty?
         raise ArgumentError, "wrong number of arguments (given 0, expected 1+)"
       end
+      separate!
       deleted_values = indexes_or_headers.map do |index_or_header|
         if @mode == :row or  # by index
             (@mode == :col_or_row and index_or_header.is_a? Integer)
@@ -887,6 +919,7 @@ class CSV
     def delete_if(&block)
       return enum_for(__method__) { @mode == :row or @mode == :col_or_row ? size : headers.size } unless block_given?
 
+      separate!
       if @mode == :row or @mode == :col_or_row  # by index
         @table.delete_if(&block)
       else                                      # by header
@@ -1050,6 +1083,25 @@ class CSV
       summary = to_csv(limit: 5)
       inspected << "\n" << summary if summary.encoding.ascii_compatible?
       inspected
+    end
+
+    private
+
+    def initialize_branch(source)
+      @mode = source.mode
+      @headers = source.headers
+      @table = source.send(:table)
+      @separated = false
+    end
+
+    def separate!
+      return self if @separated
+
+      @headers = @headers.dup
+      @table = @table.collect { |row| row.nil? ? nil : row.dup }
+      @separated = true
+
+      self
     end
   end
 end

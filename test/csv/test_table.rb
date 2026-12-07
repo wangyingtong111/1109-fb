@@ -688,4 +688,145 @@ A,B,C
       table.dig("A", 0, 0)
     end
   end
+
+  def test_branch_returns_new_table_preserving_mode
+    branch = @table.branch
+
+    assert_instance_of(CSV::Table, branch)
+    assert_not_same(@table, branch)
+    assert_equal(:col_or_row, branch.mode)
+    assert_equal(@table, branch)
+
+    assert_equal(:col, @table.by_col!.branch.mode)
+    assert_equal(:row, @table.by_row!.branch.mode)
+  end
+
+  def test_branch_defers_copying_until_the_first_modification
+    branch = @table.branch
+
+    # Reading and mode changes share the rows and copy nothing.
+    assert_same(@table[0], branch[0])
+    branch.by_col!
+    assert_same(@table[0], branch.by_row![0])
+
+    branch[0] = CSV::Row.new(%w{A B C}, [10, 20, 30])
+    assert_not_same(@table[0], branch[0])
+    assert_equal(@rows, @table.to_a[1..-1].map { |fields| CSV::Row.new(%w{A B C}, fields) })
+    assert_equal([10, 20, 30], branch[0].fields)
+  end
+
+  def test_branch_column_edits_with_duplicated_headers
+    table = CSV.parse(<<-CSV, headers: true)
+a,a,b
+1,2,3
+11,12,13
+    CSV
+    saved_row = table[0]
+    branch = table.branch
+
+    assert_same(table[0], branch[0])
+
+    # Rewrite only the second occurrence of the duplicated header.
+    branch.by_col!
+    branch[1] = "CHANGED"
+    assert_equal(["CHANGED", "CHANGED"], branch[1])
+    assert_equal("2", table[0][1])
+
+    # Deleting by header removes the first-found (the other) column.
+    assert_equal(["1", "11"], branch.delete("a"))
+
+    # The branch serializes its own headers and fields.
+    assert_equal(%w[a b], branch.headers)
+    assert_equal([%w[a b],
+                  ["CHANGED", "3"],
+                  ["CHANGED", "13"]], branch.to_a)
+    assert_equal(<<-CSV, branch.to_csv)
+a,b
+CHANGED,3
+CHANGED,13
+    CSV
+
+    # The original table and the row fetched earlier keep their order and values.
+    assert_equal(%w[a a b], table.headers)
+    assert_equal(<<-CSV, table.to_csv)
+a,a,b
+1,2,3
+11,12,13
+    CSV
+    assert_equal(%w[a a b], saved_row.headers)
+    assert_equal(["1", "2", "3"], saved_row.fields)
+
+    # Reading the duplicated header still returns the first-occurrence column.
+    assert_equal(["1", "11"], table["a"])
+    assert_equal("1", saved_row["a"])
+  end
+
+  def test_branch_row_mutation_and_appended_rows
+    table = CSV.parse(<<-CSV, headers: true)
+a,a,b
+1,2,3
+11,12,13
+    CSV
+    branch = table.branch
+    branch.by_col!
+    branch[1] = "CHANGED"
+    branch.delete("a")
+    branch.by_row!
+
+    # A row fetched through the branch can be changed without touching the original.
+    branch[0]["b"] = "B-CHANGED"
+    assert_equal("3", table[0]["b"])
+    assert_equal("B-CHANGED", branch[0]["b"])
+
+    # New rows follow the branch's column declaration, not the original headers.
+    branch << ["new-a", "new-b"]
+    appended = branch[-1]
+    assert_equal(%w[a b], appended.headers)
+    assert_equal(["new-a", "new-b"], appended.fields)
+    assert_equal(2, table.size)
+  end
+
+  def test_branch_separates_on_each_mutator
+    branch = @table.branch
+    branch << %w{10 20 30}
+    assert_not_same(@table[0], branch[0])
+    assert_equal(3, @table.size)
+    assert_equal(4, branch.size)
+
+    row_branch = @table.branch
+    row_branch.by_row!
+    row_branch.delete(0)
+    assert_equal(3, @table.size)
+    assert_equal(2, row_branch.size)
+
+    column_branch = @table.branch
+    column_branch.by_col!
+    column_branch.delete("C")
+    assert_equal(%w{A B C}, @table.headers)
+    assert_equal(%w{A B}, column_branch.headers)
+
+    delete_if_branch = @table.branch
+    delete_if_branch.delete_if { |row| row["A"] == 1 }
+    assert_equal(3, @table.size)
+    assert_equal(2, delete_if_branch.size)
+  end
+
+  def test_directional_views_keep_intentional_sharing
+    by_col = @table.by_col
+    by_row = @table.by_row
+
+    assert_same(@table[0], by_row[0])
+    assert_same(@table[0], by_col.by_row![0])
+
+    # Mutations through the existing one-shot views still reach the shared rows.
+    by_col.by_col_or_row!["B"] = [20, 50, 80]
+    assert_equal([20, 50, 80], @table["B"])
+
+    # A branch remains independent of that shared behavior.
+    table = CSV::Table.new([CSV::Row.new(%w{A B}, [1, 2])])
+    branch = table.branch
+    branch["B"] = [9]
+    assert_equal(2, table[0]["B"])
+    assert_equal(9, branch[0]["B"])
+  end
 end
