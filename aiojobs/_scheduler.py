@@ -1,11 +1,13 @@
 import asyncio
 import sys
+from collections import deque
 from collections.abc import Awaitable, Collection, Coroutine, Iterator
 from contextlib import suppress
 from types import TracebackType
 from typing import (
     Any,
     Callable,
+    Deque,
     Dict,
     Optional,
     Set,
@@ -29,6 +31,72 @@ _FutureLike = Union["asyncio.Future[_T]", Awaitable[_T]]
 ExceptionHandler = Callable[["Scheduler", Dict[str, Any]], None]
 
 
+class _BoundedWaiters:
+    """A bounded FIFO admission gate for pending-queue slots.
+
+    Unlike ``asyncio.Semaphore``, cancelling a blocked caller removes it from
+    the FIFO queue cleanly without disturbing the reservation accounting, so a
+    cancellation can never leak or duplicate a slot.
+    """
+
+    __slots__ = ("_capacity", "_waiters", "_committed")
+
+    def __init__(self, capacity: int) -> None:
+        self._capacity = capacity
+        self._waiters: Deque["asyncio.Future[None]"] = deque()
+        # Number of granted reservations that have not been released yet.
+        self._committed = 0
+
+    @property
+    def capacity(self) -> int:
+        return self._capacity
+
+    async def acquire(self) -> None:
+        if self._committed < self._capacity:
+            self._committed += 1
+            return
+
+        # No free reservation: queue up. A queued waiter does not count
+        # towards _committed until it is actually granted one.
+        waiter: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
+        self._waiters.append(waiter)
+        try:
+            await waiter
+        except asyncio.CancelledError:
+            # A blocked waiter never held a reservation, so removing it only
+            # requires dropping its queue entry; no accounting changes and no
+            # other waiter can be granted a slot without a release().
+            with suppress(ValueError):
+                self._waiters.remove(waiter)
+            raise
+        # The reservation granted by _grant_next() is already counted.
+
+    def release(self) -> None:
+        self._committed -= 1
+        self._grant_next()
+
+    def reject_all(self) -> None:
+        while self._waiters:
+            waiter = self._waiters.popleft()
+            if not waiter.done():
+                waiter.set_exception(
+                    RuntimeError("Scheduling a new job after closing")
+                )
+
+    def _grant_next(self) -> None:
+        # Grant a freed reservation to the first live queued waiter.
+        while self._waiters:
+            waiter = self._waiters[0]
+            if waiter.done():
+                self._waiters.popleft()
+                continue
+            # release() just freed exactly one reservation.
+            self._waiters.popleft()
+            self._committed += 1
+            waiter.set_result(None)
+            return
+
+
 class Scheduler(Collection[Job[object]]):
 
     __slots__ = (
@@ -41,6 +109,7 @@ class Scheduler(Collection[Job[object]]):
         "_failed_tasks",
         "_failed_task",
         "_pending",
+        "_pending_gate",
         "_closed",
     )
 
@@ -70,7 +139,17 @@ class Scheduler(Collection[Job[object]]):
         self._failed_task: Optional[asyncio.Task[None]] = None
         if sys.version_info < (3, 10):
             self._failed_task = asyncio.create_task(self._wait_failed())
-        self._pending: asyncio.Queue[Job[object]] = asyncio.Queue(maxsize=pending_limit)
+        # The physical queue is unbounded; capacity (including slots reserved
+        # by spawn() callers that are still waiting) is enforced exclusively
+        # by _pending_gate, so a resumed caller can always put_nowait().
+        self._pending: asyncio.Queue[Job[object]] = asyncio.Queue()
+        # Bounded FIFO gate for admission into the pending queue. Acquiring a
+        # slot reserves a queue position, so a resumed spawn() can always put
+        # its job without hitting QueueFull. A zero maxsize means an unbounded
+        # queue and no gating is needed.
+        self._pending_gate: Optional[_BoundedWaiters] = (
+            _BoundedWaiters(pending_limit) if pending_limit > 0 else None
+        )
         self._closed = False
 
     def __iter__(self) -> Iterator[Job[Any]]:
@@ -108,7 +187,7 @@ class Scheduler(Collection[Job[object]]):
 
     @property
     def pending_limit(self) -> int:
-        return self._pending.maxsize
+        return self._pending_gate.capacity if self._pending_gate is not None else 0
 
     @property
     def close_timeout(self) -> Optional[float]:
@@ -140,13 +219,28 @@ class Scheduler(Collection[Job[object]]):
         should_start = self._limit is None or self.active_count < self._limit
         if should_start:
             job._start()
-        else:
+            self._jobs.add(job)
+            return job
+
+        gate = self._pending_gate
+        if gate is not None:
+            # Wait until a pending-queue slot has actually been granted.
+            # Re-check the closed state at this scheduling boundary instead
+            # of relying on when spawn() was first called.
             try:
-                # wait for free slot in queue
-                await self._pending.put(job)
+                await gate.acquire()
             except asyncio.CancelledError:
                 await job.close()
                 raise
+            except RuntimeError:
+                await job.close()
+                raise
+            if self._closed:
+                gate.release()
+                await job.close()
+                raise RuntimeError("Scheduling a new job after closing")
+
+        self._pending.put_nowait(job)
         self._jobs.add(job)
         return job
 
@@ -205,12 +299,19 @@ class Scheduler(Collection[Job[object]]):
             return
         self._closed = True  # prevent adding new jobs
 
+        gate = self._pending_gate
+        if gate is not None:
+            # Reject spawn() calls still queued on the admission gate.
+            # Their jobs have never been registered with the scheduler.
+            gate.reject_all()
+
         jobs = self._jobs
         if jobs or self._shields:
             # cleanup pending queue
             # all job will be started on closing
             while not self._pending.empty():
                 self._pending.get_nowait()
+                self._release_pending_slot()
 
             for f in self._shields:
                 f.cancel()
@@ -237,20 +338,22 @@ class Scheduler(Collection[Job[object]]):
 
     def _done(self, job: Job[object]) -> None:
         self._jobs.discard(job)
-        if not self.pending_count:
-            return
-        # No pending jobs when limit is None
-        # Safe to subtract.
-        ntodo = self._limit - self.active_count  # type: ignore[operator]
-        i = 0
-        while i < ntodo:
-            if not self.pending_count:
-                return
-            new_job = self._pending.get_nowait()
-            if new_job.closed:
-                continue
-            new_job._start()
-            i += 1
+        if self._limit is not None:
+            # Move as many pending jobs into the freed active slots as
+            # possible. No pending jobs exist when the limit is None. Every
+            # job pulled out of the pending queue frees a queue slot and
+            # returns an admission permit, resuming a waiting spawn().
+            while self.active_count < self._limit and self.pending_count:
+                new_job = self._pending.get_nowait()
+                self._release_pending_slot()
+                if new_job.closed:
+                    continue
+                new_job._start()
+
+    def _release_pending_slot(self) -> None:
+        gate = self._pending_gate
+        if gate is not None:
+            gate.release()
 
     async def _wait_failed(self) -> None:
         # a coroutine for waiting failed tasks

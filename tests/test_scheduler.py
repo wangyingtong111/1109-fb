@@ -1,5 +1,7 @@
 import asyncio
+import gc
 import sys
+import warnings
 from collections.abc import Awaitable
 from typing import Callable, List, NoReturn
 from unittest import mock
@@ -356,6 +358,210 @@ async def test_pending_queue_limit_wait(make_scheduler: _MakeScheduler) -> None:
 
     assert scheduler.active_count == 1
     assert scheduler.pending_count == 1
+
+
+async def test_waiting_spawn_rejected_on_close(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1, pending_limit=1)
+
+    ran: List[int] = []
+
+    async def coro(tag: int, fut: "asyncio.Future[None]") -> None:
+        ran.append(tag)
+        await fut
+
+    fut1: asyncio.Future[None] = asyncio.Future()
+    fut2: asyncio.Future[None] = asyncio.Future()
+    fut3: asyncio.Future[None] = asyncio.Future()
+
+    await scheduler.spawn(coro(1, fut1))
+    await scheduler.spawn(coro(2, fut2))
+    assert scheduler.active_count == 1
+    assert scheduler.pending_count == 1
+
+    coro3 = coro(3, fut3)
+    third = asyncio.create_task(scheduler.spawn(coro3))
+    await asyncio.sleep(0)
+    assert not third.done()
+    assert scheduler.pending_count == 1
+
+    await scheduler.close()
+
+    with pytest.raises(RuntimeError, match="Scheduling a new job after closing"):
+        await third
+
+    # The rejected coroutine never ran and is closed without lingering.
+    assert ran == [1]
+    assert not fut3.done()
+    assert coro3.cr_frame is None
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        del coro3
+        gc.collect()
+
+    assert len(scheduler) == 0
+    assert scheduler.active_count == 0
+    assert scheduler.pending_count == 0
+    assert scheduler.closed
+
+
+async def test_accepted_job_cleans_up_on_close(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1, pending_limit=1)
+
+    started = asyncio.Event()
+    finished = False
+
+    async def accepted() -> None:
+        nonlocal finished
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            # The accepted job keeps cleaning itself up while the
+            # scheduler closes.
+            await asyncio.sleep(0)
+            finished = True
+            raise
+
+    blocked = asyncio.Event()
+
+    async def rejected() -> None:
+        blocked.set()
+
+    async def filler() -> None:
+        await asyncio.Event().wait()
+
+    job = await scheduler.spawn(accepted())
+    await started.wait()
+    # Fill the single pending slot so the next spawn blocks as a waiter.
+    await scheduler.spawn(filler())
+
+    rejected_coro = rejected()
+    waiting = asyncio.create_task(scheduler.spawn(rejected_coro))
+    await asyncio.sleep(0)
+    assert not waiting.done()
+
+    await scheduler.close()
+
+    with pytest.raises(RuntimeError, match="Scheduling a new job after closing"):
+        await waiting
+
+    assert finished
+    assert job.closed
+    assert not blocked.is_set()
+    assert rejected_coro.cr_frame is None
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        del rejected_coro
+        gc.collect()
+    assert len(scheduler) == 0
+    assert scheduler.pending_count == 0
+
+
+async def test_waiting_spawn_accepted_fifo_after_slot_freed(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1, pending_limit=1)
+
+    order: List[int] = []
+
+    async def coro(tag: int, fut: "asyncio.Future[None]") -> None:
+        order.append(tag)
+        await fut
+
+    fut1: asyncio.Future[None] = asyncio.Future()
+    fut2: asyncio.Future[None] = asyncio.Future()
+    fut3: asyncio.Future[None] = asyncio.Future()
+    fut4: asyncio.Future[None] = asyncio.Future()
+
+    job1 = await scheduler.spawn(coro(1, fut1))
+    job2 = await scheduler.spawn(coro(2, fut2))
+
+    spawn3 = asyncio.create_task(scheduler.spawn(coro(3, fut3)))
+    spawn4 = asyncio.create_task(scheduler.spawn(coro(4, fut4)))
+    await asyncio.sleep(0)
+    assert not spawn3.done()
+    assert not spawn4.done()
+    assert scheduler.active_count == 1
+    assert scheduler.pending_count == 1
+
+    fut1.set_result(None)
+    await job1.wait()
+    await asyncio.sleep(0)
+
+    job3 = await spawn3
+    assert scheduler.pending_count == 1
+    assert order == [1, 2]
+
+    fut2.set_result(None)
+    await job2.wait()
+    await asyncio.sleep(0)
+
+    job4 = await spawn4
+    assert order == [1, 2, 3]
+
+    fut3.set_result(None)
+    fut4.set_result(None)
+    await job3.wait()
+    await job4.wait()
+
+    assert order == [1, 2, 3, 4]
+    assert len(scheduler) == 0
+    assert scheduler.pending_count == 0
+
+
+async def test_waiting_spawn_cancelled_does_not_leak_slot(
+    make_scheduler: _MakeScheduler,
+) -> None:
+    scheduler = await make_scheduler(limit=1, pending_limit=1)
+
+    ran: List[int] = []
+
+    async def coro(tag: int, fut: "asyncio.Future[None]") -> None:
+        ran.append(tag)
+        await fut
+
+    fut1: asyncio.Future[None] = asyncio.Future()
+    fut2: asyncio.Future[None] = asyncio.Future()
+    fut3: asyncio.Future[None] = asyncio.Future()
+
+    job1 = await scheduler.spawn(coro(1, fut1))
+    await scheduler.spawn(coro(2, fut2))
+
+    cancelled_coro = coro(3, fut3)
+    blocked = asyncio.create_task(scheduler.spawn(cancelled_coro))
+    await asyncio.sleep(0)
+    assert not blocked.done()
+
+    blocked.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await blocked
+
+    # The cancelled coroutine never ran and is fully closed.
+    assert ran == [1]
+    assert cancelled_coro.cr_frame is None
+
+    # Capacity is unchanged: a new spawn still waits until a slot is freed,
+    # then gets admitted in FIFO order once job1 finishes.
+    fut4: asyncio.Future[None] = asyncio.Future()
+    next_spawn = asyncio.create_task(scheduler.spawn(coro(4, fut4)))
+    await asyncio.sleep(0)
+    assert not next_spawn.done()
+
+    fut1.set_result(None)
+    await job1.wait()
+    await asyncio.sleep(0)
+    job4 = await next_spawn
+    assert job4.pending or job4.active
+
+    fut2.set_result(None)
+    fut4.set_result(None)
+    await scheduler.close()
+    assert len(scheduler) == 0
+    assert scheduler.pending_count == 0
 
 
 async def test_scheduler_concurrency_pending_limit(
