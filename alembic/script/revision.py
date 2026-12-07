@@ -418,6 +418,172 @@ class RevisionMap:
             else:
                 revision._normalized_resolved_dependencies = ()
 
+    def _revision_collection(
+        self, revision_map: _RevisionMapType
+    ) -> list[Revision]:
+        """Return the canonical revisions in ``revision_map`` in map order.
+
+        Branch label entries point to the same :class:`.Revision` objects as
+        their revision identifier entries, so they are omitted here.
+        """
+        revisions = []
+        for key, revision in revision_map.items():
+            if (
+                isinstance(revision, Revision)
+                and key == revision.revision
+                and revision not in revisions
+            ):
+                revisions.append(revision)
+        return revisions
+
+    def _recompute_revision_map(self, revision_map: _RevisionMapType) -> None:
+        """Recalculate graph state after a revision has been replaced.
+
+        All graph-derived state is rebuilt from the current collection of
+        revisions.  The existing map order is retained so that traversal
+        ordering is stable across replacements.
+        """
+        revisions = self._revision_collection(revision_map)
+
+        for revision in revisions:
+            if revision.branch_labels is None:
+                revision.branch_labels = set()
+            else:
+                revision.branch_labels.clear()
+            revision.branch_labels.update(
+                revision._orig_branch_labels or ()
+            )
+            revision.nextrev = frozenset()
+            revision._all_nextrev = frozenset()
+            revision._resolved_dependencies = ()
+            revision._normalized_resolved_dependencies = ()
+
+        self._add_depends_on(revisions, revision_map)
+
+        for revision in revisions:
+            for downrev in revision._all_down_revisions:
+                if downrev not in revision_map:
+                    util.warn(
+                        "Revision %s referenced from %s is not present"
+                        % (downrev, revision)
+                    )
+                down_revision = revision_map[downrev]
+                assert down_revision is not None
+                down_revision.add_nextrev(revision)
+
+        self._normalize_depends_on(revisions, revision_map)
+
+        canonical_map = {
+            revision.revision: revision for revision in revisions
+        }
+        heads: set[Revision] = sqlautil.OrderedSet(
+            revision for revision in revisions if revision.is_head
+        )
+        real_heads: set[Revision] = sqlautil.OrderedSet(
+            revision for revision in revisions if revision._is_real_head
+        )
+        bases = tuple(revision for revision in revisions if revision.is_base)
+        real_bases = tuple(
+            revision for revision in revisions if revision._is_real_base
+        )
+
+        self._detect_cycles(
+            canonical_map, heads, bases, real_heads, real_bases
+        )
+
+        self.heads = tuple(revision.revision for revision in heads)
+        self._real_heads = tuple(
+            revision.revision for revision in real_heads
+        )
+        self.bases = tuple(revision.revision for revision in bases)
+        self._real_bases = tuple(
+            revision.revision for revision in real_bases
+        )
+
+        self._add_branches(
+            [revision for revision in revisions if revision.branch_labels],
+            revision_map,
+        )
+
+    def replace_revision(self, revision: Revision) -> None:
+        """Replace an existing revision in the revision map.
+
+        The replacement uses the same revision identifier as the existing
+        revision, but may change its down revisions, dependencies, and branch
+        labels.  All lookups, graph traversal, heads and bases are updated to
+        reflect the replacement.
+
+        The operation is atomic; if the replacement would produce an invalid
+        graph, the revision map is left in its previous state.
+        """
+        map_ = self._revision_map
+        if revision.revision not in map_:
+            raise Exception("revision %s not in map" % revision.revision)
+
+        old_revision = not_none(map_[revision.revision])
+        revisions = self._revision_collection(map_)
+
+        map_backup = map_.copy()
+        revision_state = {
+            rev: (
+                rev.nextrev,
+                rev._all_nextrev,
+                set(rev.branch_labels or ()),
+                getattr(rev, "_resolved_dependencies", ()),
+                getattr(rev, "_normalized_resolved_dependencies", ()),
+            )
+            for rev in revisions
+        }
+        revision_state[revision] = (
+            revision.nextrev,
+            revision._all_nextrev,
+            set(revision.branch_labels or ()),
+            getattr(revision, "_resolved_dependencies", ()),
+            getattr(revision, "_normalized_resolved_dependencies", ()),
+        )
+        heads = self.heads
+        real_heads = self._real_heads
+        bases = self.bases
+        real_bases = self._real_bases
+
+        try:
+            for key, value in list(map_.items()):
+                if (
+                    value is old_revision
+                    and key != old_revision.revision
+                ):
+                    del map_[key]
+
+            map_[revision.revision] = revision
+            self._map_branch_labels([revision], map_)
+            self._recompute_revision_map(map_)
+        except Exception:
+            map_.clear()
+            map_.update(map_backup)
+            for rev, (
+                nextrev,
+                all_nextrev,
+                branch_labels,
+                resolved_dependencies,
+                normalized_resolved_dependencies,
+            ) in revision_state.items():
+                rev.nextrev = nextrev
+                rev._all_nextrev = all_nextrev
+                if rev.branch_labels is None:
+                    rev.branch_labels = set()
+                else:
+                    rev.branch_labels.clear()
+                rev.branch_labels.update(branch_labels)
+                rev._resolved_dependencies = resolved_dependencies
+                rev._normalized_resolved_dependencies = (
+                    normalized_resolved_dependencies
+                )
+            self.heads = heads
+            self._real_heads = real_heads
+            self.bases = bases
+            self._real_bases = real_bases
+            raise
+
     def add_revision(self, revision: Revision, _replace: bool = False) -> None:
         """add a single revision to an existing map.
 
@@ -425,13 +591,15 @@ class RevisionMap:
         appropriate for fully populating an entire revision map.
 
         """
+        if _replace:
+            self.replace_revision(revision)
+            return
+
         map_ = self._revision_map
-        if not _replace and revision.revision in map_:
+        if revision.revision in map_:
             util.warn(
                 "Revision %s is present more than once" % revision.revision
             )
-        elif _replace and revision.revision not in map_:
-            raise Exception("revision %s not in map" % revision.revision)
 
         map_[revision.revision] = revision
 
