@@ -124,7 +124,7 @@
 module TSort
 
   # The version string.
-  VERSION = "0.2.0"
+  VERSION = "0.3.0"
 
   # Exception class to be raised when a cycle is found.
   class Cyclic < StandardError
@@ -455,3 +455,5 @@ module TSort
     raise NotImplementedError.new
   end
 end
+
+require_relative "tsort/plan"
