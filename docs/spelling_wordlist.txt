@@ -27,6 +27,7 @@ booleans
 bools
 changelog
 changelogs
+codex
 codspeed
 config
 de

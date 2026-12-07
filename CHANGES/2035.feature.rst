@@ -1,0 +1,8 @@
+Added :meth:`~yarl.URL.relative_to`, which returns the shortest relative
+reference that round-trips to a URL when joined against a base document in
+the same compatibility mode. Explicit empty query and fragment components
+are preserved, scheme-shaped colons in the first path segment are escaped
+with a ``./`` prefix when needed, and cross-origin or unresolvable cases
+keep the full URL. ``URL.relative()`` keeps its original authority-removal
+behavior when called without a base.
+-- by :user:`codex`.

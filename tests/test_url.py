@@ -6,6 +6,7 @@ from urllib.parse import SplitResult, quote, unquote
 import pytest
 
 from yarl import URL, Mode
+from yarl._parse import EMPTY_FRAGMENT, EMPTY_QUERY
 from yarl._url import _DEFAULT_IGNORABLE_RE, _idna_encode
 
 _WHATWG_C0_CONTROL_OR_SPACE = (
@@ -2678,6 +2679,101 @@ def test_relative_abs_parts_are_removed() -> None:
 def test_relative_fails_on_rel_url() -> None:
     with pytest.raises(ValueError):
         URL("/path?a=b#frag").relative()
+
+
+@pytest.mark.parametrize("mode", [Mode.WHATWG, Mode.RFC], ids=["whatwg", "rfc"])
+def test_relative_to_colon_segment_with_empty_query(mode: Mode) -> None:
+    base = URL("http://example.com/docs/index.html?base=1", mode=mode)
+    target = URL("http://example.com/docs/report:2026.html?", mode=mode)
+
+    reference = target.relative_to(base)
+
+    assert str(reference) == "./report:2026.html?"
+    assert reference.scheme == ""
+    assert reference._empty & EMPTY_QUERY
+    resolved = base.join(reference)
+    assert resolved == target
+    assert str(resolved) == str(target)
+    assert resolved.raw_query_string == ""
+    assert resolved._empty & EMPTY_QUERY
+    assert str(target.relative()) == "/docs/report:2026.html?"
+    assert target.relative(base) == reference
+
+
+def test_relative_to_same_directory_file_uses_basename() -> None:
+    base = URL("http://example.com/docs/index.html?base=1")
+    target = URL("http://example.com/docs/guide.html#section")
+
+    reference = target.relative_to(base)
+
+    assert str(reference) == "guide.html#section"
+    assert base.join(reference) == target
+
+
+def test_relative_to_preserves_query_order_and_empty_fragment() -> None:
+    base = URL("https://example.com/docs/index.html?base=1")
+    target = URL("https://example.com/docs/page.html?b=2&a=1#")
+
+    reference = target.relative_to(base)
+    resolved = base.join(reference)
+
+    assert str(reference) == "page.html?b=2&a=1#"
+    assert resolved == target
+    assert list(resolved.query.items()) == [("b", "2"), ("a", "1")]
+    assert resolved._empty & EMPTY_FRAGMENT
+
+
+def test_relative_to_equal_length_candidates_are_deterministic() -> None:
+    base = URL("http://example.com/a/b/document.html")
+    target = URL("http://example.com/a/file")
+
+    first = target.relative_to(base)
+    second = target.relative_to(base)
+
+    assert first == second
+    assert str(first) == "../file"
+    assert base.join(first) == target
+
+
+def test_relative_to_cross_origin_keeps_full_url() -> None:
+    base = URL("http://example.com/docs/index.html")
+    target = URL("https://other.example.com/docs/report:2026.html?")
+
+    assert target.relative_to(base) is target
+
+
+def test_relative_to_unsupported_reference_keeps_full_url() -> None:
+    base = URL("urn:example:document")
+    target = URL("urn:example:other")
+
+    assert target.relative_to(base) is target
+
+
+def test_relative_to_accepts_string_base_and_validates_base_type() -> None:
+    target = URL("http://example.com/docs/guide.html")
+
+    reference = target.relative_to("http://example.com/docs/index.html")
+
+    assert str(reference) == "guide.html"
+    with pytest.raises(TypeError):
+        target.relative_to(123)  # type: ignore[arg-type]
+
+
+def test_relative_to_directory_and_non_scheme_colon() -> None:
+    directory_base = URL("http://example.com/docs/index.html")
+    directory_target = URL("http://example.com/docs/folder/")
+    directory_reference = directory_target.relative_to(directory_base)
+
+    assert str(directory_reference) == "folder/"
+    assert directory_base.join(directory_reference) == directory_target
+
+    colon_base = URL("http://example.com/docs/index.html")
+    colon_target = URL("http://example.com/docs/a_b:page")
+    colon_reference = colon_target.relative_to(colon_base)
+
+    assert str(colon_reference) == "a_b:page"
+    assert colon_reference.scheme == ""
+    assert colon_base.join(colon_reference) == colon_target
 
 
 def test_slash_and_question_in_query() -> None:

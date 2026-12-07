@@ -1595,6 +1595,38 @@ section generates a new :class:`URL` instance.
       >>> URL('http://example.com/path/to?arg#frag').relative()
       URL('/path/to?arg#frag')
 
+.. method:: URL.relative_to(base)
+
+   Return the shortest reference to this URL that resolves against *base*.
+
+   Unlike :meth:`URL.relative`, the result is computed relative to the
+   directory of the base document and is checked with :meth:`URL.join` in
+   the same compatibility mode before it is returned. The check preserves
+   query parameters and explicit empty query or fragment components. A
+   colon in the first path segment is protected so the reference is not
+   parsed as a different scheme. When the origins differ or no equivalent
+   short reference round-trips in the current mode, the full URL is
+   returned. Equal-length candidates are selected by deterministic string
+   order.
+
+   .. doctest::
+
+      >>> from yarl import URL
+      >>> base = URL('http://example.com/docs/index.html?base=1')
+      >>> target = URL('http://example.com/docs/report:2026.html?')
+      >>> target.relative_to(base)
+      URL('./report:2026.html?')
+      >>> base.join(target.relative_to(base)) == target
+      True
+
+      >>> URL('http://example.com/docs/guide.html#section').relative_to(base)
+      URL('guide.html#section')
+
+      >>> URL('https://other.example.com/page').relative_to(base)
+      URL('https://other.example.com/page')
+
+   .. versionadded:: 1.26
+
 Division (``/``) operator creates a new URL with appended *path* parts
 and cleaned up *query* and *fragment* parts.
 

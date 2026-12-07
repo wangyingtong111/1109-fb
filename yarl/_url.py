@@ -1,3 +1,4 @@
+import posixpath
 import re
 import warnings
 from collections.abc import Mapping, Sequence
@@ -961,6 +962,49 @@ def from_parts_uncached(
 from_parts = lru_cache(from_parts_uncached)
 
 
+def _reference_suffix(url: "URL") -> str:
+    """Return the query and fragment text that must be written for *url*."""
+    suffix = ""
+    if url._query or url._empty & EMPTY_QUERY:
+        suffix += f"?{url._query}"
+    if url._fragment or url._empty & EMPTY_FRAGMENT:
+        suffix += f"#{url._fragment}"
+    return suffix
+
+
+def _document_directory(path: str) -> str:
+    """Return the directory prefix used when resolving a document path."""
+    slash = path.rfind("/")
+    if slash < 0:
+        return ""
+    return path[: slash + 1]
+
+
+def _relative_path_to_document(base_path: str, target_path: str) -> str:
+    """Return a POSIX-style relative path from a base document directory."""
+    if not target_path:
+        return ""
+    base_directory = _document_directory(base_path) or "/"
+    relative_path = posixpath.relpath(target_path, base_directory)
+    if target_path.endswith("/") and not relative_path.endswith("/"):
+        relative_path += "/"
+    return relative_path
+
+
+def _safe_relative_path(path: str, mode: Mode) -> str:
+    """Protect a first segment from scheme parsing and RFC 3986 rules."""
+    first_segment = path.split("/", 1)[0]
+    colon_position = first_segment.find(":")
+    if colon_position < 0:
+        return path
+    if mode is Mode.RFC:
+        return f"./{path}"
+    scheme_prefix = first_segment[:colon_position]
+    if scheme_prefix and all(char in _SCHEME_CHARS for char in scheme_prefix):
+        return f"./{path}"
+    return path
+
+
 @rewrite_module
 class URL:
     # Don't derive from str
@@ -1586,17 +1630,74 @@ class URL:
                 return self
         return from_parts(scheme, netloc, "", "", "", self._mode)
 
-    def relative(self) -> "URL":
+    def relative(self, base: "URL | str | None" = None) -> "URL":
         """Return a relative part of the URL.
 
-        scheme, user, password, host and port are removed.
+        With no *base*, scheme, user, password, host and port are removed.
+
+        When *base* is given, return the shortest reference relative to that
+        base which resolves back to this URL. See :meth:`relative_to`.
 
         """
+        if base is not None:
+            return self.relative_to(base)
         if not self._netloc:
             raise ValueError("URL should be absolute")
         return from_parts(
             "", "", self._path, self._query, self._fragment, self._mode, self._empty
         )
+
+    def relative_to(self, base: "URL | str") -> "URL":
+        """Return the shortest reference to this URL relative to *base*.
+
+        The result is checked by joining it with *base* in the same URL
+        compatibility mode. Query pairs, an explicitly empty query
+        separator and an explicit empty fragment are preserved. Candidates
+        with equal length are chosen by their deterministic lexicographic
+        order. If no equivalent short reference can round-trip, the full
+        URL is returned.
+
+        """
+        if isinstance(base, URL):
+            base_url = base
+        elif isinstance(base, str):
+            base_url = URL(base, mode=self._mode)
+        else:
+            raise TypeError("base should be a URL or a string")
+
+        suffix = _reference_suffix(self)
+        target_path = self.raw_path if self._netloc else self._path
+        base_path = base_url.raw_path if base_url._netloc else base_url._path
+        candidate_texts: list[str] = []
+
+        if self._netloc and target_path.startswith("/"):
+            candidate_texts.append(f"{target_path}{suffix}")
+
+        relative_path = _relative_path_to_document(base_path, target_path)
+        if relative_path:
+            relative_path = _safe_relative_path(relative_path, base_url._mode)
+            candidate_texts.append(f"{relative_path}{suffix}")
+
+        candidate_texts.append(suffix)
+
+        verified: list[tuple[int, str, URL]] = []
+        for candidate_text in candidate_texts:
+            try:
+                reference = URL(candidate_text, mode=base_url._mode)
+                resolved = base_url.join(reference)
+            except ValueError:
+                continue
+            if resolved == self:
+                verified.append((len(candidate_text), candidate_text, reference))
+
+        if not verified:
+            return self
+        selected = min(
+            verified,
+            key=lambda candidate: (candidate[0], candidate[1]),
+        )
+        _, _, reference = selected
+        return reference
 
     @cached_property
     def absolute(self) -> bool:
