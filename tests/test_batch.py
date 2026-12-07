@@ -2946,6 +2946,145 @@ class BatchUnnamedCheckConstraintTest(_BatchRoundTripBase, TestBase):
 
         eq_(self._check_constraints(connection), [(None, "x > 5")])
 
+    def test_table_args_keeps_other_unnamed_constraints(
+        self, table_fixture, connection
+    ):
+        """restating one constraint does not omit the others"""
+
+        table_fixture(
+            Column("x", Integer),
+            Column("y", Integer),
+            CheckConstraint("x > 5"),
+            CheckConstraint("y > 0"),
+        )
+
+        with self.op.batch_alter_table(
+            "foo",
+            recreate="always",
+            table_args=[CheckConstraint("x > 5")],
+        ) as batch_op:
+            batch_op.add_column(Column("z", Integer))
+
+        eq_(
+            self._check_constraints(connection),
+            [(None, "x > 5"), (None, "y > 0")],
+        )
+
+        with expect_raises_message(
+            sqla_exc.IntegrityError, "CHECK constraint failed"
+        ):
+            connection.exec_driver_sql(
+                "INSERT INTO foo (id, x, y) VALUES (1, 5, 1)"
+            )
+
+        with expect_raises_message(
+            sqla_exc.IntegrityError, "CHECK constraint failed"
+        ):
+            connection.exec_driver_sql(
+                "INSERT INTO foo (id, x, y) VALUES (2, 6, 0)"
+            )
+
+        connection.exec_driver_sql(
+            "INSERT INTO foo (id, x, y) VALUES (3, 6, 1)"
+        )
+
+    def test_table_args_other_constraint_column_renamed(
+        self, table_fixture, connection
+    ):
+        """the constraint that can no longer be applied is identified"""
+
+        table_fixture(
+            Column("x", Integer),
+            Column("y", Integer),
+            CheckConstraint("x > 5"),
+            CheckConstraint("y > 0"),
+        )
+
+        with expect_warnings(
+            "Unnamed CHECK constraint on reflected table 'foo' is being "
+            "omitted from the table recreate because it refers to "
+            "column\\(s\\) 'y'.*its expression is 'y > 0'"
+        ):
+            with self.op.batch_alter_table(
+                "foo",
+                recreate="always",
+                table_args=[CheckConstraint("x > 5")],
+            ) as batch_op:
+                batch_op.alter_column(
+                    "y", new_column_name="w", existing_type=Integer
+                )
+
+        eq_(self._check_constraints(connection), [(None, "x > 5")])
+
+    def test_table_args_restated_constraint_column_renamed(
+        self, table_fixture, connection
+    ):
+        """the manually restated constraint is also diagnosed"""
+
+        table_fixture(
+            Column("x", Integer),
+            Column("y", Integer),
+            CheckConstraint("x > 5"),
+            CheckConstraint("y > 0"),
+        )
+
+        with expect_warnings(
+            "Unnamed CHECK constraint on reflected table 'foo' is being "
+            "omitted from the table recreate because it refers to "
+            "column\\(s\\) 'x'.*its expression is 'x > 5'"
+        ):
+            with self.op.batch_alter_table(
+                "foo",
+                recreate="always",
+                table_args=[CheckConstraint("x > 5")],
+            ) as batch_op:
+                batch_op.alter_column(
+                    "x", new_column_name="w", existing_type=Integer
+                )
+
+        eq_(self._check_constraints(connection), [(None, "y > 0")])
+
+    def test_table_args_with_type_generated_constraint(
+        self, table_fixture, connection
+    ):
+        """type generated and explicitly stated constraints both survive"""
+
+        table_fixture(
+            Column("x", Integer),
+            Column("val", Boolean(create_constraint=True)),
+            CheckConstraint("x > 5"),
+        )
+
+        with self.op.batch_alter_table(
+            "foo",
+            recreate="always",
+            table_args=[CheckConstraint("x > 5")],
+        ) as batch_op:
+            batch_op.add_column(Column("z", Integer))
+
+        eq_(
+            self._check_constraints(connection),
+            [(None, "val IN (0, 1)"), (None, "x > 5")],
+        )
+
+        with expect_raises_message(
+            sqla_exc.IntegrityError, "CHECK constraint failed"
+        ):
+            connection.exec_driver_sql(
+                "INSERT INTO foo (id, x, val) VALUES (1, 6, 2)"
+            )
+
+        with expect_raises_message(
+            sqla_exc.IntegrityError, "CHECK constraint failed"
+        ):
+            connection.exec_driver_sql(
+                "INSERT INTO foo (id, x, val) VALUES (2, 5, 1)"
+            )
+
+        connection.exec_driver_sql(
+            "INSERT INTO foo (id, x, val) VALUES (3, 6, 1)"
+        )
+
 
 class OfflineTest(TestBase):
     @testing.fixture

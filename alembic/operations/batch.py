@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from typing import TYPE_CHECKING
 
@@ -53,6 +54,80 @@ if TYPE_CHECKING:
 
     from ..ddl.base import _ServerDefaultType
     from ..ddl.impl import DefaultImpl
+
+
+_check_constraint_quoted_re = re.compile(
+    r"""
+    "(?P<double>(?:[^"]|"")*)"
+    |`(?P<backtick>(?:[^`]|``)*)`
+    |\[(?P<bracket>(?:[^\]]|\]\])*)\]
+    |'(?P<string>(?:[^']|'')*)'
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+_check_constraint_word_re = re.compile(r"[^\W\d]\w*", re.UNICODE)
+
+
+def _check_constraint_text(const: CheckConstraint) -> str:
+    sqltext = const.sqltext
+    if isinstance(sqltext, str):
+        return sqltext
+    else:
+        try:
+            return str(
+                sqltext.compile(
+                    compile_kwargs={
+                        "literal_binds": True,
+                        "include_table": False,
+                    }
+                )
+            )
+        except Exception:
+            return str(sqltext)
+
+
+def _normalize_check_constraint(const: CheckConstraint) -> str:
+    return re.sub(
+        r"[ \(\)'\"`\[\]\t\r\n]", "",
+        _check_constraint_text(const),
+    ).lower()
+
+
+def _check_sql_text_identifiers(check_text: str) -> set[str]:
+    """Return the identifiers referenced by a CHECK expression.
+
+    Reflected CHECK constraints are plain text, so their columns cannot
+    be located using SQLAlchemy's column collection.  Extract identifier
+    tokens instead, removing quoted string literals so their contents are
+    not mistaken for column names.
+
+    """
+
+    tokens: set[str] = set()
+
+    def replace_quoted(match: re.Match[str]) -> str:
+        if match.group("double") is not None:
+            tokens.add(match.group("double").replace('""', '"').casefold())
+        elif match.group("backtick") is not None:
+            tokens.add(
+                match.group("backtick").replace("``", "`").casefold()
+            )
+        elif match.group("bracket") is not None:
+            tokens.add(
+                match.group("bracket").replace("]]", "]").casefold()
+            )
+        return " "
+
+    unquoted = _check_constraint_quoted_re.sub(replace_quoted, check_text)
+
+    for match in _check_constraint_word_re.finditer(unquoted):
+        remainder = unquoted[match.end() :].lstrip()
+        if remainder.startswith("("):
+            # a function name, not a column reference
+            continue
+        tokens.add(match.group(0).casefold())
+
+    return tokens
 
 
 class BatchOperationsImpl:
@@ -273,17 +348,21 @@ class ApplyBatchImpl:
         self.col_named_constraints = {}
         self.indexes: dict[str, Index] = {}
         self.new_indexes: dict[str, Index] = {}
+        self.pruned_table_args_check_texts: set[str] = set()
 
         # a reflected CHECK constraint that has no name can't be linked
-        # to the column or datatype it applies to, so it is omitted from
-        # the recreate; the documented remedy is to restate it using
-        # batch_alter_table.table_args.  Individual constraints can't be
-        # matched up to those that were passed, as the reflected text is
-        # normalized by the database, so the presence of any CheckConstraint
-        # in table_args is taken to mean the case has been dealt with.
-        check_constraints_in_table_args = any(
-            isinstance(arg, CheckConstraint) for arg in self.table_args
-        )
+        # to the column or datatype it applies to.  If the caller restates
+        # one or more of these using batch_alter_table.table_args, keep the
+        # remaining reflected constraints as well, omitting only the ones
+        # that were restated explicitly.  The reflected text may have been
+        # normalized by the database, so compare it in a normalized form.
+        table_args_check_constraints = [
+            arg for arg in self.table_args if isinstance(arg, CheckConstraint)
+        ]
+        table_args_check_texts = {
+            _normalize_check_constraint(const)
+            for const in table_args_check_constraints
+        }
 
         for const in self.table.constraints:
             if _is_type_bound(const):
@@ -293,12 +372,12 @@ class ApplyBatchImpl:
                 and isinstance(const, CheckConstraint)
                 and not const.name
             ):
-                # TODO: we are skipping unnamed reflected CheckConstraint
-                # because
-                # we have no way to determine _is_type_bound() for these.
-                # warn, as the constraint is otherwise dropped from the
-                # table without any indication that this has occurred.
-                if not check_constraints_in_table_args:
+                if not table_args_check_constraints:
+                    # TODO: we are skipping unnamed reflected CheckConstraint
+                    # because
+                    # we have no way to determine _is_type_bound() for these.
+                    # warn, as the constraint is otherwise dropped from the
+                    # table without any indication that this has occurred.
                     util.warn(
                         f"Unnamed CHECK constraint on reflected table "
                         f"'{self.table.name}' is being omitted from the "
@@ -306,6 +385,13 @@ class ApplyBatchImpl:
                         f"using batch_alter_table.table_args.  Naming CHECK "
                         f"constraints avoids this going forward."
                     )
+                elif _normalize_check_constraint(
+                    const
+                ) not in table_args_check_texts:
+                    # the caller has restated a different constraint; this
+                    # one was not restated, so carry it over from the
+                    # reflected table.
+                    self.unnamed_constraints.append(const)
             elif constraint_name_string(const.name):
                 self.named_constraints[const.name] = const
             else:
@@ -376,6 +462,14 @@ class ApplyBatchImpl:
         # at this point so it can't supply the convention itself.
         _name_type_bound_constraints(new_table, self.table)
 
+        self._prune_invalid_table_args_check_constraints(new_table)
+
+        new_table_check_texts = {
+            _normalize_check_constraint(const)
+            for const in new_table.constraints
+            if isinstance(const, CheckConstraint)
+        }
+
         for const in (
             list(self.named_constraints.values()) + self.unnamed_constraints
         ):
@@ -383,6 +477,31 @@ class ApplyBatchImpl:
 
             if not const_columns.issubset(self.column_transfers):
                 continue
+
+            if (
+                self.reflected
+                and isinstance(const, CheckConstraint)
+                and not const.name
+            ):
+                missing_columns, check_text = (
+                    self._missing_check_constraint_columns(const)
+                )
+                if missing_columns:
+                    self._warn_omitted_check_constraint(
+                        check_text, missing_columns
+                    )
+                    continue
+
+            if (
+                isinstance(const, CheckConstraint)
+                and not const.name
+            ):
+                const_text = _normalize_check_constraint(const)
+                if (
+                    const_text in new_table_check_texts
+                    or const_text in self.pruned_table_args_check_texts
+                ):
+                    continue
 
             const_copy: Constraint
             if isinstance(const, ForeignKeyConstraint):
@@ -408,6 +527,69 @@ class ApplyBatchImpl:
             if isinstance(const, ForeignKeyConstraint):
                 self._setup_referent(m, const)
             new_table.append_constraint(const_copy)
+
+    def _missing_check_constraint_columns(
+        self, const: CheckConstraint
+    ) -> tuple[set[str], str]:
+        check_text = _check_constraint_text(const)
+        tokens = _check_sql_text_identifiers(check_text)
+        source_names = {c.name.casefold() for c in self.table.c}
+        new_names = {c.name.casefold() for c in self.columns.values()}
+
+        return (
+            (tokens & source_names).difference(new_names),
+            check_text,
+        )
+
+    def _warn_omitted_check_constraint(
+        self, check_text: str, missing_columns: set[str]
+    ) -> None:
+        column_names = ", ".join(
+            repr(name) for name in sorted(missing_columns)
+        )
+        util.warn(
+            f"Unnamed CHECK constraint on reflected table "
+            f"'{self.table.name}' is being omitted from the table recreate "
+            f"because it refers to column(s) {column_names}, which are not "
+            f"present in the new table; its expression is {check_text!r}. "
+            f"Naming CHECK constraints avoids this going forward."
+        )
+
+    def _prune_invalid_table_args_check_constraints(
+        self, new_table: Table
+    ) -> None:
+        type_bound_check_texts = {
+            _normalize_check_constraint(const)
+            for const in new_table.constraints
+            if isinstance(const, CheckConstraint) and _is_type_bound(const)
+        }
+
+        for const in list(new_table.constraints):
+            if (
+                isinstance(const, CheckConstraint)
+                and any(const is arg for arg in self.table_args)
+            ):
+                if (
+                    not const.name
+                    and _normalize_check_constraint(const)
+                    in type_bound_check_texts
+                ):
+                    # the type itself will render this constraint onto the
+                    # new table; don't also render the explicit duplicate.
+                    new_table.constraints.remove(const)
+                    continue
+
+                missing_columns, check_text = (
+                    self._missing_check_constraint_columns(const)
+                )
+                if missing_columns:
+                    new_table.constraints.remove(const)
+                    self.pruned_table_args_check_texts.add(
+                        _normalize_check_constraint(const)
+                    )
+                    self._warn_omitted_check_constraint(
+                        check_text, missing_columns
+                    )
 
     def _gather_indexes_from_both_tables(self) -> list[Index]:
         assert self.new_table is not None
