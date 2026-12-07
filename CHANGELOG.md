@@ -7,6 +7,10 @@ and this project adheres to [Break Versioning](https://www.taoensso.com/break-ve
 
 ## [Unreleased]
 
+### Added
+
+- `Dry::Monitor::SQL::Logger` can switch notification sources at runtime. Repeated subscriptions to the active source are idempotent, failed registrations keep the previous source in place, and callbacks delivered by stale bindings are discarded. Each formatted log line is also recorded with the binding that received it (via `SQL::Logger#records`)
+- `Dry::Monitor::SQL::Logger#unsubscribe` detaches the active binding without touching independent subscribers of the same notifications instance
 
 ## [1.0.1] - 2022-11-17
 
