@@ -7,6 +7,7 @@
 from __future__ import unicode_literals
 
 from operator import attrgetter
+import io
 import os
 import shutil
 import sys
@@ -17,11 +18,287 @@ from compat import unittest
 from support import DistlibTestCase, in_github_workflow
 
 from distlib import DistlibException
-from distlib.resources import finder, finder_for_path, ResourceCache
+from distlib.resources import finder, finder_for_path, Resource, ResourceCache, ResourceFinder
 from distlib.util import get_cache_base
 
 HERE = os.path.abspath(os.path.dirname(__file__))
 IN_GITHUB_WORKFLOW = in_github_workflow()
+
+
+class InMemoryFinder(ResourceFinder):
+    """
+    An in-memory stand-in for an archive-backed finder.
+
+    ``versions`` maps a member name to a list of byte contents, one per
+    published archive revision. Updating the artifact simply moves the current
+    revision on, so the same logical member name can resolve to different
+    bytes over time. The finder records every open so tests can assert that a
+    reader given a cached file path never has to touch the archive again, and
+    can be told to fail a specific member's extraction to simulate an error
+    midway through.
+    """
+
+    # Keep this short and relative: ResourceCache.prefix_to_dir runs the
+    # prefix through os.path.abspath, so an absolute value would make the
+    # on-disk layout exceed Windows path limits.
+    prefix = 'imem'
+
+    def __init__(self, versions, failing=()):
+        # Bypass the file-system based ResourceFinder initialisation; there is
+        # no real module or package behind this finder.
+        self.module = None
+        self.base = self.prefix
+        self.versions = dict(versions)
+        self.revision = 0
+        self.failing = set(failing)
+        self.opened = []
+        self.calls = []
+
+    def update(self):
+        self.revision += 1
+
+    def get_cache_info(self, resource):
+        return self.prefix, resource.path
+
+    def find(self, resource_name):
+        if resource_name not in self.versions:
+            return None
+        resource = Resource(self, resource_name)
+        resource.path = resource_name
+        return resource
+
+    def get_bytes(self, resource):
+        self.calls.append(('get_bytes', resource.name))
+        if resource.name in self.failing:
+            raise IOError('simulated extraction failure for %r' % resource.name)
+        return self.versions[resource.name][self.revision]
+
+    def get_stream(self, resource):
+        self.opened.append(resource.name)
+        return io.BytesIO(self.get_bytes(resource))
+
+
+class SnapshotCacheTestCase(DistlibTestCase):
+    """
+    Covers snapshot isolation, cache reuse, atomicity and reclamation of
+    extracted resources using an in-memory finder and a normal on-disk cache.
+    """
+
+    def setUp(self):
+        super(SnapshotCacheTestCase, self).setUp()
+        # A unique, writable cache directory per test. os.makedirs is used
+        # rather than tempfile.mkdtemp because the sandboxed environment
+        # restricts files created inside mkdtemp-style directories.
+        self.counter = getattr(SnapshotCacheTestCase, '_counter', 0) + 1
+        SnapshotCacheTestCase._counter = self.counter
+        # Use a short root near the repository: the default cache base is a
+        # long sandbox path which, combined with archive-encoded prefix names,
+        # can exceed Windows MAX_PATH.
+        self.cache_base = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            '.snapshot-cache-%d-%d' % (os.getpid(), self.counter))
+        os.makedirs(self.cache_base)
+        self.addCleanup(shutil.rmtree, self.cache_base, True)
+        self.cache = ResourceCache(self.cache_base)
+        # Count actual materialisations on disk so reuse can be distinguished
+        # from merely reading bytes through the finder.
+        self.extractions = []
+        original_atomic_write = self.cache._atomic_write
+
+        def counting_atomic_write(target, data):
+            self.extractions.append(target)
+            return original_atomic_write(target, data)
+
+        self.cache._atomic_write = counting_atomic_write
+        import distlib.resources as resources_module
+        self._original_cache = resources_module.cache
+        resources_module.cache = self.cache
+        self.addCleanup(self._restore_module_cache, resources_module)
+
+    def _restore_module_cache(self, resources_module):
+        resources_module.cache = self._original_cache
+
+    def _make_finder(self):
+        # Member names are unique to this suite so they cannot collide with
+        # protected fixture paths in the sandboxed environment.
+        versions = {
+            'snapshot_member.bin': [b'alpha bytes', b'beta bytes'],
+            'other_member.bin': [b'first', b'second'],
+        }
+        return InMemoryFinder(versions)
+
+    def test_snapshot_isolation_and_reuse(self):
+        finder = self._make_finder()
+
+        # Task A extracts revision 0 and holds onto the returned path.
+        resource_a = finder.find('snapshot_member.bin')
+        path_a = resource_a.file_path
+        self.assertEqual(open(path_a, 'rb').read(), b'alpha bytes')
+
+        # The artifact is updated in place; a new task extracts revision 1.
+        finder.update()
+        resource_b = finder.find('snapshot_member.bin')
+        path_b = resource_b.file_path
+
+        # Different content must resolve to distinct, stable paths.
+        self.assertNotEqual(path_a, path_b)
+        self.assertEqual(open(path_b, 'rb').read(), b'beta bytes')
+        # The earlier reference still represents the bytes it originally got.
+        self.assertEqual(open(path_a, 'rb').read(), b'alpha bytes')
+
+        # Re-fetching the current revision reuses the existing entry rather
+        # than extracting again: identical bytes and an identical path.
+        resource_b_again = finder.find('snapshot_member.bin')
+        self.assertEqual(resource_b_again.file_path, path_b)
+        self.assertEqual(open(resource_b_again.file_path, 'rb').read(), b'beta bytes')
+        # Two distinct contents were materialised on disk; re-fetching the
+        # current revision reused its entry instead of extracting again.
+        self.assertEqual(len(self.extractions), 2)
+        self.assertTrue(all(os.path.exists(target) for target in self.extractions))
+
+        # Repeated access through the same resource keeps its own snapshot.
+        self.assertEqual(resource_a.file_path, path_a)
+        self.assertEqual(resource_b.file_path, path_b)
+
+    def test_cached_reader_never_reopens_archive(self):
+        finder = self._make_finder()
+        resource = finder.find('other_member.bin')
+        path = resource.file_path
+        finder.opened[:] = []
+        finder.calls[:] = []
+
+        # Reading from the returned path uses the plain file in the cache and
+        # must not go back through the finder or any open archive object.
+        with open(path, 'rb') as stream:
+            self.assertEqual(stream.read(), b'first')
+        self.assertEqual(finder.opened, [])
+        self.assertEqual(finder.calls, [])
+
+    def test_failed_extraction_leaves_no_half_finished_entry(self):
+        finder = self._make_finder()
+        good_a = finder.find('other_member.bin')
+        good_b = finder.find('snapshot_member.bin')
+        path_good_a = good_a.file_path
+        path_good_b = good_b.file_path
+        self.assertEqual(self.cache.entry_count(), 2)
+
+        # A brand-new member whose extraction blows up midway must not create
+        # a usable entry, register a reference or disturb existing snapshots.
+        finder.versions['broken_member.bin'] = [b'never written']
+        finder.failing.add('broken_member.bin')
+        broken = finder.find('broken_member.bin')
+        self.assertRaises(IOError, lambda: broken.file_path)
+
+        self.assertEqual(self.cache.entry_count(), 2)
+        self.assertEqual(self.cache.active_count(broken), 0)
+        self.assertEqual(open(path_good_a, 'rb').read(), b'first')
+        self.assertEqual(open(path_good_b, 'rb').read(), b'alpha bytes')
+        # No temporary extraction artefact is left behind.
+        leftovers = []
+        for root, dirs, files in os.walk(self.cache_base):
+            leftovers.extend(name for name in files if name.endswith('.tmp'))
+        self.assertEqual(leftovers, [])
+
+    def test_reclamation_tracking_with_multiple_users(self):
+        finder = self._make_finder()
+        first = finder.find('other_member.bin')
+        second = finder.find('other_member.bin')
+        first_path = first.file_path
+        second_path = second.file_path
+
+        # Same bytes from two users share one cached entry and path.
+        self.assertEqual(first_path, second_path)
+        self.assertEqual(self.cache.entry_count(), 1)
+        self.assertEqual(self.cache.active_count(first), 2)
+        self.assertTrue(os.path.exists(first_path))
+
+        # The first user going away must not reclaim the still-used entry.
+        self.assertFalse(first.release())
+        self.assertTrue(os.path.exists(first_path))
+        self.assertEqual(self.cache.entry_count(), 1)
+        self.assertEqual(open(second_path, 'rb').read(), b'first')
+
+        # The last release is precisely when the storage can be reclaimed.
+        self.assertTrue(second.release())
+        self.assertFalse(os.path.exists(os.path.dirname(first_path)))
+        self.assertEqual(self.cache.entry_count(), 0)
+
+        # Releasing again, or releasing a resource that never cached a path,
+        # is a harmless no-op.
+        self.assertFalse(second.release())
+        untouched = finder.find('snapshot_member.bin')
+        self.assertFalse(untouched.release())
+
+    def test_distinct_versions_reclaim_independently(self):
+        finder = self._make_finder()
+        old = finder.find('snapshot_member.bin')
+        old_path = old.file_path
+        finder.update()
+        new = finder.find('snapshot_member.bin')
+        new_path = new.file_path
+        self.assertEqual(self.cache.entry_count(), 2)
+
+        self.assertTrue(old.release())
+        self.assertFalse(os.path.exists(os.path.dirname(old_path)))
+        # The newer snapshot is unaffected by reclaiming the older one.
+        self.assertTrue(os.path.exists(new_path))
+        self.assertEqual(open(new_path, 'rb').read(), b'beta bytes')
+        self.assertTrue(new.release())
+        self.assertEqual(self.cache.entry_count(), 0)
+
+    def test_plain_file_resource_still_served_directly(self):
+        finder = self._make_finder()
+        # A finder which reports no cache prefix means the resource is already
+        # a normal file on disk and the cache must pass the path straight
+        # through without reference counting.
+        original_info = finder.get_cache_info
+        finder.get_cache_info = lambda resource: (None, resource.path)
+        resource = finder.find('other_member.bin')
+        self.assertEqual(resource.file_path, 'other_member.bin')
+        self.assertEqual(self.cache.entry_count(), 0)
+        self.assertFalse(resource.release())
+        finder.get_cache_info = original_info
+
+    def test_concurrent_users_share_entry_and_reclaim_safely(self):
+        import threading
+        finder = self._make_finder()
+        user_count = 12
+        barrier = threading.Barrier(user_count)
+        results = []
+        errors = []
+
+        def worker():
+            try:
+                barrier.wait()
+                resource = finder.find('other_member.bin')
+                path = resource.file_path
+                # Every user must read the same, complete content.
+                with resource.open() as stream:
+                    self.assertEqual(stream.read(), b'first')
+                results.append((resource, path))
+            except Exception as exc:  # pragma: no cover - failure signal
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(user_count)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), user_count)
+        shared_path = results[0][1]
+        # All users converge on one cached entry and one on-disk file.
+        self.assertTrue(all(path == shared_path for _resource, path in results))
+        self.assertEqual(self.cache.entry_count(), 1)
+        self.assertEqual(self.cache.active_count(results[0][0]), user_count)
+        self.assertEqual(len(self.extractions), 1)
+
+        for index, (resource, _path) in enumerate(results):
+            last = index == user_count - 1
+            self.assertEqual(resource.release(), last)
+        self.assertEqual(self.cache.entry_count(), 0)
+        self.assertFalse(os.path.exists(os.path.dirname(shared_path)))
 
 
 class ZipResourceTestCase(DistlibTestCase):
@@ -353,6 +630,14 @@ class CacheTestCase(DistlibTestCase):
         self.assertTrue(os.path.isdir(expected))
 
     def test_filepath(self):
+        import distlib.resources as resources_module
+        # Use a short, writable cache base: archive-derived prefix names can be
+        # long, and the default base is especially deep on some platforms.
+        cache_base = os.path.join(os.path.dirname(HERE), '.legacy-resource-cache')
+        original_cache = resources_module.cache
+        resources_module.cache = ResourceCache(cache_base)
+        self.addCleanup(setattr, resources_module, 'cache', original_cache)
+        self.addCleanup(shutil.rmtree, cache_base, True)
         path = os.path.join(HERE, 'foo.zip')
         sys.path.insert(0, path)
         self.addCleanup(sys.path.remove, path)
@@ -372,6 +657,7 @@ class CacheTestCase(DistlibTestCase):
             with open(fp, 'rb') as df:
                 data = df.read()
             self.assertEqual(data, r.bytes)
+            r.release()
 
 
 if __name__ == '__main__':  # pragma: no cover
