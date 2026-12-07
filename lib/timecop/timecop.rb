@@ -197,7 +197,6 @@ class Timecop
 
   def initialize #:nodoc:
     @stack = []
-    @safe = nil
     @thread_safe = false
   end
 
@@ -211,7 +210,7 @@ class Timecop
   end
 
   def travel(mock_type, *args, &block) #:nodoc:
-    raise SafeModeException if Timecop.safe_mode? && !block_given? && !@safe
+    raise SafeModeException if Timecop.safe_mode? && !block_given? && stack.empty?
 
     stack_item = TimeStackItem.new(mock_type, *args)
 
@@ -219,13 +218,10 @@ class Timecop
     stack << stack_item
 
     if block_given?
-      safe_backup = @safe
-      @safe = true
       begin
         yield stack_item.time
       ensure
         stack.replace stack_backup
-        @safe = safe_backup
       end
     end
   end
