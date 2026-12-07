@@ -1,7 +1,15 @@
+import pytest
+
 import sentry_sdk.client
 from sentry_sdk import capture_event
-from sentry_sdk.envelope import Envelope, Item, PayloadRef
+from sentry_sdk.envelope import (
+    Envelope,
+    Item,
+    PayloadRef,
+    TruncatedItemError,
+)
 from sentry_sdk.session import Session
+from sentry_sdk.utils import json_dumps
 
 
 def generate_event_item():
@@ -222,3 +230,142 @@ def test_envelope_item_data_category_mapping():
     for item_type, expected_category in test_cases:
         item = Item(payload=PayloadRef(json={"test": "data"}), type=item_type)
         assert item.data_category == expected_category
+
+
+def generate_indexed_envelope():
+    extension_payload = (
+        b"\x00\x01binary\nwith\nnewlines\n"
+        b'{"type":"attachment","length":4}\nfake'  # not a real item header
+    )
+    event = {"message": "hello world", "level": "error"}
+    event_payload = json_dumps(event)
+    attachment_payload = b"\xef\xbb\xbfHello\r\n"
+
+    envelope_raw = (
+        b'{"event_id":"9ec79c33ec9942ab8353589fcb2e04dc"}\n'
+        + json_dumps(
+            {
+                "type": "unknown_extension",
+                "length": len(extension_payload),
+                "content_type": "application/octet-stream",
+                "filename": "ext.bin",
+            }
+        )
+        + b"\n"
+        + extension_payload
+        + b"\n"
+        + json_dumps(
+            {
+                "type": "event",
+                "length": len(event_payload),
+                "content_type": "application/json",
+            }
+        )
+        + b"\n"
+        + event_payload
+        + b"\n"
+        + json_dumps(
+            {
+                "type": "attachment",
+                "length": len(attachment_payload),
+                "content_type": "text/plain",
+                "filename": "hello.txt",
+            }
+        )
+        + b"\n"
+        + attachment_payload
+        + b"\n"
+    )
+    return envelope_raw, extension_payload, event, attachment_payload
+
+
+def test_envelope_index_summary_and_forwarding():
+    envelope_raw, extension_payload, event, attachment_payload = (
+        generate_indexed_envelope()
+    )
+
+    index = Envelope.index(envelope_raw)
+
+    assert index.headers == {"event_id": "9ec79c33ec9942ab8353589fcb2e04dc"}
+
+    # the unknown binary payload (which contains newlines and even a
+    # header-looking line) is not mistaken for item headers
+    assert len(index) == 3
+    assert [item.type for item in index] == [
+        "unknown_extension",
+        "event",
+        "attachment",
+    ]
+    assert [item.filename for item in index] == ["ext.bin", None, "hello.txt"]
+    assert [item.length for item in index] == [
+        len(extension_payload),
+        len(json_dumps(event)),
+        len(attachment_payload),
+    ]
+    for item, payload in zip(
+        index, [extension_payload, json_dumps(event), attachment_payload]
+    ):
+        assert envelope_raw[item.offset : item.offset + item.length] == payload
+
+    # only the event payload is opened; the other items stay unread
+    envelope = index.to_envelope(open_items={1})
+
+    assert envelope.get_event() == event
+    assert envelope.items[0].payload.bytes is None
+    assert envelope.items[2].payload.bytes is None
+
+    # forwarding preserves item order, lengths and raw payloads
+    assert [item.type for item in envelope.items] == [
+        "unknown_extension",
+        "event",
+        "attachment",
+    ]
+    assert envelope.items[0].get_bytes() == extension_payload
+    assert envelope.items[2].get_bytes() == attachment_payload
+    assert envelope.serialize() == Envelope.deserialize(envelope_raw).serialize()
+
+
+def test_envelope_index_open_item():
+    envelope_raw, extension_payload, event, _ = generate_indexed_envelope()
+
+    index = Envelope.index(envelope_raw)
+
+    event_item = index.open_item(1)
+    assert event_item.payload.json == event
+
+    extension_item = index.open_item(0)
+    assert extension_item.get_bytes() == extension_payload
+
+
+def test_envelope_index_implicitly_sized_item():
+    envelope_raw = (
+        b'{"event_id":"9ec79c33ec9942ab8353589fcb2e04dc"}\n'
+        b'{"type":"session"}\n'
+        b'{"started": "2020-02-07T14:16:00Z"}'
+    )
+
+    index = Envelope.index(envelope_raw)
+
+    assert len(index) == 1
+    assert index.items[0].type == "session"
+    assert index.items[0].length == len(b'{"started": "2020-02-07T14:16:00Z"}')
+    assert (
+        index.open_item(0).get_bytes() == b'{"started": "2020-02-07T14:16:00Z"}'
+    )
+
+
+def test_envelope_index_truncated_item():
+    envelope_raw, _, _, _ = generate_indexed_envelope()
+
+    index = Envelope.index(envelope_raw)
+    # cut the stream inside the attachment payload (the last item)
+    truncated = envelope_raw[: index.items[2].offset + 2]
+
+    with pytest.raises(TruncatedItemError) as excinfo:
+        Envelope.index(truncated)
+
+    error = excinfo.value
+    assert error.index == 2
+    assert error.headers["type"] == "attachment"
+    assert error.expected_length == index.items[2].length
+    assert error.received_length == 2

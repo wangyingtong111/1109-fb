@@ -7,7 +7,7 @@ from sentry_sdk.session import Session
 from sentry_sdk.utils import capture_internal_exceptions, json_dumps
 
 if TYPE_CHECKING:
-    from typing import Any, Dict, Iterator, List, Optional, Union
+    from typing import Any, Dict, Iterable, Iterator, List, Optional, Union
 
     from sentry_sdk._types import Event, EventDataCategory
 
@@ -135,6 +135,27 @@ class Envelope:
         bytes: bytes,
     ) -> "Envelope":
         return cls.deserialize_from(io.BytesIO(bytes))
+
+    @classmethod
+    def index_from(
+        cls,
+        f: "Any",
+    ) -> "EnvelopeIndex":
+        """
+        Reads the envelope headers and per-item headers from a seekable
+        stream without buffering the item payloads. The returned
+        ``EnvelopeIndex`` can be used to selectively open individual
+        payloads or to forward the envelope with the unopened items
+        kept as raw, lazily-read byte ranges.
+        """
+        return EnvelopeIndex.from_stream(f)
+
+    @classmethod
+    def index(
+        cls,
+        bytes: bytes,
+    ) -> "EnvelopeIndex":
+        return cls.index_from(io.BytesIO(bytes))
 
     def __repr__(self) -> str:
         return "<Envelope headers=%r items=%r>" % (self.headers, self.items)
@@ -302,3 +323,252 @@ class Item:
         bytes: bytes,
     ) -> "Optional[Item]":
         return cls.deserialize_from(io.BytesIO(bytes))
+
+
+class TruncatedItemError(ValueError):
+    """
+    Raised when an envelope item declares a payload length in its headers
+    but the underlying stream ends before that many bytes are available.
+    """
+
+    def __init__(
+        self,
+        index: int,
+        headers: "Dict[str, Any]",
+        expected_length: int,
+        received_length: int,
+    ) -> None:
+        self.index = index
+        self.headers = headers
+        self.expected_length = expected_length
+        self.received_length = received_length
+        super().__init__(
+            "envelope item %d (type=%r, filename=%r) is truncated: "
+            "expected %d payload bytes, but only %d are available"
+            % (
+                index,
+                headers.get("type"),
+                headers.get("filename"),
+                expected_length,
+                received_length,
+            )
+        )
+
+
+class _StreamPayloadRef(PayloadRef):
+    """
+    A payload that reads a fixed byte range from a seekable stream on
+    demand. The source stream must stay open (and its content unchanged)
+    until the payload has been materialized.
+    """
+
+    def __init__(
+        self,
+        source: "Any",
+        offset: int,
+        length: int,
+        headers: "Dict[str, Any]",
+        index: int,
+    ) -> None:
+        PayloadRef.__init__(self)
+        self._source = source
+        self._offset = offset
+        self._length = length
+        self._headers = headers
+        self._index = index
+
+    def get_bytes(self) -> bytes:
+        if self.bytes is None:
+            self._source.seek(self._offset)
+            data = self._source.read(self._length)
+            if len(data) != self._length:
+                raise TruncatedItemError(
+                    index=self._index,
+                    headers=self._headers,
+                    expected_length=self._length,
+                    received_length=len(data),
+                )
+            self.bytes = data
+        return self.bytes
+
+
+class IndexedItem:
+    """
+    The summary of a single envelope item within an ``EnvelopeIndex``.
+    Exposes the item's headers and its known boundaries in the source
+    stream without requiring the payload to be loaded into memory.
+    """
+
+    def __init__(
+        self,
+        source: "Any",
+        headers: "Dict[str, Any]",
+        index: int,
+        offset: int,
+        length: int,
+        payload: "Optional[bytes]" = None,
+    ) -> None:
+        self._source = source
+        self.headers = headers
+        #: Position of the item within the envelope.
+        self.index = index
+        #: Byte offset of the payload in the source stream.
+        self.offset = offset
+        #: Length of the payload in bytes.
+        self.length = length
+        self._payload = payload
+
+    @property
+    def type(self) -> "Optional[str]":
+        return self.headers.get("type")
+
+    @property
+    def filename(self) -> "Optional[str]":
+        return self.headers.get("filename")
+
+    @property
+    def content_type(self) -> "Optional[str]":
+        return self.headers.get("content_type")
+
+    def _read_payload(self) -> bytes:
+        if self._payload is None:
+            self._source.seek(self.offset)
+            payload = self._source.read(self.length)
+            if len(payload) != self.length:
+                raise TruncatedItemError(
+                    index=self.index,
+                    headers=self.headers,
+                    expected_length=self.length,
+                    received_length=len(payload),
+                )
+            self._payload = payload
+        return self._payload
+
+    def open(self) -> "Item":
+        """
+        Materializes this item, reading its payload from the source
+        stream if it has not been read yet.
+        """
+        payload = self._read_payload()
+        if self.headers.get("type") == "event":
+            return Item(
+                headers=self.headers, payload=PayloadRef(json=parse_json(payload))
+            )
+        return Item(headers=self.headers, payload=payload)
+
+    def lazy_item(self) -> "Item":
+        """
+        Returns an item whose payload stays unread until it is accessed
+        (e.g. by serializing the envelope it is forwarded in).
+        """
+        if self._payload is not None:
+            payload = PayloadRef(bytes=self._payload)  # type: PayloadRef
+        else:
+            payload = _StreamPayloadRef(
+                self._source, self.offset, self.length, self.headers, self.index
+            )
+        return Item(headers=self.headers, payload=payload)
+
+    def __repr__(self) -> str:
+        return "<IndexedItem headers=%r offset=%r length=%r>" % (
+            self.headers,
+            self.offset,
+            self.length,
+        )
+
+
+class EnvelopeIndex:
+    """
+    An item-by-item view over an envelope stored in a seekable stream.
+    Only the envelope headers and the per-item headers are parsed
+    upfront; payloads of items that declare a ``length`` are left
+    untouched in the source stream until they are explicitly opened.
+    """
+
+    def __init__(
+        self,
+        headers: "Dict[str, Any]",
+        items: "List[IndexedItem]",
+    ) -> None:
+        self.headers = headers
+        self.items = items
+
+    @classmethod
+    def from_stream(
+        cls,
+        f: "Any",
+    ) -> "EnvelopeIndex":
+        if not f.seekable():
+            raise ValueError(
+                "EnvelopeIndex requires a seekable stream; "
+                "use Envelope.deserialize_from for unseekable streams"
+            )
+        headers = parse_json(f.readline())
+        items = []
+        while 1:
+            line = f.readline().rstrip()
+            if not line:
+                break
+            item_headers = parse_json(line)
+            index = len(items)
+            length = item_headers.get("length")
+            offset = f.tell()
+            if length is None:
+                # if no length was specified we need to read up to the end
+                # of line to find the payload boundary
+                payload = f.readline().rstrip(b"\n")
+                items.append(
+                    IndexedItem(
+                        f, item_headers, index, offset, len(payload), payload
+                    )
+                )
+            else:
+                if length > 0:
+                    f.seek(offset + length - 1)
+                    if len(f.read(1)) != 1:
+                        f.seek(0, io.SEEK_END)
+                        raise TruncatedItemError(
+                            index=index,
+                            headers=item_headers,
+                            expected_length=length,
+                            received_length=max(f.tell() - offset, 0),
+                        )
+                f.seek(offset + length)
+                # consume the newline terminating the payload, if present
+                f.readline()
+                items.append(IndexedItem(f, item_headers, index, offset, length))
+        return cls(headers=headers, items=items)
+
+    def open_item(
+        self,
+        index: int,
+    ) -> "Item":
+        return self.items[index].open()
+
+    def to_envelope(
+        self,
+        open_items: "Iterable[int]" = (),
+    ) -> "Envelope":
+        """
+        Builds an envelope with the same headers and items, in the same
+        order. Items whose index is in ``open_items`` are materialized;
+        all other items keep their raw, lazily-read payloads so the
+        envelope can be forwarded without buffering them upfront.
+        """
+        opened = set(open_items)
+        envelope = Envelope(headers=self.headers)
+        for index, item in enumerate(self.items):
+            if index in opened:
+                envelope.add_item(item.open())
+            else:
+                envelope.add_item(item.lazy_item())
+        return envelope
+
+    def __iter__(self) -> "Iterator[IndexedItem]":
+        return iter(self.items)
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __repr__(self) -> str:
+        return "<EnvelopeIndex headers=%r items=%r>" % (self.headers, self.items)
