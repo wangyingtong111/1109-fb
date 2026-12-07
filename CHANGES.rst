@@ -5,6 +5,15 @@ CHANGES
 .. towncrier release notes start
 
 
+2.4.1 (unreleased)
+==================
+
+- Fixed ``cache_close()`` to also cancel (``wait=False``) or await
+  (``wait=True``) in-flight queries whose cache position was already evicted
+  by LRU capacity limits, while eviction timing and hit/miss/capacity
+  semantics remain unchanged.
+
+
 2.4.0 (2026-10-11)
 ==================
 

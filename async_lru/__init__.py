@@ -64,6 +64,7 @@ class _LRUCacheWrapper(Generic[_R]):
         "__jitter",
         "__key",
         "__cache",
+        "__inflight",
         "__closed",
         "__hits",
         "__misses",
@@ -128,6 +129,11 @@ class _LRUCacheWrapper(Generic[_R]):
         self.__jitter = jitter
         self.__key = key
         self.__cache: OrderedDict[Hashable, _CacheItem[_R]] = OrderedDict()
+        # Tasks started by this cache that have not finished yet, including
+        # ones whose cache position was already evicted.  This keeps
+        # cache_close() able to cancel or await them without delaying
+        # eviction or changing the observable cache contents.
+        self.__inflight: set[asyncio.Task[_R]] = set()
         self.__closed = False
         self.__hits = 0
         self.__misses = 0
@@ -136,15 +142,9 @@ class _LRUCacheWrapper(Generic[_R]):
 
     @property
     def __tasks(self) -> list["asyncio.Task[_R]"]:
-        # NOTE: I don't think we need to form a set first here but not
-        # too sure we want it for guarantees
-        return list(
-            {
-                cache_item.task
-                for cache_item in self.__cache.values()
-                if not cache_item.task.done()
-            }
-        )
+        # Every task here is still running: it is removed in the task
+        # done callback as soon as it settles.
+        return list(self.__inflight)
 
     def _check_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         if self.__first_loop is None:
@@ -188,6 +188,9 @@ class _LRUCacheWrapper(Generic[_R]):
             return False
         else:
             cache_item.cancel()
+            # Match the historical behaviour: a dropped entry stops being
+            # managed by the cache, so cache_close() does not wait on it.
+            self.__inflight.discard(cache_item.task)
             return True
 
     def cache_clear(self) -> None:
@@ -198,6 +201,9 @@ class _LRUCacheWrapper(Generic[_R]):
             if c.later_call:
                 c.later_call.cancel()
         self.__cache.clear()
+        # Entries dropped here are no longer owned by the cache; this also
+        # drops tasks bound to a previous event loop on loop resets.
+        self.__inflight.clear()
 
     async def cache_close(self, *, wait: bool = False) -> None:
         self.__closed = True
@@ -237,6 +243,7 @@ class _LRUCacheWrapper(Generic[_R]):
         self.__misses += 1
 
     def _task_done_callback(self, key: Hashable, task: "asyncio.Task[_R]") -> None:
+        self.__inflight.discard(task)
         # We must use the private attribute instead of `exception()`
         # so asyncio does not set `task.__log_traceback = False` on
         # the false assumption that the caller read the task Exception
@@ -299,6 +306,7 @@ class _LRUCacheWrapper(Generic[_R]):
         coro = self.__wrapped__(*fn_args, **fn_kwargs)
         task: asyncio.Task[_R] = loop.create_task(coro)
         task.add_done_callback(partial(self._task_done_callback, key))
+        self.__inflight.add(task)
 
         cache_item = _CacheItem(task, None, 1)
         self.__cache[key] = cache_item
@@ -306,6 +314,8 @@ class _LRUCacheWrapper(Generic[_R]):
         if self.__maxsize is not None and len(self.__cache) > self.__maxsize:
             dropped_key, dropped_cache_item = self.__cache.popitem(last=False)
             dropped_cache_item.cancel()
+            # The evicted task stays in __inflight while it is running so
+            # that cache_close() can cancel or await it for existing waiters.
 
         self._cache_miss(key)
 
