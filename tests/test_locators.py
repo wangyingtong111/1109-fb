@@ -24,13 +24,50 @@ from distlib.compat import url2pathname, urlparse
 from distlib.database import (Distribution, DistributionPath, make_graph, make_dist)
 from distlib.locators import (SimpleScrapingLocator, PyPIRPCLocator, PyPIJSONLocator, DirectoryLocator, DistPathLocator,
                               AggregatingLocator, JSONLocator, DependencyFinder, locate, get_all_distribution_names,
-                              default_locator)
+                              default_locator, Locator, Candidate, CandidateGroup)
 
 HERE = os.path.abspath(os.path.dirname(__file__))
 
 PYPI_RPC_HOST = 'http://python.org/pypi'
 
 PYPI_WEB_HOST = os.environ.get('PYPI_WEB_HOST', 'https://pypi.org/simple/')
+
+
+class FakeSourceLocator(Locator):
+    """
+    An in-memory Locator used as a deterministic stand-in for a real source.
+
+    Each entry is a ``(version, url, digest)`` triple. Data is built through
+    the normal Locator machinery (``make_dist`` plus the ``urls``/``digests``
+    project dictionaries) so that ``locate`` and ``get_project`` behave exactly
+    as they do for a DirectoryLocator, but without any filesystem or network
+    dependency.
+    """
+
+    def __init__(self, name, entries, **kwargs):
+        super(FakeSourceLocator, self).__init__(**kwargs)
+        self.name = name
+        self.set_entries(entries)
+
+    def set_entries(self, entries):
+        self.entries = list(entries)
+        self.clear_cache()
+
+    def get_distribution_names(self):
+        raise NotImplementedError('Not available from this locator')
+
+    def _get_project(self, name):
+        result = {'urls': {}, 'digests': {}}
+        for version, url, digest in self.entries:
+            if version not in result:
+                dist = make_dist(name, version, scheme=self.scheme)
+                dist.locator = self
+                dist.metadata.source_url = url
+                dist.digest = digest
+                result[version] = dist
+            result['urls'].setdefault(version, set()).add(url)
+            result['digests'][url] = digest
+        return result
 
 
 class LocatorTestCase(DistlibTestCase):
@@ -354,6 +391,169 @@ class LocatorTestCase(DistlibTestCase):
                  ('http://netloc/B', 'http://netloc/A'))
         for url1, url2 in cases:
             self.assertEqual(default_locator.prefer_url(url1, url2), url1)
+
+    def _make_aggregated_sources(self):
+        # Two local locators advertising the same version. Each has its own
+        # artifact, they both advertise a shared URL with the same digest
+        # (agreement) and another shared URL with different digests (conflict).
+        project = 'foo'
+        version = '1.0'
+        digest_one = ('sha256', '1' * 64)
+        digest_two = ('sha256', '2' * 64)
+        digest_shared = ('sha256', '9' * 64)
+        url_conflict = 'file:///shared/foo-1.0.tar.gz'
+        url_agree = 'file:///common/foo-1.0.zip'
+        url_only_one = 'file:///one/foo-1.0-one.tar.gz'
+        url_only_two = 'file:///two/foo-1.0-two.zip'
+        loc1 = FakeSourceLocator('source-one', [
+            (version, url_conflict, digest_one),
+            (version, url_agree, digest_shared),
+            (version, url_only_one, digest_one),
+        ])
+        loc2 = FakeSourceLocator('source-two', [
+            (version, url_conflict, digest_two),
+            (version, url_agree, digest_shared),
+            (version, url_only_two, digest_two),
+        ])
+        aggregator = AggregatingLocator(loc1, loc2, merge=True)
+        return {
+            'project': project,
+            'version': version,
+            'digest_one': digest_one,
+            'digest_two': digest_two,
+            'digest_shared': digest_shared,
+            'url_conflict': url_conflict,
+            'url_agree': url_agree,
+            'url_only_one': url_only_one,
+            'url_only_two': url_only_two,
+            'loc1': loc1,
+            'loc2': loc2,
+            'aggregator': aggregator,
+        }
+
+    def test_candidate_records_and_groups(self):
+        ctx = self._make_aggregated_sources()
+        result = ctx['aggregator'].get_project(ctx['project'])
+        candidates = result['candidates']
+
+        # Every candidate keeps its source, url, digest and version together.
+        self.assertEqual(len(candidates), 6)
+        for candidate in candidates:
+            self.assertIsInstance(candidate, Candidate)
+            self.assertEqual(candidate.version, ctx['version'])
+            self.assertEqual(candidate.name, ctx['project'])
+            self.assertIn(candidate.source, ('source-one', 'source-two'))
+            self.assertTrue(candidate.url.startswith('file:///'))
+            self.assertIn(candidate.locator, (ctx['loc1'], ctx['loc2']))
+
+        # Candidates are immutable, independent review records.
+        with self.assertRaises(AttributeError):
+            candidates[0].url = 'file:///tampered'
+
+        groups = result['candidate_groups']
+        self.assertIsInstance(groups[ctx['url_conflict']], CandidateGroup)
+
+        # The same URL with identical digests is a single, supported claim.
+        agreed = groups[ctx['url_agree']]
+        self.assertFalse(agreed.is_conflicted)
+        self.assertEqual(agreed.digest_sources, {
+            ctx['digest_shared']: ['source-one', 'source-two'],
+        })
+        self.assertEqual(agreed.sources, ['source-one', 'source-two'])
+
+        # The same URL with different digests stays conflicted and shows both
+        # digests together with the source responsible for each one.
+        conflicted = groups[ctx['url_conflict']]
+        self.assertTrue(conflicted.is_conflicted)
+        self.assertEqual(conflicted.digest_sources, {
+            ctx['digest_one']: ['source-one'],
+            ctx['digest_two']: ['source-two'],
+        })
+        self.assertEqual(set(conflicted.sources), set(['source-one', 'source-two']))
+
+        # Artifacts advertised by a single source remain standalone groups.
+        self.assertEqual(groups[ctx['url_only_one']].sources, ['source-one'])
+        self.assertEqual(groups[ctx['url_only_two']].sources, ['source-two'])
+
+    def test_candidate_snapshot_survives_refresh(self):
+        ctx = self._make_aggregated_sources()
+        aggregator = ctx['aggregator']
+        first = aggregator.get_project(ctx['project'])
+        old_candidates = first['candidates']
+        old_groups = first['candidate_groups']
+
+        # Refresh one source: it now only claims the conflicted URL.
+        ctx['loc1'].set_entries([(ctx['version'], ctx['url_conflict'], ctx['digest_one'])])
+        aggregator.clear_cache()
+        second = aggregator.get_project(ctx['project'])
+
+        # The earlier reading is frozen: it still references the URLs and
+        # sources as they were when it was taken.
+        old_urls = set(c.url for c in old_candidates)
+        self.assertIn(ctx['url_only_one'], old_urls)
+        self.assertEqual(old_groups[ctx['url_agree']].sources, ['source-one', 'source-two'])
+
+        # The new reading only reflects what each source actually gives now.
+        new_urls = set(c.url for c in second['candidates'])
+        self.assertNotIn(ctx['url_only_one'], new_urls)
+        new_agreed = second['candidate_groups'][ctx['url_agree']]
+        self.assertEqual(new_agreed.sources, ['source-two'])
+        # The still-conflicting URL keeps both current claims.
+        self.assertTrue(second['candidate_groups'][ctx['url_conflict']].is_conflicted)
+
+    def test_candidate_grouping_is_order_independent(self):
+        ctx = self._make_aggregated_sources()
+        swapped = AggregatingLocator(ctx['loc2'], ctx['loc1'], merge=True)
+        groups = swapped.get_project(ctx['project'])['candidate_groups']
+
+        agreed = groups[ctx['url_agree']]
+        self.assertFalse(agreed.is_conflicted)
+        self.assertEqual(set(agreed.sources), set(['source-one', 'source-two']))
+
+        conflicted = groups[ctx['url_conflict']]
+        self.assertTrue(conflicted.is_conflicted)
+        self.assertEqual(set(conflicted.digest_sources),
+                         set([ctx['digest_one'], ctx['digest_two']]))
+        for digest, sources in conflicted.digest_sources.items():
+            self.assertEqual(len(sources), 1)
+
+    def test_aggregation_preserves_sources_and_locate_entry(self):
+        ctx = self._make_aggregated_sources()
+        loc1, loc2 = ctx['loc1'], ctx['loc2']
+
+        # Snapshot what each source reports on its own before aggregating.
+        direct_one = loc1.get_project(ctx['project'])
+        direct_two = loc2.get_project(ctx['project'])
+        expected_urls_one = {v: set(u) for v, u in direct_one['urls'].items()}
+        expected_urls_two = {v: set(u) for v, u in direct_two['urls'].items()}
+        expected_digests_one = dict(direct_one['digests'])
+        expected_digests_two = dict(direct_two['digests'])
+
+        aggregator = ctx['aggregator']
+        aggregator.get_project(ctx['project'])
+
+        # Aggregation must not rewrite the results cached on the sources.
+        self.assertEqual(loc1.get_project(ctx['project'])['urls'], expected_urls_one)
+        self.assertEqual(loc2.get_project(ctx['project'])['urls'], expected_urls_two)
+        self.assertEqual(loc1.get_project(ctx['project'])['digests'], expected_digests_one)
+        self.assertEqual(loc2.get_project(ctx['project'])['digests'], expected_digests_two)
+
+        # The formal locate/selection entry still works on the merged locator.
+        dist = aggregator.locate(ctx['project'])
+        self.assertIsInstance(dist, Distribution)
+        self.assertEqual(dist.version, ctx['version'])
+        expected_downloads = set([
+            ctx['url_conflict'], ctx['url_agree'], ctx['url_only_one'], ctx['url_only_two'],
+        ])
+        self.assertEqual(dist.download_urls, expected_downloads)
+        self.assertEqual(set(dist.digests), expected_downloads)
+
+        # Non-merging locators keep the old behaviour and carry no candidates.
+        chained = AggregatingLocator(loc1, loc2)
+        chained_result = chained.get_project(ctx['project'])
+        self.assertNotIn('candidates', chained_result)
+        self.assertIs(chained_result, loc1.get_project(ctx['project']))
+        self.assertEqual(chained.locate(ctx['project']).version, ctx['version'])
 
     @unittest.skipIf('SKIP_ONLINE' in os.environ, 'Skipping online test')
     @unittest.skipUnless(ssl, 'SSL required for this test.')

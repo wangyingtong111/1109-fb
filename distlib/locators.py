@@ -12,6 +12,7 @@ import logging
 import os
 import posixpath
 import re
+from collections import namedtuple
 try:
     import threading
 except ImportError:  # pragma: no cover
@@ -34,6 +35,54 @@ HASHER_HASH = re.compile(r'^(\w+)=([a-f0-9]+)')
 CHARSET = re.compile(r';\s*charset\s*=\s*(.*)\s*$', re.I)
 HTML_CONTENT_TYPE = re.compile('text/html|application/x(ht)?ml')
 DEFAULT_INDEX = 'https://pypi.org/pypi'
+
+
+class Candidate(namedtuple('Candidate', 'name version url digest source locator')):
+    """
+    An immutable, self-contained record of a single download candidate.
+
+    A candidate bundles together everything a release reviewer needs to check
+    a file independently and later: the project and version it belongs to, the
+    URL of the file, the digest claimed for it and the locator (source) which
+    advertised it. Because the values are copied when the candidate is built,
+    a candidate stays valid even if the originating locator is refreshed and
+    its cache changes underneath it.
+    """
+
+    __slots__ = ()
+
+    def __new__(cls, name, version, url, digest, source, locator):
+        return super(Candidate, cls).__new__(cls, name, version, url, digest, source, locator)
+
+
+class CandidateGroup(namedtuple('CandidateGroup', 'url version digest_sources candidates')):
+    """
+    Every candidate which advertised the same URL, grouped together.
+
+    ``digest_sources`` maps each distinct claimed digest to the ordered set of
+    sources which claimed it. When more than one distinct digest is present,
+    the group is in conflict and must be reviewed manually; otherwise the
+    claims support one another. ``candidates`` holds the individual records so
+    that the originating source of every claim is retained.
+    """
+
+    __slots__ = ()
+
+    def __new__(cls, url, version, digest_sources, candidates):
+        return super(CandidateGroup, cls).__new__(cls, url, version, digest_sources, candidates)
+
+    @property
+    def sources(self):
+        result = []
+        for sources in self.digest_sources.values():
+            for source in sources:
+                if source not in result:
+                    result.append(source)
+        return result
+
+    @property
+    def is_conflicted(self):
+        return len(self.digest_sources) > 1
 
 
 def get_all_distribution_names(url=None):
@@ -109,6 +158,10 @@ class Locator(object):
         """
         self._cache = {}
         self.scheme = scheme
+        # A short, human-readable label identifying this locator as a source
+        # of candidates. It is used by AggregatingLocator when recording where
+        # a candidate came from.
+        self.name = getattr(self, 'name', None) or self.__class__.__name__
         # Because of bugs in some of the handlers on some of the platforms,
         # we use our own opener rather than just using urlopen.
         self.opener = build_opener(RedirectHandler())
@@ -1020,26 +1073,87 @@ class AggregatingLocator(Locator):
 
     scheme = property(Locator.scheme.fget, _set_scheme)
 
+    def _collect_candidates(self, name, locator, project_data):
+        """
+        Build immutable :class:`Candidate` records from one locator's project
+        data.
+
+        The values are copied out rather than referenced, so refreshing the
+        originating locator (which replaces its cached data) never mutates a
+        candidate that has already been recorded. The locator's own data is
+        only read, never modified.
+        """
+        source = locator.name
+        urls = project_data.get('urls', {})
+        digests = project_data.get('digests', {})
+        result = []
+        for version, url_set in urls.items():
+            dist = project_data.get(version)
+            dist_name = dist.name if dist is not None else name
+            for url in sorted(url_set):
+                digest = digests.get(url)
+                result.append(Candidate(dist_name, version, url, digest, source, locator))
+        return result
+
+    def group_candidates(self, candidates):
+        """
+        Group candidates which advertise the same URL.
+
+        Returns an ordered dictionary keyed by URL. Each value is a
+        :class:`CandidateGroup` recording the distinct digests claimed for the
+        URL together with the sources making each claim, plus the individual
+        candidates. A group whose digest map has more than one entry is a
+        conflict which a reviewer has to check by hand; a single entry means
+        all of the sources agree.
+        """
+        groups = {}
+        for candidate in candidates:
+            group = groups.get(candidate.url)
+            if group is None:
+                group = {
+                    'version': candidate.version,
+                    'digest_sources': {},
+                    'candidates': [],
+                }
+                groups[candidate.url] = group
+            digest_sources = group['digest_sources']
+            sources = digest_sources.setdefault(candidate.digest, [])
+            if candidate.source not in sources:
+                sources.append(candidate.source)
+            group['candidates'].append(candidate)
+        result = {}
+        for url in sorted(groups):
+            group = groups[url]
+            result[url] = CandidateGroup(url, group['version'], group['digest_sources'], tuple(group['candidates']))
+        return result
+
     def _get_project(self, name):
         result = {}
+        candidates = []
         for locator in self.locators:
             d = locator.get_project(name)
             if d:
                 if self.merge:
-                    files = result.get('urls', {})
-                    digests = result.get('digests', {})
-                    # next line could overwrite result['urls'], result['digests']
-                    result.update(d)
-                    df = result.get('urls')
-                    if files and df:
-                        for k, v in files.items():
-                            if k in df:
-                                df[k] |= v
-                            else:
-                                df[k] = v
-                    dd = result.get('digests')
-                    if digests and dd:
-                        dd.update(digests)
+                    # Record an immutable, self-contained snapshot of every
+                    # claim this locator makes before its data is merged.
+                    candidates.extend(self._collect_candidates(name, locator, d))
+                    if not result:
+                        # Own containers from the outset so that merging never
+                        # aliases - and therefore never mutates - the cached
+                        # dictionaries and sets held by the child locators.
+                        result = {'urls': {}, 'digests': {}}
+                    for key, value in d.items():
+                        if key in ('urls', 'digests'):
+                            continue
+                        result[key] = value
+                    for version, url_set in d.get('urls', {}).items():
+                        # Copy the set rather than retaining the locator's own.
+                        result['urls'].setdefault(version, set()).update(url_set)
+                    for url, digest in d.get('digests', {}).items():
+                        # The first locator to claim a URL keeps its digest in
+                        # the merged view; every individual claim is still kept
+                        # verbatim in the candidates collection.
+                        result['digests'].setdefault(url, digest)
                 else:
                     # See issue #18. If any dists are found and we're looking
                     # for specific constraints, we only return something if
@@ -1062,6 +1176,14 @@ class AggregatingLocator(Locator):
                     if found:
                         result = d
                         break
+        if self.merge:
+            if 'urls' not in result:
+                result['urls'] = {}
+            if 'digests' not in result:
+                result['digests'] = {}
+            # A tuple of independent records: it survives locator refreshes.
+            result['candidates'] = tuple(candidates)
+            result['candidate_groups'] = self.group_candidates(candidates)
         return result
 
     def get_distribution_names(self):
