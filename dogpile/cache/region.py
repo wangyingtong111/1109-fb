@@ -1155,76 +1155,125 @@ class CacheRegion:
 
         """
 
-        def get_value(key):
-            value = values.get(key, NO_VALUE)
-
-            if self._is_cache_miss(value, orig_key):
-                # dogpile.core understands a 0 here as
-                # "the value is not available", e.g.
-                # _has_value() will return False.
-                return value.payload, 0
-            else:
-                ct = cast(CachedValue, value).metadata["ct"]
-                if self.region_invalidator.is_soft_invalidated(ct):
-                    if expiration_time is None:
-                        raise exception.DogpileCacheException(
-                            "Non-None expiration time required "
-                            "for soft invalidation"
-                        )
-                    ct = time.time() - expiration_time - 0.0001
-
-                return value.payload, ct
-
-        def gen_value() -> ValuePayload:
-            raise NotImplementedError()
-
-        def async_creator(mutexes, key, mutex):
-            mutexes[key] = mutex
-
         if expiration_time is None:
             expiration_time = self.expiration_time
 
         if expiration_time == -1:
             expiration_time = None
 
-        sorted_unique_keys = sorted(set(keys))
+        input_keys = list(keys)
+        if not input_keys:
+            return []
 
-        if self.key_mangler:
-            mangled_keys = [self.key_mangler(k) for k in sorted_unique_keys]
+        unique_logical_keys = sorted(set(input_keys))
+
+        if self.key_mangler is not None:
+            physical_keys_by_logical = {
+                logical_key: self.key_mangler(logical_key)
+                for logical_key in unique_logical_keys
+            }
         else:
-            mangled_keys = sorted_unique_keys
+            physical_keys_by_logical = {
+                logical_key: logical_key
+                for logical_key in unique_logical_keys
+            }
 
-        orig_to_mangled = dict(zip(sorted_unique_keys, mangled_keys))
+        logical_keys_by_physical: dict[KeyType, list[KeyType]] = {}
+        for logical_key in unique_logical_keys:
+            physical_key = physical_keys_by_logical[logical_key]
+            logical_keys_by_physical.setdefault(physical_key, []).append(
+                logical_key
+            )
+
+        ordered_physical_keys = sorted(logical_keys_by_physical)
+        representative_by_physical = {
+            physical_key: logical_keys[0]
+            for physical_key, logical_keys in (
+                logical_keys_by_physical.items()
+            )
+        }
+        physical_keys_for_input = [
+            physical_keys_by_logical[logical_key]
+            for logical_key in input_keys
+        ]
 
         values = dict(
-            zip(mangled_keys, self._get_multi_from_backend(mangled_keys))
+            zip(
+                ordered_physical_keys,
+                self._get_multi_from_backend(ordered_physical_keys),
+            )
         )
 
-        mutexes: Mapping[KeyType, Any] = {}
+        mutexes: dict[KeyType, Any] = {}
 
-        for orig_key, mangled_key in orig_to_mangled.items():
-            with Lock(
-                self._mutex(mangled_key),
-                gen_value,
-                lambda: get_value(mangled_key),
-                expiration_time,
-                async_creator=lambda mutex: async_creator(
-                    mutexes, orig_key, mutex
-                ),
-            ):
-                pass
+        def get_value(
+            physical_key: KeyType, representative_key: KeyType
+        ) -> tuple[ValuePayload, float]:
+            value = values.get(physical_key, NO_VALUE)
+
+            if self._is_cache_miss(value, representative_key):
+                # dogpile.core understands a 0 here as
+                # "the value is not available", e.g.
+                # _has_value() will return False.
+                return value.payload, 0
+
+            ct = cast(CachedValue, value).metadata["ct"]
+            if self.region_invalidator.is_soft_invalidated(ct):
+                if expiration_time is None:
+                    raise exception.DogpileCacheException(
+                        "Non-None expiration time required "
+                        "for soft invalidation"
+                    )
+                ct = time.time() - expiration_time - 0.0001
+
+            return value.payload, ct
+
+        def gen_value() -> ValuePayload:
+            raise NotImplementedError()
+
         try:
+            for physical_key in ordered_physical_keys:
+                representative_key = representative_by_physical[
+                    physical_key
+                ]
+
+                def register_mutex(
+                    mutex: CacheMutex,
+                    physical_key: KeyType = physical_key,
+                ) -> None:
+                    mutexes[physical_key] = mutex
+
+                with Lock(
+                    self._mutex(physical_key),
+                    gen_value,
+                    partial(
+                        get_value, physical_key, representative_key
+                    ),
+                    expiration_time,
+                    async_creator=register_mutex,
+                ):
+                    pass
+
             if mutexes:
-                # sort the keys, the idea is to prevent deadlocks.
-                # though haven't been able to simulate one anyway.
-                keys_to_get = sorted(mutexes)
+                generation_physical_keys = sorted(
+                    mutexes,
+                    key=lambda physical_key: representative_by_physical[
+                        physical_key
+                    ],
+                )
+                keys_to_get = [
+                    representative_by_physical[physical_key]
+                    for physical_key in generation_physical_keys
+                ]
 
                 with self._log_time(keys_to_get):
                     new_values = creator(*keys_to_get)
 
                 values_w_created = {
-                    orig_to_mangled[k]: self._value(v)
-                    for k, v in zip(keys_to_get, new_values)
+                    physical_key: self._value(value)
+                    for physical_key, value in zip(
+                        generation_physical_keys, new_values
+                    )
                 }
 
                 if (
@@ -1249,7 +1298,11 @@ class CacheRegion:
                     )
 
                 values.update(values_w_created)
-            return [values[orig_to_mangled[k]].payload for k in keys]
+
+            return [
+                values[physical_key].payload
+                for physical_key in physical_keys_for_input
+            ]
         finally:
             for mutex in mutexes.values():
                 mutex.release()
