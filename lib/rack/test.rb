@@ -101,6 +101,7 @@ module Rack
         @app = app
         @after_request = []
         @default_host = default_host
+        @request_depth = 0
         @last_request = nil
         @last_response = nil
         clear_cookies
@@ -370,19 +371,36 @@ module Rack
       # Submit the request with the given URI and rack environment to
       # the mock session.  Returns and potentially yields the last response.
       def process_request(uri, env)
+        nested_request = @request_depth > 0
+        previous_request = @last_request
+        previous_response = @last_response
+        @request_depth += 1
+
+        if nested_request
+          @last_request = nil
+          @last_response = nil
+        end
+
         env['HTTP_COOKIE'] ||= cookie_jar.for(uri)
         @last_request = Rack::Request.new(env)
         status, headers, body = @app.call(env).to_a
 
-        @last_response = MockResponse.new(status, headers, body, env['rack.errors'].flush)
+        response = MockResponse.new(status, headers, body, env['rack.errors'].flush)
+        @last_response = response
         close_body(body)
-        cookie_jar.merge(last_response.headers['set-cookie'], uri)
+        cookie_jar.merge(response.headers['set-cookie'], uri)
         @after_request.each(&:call)
-        @last_response.finish
+        response.finish
 
-        yield @last_response if block_given?
+        yield response if block_given?
 
-        @last_response
+        response
+      ensure
+        @request_depth -= 1
+        if nested_request
+          @last_request = previous_request
+          @last_response = previous_response
+        end
       end
 
       # Return the default content type to use when none is given.

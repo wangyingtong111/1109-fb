@@ -664,6 +664,117 @@ describe 'Rack::Test::Session#after_request' do
     get '/'
     count.must_equal 2
   end
+
+  it 'restores the outer request and response after a reentrant request in a callback' do
+    child_response = nil
+
+    rack_mock_session.after_request do
+      if last_request.path_info == '/root'
+        child_response = get('/child')
+      end
+    end
+
+    root_response = get('/root')
+
+    root_response.body.must_equal 'root'
+    last_response.must_be_same_as root_response
+    last_response.body.must_equal 'root'
+    last_request.path_info.must_equal '/root'
+
+    child_response.wont_be_nil
+    child_response.body.must_equal 'child'
+  end
+
+  it 'yields the response of the request that owns the block' do
+    rack_mock_session.after_request do
+      get('/child') if last_request.path_info == '/root'
+    end
+
+    yielded_response = nil
+    get('/root') do |response|
+      yielded_response = response
+    end
+
+    yielded_response.body.must_equal 'root'
+    last_response.body.must_equal 'root'
+  end
+
+  it 'exposes the request being processed to every callback in the round' do
+    observed_paths = []
+
+    2.times do
+      rack_mock_session.after_request do
+        observed_paths << [last_request.path_info, last_response.body]
+      end
+    end
+
+    rack_mock_session.after_request do
+      get('/child') if last_request.path_info == '/root'
+    end
+
+    get('/root')
+
+    observed_paths.must_equal [
+      ['/root', 'root'],
+      ['/root', 'root'],
+      ['/child', 'child'],
+      ['/child', 'child'],
+    ]
+    last_request.path_info.must_equal '/root'
+    last_response.body.must_equal 'root'
+  end
+
+  it 'keeps the same callback working from each request entry point' do
+    observed_bodies = []
+
+    rack_mock_session.after_request do
+      observed_bodies << last_response.body
+      get('/child') if last_request.path_info == '/root'
+    end
+
+    get('/root')
+    observed_bodies.must_equal ['root', 'child']
+
+    get('/child')
+    observed_bodies.must_equal ['root', 'child', 'child']
+    last_response.body.must_equal 'child'
+  end
+
+  it 'preserves the error raised by a child callback and restores the outer observations' do
+    child_error = Class.new(StandardError)
+
+    rack_mock_session.after_request do
+      if last_request.path_info == '/root'
+        get('/child')
+      elsif last_request.path_info == '/child'
+        raise child_error, 'from child callback'
+      end
+    end
+
+    error = proc do
+      get('/root')
+    end.must_raise(child_error)
+
+    error.message.must_equal 'from child callback'
+    last_request.path_info.must_equal '/root'
+    last_response.body.must_equal 'root'
+  end
+
+  it 'preserves the error raised by a parent callback and keeps its observations' do
+    parent_error = Class.new(StandardError)
+
+    rack_mock_session.after_request do
+      raise parent_error, 'from parent callback' if last_request.path_info == '/root'
+    end
+
+    error = proc do
+      get('/root')
+    end.must_raise(parent_error)
+
+    error.message.must_equal 'from parent callback'
+    last_request.path_info.must_equal '/root'
+    last_response.body.must_equal 'root'
+  end
 end
 
 verb_examples = Module.new do

@@ -36,6 +36,14 @@ module Rack
           end
         end
 
+        if path == '/root' && method == 'GET'
+          return [200, {}, ['root']]
+        end
+
+        if path == '/child' && method == 'GET'
+          return [200, {}, ['child']]
+        end
+
         if path == '/redirect' && method == 'GET'
           return [301, { 'location' => '/redirected' }, []]
         end

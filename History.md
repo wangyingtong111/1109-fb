@@ -1,3 +1,12 @@
+## Unreleased
+
+* Bug fixes:
+  * Make `Rack::Test::Session#process_request` reentrant so requests
+    issued from an `after_request` callback no longer overwrite the
+    outer request's `last_request` and `last_response`. Each request
+    keeps its own response object, and the session observations are
+    restored to the outer request once the nested request completes.
+
 ## 2.3.0 / 2026-10-21
 
 * Bug fixes:
