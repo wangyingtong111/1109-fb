@@ -14,8 +14,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import argparse
+import dataclasses
+import enum
+import json
 import logging
-from typing import Dict, List, cast
+from typing import Any, Dict, List, Optional, cast
 
 import requests
 from rich import print
@@ -27,6 +30,166 @@ from twine import settings
 from twine import utils
 
 logger = logging.getLogger(__name__)
+
+
+class UploadStatus(enum.Enum):
+    """The outcome of a single distribution upload."""
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    SKIPPED = "skipped"
+    REJECTED = "rejected"
+
+
+@dataclasses.dataclass
+class UploadRecord:
+    """Machine-readable progress of a single distribution."""
+
+    filename: str
+    status: UploadStatus = UploadStatus.PENDING
+    version: Optional[str] = None
+    error: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize the record to plain JSON-compatible data."""
+        return {
+            "filename": self.filename,
+            "status": self.status.value,
+            "version": self.version,
+            "error": self.error,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "UploadRecord":
+        """Restore a record from data produced by :meth:`to_dict`."""
+        return cls(
+            filename=data["filename"],
+            status=UploadStatus(data["status"]),
+            version=data.get("version"),
+            error=data.get("error"),
+        )
+
+
+class UploadProgress:
+    """Machine-readable progress of an upload run, usable for recovery.
+
+    Records are kept in input order. Pass an instance to :func:`upload` to
+    have it filled in as distributions are uploaded; the report is updated
+    in place, so it reflects the work done even when ``upload`` raises.
+
+    Serialize the report with :meth:`to_json` and restore it later with
+    :meth:`from_json` to resume an interrupted run via :func:`resume_upload`.
+    """
+
+    def __init__(
+        self,
+        repository_url: Optional[str] = None,
+        filenames: Optional[List[str]] = None,
+    ) -> None:
+        self.repository_url = repository_url
+        self._records = [UploadRecord(filename) for filename in filenames or []]
+
+    @property
+    def records(self) -> List[UploadRecord]:
+        """The per-distribution records, in input order."""
+        return list(self._records)
+
+    def record(self, filename: str) -> UploadRecord:
+        """Return the record for ``filename``."""
+        for record in self._records:
+            if record.filename == filename:
+                return record
+        raise KeyError(filename)
+
+    def prepare(self, repository_url: str, filenames: List[str]) -> None:
+        """Initialize a fresh report, or verify a restored one before resuming.
+
+        A report restored from a previous run is only reused when it targets
+        the same repository and the same distribution files, in the same
+        order.
+
+        :raises twine.exceptions.InvalidDistribution:
+            The report was created for a different repository or different
+            distribution files.
+        """
+        if self.repository_url is None:
+            self.repository_url = repository_url
+            self._records = [UploadRecord(filename) for filename in filenames]
+            return
+
+        if self.repository_url != repository_url:
+            raise exceptions.InvalidDistribution(
+                "Cannot resume upload: progress report targets "
+                f"{self.repository_url}, not {repository_url}"
+            )
+        if [record.filename for record in self._records] != filenames:
+            raise exceptions.InvalidDistribution(
+                "Cannot resume upload: progress report does not match the "
+                "given distribution files"
+            )
+
+    def needs_upload(self, filename: str) -> bool:
+        """Whether the distribution still needs to be uploaded."""
+        return self.record(filename).status in (
+            UploadStatus.PENDING,
+            UploadStatus.REJECTED,
+        )
+
+    def remaining(self) -> List[str]:
+        """The filenames still needing upload, in input order."""
+        return [
+            record.filename
+            for record in self._records
+            if self.needs_upload(record.filename)
+        ]
+
+    def mark_accepted(self, package: package_file.PackageFile) -> None:
+        """Record that the package was accepted by the repository."""
+        record = self.record(package.filename)
+        record.status = UploadStatus.ACCEPTED
+        record.version = package.version
+        record.error = None
+
+    def mark_skipped(self, package: package_file.PackageFile) -> None:
+        """Record that the package was skipped because it already exists."""
+        record = self.record(package.filename)
+        record.status = UploadStatus.SKIPPED
+        record.version = package.version
+        record.error = None
+
+    def mark_rejected(
+        self, package: package_file.PackageFile, error: Exception
+    ) -> None:
+        """Record that the repository refused the package."""
+        record = self.record(package.filename)
+        record.status = UploadStatus.REJECTED
+        record.error = str(error)
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize the report to plain JSON-compatible data."""
+        return {
+            "repository": self.repository_url,
+            "distributions": [record.to_dict() for record in self._records],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "UploadProgress":
+        """Restore a report from data produced by :meth:`to_dict`."""
+        progress = cls(repository_url=data["repository"])
+        progress._records = [
+            UploadRecord.from_dict(distribution)
+            for distribution in data["distributions"]
+        ]
+        return progress
+
+    def to_json(self) -> str:
+        """Serialize the report to a JSON string."""
+        return json.dumps(self.to_dict(), indent=2)
+
+    @classmethod
+    def from_json(cls, payload: str) -> "UploadProgress":
+        """Restore a report from a JSON string produced by :meth:`to_json`."""
+        return cls.from_dict(json.loads(payload))
 
 
 def skip_upload(
@@ -102,7 +265,11 @@ def _make_package(
     return package
 
 
-def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
+def upload(
+    upload_settings: settings.Settings,
+    dists: List[str],
+    progress: Optional[UploadProgress] = None,
+) -> None:
     """Upload one or more distributions to a repository, and display the progress.
 
     If a package already exists on the repository, most repositories will return an
@@ -112,12 +279,19 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
     For known repositories (like PyPI), the web URLs of successfully uploaded packages
     will be displayed.
 
+    If ``progress`` is given, it is updated in place as each distribution is
+    accepted, skipped, or rejected, so that an interrupted run can be
+    inspected and later resumed with :func:`resume_upload`. Distributions the
+    report already considers done are not uploaded again.
+
     :param upload_settings:
         The configured options related to uploading to a repository.
     :param dists:
         The distribution files to upload to the repository. This can also include
         ``.asc`` and ``.attestation`` files, which will be added to their respective
         file uploads.
+    :param progress:
+        An optional :class:`UploadProgress` report to fill in or resume from.
 
     :raises twine.exceptions.TwineException:
         The upload failed due to a configuration error.
@@ -143,6 +317,10 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
     dists = commands._find_dists(dists)
     # Determine if the user has passed in pre-signed distributions or any attestations.
     uploads, signatures, attestations_by_dist = commands._split_inputs(dists)
+
+    if progress is None:
+        progress = UploadProgress()
+    progress.prepare(repository_url, uploads)
 
     print(f"Uploading distributions to {utils.sanitize_url(repository_url)}")
 
@@ -183,6 +361,13 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
         )
 
     for package in packages_to_upload:
+        if not progress.needs_upload(package.filename):
+            logger.info(
+                f"Skipping {package.basefilename} "
+                "(already uploaded in a previous run)"
+            )
+            continue
+
         skip_message = (
             f"Skipping {package.basefilename} because it appears to already exist"
         )
@@ -192,6 +377,7 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
         #       URL for no reason.
         if upload_settings.skip_existing and repository.package_is_uploaded(package):
             logger.warning(skip_message)
+            progress.mark_skipped(package)
             continue
 
         resp = repository.upload(package)
@@ -204,17 +390,25 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
         # by PyPI should never happen in reality. This should catch malicious
         # redirects as well.
         if resp.is_redirect:
-            raise exceptions.RedirectDetected.from_args(
+            error = exceptions.RedirectDetected.from_args(
                 utils.sanitize_url(repository_url),
                 utils.sanitize_url(resp.headers["location"]),
             )
+            progress.mark_rejected(package, error)
+            raise error
 
         if skip_upload(resp, upload_settings.skip_existing, package):
             logger.warning(skip_message)
+            progress.mark_skipped(package)
             continue
 
-        utils.check_status_code(resp, upload_settings.verbose)
+        try:
+            utils.check_status_code(resp, upload_settings.verbose)
+        except Exception as err:
+            progress.mark_rejected(package, err)
+            raise
 
+        progress.mark_accepted(package)
         uploaded_packages.append(package)
 
     release_urls = repository.release_urls(uploaded_packages)
@@ -226,6 +420,36 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
     # Bug 28. Try to silence a ResourceWarning by clearing the connection
     # pool.
     repository.close()
+
+
+def resume_upload(
+    upload_settings: settings.Settings,
+    dists: List[str],
+    progress: UploadProgress,
+) -> None:
+    """Resume an interrupted upload, re-attempting only unfinished distributions.
+
+    The ``progress`` report (typically restored with
+    :meth:`UploadProgress.from_json`) is first checked against the configured
+    repository and the given distribution files. Distributions already
+    accepted by, or known to exist on, the repository are skipped; pending
+    and rejected distributions are uploaded again, updating ``progress`` in
+    place.
+
+    :param upload_settings:
+        The configured options related to uploading to a repository.
+    :param dists:
+        The same distribution files as the interrupted upload.
+    :param progress:
+        The progress report from the interrupted upload.
+
+    :raises twine.exceptions.InvalidDistribution:
+        The report was created for a different repository or different
+        distribution files.
+    :raises requests.HTTPError:
+        The repository responded with an error.
+    """
+    return upload(upload_settings, dists, progress=progress)
 
 
 def main(args: List[str]) -> None:

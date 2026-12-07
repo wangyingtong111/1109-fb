@@ -586,3 +586,161 @@ def test_upload_warns_attestations_non_pypi(upload_settings, caplog, stub_respon
         "failures, remove the --attestations flag and re-try this command"
         in caplog.messages
     )
+
+
+@pytest.fixture
+def error_response():
+    """Mock a repository response rejecting an upload."""
+    reason = "Invalid or non-existent authentication information"
+    return pretend.stub(
+        is_redirect=False,
+        url="https://test.pypi.org/legacy/",
+        status_code=403,
+        reason=reason,
+        text=reason,
+        raise_for_status=pretend.raiser(
+            requests.HTTPError(f"403 Client Error: {reason}")
+        ),
+    )
+
+
+def test_progress_records_accepted_rejected_pending(
+    upload_settings, stub_response, error_response
+):
+    """Record per-distribution progress when an upload fails partway through."""
+    dists = [
+        helpers.WHEEL_FIXTURE,
+        helpers.NEW_WHEEL_FIXTURE,
+        helpers.SDIST_FIXTURE,
+    ]
+
+    # The first upload succeeds, the second is rejected, the third never sent
+    responses = iter([stub_response, error_response])
+    stub_repository = pretend.stub(
+        upload=pretend.call_recorder(lambda package: next(responses)),
+        close=lambda: None,
+        release_urls=lambda packages: set(),
+    )
+    upload_settings.create_repository = lambda: stub_repository
+
+    progress = upload.UploadProgress()
+    with pytest.raises(requests.HTTPError):
+        upload.upload(upload_settings, dists, progress=progress)
+
+    # Only the first two distributions were actually sent
+    assert len(stub_repository.upload.calls) == 2
+
+    # The report keeps the input order and the per-distribution outcomes
+    records = progress.records
+    assert [record.filename for record in records] == dists
+    assert [record.status for record in records] == [
+        upload.UploadStatus.ACCEPTED,
+        upload.UploadStatus.REJECTED,
+        upload.UploadStatus.PENDING,
+    ]
+    assert records[0].version == "4.0.2"
+    assert records[0].error is None
+    assert "403 Client Error" in records[1].error
+    assert records[2].version is None
+    assert records[2].error is None
+
+
+def test_progress_records_skipped(upload_settings, stub_repository):
+    """Record distributions skipped because they already exist."""
+    upload_settings.skip_existing = True
+
+    # Short-circuit the upload
+    stub_repository.package_is_uploaded = lambda package: True
+
+    progress = upload.UploadProgress()
+    result = upload.upload(
+        upload_settings, [helpers.WHEEL_FIXTURE], progress=progress
+    )
+    assert result is None
+
+    record = progress.record(helpers.WHEEL_FIXTURE)
+    assert record.status == upload.UploadStatus.SKIPPED
+    assert record.version == "4.0.2"
+
+    assert len(stub_repository.upload.calls) == 0
+
+
+def test_resume_upload_continues_remaining(
+    upload_settings, stub_response, error_response, capsys
+):
+    """Re-attempt only the distributions still needing upload."""
+    dists = [
+        helpers.WHEEL_FIXTURE,
+        helpers.NEW_WHEEL_FIXTURE,
+        helpers.SDIST_FIXTURE,
+    ]
+
+    # First run: first accepted, second rejected, third never sent
+    responses = iter([stub_response, error_response])
+    stub_repository = pretend.stub(
+        upload=pretend.call_recorder(lambda package: next(responses)),
+        close=lambda: None,
+        release_urls=lambda packages: set(),
+    )
+    upload_settings.create_repository = lambda: stub_repository
+
+    progress = upload.UploadProgress()
+    with pytest.raises(requests.HTTPError):
+        upload.upload(upload_settings, dists, progress=progress)
+
+    # The serialized report is the hand-off to another recovery round
+    restored = upload.UploadProgress.from_json(progress.to_json())
+    assert restored.repository_url == progress.repository_url
+    assert restored.remaining() == [
+        helpers.NEW_WHEEL_FIXTURE,
+        helpers.SDIST_FIXTURE,
+    ]
+
+    # Second run: the repository now accepts everything
+    stub_repository = pretend.stub(
+        upload=pretend.call_recorder(lambda package: stub_response),
+        close=lambda: None,
+        release_urls=lambda packages: {RELEASE_URL, NEW_RELEASE_URL},
+    )
+    upload_settings.create_repository = lambda: stub_repository
+
+    result = upload.resume_upload(upload_settings, dists, restored)
+    assert result is None
+
+    # Only the distributions still needing upload were actually sent
+    sent = [call.args[0].filename for call in stub_repository.upload.calls]
+    assert sent == [helpers.NEW_WHEEL_FIXTURE, helpers.SDIST_FIXTURE]
+
+    assert all(
+        record.status == upload.UploadStatus.ACCEPTED for record in restored.records
+    )
+
+    # Release URLs are still displayed in the existing format
+    captured = capsys.readouterr()
+    assert RELEASE_URL in captured.out
+    assert NEW_RELEASE_URL in captured.out
+
+
+def test_resume_upload_verifies_repository_and_dists(
+    make_settings, upload_settings, stub_response
+):
+    """Refuse to resume against a different repository or different files."""
+    dists = [helpers.WHEEL_FIXTURE]
+
+    progress = upload.UploadProgress()
+    result = upload.upload(upload_settings, dists, progress=progress)
+    assert result is None
+
+    # Different distribution files than the recorded run
+    with pytest.raises(exceptions.InvalidDistribution, match="distribution files"):
+        upload.resume_upload(upload_settings, [helpers.NEW_WHEEL_FIXTURE], progress)
+
+    # Different target repository than the recorded run
+    other_settings = make_settings("""
+        [pypi]
+        repository: https://example.com/other-index/
+        username:foo
+        password:bar
+        """)
+    with pytest.raises(exceptions.InvalidDistribution, match="progress report targets"):
+        upload.resume_upload(other_settings, dists, progress)
