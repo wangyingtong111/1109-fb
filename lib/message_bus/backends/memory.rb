@@ -64,19 +64,33 @@ module MessageBus
         end
 
         def add(channel, value, max_backlog_age:)
+          # Take ownership of the published string. The publisher is free to
+          # keep mutating its own buffer afterwards without changing what the
+          # bus has accepted, and the copy stored below stays independent of
+          # every string handed back to readers.
+          value = value.dup
           listeners = nil
           id = nil
+          payload = nil
+
           sync do
-            id = @global_id += 1
+            # Encode inside the critical section, before committing the id or
+            # touching any backlog. A failure here aborts the publication
+            # atomically: no id is consumed and no backlog entry is written,
+            # so there is never an undeliverable phantom message.
+            id = @global_id + 1
+            payload = build_message(id, channel, value).encode
+
+            @global_id = id
             channel_object = chan(channel)
             channel_object.backlog << [id, value, Time.now]
-            if max_backlog_age
-              channel_object.ttl = max_backlog_age
-            end
+            channel_object.ttl = max_backlog_age if max_backlog_age
             listeners = @listeners.dup
           end
-          msg = MessageBus::Message.new id, id, channel, value
-          payload = msg.encode
+
+          # Delivery stays outside the mutex. Subscribers are pushed the same
+          # globally ordered payloads, but a slow callback can never block or
+          # serialize another publication.
           listeners.each { |l| l.push(payload) }
           id
         end
@@ -106,19 +120,28 @@ module MessageBus
         end
 
         def backlog(channel, backlog_id)
-          sync { chan(channel).backlog.select { |id, _| id > backlog_id } }
+          sync do
+            chan(channel).backlog.select { |id, _| id > backlog_id }.map do |id, value, published_at|
+              [id, value.dup, published_at]
+            end
+          end
         end
 
         def global_backlog(backlog_id)
           sync do
             @channels.dup.flat_map do |channel_name, channel|
-              channel.backlog.select { |id, _| id > backlog_id }.map { |id, value| [id, channel_name, value] }
+              channel.backlog.select { |id, _| id > backlog_id }.map do |id, value|
+                [id, channel_name, value.dup]
+              end
             end.sort
           end
         end
 
         def get_value(channel, id)
-          sync { chan(channel).backlog.find { |i, _| i == id }[1] }
+          sync do
+            entry = chan(channel).backlog.find { |i, _| i == id }
+            entry && entry[1].dup
+          end
         end
 
         # Dangerous, drops the message_bus table containing the backlog if it exists.
@@ -179,6 +202,12 @@ module MessageBus
         end
 
         private
+
+        # Indirection kept small so a single client instance can be given a
+        # local encoding stand-in in tests without monkey-patching Message.
+        def build_message(id, channel, value)
+          MessageBus::Message.new(id, id, channel, value)
+        end
 
         def chan(channel)
           @channels[channel] ||= Channel.new(ttl: @max_backlog_age)
