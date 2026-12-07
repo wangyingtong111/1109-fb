@@ -851,6 +851,137 @@ class TestConvert(BaseTestCase, unittest.TestCase):
         self.assertEqual(bench3.get_values(), (1.0, 2.0, 3.0, 5.0))
         self.assertEqual(bench4.get_values(), (1.0, 3.0, 5.0))
 
+    def test_remove_metadata_selected_runs(self):
+        # two runs of the same benchmark share a node tag; another benchmark
+        # carries a different tag
+        run1 = pyperf.Run([1.0, 1.1],
+                          metadata={'name': 'main', 'unit': 'second',
+                                    'tags': ['node1']},
+                          collect_metadata=False)
+        run2 = pyperf.Run([2.0, 2.1],
+                          metadata={'name': 'main', 'unit': 'second',
+                                    'tags': ['node1']},
+                          collect_metadata=False)
+        main = pyperf.Benchmark([run1, run2])
+        other = pyperf.Benchmark([
+            pyperf.Run([3.0],
+                       metadata={'name': 'other', 'tags': ['other']},
+                       collect_metadata=False)
+        ])
+        suite = pyperf.BenchmarkSuite([main, other])
+
+        with tests.temporary_directory() as tmpdir:
+            filename = os.path.join(tmpdir, 'test.json')
+            output = os.path.join(tmpdir, 'export.json')
+            suite.dump(filename)
+
+            # only remove the tag from run 1 of the main benchmark
+            self.run_command('convert', filename,
+                             '--remove-metadata', 'tags',
+                             '--metadata-benchmark', 'main',
+                             '--runs', '1',
+                             '-o', output)
+
+            # read the export back the old file-based way
+            exported = pyperf.BenchmarkSuite.load(output)
+
+        exported_main = exported.get_benchmark('main')
+        self.assertNotIn('tags',
+                         exported_main.get_runs()[0].get_metadata())
+        self.assertEqual(
+            exported_main.get_runs()[1].get_metadata()['tags'], ['node1'])
+        self.assertEqual(
+            exported.get_benchmark('other').get_runs()[0]
+            .get_metadata()['tags'],
+            ['other'])
+
+        # measurements, sample count and unit are preserved
+        self.assertEqual(exported_main.get_values(), main.get_values())
+        self.assertEqual(exported_main.get_nvalue(), main.get_nvalue())
+        self.assertEqual(exported_main.get_unit(), 'second')
+
+        # appending a new run must not bring the deleted tag back
+        extra = pyperf.Benchmark([
+            pyperf.Run([9.0],
+                       metadata={'name': 'main', 'unit': 'second',
+                                 'tags': ['node1']},
+                       collect_metadata=False)
+        ])
+        exported.add_runs(extra)
+        exported_main = exported.get_benchmark('main')
+        self.assertEqual(len(exported_main.get_runs()), 3)
+        self.assertNotIn('tags',
+                         exported_main.get_runs()[0].get_metadata())
+        self.assertEqual(
+            exported_main.get_runs()[2].get_metadata()['tags'], ['node1'])
+
+        # the original suite is still queryable with both original runs
+        original_main = suite.get_benchmark('main')
+        self.assertEqual(len(original_main.get_runs()), 2)
+        self.assertEqual(
+            original_main.get_runs()[0].get_metadata()['tags'], ['node1'])
+
+    def test_remove_metadata_stdout_and_stats(self):
+        bench = self.create_bench(
+            (1.0, 2.0), metadata={'name': 'bench', 'tags': ['node1']})
+
+        with tests.temporary_directory() as tmpdir:
+            filename = os.path.join(tmpdir, 'test.json')
+            bench.dump(filename)
+
+            stdout = self.run_command('convert', filename,
+                                      '--remove-metadata', 'tags',
+                                      '--stdout')
+            exported = pyperf.Benchmark.loads(stdout)
+
+            export_file = os.path.join(tmpdir, 'export.json')
+            with open(export_file, 'w', encoding='utf-8') as fp:
+                fp.write(stdout)
+            stats = self.run_command('stats', '-q', export_file)
+
+        for run in exported.get_runs():
+            self.assertNotIn('tags', run.get_metadata())
+        self.assertEqual(exported.get_nvalue(), 2)
+        self.assertIn('Total number of values: 2', stats)
+
+    def test_rename_metadata_selected_runs(self):
+        runs = [
+            pyperf.Run([1.0],
+                       metadata={'name': 'bench', 'node_name': 'h1'},
+                       collect_metadata=False),
+            pyperf.Run([2.0],
+                       metadata={'name': 'bench', 'node_name': 'h1'},
+                       collect_metadata=False),
+        ]
+        bench = pyperf.Benchmark(runs)
+
+        with tests.temporary_directory() as tmpdir:
+            filename = os.path.join(tmpdir, 'test.json')
+            bench.dump(filename)
+
+            stdout = self.run_command('convert', filename,
+                                      '--rename-metadata',
+                                      'node_name=host_label',
+                                      '--runs', '1', '--stdout')
+
+        exported = pyperf.Benchmark.loads(stdout)
+        first = exported.get_runs()[0].get_metadata()
+        second = exported.get_runs()[1].get_metadata()
+        self.assertNotIn('node_name', first)
+        self.assertEqual(first['host_label'], 'h1')
+        self.assertEqual(second['node_name'], 'h1')
+
+    def test_rename_metadata_bad_syntax(self):
+        bench = self.create_bench((1.0,))
+        with tests.temporary_directory() as tmpdir:
+            filename = os.path.join(tmpdir, 'test.json')
+            bench.dump(filename)
+            cmd = [sys.executable, '-m', 'pyperf', 'convert', filename,
+                   '--rename-metadata', 'garbage', '--stdout']
+            proc = tests.get_output(cmd)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('OLD_NAME=NEW_NAME', proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

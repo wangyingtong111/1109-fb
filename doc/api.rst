@@ -98,6 +98,25 @@ Run class
 
       See :ref:`Metadata <metadata>`.
 
+   .. method:: remove_metadata(name: str) -> Run
+
+      Return a new run without the metadata key *name*. The key is removed
+      for real, no placeholder value is kept. If the run has no *name*
+      metadata, the run itself is returned.
+
+      .. versionadded:: 2.12
+
+   .. method:: rename_metadata(old_name: str, new_name: str) -> Run
+
+      Return a new run where the metadata key *old_name* is renamed to
+      *new_name*. The value is moved under the new key and the old key
+      disappears. If the run has no *old_name* metadata, the run itself is
+      returned. The resulting metadata is validated, so an unsupported rename
+      raises :exc:`ValueError` rather than producing data which cannot be
+      loaded back.
+
+      .. versionadded:: 2.12
+
    .. method:: get_loops() -> int
 
       Get the number of outer loop iterations from metadata.
@@ -168,6 +187,27 @@ Benchmark class
 
       See :meth:`BenchmarkSuite.add_runs` method and :func:`add_runs`
       function.
+
+   .. method:: remove_metadata(name: str, runs=None) -> BenchmarkSuite
+
+      Return a new suite where the metadata key *name* is removed from the
+      selected runs of every benchmark. *runs* is an iterable of zero-based
+      run indices or a single integer; when it is ``None`` (the default) the
+      key is removed from every run. Every benchmark must contain all
+      selected run indices. The original suite is not modified.
+
+      .. versionadded:: 2.12
+
+   .. method:: rename_metadata(old_name: str, new_name: str, runs=None) -> BenchmarkSuite
+
+      Return a new suite where the metadata key *old_name* is renamed to
+      *new_name* in the selected runs of every benchmark. *runs* is an
+      iterable of zero-based run indices or a single integer; when it is
+      ``None`` (the default) the key is renamed in every run. Every
+      benchmark must contain all selected run indices. The original suite is
+      not modified.
+
+      .. versionadded:: 2.12
 
    .. method:: dump(file, compact=True, replace=False)
 
@@ -366,6 +406,30 @@ Benchmark class
       an exception is raised.
 
       See :ref:`Metadata <metadata>`.
+
+   .. method:: remove_metadata(name: str, runs=None) -> Benchmark
+
+      Return a new benchmark where the metadata key *name* is removed from
+      the selected runs. *runs* is an iterable of zero-based run indices or a
+      single integer; when it is ``None`` (the default) the key is removed
+      from every run. Runs which are not selected keep their metadata, even
+      when they hold the same value. The original benchmark is not modified;
+      run values, warmups and units are preserved. The key is removed for
+      real, no placeholder value is kept, so the value is not restored when
+      the exported benchmark is loaded again or extended with new runs.
+
+      .. versionadded:: 2.12
+
+   .. method:: rename_metadata(old_name: str, new_name: str, runs=None) -> Benchmark
+
+      Return a new benchmark where the metadata key *old_name* is renamed to
+      *new_name* in the selected runs. *runs* is an iterable of zero-based
+      run indices or a single integer; when it is ``None`` (the default) the
+      key is renamed in every run. Runs which are not selected keep
+      *old_name* unchanged. The original benchmark is not modified; run
+      values, warmups and units are preserved.
+
+      .. versionadded:: 2.12
 
 
 BenchmarkSuite class

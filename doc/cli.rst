@@ -700,6 +700,10 @@ Convert or modify a benchmark suite::
         [--extract-metadata=NAME]
         [--remove-all-metadata]
         [--update-metadata=METADATA]
+        [--remove-metadata=NAME]
+        [--rename-metadata=OLD_NAME=NEW_NAME]
+        [--runs=RUNS]
+        [--metadata-benchmark=NAME]
         input_filename.json
         (-o output_filename.json/--output=output_filename.json
         | --stdout)
@@ -721,6 +725,25 @@ Operations:
   ``unit``.
 * ``--update-metadata=METADATA``: Update metadata: ``METADATA`` is a
   comma-separated list of ``KEY=VALUE``
+* ``--remove-metadata=NAME``: Remove the metadata key ``NAME`` from the
+  selected runs. The option can be specified multiple times. By default all
+  runs are modified; use ``--runs`` to select runs and
+  ``--metadata-benchmark`` to limit the change to specific benchmarks. The
+  key is removed for real (no placeholder is kept), and the deletion survives
+  loading the exported file again or appending new runs.
+* ``--rename-metadata=OLD_NAME=NEW_NAME``: Rename the metadata key
+  ``OLD_NAME`` to ``NEW_NAME`` in the selected runs. The option can be
+  specified multiple times. Use ``--runs`` and ``--metadata-benchmark`` to
+  limit the change. An unsupported rename (for example moving a list value to
+  an unregistered key) raises an error instead of writing unloadable data.
+* ``--runs=RUNS``: Only apply ``--remove-metadata`` and
+  ``--rename-metadata`` to runs ``RUNS``. ``RUNS`` is a list of runs
+  separated by commas, it can include a range using format ``first-last``
+  which includes ``first`` and ``last`` values. Example: ``1-3,7``
+  (1, 2, 3, 7). By default, all runs are modified.
+* ``--metadata-benchmark=NAME``: Only apply ``--remove-metadata`` and
+  ``--rename-metadata`` to the benchmark called ``NAME``. The option can be
+  specified multiple times. By default, all benchmarks are modified.
 
 Options:
 

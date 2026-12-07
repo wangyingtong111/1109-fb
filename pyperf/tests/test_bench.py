@@ -1,6 +1,8 @@
 import datetime
 import errno
 import gzip
+import io
+import json
 import unittest
 
 import pyperf
@@ -365,6 +367,156 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bench.update_metadata({'inner_loops': 8})
 
+    def test_remove_metadata_selected_runs(self):
+        # Two runs share the same node tag; remove it only from the first run
+        runs = [
+            create_run([1.0], metadata={'tags': ['node1'], 'unit': 'byte'}),
+            create_run([2.0], metadata={'tags': ['node1'], 'unit': 'byte'}),
+        ]
+        bench = pyperf.Benchmark(runs)
+
+        exported = bench.remove_metadata('tags', runs=[0])
+
+        # the original benchmark is left untouched
+        self.assertEqual(bench.get_runs()[0].get_metadata()['tags'],
+                         ['node1'])
+
+        # the key is really gone for the first run, kept for the second run
+        self.assertNotIn('tags', exported.get_runs()[0].get_metadata())
+        self.assertEqual(exported.get_runs()[1].get_metadata()['tags'],
+                         ['node1'])
+
+        # measurements, sample count and unit are preserved
+        self.assertEqual(exported.get_values(), bench.get_values())
+        self.assertEqual(exported.get_nvalue(), bench.get_nvalue())
+        self.assertEqual(exported.get_unit(), bench.get_unit())
+
+    def test_remove_metadata_roundtrip_and_append(self):
+        runs = [
+            create_run([1.0, 1.1], metadata={'tags': ['node1']}),
+            create_run([2.0, 2.1], metadata={'tags': ['node1']}),
+        ]
+        bench = pyperf.Benchmark(runs)
+        other_run = pyperf.Run([3.0],
+                               metadata={'name': 'other',
+                                         'tags': ['other']},
+                               collect_metadata=False)
+        other = pyperf.Benchmark([other_run])
+        suite = pyperf.BenchmarkSuite([bench, other])
+
+        exported_bench = bench.remove_metadata('tags', runs=[0])
+        exported = pyperf.BenchmarkSuite([exported_bench, other])
+
+        with tests.temporary_file() as filename:
+            exported.dump(filename)
+
+            # old-style load from a file
+            loaded = pyperf.BenchmarkSuite.load(filename)
+
+        loaded_bench = loaded.get_benchmark('bench')
+        self.assertNotIn('tags',
+                         loaded_bench.get_runs()[0].get_metadata())
+        self.assertEqual(loaded_bench.get_runs()[1].get_metadata()['tags'],
+                         ['node1'])
+        # the other benchmark is unchanged
+        self.assertEqual(
+            loaded.get_benchmark('other').get_runs()[0]
+            .get_metadata()['tags'],
+            ['other'])
+
+        # appending a new run must not resurrect the deleted value
+        new_run = create_run([9.0], metadata={'tags': ['node1']})
+        loaded.add_runs(pyperf.Benchmark([new_run]))
+        loaded_bench = loaded.get_benchmark('bench')
+        self.assertEqual(len(loaded_bench.get_runs()), 3)
+        self.assertNotIn('tags',
+                         loaded_bench.get_runs()[0].get_metadata())
+        self.assertEqual(loaded_bench.get_runs()[1].get_metadata()['tags'],
+                         ['node1'])
+        self.assertEqual(loaded_bench.get_runs()[2].get_metadata()['tags'],
+                         ['node1'])
+        self.assertEqual(loaded_bench.get_values(),
+                         (1.0, 1.1, 2.0, 2.1, 9.0))
+
+        # the original suite can still be queried as before
+        original = suite.get_benchmark('bench')
+        self.assertEqual(len(original.get_runs()), 2)
+        self.assertEqual(original.get_runs()[0].get_metadata()['tags'],
+                         ['node1'])
+
+    def test_remove_metadata_does_not_hoist_key(self):
+        runs = [
+            create_run([1.0], metadata={'tags': ['node1']}),
+            create_run([2.0], metadata={'tags': ['node1']}),
+        ]
+        bench = pyperf.Benchmark(runs)
+        exported = bench.remove_metadata('tags', runs=[0])
+
+        fp = io.StringIO()
+        exported.dump(fp)
+        data = json.loads(fp.getvalue())
+
+        # the key must not be promoted to a common metadata level where it
+        # would be restored on load
+        self.assertNotIn('tags', data.get('metadata', {}))
+        self.assertNotIn('tags',
+                         data['benchmarks'][0].get('metadata', {}))
+
+    def test_remove_metadata_all_runs_and_missing_key(self):
+        runs = [create_run([1.0], metadata={'tags': ['node1']})]
+        bench = pyperf.Benchmark(runs)
+
+        exported = bench.remove_metadata('tags')
+        self.assertNotIn('tags', exported.get_runs()[0].get_metadata())
+
+        # removing an absent key is a no-op returning the same run
+        unchanged = exported.remove_metadata('missing')
+        self.assertIs(unchanged.get_runs()[0], exported.get_runs()[0])
+
+    def test_remove_metadata_invalid_run(self):
+        bench = pyperf.Benchmark([create_run([1.0])])
+        with self.assertRaises(IndexError):
+            bench.remove_metadata('tags', runs=[1])
+        with self.assertRaises(IndexError):
+            bench.remove_metadata('tags', runs=[-1])
+
+    def test_rename_metadata_selected_runs(self):
+        runs = [
+            create_run([1.0], metadata={'node_name': 'h1'}),
+            create_run([2.0], metadata={'node_name': 'h1'}),
+        ]
+        bench = pyperf.Benchmark(runs)
+
+        exported = bench.rename_metadata('node_name', 'host_label',
+                                         runs=[0])
+        first = exported.get_runs()[0].get_metadata()
+        second = exported.get_runs()[1].get_metadata()
+        self.assertNotIn('node_name', first)
+        self.assertEqual(first['host_label'], 'h1')
+        self.assertEqual(second['node_name'], 'h1')
+        self.assertNotIn('host_label', second)
+
+        # measurements are unchanged and the result loads back correctly
+        self.assertEqual(exported.get_values(), bench.get_values())
+        loaded = pyperf.Benchmark.loads(
+            tests.benchmark_as_json(exported))
+        self.assertEqual(
+            loaded.get_runs()[0].get_metadata()['host_label'], 'h1')
+        self.assertEqual(
+            loaded.get_runs()[1].get_metadata()['node_name'], 'h1')
+
+        # original untouched
+        self.assertIn('node_name', bench.get_runs()[0].get_metadata())
+
+    def test_rename_metadata_validates_value(self):
+        # list values are only valid for registered list metadata such as
+        # tags; renaming tags to an unknown name must fail early instead of
+        # writing unloadable data
+        run = create_run([1.0], metadata={'tags': ['node1']})
+        bench = pyperf.Benchmark([run])
+        with self.assertRaises(ValueError):
+            bench.rename_metadata('tags', 'nodes')
+
     def test_stats(self):
         values = [float(value) for value in range(1, 96)]
         run = create_run(values)
@@ -514,6 +666,53 @@ class TestBenchmarkSuite(unittest.TestCase):
         suite = pyperf.BenchmarkSuite(benchmarks)
         self.assertEqual(suite.get_metadata(),
                          {'os': 'linux'})
+
+    def test_suite_remove_metadata_selected_runs(self):
+        bench1 = pyperf.Benchmark([
+            create_run([1.0], metadata={'name': 'a', 'tags': ['x']}),
+            create_run([2.0], metadata={'name': 'a', 'tags': ['x']}),
+        ])
+        bench2 = pyperf.Benchmark([
+            create_run([3.0], metadata={'name': 'b', 'tags': ['y']}),
+        ])
+        suite = pyperf.BenchmarkSuite([bench1, bench2])
+
+        exported = suite.remove_metadata('tags', runs=[0])
+
+        # original suite is not modified
+        self.assertEqual(
+            suite.get_benchmark('a').get_runs()[0].get_metadata()['tags'],
+            ['x'])
+
+        exported_a = exported.get_benchmark('a')
+        self.assertNotIn('tags',
+                         exported_a.get_runs()[0].get_metadata())
+        self.assertEqual(exported_a.get_runs()[1].get_metadata()['tags'],
+                         ['x'])
+        # run index 0 is also selected on the other benchmark
+        self.assertNotIn(
+            'tags',
+            exported.get_benchmark('b').get_runs()[0].get_metadata())
+
+        # an index unknown by a benchmark raises instead of being ignored
+        with self.assertRaises(IndexError):
+            suite.remove_metadata('tags', runs=[1])
+
+    def test_suite_rename_metadata(self):
+        bench1 = pyperf.Benchmark([
+            create_run([1.0], metadata={'name': 'a', 'node_name': 'h'}),
+        ])
+        bench2 = pyperf.Benchmark([
+            create_run([2.0], metadata={'name': 'b', 'node_name': 'h'}),
+        ])
+        suite = pyperf.BenchmarkSuite([bench1, bench2])
+
+        exported = suite.rename_metadata('node_name', 'host_label')
+        for benchmark in exported:
+            self.assertEqual(
+                benchmark.get_runs()[0].get_metadata()['host_label'], 'h')
+            self.assertNotIn(
+                'node_name', benchmark.get_runs()[0].get_metadata())
 
 
 if __name__ == "__main__":

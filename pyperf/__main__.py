@@ -178,6 +178,28 @@ def create_parser():
     cmd.add_argument('--update-metadata', metavar='METADATA',
                      help='Update metadata: METADATA is a comma-separated '
                           'list of KEY=VALUE')
+    cmd.add_argument('--remove-metadata', metavar='NAME',
+                     action='append',
+                     help='Remove the metadata key NAME from the selected '
+                          'runs (all runs by default). Can be specified '
+                          'multiple times. Use --runs to select runs.')
+    cmd.add_argument('--rename-metadata', metavar='OLD_NAME=NEW_NAME',
+                     action='append',
+                     help='Rename the metadata key OLD_NAME to NEW_NAME in '
+                          'the selected runs (all runs by default). Can be '
+                          'specified multiple times. Use --runs to select '
+                          'runs.')
+    cmd.add_argument('--runs', metavar='RUNS',
+                     help='Only apply --remove-metadata and '
+                          '--rename-metadata to runs RUNS (a comma-separated '
+                          'list, ranges are supported, example: 1-3,7). '
+                          'By default, all runs are modified.')
+    cmd.add_argument('--metadata-benchmark', metavar='NAME',
+                     action='append',
+                     help='Only apply --remove-metadata and '
+                          '--rename-metadata to the benchmark called NAME. '
+                          'Can be specified multiple times. By default, all '
+                          'benchmarks are modified.')
 
     # dump
     cmd = subparsers.add_parser('dump', help='Dump the runs')
@@ -693,6 +715,52 @@ def cmd_convert(args):
     if args.remove_all_metadata:
         for benchmark in suite:
             benchmark._remove_all_metadata()
+
+    if args.remove_metadata or args.rename_metadata:
+        if args.runs:
+            try:
+                selected_runs = parse_run_list(args.runs)
+            except ValueError as exc:
+                print("ERROR: %s (runs: %r)" % (exc, args.runs),
+                      file=sys.stderr)
+                sys.exit(1)
+        else:
+            selected_runs = None
+
+        renames = []
+        if args.rename_metadata:
+            for item in args.rename_metadata:
+                old_name, sep, new_name = item.partition('=')
+                old_name = old_name.strip()
+                new_name = new_name.strip()
+                if not sep or not old_name or not new_name:
+                    print("ERROR: --rename-metadata expects "
+                          "OLD_NAME=NEW_NAME, got %r" % item,
+                          file=sys.stderr)
+                    sys.exit(1)
+                renames.append((old_name, new_name))
+
+        target_names = set(args.metadata_benchmark or ())
+        new_benchmarks = []
+        for benchmark in suite.get_benchmarks():
+            if target_names and benchmark.get_name() not in target_names:
+                new_benchmarks.append(benchmark)
+                continue
+
+            if args.remove_metadata:
+                for name in args.remove_metadata:
+                    benchmark = benchmark.remove_metadata(name, selected_runs)
+            for old_name, new_name in renames:
+                benchmark = benchmark.rename_metadata(old_name, new_name,
+                                                      selected_runs)
+            new_benchmarks.append(benchmark)
+
+        if target_names:
+            missing = target_names - set(suite.get_benchmark_names())
+            if missing:
+                fatal_missing_benchmarks(suite, sorted(missing))
+        suite = pyperf.BenchmarkSuite(new_benchmarks,
+                                      filename=suite.filename)
 
     compact = not args.indent
     if args.output_filename:

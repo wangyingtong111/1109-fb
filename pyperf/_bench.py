@@ -307,6 +307,38 @@ class Run:
             metadata['unit'] = unit
         return self._replace(metadata=metadata)
 
+    def remove_metadata(self, name):
+        """Return a new run without the metadata key *name*.
+
+        The key is removed for real: no placeholder value is kept. If the
+        run has no such metadata, the run is returned unchanged.
+        """
+        if name not in self._metadata:
+            return self
+
+        metadata = dict(self._metadata)
+        del metadata[name]
+        return self._replace(metadata=metadata)
+
+    def rename_metadata(self, old_name, new_name):
+        """Return a new run where the metadata key *old_name* is renamed
+        to *new_name*.
+
+        The value is moved under the new key: the old key disappears. If the
+        run has no *old_name* metadata, the run is returned unchanged.
+
+        The resulting metadata is validated, so an unsupported rename raises
+        ValueError instead of producing data which cannot be loaded back.
+        """
+        if old_name not in self._metadata:
+            return self
+
+        metadata = dict(self._metadata)
+        value = metadata.pop(old_name)
+        metadata[new_name] = value
+        metadata = parse_metadata(metadata)
+        return self._replace(metadata=metadata)
+
     def _update_metadata(self, metadata):
         if 'inner_loops' in metadata:
             inner_loops = self._metadata.get('inner_loops', None)
@@ -667,6 +699,62 @@ class Benchmark:
         new_runs = [run._update_metadata(metadata) for run in self._runs]
         self._replace_runs(new_runs)
 
+    def _normalize_run_indices(self, runs):
+        if runs is None:
+            return range(len(self._runs))
+
+        if isinstance(runs, int):
+            indices = (runs,)
+        else:
+            indices = tuple(runs)
+
+        nrun = len(self._runs)
+        for index in indices:
+            if not isinstance(index, int) or index < 0 or index >= nrun:
+                raise IndexError("run index out of range: %r" % (index,))
+        return indices
+
+    def remove_metadata(self, name, runs=None):
+        """Return a new benchmark where the metadata key *name* is removed
+        from the selected runs.
+
+        *runs* selects the runs to modify; it is an iterable of zero-based
+        run indices, or a single integer. When *runs* is ``None`` (the
+        default), the key is removed from every run. Runs which are not
+        selected keep their metadata unchanged, including runs which share
+        the same value for *name*.
+
+        The original benchmark is not modified: a new benchmark is returned.
+        Run values, warmups and units are left untouched. The key is removed
+        for real, no placeholder value is kept.
+        """
+        selected = frozenset(self._normalize_run_indices(runs))
+        new_runs = [
+            run.remove_metadata(name) if index in selected else run
+            for index, run in enumerate(self._runs)
+        ]
+        return Benchmark(new_runs)
+
+    def rename_metadata(self, old_name, new_name, runs=None):
+        """Return a new benchmark where the metadata key *old_name* is
+        renamed to *new_name* in the selected runs.
+
+        *runs* selects the runs to modify; it is an iterable of zero-based
+        run indices, or a single integer. When *runs* is ``None`` (the
+        default), the key is renamed in every run. Runs which are not
+        selected keep *old_name* unchanged.
+
+        The original benchmark is not modified: a new benchmark is returned.
+        Run values, warmups and units are left untouched.
+        """
+        selected = frozenset(self._normalize_run_indices(runs))
+        new_runs = [
+            run.rename_metadata(old_name, new_name)
+            if index in selected else run
+            for index, run in enumerate(self._runs)
+        ]
+        return Benchmark(new_runs)
+
 
 class BenchmarkSuite:
     def __init__(self, benchmarks, filename=None):
@@ -876,6 +964,34 @@ class BenchmarkSuite:
         benchmarks = [bench for bench in self
                       if bench.get_name() not in name_set]
         self._replace_benchmarks(benchmarks)
+
+    def remove_metadata(self, name, runs=None):
+        """Return a new suite where the metadata key *name* is removed from
+        the selected runs of every benchmark.
+
+        *runs* is an iterable of zero-based run indices or a single integer;
+        when it is ``None`` (the default) the key is removed from every run.
+        Every benchmark must contain all selected run indices, otherwise an
+        IndexError is raised. The original suite is not modified and its
+        measurements and units are preserved.
+        """
+        benchmarks = [bench.remove_metadata(name, runs)
+                      for bench in self._benchmarks]
+        return BenchmarkSuite(benchmarks, filename=self.filename)
+
+    def rename_metadata(self, old_name, new_name, runs=None):
+        """Return a new suite where the metadata key *old_name* is renamed to
+        *new_name* in the selected runs of every benchmark.
+
+        *runs* is an iterable of zero-based run indices or a single integer;
+        when it is ``None`` (the default) the key is renamed in every run.
+        Every benchmark must contain all selected run indices, otherwise an
+        IndexError is raised. The original suite is not modified and its
+        measurements and units are preserved.
+        """
+        benchmarks = [bench.rename_metadata(old_name, new_name, runs)
+                      for bench in self._benchmarks]
+        return BenchmarkSuite(benchmarks, filename=self.filename)
 
     def get_total_duration(self):
         durations = [benchmark.get_total_duration() for benchmark in self]

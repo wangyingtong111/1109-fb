@@ -4,6 +4,15 @@ Changelog
 Version 2.12.0 (unreleased)
 ---------------------------
 
+* Feature: Add :meth:`Run.remove_metadata`, :meth:`Run.rename_metadata`,
+  :meth:`Benchmark.remove_metadata`, :meth:`Benchmark.rename_metadata` and
+  the matching :class:`BenchmarkSuite` methods to produce an export view where
+  a metadata key is removed or renamed in selected runs only. The
+  ``pyperf convert`` command gains ``--remove-metadata``,
+  ``--rename-metadata``, ``--runs`` and ``--metadata-benchmark`` options.
+  Removing a key is a real deletion which is not restored when the exported
+  file is loaded again or extended with new runs; measurements, units and
+  sample counts are unchanged.
 * Bugfix: Remove the Linux version check, which was broken and no longer needed.
   Patch by Michael Greenberg.
 
