@@ -94,6 +94,123 @@ class TestExecJS < Test
     end
   end
 
+  def test_batch_call_commits_only_successful_groups
+    context = ExecJS.compile(<<~JS)
+      var state = 1;
+
+      function add(n) {
+        state += n;
+        return state;
+      }
+
+      function read() {
+        return state;
+      }
+
+      function fail() {
+        throw new Error("batch failure");
+      }
+    JS
+
+    assert_equal 1, context.call("read")
+
+    error = assert_raises(ExecJS::ProgramError) do
+      context.batch do |batch|
+        batch.call("add", 2)
+        batch.call("fail")
+        batch.call("add", 100)
+      end
+    end
+
+    assert_equal 1, error.step_index
+    assert_equal [0, 1], error.started_steps
+    assert_equal [0], error.completed_steps
+    assert_equal [3], error.results
+    assert_equal [0], error.preceding_steps
+    assert_match EVAL_MARKER, error.backtrace.join("\n")
+
+    assert_equal 1, context.call("read")
+
+    results = context.batch do |batch|
+      batch.call("add", 4)
+      batch.call("read")
+    end
+
+    assert_equal [5, 5], results
+    assert_equal [0, 1], results.started_steps
+    assert_equal [0, 1], results.completed_steps
+    assert_equal 5, context.call("read")
+
+    error = assert_raises(ExecJS::ProgramError) do
+      context.batch([[:call, "add", 2], [:call, "fail"]])
+    end
+    assert_equal [7], error.results
+    assert_equal 1, error.step_index
+    assert_equal 5, context.call("read")
+
+    results = context.call_group([["call", "add", 4], [:call, "read"]])
+    assert_equal [9, 9], results
+    assert_equal 9, context.call("read")
+  end
+
+  def test_single_call_does_not_commit_state
+    skip unless ExecJS.runtime.is_a?(ExecJS::ExternalRuntime)
+
+    context = ExecJS.compile(<<~JS)
+      var state = 1;
+      function set(n) { state = n; return state; }
+      function read() { return state; }
+    JS
+
+    assert_equal 7, context.call("set", 7)
+    assert_equal 1, context.call("read")
+  end
+
+  def test_batch_contexts_do_not_share_state
+    source = <<~JS
+      var state = 1;
+      function add(n) { state += n; return state; }
+      function read() { return state; }
+    JS
+
+    first = ExecJS.compile(source)
+    second = ExecJS.compile(source)
+
+    assert_equal [5], first.batch([[:call, "add", 4]])
+    assert_equal 5, first.call("read")
+    assert_equal 1, second.call("read")
+  end
+
+  def test_batch_supports_stateless_operations
+    context = ExecJS.compile("function double(n) { return n * 2; }")
+
+    results = ExecJS.batch([
+      { call: "function(n) { return n * 2; }", args: [2] },
+      { eval: "1 + 2" },
+      { exec: "return 4 + 4" }
+    ])
+
+    assert_equal [4, 3, 8], results
+    assert_equal [4], context.call_batch([["double", 2]])
+    assert_equal [true], context.sequence([[:call, "function(n) { return n > 0; }", 1]])
+  end
+
+  def test_batch_keeps_original_error_class
+    context = ExecJS.compile("")
+
+    error = assert_raises(ExecJS::RuntimeError) do
+      context.batch([[:eval, ")"], [:exec, "return 1"]])
+    end
+    assert_equal 0, error.step_index
+    assert_kind_of ExecJS::RuntimeError, error
+
+    error = assert_raises(ExecJS::ProgramError) do
+      context.batch([[:exec, "throw new Error('nope')"]])
+    end
+    assert_equal 0, error.step_index
+    assert_kind_of ExecJS::ProgramError, error
+  end
+
   {
     "function() {}" => nil,
     "0" => 0,

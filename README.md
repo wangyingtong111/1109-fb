@@ -39,6 +39,50 @@ context.call("CoffeeScript.compile", "square = (x) -> x * x", bare: true)
 # => "var square;\nsquare = function(x) {\n  return x * x;\n};"
 ```
 
+## Sequential batch calls
+
+`compile` and `call` keep their usual behavior: a call does not leak state into
+the next call. When a build needs several transformations to share state, use
+`batch`:
+
+``` ruby
+context = ExecJS.compile(<<~JS)
+  var state = 1;
+  function add(n) { state += n; return state; }
+  function read() { return state; }
+JS
+
+results = context.batch do |batch|
+  batch.call("add", 2)
+  batch.call("read")
+end
+# => [3, 3]
+
+context.call("read") # => 3
+```
+
+Later operations in a batch see the state written by earlier operations. A
+batch is committed only when every operation succeeds. If an operation raises,
+the context keeps the last committed state, and the error exposes
+`step_index`, `started_steps`, `completed_steps`, and `results`:
+
+``` ruby
+begin
+  context.batch do |batch|
+    batch.call("add", 2)
+    batch.call("fail")
+  end
+rescue ExecJS::ProgramError => error
+  error.step_index      # => 1
+  error.completed_steps # => [0]
+  error.results         # => [3]
+end
+```
+
+`call_group`, `call_batch`, `group`, and `sequence` are aliases for `batch`.
+For stateless use, `ExecJS.batch(...)` runs the operations in a fresh context
+and returns one result per operation.
+
 # Forcing a specific runtime
 
 If you'd like to use a specific runtime rather than the autodetected one, you can assign `ExecJS.runtime`:

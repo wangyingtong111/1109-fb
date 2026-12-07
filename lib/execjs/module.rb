@@ -25,6 +25,15 @@ module ExecJS
       runtime.compile(source, options)
     end
 
+    def batch(*steps, &block)
+      compile("").batch(*steps, &block)
+    end
+    alias call_group batch
+    alias call_batch batch
+    alias batch_call batch
+    alias group batch
+    alias sequence batch
+
     def root
       @root ||= File.expand_path("..", __FILE__)
     end

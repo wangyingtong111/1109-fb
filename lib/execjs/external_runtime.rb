@@ -1,4 +1,5 @@
 require "execjs/runtime"
+require "execjs/batch"
 require "tmpdir"
 require "json"
 
@@ -10,6 +11,7 @@ module ExecJS
 
         @runtime = runtime
         @source  = source
+        @committed_source = ""
 
         # Test compile context source
         exec("")
@@ -24,30 +26,65 @@ module ExecJS
       end
 
       def exec(source, options = {})
-        source = source.encode(Encoding::UTF_8)
-        source = "#{@source}\n#{source}" if @source != ""
-        source = @runtime.compile_source(source)
-
-        tmpfile = write_to_tempfile(source)
-
-        if ExecJS.cygwin?
-          filepath = `cygpath -m #{tmpfile.path}`.rstrip
-        else
-          filepath = tmpfile.path
-        end
-
-        begin
-          extract_result(@runtime.exec_runtime(filepath), filepath)
-        ensure
-          File.unlink(tmpfile)
-        end
+        execute(source, options).first
       end
 
       def call(identifier, *args)
         eval "#{identifier}.apply(this, #{::JSON.generate(args)})"
       end
 
+      def batch(*steps, &block)
+        operations = ExecJS::Batch.collect(steps, &block)
+        return ExecJS::BatchResult.new([], operations: []) if operations.empty?
+
+        output, filename = execute("return #{batch_source(operations)}")
+        kind, status, metadata, message, stack = output
+
+        if kind == "batch" && status == "ok"
+          commit(operations)
+          ExecJS::BatchResult.new(
+            metadata["results"],
+            started_steps: metadata["started"],
+            completed_steps: metadata["completed"],
+            operations: operations
+          )
+        elsif kind == "batch" && status == "err"
+          raise_batch_error(metadata, message, stack, filename, operations)
+        else
+          raise ExecJS::ProgramError, "invalid batch result: #{output.inspect}"
+        end
+      end
+      alias call_group batch
+      alias batch_call batch
+      alias call_batch batch
+      alias group batch
+      alias group_call batch
+      alias transaction batch
+      alias sequence batch
+      alias multi_call batch
+      alias bulk_call batch
+
       protected
+        def execute(source, options = {})
+          source = source.encode(Encoding::UTF_8)
+          source = source_with_context(source)
+          source = @runtime.compile_source(source)
+
+          tmpfile = write_to_tempfile(source)
+
+          if ExecJS.cygwin?
+            filepath = `cygpath -m #{tmpfile.path}`.rstrip
+          else
+            filepath = tmpfile.path
+          end
+
+          begin
+            [extract_result(@runtime.exec_runtime(filepath), filepath), filepath]
+          ensure
+            File.unlink(tmpfile)
+          end
+        end
+
         # See Tempfile.create on Ruby 2.1
         def create_tempfile(basename)
           tmpfile = nil
@@ -70,20 +107,93 @@ module ExecJS
           if status == "ok"
             value
           else
-            stack ||= ""
-            real_filename = File.realpath(filename)
-            stack = stack.split("\n").map do |line|
-              line.sub(" at ", "")
-                  .sub(real_filename, "(execjs)")
-                  .sub(filename, "(execjs)")
-                  .strip
+            raise_error(value, stack, filename)
+          end
+        end
+
+        def source_with_context(source)
+          if @source.empty?
+            [@committed_source, source].reject(&:empty?).join("\n")
+          elsif @committed_source.empty?
+            "#{@source}\n#{source}"
+          else
+            "#{@source}\n#{@committed_source}\n#{source}"
+          end
+        end
+
+        def batch_source(operations)
+          source = +"(function() {\n"
+          source << "var __execjs_batch = {started: [], completed: [], results: []};\n"
+          source << "try {\n"
+
+          operations.each_with_index do |operation, index|
+            source << "  __execjs_batch.started.push(#{index});\n"
+            source << "  var __execjs_batch_result_#{index} = (#{operation.to_expression});\n"
+            source << "  __execjs_batch.results.push(typeof __execjs_batch_result_#{index} === 'undefined' ? null : __execjs_batch_result_#{index});\n"
+            source << "  __execjs_batch.completed.push(#{index});\n"
+          end
+
+          source << <<~JS
+            } catch (__execjs_batch_error) {
+              __execjs_batch.failed = __execjs_batch.started[__execjs_batch.started.length - 1];
+              return ['batch', 'err', __execjs_batch, '' + __execjs_batch_error, __execjs_batch_error && __execjs_batch_error.stack];
+            }
+            return ['batch', 'ok', __execjs_batch];
+          })()
+          JS
+        end
+
+        def commit(operations)
+          statements = operations.map(&:to_source).join("\n")
+          if @committed_source.empty?
+            @committed_source = statements
+          else
+            @committed_source = "#{@committed_source}\n#{statements}"
+          end
+        end
+
+        def raise_batch_error(metadata, message, stack, filename, operations)
+          error = build_error(message, stack, filename)
+          error.extend(ExecJS::BatchError)
+          error.instance_variable_set(:@step_index, metadata["failed"])
+          error.instance_variable_set(:@started_steps, metadata["started"])
+          error.instance_variable_set(:@completed_steps, metadata["completed"])
+          error.instance_variable_set(:@results, metadata["results"])
+          error.instance_variable_set(:@batch_metadata, metadata)
+          error.instance_variable_set(:@operations, operations)
+          cause = build_error(message, stack, filename)
+          raise error, cause: cause
+        end
+
+        def build_error(value, stack, filename = nil)
+          error_class = value =~ /SyntaxError:/ ? RuntimeError : ProgramError
+          error = error_class.new(value)
+          error.set_backtrace(format_stack(stack, filename) + caller)
+          error
+        end
+
+        def raise_error(value, stack, filename)
+          raise build_error(value, stack, filename)
+        end
+
+        def format_stack(stack, filename = nil)
+          stack ||= ""
+          real_filename = filename && begin
+            File.realpath(filename)
+          rescue Errno::ENOENT
+            filename
+          end
+          filenames = [filename, real_filename].compact
+          stack.split("\n").map do |line|
+            line = line.sub(" at ", "")
+            line = line.tr("\\", "/")
+            filenames.each do |name|
+              line = line.sub(name.tr("\\", "/"), "(execjs)")
             end
-            stack.reject! { |line| ["eval code", "eval code@", "eval@[native code]"].include?(line) }
-            stack.shift unless stack[0].to_s.include?("(execjs)")
-            error_class = value =~ /SyntaxError:/ ? RuntimeError : ProgramError
-            error = error_class.new(value)
-            error.set_backtrace(stack + caller)
-            raise error
+            line.strip
+          end.tap do |lines|
+            lines.reject! { |line| ["eval code", "eval code@", "eval@[native code]"].include?(line) }
+            lines.shift unless lines[0].to_s.include?("(execjs)")
           end
         end
     end
@@ -170,10 +280,12 @@ module ExecJS
           path = Dir::Tmpname.create(['execjs', 'json']) {}
           begin
             command = binary.split(" ") << filename
-            `#{shell_escape(*command)} 2>&1 > #{path}`
+            File.open(path, 'wb') do |file|
+              system(*command, out: file, err: [:child, :out])
+            end
             output = File.open(path, 'rb', **@popen_options) { |f| f.read }
           ensure
-            File.unlink(path) if path
+            File.unlink(path) if path && File.exist?(path)
           end
 
           if $?.success?
