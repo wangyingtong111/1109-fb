@@ -942,6 +942,207 @@ def test_push_peek_large_value(cache):
     assert len(cache.check()) == 0
 
 
+def test_browse_pages_without_consuming(cache):
+    for letter in 'abc':
+        cache.push(letter, prefix='jobs')
+
+    first = cache.browse(lambda entry: None, prefix='jobs', limit=2)
+
+    assert [entry.value for entry in first.entries] == ['a', 'b']
+    assert first.position == 2
+    assert first.remaining == 1
+    assert first.complete is False
+    assert first.cursor is not None
+
+    second = cache.browse(
+        lambda entry: None, prefix='jobs', cursor=first.cursor
+    )
+
+    assert [entry.value for entry in second.entries] == ['c']
+    assert second.position == 3
+    assert second.remaining == 0
+    assert second.complete is True
+    assert second.cursor is None
+
+    # Browsing never consumes items.
+    assert cache.pull(prefix='jobs') == ('jobs-500000000000000', 'a')
+
+
+def test_browse_reports_consumed_and_excludes_later_items(cache):
+    for letter in 'abc':
+        cache.push(letter, prefix='p')
+
+    first = cache.browse(lambda entry: None, prefix='p', limit=1)
+    assert [entry.value for entry in first.entries] == ['a']
+
+    # Another party really consumes A and B, then D is pushed.
+    assert cache.pull(prefix='p')[1] == 'a'
+    assert cache.pull(prefix='p')[1] == 'b'
+    cache.push('d', prefix='p')
+
+    second = cache.browse(
+        lambda entry: None, prefix='p', cursor=first.cursor
+    )
+
+    # B is reported missing rather than skipped; C remains available; the
+    # later D is outside the captured boundary.
+    assert [(entry.value, entry.status) for entry in second.entries] == [
+        (dc.ENOVAL, dc.BROWSE_MISSING),
+        ('c', dc.BROWSE_AVAILABLE),
+    ]
+    assert [entry.available for entry in second.entries] == [False, True]
+    assert second.complete is True
+
+    # The real consumer still pulls the queue in its own order.
+    assert cache.pull(prefix='p')[1] == 'c'
+    assert cache.pull(prefix='p')[1] == 'd'
+
+
+def test_browse_restart_uses_current_queue_range(cache):
+    cache.push(1, prefix='f')
+    cache.push(2, prefix='f')
+
+    old = cache.browse(lambda entry: None, prefix='f', limit=1)
+    assert old.complete is False
+
+    cache.push(3, prefix='f')
+
+    # A fresh browse (cursor None) captures the real range at this time.
+    fresh = cache.browse(lambda entry: None, prefix='f')
+    assert [entry.value for entry in fresh.entries] == [1, 2, 3]
+    assert fresh.complete is True
+
+
+def test_browse_reports_expired_item(cache):
+    cache.push('keep', prefix='m')
+    cache.push('gone', prefix='m', expire=0.1)
+    cache.push('last', prefix='m')
+
+    first = cache.browse(lambda entry: None, prefix='m', limit=1)
+    assert first.entries[0].value == 'keep'
+
+    time.sleep(0.2)
+
+    second = cache.browse(
+        lambda entry: None, prefix='m', cursor=first.cursor
+    )
+    assert [(entry.value, entry.status) for entry in second.entries] == [
+        (dc.ENOVAL, dc.BROWSE_MISSING),
+        ('last', dc.BROWSE_AVAILABLE),
+    ]
+    assert second.complete is True
+
+
+def test_browse_callback_can_stop_and_resume(cache):
+    for number in range(5):
+        cache.push(number, prefix='q')
+
+    seen = []
+
+    def stop_after_two(entry):
+        seen.append(entry)
+        return len(seen) < 2
+
+    stopped = cache.browse(stop_after_two, prefix='q', limit=10)
+    assert [entry.value for entry in stopped.entries] == [0, 1]
+    assert stopped.complete is False
+    assert stopped.remaining == 3
+
+    resumed = cache.browse(
+        lambda entry: None, prefix='q', cursor=stopped.cursor
+    )
+    assert [entry.value for entry in resumed.entries] == [2, 3, 4]
+    assert resumed.complete is True
+
+    # Completing the browse removes its cursor state from the cache.
+    assert all(
+        not (isinstance(key, tuple) and key[:1] == ('__diskcache_browse__',))
+        for key in cache
+    )
+
+
+def test_browse_cursor_persists_across_connections(cache):
+    directory = cache.directory
+    for number in range(4):
+        cache.push(number, prefix='q')
+
+    stopped = cache.browse(
+        lambda entry: None, prefix='q', limit=2
+    )
+    cache.close()
+
+    with dc.Cache(directory) as reopened:
+        resumed = reopened.browse(
+            lambda entry: None, prefix='q', cursor=stopped.cursor
+        )
+        assert [entry.value for entry in resumed.entries] == [2, 3]
+        assert resumed.complete is True
+        # Real queue ordering is untouched.
+        assert [reopened.pull(prefix='q')[1] for _ in range(4)] == [
+            0,
+            1,
+            2,
+            3,
+        ]
+
+
+def test_browse_prefixes_are_isolated(cache):
+    for number in (1, 2, 3):
+        cache.push(number, prefix='alpha')
+        cache.push(number * 10, prefix='beta')
+
+    alpha = cache.browse(lambda entry: None, prefix='alpha', limit=2)
+    beta = cache.browse(lambda entry: None, prefix='beta', limit=2)
+
+    assert [entry.value for entry in alpha.entries] == [1, 2]
+    assert [entry.value for entry in beta.entries] == [10, 20]
+
+    # A cursor from one prefix cannot drive another prefix's boundary.
+    with pytest.raises(KeyError):
+        cache.browse(
+            lambda entry: None, prefix='beta', cursor=alpha.cursor
+        )
+
+    alpha_rest = cache.browse(
+        lambda entry: None, prefix='alpha', cursor=alpha.cursor
+    )
+    beta_rest = cache.browse(
+        lambda entry: None, prefix='beta', cursor=beta.cursor
+    )
+    assert [entry.value for entry in alpha_rest.entries] == [3]
+    assert [entry.value for entry in beta_rest.entries] == [30]
+
+
+def test_browse_stale_cursor_raises_keyerror(cache):
+    cache.push(1, prefix='q')
+    cache.push(2, prefix='q')
+    first = cache.browse(lambda entry: None, prefix='q', limit=1)
+    cursor = first.cursor
+
+    # Consuming the token returns a fresh cursor and marks the old one stale.
+    cache.browse(lambda entry: None, prefix='q', cursor=cursor)
+
+    # Replaying an already-used token must not silently re-browse.
+    with pytest.raises(KeyError):
+        cache.browse(lambda entry: None, prefix='q', cursor=cursor)
+
+
+def test_browse_empty_queue(cache):
+    result = cache.browse(lambda entry: None, prefix='empty')
+    assert result.entries == []
+    assert result.position == 0
+    assert result.remaining == 0
+    assert result.complete is True
+    assert result.cursor is None
+
+
+def test_browse_limit_below_one_still_advances(cache):
+    cache.push(1, prefix='q')
+    first = cache.browse(lambda entry: None, prefix='q', limit=0)
+    assert len(first.entries) == 1
+    assert first.complete is True
+
+
 def test_pull_ioerror(cache):
     assert cache.push(0) == 500000000000000
 

@@ -182,3 +182,38 @@ def test_memoize(index):
 
 def test_repr(index):
     assert repr(index).startswith('Index(')
+
+
+def test_browse(index):
+    for letter in 'abc':
+        index.push(letter, prefix='jobs')
+
+    seen = []
+    first = index.browse(seen.append, prefix='jobs', limit=2)
+    assert [entry.value for entry in first.entries] == ['a', 'b']
+
+    second = index.browse(
+        seen.append, prefix='jobs', cursor=first.cursor
+    )
+    assert [entry.value for entry in second.entries] == ['c']
+    assert second.complete is True
+
+    # Browsing does not consume; pull still returns the queue in order.
+    assert index.pull(prefix='jobs')[1] == 'a'
+
+
+def test_browse_missing_status(index):
+    for letter in 'ab':
+        index.push(letter, prefix='jobs')
+
+    first = index.browse(lambda entry: None, prefix='jobs', limit=1)
+    index.pull(prefix='jobs')
+    index.pull(prefix='jobs')
+
+    second = index.browse(
+        lambda entry: None, prefix='jobs', cursor=first.cursor
+    )
+    (entry,) = second.entries
+    assert entry.status is dc.BROWSE_MISSING
+    assert entry.value is dc.ENOVAL
+    assert entry.available is False

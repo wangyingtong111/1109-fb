@@ -1000,6 +1000,48 @@ class Index(MutableMapping):
         """
         return self._cache.pull(prefix, default, side, retry=True)
 
+    def browse(self, callback, prefix=None, limit=100, cursor=None):
+        """Browse queue items identified by `prefix` without consuming them.
+
+        Non-destructive counterpart to :meth:`Index.pull`. Browsing captures a
+        fixed boundary of the queue keys present on the first call and then
+        pages through that boundary. Items pulled or expired in the meantime
+        are reported with a missing status instead of being skipped; items
+        pushed after the boundary belong to a later, freshly started browse.
+
+        >>> index = Index()
+        >>> for letter in 'abc':
+        ...     _ = index.push(letter, prefix='jobs')
+        >>> seen = []
+        >>> result = index.browse(seen.append, prefix='jobs', limit=2)
+        >>> [entry.value for entry in result.entries]
+        ['a', 'b']
+        >>> result = index.browse(
+        ...     seen.append, prefix='jobs', limit=2, cursor=result.cursor
+        ... )
+        >>> [entry.value for entry in result.entries]
+        ['c']
+        >>> result.complete
+        True
+        >>> index.pull(prefix='jobs')[1]
+        'a'
+
+        :param callback: callable invoked once per browse entry; return False
+            to stop early while preserving the position
+        :param str prefix: key prefix (default None, key is integer)
+        :param int limit: maximum entries handed to the callback per call
+        :param cursor: resume value returned by a previous browse call
+        :return: :class:`BrowseResult` whose `cursor` resumes the browse
+
+        """
+        return self._cache.browse(
+            callback,
+            prefix=prefix,
+            limit=limit,
+            cursor=cursor,
+            retry=True,
+        )
+
     def clear(self):
         """Remove all items from index.
 

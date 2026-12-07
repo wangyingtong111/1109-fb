@@ -6,6 +6,10 @@ The :doc:`tutorial` provides a helpful walkthrough of most methods.
 """
 
 from .core import (
+    BROWSE_AVAILABLE,
+    BROWSE_MISSING,
+    BrowseEntry,
+    BrowseResult,
     DEFAULT_SETTINGS,
     ENOVAL,
     EVICTION_POLICY,
@@ -31,6 +35,10 @@ from .recipes import (
 
 __all__ = [
     'Averager',
+    'BROWSE_AVAILABLE',
+    'BROWSE_MISSING',
+    'BrowseEntry',
+    'BrowseResult',
     'BoundedSemaphore',
     'Cache',
     'DEFAULT_SETTINGS',

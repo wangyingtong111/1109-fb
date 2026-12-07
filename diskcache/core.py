@@ -16,6 +16,7 @@ import struct
 import tempfile
 import threading
 import time
+import uuid
 import warnings
 import zlib
 
@@ -39,11 +40,118 @@ DBNAME = 'cache.db'
 ENOVAL = Constant('ENOVAL')
 UNKNOWN = Constant('UNKNOWN')
 
+# Item states reported by :meth:`Cache.browse`. A browsed item is `available`
+# when it can still be read or `missing` when it was consumed (via `pull`) or
+# expired after the browse boundary was established.
+BROWSE_AVAILABLE = Constant('BROWSE_AVAILABLE')
+BROWSE_MISSING = Constant('BROWSE_MISSING')
+
 MODE_NONE = 0
 MODE_RAW = 1
 MODE_BINARY = 2
 MODE_TEXT = 3
 MODE_PICKLE = 4
+
+
+class BrowseEntry:
+    """Single item observed while browsing a queue.
+
+    The `key` is the queue key produced by :meth:`Cache.push`. The `status` is
+    one of :data:`BROWSE_AVAILABLE` or :data:`BROWSE_MISSING`. An available
+    item exposes its `value`; a missing item -- consumed by :meth:`Cache.pull`
+    or expired since the browse boundary was established -- carries no value
+    and reports `value` as :data:`ENOVAL` instead of being silently skipped.
+
+    """
+
+    __slots__ = ('key', 'value', 'status')
+
+    def __init__(self, key, value, status):
+        self.key = key
+        self.value = value
+        self.status = status
+
+    @property
+    def available(self):
+        """Return True when the item can still be read from the queue."""
+        return self.status is BROWSE_AVAILABLE
+
+    def __iter__(self):
+        return iter((self.key, self.value, self.status))
+
+    def __eq__(self, other):
+        if isinstance(other, BrowseEntry):
+            return (
+                self.key == other.key
+                and self.value == other.value
+                and self.status == other.status
+            )
+        if isinstance(other, tuple):
+            return tuple(self) == other
+        return NotImplemented
+
+    def __repr__(self):
+        return 'BrowseEntry(key={0!r}, value={1!r}, status={2!r})'.format(
+            self.key, self.value, self.status
+        )
+
+
+class BrowseResult:
+    """Outcome of a :meth:`Cache.browse` call.
+
+    `entries` lists the :class:`BrowseEntry` items handed to the callback in
+    queue order. `position` is the number of boundary items processed so far
+    and `remaining` counts boundary items not yet visited. `complete` is True
+    once every item captured by the browse boundary has been visited. `cursor`
+    is an opaque value that resumes the same boundary on the next browse call;
+    it is None once the browse is complete.
+
+    """
+
+    __slots__ = ('entries', 'position', 'remaining', 'complete', 'cursor')
+
+    def __init__(self, entries, position, remaining, complete, cursor=None):
+        self.entries = entries
+        self.position = position
+        self.remaining = remaining
+        self.complete = complete
+        self.cursor = cursor
+
+    def __iter__(self):
+        return iter(
+            (
+                self.entries,
+                self.position,
+                self.remaining,
+                self.complete,
+                self.cursor,
+            )
+        )
+
+    def __eq__(self, other):
+        if isinstance(other, BrowseResult):
+            return (
+                self.entries == other.entries
+                and self.position == other.position
+                and self.remaining == other.remaining
+                and self.complete == other.complete
+                and self.cursor == other.cursor
+            )
+        if isinstance(other, tuple):
+            return tuple(self) == other
+        return NotImplemented
+
+    def __repr__(self):
+        return (
+            'BrowseResult(entries={0!r}, position={1!r}, remaining={2!r},'
+            ' complete={3!r}, cursor={4!r})'
+        ).format(
+            self.entries,
+            self.position,
+            self.remaining,
+            self.complete,
+            self.cursor,
+        )
 
 DEFAULT_SETTINGS = {
     'statistics': 0,  # False
@@ -1713,6 +1821,154 @@ class Cache:
             return (key, value), db_tag
         else:
             return key, value
+
+    def browse(
+        self,
+        callback,
+        prefix=None,
+        limit=100,
+        cursor=None,
+        retry=True,
+    ):
+        """Browse queue items identified by `prefix` without consuming them.
+
+        Unlike :meth:`pull`, browsing never removes an item and never advances
+        the real queue, so a background consumer keeps using :meth:`pull`
+        unaffected. A browse boundary is captured on the first call: the keys
+        present in the queue at that moment, in queue order, become the fixed
+        plan for the browse. Items pushed afterwards, such as a later "D", are
+        not part of the current browse; restarting with a fresh browse uses the
+        real queue range at that later time.
+
+        On the first call pass `cursor=None`. The returned :class:`BrowseResult`
+        carries a `cursor` (an opaque, cache-storable value) that resumes the
+        same boundary on the next call. Each call feeds up to `limit`
+        :class:`BrowseEntry` items to `callback` in queue order. If `callback`
+        returns False the browse stops early and the cursor preserves the
+        position, so a long-running write transaction is never required.
+
+        When an item captured by the boundary has since been pulled or expired
+        it is still reported with :data:`BROWSE_MISSING` status rather than
+        being silently skipped. Available items report
+        :data:`BROWSE_AVAILABLE` with their value.
+
+        Cursors are namespaced by `prefix`; a cursor built for one prefix never
+        changes the browse boundary of another prefix even when their numeric
+        ranges overlap.
+
+        >>> cache = Cache()
+        >>> for letter in 'abc':
+        ...     _ = cache.push(letter, prefix='jobs')
+        >>> seen = []
+        >>> result = cache.browse(seen.append, prefix='jobs', limit=1)
+        >>> [entry.value for entry in result.entries]
+        ['a']
+        >>> _ = cache.pull(prefix='jobs')
+        >>> _ = cache.pull(prefix='jobs')
+        >>> _ = cache.push('d', prefix='jobs')
+        >>> result = cache.browse(seen.append, prefix='jobs',
+        ...                       cursor=result.cursor)
+        >>> [(entry.value, entry.status) for entry in result.entries]
+        [(ENOVAL, BROWSE_MISSING), ('c', BROWSE_AVAILABLE)]
+        >>> result.complete
+        True
+        >>> cache.pull(prefix='jobs')[1]
+        'c'
+
+        :param callback: callable invoked once per :class:`BrowseEntry`;
+            return False to stop the browse while preserving the position
+        :param str prefix: key prefix (default None, key is integer)
+        :param int limit: maximum entries handed to the callback per call
+        :param cursor: resume value returned by a previous browse call
+        :param bool retry: retry if database timeout occurs (default True)
+        :return: :class:`BrowseResult` whose `cursor` resumes the browse
+
+        """
+        if prefix is None:
+            min_key = 0
+            max_key = 999999999999999
+        else:
+            min_key = prefix + '-000000000000000'
+            max_key = prefix + '-999999999999999'
+
+        select = (
+            'SELECT key, raw, expire_time, mode, filename, value'
+            ' FROM Cache WHERE ? < key AND key < ? AND raw = 1'
+            ' ORDER BY key ASC'
+        )
+
+        disk_get = self._disk.get
+        disk_fetch = self._disk.fetch
+
+        if cursor is None:
+            # Capture the fixed browse boundary: every queue key visible now.
+            with self._transact(retry) as (sql, _):
+                rows = sql(select, (min_key, max_key)).fetchall()
+            manifest = [disk_get(key, raw) for key, raw, _, _, _, _ in rows]
+            position = 0
+            browse_id = uuid.uuid4().hex
+            cursor_key = ('__diskcache_browse__', prefix, browse_id)
+        else:
+            browse_id, token = cursor
+            cursor_key = ('__diskcache_browse__', prefix, browse_id)
+            state = self.get(cursor_key, default=ENOVAL, retry=retry)
+            if state is ENOVAL:
+                raise KeyError('browse cursor is no longer available')
+            stored_prefix, manifest, position, stored_token = state
+            if stored_prefix != prefix:
+                raise KeyError('browse cursor does not match prefix')
+            if stored_token != token:
+                raise KeyError('browse cursor is out of date')
+
+        total = len(manifest)
+        entries = []
+        stopped = False
+
+        while position < total and len(entries) < max(1, limit):
+            item_key = manifest[position]
+            db_key, raw = self._disk.put(item_key)
+            rows = self._sql(
+                'SELECT expire_time, mode, filename, value FROM Cache'
+                ' WHERE key = ? AND raw = 1'
+                ' AND (expire_time IS NULL OR expire_time > ?)',
+                (db_key, time.time()),
+            ).fetchall()
+
+            if not rows:
+                entry = BrowseEntry(item_key, ENOVAL, BROWSE_MISSING)
+            else:
+                ((db_expire, mode, name, db_value),) = rows
+                try:
+                    value = disk_fetch(mode, name, db_value, False)
+                except IOError:
+                    entry = BrowseEntry(item_key, ENOVAL, BROWSE_MISSING)
+                else:
+                    entry = BrowseEntry(item_key, value, BROWSE_AVAILABLE)
+
+            position += 1
+            entries.append(entry)
+
+            if callback(entry) is False:
+                stopped = True
+                break
+
+        complete = not stopped and position >= total
+        next_token = None if complete else position + 1
+        state = (prefix, manifest, position, next_token)
+
+        if complete:
+            self.delete(cursor_key, retry=retry)
+        else:
+            self.set(cursor_key, state, retry=retry)
+
+        result = BrowseResult(
+            entries=entries,
+            position=position,
+            remaining=total - position,
+            complete=complete,
+            cursor=None if complete else (browse_id, next_token),
+        )
+        return result
 
     def peekitem(self, last=True, expire_time=False, tag=False, retry=False):
         """Peek at key and value item pair in cache based on iteration order.

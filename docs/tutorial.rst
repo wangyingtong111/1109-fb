@@ -344,6 +344,24 @@ and :meth:`get <.Cache.get>`, methods :meth:`push <.Cache.push>`, :meth:`pull
 <.Cache.pull>`, and :meth:`peek <.Cache.peek>` support cache metadata like the
 expiration time and tag.
 
+For diagnostics, :meth:`browse <.Cache.browse>` pages through a queue without
+consuming it, so a background consumer can keep using :meth:`pull
+<.Cache.pull>` unaffected. The first call captures a fixed boundary of the
+keys in the queue at that moment. Each call feeds a small page of
+:class:`BrowseEntry <diskcache.BrowseEntry>` items to a callback and returns a
+:class:`BrowseResult <diskcache.BrowseResult>` whose opaque ``cursor`` resumes
+the same boundary on the next call. Returning ``False`` from the callback stops
+early while the position is stored in the ordinary cache, avoiding a
+long-lived write transaction.
+
+Items consumed or expired after the boundary are still reported with a
+:data:`BROWSE_MISSING <diskcache.BROWSE_MISSING>` status instead of being
+silently skipped, while readable items report
+:data:`BROWSE_AVAILABLE <diskcache.BROWSE_AVAILABLE>`. Items pushed after the
+boundary belong to a later browse; starting again with ``cursor=None`` uses the
+real queue range at that later time. Cursors are namespaced by prefix, so two
+prefixes with overlapping numeric ranges keep independent orderings.
+
 Lastly, three methods support metadata about the cache. The first is
 :meth:`volume <diskcache.Cache.volume>` which returns the estimated total size
 in bytes of the cache directory on disk.
