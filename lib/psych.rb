@@ -20,6 +20,7 @@ require_relative 'psych/visitors'
 require_relative 'psych/handler'
 require_relative 'psych/tree_builder'
 require_relative 'psych/parser'
+require_relative 'psych/source_editor'
 require_relative 'psych/omap'
 require_relative 'psych/set'
 require_relative 'psych/coder'
@@ -237,6 +238,51 @@ module Psych
   LIBYAML_VERSION = Psych.libyaml_version.join('.').freeze
 
   ###
+  # Create a source-preserving editor for +yaml+.
+  #
+  # The editor keeps the input text and uses the locations in Psych's AST to
+  # replace only a selected value.  Unlike Psych.dump, comments, block scalars
+  # that were not selected, document markers, and the original newline style
+  # remain untouched.
+  #
+  #   editor = Psych.editor(File.read("config.yml"))
+  #   editor.update(["config", "mode"], "new")
+  #
+  # See Psych::Editor for details.
+  def self.editor yaml, filename: nil
+    Editor.new(yaml, filename: filename)
+  end
+  class << self
+    alias parse_editor editor
+    alias load_editor editor
+    alias source_editor editor
+  end
+
+  ###
+  # Apply one local update and return the complete new source.  If no path is
+  # supplied, return a Psych::Editor so callers can preview the same input
+  # before updating it.
+  def self.edit yaml, *args, **options
+    editor = self.editor(yaml, filename: options.delete(:filename))
+    return editor if args.empty? && !options.key?(:path) && !options.key?(:value)
+    editor.update(*args, **options)
+  end
+
+  def self.preview yaml, *args, **options
+    editor = self.editor(yaml, filename: options.delete(:filename))
+    editor.preview(*args, **options)
+  end
+
+  def self.patch yaml, *args, **options
+    edit(yaml, *args, **options)
+  end
+
+  class << self
+    alias update edit
+    alias replace edit
+  end
+
+  ###
   # Load +yaml+ in to a Ruby data structure.  If multiple documents are
   # provided, the object contained in the first document will be returned.
   # +filename+ will be used in the exception message if any exception
@@ -452,15 +498,30 @@ module Psych
   #
   # See Psych::Nodes for more information about YAML AST.
   def self.parse_stream yaml, filename: nil, &block
+    source = yaml if String === yaml
     if block_given?
-      parser = Psych::Parser.new(Handlers::DocumentStream.new(&block))
+      handler = Handlers::DocumentStream.new do |node|
+        attach_parsed_source(node, source)
+        block.call(node)
+      end
+      parser = Psych::Parser.new(handler)
       parser.parse yaml, filename
     else
       parser = self.parser
       parser.parse yaml, filename
-      parser.handler.root
+      root = parser.handler.root
+      attach_parsed_source(root, source)
+      root
     end
   end
+
+  def self.attach_parsed_source node, source
+    return node unless node && source
+    node.source = source
+    node.children&.each { |child| attach_parsed_source(child, source) }
+    node
+  end
+  private_class_method :attach_parsed_source
 
   ###
   # call-seq:

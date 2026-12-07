@@ -110,6 +110,49 @@ shape holds: libfyaml is competitive at parsing and slower at emitting. Use
 this backend when you need YAML 1.2 semantics. If throughput is your priority,
 keep using the default libyaml backend.
 
+## Source-preserving edits
+
+`Psych::Editor` updates one value selected by the parsed structure while
+leaving the rest of the input text alone. Comments, indentation, block scalars,
+document markers, and the original newline style are preserved.
+
+```ruby
+source = File.read("config.yml")
+editor = Psych.editor(source)
+
+# Preview without changing the editor.
+editor.preview(["config", "mode"], "new")
+
+# Update and return the complete new source.
+editor.update(["config", "mode"], "new")
+editor.save("config.yml")
+```
+
+Paths are arrays of mapping keys and sequence indexes; dotted strings such
+as `"config.mode"` are also accepted. Only the selected scalar token or alias
+occurrence is replaced. Unsupported targets return a `Psych::EditError`
+containing the node and its source location. The bang variants (`update!`,
+`preview!`) raise that error instead.
+
+If the selected value is an alias, updates edit the anchor definition by
+default. Pass `independent: true` to replace that alias occurrence with
+standalone YAML instead:
+
+```ruby
+editor.update(["copy"], "new", independent: true)
+```
+
+The AST interfaces can opt into the original source while retaining their
+existing behavior otherwise:
+
+```ruby
+stream = Psych.parse_stream(source)
+config = stream.children.first.root.children[1]
+config.children[1].value = "new"
+stream.yaml(preserve: true) # only the changed token is replaced
+stream.yaml                # unchanged: emit the whole AST
+```
+
 ## Release
 
 We used the trusted publisher and [rubygems/release-gem](https://github.com/rubygems/release-gem) workflow.
