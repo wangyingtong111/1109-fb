@@ -120,6 +120,12 @@ the following methods:
 .. automethod:: dogpile.cache.region.CacheRegion.set
     :noindex:
 
+.. automethod:: dogpile.cache.region.CacheRegion.generation_token
+    :noindex:
+
+.. automethod:: dogpile.cache.region.CacheRegion.set_if_current
+    :noindex:
+
 .. automethod:: dogpile.cache.region.CacheRegion.delete
     :noindex:
 

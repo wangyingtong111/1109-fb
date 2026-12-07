@@ -63,6 +63,17 @@ AsyncCreator = Callable[
     ["CacheRegion", KeyType, Callable[[], ValuePayload], CacheMutex], None
 ]
 
+InvalidationToken = Any
+"""Opaque generation marker returned by
+:meth:`.RegionInvalidationStrategy.generation_token` and consumed by
+:meth:`.RegionInvalidationStrategy.is_current_generation`.
+
+The token identifies the state of the region invalidator at a particular
+point in time, such as when a background value refresh is started.  Its
+concrete representation is private to the invalidation strategy in use.
+
+"""
+
 ExpirationTimeCallable = Callable[[], float | None]
 
 ToStr = Callable[[Any], str]
@@ -206,15 +217,56 @@ class RegionInvalidationStrategy:
 
         raise NotImplementedError()
 
+    def generation_token(self) -> InvalidationToken:
+        """Return an opaque token representing the current invalidation
+        generation.
+
+        The token is later passed to :meth:`.is_current_generation` to
+        determine whether a hard region invalidation has happened in the
+        interim.  This allows the result of a long running background
+        refresh to be committed only while it still represents the current
+        generation, preventing a stale value from overwriting a replacement
+        value that was put in place after a forced invalidation.
+
+        Custom strategies that don't override this method are treated as
+        having no generation tracking, in which case guarded commits
+        always proceed.
+
+        .. versionadded:: 1.5.2
+
+        """
+
+        return None
+
+    def is_current_generation(self, token: InvalidationToken) -> bool:
+        """Return True if no hard invalidation occurred since ``token`` was
+        produced by :meth:`.generation_token`.
+
+        A return value of False means the generation the token was taken in
+        has been superseded by a hard invalidation, so a guarded value
+        commit must be discarded.
+
+        The base implementation has no generation information and therefore
+        always reports the generation as current.
+
+        .. versionadded:: 1.5.2
+
+        """
+
+        return True
+
 
 class DefaultInvalidationStrategy(RegionInvalidationStrategy):
     def __init__(self):
         self._is_hard_invalidated = None
         self._invalidated = None
+        self._hard_invalidation_generation = 0
 
     def invalidate(self, hard: bool = True) -> None:
         self._is_hard_invalidated = bool(hard)
         self._invalidated = time.time()
+        if hard:
+            self._hard_invalidation_generation += 1
 
     def is_invalidated(self, timestamp: float) -> bool:
         return self._invalidated is not None and timestamp < self._invalidated
@@ -230,6 +282,12 @@ class DefaultInvalidationStrategy(RegionInvalidationStrategy):
 
     def is_soft_invalidated(self, timestamp: float) -> bool:
         return self.was_soft_invalidated() and self.is_invalidated(timestamp)
+
+    def generation_token(self) -> InvalidationToken:
+        return self._hard_invalidation_generation
+
+    def is_current_generation(self, token: InvalidationToken) -> bool:
+        return token == self._hard_invalidation_generation
 
 
 class CacheRegion:
@@ -359,10 +417,15 @@ class CacheRegion:
 
         def async_creation_runner(cache, somekey, creator, mutex):
             ''' Used by dogpile.core:Lock when appropriate  '''
+           # remember the generation current when the refresh started
+           generation = cache.generation_token()
+
             def runner():
                 try:
                     value = creator()
-                    cache.set(somekey, value)
+                    # don't overwrite a value written after a forced
+                    # invalidation that happened while we were working
+                    cache.set_if_current(somekey, value, generation)
                 finally:
                     mutex.release()
 
@@ -387,6 +450,14 @@ class CacheRegion:
      still return promptly.  They will be refreshed by whatever
      asynchronous means the provided async_creation_runner callable
      implements.
+
+    The example above commits through :meth:`.CacheRegion.set_if_current`
+    rather than :meth:`.CacheRegion.set`.  If the region is hard
+    invalidated while the background work is in progress, the late result
+    is discarded instead of overwriting any replacement value, while the
+    mutex is still released.  Plain :meth:`.CacheRegion.set` remains
+    available for callers that intentionally want to write a value
+    unconditionally.
 
      By default the async_creation_runner is disabled and is set
      to ``None``.
@@ -936,6 +1007,29 @@ class CacheRegion:
         locked: bool = mutex.locked()
         return locked
 
+    def generation_token(self) -> InvalidationToken:
+        """Return an opaque token identifying the current region invalidation
+        generation.
+
+        The intended use is within an ``async_creation_runner`` (or any
+        deferred value generation) to record the generation that was current
+        when the background refresh started.  The token is later passed to
+        :meth:`.set_if_current` so the produced value is only committed if no
+        hard :meth:`.invalidate` has superseded that generation in the
+        meantime.
+
+        The token should be treated as opaque; its meaning is private to the
+        configured :class:`.RegionInvalidationStrategy`.
+
+        .. seealso::
+
+            :meth:`.set_if_current`
+
+        .. versionadded:: 1.5.2
+
+        """
+        return self.region_invalidator.generation_token()
+
     def get_or_create(
         self,
         key: KeyType,
@@ -1378,6 +1472,59 @@ class CacheRegion:
             self.backend.set_serialized(key, self._serialized_payload(value))
         else:
             self.backend.set(key, self._value(value))
+
+    def set_if_current(
+        self,
+        key: KeyType,
+        value: ValuePayload,
+        generation: InvalidationToken,
+    ) -> bool:
+        """Place a value in the cache only if the region generation is still
+        current.
+
+        This is the guarded counterpart of :meth:`.set` for background value
+        generation such as an ``async_creation_runner``.  A deferred refresh
+        captures the generation via :meth:`.generation_token` when it starts,
+        then commits its result through this method.  If a hard
+        :meth:`.invalidate` (and typically a replacement value written via
+        :meth:`.set`) happened while the refresh was running, the generation
+        is no longer current and the value is **not** written, preventing a
+        late-finishing refresh from clobbering the replacement value.
+
+        Unlike :meth:`.set`, which always writes unconditionally, this method
+        returns a boolean so the caller can learn whether the commit took
+        effect.  It does not touch any dogpile lock; releasing the mutex held
+        by the background task remains the caller's responsibility.
+
+        Soft invalidation does not advance the tracked generation, so a
+        refresh started before a soft invalidation still commits normally and
+        the usual "serve the old value while regenerating" behavior is
+        preserved.
+
+        :param key: Key under which the value would be stored.
+        :param value: The value to conditionally store.
+        :param generation: A token previously returned by
+         :meth:`.generation_token`.
+        :return: ``True`` if the value was written, ``False`` if the
+         generation had been superseded by a hard invalidation.
+
+        .. seealso::
+
+            :meth:`.generation_token`
+
+        .. versionadded:: 1.5.2
+
+        """
+        if not self.region_invalidator.is_current_generation(generation):
+            log.debug(
+                "Skipping guarded set for key %r; region generation "
+                "was invalidated during value generation",
+                key,
+            )
+            return False
+
+        self.set(key, value)
+        return True
 
     def set_multi(self, mapping: Mapping[KeyType, ValuePayload]) -> None:
         """Place new values in the cache under the given keys."""

@@ -3,6 +3,7 @@ import configparser
 import datetime
 import io
 import itertools
+import threading
 import time
 from unittest import mock
 
@@ -683,6 +684,164 @@ class AsyncCreatorTest:
                 mutex.release()
 
         return mock.Mock(side_effect=async_creation_runner)
+
+    def _guarded_fixture(self):
+        """An async runner that defers both the creator and the guarded
+        commit so the invalidation order can be controlled deterministically.
+
+        """
+        events = []
+        refreshes = []
+        lock = threading.Lock()
+
+        def async_creation_runner(cache, somekey, creator, mutex):
+            # record the generation that is current when the refresh is
+            # dispatched, along with the mutex the runner is now responsible
+            # for releasing
+            generation = cache.generation_token()
+            events.append(("dispatch", cache.generation_token()))
+            # the runner receives the dogpile mutex already acquired; mirror
+            # that state on a real lock so acquire/release can be asserted,
+            # as the mock backend's mutex does not actually track locking
+            assert lock.acquire(False)
+
+            def commit():
+                value = creator()
+                committed = cache.set_if_current(
+                    somekey, value, generation
+                )
+                events.append(("commit", cache.generation_token()))
+                mutex.release()
+                lock.release()
+                return committed
+
+            refreshes.append(
+                {
+                    "key": somekey,
+                    "mutex": mutex,
+                    "lock": lock,
+                    "generation": generation,
+                    "commit": commit,
+                }
+            )
+
+        runner = mock.Mock(side_effect=async_creation_runner)
+        return runner, events, refreshes
+
+    def _expire_cached_value(self, reg, key):
+        # force the existing value to read as expired without relying on
+        # wall clock sleeping, so a subsequent get_or_create dispatches the
+        # async runner while still returning the stale value
+        cached = reg.backend.get(key)
+        cached.metadata["ct"] = 0
+
+    def test_guarded_commit_rejected_after_hard_invalidation(self):
+        runner, events, refreshes = self._guarded_fixture()
+        reg = CacheRegion(async_creation_runner=runner)
+        reg.configure("mock", expiration_time=5)
+
+        key = "some key"
+        reg.set(key, "original value")
+
+        # 1. an existing, now-stale value triggers an async refresh; keep
+        # hold of its mutex and deferred commit
+        self._expire_cached_value(reg, key)
+        eq_(reg.get_or_create(key, lambda: "stale refresh"), "original value")
+        eq_(len(refreshes), 1)
+        refresh = refreshes[0]
+        eq_(refresh["lock"].locked(), True)
+
+        generation_at_dispatch = refresh["generation"]
+
+        # 2. operations force a hard invalidation and explicitly write a
+        # replacement value on the same key
+        reg.invalidate()
+        reg.set(key, "replacement value")
+
+        # another request can immediately read the valid replacement even
+        # though the old refresh still holds its lock
+        eq_(refresh["lock"].locked(), True)
+        eq_(reg.get(key), "replacement value")
+
+        # 3. the late refresh finishes and commits through the guarded API
+        committed = refresh["commit"]()
+
+        # it learns its commit did not take effect ...
+        is_(committed, False)
+        # ... the replacement remains the value visible via the public API
+        eq_(reg.get(key), "replacement value")
+        # ... and its own lock has actually been released
+        eq_(refresh["lock"].locked(), False)
+
+        # the recorded order proves the hard invalidation generation moved
+        # forward between dispatch and commit, rather than assuming timing
+        eq_(
+            events,
+            [
+                ("dispatch", generation_at_dispatch),
+                ("commit", generation_at_dispatch + 1),
+            ],
+        )
+
+    def test_guarded_commit_succeeds_without_invalidation(self):
+        runner, events, refreshes = self._guarded_fixture()
+        reg = CacheRegion(async_creation_runner=runner)
+        reg.configure("mock", expiration_time=5)
+
+        key = "some key"
+        reg.set(key, "original value")
+
+        self._expire_cached_value(reg, key)
+        eq_(reg.get_or_create(key, lambda: "fresh value"), "original value")
+        eq_(len(refreshes), 1)
+        refresh = refreshes[0]
+        eq_(refresh["lock"].locked(), True)
+
+        # no invalidation happens before the refresh commits
+        committed = refresh["commit"]()
+
+        is_(committed, True)
+        eq_(reg.get(key), "fresh value")
+        eq_(refresh["lock"].locked(), False)
+        eq_(
+            events,
+            [
+                ("dispatch", refresh["generation"]),
+                ("commit", refresh["generation"]),
+            ],
+        )
+
+    def test_guarded_commit_succeeds_after_soft_invalidation(self):
+        runner, events, refreshes = self._guarded_fixture()
+        reg = CacheRegion(async_creation_runner=runner)
+        reg.configure("mock", expiration_time=5)
+
+        key = "some key"
+        reg.set(key, "original value")
+
+        self._expire_cached_value(reg, key)
+        eq_(reg.get_or_create(key, lambda: "soft refresh"), "original value")
+        eq_(len(refreshes), 1)
+        refresh = refreshes[0]
+
+        generation_at_dispatch = refresh["generation"]
+
+        # soft invalidation preserves the old-value-waiting behavior and
+        # must not reject a refresh already in flight
+        reg.invalidate(hard=False)
+
+        committed = refresh["commit"]()
+
+        is_(committed, True)
+        eq_(reg.get(key), "soft refresh")
+        eq_(refresh["lock"].locked(), False)
+        eq_(
+            events,
+            [
+                ("dispatch", generation_at_dispatch),
+                ("commit", generation_at_dispatch),
+            ],
+        )
 
     def test_get_or_create(self):
         acr = self._fixture()
