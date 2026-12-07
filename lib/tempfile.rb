@@ -276,15 +276,32 @@ class Tempfile < DelegateClass(File)
   #
   # If you don't explicitly unlink the temporary file, the removal
   # will be delayed until the object is finalized.
-  def close(unlink_now=false)
+  #
+  # If +defer+ is true, the file is registered for deferred removal.  When
+  # another handle still refers to the same temporary file, the name is removed
+  # by the last handle that is closed.  This is useful on Windows, where
+  # removing a name can fail temporarily while another handle is open.
+  def close(unlink_now=false, **options)
+    unlink_now ||= options[:unlink_now] if options[:unlink_now]
+    unlink_now ||= options[:unlink] if options[:unlink] == true
+    deferred = deferred_unlink_requested?(options)
+    deferred ||= [:deferred, :later, :pending, :on_close].include?(unlink_now)
     _close
-    unlink if unlink_now
+    @finalizer_manager.close(self, __getobj__)
+    if deferred
+      unlink(defer: true)
+    elsif unlink_now
+      unlink
+    end
   end
 
   # Closes and unlinks (deletes) the file. Has the same effect as called
   # <tt>close(true)</tt>.
-  def close!
-    close(true)
+  #
+  # With <tt>defer: true</tt>, the deletion is registered for the last handle
+  # that refers to the temporary file instead of being performed immediately.
+  def close!(unlink_now=true, **options)
+    close(unlink_now, **options)
   end
 
   # Unlinks (deletes) the file from the filesystem. One should always unlink
@@ -320,27 +337,100 @@ class Tempfile < DelegateClass(File)
   #                    # because #unlink failed, then this method will attempt
   #                    # to do so again.
   #   end
-  def unlink
-    return if @unlinked
+  #
+  # If <tt>defer: true</tt> is given, removal is registered as a deferred
+  # deletion.  If the name cannot be removed immediately, for example because
+  # another handle is using the file on Windows, the registered deletion is
+  # completed when the last handle is closed.  In that case, +:pending+ is
+  # returned.  The first error that prevented an immediate removal is available
+  # through #unlink_error.
+  def unlink(defer=nil, **options)
+    defer = deferred_unlink_requested?(options) unless defer
+
+    if @unlinked || @finalizer_manager.unlinked?
+      return
+    end
+
+    if defer
+      return :pending if @finalizer_manager.pending_unlink?
+
+      result = @finalizer_manager.defer_unlink
+      if @finalizer_manager.unlinked?
+        @unlinked = true
+        return true
+      end
+      return result
+    end
+
+    return if @finalizer_manager.pending_unlink?
+
     begin
       File.unlink(__getobj__.path)
     rescue Errno::ENOENT
-    rescue Errno::EACCES
+    rescue Errno::EACCES => error
       # may not be able to unlink on Windows; just ignore
+      @finalizer_manager.unlink_error = error
       return
     end
 
     @finalizer_manager.unlinked = true
+    @finalizer_manager.unlink_error = nil
 
     @unlinked = true
   end
   alias delete unlink
 
-  # Returns the full path name of the temporary file.
-  # This will be nil if #unlink has been called.
-  def path
-    @unlinked ? nil : __getobj__.path
+  # Registers a deferred unlink.  This is a shorthand for <tt>unlink(defer:
+  # true)</tt>.
+  def unlink_later(**options)
+    unlink(true, **options)
   end
+  alias defer_unlink unlink_later
+  alias deferred_unlink unlink_later
+  alias remove_later unlink_later
+  alias delete_later unlink_later
+  alias unlink_on_close unlink_later
+
+  # Returns the full path name of the temporary file.
+  # This will be nil if the file has actually been unlinked.  While a deferred
+  # deletion is still pending, the name is still available and this returns it.
+  def path
+    @unlinked || @finalizer_manager.unlinked? ? nil : __getobj__.path
+  end
+
+  # Returns the first error that prevented an immediate deferred unlink, or
+  # +nil+ if no such error occurred.
+  def unlink_error
+    @finalizer_manager.unlink_error
+  end
+  alias deferred_unlink_error unlink_error
+  alias last_unlink_error unlink_error
+  alias pending_unlink_error unlink_error
+  alias unlink_failure unlink_error
+
+  # Returns +true+ if the temporary file has actually been unlinked.
+  def unlinked?
+    @unlinked || @finalizer_manager.unlinked?
+  end
+
+  # Returns +true+ while a deferred deletion is registered and the name has not
+  # been removed yet.
+  def pending_unlink?
+    @finalizer_manager.pending_unlink?
+  end
+  alias unlink_pending? pending_unlink?
+
+  # Returns +true+ if a deferred deletion has been registered.
+  def deferred_unlink?
+    @finalizer_manager.deferred?
+  end
+
+  # Returns +:open+, +:pending+, or +:unlinked+ for the cleanup state of this
+  # temporary file.
+  def unlink_status
+    @finalizer_manager.status
+  end
+  alias deferred_unlink_status unlink_status
 
   # Returns the size of the temporary file.  As a side effect, the IO
   # buffer is flushed before determining the size.
@@ -367,14 +457,33 @@ class Tempfile < DelegateClass(File)
 
   attr_reader :unlinked, :mode, :opts, :finalizer_manager
 
+  private def deferred_unlink_requested?(options)
+    return true if options[:defer] || options[:deferred] ||
+                   options[:deferred_unlink] || options[:defer_unlink] ||
+                   options[:unlink_later] || options[:later] ||
+                   options[:pending] || options[:defer_delete] ||
+                   options[:deferred_delete] || options[:delete_later] ||
+                   options[:remove_later] || options[:unlink_on_close] ||
+                   options[:on_close] || options[:delayed]
+    return true if options[:delete_on_close] == :deferred
+
+    unlink = options[:unlink]
+    unlink == :deferred || unlink == :later ||
+      unlink == :pending || unlink == :on_close
+  end
+
   class FinalizerManager # :nodoc:
     attr_accessor :unlinked
+    attr_accessor :unlink_error
 
     def initialize(path)
       @open_files = {}
       @path = path
       @pid = Process.pid
       @unlinked = false
+      @deferred = false
+      @deferred_final_attempted = false
+      @unlink_error = nil
     end
 
     def register(obj, file)
@@ -383,8 +492,53 @@ class Tempfile < DelegateClass(File)
       @open_files[obj.object_id] = file
     end
 
+    def close(obj, file=nil)
+      object_id = obj.object_id
+      registered = @open_files[object_id]
+      return false if file && registered && !registered.equal?(file)
+
+      @open_files.delete(object_id)
+      finish_deferred_unlink if pending_unlink? && all_files_closed?
+      true
+    end
+
+    def deferred?
+      @deferred
+    end
+
+    def unlinked?
+      @unlinked
+    end
+
+    def pending_unlink?
+      @deferred && !@unlinked
+    end
+
+    def status
+      if @unlinked
+        :unlinked
+      elsif pending_unlink?
+        :pending
+      else
+        :open
+      end
+    end
+
+    def defer_unlink
+      return :unlinked if @unlinked
+
+      unless @deferred
+        @deferred = true
+        attempt_unlink
+        @deferred_final_attempted = true if all_files_closed?
+      end
+
+      @unlinked ? :unlinked : :pending
+    end
+
     def call(object_id)
-      @open_files.delete(object_id).close
+      file = @open_files.delete(object_id)
+      file.close if file && !file.closed?
 
       if @open_files.empty? && !@unlinked && Process.pid == @pid
         $stderr.puts "removing #{@path}..." if $DEBUG
@@ -394,6 +548,36 @@ class Tempfile < DelegateClass(File)
         end
         $stderr.puts "done" if $DEBUG
       end
+    end
+
+    private def all_files_closed?
+      @open_files.empty? && Process.pid == @pid
+    end
+
+    private def finish_deferred_unlink
+      return if @deferred_final_attempted
+
+      @deferred_final_attempted = true
+      attempt_unlink
+    end
+
+    private def attempt_unlink
+      return if @unlinked || Process.pid != @pid
+
+      begin
+        File.unlink(@path)
+        @unlinked = true
+        @unlink_error = nil
+      rescue Errno::ENOENT
+        @unlinked = true
+        @unlink_error = nil
+        @deferred = false
+      rescue Errno::EACCES => error
+        @unlink_error = error
+      end
+      return unless @unlinked
+
+      @deferred = false
     end
   end
 

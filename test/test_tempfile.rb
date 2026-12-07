@@ -161,6 +161,60 @@ class TestTempfile < Test::Unit::TestCase
     assert_file.not_exist?(path)
   end
 
+  def test_deferred_unlink_is_completed_by_last_handle
+    t = tempfile("foo")
+    t.write("hello world")
+    t.flush
+    copy = t.dup
+    copy.rewind
+    path = t.path
+
+    assert_equal(:pending, t.close!(defer: true))
+    assert_equal(path, t.path)
+    assert_equal(true, File.exist?(path))
+    assert_instance_of(Errno::EACCES, t.unlink_error)
+
+    assert_equal("hello world", copy.read)
+    copy.close
+
+    assert_equal(false, File.exist?(path))
+    assert_nil(t.path)
+    assert_nil(copy.path)
+    assert_equal(:unlinked, t.unlink_status)
+
+    copy.close
+    assert_nil(t.unlink(defer: true))
+    assert_equal(false, File.exist?(path))
+  ensure
+    copy.close if copy && !copy.closed?
+  end if /mswin|mingw/ =~ RUBY_PLATFORM
+
+  def test_deferred_unlink_does_not_share_state_between_tempfiles
+    first = Tempfile.new("shared-prefix")
+    second = Tempfile.new("shared-prefix")
+    first_copy = first.dup
+    second_copy = second.dup
+    first_path = first.path
+    second_path = second.path
+
+    assert_equal(:pending, first.close!(defer: true))
+    assert_equal(:pending, second.close!(defer: true))
+
+    first_copy.close
+    assert_equal(false, File.exist?(first_path))
+    assert_equal(true, File.exist?(second_path))
+    assert_equal(:pending, second.unlink_status)
+
+    second_copy.close
+    assert_equal(false, File.exist?(second_path))
+    assert_equal(:unlinked, second.unlink_status)
+  ensure
+    first_copy&.close
+    second_copy&.close
+    first&.close!
+    second&.close!
+  end if /mswin|mingw/ =~ RUBY_PLATFORM
+
   def test_close_bang_does_not_unlink_if_already_unlinked
     t = tempfile("foo")
     path = t.path
