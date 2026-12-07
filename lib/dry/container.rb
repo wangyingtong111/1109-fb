@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "dry/container/error"
+require "dry/container/declaration"
+require "dry/container/merge_conflict_error"
 require "dry/container/namespace"
 require "dry/container/registry"
 require "dry/container/resolver"
