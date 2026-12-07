@@ -1,6 +1,123 @@
 # frozen_string_literal: true
 
 module MessageBus
+  # A generation-scoped continuation token. Message IDs restart when a store is
+  # explicitly reset, so an ID alone is not enough to resume safely.
+  class SequenceCursor
+    attr_reader :id, :generation
+
+    def initialize(id, generation)
+      @id = id.to_i
+      @generation = generation
+    end
+
+    # Makes the cursor usable anywhere the legacy numeric cursor is accepted.
+    def to_i
+      @id
+    end
+
+    def to_ary
+      [@id, @generation]
+    end
+
+    def to_h
+      { id: @id, generation: @generation }
+    end
+
+    def ==(other)
+      if other.is_a?(SequenceCursor)
+        id == other.id && generation == other.generation
+      else
+        false
+      end
+    end
+  end
+
+  # Array-compatible recovery result. Existing callers can continue to treat
+  # it as a plain list of messages, while recovery-aware callers can inspect
+  # the generation and the reason for the result.
+  class BacklogResult < Array
+    attr_reader :generation, :status, :previous_id
+
+    def initialize(messages, generation:, status:, previous_id:)
+      super(messages)
+      @generation = generation
+      @status = status
+      @previous_id = previous_id
+    end
+
+    def messages
+      self
+    end
+
+    def [](index)
+      case index
+      when :status
+        status
+      when "status"
+        status.to_s
+      when :generation
+        generation
+      when "generation"
+        generation.to_s
+      when :messages
+        self
+      when "messages"
+        self
+      when :last_id
+        last_id
+      when "last_id"
+        last_id
+      else
+        super
+      end
+    end
+
+    def fetch(index, *args)
+      if [:status, "status", :generation, "generation", :messages, "messages", :last_id, "last_id"].include?(index)
+        self[index]
+      else
+        super
+      end
+    end
+
+    def to_h
+      {
+        messages: self,
+        generation: generation,
+        status: status,
+        last_id: last_id
+      }
+    end
+
+    def last_id
+      empty? ? previous_id : self[-1].message_id
+    end
+
+    def last_global_id
+      empty? ? previous_id : self[-1].global_id
+    end
+
+    def reset?
+      status == :reset
+    end
+    alias reset reset?
+
+    def expired?
+      status == :expired
+    end
+    alias expired expired?
+
+    def ok?
+      status == :ok
+    end
+    alias ok ok?
+  end
+
+  Cursor = SequenceCursor
+end
+
+module MessageBus
   module Backends
     # Backends provide a consistent API over a variety of options for persisting
     # published messages. The API they present is around the publication to and
@@ -127,6 +244,30 @@ module MessageBus
         raise ConcreteClassMustImplementError
       end
 
+      # Return the token identifying the current generation of the underlying
+      # store. The token must be shared by all processes using the same store
+      # and must change when the store is explicitly reset.
+      #
+      # @return [String]
+      def generation
+        raise ConcreteClassMustImplementError
+      end
+
+      def current_generation
+        generation
+      end
+
+      def backlog_generation(_channel = nil)
+        generation
+      end
+
+      # Return the latest global ID. Expiring messages does not reset it.
+      #
+      # @return [Integer]
+      def last_global_id
+        raise ConcreteClassMustImplementError
+      end
+
       # Get messages from a channel backlog
       #
       # @param [String] channel the name of the channel in question
@@ -136,6 +277,115 @@ module MessageBus
       def backlog(channel, last_id = 0)
         raise ConcreteClassMustImplementError
       end
+
+      # Read a channel backlog using a generation-scoped cursor.
+      #
+      # A generation mismatch means the store was reset while the caller was
+      # disconnected. In that case the result starts at the first message that
+      # is still retained in the new generation, rather than applying the old
+      # numeric cursor to the new store and skipping its prefix.
+      #
+      # @param [String] channel
+      # @param [#to_i] last_id
+      # @param [String,nil] generation the generation previously observed by the caller
+      # @param [Boolean] recover accept a cursor from an older generation
+      #
+      # @return [MessageBus::BacklogResult]
+      def resume_backlog(channel, last_id = 0, generation: nil, recover: true, limit: nil)
+        generation ||= last_id.generation if last_id.respond_to?(:generation)
+        generation = nil if generation == true || generation == false
+        previous_id = [last_id.to_i, 0].max
+        current_generation = self.generation
+        generation_changed =
+          !generation.nil? && !generation.to_s.empty? && generation.to_s != current_generation.to_s
+
+        if generation_changed && !recover
+          return BacklogResult.new([], generation: current_generation, status: :reset, previous_id: previous_id)
+        end
+
+        start_id = generation_changed ? 0 : previous_id
+        messages = backlog(channel, start_id)
+        messages.each { |message| message.generation ||= current_generation }
+
+        status =
+          if generation_changed
+            :reset
+          elsif messages.empty?
+            previous_id > 0 ? :expired : :ok
+          elsif start_id < messages[0].message_id - 1
+            :expired
+          else
+            :ok
+          end
+
+        messages = messages.first([limit.to_i, 0].max) if limit
+
+        BacklogResult.new(
+          messages,
+          generation: current_generation,
+          status: status,
+          previous_id: previous_id
+        )
+      end
+
+      def resume_global_backlog(last_id = 0, generation: nil, recover: true, limit: nil)
+        generation ||= last_id.generation if last_id.respond_to?(:generation)
+        generation = nil if generation == true || generation == false
+        previous_id = [last_id.to_i, 0].max
+        current_generation = self.generation
+        generation_changed =
+          !generation.nil? && !generation.to_s.empty? && generation.to_s != current_generation.to_s
+
+        if generation_changed && !recover
+          return BacklogResult.new([], generation: current_generation, status: :reset, previous_id: previous_id)
+        end
+
+        start_id = generation_changed ? 0 : previous_id
+        messages = global_backlog(start_id)
+        messages.each { |message| message.generation ||= current_generation }
+
+        status =
+          if generation_changed
+            :reset
+          elsif messages.empty?
+            previous_id > 0 ? :expired : :ok
+          elsif start_id < messages[0].global_id - 1
+            :expired
+          else
+            :ok
+          end
+
+        messages = messages.first([limit.to_i, 0].max) if limit
+
+        BacklogResult.new(
+          messages,
+          generation: current_generation,
+          status: status,
+          previous_id: previous_id
+        )
+      end
+
+      def backlog_with_generation(channel, last_id = 0, generation = nil, **opts)
+        generation = opts.delete(:generation) if opts.key?(:generation)
+        resume_backlog(channel, last_id, generation: generation, **opts)
+      end
+
+      def backlog_with_status(channel, last_id = 0, generation = nil, **opts)
+        generation = opts.delete(:generation) if opts.key?(:generation)
+        resume_backlog(channel, last_id, generation: generation, **opts)
+      end
+
+      def continue_backlog(channel, last_id = 0, generation = nil, **opts)
+        generation = opts.delete(:generation) if opts.key?(:generation)
+        resume_backlog(channel, last_id, generation: generation, **opts)
+      end
+
+      def recover_backlog(channel, last_id = 0, generation = nil, **opts)
+        generation = opts.delete(:generation) if opts.key?(:generation)
+        resume_backlog(channel, last_id, generation: generation, **opts)
+      end
+
+      alias continuation_backlog resume_backlog
 
       # Get messages from the global backlog
       #

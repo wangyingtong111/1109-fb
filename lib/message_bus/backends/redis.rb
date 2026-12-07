@@ -2,6 +2,7 @@
 
 require "redis"
 require "digest"
+require "securerandom"
 
 module MessageBus
   module Backends
@@ -74,6 +75,7 @@ module MessageBus
       # (see Base#reset!)
       def reset!
         pub_redis.keys("__mb_*").each { |k| pub_redis.del k }
+        pub_redis.set(generation_key, SecureRandom.hex(16))
       end
 
       # (see Base#destroy)
@@ -204,8 +206,37 @@ LUA
         pub_redis.mget(*backlog_id_keys).map(&:to_i)
       end
 
+      # (see Base#generation)
+      def generation
+        redis = pub_redis
+        current = redis.get(generation_key)
+        return current if current
+
+        candidate = SecureRandom.hex(16)
+        redis.set(generation_key, candidate, nx: true)
+        redis.get(generation_key)
+      end
+
+      # (see Base#last_global_id)
+      def last_global_id
+        current_global_id
+      end
+
       # (see Base#backlog)
-      def backlog(channel, last_id = 0)
+      def backlog(channel, last_id = 0, generation: nil, recover: nil, limit: nil)
+        generation ||= last_id.generation if last_id.respond_to?(:generation)
+        if generation
+          return resume_backlog(
+            channel,
+            last_id,
+            generation: generation,
+            recover: recover.nil? ? true : recover,
+            limit: limit
+          )
+        elsif recover
+          return resume_backlog(channel, last_id, recover: true, limit: limit)
+        end
+
         redis = pub_redis
         backlog_key = backlog_key(channel)
         items = redis.zrangebyscore backlog_key, last_id.to_i + 1, "+inf"
@@ -214,7 +245,19 @@ LUA
       end
 
       # (see Base#global_backlog)
-      def global_backlog(last_id = 0)
+      def global_backlog(last_id = 0, generation: nil, recover: nil, limit: nil)
+        generation ||= last_id.generation if last_id.respond_to?(:generation)
+        if generation
+          return resume_global_backlog(
+            last_id,
+            generation: generation,
+            recover: recover.nil? ? true : recover,
+            limit: limit
+          )
+        elsif recover
+          return resume_global_backlog(last_id, recover: true, limit: limit)
+        end
+
         items = pub_redis.zrangebyscore global_backlog_key, last_id.to_i + 1, "+inf"
 
         items.map! do |i|
@@ -375,6 +418,10 @@ LUA
 
       def global_id_key
         "__mb_global_id_n"
+      end
+
+      def generation_key
+        "__mb_generation"
       end
 
       def global_backlog_key

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "securerandom"
+
 module MessageBus
   module Backends
     # The memory backend stores published messages in a simple array per
@@ -125,6 +127,7 @@ module MessageBus
         def reset!
           sync do
             @global_id = 0
+            @generation = SecureRandom.hex(16)
             @channels = {}
           end
         end
@@ -151,6 +154,10 @@ module MessageBus
           else
             sync { @global_id - 1 }
           end || 0
+        end
+
+        def generation
+          sync { @generation }
         end
 
         def subscribe
@@ -256,8 +263,31 @@ module MessageBus
         end
       end
 
+      # (see Base#generation)
+      def generation
+        client.generation
+      end
+
+      # (see Base#last_global_id)
+      def last_global_id
+        client.max_id
+      end
+
       # (see Base#backlog)
-      def backlog(channel, last_id = 0)
+      def backlog(channel, last_id = 0, generation: nil, recover: nil, limit: nil)
+        generation ||= last_id.generation if last_id.respond_to?(:generation)
+        if generation
+          return resume_backlog(
+            channel,
+            last_id,
+            generation: generation,
+            recover: recover.nil? ? true : recover,
+            limit: limit
+          )
+        elsif recover
+          return resume_backlog(channel, last_id, recover: true, limit: limit)
+        end
+
         items = client.backlog channel, last_id.to_i
 
         items.map! do |id, data|
@@ -266,7 +296,19 @@ module MessageBus
       end
 
       # (see Base#global_backlog)
-      def global_backlog(last_id = 0)
+      def global_backlog(last_id = 0, generation: nil, recover: nil, limit: nil)
+        generation ||= last_id.generation if last_id.respond_to?(:generation)
+        if generation
+          return resume_global_backlog(
+            last_id,
+            generation: generation,
+            recover: recover.nil? ? true : recover,
+            limit: limit
+          )
+        elsif recover
+          return resume_global_backlog(last_id, recover: true, limit: limit)
+        end
+
         items = client.global_backlog last_id.to_i
 
         items.map! do |id, channel, data|

@@ -1,3 +1,8 @@
+Unreleased
+
+- FEATURE: Add generation-aware backlog continuation so clients can recover safely after an explicit storage reset without applying an old numeric cursor to a new generation
+- FEATURE: Distinguish expired cursors from reset generations, while preserving the legacy numeric backlog API
+
 19-11-2026
 
 - Version 5.1.0

@@ -194,6 +194,26 @@ describe MessageBus::Rack::Middleware do
       parsed[0]["data"]["/boom"].must_equal @bus.last_id("/boom")
     end
 
+    it "recovers a reset cursor in a new generation" do
+      3.times { |i| @bus.publish('/foo', "old#{i + 1}") }
+      generation = @bus.generation
+
+      @bus.reset!
+      4.times { |i| @bus.publish('/foo', "new#{i + 1}") }
+
+      post(
+        "/message-bus/ABCD",
+        JSON.generate("/foo" => 2, "__seq" => 1, "__generations" => { "/foo" => generation }),
+        "CONTENT_TYPE" => "application/json"
+      )
+
+      parsed = JSON.parse(last_response.body)
+      parsed[0..3].map { |m| m["data"] }.must_equal ["new1", "new2", "new3", "new4"]
+      parsed.last["channel"].must_equal "/__status"
+      parsed.last["status"].must_equal "reset"
+      parsed.last["generation"].must_equal parsed[0]["generation"]
+    end
+
     it "should correctly understand that -1 means stuff from now onwards" do
       # even if allow chunked
       @bus.chunked_encoding_enabled = true

@@ -690,6 +690,18 @@ This message indicates the last ID in the backlog for each channel that the clie
 
 The values provided in this status message can be used by the client to skip requesting messages it will never receive and move forward in polling.
 
+### Recovering after a storage reset
+
+Numeric IDs are local to a storage generation. When a backend is explicitly reset, IDs start again from the beginning, so an old numeric cursor cannot safely be compared with the new IDs. Generation-aware clients can send an optional `__generations` map alongside their normal channel cursors:
+
+```json
+{"/foo/bar":2,"__seq":8,"__generations":{"/foo/bar":"old-generation-token"}}
+```
+
+The generation token is available from `MessageBus#generation` (or `MessageBus#cursor`). With an old token, the server replays the retained prefix of the new generation instead of applying the old numeric cursor and skipping it. Returned messages and the `/__status` message include the current `generation`; the status message also includes `status: "reset"`.
+
+If the channel data was simply reclaimed by normal retention, the generation does not change. The result is marked `status: "expired"` instead of `"reset"`, and only messages inside the normal retention window are returned. Requests that send only numeric cursors keep the original behavior, including returning an empty list when there really are no messages.
+
 ### Publishing to MessageBus from outside of MessageBus
 
 It may be necessary or desired for integration with existing systems to publish messages from outside the Ruby app where MessageBus is running. @tgodfrey has an example of how to do that, using the Redis backend, from Elixir here: https://gist.github.com/tgodfrey/1a67753d51cb202ca8eb04b933cec924.

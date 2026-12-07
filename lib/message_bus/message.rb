@@ -3,7 +3,8 @@
 # Represents a published message and its encoding for persistence.
 class MessageBus::Message
   attr_accessor :global_id, :message_id, :channel, :data,
-                :site_id, :user_ids, :group_ids, :client_ids
+                :site_id, :user_ids, :group_ids, :client_ids,
+                :generation, :status, :channel_statuses, :channel_generations
 
   def initialize(global_id, message_id, channel, data)
     @global_id = global_id

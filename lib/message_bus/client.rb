@@ -24,6 +24,8 @@ class MessageBus::Client
   attr_accessor :headers
   # @return [Integer] the connection sequence number the client provided when connecting
   attr_accessor :seq
+  # @return [Hash<String => String>] the generation supplied with each subscription cursor
+  attr_reader :subscription_generations
   # @return [Boolean] whether or not the client should use chunked encoding
   attr_accessor :use_chunked
 
@@ -45,6 +47,7 @@ class MessageBus::Client
     @lock = Mutex.new
     @bus = opts[:message_bus] || MessageBus
     @subscriptions = {}
+    @subscription_generations = {}
     @chunks_sent = 0
     @async_response = nil
     @io = nil
@@ -103,10 +106,33 @@ class MessageBus::Client
   # @param [Integer, nil] last_seen_id the ID of the last message the client
   #   received. If nil, will be subscribed from the head of the backlog.
   # @return [void]
-  def subscribe(channel, last_seen_id)
+  def subscribe(channel, last_seen_id, generation: nil)
+    if last_seen_id.respond_to?(:generation) && last_seen_id.generation
+      generation ||= last_seen_id.generation
+      last_seen_id = last_seen_id.to_i
+    elsif last_seen_id.is_a?(Hash)
+      generation ||= last_seen_id["generation"] || last_seen_id[:generation]
+      last_seen_id =
+        last_seen_id["id"] ||
+        last_seen_id["message_id"] ||
+        last_seen_id["last_id"] ||
+        last_seen_id[:id] ||
+        last_seen_id[:message_id] ||
+        last_seen_id[:last_id]
+    elsif last_seen_id.is_a?(String) && last_seen_id.include?(":")
+      cursor_generation, cursor_id = last_seen_id.split(":", 2)
+      generation ||= cursor_generation
+      last_seen_id = cursor_id
+    end
+
     last_seen_id = nil if last_seen_id == ""
-    last_seen_id ||= @bus.last_id(channel)
+    last_seen_id ||= generation ? 0 : @bus.last_id(channel)
     @subscriptions[channel] = last_seen_id.to_i
+    if generation
+      @subscription_generations[channel] = generation
+    else
+      @subscription_generations.delete(channel)
+    end
   end
 
   # @return [Hash<String => Integer>] the active subscriptions, mapping channel
@@ -175,17 +201,51 @@ class MessageBus::Client
   def backlog
     r = []
     new_message_ids = nil
+    generation_changes = nil
+    generation_statuses = nil
+    status_message = nil
 
     last_bus_ids = @bus.last_ids(*@subscriptions.keys, site_id: site_id)
 
     @subscriptions.each do |k, v|
       last_client_id = v.to_i
       last_bus_id = last_bus_ids[k]
+      generation = @subscription_generations[k]
 
       if last_client_id < -1 # Client requesting backlog relative to bus position
         last_client_id = last_bus_id + last_client_id + 1
         last_client_id = 0 if last_client_id < 0
       elsif last_client_id == -1 # Client not requesting backlog
+        next
+      elsif generation
+        result = @bus.resume_backlog(
+          k,
+          last_client_id,
+          generation: generation,
+          site_id: site_id
+        )
+
+        if result.reset? || result.expired?
+          generation_changes ||= {}
+          generation_statuses ||= {}
+          generation_changes[k] = result.generation
+          generation_statuses[k] = result.status
+          @subscription_generations[k] = result.generation
+          status_message ||= {}
+          status_message[k] = result.empty? ? last_bus_id : result.last_id
+          @subscriptions[k] = status_message[k]
+        elsif result.any?
+          @subscriptions[k] = result[-1].message_id
+        end
+
+        result.each do |msg|
+          if allowed?(msg)
+            r << msg
+          else
+            new_message_ids ||= {}
+            new_message_ids[k] = msg.message_id
+          end
+        end
         next
       elsif last_client_id == last_bus_id # Client already up-to-date
         next
@@ -207,7 +267,6 @@ class MessageBus::Client
     end
 
     # stats message for all newly subscribed
-    status_message = nil
     @subscriptions.each do |k, v|
       if v.to_i == -1 || (new_message_ids && new_message_ids[k])
         status_message ||= {}
@@ -215,7 +274,16 @@ class MessageBus::Client
       end
     end
 
-    r << MessageBus::Message.new(-1, -1, '/__status', status_message) if status_message
+    if status_message
+      status = MessageBus::Message.new(-1, -1, '/__status', status_message)
+      if generation_changes
+        status.generation = generation_changes.values.first
+        status.channel_generations = generation_changes
+        status.channel_statuses = generation_statuses
+        status.status = generation_statuses.values.include?(:reset) ? :reset : :expired
+      end
+      r << status
+    end
 
     r || []
   end

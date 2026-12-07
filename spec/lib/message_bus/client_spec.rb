@@ -178,6 +178,25 @@ describe MessageBus::Client do
       log[0].data.must_equal 'world'
     end
 
+    it "replays the new generation when a reset cursor is supplied" do
+      3.times { |i| @bus.publish('/hello', "old#{i + 1}") }
+      generation = @bus.generation
+
+      @client.subscribe('/hello', 2, generation: generation)
+
+      @bus.reset!
+
+      4.times { |i| @bus.publish('/hello', "new#{i + 1}") }
+
+      log = @client.backlog
+      log[0..3].map(&:data).must_equal ["new1", "new2", "new3", "new4"]
+      log[0..3].map(&:generation).uniq.length.must_equal 1
+      log.last.channel.must_equal '/__status'
+      log.last.status.must_equal :reset
+      log.last.generation.must_equal log[0].generation
+      log.last.channel_generations['/hello'].must_equal log[0].generation
+    end
+
     describe '#allowed?' do
       it "allows only client_id in list if message contains client_ids" do
         @message = MessageBus::Message.new(1, 2, '/test', 'hello')

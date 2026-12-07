@@ -96,6 +96,76 @@ describe BACKEND_CLASS do
     @bus.get_message("/foo", id1).must_equal MessageBus::Message.new(1, 1, "/foo", "bar")
   end
 
+  it "recovers from a reset without applying the old cursor to the new generation" do
+    @bus.publish("/foo", "one")
+    @bus.publish("/foo", "two")
+    @bus.publish("/foo", "three")
+
+    old_generation = @bus.generation
+
+    @bus.reset!
+
+    @bus.publish("/foo", "four")
+    @bus.publish("/foo", "five")
+    @bus.publish("/foo", "six")
+    @bus.publish("/foo", "seven")
+
+    # The legacy numeric query keeps its existing behaviour.
+    @bus.backlog("/foo", 2).map(&:data).must_equal ["six", "seven"]
+
+    result = @bus.resume_backlog("/foo", 2, generation: old_generation)
+    result.map(&:data).must_equal ["four", "five", "six", "seven"]
+    result.status.must_equal :reset
+    result.generation.wont_equal old_generation
+  end
+
+  it "distinguishes expiry from a reset in the same generation" do
+    @bus.max_backlog_age = 0
+    @bus.publish("/foo", "one")
+    @bus.publish("/foo", "two")
+    @bus.publish("/foo", "three")
+
+    generation = @bus.generation
+
+    @bus.send(:client).expire if CURRENT_BACKEND == :memory
+
+    result = @bus.resume_backlog("/foo", 2, generation: generation)
+    result.status.must_equal :expired
+    result.generation.must_equal generation
+    result.must_be_empty
+  end
+
+  it "keeps the generation when backlogs are expired without a reset" do
+    @bus.publish("/foo", "one")
+    generation = @bus.generation
+
+    @bus.expire_all_backlogs!
+
+    @bus.generation.must_equal generation
+  end
+
+  it "reads the generation from the shared store" do
+    test_never(:memory)
+
+    other = BACKEND_CLASS.new(test_config_for_backend(CURRENT_BACKEND))
+    begin
+      original = @bus.generation
+      other.generation.must_equal original
+
+      @bus.reset!
+
+      other.generation.wont_equal original
+    ensure
+      other.destroy
+    end
+  end
+
+  it "returns an empty result when a channel has never had a message" do
+    result = @bus.resume_backlog("/never-used", 0, generation: @bus.generation)
+    result.status.must_equal :ok
+    result.must_be_empty
+  end
+
   it "should have the correct number of messages for multi threaded access" do
     threads = []
     4.times do

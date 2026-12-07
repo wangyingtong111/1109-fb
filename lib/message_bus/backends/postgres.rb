@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'pg'
+require 'securerandom'
 
 module MessageBus
   module Backends
@@ -105,6 +106,7 @@ module MessageBus
         def reset!
           hold do |conn|
             conn.exec 'DROP TABLE IF EXISTS message_bus'
+            conn.exec 'DROP TABLE IF EXISTS message_bus_generation'
             create_table(conn)
           end
         end
@@ -120,10 +122,10 @@ module MessageBus
         def expire_all_backlogs!(site_id: nil)
           if site_id
             hold { |conn| exec_prepared(conn, 'expire_site_backlogs', ["#{MessageBus::Implementation::ENCODE_SITE_TOKEN}#{site_id}"]) }
-            nil
           else
-            reset!
+            hold { |conn| conn.exec 'DELETE FROM message_bus' }
           end
+          nil
         end
 
         def max_id(channel = nil)
@@ -155,6 +157,10 @@ module MessageBus
           end
 
           hold { |conn| exec_prepared(conn, 'max_channel_ids', [PG::TextEncoder::Array.new.encode(channels)], &block) }
+        end
+
+        def generation
+          hold { |conn| exec_prepared(conn, 'generation', [1]) { |r| r.getvalue(0, 0) } }
         end
 
         def publish(channel, data)
@@ -228,6 +234,13 @@ module MessageBus
               conn.exec 'CREATE INDEX table_channel_id_index ON message_bus (channel, id)'
               conn.exec 'CREATE INDEX table_added_at_index ON message_bus (added_at)'
             end
+
+            conn.exec 'CREATE TABLE IF NOT EXISTS message_bus_generation (id integer PRIMARY KEY, token text NOT NULL)'
+            result = conn.exec_params(
+              'INSERT INTO message_bus_generation (id, token) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+              [1, SecureRandom.hex(16)]
+            )
+            result.clear
           end
 
           nil
@@ -279,6 +292,7 @@ module MessageBus
           conn.exec 'PREPARE max_channel_id AS SELECT max(id) FROM message_bus WHERE (channel = $1)'
           conn.exec 'PREPARE max_channel_ids AS SELECT channel, max(id) FROM message_bus WHERE (channel = ANY($1)) GROUP BY channel'
           conn.exec 'PREPARE max_id AS SELECT max(id) FROM message_bus'
+          conn.exec 'PREPARE generation AS SELECT token FROM message_bus_generation WHERE id = $1'
           conn.exec 'PREPARE publish AS SELECT pg_notify($1, $2)'
 
           conn
@@ -365,8 +379,31 @@ module MessageBus
         client.max_ids(*channels)
       end
 
+      # (see Base#generation)
+      def generation
+        client.generation
+      end
+
+      # (see Base#last_global_id)
+      def last_global_id
+        client.max_id
+      end
+
       # (see Base#backlog)
-      def backlog(channel, last_id = 0)
+      def backlog(channel, last_id = 0, generation: nil, recover: nil, limit: nil)
+        generation ||= last_id.generation if last_id.respond_to?(:generation)
+        if generation
+          return resume_backlog(
+            channel,
+            last_id,
+            generation: generation,
+            recover: recover.nil? ? true : recover,
+            limit: limit
+          )
+        elsif recover
+          return resume_backlog(channel, last_id, recover: true, limit: limit)
+        end
+
         items = client.backlog channel, last_id.to_i
 
         items.map! do |id, data|
@@ -375,7 +412,19 @@ module MessageBus
       end
 
       # (see Base#global_backlog)
-      def global_backlog(last_id = 0)
+      def global_backlog(last_id = 0, generation: nil, recover: nil, limit: nil)
+        generation ||= last_id.generation if last_id.respond_to?(:generation)
+        if generation
+          return resume_global_backlog(
+            last_id,
+            generation: generation,
+            recover: recover.nil? ? true : recover,
+            limit: limit
+          )
+        elsif recover
+          return resume_global_backlog(last_id, recover: true, limit: limit)
+        end
+
         items = client.global_backlog last_id.to_i
 
         items.map! do |id, channel, data|

@@ -470,10 +470,12 @@ module MessageBus::Implementation
   # Get messages from the global backlog since the last ID specified
   #
   # @param [#to_i] last_id the global ID of the last message that the caller received
+  # @param [String,nil] generation the generation previously observed by the caller
+  # @param [Boolean] recover replay from the new generation after a reset
   #
-  # @return [Array<MessageBus::Message>] all messages published on any channel since the specified last ID
-  def global_backlog(last_id = nil)
-    backlog(nil, last_id)
+  # @return [Array<MessageBus::Message>, MessageBus::BacklogResult] all messages published on any channel since the specified last ID
+  def global_backlog(last_id = nil, generation: nil, recover: nil)
+    backlog(nil, last_id, nil, generation: generation, recover: recover)
   end
 
   # Get messages from a channel backlog since the last ID specified, filtered by site
@@ -481,11 +483,37 @@ module MessageBus::Implementation
   # @param [String] channel the name of the channel in question
   # @param [#to_i] last_id the channel-specific ID of the last message that the caller received on the specified channel
   # @param [String] site_id the ID of the site by which to filter
+  # @param [String,nil] generation the generation previously observed by the caller
+  # @param [Boolean] recover replay from the new generation after a reset
   #
-  # @return [Array<MessageBus::Message>] all messages published to the specified channel since the specified last ID
-  def backlog(channel = nil, last_id = nil, site_id = nil)
+  # @return [Array<MessageBus::Message>, MessageBus::BacklogResult] all messages published to the specified channel since the specified last ID
+  def backlog(channel = nil, last_id = nil, site_id = nil, generation: nil, recover: nil, limit: nil)
+    generation ||= last_id.generation if last_id.respond_to?(:generation)
     old =
-      if channel
+      if channel && generation
+        backend_instance.resume_backlog(
+          encode_channel_name(channel, site_id),
+          last_id,
+          generation: generation,
+          recover: recover.nil? ? true : recover,
+          limit: limit
+        )
+      elsif channel && recover
+        backend_instance.resume_backlog(
+          encode_channel_name(channel, site_id),
+          last_id,
+          limit: limit
+        )
+      elsif !channel && generation
+        backend_instance.resume_global_backlog(
+          last_id,
+          generation: generation,
+          recover: recover.nil? ? true : recover,
+          limit: limit
+        )
+      elsif !channel && recover
+        backend_instance.resume_global_backlog(last_id, limit: limit)
+      elsif channel
         backend_instance.backlog(encode_channel_name(channel, site_id), last_id)
       else
         backend_instance.global_backlog(last_id)
@@ -496,6 +524,88 @@ module MessageBus::Implementation
     end
     old
   end
+
+  # Generation-aware continuation. See {#backlog}.
+  #
+  # @return [MessageBus::BacklogResult]
+  def resume_backlog(channel, last_id = nil, generation: nil, site_id: nil, recover: true, limit: nil)
+    backlog(
+      channel,
+      last_id,
+      site_id,
+      generation: generation,
+      recover: recover,
+      limit: limit
+    )
+  end
+
+  def backlog_with_generation(channel, last_id = nil, generation = nil, **opts)
+    generation = opts.delete(:generation) if opts.key?(:generation)
+    resume_backlog(channel, last_id, generation: generation, **opts)
+  end
+
+  def backlog_with_status(channel, last_id = nil, generation = nil, **opts)
+    generation = opts.delete(:generation) if opts.key?(:generation)
+    resume_backlog(channel, last_id, generation: generation, **opts)
+  end
+
+  def continue_backlog(channel, last_id = nil, generation = nil, **opts)
+    generation = opts.delete(:generation) if opts.key?(:generation)
+    resume_backlog(channel, last_id, generation: generation, **opts)
+  end
+
+  def recover_backlog(channel, last_id = nil, generation = nil, **opts)
+    generation = opts.delete(:generation) if opts.key?(:generation)
+    resume_backlog(channel, last_id, generation: generation, **opts)
+  end
+
+  alias continuation_backlog resume_backlog
+
+  # @return [String] the generation of the configured backend's store
+  def generation
+    backend_instance.generation
+  end
+
+  alias current_generation generation
+
+  def backlog_generation(_channel = nil)
+    generation
+  end
+
+  # Build a generation-scoped cursor for a channel.
+  #
+  # @return [MessageBus::SequenceCursor]
+  def cursor(channel = nil, site_id = nil)
+    SequenceCursor.new(last_id(channel, site_id), generation)
+  end
+
+  def last_id_with_generation(channel, site_id = nil)
+    cursor(channel, site_id)
+  end
+
+  def last_ids_with_generation(*channels, site_id: nil)
+    ids = last_ids(*channels, site_id: site_id)
+    ids.transform_values { |id| SequenceCursor.new(id, generation) }
+  end
+
+  def last_global_id
+    backend_instance.last_global_id
+  end
+
+  def global_cursor
+    SequenceCursor.new(last_global_id, generation)
+  end
+
+  def resume_global_backlog(last_id = nil, generation: nil, recover: true, limit: nil)
+    global_backlog(
+      last_id,
+      generation: generation,
+      recover: recover,
+      limit: limit
+    )
+  end
+
+  alias continue_global_backlog resume_global_backlog
 
   # Get the ID of the last message published on a channel, filtered by site
   #

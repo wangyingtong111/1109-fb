@@ -14,12 +14,21 @@ class MessageBus::Rack::Middleware
   #   subscriber API specification
   def self.backlog_to_json(backlog)
     m = backlog.map do |msg|
-      {
+      message = {
         global_id: msg.global_id,
         message_id: msg.message_id,
         channel: msg.channel,
         data: msg.data
       }
+      message[:generation] = msg.generation if msg.generation
+      message[:status] = msg.status.to_s if msg.status
+      if msg.channel_generations
+        message[:channel_generations] = msg.channel_generations
+      end
+      if msg.channel_statuses
+        message[:channel_statuses] = msg.channel_statuses.transform_values(&:to_s)
+      end
+      message
     end.to_a
     JSON.dump(m)
   end
@@ -107,12 +116,16 @@ class MessageBus::Rack::Middleware
     client = MessageBus::Client.new(message_bus: @bus, client_id: client_id,
                                     user_id: user_id, site_id: site_id, group_ids: group_ids)
 
+    generation_map = env['message_bus.generations'] || {}
+    default_generation = env['message_bus.generation']
+    subscribed_channels = []
+
     if channels = env['message_bus.channels']
       if seq = env['message_bus.seq']
         client.seq = seq.to_i
       end
       channels.each do |k, v|
-        client.subscribe(k, v)
+        subscribed_channels << [k, v]
       end
     else
       request = Rack::Request.new(env)
@@ -121,10 +134,32 @@ class MessageBus::Rack::Middleware
       data.each do |k, v|
         if k == "__seq"
           client.seq = v.to_i
+        elsif k == "__generation" || k == "__generations"
+          parsed = v
+          unless parsed.is_a?(Hash)
+            begin
+              parsed = JSON.parse(v)
+            rescue JSON::ParserError
+              parsed = v
+            end
+          end
+          if parsed.is_a?(Hash)
+            generation_map = generation_map.merge(parsed)
+          elsif parsed && parsed != true && parsed != false
+            default_generation = parsed.to_s
+          end
         else
-          client.subscribe(k, v)
+          subscribed_channels << [k, v]
         end
       end
+    end
+
+    subscribed_channels.each do |channel, cursor|
+      client.subscribe(
+        channel,
+        cursor,
+        generation: generation_map[channel] || default_generation
+      )
     end
 
     long_polling = @bus.long_polling_enabled? &&
