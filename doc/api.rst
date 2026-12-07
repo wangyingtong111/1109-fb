@@ -16,7 +16,7 @@ Functions
    Append a :class:`Benchmark` or :class:`BenchmarkSuite` to an existing
    benchmark suite file, or create a new file.
 
-   If the file already exists, adds runs to existing benchmarks.
+   If the file already exists, atomically adds runs to existing benchmarks.
 
    See :meth:`BenchmarkSuite.add_runs` method.
 
@@ -389,9 +389,22 @@ BenchmarkSuite class
 
    .. method:: add_runs(bench: Benchmark or BenchmarkSuite)
 
-      Add runs of benchmarks.
+      Atomically add runs of benchmarks.
 
       *bench* can be a :class:`Benchmark` or a :class:`BenchmarkSuite`.
+
+      All input runs are validated before the suite is modified. If one
+      benchmark is incompatible, no benchmark statistics nor benchmark names
+      are changed. Existing :class:`Benchmark` objects are updated in place,
+      so references to them see the merged values.
+
+      See :meth:`Benchmark.add_runs` method and :func:`add_runs` function.
+
+   .. method:: merge(bench: Benchmark or BenchmarkSuite)
+
+      Merge the whole *bench* into the suite. This is an alias of
+      :meth:`add_runs` with the same atomic behavior. ``merge_suite`` and
+      ``add_suite`` are aliases of this method.
 
       See :meth:`Benchmark.add_runs` method and :func:`add_runs` function.
 

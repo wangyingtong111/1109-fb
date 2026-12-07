@@ -470,22 +470,33 @@ class Benchmark:
             raise ValueError("p must be in the range [0; 100]")
         return percentile(self.get_values(), p / 100.0)
 
-    def add_run(self, run):
+    def _check_add_run(self, run):
         if not isinstance(run, Run):
             raise TypeError("Run expected, got %s" % type(run).__name__)
 
         # Don't check metadata for the first run
         if self._runs:
             metadata = self._get_common_metadata()
-            run_metata = run._metadata
+            run_metadata = run._metadata
             for key in _CHECKED_METADATA:
                 value = metadata.get(key, None)
-                run_value = run_metata.get(key, None)
-                if run_value != value:
-                    raise ValueError("incompatible benchmark, metadata %s is "
-                                     "different: current=%s, run=%s"
-                                     % (key, value, run_value))
+                run_value = run_metadata.get(key, None)
+                compared_value = value
+                compared_run_value = run_value
+                if key == 'unit':
+                    # An omitted unit means the default unit.
+                    if compared_value is None:
+                        compared_value = DEFAULT_UNIT
+                    if compared_run_value is None:
+                        compared_run_value = DEFAULT_UNIT
+                if compared_run_value != compared_value:
+                    raise ValueError(
+                        "incompatible benchmark %r, metadata %s is "
+                        "different: current=%s, run=%s"
+                        % (run._get_name(), key,
+                           compared_value, compared_run_value))
 
+    def _add_run_unchecked(self, run):
         if self._common_metadata is not None:
             # Update common metadata
             for name, value in list(self._common_metadata.items()):
@@ -494,6 +505,10 @@ class Benchmark:
         self._clear_runs_cache(keep_common_metadata=True)
 
         self._runs.append(run)
+
+    def add_run(self, run):
+        self._check_add_run(run)
+        self._add_run_unchecked(run)
 
     def get_unit(self):
         run = self._runs[0]
@@ -614,7 +629,7 @@ class Benchmark:
         new_runs = [run._remove_warmups() for run in self._runs]
         self._replace_runs(new_runs)
 
-    def add_runs(self, benchmark):
+    def _check_add_runs(self, benchmark):
         if not isinstance(benchmark, Benchmark):
             raise TypeError("expected Benchmark, got %s"
                             % type(benchmark).__name__)
@@ -623,7 +638,25 @@ class Benchmark:
             raise ValueError("cannot add a benchmark to itself")
 
         for run in benchmark._runs:
-            self.add_run(run)
+            self._check_add_run(run)
+
+    def _snapshot_state(self):
+        common_metadata = self._common_metadata
+        if common_metadata is not None:
+            common_metadata = dict(common_metadata)
+        return (list(self._runs), self._values, self._mean, self._stdev,
+                self._median, self._median_abs_dev, common_metadata,
+                self._dates)
+
+    def _restore_state(self, state):
+        (runs, self._values, self._mean, self._stdev, self._median,
+         self._median_abs_dev, self._common_metadata, self._dates) = state
+        self._runs[:] = runs
+
+    def add_runs(self, benchmark):
+        self._check_add_runs(benchmark)
+        for run in benchmark._runs:
+            self._add_run_unchecked(run)
 
     def get_dates(self):
         if self._dates is not _UNSET:
@@ -702,15 +735,60 @@ class BenchmarkSuite:
         else:
             existing.add_runs(benchmark)
 
-    def add_runs(self, result):
+    def _check_merge(self, benchmarks):
+        new_names = set()
+        for benchmark in benchmarks:
+            name = benchmark.get_name()
+            try:
+                existing = self.get_benchmark(name)
+            except KeyError:
+                if name in new_names:
+                    raise ValueError("the suite has already a benchmark "
+                                     "called %r" % name)
+                new_names.add(name)
+            else:
+                if existing is benchmark:
+                    raise ValueError("cannot add a benchmark to itself")
+                existing._check_add_runs(benchmark)
+
+    def _merge_runs(self, result):
         if isinstance(result, Benchmark):
-            self._add_benchmark_runs(result)
+            benchmarks = [result]
         elif isinstance(result, BenchmarkSuite):
-            for benchmark in result:
-                self._add_benchmark_runs(benchmark)
+            benchmarks = list(result)
         else:
             raise TypeError("expect Benchmark or BenchmarkSuite, got %s"
                             % type(result).__name__)
+
+        # Validate the whole input before changing the suite or any of its
+        # benchmarks. A failed merge must not expose partially updated stats.
+        self._check_merge(benchmarks)
+
+        old_benchmarks = list(self._benchmarks)
+        states = [(benchmark, benchmark._snapshot_state())
+                  for benchmark in old_benchmarks]
+        try:
+            for benchmark in benchmarks:
+                try:
+                    existing = self.get_benchmark(benchmark.get_name())
+                except KeyError:
+                    self.add_benchmark(benchmark)
+                else:
+                    existing.add_runs(benchmark)
+        except BaseException:
+            self._benchmarks[:] = old_benchmarks
+            for benchmark, state in states:
+                benchmark._restore_state(state)
+            raise
+
+    def add_runs(self, result):
+        self._merge_runs(result)
+
+    def merge(self, result):
+        self._merge_runs(result)
+
+    add_suite = merge
+    merge_suite = merge
 
     def get_benchmark(self, name):
         for bench in self._benchmarks:

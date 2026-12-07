@@ -472,6 +472,58 @@ class TestBenchmarkSuite(unittest.TestCase):
         bench = suite.get_benchmark('bench')
         self.assertEqual(bench.get_values(), values + values2)
 
+    def test_add_runs_atomic(self):
+        def make_benchmark(name, values, unit=None):
+            metadata = {'name': name}
+            if unit is not None:
+                metadata['unit'] = unit
+            run = pyperf.Run(values, metadata=metadata,
+                             collect_metadata=False)
+            return pyperf.Benchmark([run])
+
+        a = make_benchmark('a', (1.0, 2.0))
+        b = make_benchmark('b', (3.0, 4.0))
+        suite = pyperf.BenchmarkSuite([a, b])
+
+        # Populate the lazy stats cache before the merge.
+        a_ref = suite.get_benchmark('a')
+        old_mean = a_ref.mean()
+        self.assertEqual(a_ref._mean, old_mean)
+
+        # The first benchmark is valid, but the second has an incompatible
+        # unit. The merge must not modify any benchmark nor add the new name.
+        invalid = pyperf.BenchmarkSuite([
+            make_benchmark('a', (5.0, 6.0)),
+            make_benchmark('b', (7.0, 8.0), unit='byte'),
+            make_benchmark('c', (9.0,)),
+        ])
+        with self.assertRaises(ValueError) as cm:
+            suite.add_runs(invalid)
+        message = str(cm.exception)
+        self.assertIn("'b'", message)
+        self.assertIn('second', message)
+        self.assertIn('byte', message)
+
+        self.assertEqual(a_ref.mean(), old_mean)
+        self.assertEqual(a_ref._mean, old_mean)
+        self.assertEqual(a_ref.get_values(), (1.0, 2.0))
+        self.assertEqual(b.get_values(), (3.0, 4.0))
+        self.assertEqual(suite.get_benchmark_names(), ['a', 'b'])
+
+        # Retry with a compatible batch. The held reference and the suite
+        # must observe the same updated statistics.
+        valid = pyperf.BenchmarkSuite([
+            make_benchmark('a', (5.0, 6.0)),
+            make_benchmark('b', (7.0, 8.0), unit='second'),
+            make_benchmark('c', (9.0,)),
+        ])
+        suite.merge(valid)
+        new_mean = a_ref.mean()
+        self.assertNotEqual(new_mean, old_mean)
+        self.assertEqual(suite.get_benchmark('a').mean(), new_mean)
+        self.assertEqual(a_ref.get_values(), (1.0, 2.0, 5.0, 6.0))
+        self.assertEqual(suite.get_benchmark_names(), ['a', 'b', 'c'])
+
     def test_get_total_duration(self):
         run = create_run([1.0])
         bench = pyperf.Benchmark([run])

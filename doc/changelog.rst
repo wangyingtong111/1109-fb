@@ -4,6 +4,9 @@ Changelog
 Version 2.12.0 (unreleased)
 ---------------------------
 
+* Feature: :meth:`BenchmarkSuite.add_runs` now validates and merges the whole
+  input atomically. Existing ``Benchmark`` references are updated in place,
+  and incompatible metadata errors identify the benchmark name and unit.
 * Bugfix: Remove the Linux version check, which was broken and no longer needed.
   Patch by Michael Greenberg.
 
