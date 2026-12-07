@@ -11,6 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import json
 import os
 
 import pretend
@@ -586,3 +587,144 @@ def test_upload_warns_attestations_non_pypi(upload_settings, caplog, stub_respon
         "failures, remove the --attestations flag and re-try this command"
         in caplog.messages
     )
+
+
+def test_upload_same_named_dists_with_attestations(
+    tmp_path, upload_settings, stub_repository
+):
+    """Upload same-named dists from two build dirs with their attestations."""
+    upload_settings.attestations = True
+
+    left = tmp_path / "left"
+    right = tmp_path / "right"
+    left.mkdir()
+    right.mkdir()
+
+    left_wheel = helpers.build_wheel(left, files={"example/__init__.py": "left"})
+    right_wheel = helpers.build_wheel(right, files={"example/__init__.py": "right"})
+    left_attestation = helpers.build_attestation(
+        left, left_wheel.name, helpers.sha256(left_wheel)
+    )
+    right_attestation = helpers.build_attestation(
+        right, right_wheel.name, helpers.sha256(right_wheel)
+    )
+
+    # Mix the four paths together; each dist is paired with its own
+    # attestation by digest.
+    result = upload.upload(
+        upload_settings,
+        [
+            str(right_attestation),
+            str(left_wheel),
+            str(right_wheel),
+            str(left_attestation),
+        ],
+    )
+    assert result is None
+
+    assert len(stub_repository.upload.calls) == 2
+    packages = {
+        call.args[0].filename: call.args[0] for call in stub_repository.upload.calls
+    }
+    assert packages[str(left_wheel)].attestations == [
+        json.loads(left_attestation.read_text())
+    ]
+    assert packages[str(right_wheel)].attestations == [
+        json.loads(right_attestation.read_text())
+    ]
+
+
+def test_upload_misattributed_attestation_requires_fix(
+    tmp_path, upload_settings, stub_repository
+):
+    """Fail preflight when an attestation vouches for a same-named dist."""
+    upload_settings.attestations = True
+
+    left = tmp_path / "left"
+    right = tmp_path / "right"
+    left.mkdir()
+    right.mkdir()
+
+    left_wheel = helpers.build_wheel(left, files={"example/__init__.py": "left"})
+    right_wheel = helpers.build_wheel(right, files={"example/__init__.py": "right"})
+
+    # The left attestation declares the right dist's digest: it must not be
+    # accepted for the left dist, nor silently reattached to the right one.
+    left_attestation = helpers.build_attestation(
+        left, left_wheel.name, helpers.sha256(right_wheel)
+    )
+    right_attestation = helpers.build_attestation(
+        right, right_wheel.name, helpers.sha256(right_wheel)
+    )
+
+    with pytest.raises(exceptions.InvalidDistribution) as err:
+        upload.upload(
+            upload_settings,
+            [
+                str(left_wheel),
+                str(right_wheel),
+                str(left_attestation),
+                str(right_attestation),
+            ],
+        )
+
+    assert str(left_attestation) in err.value.args[0]
+    assert str(left_wheel) in err.value.args[0]
+    assert stub_repository.upload.calls == []
+
+
+def test_upload_attestation_digest_mismatch_single_dist(
+    tmp_path, upload_settings, stub_repository
+):
+    """Reject an attestation whose digest doesn't match the only dist."""
+    upload_settings.attestations = True
+
+    wheel = helpers.build_wheel(tmp_path, files={"example/__init__.py": "one"})
+    attestation = helpers.build_attestation(tmp_path, wheel.name, "0" * 64)
+
+    with pytest.raises(exceptions.InvalidDistribution) as err:
+        upload.upload(upload_settings, [str(wheel), str(attestation)])
+
+    assert str(attestation) in err.value.args[0]
+    assert str(wheel) in err.value.args[0]
+    assert stub_repository.upload.calls == []
+
+
+def test_upload_revalidates_attestation_before_upload(
+    tmp_path, upload_settings, stub_repository
+):
+    """Re-check attestations if the artifact changed after preflight."""
+    upload_settings.attestations = True
+
+    wheel = helpers.build_wheel(tmp_path, files={"example/__init__.py": "one"})
+    attestation = helpers.build_attestation(
+        tmp_path, wheel.name, helpers.sha256(wheel)
+    )
+
+    # The packaging step replaces the selected artifact after preflight,
+    # before the upload starts.
+    create_repository = upload_settings.create_repository
+
+    def create_repository_and_replace():
+        wheel.write_bytes(b"replaced after preflight")
+        return stub_repository
+
+    upload_settings.create_repository = create_repository_and_replace
+
+    with pytest.raises(exceptions.InvalidDistribution) as err:
+        upload.upload(upload_settings, [str(wheel), str(attestation)])
+
+    assert str(attestation) in err.value.args[0]
+    assert str(wheel) in err.value.args[0]
+    assert stub_repository.upload.calls == []
+
+    # A new, valid candidate can be preflighted and uploaded.
+    wheel = helpers.build_wheel(tmp_path, files={"example/__init__.py": "two"})
+    attestation = helpers.build_attestation(
+        tmp_path, wheel.name, helpers.sha256(wheel)
+    )
+    upload_settings.create_repository = create_repository
+
+    result = upload.upload(upload_settings, [str(wheel), str(attestation)])
+    assert result is None
+    assert len(stub_repository.upload.calls) == 1

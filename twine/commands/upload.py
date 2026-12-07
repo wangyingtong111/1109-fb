@@ -93,6 +93,8 @@ def _make_package(
                 f"{filename} has no associated attestations"
             )
         package.add_attestations(attestations)
+        for attestation in attestations:
+            logger.info(f"Attestation for {filename}: {attestation}")
 
     file_size = utils.get_file_size(package.filename)
     logger.info(f"{package.filename} ({file_size})")
@@ -193,6 +195,11 @@ def upload(upload_settings: settings.Settings, dists: List[str]) -> None:
         if upload_settings.skip_existing and repository.package_is_uploaded(package):
             logger.warning(skip_message)
             continue
+
+        # The distribution may have been replaced since the package was
+        # prepared; make sure its attestations still attest to its contents
+        # before starting the upload.
+        package.verify_attestations()
 
         resp = repository.upload(package)
         logger.info(f"Response from {resp.url}:\n{resp.status_code} {resp.reason}")

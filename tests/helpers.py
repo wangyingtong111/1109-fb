@@ -13,7 +13,10 @@
 # limitations under the License.
 """Test functions useful across twine's tests."""
 
+import base64
+import hashlib
 import io
+import json
 import os
 import pathlib
 import tarfile
@@ -51,3 +54,57 @@ def build_archive(path, name, archive_format, files):
         return filepath
 
     raise ValueError(format)
+
+
+def build_wheel(path, name="example", version="1.0.0", files=None):
+    """Build a minimal wheel with valid metadata in the given directory."""
+    dist_info = f"{name}-{version}.dist-info"
+    wheel_files = {
+        f"{dist_info}/METADATA": (
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+        ),
+        f"{dist_info}/WHEEL": "Wheel-Version: 1.0\n",
+    }
+    wheel_files.update(files or {})
+    filepath = build_archive(
+        path, f"{name}-{version}-py3-none-any", "zip", wheel_files
+    )
+    filepath.with_suffix(".whl").unlink(missing_ok=True)
+    return filepath.rename(filepath.with_suffix(".whl"))
+
+
+def sha256(path):
+    """Return the SHA-256 hexdigest of the file at the given path."""
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def build_attestation(path, subject_name, subject_sha256):
+    """Write a PEP 740-style attestation declaring a SHA-256 subject."""
+    statement = {
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{"name": subject_name, "digest": {"sha256": subject_sha256}}],
+        "predicateType": "https://docs.pypi.org/attestations/publish/v1",
+        "predicate": {},
+    }
+    attestation = {
+        "version": 1,
+        "attestation_bundles": [
+            {
+                "publisher": {"kind": "GitHub"},
+                "attestations": [
+                    {
+                        "verification_material": {},
+                        "envelope": {
+                            "statement": base64.b64encode(
+                                json.dumps(statement).encode()
+                            ).decode(),
+                            "signature": "c2lnbmF0dXJl",
+                        },
+                    }
+                ],
+            }
+        ],
+    }
+    filepath = path / f"{subject_name}.publish.attestation"
+    filepath.write_text(json.dumps(attestation))
+    return filepath

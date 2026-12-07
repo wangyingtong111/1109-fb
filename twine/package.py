@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import base64
+import binascii
 import hashlib
 import io
 import json
@@ -18,7 +20,7 @@ import logging
 import os
 import re
 import subprocess
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple, TypedDict
+from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple, TypedDict
 
 from packaging import errors
 from packaging import metadata
@@ -52,6 +54,42 @@ def _safe_name(name: str) -> str:
     See https://github.com/pypa/twine/issues/743.
     """
     return re.sub("[^A-Za-z0-9.]+", "-", name)
+
+
+class AttestationSubject(NamedTuple):
+    """A subject declared by an attestation's in-toto statement."""
+
+    name: str
+    sha256: str
+
+
+def attestation_subjects(attestation: Dict[str, Any]) -> List[AttestationSubject]:
+    """Extract the subjects declared by a loaded attestation.
+
+    Follows the PEP 740 attestation bundle layout: each bundled attestation
+    carries a base64-encoded in-toto statement, whose subjects name the
+    attested distributions along with their SHA-256 digests.
+
+    Returns an empty list if the attestation declares no subjects with a
+    SHA-256 digest, e.g. because it uses an unknown layout.
+    """
+    subjects = []
+    for bundle in attestation.get("attestation_bundles", []):
+        for entry in bundle.get("attestations", []):
+            statement = entry.get("envelope", {}).get("statement")
+            if not statement:
+                continue
+            try:
+                decoded = json.loads(base64.b64decode(statement))
+            except (binascii.Error, ValueError):
+                # Not a base64-encoded JSON statement; nothing to extract.
+                continue
+            for subject in decoded.get("subject", []):
+                name = subject.get("name")
+                digest = subject.get("digest", {}).get("sha256")
+                if name and digest:
+                    subjects.append(AttestationSubject(name, digest))
+    return subjects
 
 
 # Map ``metadata.RawMetadata`` fields to ``PackageMetadata`` fields.  Some
@@ -170,6 +208,7 @@ class PackageFile:
         self.signed_basefilename = self.basefilename + ".asc"
         self.gpg_signature: Optional[Tuple[str, bytes]] = None
         self.attestations: Optional[List[Dict[Any, str]]] = None
+        self._attestation_digests: List[Tuple[str, Set[str]]] = []
 
         hasher = HashManager(filename)
         hasher.hash()
@@ -282,16 +321,56 @@ class PackageFile:
 
     def add_attestations(self, attestations: List[str]) -> None:
         loaded_attestations = []
+        declared_digests = []
         for attestation in attestations:
             with open(attestation, "rb") as att:
                 try:
-                    loaded_attestations.append(json.load(att))
+                    loaded = json.load(att)
                 except json.JSONDecodeError:
                     raise exceptions.InvalidDistribution(
                         f"invalid JSON in attestation: {attestation}"
                     )
+            loaded_attestations.append(loaded)
+
+            # If the attestation declares a digest for the distribution,
+            # check it against the actual file contents rather than
+            # trusting the attestation's location or name.
+            digests = {s.sha256 for s in attestation_subjects(loaded)}
+            if digests and self.sha2_digest not in digests:
+                raise exceptions.InvalidDistribution(
+                    f"Attestation {attestation} does not attest to "
+                    f"{self.filename}: it declares SHA-256 digest(s) "
+                    f"{', '.join(sorted(digests))}, but the distribution "
+                    f"hashes to {self.sha2_digest}"
+                )
+            declared_digests.append((attestation, digests))
 
         self.attestations = loaded_attestations
+        self._attestation_digests = declared_digests
+
+    def verify_attestations(self) -> None:
+        """Re-verify attached attestations against the current file contents.
+
+        The distribution may have been replaced since the package was
+        prepared for upload; every attestation that declares a SHA-256
+        digest must still match the file being uploaded.
+        """
+        if not self._attestation_digests:
+            return
+
+        hasher = HashManager(self.filename)
+        hasher.hash()
+        digest = hasher.hexdigest().sha2
+
+        for attestation, declared in self._attestation_digests:
+            if declared and digest not in declared:
+                raise exceptions.InvalidDistribution(
+                    f"{self.filename} no longer matches attestation "
+                    f"{attestation}: it declares SHA-256 digest(s) "
+                    f"{', '.join(sorted(declared))}, but the distribution "
+                    f"now hashes to {digest}. Re-run the upload with the "
+                    "attestations produced for this artifact."
+                )
 
     def add_gpg_signature(
         self, signature_filepath: str, signature_filename: str

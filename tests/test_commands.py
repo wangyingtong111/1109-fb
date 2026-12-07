@@ -90,3 +90,92 @@ def test_split_inputs():
         helpers.NEW_WHEEL_FIXTURE: [helpers.NEW_WHEEL_FIXTURE + ".frob.attestation"],
         helpers.NEW_SDIST_FIXTURE: [],
     }
+
+
+def test_split_inputs_attributes_same_named_attestations_by_digest(tmp_path):
+    """Attribute attestations for same-named dists by declared digest."""
+    left = tmp_path / "left"
+    right = tmp_path / "right"
+    left.mkdir()
+    right.mkdir()
+
+    left_wheel = helpers.build_wheel(left, files={"example/__init__.py": "left"})
+    right_wheel = helpers.build_wheel(right, files={"example/__init__.py": "right"})
+    assert left_wheel.name == right_wheel.name
+
+    left_attestation = helpers.build_attestation(
+        left, left_wheel.name, helpers.sha256(left_wheel)
+    )
+    right_attestation = helpers.build_attestation(
+        right, right_wheel.name, helpers.sha256(right_wheel)
+    )
+
+    # Mix the four paths together; each dist gets only its own attestation.
+    inputs = commands._split_inputs(
+        [
+            str(right_attestation),
+            str(left_wheel),
+            str(right_wheel),
+            str(left_attestation),
+        ]
+    )
+
+    assert inputs.attestations_by_dist == {
+        str(left_wheel): [str(left_attestation)],
+        str(right_wheel): [str(right_attestation)],
+    }
+
+
+def test_split_inputs_rejects_misattributed_attestation(tmp_path):
+    """Reject an attestation vouching for a different same-named dist."""
+    left = tmp_path / "left"
+    right = tmp_path / "right"
+    left.mkdir()
+    right.mkdir()
+
+    left_wheel = helpers.build_wheel(left, files={"example/__init__.py": "left"})
+    right_wheel = helpers.build_wheel(right, files={"example/__init__.py": "right"})
+
+    # The left attestation declares the right dist's digest.
+    left_attestation = helpers.build_attestation(
+        left, left_wheel.name, helpers.sha256(right_wheel)
+    )
+    right_attestation = helpers.build_attestation(
+        right, right_wheel.name, helpers.sha256(right_wheel)
+    )
+
+    with pytest.raises(exceptions.InvalidDistribution) as err:
+        commands._split_inputs(
+            [
+                str(left_wheel),
+                str(right_wheel),
+                str(left_attestation),
+                str(right_attestation),
+            ]
+        )
+
+    # The error names the conflicting sidecar and artifact.
+    assert str(left_attestation) in err.value.args[0]
+    assert str(left_wheel) in err.value.args[0]
+
+
+def test_split_inputs_rejects_attestation_matching_no_dist(tmp_path):
+    """Reject an attestation whose digest matches no same-named dist."""
+    left = tmp_path / "left"
+    right = tmp_path / "right"
+    left.mkdir()
+    right.mkdir()
+
+    left_wheel = helpers.build_wheel(left, files={"example/__init__.py": "left"})
+    right_wheel = helpers.build_wheel(right, files={"example/__init__.py": "right"})
+
+    foreign_attestation = helpers.build_attestation(left, left_wheel.name, "0" * 64)
+
+    with pytest.raises(exceptions.InvalidDistribution) as err:
+        commands._split_inputs(
+            [str(left_wheel), str(right_wheel), str(foreign_attestation)]
+        )
+
+    assert str(foreign_attestation) in err.value.args[0]
+    assert str(left_wheel) in err.value.args[0]
+    assert str(right_wheel) in err.value.args[0]
