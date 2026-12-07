@@ -1,6 +1,17 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Add optional backend source receipts: :meth:`BuildBackendHookCaller.get_backend_receipt`
+  imports the configured backend in a hook subprocess and records the module and
+  entry object actually loaded, while
+  :meth:`BuildBackendHookCaller.build_with_receipt` reuses that receipt to assert
+  a later subprocess still resolves the same backend source.  A swapped source
+  raises the new :class:`BackendSourceChanged` before the hook runs.  Calls made
+  without a receipt keep their previous return values.
+
 v1.3.3
 ------
 

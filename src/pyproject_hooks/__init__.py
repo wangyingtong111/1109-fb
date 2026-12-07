@@ -4,6 +4,8 @@
 from typing import TYPE_CHECKING
 
 from ._impl import (
+    BackendReceipt,
+    BackendSourceChanged,
     BuildBackendWarning,
     BackendUnavailable,
     BuildBackendHookCaller,
@@ -15,6 +17,8 @@ from ._impl import (
 
 __version__ = "1.3.3"
 __all__ = [
+    "BackendReceipt",
+    "BackendSourceChanged",
     "BuildBackendWarning",
     "BackendUnavailable",
     "BackendInvalid",

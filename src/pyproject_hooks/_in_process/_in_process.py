@@ -5,12 +5,17 @@ It expects:
 - Environment variables:
       _PYPROJECT_HOOKS_BUILD_BACKEND=entry.point:spec
       _PYPROJECT_HOOKS_BACKEND_PATH_JSON=paths (JSON encoded)
+      _PYPROJECT_HOOKS_EXPECTED_RECEIPT_JSON=receipt (JSON encoded, optional)
 - control_dir/input.json:
   - {"kwargs": {...}}
 
 Results:
 - control_dir/output.json
-  - {"return_val": ...}
+  - {"return_val": ..., "receipt": {...}}
+
+When an expected receipt is provided, the backend source actually imported is
+compared against it before any hook code runs; a mismatch is reported through
+the "source_changed" key instead of invoking the hook.
 """
 import json
 import os
@@ -56,6 +61,40 @@ class HookMissing(Exception):
         self.hook_name = hook_name
 
 
+class BackendSourceChanged(Exception):
+    """Raised when the loaded backend does not match the expected receipt."""
+
+    def __init__(self, expected, actual):
+        super().__init__("Build backend source differs from the receipt")
+        self.expected = expected
+        self.actual = actual
+
+
+def _real_module_file(module):
+    """Return the symlink-resolved file backing an imported module."""
+    path = getattr(module, "__file__", None)
+    if path is None:
+        return None
+    return os.path.realpath(path)
+
+
+def _make_receipt(backend_module, loaded_module, obj_path, backend):
+    return {
+        "backend": backend,
+        "backend_module": backend_module,
+        "object_path": obj_path,
+        "backend_file": _real_module_file(loaded_module),
+        "cwd": os.path.abspath(os.getcwd()),
+    }
+
+
+def _check_receipt(receipt, expected):
+    """Compare the loaded backend against a receipt from a previous run."""
+    for field in ("backend_module", "object_path", "backend_file", "cwd"):
+        if receipt.get(field) != expected.get(field):
+            raise BackendSourceChanged(expected, receipt)
+
+
 def _build_backend():
     """Find and load the build backend"""
     backend_path_json = os.environ.get("_PYPROJECT_HOOKS_BACKEND_PATH_JSON")
@@ -72,15 +111,36 @@ def _build_backend():
         sys.meta_path.insert(0, _BackendPathFinder(extra_pathitems, mod_path))
 
     try:
-        obj = import_module(mod_path)
+        module = import_module(mod_path)
     except ImportError:
         msg = f"Cannot import {mod_path!r}"
         raise BackendUnavailable(msg, traceback.format_exc())
 
+    obj = module
     if obj_path:
         for path_part in obj_path.split("."):
             obj = getattr(obj, path_part)
-    return obj
+
+    # The module that actually carries the entry object can be a submodule
+    # named through the object path (e.g. "package:submodule.hook").  Record
+    # the module that really got imported rather than only the configured name.
+    if isinstance(obj, type(sys)):
+        # The entry point resolves to a (sub)module itself.
+        loaded_module = obj
+    else:
+        loaded_module = sys.modules.get(getattr(obj, "__module__", ""), module)
+    receipt = _make_receipt(
+        backend_module=getattr(loaded_module, "__name__", mod_path),
+        loaded_module=loaded_module,
+        obj_path=obj_path,
+        backend=ep,
+    )
+
+    expected_json = os.environ.get("_PYPROJECT_HOOKS_EXPECTED_RECEIPT_JSON")
+    if expected_json:
+        _check_receipt(receipt, json.loads(expected_json))
+
+    return obj, receipt
 
 
 class _BackendPathFinder:
@@ -128,11 +188,17 @@ def _supported_features():
     Returns a list of strings.
     The only possible value is 'build_editable'.
     """
-    backend = _build_backend()
+    backend, receipt = _build_backend()
     features = []
     if hasattr(backend, "build_editable"):
         features.append("build_editable")
-    return features
+    return features, receipt
+
+
+def _backend_receipt():
+    """Import the backend and return a receipt describing its source."""
+    _backend, receipt = _build_backend()
+    return receipt, receipt
 
 
 def get_requires_for_build_wheel(config_settings):
@@ -140,13 +206,13 @@ def get_requires_for_build_wheel(config_settings):
 
     Returns [] if the hook is not defined.
     """
-    backend = _build_backend()
+    backend, receipt = _build_backend()
     try:
         hook = backend.get_requires_for_build_wheel
     except AttributeError:
-        return []
+        return [], receipt
     else:
-        return hook(config_settings)
+        return hook(config_settings), receipt
 
 
 def get_requires_for_build_editable(config_settings):
@@ -154,13 +220,13 @@ def get_requires_for_build_editable(config_settings):
 
     Returns [] if the hook is not defined.
     """
-    backend = _build_backend()
+    backend, receipt = _build_backend()
     try:
         hook = backend.get_requires_for_build_editable
     except AttributeError:
-        return []
+        return [], receipt
     else:
-        return hook(config_settings)
+        return hook(config_settings), receipt
 
 
 def prepare_metadata_for_build_wheel(
@@ -171,19 +237,22 @@ def prepare_metadata_for_build_wheel(
     Implements a fallback by building a wheel if the hook isn't defined,
     unless _allow_fallback is False in which case HookMissing is raised.
     """
-    backend = _build_backend()
+    backend, receipt = _build_backend()
     try:
         hook = backend.prepare_metadata_for_build_wheel
     except AttributeError:
         if not _allow_fallback:
             raise HookMissing()
     else:
-        return hook(metadata_directory, config_settings)
+        return hook(metadata_directory, config_settings), receipt
     # fallback to build_wheel outside the try block to avoid exception chaining
     # which can be confusing to users and is not relevant
     whl_basename = backend.build_wheel(metadata_directory, config_settings)
-    return _get_wheel_metadata_from_wheel(
-        whl_basename, metadata_directory, config_settings
+    return (
+        _get_wheel_metadata_from_wheel(
+            whl_basename, metadata_directory, config_settings
+        ),
+        receipt,
     )
 
 
@@ -196,7 +265,7 @@ def prepare_metadata_for_build_editable(
     defined, unless _allow_fallback is False in which case HookMissing is
     raised.
     """
-    backend = _build_backend()
+    backend, receipt = _build_backend()
     try:
         hook = backend.prepare_metadata_for_build_editable
     except AttributeError:
@@ -208,11 +277,14 @@ def prepare_metadata_for_build_editable(
             raise HookMissing(hook_name="build_editable")
         else:
             whl_basename = build_hook(metadata_directory, config_settings)
-            return _get_wheel_metadata_from_wheel(
-                whl_basename, metadata_directory, config_settings
+            return (
+                _get_wheel_metadata_from_wheel(
+                    whl_basename, metadata_directory, config_settings
+                ),
+                receipt,
             )
     else:
-        return hook(metadata_directory, config_settings)
+        return hook(metadata_directory, config_settings), receipt
 
 
 WHEEL_BUILT_MARKER = "PYPROJECT_HOOKS_ALREADY_BUILT_WHEEL"
@@ -278,13 +350,17 @@ def build_wheel(wheel_directory, config_settings, metadata_directory=None):
     prepare_metadata_for_build_wheel fallback, this
     will copy it rather than rebuilding the wheel.
     """
+    _backend, receipt = _build_backend()
     prebuilt_whl = _find_already_built_wheel(metadata_directory)
     if prebuilt_whl:
         shutil.copy2(prebuilt_whl, wheel_directory)
-        return os.path.basename(prebuilt_whl)
+        return os.path.basename(prebuilt_whl), receipt
 
-    return _build_backend().build_wheel(
-        wheel_directory, config_settings, metadata_directory
+    return (
+        _backend.build_wheel(
+            wheel_directory, config_settings, metadata_directory
+        ),
+        receipt,
     )
 
 
@@ -295,7 +371,7 @@ def build_editable(wheel_directory, config_settings, metadata_directory=None):
     prepare_metadata_for_build_editable fallback, this
     will copy it rather than rebuilding the wheel.
     """
-    backend = _build_backend()
+    backend, receipt = _build_backend()
     try:
         hook = backend.build_editable
     except AttributeError:
@@ -304,9 +380,9 @@ def build_editable(wheel_directory, config_settings, metadata_directory=None):
         prebuilt_whl = _find_already_built_wheel(metadata_directory)
         if prebuilt_whl:
             shutil.copy2(prebuilt_whl, wheel_directory)
-            return os.path.basename(prebuilt_whl)
+            return os.path.basename(prebuilt_whl), receipt
 
-        return hook(wheel_directory, config_settings, metadata_directory)
+        return hook(wheel_directory, config_settings, metadata_directory), receipt
 
 
 def get_requires_for_build_sdist(config_settings):
@@ -314,13 +390,13 @@ def get_requires_for_build_sdist(config_settings):
 
     Returns [] if the hook is not defined.
     """
-    backend = _build_backend()
+    backend, receipt = _build_backend()
     try:
         hook = backend.get_requires_for_build_sdist
     except AttributeError:
-        return []
+        return [], receipt
     else:
-        return hook(config_settings)
+        return hook(config_settings), receipt
 
 
 class _DummyException(Exception):
@@ -336,9 +412,9 @@ class GotUnsupportedOperation(Exception):
 
 def build_sdist(sdist_directory, config_settings):
     """Invoke the mandatory build_sdist hook."""
-    backend = _build_backend()
+    backend, receipt = _build_backend()
     try:
-        return backend.build_sdist(sdist_directory, config_settings)
+        return backend.build_sdist(sdist_directory, config_settings), receipt
     except getattr(backend, "UnsupportedOperation", _DummyException):
         raise GotUnsupportedOperation(traceback.format_exc())
 
@@ -353,6 +429,7 @@ HOOK_NAMES = {
     "get_requires_for_build_sdist",
     "build_sdist",
     "_supported_features",
+    "_backend_receipt",
 }
 
 
@@ -378,11 +455,17 @@ def main():
     with warnings.catch_warnings(record=True) as captured_warnings:
         json_out = {"unsupported": False, "return_val": None}
         try:
-            json_out["return_val"] = hook(**hook_input["kwargs"])
+            return_val, receipt = hook(**hook_input["kwargs"])
+            json_out["return_val"] = return_val
+            json_out["receipt"] = receipt
         except BackendUnavailable as e:
             json_out["no_backend"] = True
             json_out["traceback"] = e.traceback
             json_out["backend_error"] = e.message
+        except BackendSourceChanged as e:
+            json_out["source_changed"] = True
+            json_out["expected_receipt"] = e.expected
+            json_out["actual_receipt"] = e.actual
         except GotUnsupportedOperation as e:
             json_out["unsupported"] = True
             json_out["traceback"] = e.traceback

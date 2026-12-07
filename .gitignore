@@ -7,3 +7,5 @@ docs/_build/
 *.egg-info/
 .coverage
 htmlcov/
+.pytest-tmp/
+.tmp_test/

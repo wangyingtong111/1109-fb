@@ -4,6 +4,7 @@ import sys
 import tempfile
 import subprocess
 from contextlib import contextmanager
+from dataclasses import dataclass
 from os.path import abspath
 from os.path import join as pjoin
 from typing import TYPE_CHECKING, Any, Iterator, Mapping, Optional, Sequence
@@ -66,6 +67,83 @@ class HookMissing(Exception):
     def __init__(self, hook_name: str) -> None:
         super().__init__(hook_name)
         self.hook_name = hook_name
+
+
+class BackendSourceChanged(Exception):
+    """Raised when the build backend loaded in the hook process differs from
+    the backend source a previously obtained receipt points to.
+
+    This is raised before the requested build hook is invoked, so a backend
+    whose source tree has been swapped out never gets a chance to run.
+    """
+
+    def __init__(
+        self,
+        expected: "BackendReceipt",
+        actual: "BackendReceipt",
+    ) -> None:
+        self.expected = expected
+        self.actual = actual
+        super().__init__(
+            "The build backend loaded for the hook does not match the backend "
+            "source recorded in the receipt:\n"
+            f"  expected module: {expected.backend_module}\n"
+            f"  expected file:   {expected.backend_file}\n"
+            f"  actual module:   {actual.backend_module}\n"
+            f"  actual file:     {actual.backend_file}"
+        )
+
+
+@dataclass(frozen=True)
+class BackendReceipt:
+    """A receipt identifying the build backend actually loaded by a hook
+    subprocess.
+
+    Every hook runs in a fresh subprocess, so the same entry point can resolve
+    to different files when the import path changes between calls.  A receipt
+    captures enough information to detect that situation:
+
+    * :attr:`backend` -- the entry point specification as configured in
+      ``pyproject.toml`` (e.g. ``"package.submodule:object"``).
+    * :attr:`backend_module` -- the module path that was really imported,
+      including any submodule named in the entry point.
+    * :attr:`object_path` -- the dotted attribute path resolved on the imported
+      module, or an empty string when the entry point names a module only.
+    * :attr:`backend_file` -- the real location of the loaded module's file
+      (``__file__``), resolving symlinks.
+    * :attr:`cwd` -- the working directory the hook subprocess ran in, i.e. the
+      source directory of the project being built.
+
+    Receipts can be passed back to :meth:`BuildBackendHookCaller.build_with_receipt`
+    to assert that subsequent hooks keep using the same backend source.
+    """
+
+    backend: str
+    backend_module: str
+    object_path: str
+    backend_file: Optional[str]
+    cwd: str
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, Any]) -> "BackendReceipt":
+        return cls(
+            backend=data["backend"],
+            backend_module=data["backend_module"],
+            object_path=data.get("object_path", ""),
+            backend_file=data.get("backend_file"),
+            cwd=data["cwd"],
+        )
+
+    def as_env(self) -> str:
+        return json.dumps(
+            {
+                "backend": self.backend,
+                "backend_module": self.backend_module,
+                "object_path": self.object_path,
+                "backend_file": self.backend_file,
+                "cwd": self.cwd,
+            }
+        )
 
 
 class UnsupportedOperation(Exception):
@@ -167,6 +245,10 @@ class BuildBackendHookCaller:
         if not python_executable:
             python_executable = sys.executable
         self.python_executable = python_executable
+        #: Receipt from the most recent hook subprocess (``None`` until a hook
+        #: has run).  Populated even when no receipt was requested, so callers
+        #: can always inspect the backend source that was actually used.
+        self.last_backend_receipt: Optional[BackendReceipt] = None
 
     @contextmanager
     def subprocess_runner(self, runner: "SubprocessRunner") -> Iterator[None]:
@@ -194,6 +276,42 @@ class BuildBackendHookCaller:
             yield
         finally:
             self._subprocess_runner = prev
+
+    def get_backend_receipt(self) -> BackendReceipt:
+        """Load the build backend in a hook subprocess and record its source.
+
+        This performs no build work: it only imports the configured backend in
+        the same isolated subprocess used for the hooks and returns a
+        :class:`BackendReceipt` describing the module and entry object that
+        were actually loaded.  The returned receipt can later be passed to
+        :meth:`build_with_receipt` to make sure the backend source has not
+        changed in the meantime.
+        """
+        return self._call_hook("_backend_receipt", {})
+
+    def build_with_receipt(
+        self,
+        hook_name: str,
+        hook_kwargs: Mapping[str, Any],
+        receipt: BackendReceipt,
+    ) -> Any:
+        """Call a hook while asserting the backend source matches ``receipt``.
+
+        :param hook_name: Name of the build backend hook to invoke.
+        :param hook_kwargs: Keyword arguments forwarded to the hook.
+        :param receipt: A receipt previously returned by
+            :meth:`get_backend_receipt`.
+        :returns: The hook's return value, exactly as the regular hook methods
+            would return it.
+        :raises BackendSourceChanged: if the backend module loaded in the hook
+            subprocess differs from the one recorded in ``receipt``.  The error
+            is raised before the hook itself runs.
+        """
+        return self._call_hook(
+            hook_name,
+            dict(hook_kwargs),
+            _expected_receipt=receipt,
+        )
 
     def _supported_features(self) -> Sequence[str]:
         """Return the list of optional features supported by the backend."""
@@ -395,12 +513,22 @@ class BuildBackendHookCaller:
             },
         )
 
-    def _call_hook(self, hook_name: str, kwargs: Mapping[str, Any]) -> Any:
+    def _call_hook(
+        self,
+        hook_name: str,
+        kwargs: Mapping[str, Any],
+        _expected_receipt: Optional[BackendReceipt] = None,
+    ) -> Any:
         extra_environ = {"_PYPROJECT_HOOKS_BUILD_BACKEND": self.build_backend}
 
         if self.backend_path:
             extra_environ["_PYPROJECT_HOOKS_BACKEND_PATH_JSON"] = json.dumps(
                 self.backend_path
+            )
+
+        if _expected_receipt is not None:
+            extra_environ["_PYPROJECT_HOOKS_EXPECTED_RECEIPT_JSON"] = (
+                _expected_receipt.as_env()
             )
 
         with tempfile.TemporaryDirectory() as td:
@@ -428,6 +556,23 @@ class BuildBackendHookCaller:
                 )
             if data.get("hook_missing"):
                 raise HookMissing(data.get("missing_hook_name") or hook_name)
+            if data.get("source_changed"):
+                raise BackendSourceChanged(
+                    expected=BackendReceipt.from_mapping(data["expected_receipt"]),
+                    actual=BackendReceipt.from_mapping(data["actual_receipt"]),
+                )
+
+            actual_receipt = data.get("receipt")
+            if actual_receipt is not None:
+                receipt_obj = BackendReceipt.from_mapping(actual_receipt)
+                self.last_backend_receipt = receipt_obj
+            elif hook_name == "_backend_receipt":
+                raise RuntimeError("Backend subprocess did not return a receipt")
+            else:
+                receipt_obj = None
+
+            if hook_name == "_backend_receipt":
+                return receipt_obj
 
             for w in data.get("warnings", []):
                 warnings.warn_explicit(
