@@ -2,6 +2,7 @@ import asyncio
 import sys
 import traceback
 from collections.abc import Coroutine
+from contextvars import Context, copy_context
 from typing import TYPE_CHECKING, Generic, Optional, TypeVar
 
 if sys.version_info >= (3, 11):
@@ -20,6 +21,7 @@ _T = TypeVar("_T", covariant=True)
 class Job(Generic[_T]):
     __slots__ = (
         "_coro",
+        "_context",
         "_scheduler",
         "_name",
         "_started",
@@ -34,8 +36,10 @@ class Job(Generic[_T]):
         coro: Coroutine[object, object, _T],
         scheduler: Scheduler,
         name: Optional[str] = None,
+        context: Optional[Context] = None,
     ):
         self._coro = coro
+        self._context = copy_context() if context is None else context
         self._scheduler: Optional[Scheduler] = scheduler
         self._name = name
         loop = asyncio.get_running_loop()
@@ -167,15 +171,26 @@ class Job(Generic[_T]):
             # scheduler is only None if job was already finished, in which case
             # there's no timeout. self._scheduler will now be None though.
             assert scheduler is not None
-            scheduler.call_exception_handler(context)
+            self._context.run(scheduler.call_exception_handler, context)
         except Exception:
             if self._explicit:
                 raise
 
     def _start(self) -> None:
         assert self._task is None
-        self._task = asyncio.create_task(self._coro, name=self._name)
-        self._task.add_done_callback(self._done_callback)
+        if sys.version_info >= (3, 11):
+            self._task = asyncio.create_task(
+                self._coro, name=self._name, context=self._context
+            )
+        else:
+            self._task = self._context.run(
+                lambda: asyncio.create_task(self._coro, name=self._name)
+            )
+        scheduler = self._scheduler
+        assert scheduler is not None
+        self._task.add_done_callback(
+            self._done_callback, context=scheduler._context
+        )
         self._started.set_result(None)
 
     def _done_callback(self, task: "asyncio.Task[_T]") -> None:
@@ -198,4 +213,4 @@ class Job(Generic[_T]):
         context = {"message": "Job processing failed", "job": self, "exception": exc}
         if self._source_traceback is not None:
             context["source_traceback"] = self._source_traceback
-        self._scheduler.call_exception_handler(context)
+        self._context.run(self._scheduler.call_exception_handler, context)

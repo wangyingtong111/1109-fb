@@ -2,6 +2,7 @@ import asyncio
 import sys
 from collections.abc import Awaitable, Collection, Coroutine, Iterator
 from contextlib import suppress
+from contextvars import Context, copy_context
 from types import TracebackType
 from typing import (
     Any,
@@ -32,6 +33,7 @@ ExceptionHandler = Callable[["Scheduler", Dict[str, Any]], None]
 class Scheduler(Collection[Job[object]]):
 
     __slots__ = (
+        "_context",
         "_jobs",
         "_shields",
         "_close_timeout",
@@ -58,6 +60,7 @@ class Scheduler(Collection[Job[object]]):
                 f"A callable object or None is expected, got {exception_handler!r}"
             )
 
+        self._context: Context = copy_context()
         self._jobs: Set[Job[object]] = set()
         self._shields: Set[asyncio.Task[object]] = set()
         self._close_timeout = close_timeout
@@ -127,7 +130,10 @@ class Scheduler(Collection[Job[object]]):
         return self._closed
 
     async def spawn(
-        self, coro: Coroutine[object, object, _T], name: Optional[str] = None
+        self,
+        coro: Coroutine[object, object, _T],
+        name: Optional[str] = None,
+        context: Optional[Context] = None,
     ) -> Job[_T]:
         if self._closed:
             raise RuntimeError("Scheduling a new job after closing")
@@ -136,7 +142,7 @@ class Scheduler(Collection[Job[object]]):
         else:
             if self._failed_task.get_loop() is not asyncio.get_running_loop():
                 raise RuntimeError(f"{self!r} is bound to a different event loop")
-        job = Job(coro, self, name=name)
+        job = Job(coro, self, name=name, context=context)
         should_start = self._limit is None or self.active_count < self._limit
         if should_start:
             job._start()

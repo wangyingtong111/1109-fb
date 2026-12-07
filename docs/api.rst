@@ -93,7 +93,7 @@ Scheduler
 
       ``True`` if scheduler is closed (:meth:`close` called).
 
-   .. py:method:: spawn[T](coro: Coroutine[Any, Any, T], name: str | None = None) -> Job
+   .. py:method:: spawn[T](coro: Coroutine[Any, Any, T], name: str | None = None, context: contextvars.Context | None = None) -> Job
       :async:
 
       Spawn a new job for execution *coro* coroutine.
@@ -102,6 +102,14 @@ Scheduler
 
       The job might be started immediately or pushed into pending list
       if concurrency :attr:`limit` exceeded.
+
+      The ``contextvars.Context`` active when ``spawn()`` is called is
+      captured for the job. A job delayed by the concurrency limit therefore
+      runs in the context belonging to its registration call, not in the
+      context of the completion callback that starts it later. Pass an
+      explicit ``context`` to use a prepared :class:`contextvars.Context`;
+      when it is ``None``, the behavior matches asyncio task inheritance for
+      jobs started immediately.
 
       If :attr:`pending_count` is greater than :attr:`pending_limit`
       and the limit is *finite* (not ``0``) the method suspends

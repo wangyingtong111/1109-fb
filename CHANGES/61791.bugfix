@@ -1,0 +1,1 @@
+Fixed ``ContextVar`` ownership for jobs delayed by the scheduler concurrency limit. Queued jobs now use the context captured when ``Scheduler.spawn()`` registered them, including child tasks and job exception reports, while scheduler completion and dispatch keep the scheduler's own context boundary. ``Scheduler.spawn()`` also accepts an optional explicit ``contextvars.Context``.
