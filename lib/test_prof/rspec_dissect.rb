@@ -40,7 +40,7 @@ module TestProf
     # RSpecDisect configuration
     class Configuration
       attr_accessor :top_count, :let_stats_enabled,
-        :let_top_count
+        :let_top_count, :round
 
       alias_method :let_stats_enabled?, :let_stats_enabled
 
@@ -48,6 +48,7 @@ module TestProf
         @let_stats_enabled = true
         @let_top_count = (ENV["RD_PROF_LET_TOP"] || 3).to_i
         @top_count = (ENV["RD_PROF_TOP"] || 5).to_i
+        @round = ENV["RD_PROF_ROUND"]
         @stamp = ENV["RD_PROF_STAMP"]
 
         RSpecStamp.config.tags = @stamp if stamp?

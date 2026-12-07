@@ -2,6 +2,8 @@
 
 ## master (unreleased)
 
+- Add mergeable RSpecDissect reports for parallel (sharded) runs: `Collector#to_report` emits a round-aware per-shard report and `RSpecDissect::Merger` combines them by stable group identity (file location), ignoring duplicate shard deliveries, tracking contributing shards, exposing `missing_shards`/`complete?` checks, and applying the top-count limit only to the final display.
+
 - Fix Vernier report export failing on macOS with `Errno::EINVAL` when the report is 2 GiB or larger. ([@vitallium][])
 
 - Use `#lease_connection` instead of the deprecated `#connection` for checking out Active Record connections in `before_all` and `any_fixture` (with a fallback to `#connection` for older Rails versions). ([@viralpraxis][])
