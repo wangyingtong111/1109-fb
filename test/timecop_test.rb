@@ -512,6 +512,68 @@ class TestTimecop < Minitest::Test
     assert times_effectively_equal(time_before_travel, Time.now)
   end
 
+  def test_return_to_baseline_uses_the_latest_baseline
+    first_baseline = Time.local(2019, 6, 1, 12, 0, 0)
+    second_baseline = Time.local(2021, 6, 1, 12, 0, 0)
+    frozen_time = Time.local(2023, 6, 1, 12, 0, 0)
+
+    Timecop.baseline = first_baseline
+    Timecop.baseline = second_baseline
+
+    Timecop.freeze(frozen_time) do
+      Timecop.return_to_baseline
+      assert times_effectively_equal(second_baseline, Time.now)
+    end
+
+    assert times_effectively_equal(second_baseline, Time.now)
+    assert times_effectively_equal(second_baseline, Timecop.baseline)
+  end
+
+  def test_return_block_restores_the_outer_baseline
+    outer_baseline = Time.local(2019, 6, 1, 12, 0, 0)
+    inner_baseline = Time.local(2021, 6, 1, 12, 0, 0)
+
+    Timecop.baseline = outer_baseline
+    Timecop.return do
+      Timecop.baseline = inner_baseline
+      assert times_effectively_equal(inner_baseline, Time.now)
+    end
+
+    assert times_effectively_equal(outer_baseline, Time.now)
+    assert times_effectively_equal(outer_baseline, Timecop.baseline)
+  end
+
+  def test_travel_block_keeps_a_baseline_set_inside_it
+    outer_baseline = Time.local(2019, 6, 1, 12, 0, 0)
+    inner_baseline = Time.local(2021, 6, 1, 12, 0, 0)
+
+    Timecop.baseline = outer_baseline
+    Timecop.travel(Time.now + 1) do
+      Timecop.baseline = inner_baseline
+      assert times_effectively_equal(inner_baseline, Time.now)
+    end
+
+    assert times_effectively_equal(inner_baseline, Time.now)
+    assert times_effectively_equal(inner_baseline, Timecop.baseline)
+  end
+
+  def test_thread_safe_return_to_baseline_uses_thread_baseline
+    Timecop.thread_safe = true
+    first_baseline = Time.local(2019, 6, 1, 12, 0, 0)
+    second_baseline = Time.local(2021, 6, 1, 12, 0, 0)
+
+    Timecop.baseline = first_baseline
+    Timecop.baseline = second_baseline
+    Timecop.freeze(Time.local(2023, 6, 1, 12, 0, 0)) do
+      Timecop.return_to_baseline
+      assert times_effectively_equal(second_baseline, Time.now)
+    end
+
+    assert times_effectively_equal(second_baseline, Timecop.baseline)
+  ensure
+    Timecop.thread_safe = false
+  end
+
   def test_mock_time_new_same_as_now
     date = Time.local(2011, 01, 02)
     Timecop.freeze date

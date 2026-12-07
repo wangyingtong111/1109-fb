@@ -159,7 +159,9 @@ class Timecop
 
   def baseline=(b)
     set_baseline(b)
-    stack << TimeStackItem.new(:travel, b)
+    item = TimeStackItem.new(:travel, b)
+    set_baseline_item(b.nil? ? nil : item)
+    stack << item
   end
 
   def baseline
@@ -170,11 +172,27 @@ class Timecop
     end
   end
 
+  def baseline_item
+    if @thread_safe
+      Thread.current[:timecop_baseline_item]
+    else
+      @baseline_item
+    end
+  end
+
   def set_baseline(b)
     if @thread_safe
       Thread.current[:timecop_baseline] = b
     else
       @baseline = b
+    end
+  end
+
+  def set_baseline_item(item)
+    if @thread_safe
+      Thread.current[:timecop_baseline_item] = item
+    else
+      @baseline_item = item
     end
   end
 
@@ -216,6 +234,8 @@ class Timecop
     stack_item = TimeStackItem.new(mock_type, *args)
 
     stack_backup = stack.dup
+    baseline_backup = baseline
+    baseline_item_backup = baseline_item
     stack << stack_item
 
     if block_given?
@@ -224,30 +244,44 @@ class Timecop
       begin
         yield stack_item.time
       ensure
-        stack.replace stack_backup
+        if baseline_item == baseline_item_backup && baseline == baseline_backup
+          stack.replace stack_backup
+        elsif baseline
+          set_stack [baseline_item || TimeStackItem.new(:travel, baseline)]
+        else
+          set_stack []
+        end
         @safe = safe_backup
       end
     end
   end
 
   def return(&block)
-    current_stack = stack
+    current_stack = stack.dup
     current_baseline = baseline
+    current_baseline_item = baseline_item
     unmock!
     yield
   ensure
     set_stack current_stack
     set_baseline current_baseline
+    set_baseline_item current_baseline_item
   end
 
   def unmock! #:nodoc:
     set_baseline nil
+    set_baseline_item nil
     set_stack []
   end
 
   def return_to_baseline
     if baseline
-      set_stack [stack.shift]
+      item = baseline_item
+      unless item
+        item = TimeStackItem.new(:travel, baseline)
+        set_baseline_item(item)
+      end
+      set_stack [item]
     else
       unmock!
     end
