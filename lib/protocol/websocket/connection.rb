@@ -19,6 +19,11 @@ module Protocol
 				@state = :open
 				@frames = []
 				
+				# Tracks the closing handshake once the write direction has been closed:
+				@write_closed = false
+				@local_close_frame = nil
+				@remote_close_frame = nil
+				
 				@reserved = Frame::RESERVED
 				
 				@reader = self
@@ -36,6 +41,12 @@ module Protocol
 			
 			# @attribute [Array(Frame)] Buffered frames which form part of a complete message.
 			attr_accessor :frames
+			
+			# @attribute [CloseFrame | Nil] The close frame that was sent to the remote end, if any.
+			attr :local_close_frame
+			
+			# @attribute [CloseFrame | Nil] The close frame that was received from the remote end, if any.
+			attr :remote_close_frame
 			
 			# @attribute [Object] The reader which is used to unpack frames into messages.
 			attr_accessor :reader
@@ -88,6 +99,11 @@ module Protocol
 				@state == :closed
 			end
 			
+			# @returns [Boolean] whether the write direction has been closed with a close frame. The read direction may still be usable while waiting for the remote end to respond.
+			def write_closed?
+				@write_closed
+			end
+			
 			# Immediately transition the connection to the closed state *and* close the underlying connection. Any data not yet read will be lost.
 			def close(...)
 				close!(...)
@@ -95,22 +111,34 @@ module Protocol
 				@framer.close
 			end
 			
-			# Close the connection gracefully, sending a close frame with the specified error code and reason. If an error occurs while sending the close frame, the connection will be closed immediately. You may continue to read data from the connection after calling this method, but you should not write any more data.
+			# Close the write direction of the connection gracefully, sending a close frame with the specified error code and reason. If an error occurs while sending the close frame, the connection will be closed immediately. You may continue to read data from the connection after calling this method, but you should not write any more data.
+			#
+			# This method is idempotent: calling it more than once (for example, from both the work-draining and task-completion paths) never sends a second close frame. Every call returns the same close frame, which only proves that the local end prepared and sent it; use {#remote_close_frame} to inspect the close frame actually received from the remote end.
 			#
 			# @parameter error [Error | Nil] The error that occurred, if any.
+			# @returns [CloseFrame] The single close frame used to close the write direction.
 			def close_write(error = nil)
-				if error
-					send_close(Error::INTERNAL_ERROR, error.message)
-				else
-					send_close
+				return @local_close_frame if @write_closed
+				
+				@write_closed = true
+				
+				begin
+					if error
+						send_close(Error::INTERNAL_ERROR, error.message)
+					else
+						send_close
+					end
+				rescue
+					# If the close frame cannot be delivered, the connection cannot complete a graceful handshake, so close it entirely to prevent hanging connections:
+					@state = :closed
 				end
-			rescue
-				@state = :closed
+				
+				return @local_close_frame
 			end
 			
 			# Close the connection gracefully. This will send a close frame and wait for the remote end to respond with a close frame. Any data received after the close frame is sent will be ignored. If you want to process this data, use {#close_write} instead, and read the data before calling {#close}.
 			def shutdown
-				send_close unless @state == :closed
+				close_write unless @write_closed
 				
 				# `read_frame` will return nil after receiving a close frame:
 				while read_frame
@@ -178,6 +206,8 @@ module Protocol
 			
 			# Receive a close frame from the connection.
 			def receive_close(frame)
+				@remote_close_frame = frame
+				
 				code, reason = frame.unpack
 				
 				# On receiving a close frame, we must enter the closed state:
@@ -255,12 +285,19 @@ module Protocol
 			# Send a control frame with data containing a specified control sequence to begin the closing handshake. Does not close the connection, until the remote end responds with a close frame.
 			# @parameter code [Integer] The close code to send.
 			# @parameter reason [String] The reason for closing the connection.
+			# @returns [CloseFrame] The close frame that was sent.
 			def send_close(code = Error::NO_ERROR, reason = "")
 				frame = CloseFrame.new(mask: @mask)
 				frame.pack(code, reason)
 				
 				self.write_frame(frame)
 				self.flush
+				
+				# Only record the frame once it has actually been written and flushed; otherwise it is not evidence of delivery:
+				@local_close_frame = frame
+				@write_closed = true
+				
+				return frame
 			end
 			
 			# Write a message to the connection.

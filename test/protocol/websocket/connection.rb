@@ -85,6 +85,114 @@ describe Protocol::WebSocket::Connection do
 			message = connection.read
 			expect(message).to be == "Hello"
 		end
+		
+		it "is idempotent and only sends a single close frame" do
+			first_frame = connection.close_write
+			second_frame = nil
+			
+			mock(server) do |mock|
+				mock.replace(:write_frame) do |frame|
+					raise "unexpected second write: #{frame.inspect}"
+				end
+				
+				second_frame = connection.close_write
+			end
+			
+			expect(second_frame).to be_equal(first_frame)
+			expect(connection).to be(:write_closed?)
+			expect(connection).not.to be(:closed?)
+			
+			frame = client.read_frame
+			expect(frame).to be_a(Protocol::WebSocket::CloseFrame)
+		end
+		
+		it "shares the same write closing across both trigger paths" do
+			frame = connection.close_write
+			
+			# Simulating the second path (e.g. task completion) must not send another frame:
+			mock(server) do |mock|
+				mock.replace(:write_frame) do |frame|
+					raise "unexpected second write: #{frame.inspect}"
+				end
+				
+				connection.close_write
+			end
+			
+			expect(connection.local_close_frame).to be_equal(frame)
+			
+			wire_frame = client.read_frame
+			expect(wire_frame).to be_a(Protocol::WebSocket::CloseFrame)
+		end
+		
+		it "keeps reading buffered messages until the remote close frame arrives" do
+			text_frame = Protocol::WebSocket::TextFrame.new(true)
+			text_frame.pack("Hello")
+			close_frame = Protocol::WebSocket::CloseFrame.new.tap(&:pack)
+			client.write_frame(text_frame)
+			client.write_frame(close_frame)
+			
+			connection.close_write
+			connection.close_write
+			
+			expect(connection).not.to be(:closed?)
+			expect(connection.read).to be == "Hello"
+			
+			frame = connection.read_frame
+			expect(frame).to be_a(Protocol::WebSocket::CloseFrame)
+			expect(connection.remote_close_frame).to be_equal(frame)
+			expect(connection).to be(:closed?)
+			expect(connection.read_frame).to be_nil
+		end
+		
+		it "tracks the local and remote close frames separately" do
+			frame = connection.close_write(Protocol::WebSocket::ClosedError.new("done"))
+			
+			expect(frame).to be_a(Protocol::WebSocket::CloseFrame)
+			expect(connection.local_close_frame).to be_equal(frame)
+			expect(connection.remote_close_frame).to be_nil
+			
+			code, reason = frame.unpack
+			expect(code).to be == Protocol::WebSocket::Error::INTERNAL_ERROR
+			expect(reason).to be == "done"
+			
+			wire_frame = client.read_frame
+			reply_frame = wire_frame.reply
+			client.write_frame(reply_frame)
+			
+			received_frame = connection.read_frame
+			
+			expect(received_frame).to be_a(Protocol::WebSocket::CloseFrame)
+			expect(connection.remote_close_frame).to be_equal(received_frame)
+			expect(connection.remote_close_frame.unpack).to be == reply_frame.unpack
+		end
+		
+		it "does not treat the local close reason as a received close frame" do
+			connection.close_write
+			
+			expect(connection.local_close_frame).not.to be_nil
+			expect(connection.remote_close_frame).to be_nil
+		end
+		
+		it "only records one close frame when closing fails twice" do
+			server.close
+			
+			connection.close_write
+			connection.close_write(RuntimeError.new("something else went wrong"))
+			
+			expect(connection).to be(:closed?)
+			expect(connection).to be(:write_closed?)
+		end
+		
+		it "does not record a local close frame that could not be delivered" do
+			server.close
+			
+			frame = connection.close_write
+			
+			expect(frame).to be_nil
+			expect(connection.local_close_frame).to be_nil
+			expect(connection.remote_close_frame).to be_nil
+			expect(connection).to be(:closed?)
+		end
 	end
 	
 	with "#shutdown" do

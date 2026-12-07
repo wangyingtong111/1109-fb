@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+  - `Connection#close_write` is now idempotent and tracks the closing handshake: calling it from multiple paths sends exactly one close frame, the read direction stays open until the remote end responds, and `#local_close_frame` / `#remote_close_frame` distinguish the frame that was sent from the frame that was actually received.
+
 ## v0.21.3
 
   - Adopt reviewed GitHub release pull requests, RubyGems Trusted Publishing, and release attestations instead of legacy certificate signing.
