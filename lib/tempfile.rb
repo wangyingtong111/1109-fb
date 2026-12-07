@@ -159,6 +159,10 @@ class Tempfile < DelegateClass(File)
   # The version
   VERSION = "0.3.2"
 
+  # Error raised when a Tempfile::Segment can no longer deliver the bytes
+  # it confirmed, because a later write overwrote part of its range.
+  class SegmentRevoked < StandardError; end
+
   # Creates a file in the underlying file system;
   # returns a new \Tempfile object based on that file.
   #
@@ -220,6 +224,7 @@ class Tempfile < DelegateClass(File)
     warn "Tempfile.new doesn't call the given block.", uplevel: 1 if block_given?
 
     @unlinked = false
+    @segment_tracker = SegmentTracker.new
     @mode = mode|File::RDWR|File::CREAT|File::EXCL
     tmpfile = nil
     ::Dir::Tmpname.create(basename, tmpdir, **options) do |tmpname, n, opts|
@@ -251,6 +256,7 @@ class Tempfile < DelegateClass(File)
     @mode = other.mode
     @opts = other.opts
     @finalizer_manager = other.finalizer_manager
+    @segment_tracker = other.segment_tracker
   end
 
   # Opens or reopens the file with mode "r+".
@@ -353,6 +359,49 @@ class Tempfile < DelegateClass(File)
   end
   alias length size
 
+  # Writes the given objects like File#write does, and additionally
+  # revokes every confirmed segment whose range overlaps the written
+  # bytes; see Tempfile#confirm_segment.
+  def write(*args)
+    offset = __getobj__.pos
+    written = super
+    @segment_tracker.record_write(offset, written)
+    written
+  end
+
+  # Confirms the bytes written since the previous confirmation (or since
+  # the beginning of the file) as a segment that readers may consume,
+  # and returns a Tempfile::Segment receipt for it.
+  #
+  # The receipt is bound to this tempfile and to the range of bytes that
+  # was promised readable at the time of the call; the pending write
+  # buffer is flushed first, so the confirmed bytes are on the
+  # underlying file. Bytes appended later are not part of any receipt
+  # until they are confirmed by another call.
+  #
+  #   t = Tempfile.new('log')
+  #   t.write('abc')
+  #   receipt = t.confirm_segment
+  #   t.write('de')            # appended, but not yet confirmed
+  #   receipt.read             # => "abc"
+  #   t.confirm_segment.read   # => "de"
+  #
+  # A confirmed segment is revoked when a later write (through this
+  # tempfile or one of its copies) overwrites any byte of its range;
+  # see Tempfile::Segment#valid?.
+  def confirm_segment
+    Segment.new(self, @segment_tracker.confirm(size))
+  end
+
+  # Returns the receipts of all segments confirmed so far, oldest first.
+  # A receipt stays valid only while its confirmed bytes remain
+  # untouched, so the caller can check which confirmations still hold:
+  #
+  #   tempfile.confirmed_segments.select(&:valid?)
+  def confirmed_segments
+    @segment_tracker.records.map {|record| Segment.new(self, record) }
+  end
+
   # :stopdoc:
   def inspect
     if __getobj__.closed?
@@ -365,7 +414,91 @@ class Tempfile < DelegateClass(File)
 
   protected
 
-  attr_reader :unlinked, :mode, :opts, :finalizer_manager
+  attr_reader :unlinked, :mode, :opts, :finalizer_manager, :segment_tracker
+
+  # A receipt for a segment of a Tempfile, created by
+  # Tempfile#confirm_segment. The receipt is bound to the tempfile it
+  # was confirmed on and to the byte range that was promised readable at
+  # that time.
+  class Segment
+    # The offset of the confirmed segment in the tempfile.
+    attr_reader :offset
+
+    # The number of bytes the segment confirmed.
+    attr_reader :length
+
+    def initialize(tempfile, record) # :nodoc:
+      @tempfile = tempfile
+      @record = record
+      @offset = record.offset
+      @length = record.length
+    end
+
+    alias size length
+
+    # The confirmed byte range of the tempfile.
+    def range
+      @offset...(@offset + @length)
+    end
+
+    # Whether the confirmed bytes can still be delivered: a segment is
+    # revoked once a later write overwrites any byte of its range, and
+    # is never revalidated afterwards, even if the same positions are
+    # rewritten with new content.
+    def valid?
+      @record.valid
+    end
+
+    # Returns the confirmed bytes, read straight from the underlying
+    # file without moving the offset the writer is using.
+    #
+    # Raises Tempfile::SegmentRevoked if the segment is no longer valid.
+    def read
+      unless valid?
+        raise SegmentRevoked, "segment #{range} was overwritten after confirmation"
+      end
+      @tempfile.__getobj__.pread(@length, @offset)
+    end
+
+    # :stopdoc:
+    def inspect
+      if valid?
+        "#<#{self.class}:#{range}>"
+      else
+        "#<#{self.class}:#{range} (revoked)>"
+      end
+    end
+    # :startdoc:
+  end
+
+  class SegmentTracker # :nodoc:
+    Record = Struct.new(:offset, :length, :valid)
+
+    def initialize
+      @records = []
+    end
+
+    def confirm(size)
+      offset = @records.empty? ? 0 : @records.last.offset + @records.last.length
+      record = Record.new(offset, size - offset, true)
+      @records << record
+      record
+    end
+
+    def records
+      @records.dup
+    end
+
+    def record_write(offset, length)
+      return if length <= 0
+      end_offset = offset + length
+      @records.each do |record|
+        if offset < record.offset + record.length && end_offset > record.offset
+          record.valid = false
+        end
+      end
+    end
+  end
 
   class FinalizerManager # :nodoc:
     attr_accessor :unlinked

@@ -524,4 +524,106 @@ puts Tempfile.new('foo').path
       assert_equal(true, t.autoclose?)
     }
   end
+
+  def test_segment_confirm_and_read
+    t = tempfile("seg")
+    t.write("abc")
+    r1 = t.confirm_segment
+    assert_equal(0, r1.offset)
+    assert_equal(3, r1.length)
+    assert_predicate(r1, :valid?)
+
+    t.write("de") # appended, but not yet confirmed
+    assert_equal(5, t.size) # ordinary size still reports the current length
+    assert_equal(5, t.pos)
+
+    assert_equal("abc", r1.read) # the receipt delivers only the confirmed prefix
+    assert_equal(5, t.pos) # reading does not move the writer's offset
+
+    r2 = t.confirm_segment
+    assert_equal(3, r2.offset)
+    assert_equal(2, r2.length)
+    assert_equal("de", r2.read)
+
+    copy = t.dup # a registered write copy of the same tempfile
+    begin
+      copy.seek(1) # the middle of the confirmed prefix
+      copy.write("XY")
+      copy.flush
+    ensure
+      copy.close
+    end
+
+    assert_not_predicate(r1, :valid?)
+    assert_raise(Tempfile::SegmentRevoked) { r1.read }
+    assert_predicate(r2, :valid?)
+    assert_equal("de", r2.read)
+  end
+
+  def test_segment_failed_flush_keeps_validity
+    t = tempfile("seg")
+    t.write("abc")
+    r1 = t.confirm_segment
+    t.write("de")
+    r2 = t.confirm_segment
+
+    copy = t.dup
+    begin
+      copy.seek(1)
+      copy.write("XY")
+      copy.flush
+    ensure
+      copy.close
+    end
+    assert_not_predicate(r1, :valid?)
+
+    delayed = t.dup # a delayed write whose flush fails
+    delayed.seek(0)
+    delayed.write("q") # sits in the buffer only
+    IO.for_fd(delayed.fileno).close # yank the fd so flushing fails
+    assert_raise(Errno::EBADF) { delayed.flush }
+    delayed.__getobj__.autoclose = false
+    ObjectSpace.undefine_finalizer(delayed)
+
+    # the outer layer can still query which confirmation holds
+    assert_equal([r2.offset], t.confirmed_segments.select(&:valid?).map(&:offset))
+    assert_predicate(r2, :valid?)
+    assert_equal("aXYde", File.read(t.path))
+
+    retry_copy = t.dup # retrying the prefix rewrite must not revive the old receipt
+    begin
+      retry_copy.seek(0)
+      retry_copy.write("Z")
+      retry_copy.flush
+    ensure
+      retry_copy.close
+    end
+    assert_not_predicate(r1, :valid?)
+    assert_raise(Tempfile::SegmentRevoked) { r1.read }
+    assert_equal("de", r2.read)
+  end
+
+  def test_segment_state_not_shared_with_same_basename
+    t = tempfile("seg")
+    t.write("abc")
+    r1 = t.confirm_segment
+    assert_equal(1, t.confirmed_segments.size)
+
+    other = tempfile("seg") # same basename, independent tempfile
+    begin
+      assert_equal(0, other.pos)
+      assert_empty(other.confirmed_segments)
+
+      other.write("xy")
+      r = other.confirm_segment
+      assert_equal(0, r.offset)
+      assert_equal(2, r.length)
+      assert_equal("xy", r.read)
+
+      assert_predicate(r1, :valid?)
+      assert_equal("abc", r1.read)
+    ensure
+      other.close!
+    end
+  end
 end
