@@ -614,6 +614,122 @@ describe 'Rack::Test::Session#follow_redirect!' do
   end
 end
 
+describe 'Rack::Test::Session redirect body preservation' do
+  it 'replays a preserved body for 307 and switches to a bodyless GET for 303' do
+    input_class = Class.new(StringIO){undef rewind}
+    requests = []
+    chain_app = lambda do |env|
+      requests << [
+        env['REQUEST_METHOD'],
+        env['PATH_INFO'],
+        env['CONTENT_TYPE'],
+        env['CONTENT_LENGTH'],
+        env['rack.input']&.read
+      ]
+      case env['PATH_INFO']
+      when '/first' then [307, {'location' => '/second'}, []]
+      when '/second' then [303, {'location' => '/third'}, []]
+      else [200, {}, ['final']]
+      end
+    end
+    session = Rack::Test::Session.new(chain_app)
+
+    session.post('/first', {}, 'CONTENT_TYPE' => 'text/plain', :input => input_class.new('replay me'), :preserve_body => true)
+    session.follow_redirect!
+    session.follow_redirect!
+
+    requests.must_equal [
+      ['POST', '/first', 'text/plain', '9', 'replay me'],
+      ['POST', '/second', 'text/plain', '9', 'replay me'],
+      ['GET', '/third', nil, nil, nil]
+    ]
+    session.last_request.env['PATH_INFO'].must_equal '/third'
+    session.last_response.body.must_equal 'final'
+  end
+
+  it 'keeps the preserved body available across multiple 307 redirects' do
+    input_class = Class.new(StringIO){undef rewind}
+    requests = []
+    chain_app = lambda do |env|
+      requests << [env['PATH_INFO'], env['rack.input'].read]
+      case env['PATH_INFO']
+      when '/a' then [307, {'location' => '/b'}, []]
+      when '/b' then [307, {'location' => '/c'}, []]
+      else [200, {}, ['ok']]
+      end
+    end
+    session = Rack::Test::Session.new(chain_app)
+
+    session.post('/a', {}, :input => input_class.new('body'), :preserve_body => true)
+    session.follow_redirect!
+    session.follow_redirect!
+
+    requests.must_equal [['/a', 'body'], ['/b', 'body'], ['/c', 'body']]
+  end
+
+  it 'raises instead of sending an exhausted body when the body cannot be replayed' do
+    input_class = Class.new(StringIO){undef rewind}
+    requests = []
+    chain_app = lambda do |env|
+      requests << env['PATH_INFO']
+      env['rack.input']&.read
+      env['PATH_INFO'] == '/first' ? [307, {'location' => '/second'}, []] : [200, {}, ['ok']]
+    end
+    session = Rack::Test::Session.new(chain_app)
+
+    session.post('/first', {}, 'CONTENT_TYPE' => 'application/octet-stream', :input => input_class.new('raw body'))
+    proc{ session.follow_redirect! }.must_raise(Rack::Test::Error)
+
+    requests.must_equal %w[/first]
+
+    session.get('/other')
+    session.last_response.body.must_equal 'ok'
+    requests.must_equal %w[/first /other]
+  end
+
+  it 'raises when the preserved body exceeds the configured maximum size' do
+    requests = []
+    app = lambda do |env|
+      requests << env['PATH_INFO']
+      [200, {}, ['ok']]
+    end
+    session = Rack::Test::Session.new(app)
+    session.max_preserved_body_size = 4
+
+    proc do
+      session.post('/first', {}, :input => 'too long', :preserve_body => true)
+    end.must_raise(Rack::Test::Error)
+    requests.must_be_empty
+
+    session.max_preserved_body_size = 1024
+    session.post('/first', {}, :input => 'fine', :preserve_body => true)
+    session.last_response.body.must_equal 'ok'
+  end
+
+  it 'discards the preserved body after the redirect chain ends' do
+    input_class = Class.new(StringIO){undef rewind}
+    requests = []
+    chain_app = lambda do |env|
+      requests << env['PATH_INFO']
+      env['rack.input'].read
+      case env['PATH_INFO']
+      when '/first' then [307, {'location' => '/second'}, []]
+      when '/retry' then [307, {'location' => '/elsewhere'}, []]
+      else [200, {}, ['ok']]
+      end
+    end
+    session = Rack::Test::Session.new(chain_app)
+
+    session.post('/first', {}, :input => input_class.new('replay me'), :preserve_body => true)
+    session.follow_redirect!
+    session.last_request.env['PATH_INFO'].must_equal '/second'
+
+    session.post('/retry', {}, :input => input_class.new('other body'))
+    proc{ session.follow_redirect! }.must_raise(Rack::Test::Error)
+    requests.must_equal %w[/first /second /retry]
+  end
+end
+
 describe 'Rack::Test::Session#last_request' do
   it 'returns the most recent request' do
     request '/'

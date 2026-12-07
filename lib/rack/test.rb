@@ -44,6 +44,10 @@ module Rack
     # The common base class for exceptions raised by Rack::Test
     class Error < StandardError; end
 
+    # The default maximum size in bytes for a request body preserved for
+    # replaying across redirects when using the :preserve_body option.
+    DEFAULT_MAX_PRESERVED_BODY_SIZE = 1024 * 1024
+
     # Rack::Test::Session handles a series of requests issued to a Rack app.
     # It keeps track of the cookies for the session, and allows for setting headers
     # and a default rack environment that is used for future requests.
@@ -68,6 +72,11 @@ module Rack
 
       # The default host used for the session for when using paths for URIs.
       attr_reader :default_host
+
+      # The maximum size in bytes of a request body that will be preserved
+      # for replaying across redirects when the :preserve_body request option
+      # is used. Requests with larger bodies raise a Rack::Test::Error.
+      attr_accessor :max_preserved_body_size
 
       # Creates a Rack::Test::Session for a given Rack app or Rack::Test::BasicSession.
       #
@@ -103,6 +112,8 @@ module Rack
         @default_host = default_host
         @last_request = nil
         @last_response = nil
+        @preserved_body = nil
+        @max_preserved_body_size = DEFAULT_MAX_PRESERVED_BODY_SIZE
         clear_cookies
       end
 
@@ -206,6 +217,13 @@ module Rack
       # will follow the redirect returned (including setting the Referer header
       # on the new request) in the last response. If the last response was not
       # a redirect, an error will be raised.
+      #
+      # For 307 and 308 redirects, the request body is replayed if possible.
+      # If the original request was made with the :preserve_body option, the
+      # preserved body is replayed. Otherwise, the original rack.input is
+      # reused if it is rewindable, or the parsed POST params are reused if
+      # they are available. If the body cannot be replayed, a Rack::Test::Error
+      # is raised instead of sending a request with an empty body.
       def follow_redirect!
         unless last_response.redirect?
           raise Error, 'Last response was not a redirect. Cannot follow_redirect!'
@@ -218,10 +236,15 @@ module Rack
         }
 
         params = {}
+        preserved_body = @preserved_body
         case last_response.status
         when 307, 308
           request_method = last_request.request_method
-          if (input = last_request.body)
+          if preserved_body
+            env[:input] = StringIO.new(preserved_body)
+            env['CONTENT_LENGTH'] = preserved_body.bytesize.to_s
+            env['CONTENT_TYPE'] = last_request.env['CONTENT_TYPE'] if last_request.env.key?('CONTENT_TYPE')
+          elsif (input = last_request.body)
             if input.respond_to?(:rewind)
               input.rewind
               env[:input] = input
@@ -230,10 +253,16 @@ module Rack
               end
             else
               params = last_request.POST
+              if params.empty? && last_request.env['CONTENT_LENGTH'].to_i > 0
+                raise Error, 'Cannot follow redirect: the request body cannot be ' \
+                             'replayed (input is not rewindable and was not preserved). ' \
+                             'Use the :preserve_body request option to preserve the body.'
+              end
             end
           end
         else
           request_method = 'GET'
+          preserved_body = nil
         end
 
         # Compute the next location by appending the location header with the
@@ -241,12 +270,20 @@ module Rack
         # Adding two absolute locations returns the right-hand location
         next_location = URI.parse(last_request.url) + URI.parse(last_response['Location'])
 
-        custom_request(
+        response = custom_request(
           request_method,
           next_location.to_s,
           params,
           env
         )
+
+        # Keep the preserved body available for the next hop only while the
+        # redirect chain is still in progress. Once the chain ends, the
+        # preserved body is discarded, but the last request and response
+        # still reflect the final hop reached.
+        @preserved_body = preserved_body if response.redirect?
+
+        response
       end
 
       # Yield to the block, and restore the last request, last response, and
@@ -337,6 +374,23 @@ module Rack
           else
             env[:input] = params
           end
+        end
+
+        # Reset any body preserved by a previous request, then handle the
+        # :preserve_body option, which buffers the request body so that it
+        # can be replayed by follow_redirect! for 307/308 redirects. This
+        # allows replaying bodies from non-rewindable (sequential read)
+        # input.
+        @preserved_body = nil
+        if env.delete(:preserve_body) && (input = env[:input])
+          input = StringIO.new(input) if input.is_a?(String)
+          body = input.read || ''
+          if body.bytesize > @max_preserved_body_size
+            raise Error, "Request body of #{body.bytesize} bytes exceeds the " \
+                         "maximum preservable size of #{@max_preserved_body_size} bytes"
+          end
+          @preserved_body = body
+          env[:input] = StringIO.new(body)
         end
 
         if query_params = env.delete(:query_params)

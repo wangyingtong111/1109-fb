@@ -63,6 +63,11 @@ class HomepageTest < Test::Unit::TestCase
     #                 Value should be a hash of parameters.
     #
     # :xhr : Set HTTP_X_REQUESTED_WITH env key to XMLHttpRequest.
+    #
+    # :preserve_body : Buffer the request body (up to
+    #                  Rack::Test::Session#max_preserved_body_size) so it can
+    #                  be replayed when following 307/308 redirects. Useful
+    #                  when the body comes from non-rewindable input.
     post(uri, JSON.generate('baz' => 'zot'), 'CONTENT_TYPE' => 'application/json')
   end
 end

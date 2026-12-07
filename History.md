@@ -1,3 +1,18 @@
+## Unreleased
+
+* Bug fixes:
+  * `Rack::Test::Session#follow_redirect!` now raises `Rack::Test::Error`
+    when a 307/308 redirect requires replaying a request body that cannot
+    be replayed (non-rewindable input that was not preserved), instead of
+    sending a request with an empty body.
+
+* Minor enhancements:
+  * Add `:preserve_body` request option to buffer the request body so it
+    can be replayed when following 307/308 redirects, supporting request
+    bodies from non-rewindable (sequential read) input. The maximum
+    preserved body size is configurable via
+    `Rack::Test::Session#max_preserved_body_size`.
+
 ## 2.3.0 / 2026-10-21
 
 * Bug fixes:
