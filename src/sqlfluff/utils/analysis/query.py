@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import cached_property
-from typing import Generic, NamedTuple, Optional, TypeVar, Union, cast
+from typing import TYPE_CHECKING, Generic, NamedTuple, Optional, TypeVar, Union, cast
 
 from sqlfluff.core.dialects.base import Dialect
 from sqlfluff.core.dialects.common import (
@@ -20,6 +20,9 @@ from sqlfluff.utils.analysis.select import (
     get_select_statement_info,
 )
 from sqlfluff.utils.functional import Segments, sp
+
+if TYPE_CHECKING:
+    from sqlfluff.utils.analysis.column_sources import PlannedColumn
 
 analysis_logger = logging.getLogger("sqlfluff.rules.analysis")
 
@@ -187,6 +190,23 @@ class Selectable:
         ]
         assert len(alias_info) <= 1
         return alias_info[0] if alias_info else None
+
+    def get_column_source_plan(
+        self,
+        column_declarations: Optional[dict[str, list[str]]] = None,
+    ) -> list["PlannedColumn"]:
+        """Plan where each output column of this selectable comes from.
+
+        ``column_declarations`` optionally maps each table alias to the columns
+        declared on that input, allowing wildcard expansion without a live
+        database. The analysis stays local to this selectable: qualified
+        references and wildcards are never pushed into an outer query.
+        """
+        # Import locally to avoid a circular import: the column source plan
+        # builds on the Selectable/query analysis defined in this module.
+        from sqlfluff.utils.analysis.column_sources import get_column_source_plan
+
+        return get_column_source_plan(self, column_declarations)
 
 
 T = TypeVar("T", bound="Query")
