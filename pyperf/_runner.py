@@ -16,6 +16,7 @@ from pyperf._utils import (MS_WINDOWS, abs_executable,
                            WritePipe, get_python_names,
                            merge_profile_stats)
 from pyperf._system import OS_LINUX
+from pyperf._manager import WorkerBenchmarkError
 from pyperf._worker import WorkerProcessTask
 
 
@@ -119,6 +120,18 @@ class Runner:
 
         # Set used to check that benchmark names are unique
         self._bench_names = set()
+
+        # Benchmarks which completed successfully, kept by name. They remain
+        # available even if a later benchmark fails and is abandoned.
+        self._bench_results = {}
+
+        # State of a benchmark whose worker failed and which can be retried
+        # or abandoned: the manager (with its confirmed calibration), the
+        # task and its name. Cleared once the benchmark succeeds or is
+        # abandoned.
+        self._active_manager = None
+        self._active_task = None
+        self._active_name = None
 
         # result of argparser.parse_args()
         self.args = None
@@ -467,29 +480,85 @@ class Runner:
 
         return True
 
-    def _main(self, task):
-        if task.name in self._bench_names:
-            raise ValueError("duplicated benchmark name: %r" % task.name)
-        self._bench_names.add(task.name)
+    def _main(self, task, retry=False):
+        if not retry:
+            if task.name in self._bench_names:
+                raise ValueError("duplicated benchmark name: %r"
+                                 % task.name)
+            self._bench_names.add(task.name)
 
         args = self.parse_args()
         try:
             if args.worker:
                 bench = self._worker(task)
             elif args.in_process:
-                bench = self._in_process(task)
+                bench = self._in_process(task, retry=retry)
             elif args.compare_to:
                 self._compare_to()
                 bench = None
             else:
-                bench = self._manager()
+                bench = self._manager(task, retry=retry)
+        except WorkerBenchmarkError:
+            # Keep the manager (and its confirmed calibration) alive so the
+            # failed benchmark can be retried or abandoned. The worker task
+            # identifier is intentionally not incremented: a retry must use
+            # the same identifier.
+            raise
         except KeyboardInterrupt:
             what = "Benchmark worker" if args.worker else "Benchmark"
             print("%s interrupted: exit" % what, file=sys.stderr)
             sys.exit(1)
 
+        if bench is not None:
+            self._benchmark_succeeded(task, bench)
         self._worker_task += 1
         return bench
+
+    def _benchmark_succeeded(self, task, bench):
+        self._bench_results[task.name] = bench
+        self._active_manager = None
+        self._active_task = None
+        self._active_name = None
+
+    def _require_active_benchmark(self):
+        if self._active_manager is None:
+            raise RuntimeError("no failed benchmark to retry or abandon")
+        return self._active_manager, self._active_task, self._active_name
+
+    def abort_benchmark(self):
+        """Abandon the benchmark whose worker failed.
+
+        Discard the calibration done for that benchmark and restore the
+        settings the runner started it with: automatically measured values
+        are reset to their calibration state, while values given explicitly
+        by the user are left untouched. The next benchmark then starts from
+        the same state as a brand new target.
+        """
+        manager, _task, name = self._require_active_benchmark()
+        manager.restore_settings()
+        self._bench_names.discard(name)
+        self._active_manager = None
+        self._active_task = None
+        self._active_name = None
+        # Free the worker task identifier so the next benchmark is numbered
+        # as a fresh target.
+        self._worker_task += 1
+
+    def retry_benchmark(self):
+        """Retry the benchmark whose worker failed.
+
+        The benchmark restarts from the phase which failed, reusing the
+        calibration already confirmed by the previous workers. Returns the
+        benchmark result once it completes successfully.
+        """
+        manager, task, name = self._require_active_benchmark()
+        print("Retry benchmark %s: %s"
+              % (name, manager.calibration_status()))
+        return self._main(task, retry=True)
+
+    def get_benchmarks(self):
+        """Return a copy of the benchmarks which completed successfully."""
+        return dict(self._bench_results)
 
     @staticmethod
     def _no_keyword_argument(kwargs):
@@ -689,27 +758,61 @@ class Runner:
             else:
                 bench.dump(args.output)
 
-    def _manager(self):
+    def _manager(self, task, retry=False):
         # Use lazy import to limit imports on 'import pyperf'
         from pyperf._manager import Manager
 
+        if retry:
+            manager = self._active_manager
+            if manager is None:
+                raise RuntimeError("no failed benchmark to retry")
+        else:
+            if self._active_manager is not None:
+                raise RuntimeError(
+                    "benchmark %r failed and must be retried or abandoned "
+                    "before starting another benchmark" % self._active_name)
+            manager = Manager(self)
+
         if self.args.verbose and self._worker_task > 0:
             print()
-        bench = Manager(self).create_bench()
+
+        if not retry:
+            self._active_manager = manager
+            self._active_task = task
+            self._active_name = task.name
+
+        bench = manager.create_bench()
         if not self.args.quiet:
             print()
         self._display_result(bench)
         return bench
 
-    def _in_process(self, task):
+    def _in_process(self, task, retry=False):
         from pyperf._inprocess_manager import InProcessManager
 
         self._cpu_affinity()
         self._process_priority()
 
+        if retry:
+            manager = self._active_manager
+            if manager is None:
+                raise RuntimeError("no failed benchmark to retry")
+        else:
+            if self._active_manager is not None:
+                raise RuntimeError(
+                    "benchmark %r failed and must be retried or abandoned "
+                    "before starting another benchmark" % self._active_name)
+            manager = InProcessManager(self, task)
+
         if self.args.verbose and self._worker_task > 0:
             print()
-        bench = InProcessManager(self, task).create_bench()
+
+        if not retry:
+            self._active_manager = manager
+            self._active_task = task
+            self._active_name = task.name
+
+        bench = manager.create_bench()
         if not self.args.quiet:
             print()
         self._display_result(bench)

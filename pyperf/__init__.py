@@ -18,3 +18,6 @@ __all__.extend(('Run', 'Benchmark', 'BenchmarkSuite', 'add_runs'))
 
 from pyperf._runner import Runner   # noqa
 __all__.append('Runner')
+
+from pyperf._manager import WorkerBenchmarkError  # noqa
+__all__.append('WorkerBenchmarkError')

@@ -14,6 +14,22 @@ EXIT_TIMEOUT = 60
 MAX_CALIBRATION = 5
 
 
+class WorkerBenchmarkError(RuntimeError):
+    """A benchmark worker process failed.
+
+    The runner keeps the calibration state of the failed benchmark so the
+    caller can either retry it (reusing the calibration already confirmed) or
+    abandon it and start the next benchmark from a clean state.
+
+    It inherits from RuntimeError for backward compatibility.
+    """
+
+    def __init__(self, message, cmd=None, exitcode=None):
+        super().__init__(message)
+        self.cmd = cmd
+        self.exitcode = exitcode
+
+
 class Manager:
     """
     Manager process which spawns worker processes to:
@@ -35,8 +51,30 @@ class Manager:
         self.need_nprocess = self.args.processes
         self.nprocess = 0
         self.next_run = 'loops'
+        # Snapshot of the settings requested before any calibration or
+        # defaulting. Abandoning a failed benchmark restores them so the next
+        # benchmark starts from a clean state: automatically measured values
+        # are reset, while values given explicitly by the user are untouched.
+        self.original_loops = self.args.loops
+        self.original_warmups = self.args.warmups
         self.calibrate_loops = int(not self.args.loops)
         self.calibrate_warmups = int(self.args.warmups is None)
+        # Whether the number of warmups must be discovered automatically
+        # (warmups was unset), as opposed to fixed by the caller.
+        self.auto_warmups = self.args.warmups is None
+        # Default the number of warmups after deciding whether warmups have to
+        # be calibrated: warmups == None means "calibrate warmups", whereas
+        # an integer (including the default of 1) is a fixed value.
+        if self.args.warmups is None:
+            self.args.warmups = 1
+
+        # Number of times the number of loops has been (re)calibrated and
+        # confirmed by a worker. Used to report the calibration round a
+        # retry relies on.
+        self.loops_round = 0
+
+        # Last worker command line, kept for error reporting and debugging.
+        self.last_cmd = None
 
     def worker_cmd(self, calibrate_loops, calibrate_warmups, wpipe):
         args = self.args
@@ -81,6 +119,7 @@ class Manager:
         if self.runner._add_cmdline_args:
             self.runner._add_cmdline_args(cmd, args)
 
+        self.last_cmd = cmd
         return cmd
 
     def spawn_worker(self, calibrate_loops, calibrate_warmups):
@@ -115,8 +154,9 @@ class Manager:
                     sys.exit(124)
 
         if exitcode:
-            raise RuntimeError("%s failed with exit code %s"
-                               % (cmd[0], exitcode))
+            raise WorkerBenchmarkError("%s failed with exit code %s"
+                                       % (cmd[0], exitcode),
+                                       cmd=cmd, exitcode=exitcode)
 
         return _load_suite_from_pipe(bench_json)
 
@@ -186,8 +226,9 @@ class Manager:
             old_loops = args.loops
             args.loops = run._get_calibration_loops()
             self.calibrate_loops += 1
+            self.loops_round += 1
 
-            if args.loops == old_loops and args.warmups is not None:
+            if args.loops == old_loops and not self.auto_warmups:
                 self.calibration_done()
             elif args.loops != old_loops and self.calibrate_warmups > 1:
                 # number of loops increased and warmup already
@@ -233,9 +274,39 @@ class Manager:
             self.next_run = 'loops'
         # else: keep action 'values'
 
+    def restore_settings(self):
+        # Restore the settings the benchmark started with. Automatically
+        # measured values go back to their "needs calibration" state so the
+        # next benchmark is calibrated from scratch, while values provided
+        # explicitly by the user are preserved as-is.
+        self.args.loops = self.original_loops
+        self.args.warmups = self.original_warmups
+
+    def calibration_status(self):
+        # Human readable description of the calibration already confirmed for
+        # this benchmark, used to explain what a retry relies on.
+        parts = []
+        if self.loops_round:
+            loops = format_number(self.args.loops, 'loop')
+            if self.loops_round == 1:
+                round_text = 'calibration'
+            else:
+                round_text = ('recalibration round %s'
+                              % (self.loops_round - 1))
+            parts.append("reuse %s (loops confirmed by %s)"
+                         % (loops, round_text))
+        else:
+            parts.append("loops not confirmed yet: calibrating from scratch")
+
+        if self.next_run == 'warmups':
+            parts.append("restarting warmup calibration")
+        elif self.next_run == 'loops':
+            parts.append("restarting loop calibration")
+        else:
+            parts.append("restarting value runs")
+        return "; ".join(parts)
+
     def create_bench(self):
-        old_warmups = self.args.warmups
-        old_loops = self.args.loops
         if self.args.warmups is None:
             self.args.warmups = 1
 
@@ -245,8 +316,7 @@ class Manager:
             self.handle_calibration(run)
             self.choose_next_run()
 
-        # restore the old value of warmups and loops, to recalibrate
-        # the next benchmark function if needed
-        self.args.warmups = old_warmups
-        self.args.loops = old_loops
+        # Restore the settings the benchmark started with, so the next
+        # benchmark function is calibrated again if needed.
+        self.restore_settings()
         return self.bench

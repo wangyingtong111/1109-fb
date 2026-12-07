@@ -1,5 +1,5 @@
 import pyperf
-from pyperf._manager import Manager
+from pyperf._manager import Manager, WorkerBenchmarkError
 from pyperf._worker import WorkerProcessTask
 
 
@@ -20,14 +20,22 @@ class InProcessManager(Manager):
         args.calibrate_warmups = int(calibrate_warmups == 1)
         args.recalibrate_warmups = int(calibrate_warmups > 1)
 
-        task = WorkerProcessTask(
-            self.runner,
-            self._task_name,
-            self._task_func,
-            self._func_metadata,
-        )
-        task.inner_loops = self._inner_loops
-        run = task.create_run()
+        try:
+            task = WorkerProcessTask(
+                self.runner,
+                self._task_name,
+                self._task_func,
+                self._func_metadata,
+            )
+            task.inner_loops = self._inner_loops
+            run = task.create_run()
+        except WorkerBenchmarkError:
+            raise
+        except Exception as exc:
+            # Mirror the subprocess manager: a failing worker becomes a
+            # WorkerBenchmarkError so the benchmark can be retried or
+            # abandoned the same way in both modes.
+            raise WorkerBenchmarkError(str(exc)) from exc
 
         bench = pyperf.Benchmark((run,))
         return pyperf.BenchmarkSuite([bench])

@@ -514,6 +514,34 @@ HookBase class
       May add any information collected to the passed-in ``metadata`` dictionary.
 
 
+Exceptions
+----------
+
+.. exception:: WorkerBenchmarkError
+
+   Raised by a :class:`Runner` when a benchmark worker process fails (a
+   non-zero exit code, including a worker which raises after the number of
+   loops was calibrated but before warmup completion was confirmed).
+
+   It is a subclass of :exc:`RuntimeError`, so existing code catching
+   :exc:`RuntimeError` keeps working. The runner retains the calibration state
+   of the failed benchmark; call :meth:`Runner.retry_benchmark` to resume from
+   the failed phase while reusing the confirmed calibration, or
+   :meth:`Runner.abort_benchmark` to discard the benchmark and start the next
+   one from a clean state.
+
+   Attributes:
+
+   .. attribute:: cmd
+
+      The worker command line which failed, or ``None`` when not available
+      (for example in ``--in-process`` mode).
+
+   .. attribute:: exitcode
+
+      The worker process exit code, or ``None`` when not available.
+
+
 Runner class
 ------------
 
@@ -708,6 +736,41 @@ Runner class
          if not runner.is_worker():
              suite = pyperf.BenchmarkSuite(benchmarks)
              suite.dump("benchmarks.json")
+
+   .. method:: abort_benchmark()
+
+      Abandon the benchmark whose worker process failed.
+
+      A worker failure raises :exc:`WorkerBenchmarkError` instead of aborting
+      the whole program. The calibration already confirmed for that benchmark
+      is discarded and the settings are restored to what the benchmark started
+      with: values which were calibrated automatically go back to their
+      "calibrate again" state, while loops and warmups set explicitly by the
+      caller are left untouched. The next benchmark then starts from the same
+      state as a brand new target. Benchmarks which completed successfully are
+      kept and remain available from :meth:`get_benchmarks`.
+
+      Raise :exc:`RuntimeError` if no benchmark is currently waiting to be
+      retried or abandoned.
+
+   .. method:: retry_benchmark()
+
+      Retry the benchmark whose worker process failed.
+
+      The benchmark restarts from the phase which failed (loop calibration,
+      warmup calibration or value runs), reusing the calibration already
+      confirmed by the previous workers. A message explains which calibration
+      round and number of loops the retry relies on. Return the resulting
+      :class:`Benchmark` once it completes.
+
+      Raise :exc:`RuntimeError` if no benchmark is currently waiting to be
+      retried or abandoned.
+
+   .. method:: get_benchmarks() -> dict
+
+      Return a copy of the benchmarks which completed successfully, indexed by
+      benchmark name. The result keeps benchmarks that finished earlier even if
+      a later benchmark fails and is abandoned.
 
    Attributes:
 

@@ -4,6 +4,14 @@ Changelog
 Version 2.12.0 (unreleased)
 ---------------------------
 
+* Feature: A failing benchmark worker now raises :exc:`WorkerBenchmarkError`
+  instead of aborting the whole run. The same :class:`Runner` can then call
+  :meth:`~Runner.retry_benchmark` to resume the failed benchmark from the phase
+  which failed (reusing the calibration already confirmed) or
+  :meth:`~Runner.abort_benchmark` to discard it and start the next benchmark
+  from a clean state. Successful benchmarks are kept and exposed through
+  :meth:`Runner.get_benchmarks`. Loops and warmups set explicitly by the user
+  are never reset; only automatically measured values are calibrated again.
 * Bugfix: Remove the Linux version check, which was broken and no longer needed.
   Patch by Michael Greenberg.
 
