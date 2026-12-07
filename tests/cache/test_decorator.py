@@ -7,6 +7,7 @@ from dogpile.cache import util
 from dogpile.cache.api import NO_VALUE
 from dogpile.testing import assert_raises_message
 from dogpile.testing import eq_
+from dogpile.testing import is_
 from dogpile.testing import winsleep
 from dogpile.testing.fixtures import _GenericBackendFixture
 from dogpile.util import compat
@@ -546,6 +547,30 @@ class CacheDecoratorTest(_GenericBackendFixture):
 
         generate.set({7: 18, 10: 15})
         eq_(generate(2, 7, 10), ["2 5", 18, 15])
+
+    def test_multi_partial_result_with_duplicate_key(self):
+        reg = self._region()
+        calls = []
+
+        @reg.cache_multi_on_arguments()
+        def generate(*args):
+            calls.append(tuple(args))
+            return [
+                None if arg == 2 else NO_VALUE for arg in args
+            ]
+
+        # key 2 is repeated; it resolves to a legitimate None each time,
+        # while key 8 is reported as not generated
+        eq_(generate(2, 8, 2), [None, NO_VALUE, None])
+        eq_(calls, [(2, 8)])
+
+        # the None value was cached, the missing key was not
+        eq_(generate.get(2), [None])
+        is_(generate.get(8)[0], NO_VALUE)
+
+        # only the missing key is sent back to the creator
+        eq_(generate(2, 8, 2), [None, NO_VALUE, None])
+        eq_(calls, [(2, 8), (8,)])
 
     def test_multi_asdict(self):
         reg = self._region()

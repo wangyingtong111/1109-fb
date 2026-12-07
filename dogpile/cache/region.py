@@ -1135,6 +1135,18 @@ class CacheRegion:
         :param creator: function which accepts a sequence of keys and
          returns a sequence of new values.
 
+         The sequence returned must contain one value for every key the
+         ``creator`` was called with, in the same order.  A position may hold
+         the :data:`.api.NO_VALUE` token to report a definite *partial*
+         result: the value for that key could not be generated on this round.
+         :data:`.api.NO_VALUE` positions are not written to the cache and are
+         returned to the caller as :data:`.api.NO_VALUE`, so the missing keys
+         remain distinguishable from a legitimately generated value such as
+         ``None`` and are simply regenerated on the next call.  Returning a
+         sequence whose length does not match the number of requested keys
+         raises :class:`.exception.ValidationError` before any value is
+         written to the cache.
+
         :param expiration_time: optional expiration time which will override
          the expiration time already configured on this :class:`.CacheRegion`
          if not None.   To set no expiration, use the value -1.
@@ -1143,6 +1155,8 @@ class CacheRegion:
          each value returned by the "creator", and will then return True or
          False, indicating if the value should actually be cached or not.  If
          it returns False, the value is still returned, but isn't cached.
+         Values that the creator explicitly reports as
+         :data:`.api.NO_VALUE` are never cached regardless of this function.
 
         .. versionadded:: 0.5.0
 
@@ -1196,7 +1210,7 @@ class CacheRegion:
 
         orig_to_mangled = dict(zip(sorted_unique_keys, mangled_keys))
 
-        values = dict(
+        values: dict[KeyType, CachedValue | NoValueType] = dict(
             zip(mangled_keys, self._get_multi_from_backend(mangled_keys))
         )
 
@@ -1220,10 +1234,33 @@ class CacheRegion:
                 keys_to_get = sorted(mutexes)
 
                 with self._log_time(keys_to_get):
-                    new_values = creator(*keys_to_get)
+                    new_values = list(creator(*keys_to_get))
 
-                values_w_created = {
-                    orig_to_mangled[k]: self._value(v)
+                # The creator is expected to return one position per key it
+                # was asked to generate.  Validate the full result up front so
+                # that a mismatch raises before anything is written to or
+                # removed from the cache, instead of silently dropping the
+                # trailing keys.
+                if len(new_values) != len(keys_to_get):
+                    raise exception.ValidationError(
+                        "The number of values returned from the creation "
+                        "function (%d) does not match the number of keys "
+                        "requested (%d)"
+                        % (len(new_values), len(keys_to_get))
+                    )
+
+                # A position holding the NO_VALUE token reports a definite
+                # partial result: the creator could not produce a value for
+                # that key this round.  The token is left out of the cache and
+                # propagated in the returned sequence so the missing key can be
+                # recognized and retried on a subsequent call.  Any other
+                # value, including a legitimate None, is treated as generated.
+                values_w_created: dict[
+                    KeyType, CachedValue | NoValueType
+                ] = {
+                    orig_to_mangled[k]: (
+                        v if v is NO_VALUE else self._value(v)
+                    )
                     for k, v in zip(keys_to_get, new_values)
                 }
 
@@ -1237,19 +1274,31 @@ class CacheRegion:
                     )
 
                 if not should_cache_fn:
-                    self._set_multi_cached_value_to_backend(values_w_created)
+                    self._set_multi_cached_value_to_backend(
+                        {
+                            k: cast(CachedValue, v)
+                            for k, v in values_w_created.items()
+                            if v is not NO_VALUE
+                        }
+                    )
 
                 else:
                     self._set_multi_cached_value_to_backend(
                         {
-                            k: v
+                            k: cast(CachedValue, v)
                             for k, v in values_w_created.items()
-                            if should_cache_fn(v.payload)
+                            if v is not NO_VALUE
+                            and should_cache_fn(v.payload)
                         }
                     )
 
                 values.update(values_w_created)
-            return [values[orig_to_mangled[k]].payload for k in keys]
+            return [
+                value.payload
+                for value in (
+                    values.get(orig_to_mangled[k], NO_VALUE) for k in keys
+                )
+            ]
         finally:
             for mutex in mutexes.values():
                 mutex.release()

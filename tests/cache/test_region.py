@@ -217,6 +217,97 @@ class RegionTest:
             ["some value k3", "some value k2", "some value k5"],
         )
 
+    def test_multi_creator_partial_with_duplicate_keys(self):
+        reg = self._region()
+        calls = []
+
+        def creator(*keys):
+            calls.append(tuple(keys))
+            # "a" resolves to a legitimate None, "b" is not generated
+            return [None if key == "a" else NO_VALUE for key in keys]
+
+        # three inputs, with "a" repeated
+        result = reg.get_or_create_multi(["a", "b", "a"], creator)
+        eq_(result, [None, NO_VALUE, None])
+        is_(result[0], None)
+        is_(result[1], NO_VALUE)
+        is_(result[2], None)
+
+        # only the unique missing keys were passed to the creator
+        eq_(calls, [("a", "b")])
+
+        # None was cached for "a", while "b" stays a cache miss
+        is_(reg.get("a"), None)
+        is_(reg.get("b"), NO_VALUE)
+
+        # a subsequent read only retries the key that never landed in cache
+        result = reg.get_or_create_multi(["a", "b", "a"], creator)
+        eq_(result, [None, NO_VALUE, None])
+        eq_(calls, [("a", "b"), ("b",)])
+
+    def test_multi_creator_partial_keeps_generated_value(self):
+        reg = self._region()
+
+        def creator(*keys):
+            return [
+                "value %s" % key if key != "b" else NO_VALUE for key in keys
+            ]
+
+        result = reg.get_or_create_multi(["a", "b", "c"], creator)
+        eq_(result, ["value a", NO_VALUE, "value c"])
+        eq_(reg.get("a"), "value a")
+        eq_(reg.get("c"), "value c")
+        is_(reg.get("b"), NO_VALUE)
+
+    def test_multi_creator_result_length_mismatch_is_atomic(self):
+        reg = self._region()
+
+        def creator(*keys):
+            # fewer values than keys requested
+            return ["only one value"]
+
+        assert_raises_message(
+            exception.ValidationError,
+            "does not match the number of keys",
+            reg.get_or_create_multi,
+            ["k1", "k2"],
+            creator,
+        )
+
+        # nothing was written before the error was raised
+        is_(reg.get("k1"), NO_VALUE)
+        is_(reg.get("k2"), NO_VALUE)
+
+    def test_multi_should_cache_fn_distinct_from_missing(self):
+        reg = self._region()
+
+        def creator(*keys):
+            return list(keys)
+
+        # "b" is computed but rejected for caching; it is not the same as a
+        # value that was never generated
+        result = reg.get_or_create_multi(
+            ["a", "b"], creator, should_cache_fn=lambda value: value != "b"
+        )
+        eq_(result, ["a", "b"])
+        eq_(reg.get("a"), "a")
+        is_(reg.get("b"), NO_VALUE)
+
+        seen = []
+
+        def recreating_creator(*keys):
+            seen.append(tuple(keys))
+            return list(keys)
+
+        # the rejected (but computed) key is regenerated, the cached one is not
+        result = reg.get_or_create_multi(
+            ["a", "b"],
+            recreating_creator,
+            should_cache_fn=lambda value: value != "b",
+        )
+        eq_(result, ["a", "b"])
+        eq_(seen, [("b",)])
+
     def test_remove(self):
         reg = self._region()
         reg.set("some key", "some value")
