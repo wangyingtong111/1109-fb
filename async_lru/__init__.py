@@ -236,22 +236,38 @@ class _LRUCacheWrapper(Generic[_R]):
     def _cache_miss(self, key: Hashable) -> None:
         self.__misses += 1
 
+    def _discard_cache_item(
+        self, key: Hashable, cache_item: _CacheItem[_T]
+    ) -> None:
+        # Cache teardown is bound to one computation generation.  After
+        # ``cache_invalidate``/``cache_clear`` the key may already hold a
+        # newer generation (a later round); an old generation's cleanup
+        # must only remove the entry if it is still the current one.
+        if self.__cache.get(key) is cache_item:
+            self.__cache.pop(key, None)
+
     def _task_done_callback(self, key: Hashable, task: "asyncio.Task[_R]") -> None:
         # We must use the private attribute instead of `exception()`
         # so asyncio does not set `task.__log_traceback = False` on
         # the false assumption that the caller read the task Exception
+        cache_item = self.__cache.get(key)
+        if cache_item is None or cache_item.task is not task:
+            # This callback belongs to a previous generation that was
+            # invalidated (and possibly replaced) while running.  Its
+            # outcome must not affect the entry for the current round.
+            return
+
         if task.cancelled() or task._exception is not None:
             self.__cache.pop(key, None)
             return
 
-        cache_item = self.__cache.get(key)
-        if self.__ttl is not None and cache_item is not None:
+        if self.__ttl is not None:
             effective_ttl = self.__ttl
             if self.__jitter is not None:
                 effective_ttl += random.uniform(0, self.__jitter)
             loop = asyncio.get_running_loop()
             cache_item.later_call = loop.call_later(
-                effective_ttl, self.__cache.pop, key, None
+                effective_ttl, self._discard_cache_item, key, cache_item
             )
 
     async def _shield_and_handle_cancelled_error(
@@ -267,7 +283,7 @@ class _LRUCacheWrapper(Generic[_R]):
             if cache_item.waiters == 1 and not task.done():
                 cache_item.cancel()  # Cancel TTL expiration
                 task.cancel()  # Cancel the running coroutine
-                self.__cache.pop(key, None)  # Remove from cache
+                self._discard_cache_item(key, cache_item)  # Only this generation
             raise
         finally:
             # Each logical waiter decrements waiters on exit (normal or cancelled).
