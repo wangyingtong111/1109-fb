@@ -847,6 +847,7 @@ class Scope:
         filename: "Optional[str]" = None,
         path: "Optional[str]" = None,
         content_type: "Optional[str]" = None,
+        snapshot: bool = False,
     ) -> None:
         """Adds an attachment to future events sent from this scope.
 
@@ -858,6 +859,7 @@ class Scope:
                 path=path,
                 filename=filename,
                 content_type=content_type,
+                snapshot=snapshot,
             )
         )
 

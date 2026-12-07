@@ -3,8 +3,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Mapping
+from pathlib import Path
 from textwrap import dedent
 from unittest import mock
 
@@ -589,6 +591,108 @@ def test_capture_event_works(sentry_init):
     sentry_init(transport=_TestTransport())
     pytest.raises(EnvelopeCapturedError, lambda: capture_event({}))
     pytest.raises(EnvelopeCapturedError, lambda: capture_event({}))
+
+
+@pytest.fixture
+def attachment_file_path():
+    tmpfile = tempfile.NamedTemporaryFile(suffix=".txt", delete=False)
+    tmpfile.close()
+    path = Path(tmpfile.name)
+    try:
+        yield path
+    finally:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+@pytest.mark.parametrize(
+    "ready_contents",
+    [
+        b"ready",
+        b"ready" * (64 * 1024),
+    ],
+    ids=["small", "chunked"],
+)
+def test_path_attachment_snapshot_uses_capture_contents(
+    sentry_init, capture_envelopes, attachment_file_path, ready_contents
+):
+    sentry_init()
+    envelopes = capture_envelopes()
+
+    report_path = attachment_file_path
+    report_path.write_bytes(b"draft")
+
+    scope = sentry_sdk.get_isolation_scope()
+    scope.add_attachment(path=str(report_path), snapshot=True)
+
+    report_path.write_bytes(ready_contents)
+    capture_message("first")
+    report_path.write_bytes(b"later")
+
+    capture_message("second")
+
+    first, second = envelopes
+    first_attachment = next(item for item in first if item.type == "attachment")
+    second_attachment = next(item for item in second if item.type == "attachment")
+
+    assert first_attachment.headers["filename"] == report_path.name
+    assert first_attachment.headers["content_type"] == "text/plain"
+    assert first_attachment.payload.get_bytes() == ready_contents
+    assert second_attachment.headers["filename"] == report_path.name
+    assert second_attachment.headers["content_type"] == "text/plain"
+    assert second_attachment.payload.get_bytes() == b"later"
+
+
+@pytest.mark.tests_internal_exceptions
+def test_path_attachment_snapshot_is_skipped_when_event_is_filtered(
+    sentry_init, capture_envelopes, attachment_file_path, monkeypatch
+):
+    sentry_init(before_send=lambda event, hint: None)
+    envelopes = capture_envelopes()
+    opened_paths = []
+
+    def unexpected_open(*args, **kwargs):
+        opened_paths.append(args[0])
+        raise AssertionError("snapshot file must not be opened")
+
+    monkeypatch.setattr("sentry_sdk.attachments.open", unexpected_open, raising=False)
+
+    report_path = attachment_file_path
+    report_path.unlink()
+    sentry_sdk.get_isolation_scope().add_attachment(
+        path=str(report_path), snapshot=True
+    )
+
+    capture_message("filtered")
+
+    assert envelopes == []
+    assert opened_paths == []
+
+
+@pytest.mark.tests_internal_exceptions
+def test_path_attachment_snapshot_failure_is_bound_to_attachment(
+    sentry_init, capture_envelopes, attachment_file_path
+):
+    sentry_init()
+    envelopes = capture_envelopes()
+
+    report_path = attachment_file_path
+    report_path.unlink()
+    sentry_sdk.get_isolation_scope().add_attachment(
+        path=str(report_path), snapshot=True
+    )
+
+    capture_message("snapshot failed")
+    report_path.write_bytes(b"later")
+
+    (envelope,) = envelopes
+    attachment = next(item for item in envelope if item.type == "attachment")
+
+    assert attachment.headers["filename"] == report_path.name
+    assert attachment.headers["content_type"] == "text/plain"
+    assert attachment.payload.get_bytes() == b""
 
 
 @pytest.mark.parametrize("num_messages", [10, 20])

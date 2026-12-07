@@ -3,9 +3,13 @@ import os
 from typing import TYPE_CHECKING
 
 from sentry_sdk.envelope import Item, PayloadRef
+from sentry_sdk.utils import capture_internal_exceptions
 
 if TYPE_CHECKING:
-    from typing import Callable, Optional, Union
+    from typing import Callable, List, Optional, Union
+
+
+_ATTACHMENT_READ_CHUNK_SIZE = 64 * 1024
 
 
 class Attachment:
@@ -24,6 +28,9 @@ class Attachment:
     :param path: Path to a file to attach. Must be provided unless ``bytes`` is provided.
     :param content_type: The content type of the attachment. If not provided, it will be guessed from the ``filename``
                          parameter, if available, or the ``path`` parameter if ``filename`` is ``None``.
+    :param snapshot: If ``True``, read ``path`` when the attachment is added to a captured envelope. This preserves
+                     the file contents from capture time instead of reading them later when the envelope is
+                     serialized. If reading fails, the attachment is still sent, but with empty contents.
     """
 
     def __init__(
@@ -32,6 +39,7 @@ class Attachment:
         filename: "Optional[str]" = None,
         path: "Optional[str]" = None,
         content_type: "Optional[str]" = None,
+        snapshot: bool = False,
     ) -> None:
         if bytes is None and path is None:
             raise TypeError("path or raw bytes required for attachment")
@@ -45,6 +53,21 @@ class Attachment:
         self.filename = filename
         self.path = path
         self.content_type = content_type
+        self.snapshot = snapshot
+
+    def _snapshot_path_bytes(self) -> bytes:
+        data = b""
+        if self.path is not None:
+            with capture_internal_exceptions():
+                chunks: "List[bytes]" = []
+                with open(self.path, "rb") as f:
+                    while True:
+                        chunk = f.read(_ATTACHMENT_READ_CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                data = b"".join(chunks)
+        return data
 
     def to_envelope_item(self) -> "Item":
         """Returns an envelope item for this attachment."""
@@ -54,6 +77,8 @@ class Attachment:
                 payload = self.bytes()
             else:
                 payload = self.bytes
+        elif self.snapshot:
+            payload = PayloadRef(bytes=self._snapshot_path_bytes())
         else:
             payload = PayloadRef(path=self.path)
         return Item(

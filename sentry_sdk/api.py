@@ -175,8 +175,11 @@ def add_attachment(
     filename: "Optional[str]" = None,
     path: "Optional[str]" = None,
     content_type: "Optional[str]" = None,
+    snapshot: bool = False,
 ) -> None:
-    return get_isolation_scope().add_attachment(bytes, filename, path, content_type)
+    return get_isolation_scope().add_attachment(
+        bytes, filename, path, content_type, snapshot
+    )
 
 
 @scopemethod
