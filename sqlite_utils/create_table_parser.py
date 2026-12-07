@@ -50,6 +50,17 @@ class Unique:
     end: int = field(default=-1, compare=False, repr=False)
 
 
+@dataclass(frozen=True)
+class GeneratedColumn:
+    """A generated (computed) column declared in a CREATE TABLE statement."""
+
+    name: str
+    type: str
+    expression: str
+    stored: bool
+    notnull: bool = False
+
+
 class ParseError(ValueError):
     pass
 
@@ -810,6 +821,73 @@ def parse_column_collations(create_sql: str) -> dict[str, str]:
         if collation:
             collations[_unquote(head.text)] = collation
     return collations
+
+
+def parse_generated_columns(create_sql: str) -> list[GeneratedColumn]:
+    """Return the generated (computed) columns declared in a CREATE TABLE statement."""
+    body_info = _table_body(create_sql)
+    if body_info is None:
+        return []
+    body, _ = body_info
+    generated: list[GeneratedColumn] = []
+    for item, _, _ in _split_spans(body, _lex(body)):
+        tokens = _meaningful(_lex(item))
+        if not tokens:
+            continue
+        head = tokens[0]
+        if (
+            head.kind == "word" and head.text.upper() in _TABLE_CONSTRAINT_KEYWORDS
+        ) or head.is_keyword("CONSTRAINT"):
+            continue
+        as_index = next(
+            (index for index, token in enumerate(tokens) if token.is_keyword("AS")),
+            None,
+        )
+        if as_index is None:
+            continue
+        if as_index + 1 >= len(tokens) or tokens[as_index + 1].text != "(":
+            raise ParseError("Generated column AS must be followed by an expression")
+        close = _matching_paren(tokens, as_index + 1)
+        clause_start = as_index
+        if as_index and tokens[as_index - 1].is_keyword("ALWAYS"):
+            clause_start = as_index - 1
+            if clause_start and tokens[clause_start - 1].is_keyword("GENERATED"):
+                clause_start = as_index - 2
+        constraint_keywords = frozenset(
+            ("PRIMARY", "UNIQUE", "NOT", "COLLATE", "CHECK", "REFERENCES", "DEFAULT")
+        )
+        type_tokens = []
+        for token in tokens[1:clause_start]:
+            if token.is_keyword("CONSTRAINT") or (
+                token.kind == "word" and token.text.upper() in constraint_keywords
+            ):
+                break
+            type_tokens.append(token.text)
+        stored = False
+        for token in tokens[close + 1 :]:
+            if token.is_keyword("STORED"):
+                stored = True
+                break
+            if token.is_keyword("VIRTUAL"):
+                break
+        notnull = any(
+            token.is_keyword("NOT")
+            and index + 1 < len(tokens)
+            and tokens[index + 1].is_keyword("NULL")
+            for index, token in enumerate(tokens)
+        )
+        generated.append(
+            GeneratedColumn(
+                name=_unquote(tokens[0].text),
+                type=" ".join(type_tokens),
+                expression=item[
+                    tokens[as_index + 1].end : tokens[close].start
+                ].strip(),
+                stored=stored,
+                notnull=notnull,
+            )
+        )
+    return generated
 
 
 def parse_column_comments(create_sql: str) -> dict[str, ColumnComments]:

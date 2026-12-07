@@ -4,6 +4,13 @@
  Changelog
 ===========
 
+.. _v4_2_3:
+
+4.2.3 (unreleased)
+------------------
+
+- ``table.transform()`` now preserves generated (computed) columns. ``VIRTUAL`` and ``STORED`` columns keep their storage mode, and renaming an input column rewrites the references in each generated column expression without touching string literals. The generated values are recomputed by SQLite rather than copied like ordinary column data. A new ``table.generated_columns`` property exposes the column name, type, expression, storage mode and ``NOT NULL`` status. Attempting to drop a column that a generated column depends on now raises ``sqlite_utils.db.TransformError`` before the new table is created; dropping a generated column itself remains supported.
+
 .. _v4_2_2:
 
 4.2.2 (2026-11-29)

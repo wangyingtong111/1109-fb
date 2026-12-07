@@ -29,6 +29,7 @@ from sqlite_utils.plugins import ensure_plugins_loaded, pm
 from .create_table_parser import (
     Check,
     ColumnComments,
+    GeneratedColumn,
     ParseError,
     Unique,
     UniqueColumn,
@@ -37,6 +38,7 @@ from .create_table_parser import (
     parse_checks,
     parse_column_collations,
     parse_column_comments,
+    parse_generated_columns,
     parse_uniques,
     rewrite_check_expression,
     sql_ends_in_line_comment,
@@ -1446,6 +1448,7 @@ class Database:
         _autoincrement: str | None = None,
         _uniques: Iterable[Unique] | None = None,
         _column_collations: Mapping[str, str] | None = None,
+        _generated_columns: Iterable[GeneratedColumn] | None = None,
     ) -> str:
         """
         Returns the SQL ``CREATE TABLE`` statement for creating the specified table.
@@ -1661,6 +1664,20 @@ class Database:
             column_defs.append(
                 _column_definition_with_comments(
                     column_definition, column_comments.get(column_name)
+                )
+            )
+        for generated in _generated_columns or ():
+            type_part = f" {generated.type}" if generated.type else ""
+            extras = ["NOT NULL"] if generated.notnull else []
+            extras.append(
+                f"GENERATED ALWAYS AS ({generated.expression}) "
+                + ("STORED" if generated.stored else "VIRTUAL")
+            )
+            column_defs.append(
+                "   {name}{type} {extras}".format(
+                    name=quote_identifier(generated.name),
+                    type=type_part,
+                    extras=" ".join(extras),
                 )
             )
         extra_pk = ""
@@ -2251,6 +2268,45 @@ class Queryable:
     def columns_dict(self) -> dict[str, Any]:
         "``{column_name: python-type}`` dictionary representing columns in this table or view."
         return {column.name: column_affinity(column.type) for column in self.columns}
+
+    @property
+    def generated_columns(self) -> list[GeneratedColumn]:
+        "Generated (computed) columns in this table, with their expression and storage mode."
+        if not self.exists():
+            return []
+        if not self.schema.lstrip().upper().startswith("CREATE TABLE"):
+            return []
+        rows = self.db.execute(
+            f"PRAGMA table_xinfo({quote_identifier(self.name)})"
+        ).fetchall()
+        hidden_by_name = {row[1]: row[6] for row in rows}
+        try:
+            parsed_columns = parse_generated_columns(self.schema)
+        except ParseError as ex:
+            raise TransformError(
+                f"Could not parse table schema for table {self.name!r}: {ex}"
+            ) from ex
+        parsed = {
+            fold_identifier_case(column.name): column
+            for column in parsed_columns
+        }
+        generated = []
+        for name, hidden in hidden_by_name.items():
+            if hidden not in (2, 3):
+                continue
+            column = parsed.get(fold_identifier_case(name))
+            if column is None:
+                continue
+            generated.append(
+                GeneratedColumn(
+                    name=name,
+                    type=column.type,
+                    expression=column.expression,
+                    stored=hidden == 3,
+                    notnull=column.notnull,
+                )
+            )
+        return generated
 
     @property
     def schema(self) -> str:
@@ -2860,6 +2916,40 @@ class Table(Queryable):
             raise TransformError(
                 f"Could not parse table schema for table {self.name!r}: {ex}"
             ) from ex
+        # Generated columns are invisible to PRAGMA table_info, so they are
+        # read from table_xinfo plus the table's CREATE statement. Their
+        # expressions are rebuilt alongside the table instead of being copied
+        # like ordinary column values.
+        existing_generated = self.generated_columns
+        generated_names_folded = {
+            fold_identifier_case(column.name) for column in existing_generated
+        }
+        for generated in existing_generated:
+            for dropped_column in drop:
+                if check_references_identifier(generated.expression, dropped_column):
+                    raise TransformError(
+                        f"Cannot drop column {dropped_column!r}: it is used by "
+                        f"generated column {generated.name!r} "
+                        f"(expression {generated.expression!r})"
+                    )
+        dropped_generated_folded = {
+            fold_identifier_case(column)
+            for column in drop
+            if fold_identifier_case(column) in generated_names_folded
+        }
+        create_table_generated: list[GeneratedColumn] = []
+        for generated in existing_generated:
+            if fold_identifier_case(generated.name) in dropped_generated_folded:
+                continue
+            create_table_generated.append(
+                GeneratedColumn(
+                    name=generated.name,
+                    type=generated.type,
+                    expression=rewrite_check_expression(generated.expression, rename),
+                    stored=generated.stored,
+                    notnull=generated.notnull,
+                )
+            )
         create_table_checks: list[Check] = []
         for check in existing_checks:
             owner = (
@@ -3106,6 +3196,7 @@ class Table(Queryable):
                 _autoincrement=create_table_autoincrement,
                 _uniques=create_table_uniques,
                 _column_collations=create_table_column_collations,
+                _generated_columns=create_table_generated,
             ).strip()
         )
 

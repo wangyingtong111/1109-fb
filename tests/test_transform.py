@@ -1526,3 +1526,184 @@ def test_transform_refuses_to_drop_column_used_by_remaining_check(fresh_db):
     ):
         ranges.transform(drop={"maximum"})
     assert ranges.schema == schema_before
+
+
+def _xinfo(fresh_db, table="items"):
+    return {
+        row[1]: row[6]
+        for row in fresh_db.execute(f"PRAGMA table_xinfo({table})").fetchall()
+    }
+
+
+def test_transform_preserves_stored_and_virtual_generated_columns(fresh_db):
+    fresh_db.execute("""
+        CREATE TABLE items (
+            n INTEGER,
+            label TEXT,
+            doubled INTEGER GENERATED ALWAYS AS (n * 2) STORED,
+            labeled TEXT GENERATED ALWAYS AS ('n:' || n || ' d:' || doubled) VIRTUAL
+        )
+    """)
+    fresh_db.execute("CREATE INDEX idx_items_n ON items(n)")
+    fresh_db.execute(
+        "CREATE UNIQUE INDEX idx_items_label ON items(label)"
+    )
+    fresh_db.execute(
+        "INSERT INTO items (n, label) VALUES (1, 'a'), (2, 'b')"
+    )
+    items = fresh_db.table("items")
+    items.transform(rename={"n": "num"}, column_order=["label", "num"])
+
+    # The input column was renamed and reordered; both computed columns keep
+    # their original names and storage modes (hidden 3 = STORED, 2 = VIRTUAL)
+    assert [row[1] for row in fresh_db.execute("PRAGMA table_xinfo(items)")] == [
+        "label",
+        "num",
+        "doubled",
+        "labeled",
+    ]
+    xinfo = _xinfo(fresh_db)
+    assert xinfo == {"label": 0, "num": 0, "doubled": 3, "labeled": 2}
+    assert "GENERATED ALWAYS AS (num * 2) STORED" in items.schema
+    assert (
+        "GENERATED ALWAYS AS ('n:' || num || ' d:' || doubled) VIRTUAL"
+        in items.schema
+    )
+    generated = {column.name: column for column in items.generated_columns}
+    assert generated["doubled"].stored is True
+    assert generated["labeled"].stored is False
+    # The string literal 'n:' is untouched even though the column is renamed
+    assert "'n:' || num" in generated["labeled"].expression
+
+    # Existing rows were copied by value, generated results follow the new data
+    rows = fresh_db.execute(
+        "SELECT rowid, label, num, doubled, labeled FROM items ORDER BY rowid"
+    ).fetchall()
+    assert rows == [
+        (1, "a", 1, 2, "n:1 d:2"),
+        (2, "b", 2, 4, "n:2 d:4"),
+    ]
+
+    # Updating the renamed input recomputes both levels, and a freshly inserted
+    # row gets the same two-level treatment
+    fresh_db.execute("UPDATE items SET num = 10 WHERE rowid = 1")
+    fresh_db.execute("INSERT INTO items (num, label) VALUES (3, 'c')")
+    rows = fresh_db.execute(
+        "SELECT rowid, label, num, doubled, labeled FROM items ORDER BY rowid"
+    ).fetchall()
+    assert rows == [
+        (1, "a", 10, 20, "n:10 d:20"),
+        (2, "b", 2, 4, "n:2 d:4"),
+        (3, "c", 3, 6, "n:3 d:6"),
+    ]
+
+    # Indexes and constraints survive the rebuild and keep enforcing writes
+    index_sql = {
+        row[0]: row[1]
+        for row in fresh_db.execute(
+            "SELECT name, sql FROM sqlite_master "
+            "WHERE type = 'index' AND tbl_name = 'items'"
+        )
+    }
+    assert 'ON "items" ("num")' in index_sql["idx_items_n"]
+    with pytest.raises(sqlite3.IntegrityError):
+        fresh_db.execute("INSERT INTO items (num, label) VALUES (4, 'a')")
+
+
+def test_transform_keeps_check_constraint_on_renamed_input_column(fresh_db):
+    fresh_db.execute("""
+        CREATE TABLE items (
+            n INTEGER CHECK (n >= 0),
+            doubled INTEGER GENERATED ALWAYS AS (n * 2) STORED
+        )
+    """)
+    fresh_db.execute("INSERT INTO items (n) VALUES (1)")
+    fresh_db.table("items").transform(rename={"n": "num"})
+    assert "CHECK (num >= 0)" in fresh_db.table("items").schema
+    with pytest.raises(sqlite3.IntegrityError):
+        fresh_db.execute("INSERT INTO items (num) VALUES (-1)")
+
+
+def test_transform_refuses_to_drop_column_used_by_generated_column(fresh_db):
+    fresh_db.execute("""
+        CREATE TABLE items (
+            n INTEGER,
+            doubled INTEGER GENERATED ALWAYS AS (n * 2) STORED,
+            labeled TEXT GENERATED ALWAYS AS (doubled + 1) VIRTUAL
+        )
+    """)
+    fresh_db.execute("INSERT INTO items (n) VALUES (1)")
+    items = fresh_db.table("items")
+    schema_before = items.schema
+    with pytest.raises(
+        TransformError,
+        match=(
+            "Cannot drop column 'n': it is used by generated column 'doubled'"
+        ),
+    ):
+        items.transform(drop={"n"})
+    assert items.schema == schema_before
+
+
+def test_transform_can_drop_a_generated_column_itself(fresh_db):
+    fresh_db.execute("""
+        CREATE TABLE items (
+            n INTEGER,
+            doubled INTEGER GENERATED ALWAYS AS (n * 2) STORED,
+            labeled TEXT GENERATED ALWAYS AS (doubled + 1) VIRTUAL
+        )
+    """)
+    fresh_db.execute("INSERT INTO items (n) VALUES (1), (2)")
+    fresh_db.table("items").transform(drop={"labeled"})
+    xinfo = _xinfo(fresh_db)
+    assert xinfo == {"n": 0, "doubled": 3}
+    rows = fresh_db.execute(
+        "SELECT n, doubled FROM items ORDER BY n"
+    ).fetchall()
+    assert rows == [(1, 2), (2, 4)]
+
+
+def test_transform_sql_generated_columns_are_not_copied_as_input(fresh_db):
+    fresh_db.execute("""
+        CREATE TABLE items (
+            n INTEGER,
+            doubled INTEGER GENERATED ALWAYS AS (n * 2) STORED,
+            labeled TEXT GENERATED ALWAYS AS (doubled + 1) VIRTUAL
+        )
+    """)
+    sqls = fresh_db.table("items").transform_sql(
+        rename={"n": "num"}, tmp_suffix="suffix"
+    )
+    create_sql = sqls[0]
+    assert "GENERATED ALWAYS AS (num * 2) STORED" in create_sql
+    assert "GENERATED ALWAYS AS (doubled + 1) VIRTUAL" in create_sql
+    copy_sql = next(sql for sql in sqls if sql.startswith("INSERT INTO"))
+    # Only ordinary columns are copied; generated values are recomputed
+    assert copy_sql == (
+        'INSERT INTO "items_new_suffix" ("rowid", "num")\n'
+        '   SELECT "rowid", "n" FROM "items";'
+    )
+
+
+def test_generated_columns_on_a_view_returns_empty(fresh_db):
+    fresh_db.execute(
+        "CREATE TABLE t (n INTEGER, d INTEGER GENERATED ALWAYS AS (n * 2) STORED)"
+    )
+    fresh_db.execute("CREATE VIEW v AS SELECT n, d FROM t")
+    assert fresh_db.view("v").generated_columns == []
+    assert [column.name for column in fresh_db.table("t").generated_columns] == [
+        "d"
+    ]
+
+
+def test_transform_typeless_generated_column(fresh_db):
+    fresh_db.execute(
+        "CREATE TABLE t (n INTEGER, g GENERATED ALWAYS AS (n + 1) VIRTUAL)"
+    )
+    fresh_db.execute("INSERT INTO t (n) VALUES (1)")
+    fresh_db.table("t").transform(rename={"n": "num"})
+    assert (
+        '"g" GENERATED ALWAYS AS (num + 1) VIRTUAL'
+        in fresh_db.table("t").schema
+    )
+    assert fresh_db.execute("SELECT g FROM t").fetchone() == (2,)

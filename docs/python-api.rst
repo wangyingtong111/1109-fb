@@ -1813,6 +1813,17 @@ To keep the original table around instead of dropping it, pass the ``keep_table=
 
 This method raises a ``sqlite_utils.db.TransformError`` exception if the table cannot be transformed, usually because there are existing constraints or indexes that are incompatible with modifications to the columns.
 
+.. _python_api_transform_generated_columns:
+
+Generated columns
+-----------------
+
+`SQLite generated columns <https://www.sqlite.org/gencol.html>`__ (``VIRTUAL`` and ``STORED``) are preserved across a ``transform()`` rebuild. Renaming a column rewrites the references inside every generated column expression, while leaving string literals and other identifiers untouched, so a ``STORED`` column and a ``VIRTUAL`` column that references it keep working with their original storage mode.
+
+Generated columns are not part of the ``INSERT INTO ... SELECT`` copy: their values are recomputed by SQLite in the new table from the copied input columns. You can inspect the current definitions using ``table.generated_columns`` and confirm how each one is stored with ``PRAGMA table_xinfo``, where a ``hidden`` value of ``2`` means ``VIRTUAL`` (computed on read) and ``3`` means ``STORED`` (computed on write).
+
+Dropping a column that a generated column depends on raises ``sqlite_utils.db.TransformError`` before any new table is written, naming both the dropped column and the generated column that references it. A generated column itself can still be dropped with ``drop=``.
+
 .. note::
     In the CLI: :ref:`sqlite-utils transform <cli_transform_table>`
 
@@ -2486,6 +2497,17 @@ SQLite ``ANY`` columns are represented by the ``sqlite_utils.ANY`` marker type::
 
     >>> db.table("events").columns_dict
     {'id': <class 'int'>, 'payload': <class 'sqlite_utils.utils.ANY'>}
+
+.. _python_api_introspection_generated_columns:
+
+.generated_columns
+------------------
+
+The ``.generated_columns`` property returns the `generated (computed) columns <https://www.sqlite.org/gencol.html>`__ on a table, as a list of ``GeneratedColumn`` objects. Each object has ``name``, ``type``, ``expression``, ``stored`` (``True`` for ``STORED`` columns, ``False`` for ``VIRTUAL``) and ``notnull`` attributes. Columns reported by ``PRAGMA table_info`` - including the input columns the generated ones depend on - are not included::
+
+    >>> db.table("items").generated_columns
+    [GeneratedColumn(name='doubled', type='INTEGER', expression='n * 2', stored=True),
+     GeneratedColumn(name='labeled', type='TEXT', expression="'n:' || n || ' d:' || doubled", stored=False)]
 
 .. _python_api_introspection_default_values:
 

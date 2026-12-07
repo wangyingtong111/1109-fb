@@ -7,6 +7,7 @@ from hypothesis import given
 from sqlite_utils.create_table_parser import (
     Check,
     ColumnComments,
+    GeneratedColumn,
     ParseError,
     Unique,
     UniqueColumn,
@@ -14,6 +15,7 @@ from sqlite_utils.create_table_parser import (
     parse_checks,
     parse_column_collations,
     parse_column_comments,
+    parse_generated_columns,
     parse_uniques,
 )
 
@@ -272,3 +274,74 @@ def test_check_like_text_inside_strings_is_opaque(value):
     assert len(checks) == 1
     assert checks[0].column == "value"
     assert checks[0].check == f"value != '{value}'"
+
+
+def test_parse_generated_columns_stored_and_virtual():
+    sql = """
+        CREATE TABLE items (
+            n INTEGER,
+            doubled INTEGER GENERATED ALWAYS AS (n * 2) STORED,
+            labeled TEXT AS ('n:' || n || ' d:' || doubled) VIRTUAL,
+            plain TEXT
+        )
+    """
+    assert parse_generated_columns(sql) == [
+        GeneratedColumn(
+            name="doubled",
+            type="INTEGER",
+            expression="n * 2",
+            stored=True,
+        ),
+        GeneratedColumn(
+            name="labeled",
+            type="TEXT",
+            expression="'n:' || n || ' d:' || doubled",
+            stored=False,
+        ),
+    ]
+
+
+def test_parse_generated_column_without_storage_keyword_defaults_to_virtual():
+    sql = "CREATE TABLE t (n INTEGER, squared INTEGER AS (n * n))"
+    assert parse_generated_columns(sql) == [
+        GeneratedColumn(
+            name="squared",
+            type="INTEGER",
+            expression="n * n",
+            stored=False,
+        )
+    ]
+
+
+def test_parse_generated_column_with_not_null_and_quoted_identifier():
+    sql = """
+        CREATE TABLE t (
+            "N" INTEGER,
+            "W" TEXT NOT NULL GENERATED ALWAYS AS (printf('%d', "N")) STORED
+        )
+    """
+    assert parse_generated_columns(sql) == [
+        GeneratedColumn(
+            name="W",
+            type="TEXT",
+            expression="printf('%d', \"N\")",
+            stored=True,
+            notnull=True,
+        )
+    ]
+
+
+def test_parse_generated_columns_skips_table_constraints_and_virtual_tables():
+    sql = """
+        CREATE TABLE t (
+            n INTEGER CHECK (n > 0),
+            CONSTRAINT positive CHECK (n < 100)
+        )
+    """
+    assert parse_generated_columns(sql) == []
+    assert (
+        parse_generated_columns(
+            "CREATE VIRTUAL TABLE search USING fts5(title, body)"
+        )
+        == []
+    )

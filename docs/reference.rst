@@ -70,6 +70,13 @@ sqlite_utils.db.ColumnDetails
 
 .. autoclass:: sqlite_utils.db.ColumnDetails
 
+.. _reference_db_other_generated_column:
+
+sqlite_utils.db.GeneratedColumn
+--------------------------------
+
+.. autoclass:: sqlite_utils.create_table_parser.GeneratedColumn
+
 .. _reference_db_other_foreign_key:
 
 sqlite_utils.db.ForeignKey
