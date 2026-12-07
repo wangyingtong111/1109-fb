@@ -20,7 +20,16 @@ from sqlfluff.core.errors import (
 
 # Public classes
 from sqlfluff.core.linter import Linter
-from sqlfluff.core.parser import Lexer, Parser
+from sqlfluff.core.parser import (
+    Edit,
+    IncrementalParser,
+    IncrementalParseResult,
+    IncrementalParseSession,
+    IncrementalStatement,
+    Lexer,
+    Parser,
+    StatementPosition,
+)
 
 # Timing objects
 from sqlfluff.core.timing import TimingSummary
@@ -30,6 +39,12 @@ __all__ = (
     "Linter",
     "Lexer",
     "Parser",
+    "IncrementalParser",
+    "IncrementalParseSession",
+    "IncrementalParseResult",
+    "IncrementalStatement",
+    "StatementPosition",
+    "Edit",
     "dialect_selector",
     "dialect_readout",
     "SQLBaseError",

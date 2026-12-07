@@ -14,6 +14,14 @@ from sqlfluff.core.parser.grammar import (
     Ref,
     Sequence,
 )
+from sqlfluff.core.parser.incremental import (
+    Edit,
+    IncrementalParser,
+    IncrementalParseResult,
+    IncrementalParseSession,
+    IncrementalStatement,
+    StatementPosition,
+)
 from sqlfluff.core.parser.lexer import (
     LexerType,
     PyLexer,
@@ -113,4 +121,10 @@ __all__ = (
     "Parser",
     "Matchable",
     "ParseMode",
+    "IncrementalParser",
+    "IncrementalParseSession",
+    "IncrementalParseResult",
+    "IncrementalStatement",
+    "StatementPosition",
+    "Edit",
 )

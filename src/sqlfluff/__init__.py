@@ -10,6 +10,11 @@ except ImportError:  # pragma: no cover
 
 # Expose the public API.
 from sqlfluff.api import fix, lint, list_dialects, list_rules, parse
+from sqlfluff.core import (
+    IncrementalParseResult,
+    IncrementalParser,
+    IncrementalStatement,
+)
 
 __all__ = (
     "lint",
@@ -17,6 +22,9 @@ __all__ = (
     "parse",
     "list_rules",
     "list_dialects",
+    "IncrementalParser",
+    "IncrementalParseResult",
+    "IncrementalStatement",
 )
 
 # Get the current version
