@@ -65,6 +65,7 @@
     - [Autoloaded Constants](#autoloaded-constants)
     - [`Zeitwerk::Loader#cpath_expected_at`](#zeitwerkloadercpath_expected_at)
     - [`Zeitwerk::Loader#all_expected_cpaths`](#zeitwerkloaderall_expected_cpaths)
+    - [`Zeitwerk::Loader#diagnostics`](#zeitwerkloaderdiagnostics)
   - [Encodings](#encodings)
   - [Rules of thumb](#rules-of-thumb)
 - [Pronunciation](#pronunciation)
@@ -1425,6 +1426,37 @@ The order of the hash entries is undefined.
 This method does not parse file contents and does not guarantee files define the returned constant path.
 
 Similarly, this method does not validate the project tree. If the project has conflicting ordinary files and nsfiles for the same namespace, for example, the call will return the expected constant path for each of them without raising.
+
+<a id="markdown-zeitwerkloaderdiagnostics" name="zeitwerkloaderdiagnostics"></a>
+#### `Zeitwerk::Loader#diagnostics`
+
+The method `Zeitwerk::Loader#diagnostics` returns a read-only snapshot of the constant candidates seen in the receiver's project trees and the registrations that are currently visible.
+
+Unlike `all_expected_cpaths`, which answers by path, the snapshot is grouped by constant path. For each path, `report.candidates` keeps every candidate source, including candidates that were shadowed. Every candidate records:
+
+* The absolute candidate path and whether it is a file or a directory.
+* The root directory and root namespace it comes from.
+* The namespace and constant name where it would be registered.
+* Whether it was selected, shadowed, promoted to an explicit namespace, collapsed, or not registered yet.
+* The source that shadowed it, when applicable.
+
+`report.source` describes the registration that is visible at the time of the query. The source can be a pending or evaluated autoload, a loaded file, or an already-defined constant. `source.provider` is `:self`, `:other_loader`, or `:external`, and `source.loader` points to the owning loader when there is one.
+
+A pending autoload that belongs to a different loader, or that was registered directly in Ruby, is reported without being evaluated. In that case, `report.awaiting_external?` is true: the constant has to appear before its children or definition can be inspected.
+
+```ruby
+diagnostics = loader.diagnostics
+
+report = diagnostics['Hotel']
+report.candidates.each do |candidate|
+  puts "#{candidate.path} from #{candidate.root_dir}: #{candidate.state}"
+end
+puts report.source&.path
+```
+
+The snapshot is immutable. Diagnostics taken before a reload remain queryable and retain the registrations and decisions of that round, even after the loader has been reloaded with a different configuration.
+
+The query performs directory reads only. It does not parse candidate files, evaluate autoloads, or require source code, so it can be used before any candidate file is executed.
 
 <a id="markdown-encodings" name="encodings"></a>
 ### Encodings

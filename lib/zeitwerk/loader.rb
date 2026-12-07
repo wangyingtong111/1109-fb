@@ -11,6 +11,7 @@ module Zeitwerk
     require_relative 'loader/eager_load'
     require_relative 'loader/file_system'
     require_relative 'loader/constant_path_validator'
+    require_relative 'loader/diagnostics'
 
     extend Internal
 
@@ -19,6 +20,7 @@ module Zeitwerk
     include Helpers
     include Config
     include EagerLoad
+    include DiagnosticsMethods
 
     # Maps absolute paths for which an autoload has been set ---and not
     # executed--- to their corresponding Zeitwerk::Cref object.
@@ -113,6 +115,7 @@ module Zeitwerk
       @to_unload       = {}
       @namespace_dirs  = Zeitwerk::Cref::Map.new
       @shadowed_files  = Set.new
+      @promoted_namespaces = {}
       @setup           = false
       @eager_loaded    = false
       @fs              = FileSystem.new(self)
@@ -221,6 +224,7 @@ module Zeitwerk
       to_unload.clear
       namespace_dirs.clear
       shadowed_files.clear
+      @promoted_namespaces.clear
 
       unregister_inceptions
       unregister_explicit_namespaces
@@ -589,6 +593,7 @@ module Zeitwerk
     private def promote_namespace_from_implicit_to_explicit(dir:, file:, cref:)
       autoloads.delete(dir)
       Registry.autoloads.unregister(dir)
+      @promoted_namespaces[dir] = file
 
       log { "earlier autoload for #{cref} discarded, it is actually an explicit namespace defined in #{file}" }
 
