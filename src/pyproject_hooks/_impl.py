@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import subprocess
+import contextvars
 from contextlib import contextmanager
 from os.path import abspath
 from os.path import join as pjoin
@@ -136,6 +137,22 @@ def norm_and_check(source_tree: str, requested: str) -> str:
     return abs_requested
 
 
+class _RunnerOverride:
+    """A single active ``subprocess_runner`` override scope.
+
+    Contexts copied inside the scope (such as asyncio tasks created while the
+    scope is active) share this handle.  It is marked inactive when the scope
+    exits, so a copied context whose first hook call happens after the scope
+    ended stops using the overridden runner and resolves the enclosing one.
+    """
+
+    __slots__ = ("runner", "active")
+
+    def __init__(self, runner: "SubprocessRunner") -> None:
+        self.runner = runner
+        self.active = True
+
+
 class BuildBackendHookCaller:
     """A wrapper to call the build backend hooks for a source directory."""
 
@@ -164,6 +181,12 @@ class BuildBackendHookCaller:
             backend_path = [norm_and_check(self.source_dir, p) for p in backend_path]
         self.backend_path = backend_path
         self._subprocess_runner = runner
+        # Per-caller context-local chain of temporary runner overrides.  Using
+        # a ContextVar instead of mutating ``_subprocess_runner`` lets several
+        # concurrent requests share one caller without cross-talk.
+        self._runner_overrides = contextvars.ContextVar(
+            f"pyproject_hooks_runner_overrides_{id(self)}", default=()
+        )
         if not python_executable:
             python_executable = sys.executable
         self.python_executable = python_executable
@@ -175,12 +198,16 @@ class BuildBackendHookCaller:
 
         :param runner: The new subprocess runner to use within the context.
 
-        .. warning::
-
-            This context manager temporarily mutates the hook caller instance and
-            is not thread-safe. Callers that need to run hooks concurrently
-            should create separate :class:`BuildBackendHookCaller` instances, or
-            provide the subprocess runner when constructing the caller.
+        The override is kept in a :mod:`contextvars` context rather than
+        mutating the caller, so a single :class:`BuildBackendHookCaller` can
+        serve concurrent requests (threads and asyncio tasks) at the same
+        time.  Calls made while the scope is active use ``runner``; once a
+        hook has selected a runner, that runner handles the call to
+        completion even if the scope exits meanwhile.  A task created inside
+        the scope but calling a hook for the first time after the scope has
+        exited resolves the runner from its still-active outer scope, or from
+        the runner passed to the constructor.  Nested scopes and exceptions
+        raised in the body restore the previous override.
 
         .. code-block:: python
 
@@ -188,12 +215,25 @@ class BuildBackendHookCaller:
             with hook_caller.subprocess_runner(quiet_subprocess_runner):
                 ...
         """
-        prev = self._subprocess_runner
-        self._subprocess_runner = runner
+        override = _RunnerOverride(runner)
+        token = self._runner_overrides.set(self._runner_overrides.get() + (override,))
         try:
             yield
         finally:
-            self._subprocess_runner = prev
+            override.active = False
+            self._runner_overrides.reset(token)
+
+    def _effective_subprocess_runner(self) -> "SubprocessRunner":
+        """Return the runner to use for a newly dispatched hook call.
+
+        The innermost still-active override wins.  Handles left behind by
+        scopes that have already exited in a copied context are skipped, so
+        such calls fall back to the enclosing override or the base runner.
+        """
+        for override in reversed(self._runner_overrides.get()):
+            if override.active:
+                return override.runner
+        return self._subprocess_runner
 
     def _supported_features(self) -> Sequence[str]:
         """Return the list of optional features supported by the backend."""
@@ -410,7 +450,11 @@ class BuildBackendHookCaller:
             # Run the hook in a subprocess
             with _in_proc_script_path() as script:
                 python = self.python_executable
-                self._subprocess_runner(
+                # Resolve once at dispatch and bind the chosen runner to this
+                # call; exiting or switching override scopes afterwards cannot
+                # redirect an already emitted hook.
+                runner = self._effective_subprocess_runner()
+                runner(
                     [python, abspath(str(script)), hook_name, td],
                     cwd=self.source_dir,
                     extra_environ=extra_environ,
