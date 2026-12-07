@@ -142,12 +142,51 @@ def identity(obj):
     return obj
 
 
+#
+# Storage keys written by the default key codec carry this prefix, marking them
+# as format-prefixed (new-style) keys. Unprefixed rows are legacy keys stored as
+# plain strings by older sqlitedict versions and are migrated lazily, on access.
+#
+KEY_PREFIX = 'sqlitedict+base64:'
+
+
+class KeyConflictError(Exception):
+    """Raised when a logical key maps to two storage rows that cannot be reconciled.
+
+    This happens when the same logical key is present both as a legacy plain-string
+    storage key and as a format-prefixed storage key, but the two rows disagree
+    (e.g. their decoded logical keys differ), so it is impossible to tell which
+    row represents the intended entry.
+
+    The exception exposes the offending storage keys and (when available) the
+    decoded logical keys so callers can inspect and resolve the conflict manually.
+    """
+
+    def __init__(self, message, legacy_key=None, prefixed_key=None,
+                 legacy_decoded=None, prefixed_decoded=None):
+        super(KeyConflictError, self).__init__(message)
+        self.legacy_key = legacy_key
+        self.prefixed_key = prefixed_key
+        self.legacy_decoded = legacy_decoded
+        self.prefixed_decoded = prefixed_decoded
+
+
+#
+# Sentinel defaults: they let us distinguish "caller passed their own key codec"
+# (retain the old, prefix-free behavior exactly) from "use the default codec"
+# (enable format-prefixed storage keys plus lazy legacy migration).
+#
+_DEFAULT_ENCODE_KEY = object()
+_DEFAULT_DECODE_KEY = object()
+
+
 class SqliteDict(DictClass):
     VALID_FLAGS = ['c', 'r', 'w', 'n']
 
     def __init__(self, filename=None, tablename='unnamed', flag='c',
                  autocommit=False, journal_mode="DELETE", encode=encode,
-                 decode=decode, encode_key=identity, decode_key=identity,
+                 decode=decode, encode_key=_DEFAULT_ENCODE_KEY,
+                 decode_key=_DEFAULT_DECODE_KEY,
                  timeout=5, outer_stack=True):
         """
         Initialize a thread-safe sqlite-backed dictionary. The dictionary will
@@ -183,6 +222,15 @@ class SqliteDict(DictClass):
         object.
         The default is to use pickle.
 
+        The `encode_key` and `decode_key` parameters customize how keys are
+        (de)serialized. By default, keys are stored with a format-prefixed
+        encoding (see `KEY_PREFIX`). Tables written by older sqlitedict versions
+        instead hold plain-string "legacy" keys; those rows are read transparently
+        and migrated lazily to the prefixed form the first time the corresponding
+        logical key is written, without ever requiring an external migration step.
+        Passing explicit `encode_key`/`decode_key` callables keeps the historical,
+        prefix-free behavior untouched (no legacy fallback, no migration).
+
         The `timeout` defines the maximum time (in seconds) to wait for initial Thread startup.
 
         """
@@ -214,8 +262,18 @@ class SqliteDict(DictClass):
         self.journal_mode = journal_mode
         self.encode = encode
         self.decode = decode
-        self.encode_key = encode_key
-        self.decode_key = decode_key
+        # Explicitly supplied key codecs opt out of the default prefixed encoding
+        # and the legacy-key migration machinery, preserving their old behavior.
+        self.custom_key_codec = (
+            encode_key is not _DEFAULT_ENCODE_KEY
+            or decode_key is not _DEFAULT_DECODE_KEY
+        )
+        if self.custom_key_codec:
+            self.encode_key = identity if encode_key is _DEFAULT_ENCODE_KEY else encode_key
+            self.decode_key = identity if decode_key is _DEFAULT_DECODE_KEY else decode_key
+        else:
+            self.encode_key = self._default_encode_key
+            self.decode_key = self._default_decode_key
         self._outer_stack = outer_stack
 
         logger.debug("opening Sqlite table %r in %r" % (tablename, filename))
@@ -239,6 +297,89 @@ class SqliteDict(DictClass):
             outer_stack=self._outer_stack,
         )
 
+    #
+    # Default, format-prefixed key codec. The prefix marks new-style storage
+    # keys so they can always be told apart from legacy plain-string keys.
+    #
+    @staticmethod
+    def _default_encode_key(key):
+        return KEY_PREFIX + encode_key(key)
+
+    @staticmethod
+    def _default_decode_key(storage_key):
+        if SqliteDict._is_prefixed(storage_key):
+            return decode_key(storage_key[len(KEY_PREFIX):])
+        # A legacy plain-string storage key is its own logical key.
+        return storage_key
+
+    @staticmethod
+    def _is_prefixed(storage_key):
+        """Return True for storage keys written in the format-prefixed form."""
+        return isinstance(storage_key, str) and storage_key.startswith(KEY_PREFIX)
+
+    def _storage_keys(self, key):
+        """Return all storage keys under which ``key`` may currently be stored.
+
+        With the default codec a logical string key has a prefixed (new-style)
+        storage key and, when it is a string, a legacy plain-string storage key.
+        Custom key codecs only ever use their single encoded form.
+        """
+        if self.custom_key_codec:
+            return (self.encode_key(key),)
+        encoded = self.encode_key(key)
+        if isinstance(key, str):
+            return (encoded, key)
+        return (encoded,)
+
+    def _select_row(self, storage_key):
+        GET_ITEM = 'SELECT value FROM "%s" WHERE key = ?' % self.tablename
+        return self.conn.select_one(GET_ITEM, (storage_key,))
+
+    def _find_rows(self, key):
+        """Return ``(rows, prefixed_key, legacy_key)`` for a logical key.
+
+        ``rows`` maps each storage key that currently exists to its stored value.
+        With the default codec the prefixed storage key is listed first so that
+        it always wins over a stale legacy row.
+        """
+        storage_keys = self._storage_keys(key)
+        if self.custom_key_codec:
+            storage_key = storage_keys[0]
+            row = self._select_row(storage_key)
+            return ({storage_key: row[0]} if row is not None else {}), storage_key, None
+
+        prefixed_key = storage_keys[0]
+        legacy_key = storage_keys[1] if len(storage_keys) > 1 else None
+        rows = {}
+        row = self._select_row(prefixed_key)
+        if row is not None:
+            rows[prefixed_key] = row[0]
+        if legacy_key is not None:
+            row = self._select_row(legacy_key)
+            if row is not None:
+                rows[legacy_key] = row[0]
+        return rows, prefixed_key, legacy_key
+
+    def _check_write_conflict(self, key, target_key, legacy_key, rows):
+        """Guard against overwriting an unrelated row while migrating a key.
+
+        The genuinely ambiguous state is one logical key having two storage rows
+        at once: a plain legacy row and a prefixed row (possible when mixed client
+        versions touch the same table). Replacing either row risks silently
+        dropping data, so surface a checkable conflict instead.
+        """
+        if self.custom_key_codec:
+            return
+        if target_key not in rows or legacy_key is None or legacy_key not in rows:
+            return
+        raise KeyConflictError(
+            "storage key %r collides with an existing legacy row while "
+            "writing logical key %r" % (target_key, key),
+            legacy_key=legacy_key, prefixed_key=target_key,
+            legacy_decoded=self.decode_key(legacy_key),
+            prefixed_decoded=self.decode_key(target_key),
+        )
+
     def __enter__(self):
         if not hasattr(self, 'conn') or self.conn is None:
             self.conn = self._new_conn()
@@ -259,9 +400,9 @@ class SqliteDict(DictClass):
         # We could keep the total count of rows ourselves, by means of triggers,
         # but that seems too complicated and would slow down normal operation
         # (insert/delete etc).
-        GET_LEN = 'SELECT COUNT(*) FROM "%s"' % self.tablename
-        rows = self.conn.select_one(GET_LEN)[0]
-        return rows if rows is not None else 0
+        # Count logical keys, not storage rows: a legacy row and the prefixed row
+        # of the same in-flight key must never be counted twice.
+        return sum(1 for _ in self.iterkeys())
 
     def __bool__(self):
         # No elements is False, otherwise True
@@ -270,20 +411,97 @@ class SqliteDict(DictClass):
         # Explicit better than implicit and bla bla
         return True if m is not None else False
 
+    def _iter_storage_rows(self):
+        """Yield deduplicated ``(logical_key, storage_key, value)`` rows.
+
+        Normally a logical key has exactly one storage row. During lazy migration
+        a legacy plain-string row and its format-prefixed replacement may briefly
+        coexist; the prefixed row is authoritative and wins. When the two rows
+        decode to *different* logical keys they cannot be reconciled, so raise a
+        checkable `KeyConflictError` instead of silently dropping data.
+        """
+        GET_ITEMS = 'SELECT key, value FROM "%s" ORDER BY rowid' % self.tablename
+        if self.custom_key_codec:
+            for storage_key, value in self.conn.select(GET_ITEMS):
+                yield self.decode_key(storage_key), storage_key, value
+            return
+
+        # Stream rows lazily (the underlying select is itself a generator) so an
+        # early `break` by the caller stops the scan just like the raw select.
+        # The canonical prefixed row of a logical key is authoritative. Plain
+        # string legacy rows are buffered (a small, steady-state-empty set) until
+        # the scan finishes so a prefixed twin can supersede them; non-string and
+        # prefixed rows are yielded immediately as they arrive.
+        emitted = set()                 # logical keys already yielded
+        canonical = set()               # logical keys with a canonical prefixed row
+        non_canonical = {}              # logical key -> first non-canonical storage key
+        pending_legacy = {}             # legacy storage key -> raw value
+        for row in self.conn.select(GET_ITEMS):
+            storage_key = row[0]
+            value = row[1] if len(row) > 1 else None
+            if self._is_prefixed(storage_key):
+                logical_key = decode_key(storage_key[len(KEY_PREFIX):])
+                if storage_key == self._default_encode_key(logical_key):
+                    canonical.add(logical_key)
+                    pending_legacy.pop(logical_key, None)
+                    if logical_key not in emitted:
+                        emitted.add(logical_key)
+                        yield logical_key, storage_key, value
+                elif logical_key in canonical:
+                    # A canonical prefixed row already represents this key.
+                    continue
+                elif logical_key in non_canonical:
+                    # Two distinct non-canonical physical keys, no canonical row:
+                    # the storage keys cannot be reconciled.
+                    raise KeyConflictError(
+                        "storage keys %r and %r both decode to logical key %r "
+                        "and cannot be reconciled"
+                        % (non_canonical[logical_key], storage_key, logical_key),
+                        legacy_key=non_canonical[logical_key],
+                        prefixed_key=storage_key,
+                        legacy_decoded=logical_key, prefixed_decoded=logical_key,
+                    )
+                elif logical_key in emitted:
+                    # A non-canonical twin was already yielded; skip the duplicate.
+                    continue
+                else:
+                    non_canonical[logical_key] = storage_key
+                    emitted.add(logical_key)
+                    yield logical_key, storage_key, value
+                continue
+
+            # Non-string keys (e.g. custom/legacy binary keys or test doubles)
+            # cannot carry the string prefix and therefore have no prefixed twin
+            # to reconcile: stream them immediately.
+            if not isinstance(storage_key, str):
+                if storage_key in emitted:
+                    continue
+                emitted.add(storage_key)
+                yield storage_key, storage_key, value
+                continue
+
+            # Plain string legacy row: buffer until the scan ends so a canonical
+            # prefixed twin encountered later can take precedence.
+            if storage_key not in emitted:
+                pending_legacy[storage_key] = value
+
+        for storage_key, value in pending_legacy.items():
+            if storage_key in emitted:
+                continue
+            emitted.add(storage_key)
+            yield storage_key, storage_key, value
+
     def iterkeys(self):
-        GET_KEYS = 'SELECT key FROM "%s" ORDER BY rowid' % self.tablename
-        for key in self.conn.select(GET_KEYS):
-            yield self.decode_key(key[0])
+        for logical_key, _storage_key, _value in self._iter_storage_rows():
+            yield logical_key
 
     def itervalues(self):
-        GET_VALUES = 'SELECT value FROM "%s" ORDER BY rowid' % self.tablename
-        for value in self.conn.select(GET_VALUES):
-            yield self.decode(value[0])
+        for _logical_key, _storage_key, value in self._iter_storage_rows():
+            yield self.decode(value)
 
     def iteritems(self):
-        GET_ITEMS = 'SELECT key, value FROM "%s" ORDER BY rowid' % self.tablename
-        for key, value in self.conn.select(GET_ITEMS):
-            yield self.decode_key(key), self.decode(value)
+        for logical_key, _storage_key, value in self._iter_storage_rows():
+            yield logical_key, self.decode(value)
 
     def keys(self):
         return self.iterkeys()
@@ -295,22 +513,38 @@ class SqliteDict(DictClass):
         return self.iteritems()
 
     def __contains__(self, key):
-        HAS_ITEM = 'SELECT 1 FROM "%s" WHERE key = ?' % self.tablename
-        return self.conn.select_one(HAS_ITEM, (self.encode_key(key),)) is not None
+        rows, _, _ = self._find_rows(key)
+        return bool(rows)
 
     def __getitem__(self, key):
-        GET_ITEM = 'SELECT value FROM "%s" WHERE key = ?' % self.tablename
-        item = self.conn.select_one(GET_ITEM, (self.encode_key(key),))
-        if item is None:
+        rows, _, _ = self._find_rows(key)
+        if not rows:
             raise KeyError(key)
-        return self.decode(item[0])
+        # New-style (prefixed) rows take precedence over legacy rows.
+        return self.decode(next(iter(rows.values())))
 
     def __setitem__(self, key, value):
         if self.flag == 'r':
             raise RuntimeError('Refusing to write to read-only SqliteDict')
 
+        target_key = self.encode_key(key)
+        if not self.custom_key_codec:
+            rows, _, legacy_key = self._find_rows(key)
+            self._check_write_conflict(key, target_key, legacy_key, rows)
+
         ADD_ITEM = 'REPLACE INTO "%s" (key, value) VALUES (?,?)' % self.tablename
-        self.conn.execute(ADD_ITEM, (self.encode_key(key), self.encode(value)))
+        self.conn.execute(ADD_ITEM, (target_key, self.encode(value)))
+
+        if not self.custom_key_codec:
+            # Lazily migrate: drop any legacy plain-string row for this key so a
+            # logical key always maps to exactly one storage row. Repeating the
+            # same write is a no-op here and therefore never inflates the length.
+            for storage_key in self._storage_keys(key):
+                if storage_key == target_key:
+                    continue
+                if self._select_row(storage_key) is not None:
+                    DEL_ITEM = 'DELETE FROM "%s" WHERE key = ?' % self.tablename
+                    self.conn.execute(DEL_ITEM, (storage_key,))
         if self.autocommit:
             self.commit()
 
@@ -321,7 +555,8 @@ class SqliteDict(DictClass):
         if key not in self:
             raise KeyError(key)
         DEL_ITEM = 'DELETE FROM "%s" WHERE key = ?' % self.tablename
-        self.conn.execute(DEL_ITEM, (self.encode_key(key),))
+        for storage_key in self._storage_keys(key):
+            self.conn.execute(DEL_ITEM, (storage_key,))
         if self.autocommit:
             self.commit()
 
@@ -333,10 +568,13 @@ class SqliteDict(DictClass):
             items = items.items()
         except AttributeError:
             pass
-        items = [(self.encode_key(k), self.encode(v)) for k, v in items]
 
-        UPDATE_ITEMS = 'REPLACE INTO "%s" (key, value) VALUES (?, ?)' % self.tablename
-        self.conn.executemany(UPDATE_ITEMS, items)
+        # Materialize so we can perform conflict checks and legacy cleanup while
+        # honoring the same one-logical-key semantics as __setitem__.
+        items = list(items)
+        for key, value in items:
+            self[key] = value
+
         if kwds:
             self.update(kwds)
         if self.autocommit:

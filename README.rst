@@ -156,6 +156,19 @@ It's also possible to use a custom (de)serializer for keys to allow non-string k
     >>> with SqliteDict("example.sqlite", encode_key=encode_key, decode_key=decode_key) as mydict:
     ...     pass
 
+By default, storage keys are written in a format-prefixed encoding
+(`sqlitedict.KEY_PREFIX`). Tables produced by older versions keep their plain
+string "legacy" keys: those rows are read transparently and migrated lazily to
+the prefixed form the first time their logical key is written. No external
+migration script is needed and callers never have to clear the database. A
+logical key always counts once, so a legacy row and its prefixed replacement are
+never double-counted by ``len()`` or dict iteration.
+
+If two storage rows genuinely cannot be reconciled into one logical key,
+sqlitedict raises ``sqlitedict.KeyConflictError`` exposing the offending
+``legacy_key``/``prefixed_key`` and their decoded logical keys, leaving every
+row that did not participate in the conflict untouched.
+
 More
 ----
 

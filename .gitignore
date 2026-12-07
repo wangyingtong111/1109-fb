@@ -24,3 +24,6 @@ pip-log.txt
 # sqlite databases
 *.sqlite
 
+# local scratch data used by the key-migration tests
+tmp_tests/
+
