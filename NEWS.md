@@ -1,5 +1,14 @@
 # News
 
+## 3.3.8
+
+### Improvements
+
+  * `CSV::Table#merge`: Added support for appending another table while
+    aligning columns by position through a `columns:` mapping. This keeps
+    repeated header names legal and makes a missing column observable
+    without requiring either table to rename its columns.
+
 ## 3.3.7 - 2026-10-28
 
 ### Improvements

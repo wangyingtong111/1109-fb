@@ -688,4 +688,154 @@ A,B,C
       table.dig("A", 0, 0)
     end
   end
+
+  def test_merge_reorders_duplicate_headers_by_position
+    target = CSV::Table.new([], headers: %w[code tag tag])
+    # Source keeps the same header names in a different order and carries
+    # a second-region tag; the two tag columns are distinct by position.
+    source = CSV.parse(<<-CSV, headers: true)
+tag,code,tag
+first,C1,second
+    CSV
+
+    merged = target.merge(source, columns: [1, 0, 2])
+
+    assert_instance_of(CSV::Table, merged)
+    assert_equal(%w[code tag tag], merged.headers)
+    assert_equal(<<-CSV, merged.to_csv)
+code,tag,tag
+C1,first,second
+    CSV
+    assert_equal(["C1", "first", "second"], merged[0].fields)
+  end
+
+  def test_merge_keeps_column_and_row_access
+    target = CSV::Table.new([], headers: %w[code tag tag])
+    source = CSV.parse(<<-CSV, headers: true)
+tag,code,tag
+first,C1,second
+    CSV
+    merged = target.merge(source, columns: [1, 0, 2])
+
+    # Existing column access by column index still reads each column.
+    by_column = merged.by_col
+    assert_equal(["C1"], by_column[0])
+    assert_equal(["first"], by_column[1])
+    assert_equal(["second"], by_column[2])
+
+    # Existing row access, including the repeated header, still works.
+    row = merged[0]
+    assert_equal("C1", row[0])
+    assert_equal("first", row[1])
+    assert_equal("second", row[2])
+    assert_equal("first", row["tag"])
+    assert_equal("second", row.field("tag", 2))
+  end
+
+  def test_merge_locates_a_missing_column
+    target = CSV::Table.new([], headers: %w[code tag tag])
+    # This source genuinely has no second tag column.
+    short_source = CSV.parse(<<-CSV, headers: true)
+tag,code
+only,C2
+    CSV
+
+    merged = target.merge(short_source, columns: [1, 0, nil])
+
+    assert_equal(["C2", "only", nil], merged[0].fields)
+    assert_nil(merged.by_col[2].first)
+    assert_equal(["only"], merged.by_col[1])
+  end
+
+  def test_merge_keeps_an_explicitly_empty_value
+    target = CSV::Table.new([], headers: %w[code tag tag])
+    # This source has the second tag column but stores an empty value.
+    empty_source = CSV.parse(<<-CSV, headers: true)
+tag,code,tag
+first,C3,
+    CSV
+
+    merged = target.merge(empty_source, columns: [1, 0, 2])
+
+    assert_equal(["C3", "first", nil], merged[0].fields)
+    assert_nil(merged.by_col[2].first)
+  end
+
+  def test_merge_does_not_alias_the_source
+    target = CSV::Table.new([], headers: %w[code tag tag])
+    source = CSV.parse(<<-CSV, headers: true)
+tag,code,tag
+first,C1,second
+    CSV
+    source_row = source[0]
+    original_fields = source_row.fields.dup
+    merged = target.merge(source, columns: [1, 0, 2])
+
+    merged[0][2] = "changed"
+
+    assert_equal(["C1", "first", "changed"], merged[0].fields)
+    assert_equal(original_fields, source_row.fields)
+    # The other repeated column in the merged row is untouched.
+    assert_equal("first", merged[0][1])
+  end
+
+  def test_merge_single_matching_column_uses_ordinary_order
+    target = CSV::Table.new([], headers: %w[code])
+    source = CSV.parse(<<-CSV, headers: true)
+code
+S1
+    CSV
+
+    merged = target.merge(source)
+
+    assert_equal(%w[code], merged.headers)
+    assert_equal(<<-CSV, merged.to_csv)
+code
+S1
+    CSV
+  end
+
+  def test_merge_appends_without_mutating_either_table
+    target = CSV.parse(<<-CSV, headers: true)
+code,tag,tag
+B0,x,y
+    CSV
+    source = CSV.parse(<<-CSV, headers: true)
+tag,code,tag
+first,C1,second
+    CSV
+
+    merged = target.merge(source, columns: [1, 0, 2])
+
+    assert_equal(1, target.size)
+    assert_equal(1, source.size)
+    assert_equal(2, merged.size)
+    assert_equal(["B0", "x", "y"], merged[0].fields)
+    assert_equal(["C1", "first", "second"], merged[1].fields)
+  end
+
+  def test_merge_is_independent_of_source_access_mode
+    target = CSV::Table.new([], headers: %w[code tag tag])
+    parsed = "tag,code,tag\nfirst,C9,second\n"
+    by_column = CSV.parse(parsed, headers: true).by_col!
+    by_row = CSV.parse(parsed, headers: true).by_row!
+
+    merged_column = target.merge(by_column, columns: [1, 0, 2])
+    merged_row = target.merge(by_row, columns: [1, 0, 2])
+
+    assert_equal(merged_row.to_a, merged_column.to_a)
+    assert_equal(["C9", "first", "second"], merged_column[0].fields)
+  end
+
+  def test_merge_rejects_wrong_mapping_size
+    target = CSV::Table.new([], headers: %w[code tag tag])
+    source = CSV.parse(<<-CSV, headers: true)
+tag,code,tag
+first,C1,second
+    CSV
+
+    assert_raise(ArgumentError) do
+      target.merge(source, columns: [1, 0])
+    end
+  end
 end

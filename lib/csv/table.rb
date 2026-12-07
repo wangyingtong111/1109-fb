@@ -792,6 +792,66 @@ class CSV
     end
 
     # :call-seq:
+    #   table.merge(other_table, columns: nil) -> new_table
+    #
+    # Returns a new \CSV::Table that appends the rows of +other_table+
+    # to +self+, reordering the columns of each appended row.
+    #
+    # Neither +self+ nor +other_table+ is modified.
+    #
+    # The headers of the returned table are the headers of +self+;
+    # when +self+ is empty, use an explicit +headers+ table as the target:
+    #   target = CSV::Table.new([], headers: %w[code tag tag])
+    #
+    # Repeated headers are legal, so columns are aligned by position
+    # rather than by name. Argument +columns+ gives, for each column of
+    # the returned table in order, the zero-based index of the
+    # corresponding column in +other_table+. An entry of +nil+ means that
+    # the target column has no source and is filled with +nil+,
+    # which makes a missing column observable even when the source
+    # simply has fewer columns:
+    #   target = CSV::Table.new([], headers: %w[code tag tag])
+    #   # source headers are tag, code, tag;  the two tag columns
+    #   # are distinguished by their positions.
+    #   source = CSV.parse("tag,code,tag\nfirst,C1,second\n", headers: true)
+    #   merged = target.merge(source, columns: [1, 0, 2])
+    #   merged.headers # => ["code", "tag", "tag"]
+    #   merged.to_a    # => [["code", "tag", "tag"],
+    #                   #     ["C1", "first", "second"]]
+    #
+    # A source lacking the second tag leaves that column +nil+;
+    # giving +nil+ in +columns+ does the same for an explicit empty value:
+    #   short = CSV.parse("tag,code\nonly,C2\n", headers: true)
+    #   merged = target.merge(short, columns: [1, 0, nil])
+    #   merged.first.fields # => ["C2", "only", nil]
+    #
+    # When +columns+ is omitted, columns are copied in ordinary order,
+    # so a table whose columns already line up needs no mapping:
+    #   table.merge(other)
+    def merge(other_table, columns: nil)
+      target_headers = headers
+      if columns.nil?
+        columns = target_headers.each_index.to_a
+      elsif columns.size != target_headers.size
+        raise ArgumentError,
+              "wrong number of columns (given #{columns.size}, " \
+              "expected #{target_headers.size})"
+      end
+
+      rows = @table.dup
+      other_table.table.each do |row|
+        next unless row.field_row?
+
+        fields = columns.collect do |index|
+          index.nil? ? nil : row.field(index)
+        end
+        rows << Row.new(target_headers, fields)
+      end
+
+      self.class.new(rows, headers: target_headers)
+    end
+
+    # :call-seq:
     #   table.delete(*indexes) -> deleted_values
     #   table.delete(*headers) -> deleted_values
     #
