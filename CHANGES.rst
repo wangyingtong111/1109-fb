@@ -5,6 +5,14 @@ CHANGES
 .. towncrier release notes start
 
 
+Unreleased
+==========
+
+- Bound methods now report per-instance ``cache_info()`` and perform
+  per-instance ``cache_clear()``; accessing them through the class still
+  manages the whole shared cache.
+
+
 2.4.0 (2026-10-11)
 ==================
 

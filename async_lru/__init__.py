@@ -4,6 +4,7 @@ import inspect
 import random
 import sys
 import warnings
+import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Coroutine, Hashable
 from functools import _CacheInfo, _make_key, partial, partialmethod
@@ -44,11 +45,21 @@ class _CacheItem(Generic[_R]):
     task: "asyncio.Task[_R]"
     later_call: asyncio.Handle | None
     waiters: int
+    # Identity (id()) of the receiver whose miss created this entry, or None
+    # for calls that did not go through a bound instance method.
+    owner_id: int | None = None
 
     def cancel(self) -> None:
         if self.later_call is not None:
             self.later_call.cancel()
             self.later_call = None
+
+
+@final
+@dataclasses.dataclass(slots=True)
+class _InstanceStats:
+    hits: int = 0
+    misses: int = 0
 
 
 @final
@@ -67,6 +78,8 @@ class _LRUCacheWrapper(Generic[_R]):
         "__closed",
         "__hits",
         "__misses",
+        "__instance_stats",
+        "__instance_refs",
         "__first_loop",
         "__warned_loop_reset",
         "__dict__",
@@ -131,6 +144,11 @@ class _LRUCacheWrapper(Generic[_R]):
         self.__closed = False
         self.__hits = 0
         self.__misses = 0
+        # Per-receiver stats keyed by id(instance); identity-based on purpose
+        # so instances comparing equal do not share counters.  Weak refs let
+        # entries disappear once the receiver is garbage collected.
+        self.__instance_stats: dict[int, _InstanceStats] = {}
+        self.__instance_refs: dict[int, "weakref.ref[Any]"] = {}
         self.__first_loop: asyncio.AbstractEventLoop | None = None
         self.__warned_loop_reset = False
 
@@ -193,11 +211,66 @@ class _LRUCacheWrapper(Generic[_R]):
     def cache_clear(self) -> None:
         self.__hits = 0
         self.__misses = 0
+        self.__instance_stats.clear()
+        self.__instance_refs.clear()
 
         for c in self.__cache.values():
             if c.later_call:
                 c.later_call.cancel()
         self.__cache.clear()
+
+    def _stats_for(self, owner: Any) -> _InstanceStats:
+        owner_id = id(owner)
+        stats = self.__instance_stats.get(owner_id)
+        if stats is None:
+            stats = _InstanceStats()
+            self.__instance_stats[owner_id] = stats
+            try:
+                self.__instance_refs[owner_id] = weakref.ref(
+                    owner, partial(self.__drop_instance_stats, owner_id)
+                )
+            except TypeError:
+                # Receivers that do not support weak references keep their
+                # stats until the next full cache_clear().
+                pass
+        return stats
+
+    def __drop_instance_stats(
+        self, owner_id: int, _ref: "weakref.ref[Any]"
+    ) -> None:
+        self.__instance_stats.pop(owner_id, None)
+        self.__instance_refs.pop(owner_id, None)
+
+    def _cache_clear_instance(self, owner: Any) -> None:
+        owner_id = id(owner)
+        stats = self.__instance_stats.pop(owner_id, None)
+        self.__instance_refs.pop(owner_id, None)
+        if stats is not None:
+            # Keep the class-level counters an exact aggregate of the
+            # surviving per-instance stats.
+            self.__hits -= stats.hits
+            self.__misses -= stats.misses
+
+        owned_keys = [
+            key
+            for key, cache_item in self.__cache.items()
+            if cache_item.owner_id == owner_id
+        ]
+        for key in owned_keys:
+            cache_item = self.__cache.pop(key)
+            cache_item.cancel()
+
+    def _cache_info_instance(self, owner: Any) -> _CacheInfo:
+        owner_id = id(owner)
+        stats = self.__instance_stats.get(owner_id)
+        hits = stats.hits if stats is not None else 0
+        misses = stats.misses if stats is not None else 0
+        currsize = sum(
+            1
+            for cache_item in self.__cache.values()
+            if cache_item.owner_id == owner_id
+        )
+        return _CacheInfo(hits, misses, self.__maxsize, currsize)
 
     async def cache_close(self, *, wait: bool = False) -> None:
         self.__closed = True
@@ -229,12 +302,16 @@ class _LRUCacheWrapper(Generic[_R]):
             closed=self.__closed,
         )
 
-    def _cache_hit(self, key: Hashable) -> None:
+    def _cache_hit(self, key: Hashable, owner: Any = None) -> None:
         self.__hits += 1
+        if owner is not None:
+            self._stats_for(owner).hits += 1
         self.__cache.move_to_end(key)
 
-    def _cache_miss(self, key: Hashable) -> None:
+    def _cache_miss(self, key: Hashable, owner: Any = None) -> None:
         self.__misses += 1
+        if owner is not None:
+            self._stats_for(owner).misses += 1
 
     def _task_done_callback(self, key: Hashable, task: "asyncio.Task[_R]") -> None:
         # We must use the private attribute instead of `exception()`
@@ -274,6 +351,14 @@ class _LRUCacheWrapper(Generic[_R]):
             cache_item.waiters -= 1
 
     async def __call__(self, /, *fn_args: Any, **fn_kwargs: Any) -> _R:
+        return await self._call_owned(None, fn_args, fn_kwargs)
+
+    async def _call_owned(
+        self,
+        owner: Any,
+        fn_args: tuple[Any, ...],
+        fn_kwargs: dict[str, Any],
+    ) -> _R:
         if self.__closed:
             raise RuntimeError(f"alru_cache is closed for {self}")
 
@@ -287,7 +372,7 @@ class _LRUCacheWrapper(Generic[_R]):
         cache_item = self.__cache.get(key)
 
         if cache_item is not None:
-            self._cache_hit(key)
+            self._cache_hit(key, owner)
             if not cache_item.task.done():
                 # Each logical waiter increments waiters on entry.
                 cache_item.waiters += 1
@@ -300,14 +385,16 @@ class _LRUCacheWrapper(Generic[_R]):
         task: asyncio.Task[_R] = loop.create_task(coro)
         task.add_done_callback(partial(self._task_done_callback, key))
 
-        cache_item = _CacheItem(task, None, 1)
+        cache_item = _CacheItem(
+            task, None, 1, id(owner) if owner is not None else None
+        )
         self.__cache[key] = cache_item
 
         if self.__maxsize is not None and len(self.__cache) > self.__maxsize:
             dropped_key, dropped_cache_item = self.__cache.popitem(last=False)
             dropped_cache_item.cancel()
 
-        self._cache_miss(key)
+        self._cache_miss(key, owner)
 
         return await self._shield_and_handle_cancelled_error(cache_item, key)
 
@@ -386,7 +473,15 @@ class _LRUCacheWrapperInstanceMethod(Generic[_R, _T]):
         return self.__wrapper.cache_invalidate(self.__instance, *args, **kwargs)
 
     def cache_clear(self) -> None:
-        self.__wrapper.cache_clear()
+        """Clear only this instance's entries and hit/miss counters.
+
+        Accessed through the class (no instance), it clears the whole
+        shared cache as before.
+        """
+        if self.__instance is None:
+            self.__wrapper.cache_clear()
+        else:
+            self.__wrapper._cache_clear_instance(self.__instance)
 
     async def cache_close(
         self,
@@ -405,13 +500,26 @@ class _LRUCacheWrapperInstanceMethod(Generic[_R, _T]):
         await self.__wrapper.cache_close(wait=wait)
 
     def cache_info(self) -> _CacheInfo:
-        return self.__wrapper.cache_info()
+        """Hit/miss stats for this instance only.
+
+        Accessed through the class (no instance), it reports the shared
+        class-level aggregate as before.  ``maxsize`` always reflects the
+        shared cache limit; ``currsize`` counts only entries attributed to
+        this instance.
+        """
+        if self.__instance is None:
+            return self.__wrapper.cache_info()
+        return self.__wrapper._cache_info_instance(self.__instance)
 
     def cache_parameters(self) -> _CacheParameters:
         return self.__wrapper.cache_parameters()
 
     async def __call__(self, /, *fn_args: Any, **fn_kwargs: Any) -> _R:
-        return await self.__wrapper(self.__instance, *fn_args, **fn_kwargs)
+        return await self.__wrapper._call_owned(
+            self.__instance,
+            (self.__instance, *fn_args),
+            fn_kwargs,
+        )
 
 
 def _make_wrapper(

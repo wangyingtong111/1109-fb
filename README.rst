@@ -147,6 +147,48 @@ instance as its first argument. Passing ``typed=True`` together with ``key``
 raises ``ValueError``, since ``typed`` only affects the default key
 computation.
 
+Per-instance introspection for methods
+--------------------------------------
+
+When ``alru_cache`` decorates a method, all instances share one cache.
+Accessing ``cache_info()`` or ``cache_clear()`` through the class manages
+that shared cache as a whole, while accessing them through a bound method
+(``instance.method``) scopes them to that instance:
+
+.. code-block:: python
+
+    class Processor:
+        @alru_cache(maxsize=32)
+        async def compute(self, val):
+            return val * self.factor
+
+    a = Processor()
+    b = Processor()
+
+    await a.compute(1)
+    await b.compute(1)
+    await b.compute(1)
+
+    a.compute.cache_info()       # CacheInfo(hits=0, misses=1, maxsize=32, currsize=1)
+    b.compute.cache_info()       # CacheInfo(hits=1, misses=1, maxsize=32, currsize=1)
+    Processor.compute.cache_info()  # CacheInfo(hits=1, misses=2, maxsize=32, currsize=2)
+
+    a.compute.cache_clear()      # clears only a's entries and counters
+
+Per-instance statistics are tracked by instance identity: repeated bound
+method lookups on the same instance share one set of counters, while
+distinct instances that compare equal never merge their statistics.  Each
+cache entry is attributed to the instance whose call created it, and hits
+from other instances never change that attribution.  ``maxsize`` in a
+per-instance ``cache_info()`` still reflects the shared cache limit, and
+clearing one instance subtracts its hits and misses from the class-level
+aggregate so it stays consistent with the surviving instances.
+
+When a custom ``key`` deliberately shares entries across receivers, an
+entry is still attributed to the instance that created it.  Clearing any
+other instance keeps the shared value; clearing the creator evicts it for
+everyone, and the next caller rebuilds it under its own attribution.
+
 Limitations
 -----------
 
