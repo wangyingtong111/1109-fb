@@ -1,0 +1,823 @@
+{
+  "schema": "course-coverage/1",
+  "tool": "course_coverage",
+  "source": {
+    "path": "course\\bounded_count_course.v",
+    "sha256": "3c4a7096a024f72d0affe5b0965030c5379d14fc87c50435d2434fa0aeeb6e49",
+    "bytes": 3855,
+    "line_count": 125
+  },
+  "request": {
+    "targets": [
+      "warmup_reflexivity",
+      "step_stays_within_bound",
+      "equality_at_bound_exceeds",
+      "exercise_broken_advance",
+      "successor_double_zero",
+      "successor_identity",
+      "successor_add_assoc_small",
+      "CourseAlpha.bounded_step",
+      "CourseBeta.bounded_step"
+    ],
+    "range": null,
+    "limits": {
+      "max_source_bytes": 2000000,
+      "max_commands": 5000,
+      "timeout_seconds": 30.0,
+      "max_output_bytes": 262144
+    }
+  },
+  "environment": {
+    "python": "3.12.14",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "coqc_path": "E:\\GSB\\lowlevel-formal-20261209\\tools\\rocq\\bin\\coqc.EXE",
+    "coqc_version": "The Coq Proof Assistant, version 8.20.1\r\ncompiled with OCaml 4.14.2"
+  },
+  "run": {
+    "mode": "prefix",
+    "compiled_groups": 21,
+    "compiled_prefix_bytes": 3854,
+    "requested_cut_group": 20,
+    "window_extended_to_module_end": false,
+    "module_closure_groups": [],
+    "coqc_invocations": 1,
+    "returncode": 1,
+    "timed_out": false,
+    "truncated_output": false,
+    "duration_seconds": 1.609,
+    "cache": {
+      "enabled": true,
+      "lookups": 1,
+      "hits": 0,
+      "misses": 1
+    },
+    "stop": {
+      "kind": "error",
+      "group_index": 17,
+      "name": "exercise_broken_advance",
+      "qualified_name": "exercise_broken_advance",
+      "start_line": 95,
+      "end_line": 106,
+      "line": 105,
+      "column_start": 8,
+      "column_end": 12,
+      "message": "In environment count, bound : nat h_le : count <= bound The term \"h_le\" has type \"count <= bound\" while it is expected to have type \"S count <= bound\"."
+    },
+    "checker_error": null
+  },
+  "spans": [
+    {
+      "index": 0,
+      "kind": "import",
+      "name": null,
+      "qualified_name": null,
+      "module": null,
+      "start_line": 1,
+      "end_line": 18,
+      "start_offset": 0,
+      "end_offset": 903,
+      "sentence_indices": [
+        0
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 1,
+      "kind": "lemma",
+      "name": "warmup_reflexivity",
+      "qualified_name": "warmup_reflexivity",
+      "module": null,
+      "start_line": 20,
+      "end_line": 26,
+      "start_offset": 903,
+      "end_offset": 1070,
+      "sentence_indices": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 2,
+      "kind": "compute",
+      "name": null,
+      "qualified_name": null,
+      "module": null,
+      "start_line": 28,
+      "end_line": 30,
+      "start_offset": 1070,
+      "end_offset": 1168,
+      "sentence_indices": [
+        6
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": "(2 + 3 * 4)",
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": "= 14 : nat",
+      "diagnostics": []
+    },
+    {
+      "index": 3,
+      "kind": "compute",
+      "name": null,
+      "qualified_name": null,
+      "module": null,
+      "start_line": 32,
+      "end_line": 32,
+      "start_offset": 1168,
+      "end_offset": 1205,
+      "sentence_indices": [
+        7
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": "in (Nat.succ (2 + 3))",
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": "= 6 : nat",
+      "diagnostics": []
+    },
+    {
+      "index": 4,
+      "kind": "lemma",
+      "name": "count_within_upper",
+      "qualified_name": "count_within_upper",
+      "module": null,
+      "start_line": 34,
+      "end_line": 42,
+      "start_offset": 1205,
+      "end_offset": 1542,
+      "sentence_indices": [
+        8,
+        9,
+        10,
+        11
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 5,
+      "kind": "lemma",
+      "name": "step_stays_within_bound",
+      "qualified_name": "step_stays_within_bound",
+      "module": null,
+      "start_line": 44,
+      "end_line": 54,
+      "start_offset": 1542,
+      "end_offset": 1957,
+      "sentence_indices": [
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 6,
+      "kind": "check",
+      "name": null,
+      "qualified_name": null,
+      "module": null,
+      "start_line": 56,
+      "end_line": 56,
+      "start_offset": 1957,
+      "end_offset": 1993,
+      "sentence_indices": [
+        17
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 7,
+      "kind": "lemma",
+      "name": "equality_at_bound_exceeds",
+      "qualified_name": "equality_at_bound_exceeds",
+      "module": null,
+      "start_line": 58,
+      "end_line": 66,
+      "start_offset": 1993,
+      "end_offset": 2297,
+      "sentence_indices": [
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 8,
+      "kind": "compute",
+      "name": null,
+      "qualified_name": null,
+      "module": null,
+      "start_line": 68,
+      "end_line": 68,
+      "start_offset": 2297,
+      "end_offset": 2327,
+      "sentence_indices": [
+        23
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": "(Nat.leb (3 + 1) 3)",
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": "= false : bool",
+      "diagnostics": []
+    },
+    {
+      "index": 9,
+      "kind": "module",
+      "name": "CourseAlpha",
+      "qualified_name": "CourseAlpha",
+      "module": null,
+      "start_line": 70,
+      "end_line": 74,
+      "start_offset": 2327,
+      "end_offset": 2552,
+      "sentence_indices": [
+        24
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 10,
+      "kind": "lemma",
+      "name": "bounded_step",
+      "qualified_name": "CourseAlpha.bounded_step",
+      "module": "CourseAlpha",
+      "start_line": 75,
+      "end_line": 80,
+      "start_offset": 2552,
+      "end_offset": 2699,
+      "sentence_indices": [
+        25,
+        26,
+        27,
+        28,
+        29
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 11,
+      "kind": "module_end",
+      "name": "CourseAlpha",
+      "qualified_name": "CourseAlpha",
+      "module": null,
+      "start_line": 81,
+      "end_line": 81,
+      "start_offset": 2699,
+      "end_offset": 2716,
+      "sentence_indices": [
+        30
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 12,
+      "kind": "module",
+      "name": "CourseBeta",
+      "qualified_name": "CourseBeta",
+      "module": null,
+      "start_line": 83,
+      "end_line": 83,
+      "start_offset": 2716,
+      "end_offset": 2736,
+      "sentence_indices": [
+        31
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 13,
+      "kind": "lemma",
+      "name": "bounded_step",
+      "qualified_name": "CourseBeta.bounded_step",
+      "module": "CourseBeta",
+      "start_line": 84,
+      "end_line": 89,
+      "start_offset": 2736,
+      "end_offset": 2883,
+      "sentence_indices": [
+        32,
+        33,
+        34,
+        35,
+        36
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 14,
+      "kind": "module_end",
+      "name": "CourseBeta",
+      "qualified_name": "CourseBeta",
+      "module": null,
+      "start_line": 90,
+      "end_line": 90,
+      "start_offset": 2883,
+      "end_offset": 2899,
+      "sentence_indices": [
+        37
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 15,
+      "kind": "check",
+      "name": null,
+      "qualified_name": null,
+      "module": null,
+      "start_line": 92,
+      "end_line": 92,
+      "start_offset": 2899,
+      "end_offset": 2932,
+      "sentence_indices": [
+        38
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 16,
+      "kind": "check",
+      "name": null,
+      "qualified_name": null,
+      "module": null,
+      "start_line": 93,
+      "end_line": 93,
+      "start_offset": 2932,
+      "end_offset": 2963,
+      "sentence_indices": [
+        39
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "checked",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 17,
+      "kind": "lemma",
+      "name": "exercise_broken_advance",
+      "qualified_name": "exercise_broken_advance",
+      "module": null,
+      "start_line": 95,
+      "end_line": 106,
+      "start_offset": 2963,
+      "end_offset": 3428,
+      "sentence_indices": [
+        40,
+        41,
+        42,
+        43,
+        44
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "error",
+      "coverage_reason": null,
+      "execution_result": null,
+      "diagnostics": [
+        {
+          "level": "error",
+          "line": 105,
+          "column_start": 8,
+          "column_end": 12,
+          "file": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74946\\build\\course_coverage_scratch\\coq-46a82cdaac0d\\prefix.v",
+          "message": "In environment count, bound : nat h_le : count <= bound The term \"h_le\" has type \"count <= bound\" while it is expected to have type \"S count <= bound\"."
+        }
+      ]
+    },
+    {
+      "index": 18,
+      "kind": "lemma",
+      "name": "successor_double_zero",
+      "qualified_name": "successor_double_zero",
+      "module": null,
+      "start_line": 108,
+      "end_line": 115,
+      "start_offset": 3428,
+      "end_offset": 3691,
+      "sentence_indices": [
+        45,
+        46,
+        47,
+        48
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "not_accessed",
+      "coverage_reason": "after_error_stop",
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 19,
+      "kind": "lemma",
+      "name": "successor_identity",
+      "qualified_name": "successor_identity",
+      "module": null,
+      "start_line": 117,
+      "end_line": 120,
+      "start_offset": 3691,
+      "end_offset": 3763,
+      "sentence_indices": [
+        49,
+        50,
+        51,
+        52
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "not_accessed",
+      "coverage_reason": "after_error_stop",
+      "execution_result": null,
+      "diagnostics": []
+    },
+    {
+      "index": 20,
+      "kind": "example",
+      "name": "successor_add_assoc_small",
+      "qualified_name": "successor_add_assoc_small",
+      "module": null,
+      "start_line": 122,
+      "end_line": 125,
+      "start_offset": 3763,
+      "end_offset": 3854,
+      "sentence_indices": [
+        53,
+        54,
+        55,
+        56
+      ],
+      "expect_failure": false,
+      "term_mode": false,
+      "expression": null,
+      "status": "not_accessed",
+      "coverage_reason": "after_error_stop",
+      "execution_result": null,
+      "diagnostics": []
+    }
+  ],
+  "intervals": [
+    {
+      "status": "checked",
+      "reason": null,
+      "start_index": 0,
+      "end_index": 16,
+      "start_line": 1,
+      "end_line": 93,
+      "names": [
+        "warmup_reflexivity",
+        "count_within_upper",
+        "step_stays_within_bound",
+        "equality_at_bound_exceeds",
+        "CourseAlpha",
+        "CourseAlpha.bounded_step",
+        "CourseAlpha",
+        "CourseBeta",
+        "CourseBeta.bounded_step",
+        "CourseBeta"
+      ]
+    },
+    {
+      "status": "error",
+      "reason": null,
+      "start_index": 17,
+      "end_index": 17,
+      "start_line": 95,
+      "end_line": 106,
+      "names": [
+        "exercise_broken_advance"
+      ]
+    },
+    {
+      "status": "not_accessed",
+      "reason": "after_error_stop",
+      "start_index": 18,
+      "end_index": 20,
+      "start_line": 108,
+      "end_line": 125,
+      "names": [
+        "successor_double_zero",
+        "successor_identity",
+        "successor_add_assoc_small"
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "query": "warmup_reflexivity",
+      "ambiguous": false,
+      "status": "checked",
+      "matches": [
+        {
+          "query": "warmup_reflexivity",
+          "name": "warmup_reflexivity",
+          "qualified_name": "warmup_reflexivity",
+          "module": null,
+          "index": 1,
+          "kind": "lemma",
+          "start_line": 20,
+          "end_line": 26,
+          "status": "checked",
+          "coverage_reason": null,
+          "execution_result": null,
+          "matches": [],
+          "locatable": true
+        }
+      ]
+    },
+    {
+      "query": "step_stays_within_bound",
+      "ambiguous": false,
+      "status": "checked",
+      "matches": [
+        {
+          "query": "step_stays_within_bound",
+          "name": "step_stays_within_bound",
+          "qualified_name": "step_stays_within_bound",
+          "module": null,
+          "index": 5,
+          "kind": "lemma",
+          "start_line": 44,
+          "end_line": 54,
+          "status": "checked",
+          "coverage_reason": null,
+          "execution_result": null,
+          "matches": [],
+          "locatable": true
+        }
+      ]
+    },
+    {
+      "query": "equality_at_bound_exceeds",
+      "ambiguous": false,
+      "status": "checked",
+      "matches": [
+        {
+          "query": "equality_at_bound_exceeds",
+          "name": "equality_at_bound_exceeds",
+          "qualified_name": "equality_at_bound_exceeds",
+          "module": null,
+          "index": 7,
+          "kind": "lemma",
+          "start_line": 58,
+          "end_line": 66,
+          "status": "checked",
+          "coverage_reason": null,
+          "execution_result": null,
+          "matches": [],
+          "locatable": true
+        }
+      ]
+    },
+    {
+      "query": "exercise_broken_advance",
+      "ambiguous": false,
+      "status": "error",
+      "matches": [
+        {
+          "query": "exercise_broken_advance",
+          "name": "exercise_broken_advance",
+          "qualified_name": "exercise_broken_advance",
+          "module": null,
+          "index": 17,
+          "kind": "lemma",
+          "start_line": 95,
+          "end_line": 106,
+          "status": "error",
+          "coverage_reason": null,
+          "execution_result": null,
+          "matches": [],
+          "locatable": true
+        }
+      ]
+    },
+    {
+      "query": "successor_double_zero",
+      "ambiguous": false,
+      "status": "not_accessed",
+      "matches": [
+        {
+          "query": "successor_double_zero",
+          "name": "successor_double_zero",
+          "qualified_name": "successor_double_zero",
+          "module": null,
+          "index": 18,
+          "kind": "lemma",
+          "start_line": 108,
+          "end_line": 115,
+          "status": "not_accessed",
+          "coverage_reason": "after_error_stop",
+          "execution_result": null,
+          "matches": [],
+          "locatable": true
+        }
+      ]
+    },
+    {
+      "query": "successor_identity",
+      "ambiguous": false,
+      "status": "not_accessed",
+      "matches": [
+        {
+          "query": "successor_identity",
+          "name": "successor_identity",
+          "qualified_name": "successor_identity",
+          "module": null,
+          "index": 19,
+          "kind": "lemma",
+          "start_line": 117,
+          "end_line": 120,
+          "status": "not_accessed",
+          "coverage_reason": "after_error_stop",
+          "execution_result": null,
+          "matches": [],
+          "locatable": true
+        }
+      ]
+    },
+    {
+      "query": "successor_add_assoc_small",
+      "ambiguous": false,
+      "status": "not_accessed",
+      "matches": [
+        {
+          "query": "successor_add_assoc_small",
+          "name": "successor_add_assoc_small",
+          "qualified_name": "successor_add_assoc_small",
+          "module": null,
+          "index": 20,
+          "kind": "example",
+          "start_line": 122,
+          "end_line": 125,
+          "status": "not_accessed",
+          "coverage_reason": "after_error_stop",
+          "execution_result": null,
+          "matches": [],
+          "locatable": true
+        }
+      ]
+    },
+    {
+      "query": "CourseAlpha.bounded_step",
+      "ambiguous": false,
+      "status": "checked",
+      "matches": [
+        {
+          "query": "CourseAlpha.bounded_step",
+          "name": "bounded_step",
+          "qualified_name": "CourseAlpha.bounded_step",
+          "module": "CourseAlpha",
+          "index": 10,
+          "kind": "lemma",
+          "start_line": 75,
+          "end_line": 80,
+          "status": "checked",
+          "coverage_reason": null,
+          "execution_result": null,
+          "matches": [],
+          "locatable": true
+        }
+      ]
+    },
+    {
+      "query": "CourseBeta.bounded_step",
+      "ambiguous": false,
+      "status": "checked",
+      "matches": [
+        {
+          "query": "CourseBeta.bounded_step",
+          "name": "bounded_step",
+          "qualified_name": "CourseBeta.bounded_step",
+          "module": "CourseBeta",
+          "index": 13,
+          "kind": "lemma",
+          "start_line": 84,
+          "end_line": 89,
+          "status": "checked",
+          "coverage_reason": null,
+          "execution_result": null,
+          "matches": [],
+          "locatable": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "groups": 21,
+    "requested_targets": 9,
+    "checked": 17,
+    "error": 1,
+    "not_accessed": 3,
+    "unknown": 0,
+    "requested_indices": [
+      1,
+      5,
+      7,
+      10,
+      13,
+      17,
+      18,
+      19,
+      20
+    ]
+  },
+  "verdict": "stopped_at_error",
+  "warnings": []
+}

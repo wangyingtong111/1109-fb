@@ -3,3 +3,12 @@
 /dist/
 __pycache__/
 alectryon.egg-info/*
+
+# course_coverage task: local build/scratch/cache and Coq compiler sidecars
+/build/
+/course/coverage-report.json
+*.vo
+*.vos
+*.vok
+*.aux
+*.glob
