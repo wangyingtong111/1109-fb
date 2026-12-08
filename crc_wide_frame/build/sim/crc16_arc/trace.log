@@ -1,0 +1,9 @@
+RESULT time_ns=65000 cycle=3 seq=1 id=1 crc=4204 empty=0 held=1 ready=0
+RESULT time_ns=135000 cycle=10 seq=2 id=2 crc=7bc0 empty=0 held=1 ready=0
+RESULT time_ns=195000 cycle=16 seq=3 id=3 crc=fa10 empty=0 held=0 ready=1
+RESULT time_ns=235000 cycle=20 seq=4 id=4 crc=8fd9 empty=0 held=1 ready=0
+RESULT time_ns=305000 cycle=27 seq=5 id=5 crc=0000 empty=1 held=1 ready=0
+RESULT time_ns=375000 cycle=34 seq=6 id=6 crc=6d0b empty=0 held=0 ready=1
+RESULT time_ns=385000 cycle=35 seq=7 id=7 crc=5140 empty=0 held=0 ready=1
+RESULT time_ns=415000 cycle=38 seq=8 id=8 crc=c5be empty=0 held=0 ready=1
+RESULT time_ns=425000 cycle=39 seq=9 id=9 crc=0000 empty=1 held=0 ready=1

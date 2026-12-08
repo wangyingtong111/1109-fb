@@ -1,0 +1,21 @@
+{
+  "config": "crc16_arc",
+  "returncode": 0,
+  "log": "synth/yosys_crc16_arc.log",
+  "netlist": "synth/crc_wide_frame_crc16_arc_synth.v",
+  "latch_cells": [],
+  "latch_log_lines": [
+    "No latch inferred for signal `\\crc_wide_frame.\\format_crc$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$282.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$proc$548'.",
+    "No latch inferred for signal `\\crc_wide_frame.\\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$281.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$318'."
+  ],
+  "no_latch_messages": [
+    "No latch inferred for signal `\\crc_wide_frame.\\format_crc$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$282.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$proc$548'.",
+    "No latch inferred for signal `\\crc_wide_frame.\\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$281.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$318'."
+  ],
+  "latch_warnings": [],
+  "cell_stat_lines": [
+    "59   $_SDFFE_PP0P_",
+    "59   $_SDFFE_PP0P_"
+  ],
+  "yosys_version": "Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)"
+}

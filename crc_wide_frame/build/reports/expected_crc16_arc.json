@@ -1,0 +1,235 @@
+{
+  "config": {
+    "key": "crc16_arc",
+    "display_name": "CRC-16/ARC (reflected)",
+    "width": 16,
+    "polynomial": 32773,
+    "initial": 0,
+    "reflect_input": true,
+    "reflect_output": true,
+    "xor_output": 0,
+    "catalog_name": "CRC16_ARC",
+    "known_check_123456789": 47933
+  },
+  "scenario_notes": [
+    "F1: 10-byte long frame, full/full/two-byte tail, stop-and-wait hold.",
+    "F2: exactly one payload byte in the final 32-bit word, stop-and-wait.",
+    "F3: exactly four bytes in one complete 32-bit word.",
+    "F4: eight-byte long frame made from two complete words.",
+    "F5: empty frame immediately after the F4 boundary release/hold phase.",
+    "F6/F7: adjacent long tail frame and one-byte frame with no idle gap.",
+    "F8/F9: long three-byte-tail frame directly adjacent to an empty frame."
+  ],
+  "frames": [
+    {
+      "sequence": 1,
+      "frame_id": 1,
+      "label": "long_10b_tail2_stopwait",
+      "payload_hex": "00010203040506070809",
+      "payload_length": 10,
+      "coverage": "long,partial_tail_2,stop_wait",
+      "completion_cycle": 2,
+      "completion_time_ns": 55.0,
+      "release_cycle": 7,
+      "reference_crc": "4204",
+      "waveform_crc": "4204",
+      "empty": false,
+      "stop_and_wait": true
+    },
+    {
+      "sequence": 2,
+      "frame_id": 2,
+      "label": "last_word_one_byte_stopwait",
+      "payload_hex": "a5",
+      "payload_length": 1,
+      "coverage": "last_one_byte,stop_wait",
+      "completion_cycle": 9,
+      "completion_time_ns": 125.0,
+      "release_cycle": 13,
+      "reference_crc": "7BC0",
+      "waveform_crc": "7BC0",
+      "empty": false,
+      "stop_and_wait": true
+    },
+    {
+      "sequence": 3,
+      "frame_id": 3,
+      "label": "exact_full_word",
+      "payload_hex": "10203040",
+      "payload_length": 4,
+      "coverage": "exact_full_word",
+      "completion_cycle": 15,
+      "completion_time_ns": 185.0,
+      "release_cycle": 16,
+      "reference_crc": "FA10",
+      "waveform_crc": "FA10",
+      "empty": false,
+      "stop_and_wait": false
+    },
+    {
+      "sequence": 4,
+      "frame_id": 4,
+      "label": "long_8b_full_words_stopwait",
+      "payload_hex": "8081828384858687",
+      "payload_length": 8,
+      "coverage": "long,exact_full_words,stop_wait",
+      "completion_cycle": 19,
+      "completion_time_ns": 225.0,
+      "release_cycle": 24,
+      "reference_crc": "8FD9",
+      "waveform_crc": "8FD9",
+      "empty": false,
+      "stop_and_wait": true
+    },
+    {
+      "sequence": 5,
+      "frame_id": 5,
+      "label": "empty_after_long_stopwait",
+      "payload_hex": "",
+      "payload_length": 0,
+      "coverage": "empty,after_long,stop_wait",
+      "completion_cycle": 26,
+      "completion_time_ns": 295.0,
+      "release_cycle": 30,
+      "reference_crc": "0000",
+      "waveform_crc": "0000",
+      "empty": true,
+      "stop_and_wait": true
+    },
+    {
+      "sequence": 6,
+      "frame_id": 6,
+      "label": "adjacent_long_tail2",
+      "payload_hex": "112233445566",
+      "payload_length": 6,
+      "coverage": "long,partial_tail_2,adjacent_boundary",
+      "completion_cycle": 33,
+      "completion_time_ns": 365.0,
+      "release_cycle": 34,
+      "reference_crc": "6D0B",
+      "waveform_crc": "6D0B",
+      "empty": false,
+      "stop_and_wait": false
+    },
+    {
+      "sequence": 7,
+      "frame_id": 7,
+      "label": "adjacent_one_byte",
+      "payload_hex": "c3",
+      "payload_length": 1,
+      "coverage": "last_one_byte,adjacent_boundary",
+      "completion_cycle": 34,
+      "completion_time_ns": 375.0,
+      "release_cycle": 35,
+      "reference_crc": "5140",
+      "waveform_crc": "5140",
+      "empty": false,
+      "stop_and_wait": false
+    },
+    {
+      "sequence": 8,
+      "frame_id": 8,
+      "label": "long_tail3_before_empty",
+      "payload_hex": "70717273747576",
+      "payload_length": 7,
+      "coverage": "long,partial_tail_3,adjacent_empty",
+      "completion_cycle": 37,
+      "completion_time_ns": 405.0,
+      "release_cycle": 38,
+      "reference_crc": "C5BE",
+      "waveform_crc": "C5BE",
+      "empty": false,
+      "stop_and_wait": false
+    },
+    {
+      "sequence": 9,
+      "frame_id": 9,
+      "label": "adjacent_empty_after_long",
+      "payload_hex": "",
+      "payload_length": 0,
+      "coverage": "empty,adjacent_empty",
+      "completion_cycle": 38,
+      "completion_time_ns": 415.0,
+      "release_cycle": 39,
+      "reference_crc": "0000",
+      "waveform_crc": "0000",
+      "empty": true,
+      "stop_and_wait": false
+    }
+  ],
+  "actual_events": [
+    {
+      "cycle": 2,
+      "sequence": 1,
+      "frame_id": 1,
+      "crc": 16900,
+      "empty": 0,
+      "time_ns": 55.0
+    },
+    {
+      "cycle": 9,
+      "sequence": 2,
+      "frame_id": 2,
+      "crc": 31680,
+      "empty": 0,
+      "time_ns": 125.0
+    },
+    {
+      "cycle": 15,
+      "sequence": 3,
+      "frame_id": 3,
+      "crc": 64016,
+      "empty": 0,
+      "time_ns": 185.0
+    },
+    {
+      "cycle": 19,
+      "sequence": 4,
+      "frame_id": 4,
+      "crc": 36825,
+      "empty": 0,
+      "time_ns": 225.0
+    },
+    {
+      "cycle": 26,
+      "sequence": 5,
+      "frame_id": 5,
+      "crc": 0,
+      "empty": 1,
+      "time_ns": 295.0
+    },
+    {
+      "cycle": 33,
+      "sequence": 6,
+      "frame_id": 6,
+      "crc": 27915,
+      "empty": 0,
+      "time_ns": 365.0
+    },
+    {
+      "cycle": 34,
+      "sequence": 7,
+      "frame_id": 7,
+      "crc": 20800,
+      "empty": 0,
+      "time_ns": 375.0
+    },
+    {
+      "cycle": 37,
+      "sequence": 8,
+      "frame_id": 8,
+      "crc": 50622,
+      "empty": 0,
+      "time_ns": 405.0
+    },
+    {
+      "cycle": 38,
+      "sequence": 9,
+      "frame_id": 9,
+      "crc": 0,
+      "empty": 1,
+      "time_ns": 415.0
+    }
+  ],
+  "cycle_mismatch_count": 0
+}

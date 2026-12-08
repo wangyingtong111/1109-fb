@@ -1,0 +1,890 @@
+{
+  "generated_at": "2026-12-09T03:47:17+08:00",
+  "python": "3.12.14",
+  "iverilog": "Icarus Verilog version 14.0 (devel) (s20260301-1427-g70e06496c-dirty) |  | Copyright (c) 2000-2026 Stephen Williams (steve@icarus.com)",
+  "vvp": "Icarus Verilog runtime version 14.0 (devel) (s20260301-1427-g70e06496c-dirty) |  | Copyright (c) 2001-2026 Stephen Williams (steve@icarus.com)",
+  "yosys": "Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)",
+  "checks": [
+    {
+      "name": "crc16_arc: Icarus compile",
+      "ok": true,
+      "detail": "macro=CRC_CFG_ARC"
+    },
+    {
+      "name": "crc16_arc: Icarus simulation",
+      "ok": true,
+      "detail": "TB_PASS cycle_count=256 result_seq=9"
+    },
+    {
+      "name": "crc16_arc: VCD generated",
+      "ok": true,
+      "detail": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74952\\crc_wide_frame\\build\\sim\\crc16_arc\\wave.vcd"
+    },
+    {
+      "name": "crc16_arc: VCD command edges",
+      "ok": true,
+      "detail": "280 active rising edges, need 256"
+    },
+    {
+      "name": "crc16_arc: cycle-accurate VCD vs Python golden",
+      "ok": true,
+      "detail": "0 mismatches over 256 edges"
+    },
+    {
+      "name": "crc16_arc: result event order and values",
+      "ok": true,
+      "detail": "observed=9 expected=9"
+    },
+    {
+      "name": "crc16_arc: F1 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=1 label=long_10b_tail2_stopwait ref=4204 wave=4204"
+    },
+    {
+      "name": "crc16_arc: F2 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=2 label=last_word_one_byte_stopwait ref=7BC0 wave=7BC0"
+    },
+    {
+      "name": "crc16_arc: F3 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=3 label=exact_full_word ref=FA10 wave=FA10"
+    },
+    {
+      "name": "crc16_arc: F4 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=4 label=long_8b_full_words_stopwait ref=8FD9 wave=8FD9"
+    },
+    {
+      "name": "crc16_arc: F5 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=5 label=empty_after_long_stopwait ref=0000 wave=0000"
+    },
+    {
+      "name": "crc16_arc: F6 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=6 label=adjacent_long_tail2 ref=6D0B wave=6D0B"
+    },
+    {
+      "name": "crc16_arc: F7 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=7 label=adjacent_one_byte ref=5140 wave=5140"
+    },
+    {
+      "name": "crc16_arc: F8 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=8 label=long_tail3_before_empty ref=C5BE wave=C5BE"
+    },
+    {
+      "name": "crc16_arc: F9 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=9 label=adjacent_empty_after_long ref=0000 wave=0000"
+    },
+    {
+      "name": "crc16_arc: result-to-frame-boundary relationship",
+      "ok": true,
+      "detail": "all completion edges align"
+    },
+    {
+      "name": "crc16_arc: stop-and-wait result hold",
+      "ok": true,
+      "detail": "CRC/id/seq remain stable until ack"
+    },
+    {
+      "name": "crc16_arc: adjacent frame boundaries remain distinct",
+      "ok": true,
+      "detail": "[{\"pair\": \"F6->F7\", \"first_cycle\": 33, \"second_cycle\": 34, \"cycle_gap\": 1, \"time_gap_ns\": 10.0}, {\"pair\": \"F8->F9\", \"first_cycle\": 37, \"second_cycle\": 38, \"cycle_gap\": 1, \"time_gap_ns\": 10.0}]"
+    },
+    {
+      "name": "crc16_arc: no command beat lost to backpressure",
+      "ok": true,
+      "detail": "all valid schedule beats handshake at one word/cycle"
+    },
+    {
+      "name": "crc16_arc: Amaranth catalogue cross-check",
+      "ok": true,
+      "detail": "amaranth 0.5.10, 9 frames"
+    },
+    {
+      "name": "crc16_ccitt_false: Icarus compile",
+      "ok": true,
+      "detail": "macro=CRC_CFG_CCITT_FALSE"
+    },
+    {
+      "name": "crc16_ccitt_false: Icarus simulation",
+      "ok": true,
+      "detail": "TB_PASS cycle_count=256 result_seq=9"
+    },
+    {
+      "name": "crc16_ccitt_false: VCD generated",
+      "ok": true,
+      "detail": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74952\\crc_wide_frame\\build\\sim\\crc16_ccitt_false\\wave.vcd"
+    },
+    {
+      "name": "crc16_ccitt_false: VCD command edges",
+      "ok": true,
+      "detail": "280 active rising edges, need 256"
+    },
+    {
+      "name": "crc16_ccitt_false: cycle-accurate VCD vs Python golden",
+      "ok": true,
+      "detail": "0 mismatches over 256 edges"
+    },
+    {
+      "name": "crc16_ccitt_false: result event order and values",
+      "ok": true,
+      "detail": "observed=9 expected=9"
+    },
+    {
+      "name": "crc16_ccitt_false: F1 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=1 label=long_10b_tail2_stopwait ref=C241 wave=C241"
+    },
+    {
+      "name": "crc16_ccitt_false: F2 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=2 label=last_word_one_byte_stopwait ref=04BF wave=04BF"
+    },
+    {
+      "name": "crc16_ccitt_false: F3 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=3 label=exact_full_word ref=54F0 wave=54F0"
+    },
+    {
+      "name": "crc16_ccitt_false: F4 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=4 label=long_8b_full_words_stopwait ref=DB77 wave=DB77"
+    },
+    {
+      "name": "crc16_ccitt_false: F5 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=5 label=empty_after_long_stopwait ref=FFFF wave=FFFF"
+    },
+    {
+      "name": "crc16_ccitt_false: F6 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=6 label=adjacent_long_tail2 ref=9671 wave=9671"
+    },
+    {
+      "name": "crc16_ccitt_false: F7 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=7 label=adjacent_one_byte ref=08DF wave=08DF"
+    },
+    {
+      "name": "crc16_ccitt_false: F8 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=8 label=long_tail3_before_empty ref=180A wave=180A"
+    },
+    {
+      "name": "crc16_ccitt_false: F9 CRC reference/waveform",
+      "ok": true,
+      "detail": "id=9 label=adjacent_empty_after_long ref=FFFF wave=FFFF"
+    },
+    {
+      "name": "crc16_ccitt_false: result-to-frame-boundary relationship",
+      "ok": true,
+      "detail": "all completion edges align"
+    },
+    {
+      "name": "crc16_ccitt_false: stop-and-wait result hold",
+      "ok": true,
+      "detail": "CRC/id/seq remain stable until ack"
+    },
+    {
+      "name": "crc16_ccitt_false: adjacent frame boundaries remain distinct",
+      "ok": true,
+      "detail": "[{\"pair\": \"F6->F7\", \"first_cycle\": 33, \"second_cycle\": 34, \"cycle_gap\": 1, \"time_gap_ns\": 10.0}, {\"pair\": \"F8->F9\", \"first_cycle\": 37, \"second_cycle\": 38, \"cycle_gap\": 1, \"time_gap_ns\": 10.0}]"
+    },
+    {
+      "name": "crc16_ccitt_false: no command beat lost to backpressure",
+      "ok": true,
+      "detail": "all valid schedule beats handshake at one word/cycle"
+    },
+    {
+      "name": "crc16_ccitt_false: Amaranth catalogue cross-check",
+      "ok": true,
+      "detail": "amaranth 0.5.10, 9 frames"
+    },
+    {
+      "name": "crc16_arc: Yosys synthesis and no-latch scan",
+      "ok": true,
+      "detail": "returncode=0, latch_cells=[], no_latch_messages=2, latch_warnings=0"
+    },
+    {
+      "name": "crc16_ccitt_false: Yosys synthesis and no-latch scan",
+      "ok": true,
+      "detail": "returncode=0, latch_cells=[], no_latch_messages=2, latch_warnings=0"
+    }
+  ],
+  "configs": [
+    {
+      "config": "crc16_arc",
+      "display_name": "CRC-16/ARC (reflected)",
+      "macro": "CRC_CFG_ARC",
+      "vcd": "waves/crc16_arc.vcd",
+      "timeline_csv": "reports/timeline_crc16_arc.csv",
+      "review_markdown": "reports/waveform_review_crc16_arc.md",
+      "expected_json": "reports/expected_crc16_arc.json",
+      "trace_log": "sim/crc16_arc/trace.log",
+      "cycle_mismatch_count": 0,
+      "events": [
+        {
+          "cycle": 2,
+          "sequence": 1,
+          "frame_id": 1,
+          "crc": 16900,
+          "empty": 0,
+          "time_ns": 55.0
+        },
+        {
+          "cycle": 9,
+          "sequence": 2,
+          "frame_id": 2,
+          "crc": 31680,
+          "empty": 0,
+          "time_ns": 125.0
+        },
+        {
+          "cycle": 15,
+          "sequence": 3,
+          "frame_id": 3,
+          "crc": 64016,
+          "empty": 0,
+          "time_ns": 185.0
+        },
+        {
+          "cycle": 19,
+          "sequence": 4,
+          "frame_id": 4,
+          "crc": 36825,
+          "empty": 0,
+          "time_ns": 225.0
+        },
+        {
+          "cycle": 26,
+          "sequence": 5,
+          "frame_id": 5,
+          "crc": 0,
+          "empty": 1,
+          "time_ns": 295.0
+        },
+        {
+          "cycle": 33,
+          "sequence": 6,
+          "frame_id": 6,
+          "crc": 27915,
+          "empty": 0,
+          "time_ns": 365.0
+        },
+        {
+          "cycle": 34,
+          "sequence": 7,
+          "frame_id": 7,
+          "crc": 20800,
+          "empty": 0,
+          "time_ns": 375.0
+        },
+        {
+          "cycle": 37,
+          "sequence": 8,
+          "frame_id": 8,
+          "crc": 50622,
+          "empty": 0,
+          "time_ns": 405.0
+        },
+        {
+          "cycle": 38,
+          "sequence": 9,
+          "frame_id": 9,
+          "crc": 0,
+          "empty": 1,
+          "time_ns": 415.0
+        }
+      ],
+      "frames": [
+        {
+          "sequence": 1,
+          "frame_id": 1,
+          "label": "long_10b_tail2_stopwait",
+          "payload_hex": "00010203040506070809",
+          "payload_length": 10,
+          "coverage": "long,partial_tail_2,stop_wait",
+          "completion_cycle": 2,
+          "completion_time_ns": 55.0,
+          "release_cycle": 7,
+          "reference_crc": "4204",
+          "waveform_crc": "4204",
+          "empty": false,
+          "stop_and_wait": true
+        },
+        {
+          "sequence": 2,
+          "frame_id": 2,
+          "label": "last_word_one_byte_stopwait",
+          "payload_hex": "a5",
+          "payload_length": 1,
+          "coverage": "last_one_byte,stop_wait",
+          "completion_cycle": 9,
+          "completion_time_ns": 125.0,
+          "release_cycle": 13,
+          "reference_crc": "7BC0",
+          "waveform_crc": "7BC0",
+          "empty": false,
+          "stop_and_wait": true
+        },
+        {
+          "sequence": 3,
+          "frame_id": 3,
+          "label": "exact_full_word",
+          "payload_hex": "10203040",
+          "payload_length": 4,
+          "coverage": "exact_full_word",
+          "completion_cycle": 15,
+          "completion_time_ns": 185.0,
+          "release_cycle": 16,
+          "reference_crc": "FA10",
+          "waveform_crc": "FA10",
+          "empty": false,
+          "stop_and_wait": false
+        },
+        {
+          "sequence": 4,
+          "frame_id": 4,
+          "label": "long_8b_full_words_stopwait",
+          "payload_hex": "8081828384858687",
+          "payload_length": 8,
+          "coverage": "long,exact_full_words,stop_wait",
+          "completion_cycle": 19,
+          "completion_time_ns": 225.0,
+          "release_cycle": 24,
+          "reference_crc": "8FD9",
+          "waveform_crc": "8FD9",
+          "empty": false,
+          "stop_and_wait": true
+        },
+        {
+          "sequence": 5,
+          "frame_id": 5,
+          "label": "empty_after_long_stopwait",
+          "payload_hex": "",
+          "payload_length": 0,
+          "coverage": "empty,after_long,stop_wait",
+          "completion_cycle": 26,
+          "completion_time_ns": 295.0,
+          "release_cycle": 30,
+          "reference_crc": "0000",
+          "waveform_crc": "0000",
+          "empty": true,
+          "stop_and_wait": true
+        },
+        {
+          "sequence": 6,
+          "frame_id": 6,
+          "label": "adjacent_long_tail2",
+          "payload_hex": "112233445566",
+          "payload_length": 6,
+          "coverage": "long,partial_tail_2,adjacent_boundary",
+          "completion_cycle": 33,
+          "completion_time_ns": 365.0,
+          "release_cycle": 34,
+          "reference_crc": "6D0B",
+          "waveform_crc": "6D0B",
+          "empty": false,
+          "stop_and_wait": false
+        },
+        {
+          "sequence": 7,
+          "frame_id": 7,
+          "label": "adjacent_one_byte",
+          "payload_hex": "c3",
+          "payload_length": 1,
+          "coverage": "last_one_byte,adjacent_boundary",
+          "completion_cycle": 34,
+          "completion_time_ns": 375.0,
+          "release_cycle": 35,
+          "reference_crc": "5140",
+          "waveform_crc": "5140",
+          "empty": false,
+          "stop_and_wait": false
+        },
+        {
+          "sequence": 8,
+          "frame_id": 8,
+          "label": "long_tail3_before_empty",
+          "payload_hex": "70717273747576",
+          "payload_length": 7,
+          "coverage": "long,partial_tail_3,adjacent_empty",
+          "completion_cycle": 37,
+          "completion_time_ns": 405.0,
+          "release_cycle": 38,
+          "reference_crc": "C5BE",
+          "waveform_crc": "C5BE",
+          "empty": false,
+          "stop_and_wait": false
+        },
+        {
+          "sequence": 9,
+          "frame_id": 9,
+          "label": "adjacent_empty_after_long",
+          "payload_hex": "",
+          "payload_length": 0,
+          "coverage": "empty,adjacent_empty",
+          "completion_cycle": 38,
+          "completion_time_ns": 415.0,
+          "release_cycle": 39,
+          "reference_crc": "0000",
+          "waveform_crc": "0000",
+          "empty": true,
+          "stop_and_wait": false
+        }
+      ],
+      "adjacent_checks": [
+        {
+          "pair": "F6->F7",
+          "first_cycle": 33,
+          "second_cycle": 34,
+          "cycle_gap": 1,
+          "time_gap_ns": 10.0
+        },
+        {
+          "pair": "F8->F9",
+          "first_cycle": 37,
+          "second_cycle": 38,
+          "cycle_gap": 1,
+          "time_gap_ns": 10.0
+        }
+      ],
+      "amaranth": {
+        "available": true,
+        "amaranth_version": "0.5.10",
+        "frames": [
+          {
+            "sequence": 1,
+            "frame_id": 1,
+            "amaranth_crc": "4204",
+            "python_crc": "4204",
+            "match": true
+          },
+          {
+            "sequence": 2,
+            "frame_id": 2,
+            "amaranth_crc": "7BC0",
+            "python_crc": "7BC0",
+            "match": true
+          },
+          {
+            "sequence": 3,
+            "frame_id": 3,
+            "amaranth_crc": "FA10",
+            "python_crc": "FA10",
+            "match": true
+          },
+          {
+            "sequence": 4,
+            "frame_id": 4,
+            "amaranth_crc": "8FD9",
+            "python_crc": "8FD9",
+            "match": true
+          },
+          {
+            "sequence": 5,
+            "frame_id": 5,
+            "amaranth_crc": "0000",
+            "python_crc": "0000",
+            "match": true
+          },
+          {
+            "sequence": 6,
+            "frame_id": 6,
+            "amaranth_crc": "6D0B",
+            "python_crc": "6D0B",
+            "match": true
+          },
+          {
+            "sequence": 7,
+            "frame_id": 7,
+            "amaranth_crc": "5140",
+            "python_crc": "5140",
+            "match": true
+          },
+          {
+            "sequence": 8,
+            "frame_id": 8,
+            "amaranth_crc": "C5BE",
+            "python_crc": "C5BE",
+            "match": true
+          },
+          {
+            "sequence": 9,
+            "frame_id": 9,
+            "amaranth_crc": "0000",
+            "python_crc": "0000",
+            "match": true
+          }
+        ]
+      }
+    },
+    {
+      "config": "crc16_ccitt_false",
+      "display_name": "CRC-16/IBM-3740 / CCITT-FALSE (non-reflected)",
+      "macro": "CRC_CFG_CCITT_FALSE",
+      "vcd": "waves/crc16_ccitt_false.vcd",
+      "timeline_csv": "reports/timeline_crc16_ccitt_false.csv",
+      "review_markdown": "reports/waveform_review_crc16_ccitt_false.md",
+      "expected_json": "reports/expected_crc16_ccitt_false.json",
+      "trace_log": "sim/crc16_ccitt_false/trace.log",
+      "cycle_mismatch_count": 0,
+      "events": [
+        {
+          "cycle": 2,
+          "sequence": 1,
+          "frame_id": 1,
+          "crc": 49729,
+          "empty": 0,
+          "time_ns": 55.0
+        },
+        {
+          "cycle": 9,
+          "sequence": 2,
+          "frame_id": 2,
+          "crc": 1215,
+          "empty": 0,
+          "time_ns": 125.0
+        },
+        {
+          "cycle": 15,
+          "sequence": 3,
+          "frame_id": 3,
+          "crc": 21744,
+          "empty": 0,
+          "time_ns": 185.0
+        },
+        {
+          "cycle": 19,
+          "sequence": 4,
+          "frame_id": 4,
+          "crc": 56183,
+          "empty": 0,
+          "time_ns": 225.0
+        },
+        {
+          "cycle": 26,
+          "sequence": 5,
+          "frame_id": 5,
+          "crc": 65535,
+          "empty": 1,
+          "time_ns": 295.0
+        },
+        {
+          "cycle": 33,
+          "sequence": 6,
+          "frame_id": 6,
+          "crc": 38513,
+          "empty": 0,
+          "time_ns": 365.0
+        },
+        {
+          "cycle": 34,
+          "sequence": 7,
+          "frame_id": 7,
+          "crc": 2271,
+          "empty": 0,
+          "time_ns": 375.0
+        },
+        {
+          "cycle": 37,
+          "sequence": 8,
+          "frame_id": 8,
+          "crc": 6154,
+          "empty": 0,
+          "time_ns": 405.0
+        },
+        {
+          "cycle": 38,
+          "sequence": 9,
+          "frame_id": 9,
+          "crc": 65535,
+          "empty": 1,
+          "time_ns": 415.0
+        }
+      ],
+      "frames": [
+        {
+          "sequence": 1,
+          "frame_id": 1,
+          "label": "long_10b_tail2_stopwait",
+          "payload_hex": "00010203040506070809",
+          "payload_length": 10,
+          "coverage": "long,partial_tail_2,stop_wait",
+          "completion_cycle": 2,
+          "completion_time_ns": 55.0,
+          "release_cycle": 7,
+          "reference_crc": "C241",
+          "waveform_crc": "C241",
+          "empty": false,
+          "stop_and_wait": true
+        },
+        {
+          "sequence": 2,
+          "frame_id": 2,
+          "label": "last_word_one_byte_stopwait",
+          "payload_hex": "a5",
+          "payload_length": 1,
+          "coverage": "last_one_byte,stop_wait",
+          "completion_cycle": 9,
+          "completion_time_ns": 125.0,
+          "release_cycle": 13,
+          "reference_crc": "04BF",
+          "waveform_crc": "04BF",
+          "empty": false,
+          "stop_and_wait": true
+        },
+        {
+          "sequence": 3,
+          "frame_id": 3,
+          "label": "exact_full_word",
+          "payload_hex": "10203040",
+          "payload_length": 4,
+          "coverage": "exact_full_word",
+          "completion_cycle": 15,
+          "completion_time_ns": 185.0,
+          "release_cycle": 16,
+          "reference_crc": "54F0",
+          "waveform_crc": "54F0",
+          "empty": false,
+          "stop_and_wait": false
+        },
+        {
+          "sequence": 4,
+          "frame_id": 4,
+          "label": "long_8b_full_words_stopwait",
+          "payload_hex": "8081828384858687",
+          "payload_length": 8,
+          "coverage": "long,exact_full_words,stop_wait",
+          "completion_cycle": 19,
+          "completion_time_ns": 225.0,
+          "release_cycle": 24,
+          "reference_crc": "DB77",
+          "waveform_crc": "DB77",
+          "empty": false,
+          "stop_and_wait": true
+        },
+        {
+          "sequence": 5,
+          "frame_id": 5,
+          "label": "empty_after_long_stopwait",
+          "payload_hex": "",
+          "payload_length": 0,
+          "coverage": "empty,after_long,stop_wait",
+          "completion_cycle": 26,
+          "completion_time_ns": 295.0,
+          "release_cycle": 30,
+          "reference_crc": "FFFF",
+          "waveform_crc": "FFFF",
+          "empty": true,
+          "stop_and_wait": true
+        },
+        {
+          "sequence": 6,
+          "frame_id": 6,
+          "label": "adjacent_long_tail2",
+          "payload_hex": "112233445566",
+          "payload_length": 6,
+          "coverage": "long,partial_tail_2,adjacent_boundary",
+          "completion_cycle": 33,
+          "completion_time_ns": 365.0,
+          "release_cycle": 34,
+          "reference_crc": "9671",
+          "waveform_crc": "9671",
+          "empty": false,
+          "stop_and_wait": false
+        },
+        {
+          "sequence": 7,
+          "frame_id": 7,
+          "label": "adjacent_one_byte",
+          "payload_hex": "c3",
+          "payload_length": 1,
+          "coverage": "last_one_byte,adjacent_boundary",
+          "completion_cycle": 34,
+          "completion_time_ns": 375.0,
+          "release_cycle": 35,
+          "reference_crc": "08DF",
+          "waveform_crc": "08DF",
+          "empty": false,
+          "stop_and_wait": false
+        },
+        {
+          "sequence": 8,
+          "frame_id": 8,
+          "label": "long_tail3_before_empty",
+          "payload_hex": "70717273747576",
+          "payload_length": 7,
+          "coverage": "long,partial_tail_3,adjacent_empty",
+          "completion_cycle": 37,
+          "completion_time_ns": 405.0,
+          "release_cycle": 38,
+          "reference_crc": "180A",
+          "waveform_crc": "180A",
+          "empty": false,
+          "stop_and_wait": false
+        },
+        {
+          "sequence": 9,
+          "frame_id": 9,
+          "label": "adjacent_empty_after_long",
+          "payload_hex": "",
+          "payload_length": 0,
+          "coverage": "empty,adjacent_empty",
+          "completion_cycle": 38,
+          "completion_time_ns": 415.0,
+          "release_cycle": 39,
+          "reference_crc": "FFFF",
+          "waveform_crc": "FFFF",
+          "empty": true,
+          "stop_and_wait": false
+        }
+      ],
+      "adjacent_checks": [
+        {
+          "pair": "F6->F7",
+          "first_cycle": 33,
+          "second_cycle": 34,
+          "cycle_gap": 1,
+          "time_gap_ns": 10.0
+        },
+        {
+          "pair": "F8->F9",
+          "first_cycle": 37,
+          "second_cycle": 38,
+          "cycle_gap": 1,
+          "time_gap_ns": 10.0
+        }
+      ],
+      "amaranth": {
+        "available": true,
+        "amaranth_version": "0.5.10",
+        "frames": [
+          {
+            "sequence": 1,
+            "frame_id": 1,
+            "amaranth_crc": "C241",
+            "python_crc": "C241",
+            "match": true
+          },
+          {
+            "sequence": 2,
+            "frame_id": 2,
+            "amaranth_crc": "04BF",
+            "python_crc": "04BF",
+            "match": true
+          },
+          {
+            "sequence": 3,
+            "frame_id": 3,
+            "amaranth_crc": "54F0",
+            "python_crc": "54F0",
+            "match": true
+          },
+          {
+            "sequence": 4,
+            "frame_id": 4,
+            "amaranth_crc": "DB77",
+            "python_crc": "DB77",
+            "match": true
+          },
+          {
+            "sequence": 5,
+            "frame_id": 5,
+            "amaranth_crc": "FFFF",
+            "python_crc": "FFFF",
+            "match": true
+          },
+          {
+            "sequence": 6,
+            "frame_id": 6,
+            "amaranth_crc": "9671",
+            "python_crc": "9671",
+            "match": true
+          },
+          {
+            "sequence": 7,
+            "frame_id": 7,
+            "amaranth_crc": "08DF",
+            "python_crc": "08DF",
+            "match": true
+          },
+          {
+            "sequence": 8,
+            "frame_id": 8,
+            "amaranth_crc": "180A",
+            "python_crc": "180A",
+            "match": true
+          },
+          {
+            "sequence": 9,
+            "frame_id": 9,
+            "amaranth_crc": "FFFF",
+            "python_crc": "FFFF",
+            "match": true
+          }
+        ]
+      }
+    }
+  ],
+  "synthesis": {
+    "configs": {
+      "crc16_arc": {
+        "config": "crc16_arc",
+        "returncode": 0,
+        "log": "synth/yosys_crc16_arc.log",
+        "netlist": "synth/crc_wide_frame_crc16_arc_synth.v",
+        "latch_cells": [],
+        "latch_log_lines": [
+          "No latch inferred for signal `\\crc_wide_frame.\\format_crc$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$282.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$proc$548'.",
+          "No latch inferred for signal `\\crc_wide_frame.\\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$281.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$318'."
+        ],
+        "no_latch_messages": [
+          "No latch inferred for signal `\\crc_wide_frame.\\format_crc$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$282.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$proc$548'.",
+          "No latch inferred for signal `\\crc_wide_frame.\\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$281.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$318'."
+        ],
+        "latch_warnings": [],
+        "cell_stat_lines": [
+          "59   $_SDFFE_PP0P_",
+          "59   $_SDFFE_PP0P_"
+        ],
+        "yosys_version": "Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)"
+      },
+      "crc16_ccitt_false": {
+        "config": "crc16_ccitt_false",
+        "returncode": 0,
+        "log": "synth/yosys_crc16_ccitt_false.log",
+        "netlist": "synth/crc_wide_frame_crc16_ccitt_false_synth.v",
+        "latch_cells": [],
+        "latch_log_lines": [
+          "No latch inferred for signal `\\crc_wide_frame.\\format_crc$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$282.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$proc$548'.",
+          "No latch inferred for signal `\\crc_wide_frame.\\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$281.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$318'."
+        ],
+        "no_latch_messages": [
+          "No latch inferred for signal `\\crc_wide_frame.\\format_crc$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$282.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$proc$548'.",
+          "No latch inferred for signal `\\crc_wide_frame.\\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$281.$result' from process `\\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$318'."
+        ],
+        "latch_warnings": [],
+        "cell_stat_lines": [
+          "27   $_SDFFE_PP0P_",
+          "32   $_SDFFE_PP1P_",
+          "27   $_SDFFE_PP0P_",
+          "32   $_SDFFE_PP1P_"
+        ],
+        "yosys_version": "Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)"
+      }
+    },
+    "latch_cells": [],
+    "latch_warnings": [],
+    "netlists": {
+      "crc16_arc": "synth/crc_wide_frame_crc16_arc_synth.v",
+      "crc16_ccitt_false": "synth/crc_wide_frame_crc16_ccitt_false_synth.v"
+    },
+    "yosys_version": "Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)"
+  }
+}

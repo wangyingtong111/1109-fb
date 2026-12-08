@@ -1,0 +1,467 @@
+Independent bitwise and table CRC references match catalogue checks.
++ cwd=E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame :: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\iverilog.EXE -g2012 -Wall -o E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\sim\crc16_arc\sim.vvp -D CRC_CFG_ARC E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\rtl\crc_wide_frame.v E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\tb\tb_crc_wide_frame.v
+[PASS] crc16_arc: Icarus compile -- macro=CRC_CFG_ARC
++ cwd=E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\sim\crc16_arc :: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\vvp.EXE E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\sim\crc16_arc\sim.vvp
+VCD info: dumpfile wave.vcd opened for output.
+TB_PASS cycle_count=256 result_seq=9
+
+[PASS] crc16_arc: Icarus simulation -- TB_PASS cycle_count=256 result_seq=9
+[PASS] crc16_arc: VCD generated -- E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\sim\crc16_arc\wave.vcd
+[PASS] crc16_arc: VCD command edges -- 280 active rising edges, need 256
+[PASS] crc16_arc: cycle-accurate VCD vs Python golden -- 0 mismatches over 256 edges
+[PASS] crc16_arc: result event order and values -- observed=9 expected=9
+[PASS] crc16_arc: F1 CRC reference/waveform -- id=1 label=long_10b_tail2_stopwait ref=4204 wave=4204
+[PASS] crc16_arc: F2 CRC reference/waveform -- id=2 label=last_word_one_byte_stopwait ref=7BC0 wave=7BC0
+[PASS] crc16_arc: F3 CRC reference/waveform -- id=3 label=exact_full_word ref=FA10 wave=FA10
+[PASS] crc16_arc: F4 CRC reference/waveform -- id=4 label=long_8b_full_words_stopwait ref=8FD9 wave=8FD9
+[PASS] crc16_arc: F5 CRC reference/waveform -- id=5 label=empty_after_long_stopwait ref=0000 wave=0000
+[PASS] crc16_arc: F6 CRC reference/waveform -- id=6 label=adjacent_long_tail2 ref=6D0B wave=6D0B
+[PASS] crc16_arc: F7 CRC reference/waveform -- id=7 label=adjacent_one_byte ref=5140 wave=5140
+[PASS] crc16_arc: F8 CRC reference/waveform -- id=8 label=long_tail3_before_empty ref=C5BE wave=C5BE
+[PASS] crc16_arc: F9 CRC reference/waveform -- id=9 label=adjacent_empty_after_long ref=0000 wave=0000
+[PASS] crc16_arc: result-to-frame-boundary relationship -- all completion edges align
+[PASS] crc16_arc: stop-and-wait result hold -- CRC/id/seq remain stable until ack
+[PASS] crc16_arc: adjacent frame boundaries remain distinct -- [{"pair": "F6->F7", "first_cycle": 33, "second_cycle": 34, "cycle_gap": 1, "time_gap_ns": 10.0}, {"pair": "F8->F9", "first_cycle": 37, "second_cycle": 38, "cycle_gap": 1, "time_gap_ns": 10.0}]
+[PASS] crc16_arc: no command beat lost to backpressure -- all valid schedule beats handshake at one word/cycle
++ cwd=E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\waves :: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\vcd2fst.EXE E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\waves\crc16_arc.vcd E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\waves\crc16_arc.fst
+[PASS] crc16_arc: Amaranth catalogue cross-check -- amaranth 0.5.10, 9 frames
++ cwd=E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame :: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\iverilog.EXE -g2012 -Wall -o E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\sim\crc16_ccitt_false\sim.vvp -D CRC_CFG_CCITT_FALSE E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\rtl\crc_wide_frame.v E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\tb\tb_crc_wide_frame.v
+[PASS] crc16_ccitt_false: Icarus compile -- macro=CRC_CFG_CCITT_FALSE
++ cwd=E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\sim\crc16_ccitt_false :: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\vvp.EXE E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\sim\crc16_ccitt_false\sim.vvp
+VCD info: dumpfile wave.vcd opened for output.
+TB_PASS cycle_count=256 result_seq=9
+
+[PASS] crc16_ccitt_false: Icarus simulation -- TB_PASS cycle_count=256 result_seq=9
+[PASS] crc16_ccitt_false: VCD generated -- E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\sim\crc16_ccitt_false\wave.vcd
+[PASS] crc16_ccitt_false: VCD command edges -- 280 active rising edges, need 256
+[PASS] crc16_ccitt_false: cycle-accurate VCD vs Python golden -- 0 mismatches over 256 edges
+[PASS] crc16_ccitt_false: result event order and values -- observed=9 expected=9
+[PASS] crc16_ccitt_false: F1 CRC reference/waveform -- id=1 label=long_10b_tail2_stopwait ref=C241 wave=C241
+[PASS] crc16_ccitt_false: F2 CRC reference/waveform -- id=2 label=last_word_one_byte_stopwait ref=04BF wave=04BF
+[PASS] crc16_ccitt_false: F3 CRC reference/waveform -- id=3 label=exact_full_word ref=54F0 wave=54F0
+[PASS] crc16_ccitt_false: F4 CRC reference/waveform -- id=4 label=long_8b_full_words_stopwait ref=DB77 wave=DB77
+[PASS] crc16_ccitt_false: F5 CRC reference/waveform -- id=5 label=empty_after_long_stopwait ref=FFFF wave=FFFF
+[PASS] crc16_ccitt_false: F6 CRC reference/waveform -- id=6 label=adjacent_long_tail2 ref=9671 wave=9671
+[PASS] crc16_ccitt_false: F7 CRC reference/waveform -- id=7 label=adjacent_one_byte ref=08DF wave=08DF
+[PASS] crc16_ccitt_false: F8 CRC reference/waveform -- id=8 label=long_tail3_before_empty ref=180A wave=180A
+[PASS] crc16_ccitt_false: F9 CRC reference/waveform -- id=9 label=adjacent_empty_after_long ref=FFFF wave=FFFF
+[PASS] crc16_ccitt_false: result-to-frame-boundary relationship -- all completion edges align
+[PASS] crc16_ccitt_false: stop-and-wait result hold -- CRC/id/seq remain stable until ack
+[PASS] crc16_ccitt_false: adjacent frame boundaries remain distinct -- [{"pair": "F6->F7", "first_cycle": 33, "second_cycle": 34, "cycle_gap": 1, "time_gap_ns": 10.0}, {"pair": "F8->F9", "first_cycle": 37, "second_cycle": 38, "cycle_gap": 1, "time_gap_ns": 10.0}]
+[PASS] crc16_ccitt_false: no command beat lost to backpressure -- all valid schedule beats handshake at one word/cycle
++ cwd=E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\waves :: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\vcd2fst.EXE E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\waves\crc16_ccitt_false.vcd E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build\waves\crc16_ccitt_false.fst
+[PASS] crc16_ccitt_false: Amaranth catalogue cross-check -- amaranth 0.5.10, 9 frames
++ cwd=E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame :: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\yosys.EXE -p read_verilog -sv E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v; chparam -set DATA_WIDTH 32 -set CRC_WIDTH 16 -set POLY 16'h8005 -set INIT 16'h0000 -set REFLECT_IN 1'b1 -set REFLECT_OUT 1'b1 -set XOR_OUT 16'h0000 -set FRAME_ID_WIDTH 8 -set TAIL_COUNT_WIDTH 3 crc_wide_frame; synth -top crc_wide_frame -flatten; check; stat; write_verilog -noattr E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/build/synth/crc_wide_frame_crc16_arc_synth.v
+ith 3 inputs and 3 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+3.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        1
+ABC RESULTS:            ANDNOT cells:        1
+ABC RESULTS:               NOT cells:        1
+ABC RESULTS:                OR cells:        1
+ABC RESULTS:        internal signals:        2
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        3
+Removing temp directory.
+
+3.24.5.1. Executed ABC.
+Extracted 68 gates and 141 wires to a netlist network with 71 inputs and 55 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+3.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:       19
+ABC RESULTS:            ANDNOT cells:        1
+ABC RESULTS:               MUX cells:       28
+ABC RESULTS:              NAND cells:        1
+ABC RESULTS:               NOR cells:        1
+ABC RESULTS:               NOT cells:        2
+ABC RESULTS:                OR cells:        1
+ABC RESULTS:             ORNOT cells:        2
+ABC RESULTS:              XNOR cells:        8
+ABC RESULTS:        internal signals:       15
+ABC RESULTS:           input signals:       71
+ABC RESULTS:          output signals:       55
+Removing temp directory.
+
+3.24.5.1. Executed ABC.
+Extracted 256 gates and 327 wires to a netlist network with 70 inputs and 52 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+3.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:       32
+ABC RESULTS:            ANDNOT cells:        4
+ABC RESULTS:               MUX cells:       54
+ABC RESULTS:              NAND cells:       18
+ABC RESULTS:               NOT cells:        6
+ABC RESULTS:                OR cells:        5
+ABC RESULTS:             ORNOT cells:        1
+ABC RESULTS:              XNOR cells:       44
+ABC RESULTS:               XOR cells:       47
+ABC RESULTS:        internal signals:      205
+ABC RESULTS:           input signals:       70
+ABC RESULTS:          output signals:       52
+Removing temp directory.
+Removing global temp directory.
+
+3.25. Executing OPT pass (performing simple optimizations).
+
+3.25.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+<suppressed ~16 debug messages>
+
+3.25.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 340 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+3.25.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.25.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+Removed 1 unused cells and 317 unused wires.
+<suppressed ~4 debug messages>
+
+3.25.5. Finished fast OPT passes.
+
+3.26. Executing HIERARCHY pass (managing design hierarchy).
+Attribute `top' found on module `crc_wide_frame'. Setting top module to crc_wide_frame.
+
+3.26.1. Analyzing design hierarchy..
+Top module:  \crc_wide_frame
+
+3.26.2. Analyzing design hierarchy..
+Top module:  \crc_wide_frame
+Removed 0 unused modules.
+
+3.27. Printing statistics.
+
+=== crc_wide_frame ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      281 wires
+     1338 wire bits
+       71 public wires
+      907 public wire bits
+       19 ports
+      103 port bits
+      339 cells
+        6   $_ANDNOT_
+       53   $_AND_
+       82   $_MUX_
+       19   $_NAND_
+        1   $_NOR_
+        9   $_NOT_
+        3   $_ORNOT_
+        8   $_OR_
+       59   $_SDFFE_PP0P_
+       52   $_XNOR_
+       47   $_XOR_
+
+3.28. Executing CHECK pass (checking for obvious problems).
+Checking module crc_wide_frame...
+Found and reported 0 problems.
+
+4. Executing CHECK pass (checking for obvious problems).
+Checking module crc_wide_frame...
+Found and reported 0 problems.
+
+5. Printing statistics.
+
+=== crc_wide_frame ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      281 wires
+     1338 wire bits
+       71 public wires
+      907 public wire bits
+       19 ports
+      103 port bits
+      339 cells
+        6   $_ANDNOT_
+       53   $_AND_
+       82   $_MUX_
+       19   $_NAND_
+        1   $_NOR_
+        9   $_NOT_
+        3   $_ORNOT_
+        8   $_OR_
+       59   $_SDFFE_PP0P_
+       52   $_XNOR_
+       47   $_XOR_
+
+6. Executing Verilog backend.
+
+6.1. Executing BMUXMAP pass.
+
+6.2. Executing DEMUXMAP pass.
+Dumping module `\crc_wide_frame'.
+
+End of script. Logfile hash: d90ba152b1
+Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)
+Time spent: 1% 25x opt_expr (0 sec), 1% 21x opt_clean (0 sec), ...
+
+[PASS] crc16_arc: Yosys synthesis and no-latch scan -- returncode=0, latch_cells=[], no_latch_messages=2, latch_warnings=0
++ cwd=E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame :: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\yosys.EXE -p read_verilog -sv E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v; chparam -set DATA_WIDTH 32 -set CRC_WIDTH 16 -set POLY 16'h1021 -set INIT 16'hFFFF -set REFLECT_IN 1'b0 -set REFLECT_OUT 1'b0 -set XOR_OUT 16'h0000 -set FRAME_ID_WIDTH 8 -set TAIL_COUNT_WIDTH 3 crc_wide_frame; synth -top crc_wide_frame -flatten; check; stat; write_verilog -noattr E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/build/synth/crc_wide_frame_crc16_ccitt_false_synth.v
+
+
+3.24.5.1. Executed ABC.
+Extracted 5 gates and 8 wires to a netlist network with 3 inputs and 3 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+3.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        1
+ABC RESULTS:            ANDNOT cells:        1
+ABC RESULTS:               NOT cells:        1
+ABC RESULTS:                OR cells:        1
+ABC RESULTS:        internal signals:        2
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        3
+Removing temp directory.
+
+3.24.5.1. Executed ABC.
+Extracted 45 gates and 99 wires to a netlist network with 53 inputs and 44 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+3.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:               MUX cells:       24
+ABC RESULTS:               NOT cells:        1
+ABC RESULTS:                OR cells:       17
+ABC RESULTS:             ORNOT cells:        1
+ABC RESULTS:        internal signals:        2
+ABC RESULTS:           input signals:       53
+ABC RESULTS:          output signals:       44
+Removing temp directory.
+
+3.24.5.1. Executed ABC.
+Extracted 279 gates and 345 wires to a netlist network with 64 inputs and 42 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+3.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:       14
+ABC RESULTS:            ANDNOT cells:        3
+ABC RESULTS:               MUX cells:       54
+ABC RESULTS:              NAND cells:        9
+ABC RESULTS:               NOT cells:       20
+ABC RESULTS:                OR cells:       23
+ABC RESULTS:             ORNOT cells:        6
+ABC RESULTS:              XNOR cells:       56
+ABC RESULTS:               XOR cells:       36
+ABC RESULTS:        internal signals:      239
+ABC RESULTS:           input signals:       64
+ABC RESULTS:          output signals:       42
+Removing temp directory.
+Removing global temp directory.
+
+3.25. Executing OPT pass (performing simple optimizations).
+
+3.25.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+3.25.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 332 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Computing hashes of 331 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+<suppressed ~3 debug messages>
+Removed a total of 1 cells.
+
+3.25.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.25.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+Removed 0 unused cells and 292 unused wires.
+<suppressed ~4 debug messages>
+
+3.25.5. Finished fast OPT passes.
+
+3.26. Executing HIERARCHY pass (managing design hierarchy).
+Attribute `top' found on module `crc_wide_frame'. Setting top module to crc_wide_frame.
+
+3.26.1. Analyzing design hierarchy..
+Top module:  \crc_wide_frame
+
+3.26.2. Analyzing design hierarchy..
+Top module:  \crc_wide_frame
+Removed 0 unused modules.
+
+3.27. Printing statistics.
+
+=== crc_wide_frame ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      275 wires
+     1145 wire bits
+       71 public wires
+      920 public wire bits
+       19 ports
+      103 port bits
+      331 cells
+        4   $_ANDNOT_
+       17   $_AND_
+       78   $_MUX_
+        9   $_NAND_
+       23   $_NOT_
+        7   $_ORNOT_
+       42   $_OR_
+       27   $_SDFFE_PP0P_
+       32   $_SDFFE_PP1P_
+       56   $_XNOR_
+       36   $_XOR_
+
+3.28. Executing CHECK pass (checking for obvious problems).
+Checking module crc_wide_frame...
+Found and reported 0 problems.
+
+4. Executing CHECK pass (checking for obvious problems).
+Checking module crc_wide_frame...
+Found and reported 0 problems.
+
+5. Printing statistics.
+
+=== crc_wide_frame ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      275 wires
+     1145 wire bits
+       71 public wires
+      920 public wire bits
+       19 ports
+      103 port bits
+      331 cells
+        4   $_ANDNOT_
+       17   $_AND_
+       78   $_MUX_
+        9   $_NAND_
+       23   $_NOT_
+        7   $_ORNOT_
+       42   $_OR_
+       27   $_SDFFE_PP0P_
+       32   $_SDFFE_PP1P_
+       56   $_XNOR_
+       36   $_XOR_
+
+6. Executing Verilog backend.
+
+6.1. Executing BMUXMAP pass.
+
+6.2. Executing DEMUXMAP pass.
+Dumping module `\crc_wide_frame'.
+
+End of script. Logfile hash: e35cddb0d2
+Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)
+Time spent: 1% 25x opt_expr (0 sec), 1% 21x opt_clean (0 sec), ...
+
+[PASS] crc16_ccitt_false: Yosys synthesis and no-latch scan -- returncode=0, latch_cells=[], no_latch_messages=2, latch_warnings=0
+
+Artifacts written under E:\GSB\lowlevel-formal-20261209\workspaces\74952\crc_wide_frame\build
+Checks: 42/42 passed

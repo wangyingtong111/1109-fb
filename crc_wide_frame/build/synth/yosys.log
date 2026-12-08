@@ -1,0 +1,1098 @@
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)
+<suppressed ~1 debug messages>
+
+-- Running command `read_verilog -sv E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v; synth -top crc_wide_frame -flatten; check; stat; write_verilog -noattr E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/build/synth/crc_wide_frame_synth.v' --
+
+1. Executing Verilog-2005 frontend: E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v
+Parsing SystemVerilog input from `E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v' to AST representation.
+Generating RTLIL representation for module `\crc_wide_frame'.
+Successfully finished Verilog frontend.
+
+2. Executing SYNTH pass.
+
+2.1. Executing HIERARCHY pass (managing design hierarchy).
+
+2.1.1. Analyzing design hierarchy..
+Top module:  \crc_wide_frame
+
+2.1.2. Analyzing design hierarchy..
+Top module:  \crc_wide_frame
+Removed 0 unused modules.
+
+2.2. Executing PROC pass (convert processes to netlists).
+
+2.2.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+2.2.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 36 switch rules as full_case in process $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$42 in module crc_wide_frame.
+Marked 3 switch rules as full_case in process $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39 in module crc_wide_frame.
+Removed a total of 0 dead cases.
+
+2.2.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 0 redundant assignments.
+Promoted 67 assignments to connections.
+
+2.2.4. Executing PROC_INIT pass (extract init attributes).
+
+2.2.5. Executing PROC_ARST pass (detect async resets in processes).
+
+2.2.6. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+<suppressed ~45 debug messages>
+
+2.2.7. Executing PROC_MUX pass (convert decision trees to multiplexers).
+Creating decoders for process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$proc$272'.
+Creating decoders for process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$42'.
+     1/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.$result[7:0]$230 [7]
+     2/108: $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264
+     3/108: $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260
+     4/108: $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256
+     5/108: $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252
+     6/108: $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248
+     7/108: $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244
+     8/108: $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240
+     9/108: $4\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$227
+    10/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.$result[15:0]$233
+    11/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.bit_index[31:0]$236
+    12/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$237
+    13/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.aligned_byte[15:0]$238
+    14/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.byte_value[7:0]$235
+    15/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.state[15:0]$234
+    16/108: $4\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.processed_byte[7:0]$229
+    17/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.bit_index[31:0]$232
+    18/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.$result[7:0]$230 [6]
+    19/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.$result[7:0]$230 [5]
+    20/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.$result[7:0]$230 [4]
+    21/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.$result[7:0]$230 [3]
+    22/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.$result[7:0]$230 [2]
+    23/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.$result[7:0]$230 [1]
+    24/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.$result[7:0]$230 [0]
+    25/108: $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$268
+    26/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$16.value[7:0]$231
+    27/108: $4\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.lane_byte[7:0]$228
+    28/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.$result[7:0]$184 [7]
+    29/108: $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218
+    30/108: $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214
+    31/108: $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210
+    32/108: $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206
+    33/108: $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202
+    34/108: $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198
+    35/108: $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194
+    36/108: $3\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$181
+    37/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.$result[15:0]$187
+    38/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.bit_index[31:0]$190
+    39/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$191
+    40/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.aligned_byte[15:0]$192
+    41/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.byte_value[7:0]$189
+    42/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.state[15:0]$188
+    43/108: $3\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.processed_byte[7:0]$183
+    44/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.bit_index[31:0]$186
+    45/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.$result[7:0]$184 [6]
+    46/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.$result[7:0]$184 [5]
+    47/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.$result[7:0]$184 [4]
+    48/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.$result[7:0]$184 [3]
+    49/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.$result[7:0]$184 [2]
+    50/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.$result[7:0]$184 [1]
+    51/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.$result[7:0]$184 [0]
+    52/108: $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$222
+    53/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$14.value[7:0]$185
+    54/108: $3\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.lane_byte[7:0]$182
+    55/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.$result[7:0]$138 [7]
+    56/108: $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172
+    57/108: $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168
+    58/108: $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164
+    59/108: $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160
+    60/108: $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156
+    61/108: $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152
+    62/108: $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148
+    63/108: $2\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$135
+    64/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.$result[15:0]$141
+    65/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.bit_index[31:0]$144
+    66/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$145
+    67/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.aligned_byte[15:0]$146
+    68/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.byte_value[7:0]$143
+    69/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.state[15:0]$142
+    70/108: $2\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.processed_byte[7:0]$137
+    71/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.bit_index[31:0]$140
+    72/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.$result[7:0]$138 [6]
+    73/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.$result[7:0]$138 [5]
+    74/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.$result[7:0]$138 [4]
+    75/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.$result[7:0]$138 [3]
+    76/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.$result[7:0]$138 [2]
+    77/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.$result[7:0]$138 [1]
+    78/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.$result[7:0]$138 [0]
+    79/108: $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$176
+    80/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$12.value[7:0]$139
+    81/108: $2\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.lane_byte[7:0]$136
+    82/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.$result[7:0]$92 [7]
+    83/108: $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126
+    84/108: $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122
+    85/108: $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118
+    86/108: $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114
+    87/108: $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110
+    88/108: $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106
+    89/108: $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102
+    90/108: $1\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$89
+    91/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.$result[15:0]$95
+    92/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.bit_index[31:0]$98
+    93/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$99
+    94/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.aligned_byte[15:0]$100
+    95/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.byte_value[7:0]$97
+    96/108: $1\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.state[15:0]$96
+    97/108: $1\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.processed_byte[7:0]$91
+    98/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.bit_index[31:0]$94
+    99/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.$result[7:0]$92 [6]
+   100/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.$result[7:0]$92 [5]
+   101/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.$result[7:0]$92 [4]
+   102/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.$result[7:0]$92 [3]
+   103/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.$result[7:0]$92 [2]
+   104/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.$result[7:0]$92 [1]
+   105/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.$result[7:0]$92 [0]
+   106/108: $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$130
+   107/108: $1\reflect_byte$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:108$10.value[7:0]$93
+   108/108: $1\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.lane_byte[7:0]$90
+Creating decoders for process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+     1/8: $0\frame_active_reg[0:0]
+     2/8: $0\frame_id_reg[7:0]
+     3/8: $0\crc_reg[15:0]
+     4/8: $0\m_result_seq[7:0]
+     5/8: $0\m_result_empty[0:0]
+     6/8: $0\m_result_id[7:0]
+     7/8: $0\m_result_valid[0:0]
+     8/8: $0\m_crc[15:0]
+
+2.2.8. Executing PROC_DLATCH pass (convert process syncs to latches).
+No latch inferred for signal `\crc_wide_frame.\format_crc$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$6.$result' from process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$proc$272'.
+No latch inferred for signal `\crc_wide_frame.\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$5.$result' from process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$42'.
+
+2.2.9. Executing PROC_DFF pass (convert process syncs to FFs).
+Creating register for signal `\crc_wide_frame.\m_crc' using process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+  created $dff cell `$procdff$759' with positive edge clock.
+Creating register for signal `\crc_wide_frame.\m_result_valid' using process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+  created $dff cell `$procdff$760' with positive edge clock.
+Creating register for signal `\crc_wide_frame.\m_result_id' using process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+  created $dff cell `$procdff$761' with positive edge clock.
+Creating register for signal `\crc_wide_frame.\m_result_empty' using process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+  created $dff cell `$procdff$762' with positive edge clock.
+Creating register for signal `\crc_wide_frame.\m_result_seq' using process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+  created $dff cell `$procdff$763' with positive edge clock.
+Creating register for signal `\crc_wide_frame.\crc_reg' using process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+  created $dff cell `$procdff$764' with positive edge clock.
+Creating register for signal `\crc_wide_frame.\frame_id_reg' using process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+  created $dff cell `$procdff$765' with positive edge clock.
+Creating register for signal `\crc_wide_frame.\frame_active_reg' using process `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+  created $dff cell `$procdff$766' with positive edge clock.
+
+2.2.10. Executing PROC_MEMWR pass (convert process memory writes to cells).
+
+2.2.11. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Removing empty process `crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:154$proc$272'.
+Found and cleaned up 36 empty switches in `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$42'.
+Removing empty process `crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$proc$42'.
+Found and cleaned up 9 empty switches in `\crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+Removing empty process `crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:160$proc$39'.
+Cleaned up 45 empty switches.
+
+2.2.12. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+<suppressed ~98 debug messages>
+
+2.3. Executing CHECK pass (checking for obvious problems).
+Checking module crc_wide_frame...
+Found and reported 0 problems.
+
+2.4. Executing FLATTEN pass (flatten design).
+
+2.5. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.6. Executing CHECK pass (checking for obvious problems).
+Checking module crc_wide_frame...
+Found and reported 0 problems.
+
+2.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+Removed 72 unused cells and 497 unused wires.
+<suppressed ~73 debug messages>
+
+2.8. Executing OPT pass (performing simple optimizations).
+
+2.8.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.8.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 159 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.8.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \crc_wide_frame..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+    dead port 2/2 on $mux $procmux$378.
+    dead port 2/2 on $mux $procmux$588.
+    dead port 2/2 on $mux $procmux$483.
+    dead port 2/2 on $mux $procmux$693.
+Removed 4 multiplexer ports.
+<suppressed ~143 debug messages>
+
+2.8.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \crc_wide_frame.
+Performed a total of 0 changes.
+
+2.8.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 155 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Computing hashes of 153 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+<suppressed ~6 debug messages>
+Removed a total of 2 cells.
+
+2.8.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.8.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+Removed 0 unused cells and 6 unused wires.
+<suppressed ~1 debug messages>
+
+2.8.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.8.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+2.8.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \crc_wide_frame..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~138 debug messages>
+
+2.8.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \crc_wide_frame.
+Performed a total of 0 changes.
+
+2.8.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 153 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.8.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.8.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.8.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.8.16. Finished fast OPT passes. (There is nothing left to do.)
+
+2.9. Executing FSM pass (extract and optimize FSM).
+
+2.9.1. Executing FSM_DETECT pass (finding FSMs in design).
+
+2.9.2. Executing FSM_EXTRACT pass (extracting FSM from design).
+
+2.9.3. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+2.9.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.9.5. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+2.9.6. Executing FSM_RECODE pass (re-assigning FSM state encoding).
+
+2.9.7. Executing FSM_INFO pass (dumping all available information on FSM cells).
+
+2.9.8. Executing FSM_MAP pass (mapping FSMs to basic logic).
+
+2.10. Executing OPT pass (performing simple optimizations).
+
+2.10.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.10.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 153 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.10.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \crc_wide_frame..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~138 debug messages>
+
+2.10.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \crc_wide_frame.
+Performed a total of 0 changes.
+
+2.10.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 153 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.10.6. Executing OPT_DFF pass (perform DFF optimizations).
+Adding SRST signal on $procdff$766 ($dff) from module crc_wide_frame (D = $procmux$705_Y, Q = \frame_active_reg, rval = 1'0).
+Adding EN signal on $auto$ff.cc:337:slice$831 ($sdff) from module crc_wide_frame (D = $procmux$703_Y, Q = \frame_active_reg).
+Adding SRST signal on $procdff$765 ($dff) from module crc_wide_frame (D = $procmux$712_Y, Q = \frame_id_reg, rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$837 ($sdff) from module crc_wide_frame (D = $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:191$ternary$40_Y, Q = \frame_id_reg).
+Adding SRST signal on $procdff$764 ($dff) from module crc_wide_frame (D = $procmux$722_Y, Q = \crc_reg, rval = 16'0000000000000000).
+Adding EN signal on $auto$ff.cc:337:slice$839 ($sdff) from module crc_wide_frame (D = $procmux$720_Y, Q = \crc_reg).
+Adding SRST signal on $procdff$763 ($dff) from module crc_wide_frame (D = $procmux$728_Y, Q = \m_result_seq, rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$841 ($sdff) from module crc_wide_frame (D = $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:193$add$41_Y, Q = \m_result_seq).
+Adding SRST signal on $procdff$762 ($dff) from module crc_wide_frame (D = $procmux$734_Y, Q = \m_result_empty, rval = 1'0).
+Adding EN signal on $auto$ff.cc:337:slice$843 ($sdff) from module crc_wide_frame (D = \empty_beat, Q = \m_result_empty).
+Adding SRST signal on $procdff$761 ($dff) from module crc_wide_frame (D = $procmux$740_Y, Q = \m_result_id, rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$845 ($sdff) from module crc_wide_frame (D = $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:191$ternary$40_Y, Q = \m_result_id).
+Adding SRST signal on $procdff$760 ($dff) from module crc_wide_frame (D = $procmux$748_Y, Q = \m_result_valid, rval = 1'0).
+Adding EN signal on $auto$ff.cc:337:slice$847 ($sdff) from module crc_wide_frame (D = $procmux$748_Y, Q = \m_result_valid).
+Adding SRST signal on $procdff$759 ($dff) from module crc_wide_frame (D = $procmux$754_Y, Q = \m_crc, rval = 16'0000000000000000).
+Adding EN signal on $auto$ff.cc:337:slice$851 ($sdff) from module crc_wide_frame (D = { \final_raw_crc [0] \final_raw_crc [1] \final_raw_crc [2] \final_raw_crc [3] \final_raw_crc [4] \final_raw_crc [5] \final_raw_crc [6] \final_raw_crc [7] \final_raw_crc [8] \final_raw_crc [9] \final_raw_crc [10] \final_raw_crc [11] \final_raw_crc [12] \final_raw_crc [13] \final_raw_crc [14] \final_raw_crc [15] }, Q = \m_crc).
+
+2.10.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+Removed 15 unused cells and 15 unused wires.
+<suppressed ~16 debug messages>
+
+2.10.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+<suppressed ~2 debug messages>
+
+2.10.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+2.10.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \crc_wide_frame..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~117 debug messages>
+
+2.10.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \crc_wide_frame.
+Performed a total of 0 changes.
+
+2.10.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 141 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.10.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.10.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.10.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.10.16. Finished fast OPT passes. (There is nothing left to do.)
+
+2.11. Executing WREDUCE pass (reducing word size of cells).
+Removed top 7 bits (of 8) from port B of cell crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:193$add$41 ($add).
+Removed top 31 bits (of 32) from port A of cell crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$88 ($lt).
+Removed top 31 bits (of 32) from port A of cell crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$134 ($lt).
+Removed top 30 bits (of 32) from port A of cell crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$180 ($lt).
+Removed top 30 bits (of 32) from port A of cell crc_wide_frame.$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$226 ($lt).
+
+2.12. Executing PEEPOPT pass (run peephole optimizers).
+
+2.13. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.14. Executing ALUMACC pass (create $alu and $macc cells).
+Extracting $alu and $macc cells in module crc_wide_frame:
+  creating $macc model for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:193$add$41 ($add).
+  creating $alu model for $macc $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:193$add$41.
+  creating $alu model for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$226 ($lt): new $alu
+  creating $alu model for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$180 ($lt): new $alu
+  creating $alu model for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$134 ($lt): new $alu
+  creating $alu model for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$88 ($lt): new $alu
+  creating $alu cell for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$88: $auto$alumacc.cc:578:replace_alu$857
+  creating $alu cell for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$134: $auto$alumacc.cc:578:replace_alu$862
+  creating $alu cell for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$180: $auto$alumacc.cc:578:replace_alu$867
+  creating $alu cell for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:106$lt$226: $auto$alumacc.cc:578:replace_alu$872
+  creating $alu cell for $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:193$add$41: $auto$alumacc.cc:578:replace_alu$877
+  created 5 $alu and 0 $macc cells.
+
+2.15. Executing SHARE pass (SAT-based resource sharing).
+
+2.16. Executing OPT pass (performing simple optimizations).
+
+2.16.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+<suppressed ~32 debug messages>
+
+2.16.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 145 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.16.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \crc_wide_frame..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~117 debug messages>
+
+2.16.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \crc_wide_frame.
+Performed a total of 0 changes.
+
+2.16.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 145 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.16.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.16.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+Removed 4 unused cells and 8 unused wires.
+<suppressed ~5 debug messages>
+
+2.16.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.16.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+2.16.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \crc_wide_frame..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~117 debug messages>
+
+2.16.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \crc_wide_frame.
+Performed a total of 0 changes.
+
+2.16.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 141 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.16.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.16.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.16.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.16.16. Finished fast OPT passes. (There is nothing left to do.)
+
+2.17. Executing MEMORY pass.
+
+2.17.1. Executing OPT_MEM pass (optimize memories).
+Performed a total of 0 transformations.
+
+2.17.2. Executing OPT_MEM_PRIORITY pass (removing unnecessary memory write priority relations).
+Performed a total of 0 transformations.
+
+2.17.3. Executing OPT_MEM_FEEDBACK pass (finding memory read-to-write feedback paths).
+
+2.17.4. Executing MEMORY_BMUX2ROM pass (converting muxes to ROMs).
+
+2.17.5. Executing MEMORY_DFF pass (merging $dff cells to $memrd).
+
+2.17.6. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.17.7. Executing MEMORY_SHARE pass (consolidating $memrd/$memwr cells).
+
+2.17.8. Executing OPT_MEM_WIDEN pass (optimize memories where all ports are wide).
+Performed a total of 0 transformations.
+
+2.17.9. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.17.10. Executing MEMORY_COLLECT pass (generating $mem cells).
+
+2.18. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.19. Executing OPT pass (performing simple optimizations).
+
+2.19.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+<suppressed ~174 debug messages>
+
+2.19.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 113 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Computing hashes of 112 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+<suppressed ~3 debug messages>
+Removed a total of 1 cells.
+
+2.19.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.19.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+Removed 2 unused cells and 106 unused wires.
+<suppressed ~3 debug messages>
+
+2.19.5. Finished fast OPT passes.
+
+2.20. Executing MEMORY_MAP pass (converting memories to logic and flip-flops).
+
+2.21. Executing OPT pass (performing simple optimizations).
+
+2.21.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+<suppressed ~1 debug messages>
+
+2.21.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 110 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.21.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \crc_wide_frame..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~83 debug messages>
+
+2.21.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \crc_wide_frame.
+    Consolidated identical input bits for $mux cell $procmux$631:
+      Old ports: A={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$108_Y [15] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$108_Y [2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [0] 1'1 }, Y=$3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106
+      New ports: A={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [14] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$108_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$108_Y [2] 1'1 }, Y={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [15] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [0] }
+      New connections: { $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [14:3] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [1] } = { $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [13:2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [0] }
+    Consolidated identical input bits for $mux cell $procmux$637:
+      Old ports: A={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$101_Y [14:8] \crc_source [7:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$104_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$101_Y [13:8] \crc_source [7:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$104_Y [2] \crc_source [0] 1'1 }, Y=$2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102
+      New ports: A={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$101_Y [14] \crc_source [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$104_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$104_Y [2] 1'1 }, Y={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [15] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [0] }
+      New connections: { $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [14:3] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$102 [1] } = { $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$101_Y [13:8] \crc_source [7:2] \crc_source [0] }
+    Consolidated identical input bits for $mux cell $procmux$619:
+      Old ports: A={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$116_Y [15] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$116_Y [2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [0] 1'1 }, Y=$5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114
+      New ports: A={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [14] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$116_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$116_Y [2] 1'1 }, Y={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [15] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [0] }
+      New connections: { $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [14:3] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [1] } = { $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [13:2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [0] }
+    Consolidated identical input bits for $mux cell $procmux$607:
+      Old ports: A={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$124_Y [15] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$124_Y [2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [0] 1'1 }, Y=$7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122
+      New ports: A={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [14] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$124_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$124_Y [2] 1'1 }, Y={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [15] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [0] }
+      New connections: { $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [14:3] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [1] } = { $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [13:2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [0] }
+    Consolidated identical input bits for $mux cell $procmux$427:
+      Old ports: A={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$193_Y [14:8] $2\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$135 [7:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$196_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$193_Y [13:8] $2\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$135 [7:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$196_Y [2] $2\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$135 [0] 1'1 }, Y=$2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194
+      New ports: A={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$193_Y [14] $2\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$135 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$196_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$196_Y [2] 1'1 }, Y={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [15] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [0] }
+      New connections: { $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [14:3] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [1] } = { $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$193_Y [13:8] $2\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$135 [7:2] $2\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$135 [0] }
+    Consolidated identical input bits for $mux cell $procmux$421:
+      Old ports: A={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$200_Y [15] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$200_Y [2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [0] 1'1 }, Y=$3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198
+      New ports: A={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [14] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$200_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$200_Y [2] 1'1 }, Y={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [15] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [0] }
+      New connections: { $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [14:3] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [1] } = { $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [13:2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$194 [0] }
+    Consolidated identical input bits for $mux cell $procmux$415:
+      Old ports: A={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$204_Y [15] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$204_Y [2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [0] 1'1 }, Y=$4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202
+      New ports: A={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [14] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$204_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$204_Y [2] 1'1 }, Y={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [15] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [0] }
+      New connections: { $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [14:3] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [1] } = { $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [13:2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$198 [0] }
+    Consolidated identical input bits for $mux cell $procmux$601:
+      Old ports: A={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$128_Y [15] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$128_Y [2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [0] 1'1 }, Y=$8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126
+      New ports: A={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [14] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$128_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$128_Y [2] 1'1 }, Y={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [15] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [0] }
+      New connections: { $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [14:3] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [1] } = { $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [13:2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$122 [0] }
+    Consolidated identical input bits for $mux cell $procmux$409:
+      Old ports: A={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$208_Y [15] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$208_Y [2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [0] 1'1 }, Y=$5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206
+      New ports: A={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [14] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$208_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$208_Y [2] 1'1 }, Y={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [15] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [0] }
+      New connections: { $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [14:3] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [1] } = { $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [13:2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$202 [0] }
+    Consolidated identical input bits for $mux cell $procmux$403:
+      Old ports: A={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$212_Y [15] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$212_Y [2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [0] 1'1 }, Y=$6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210
+      New ports: A={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [14] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$212_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$212_Y [2] 1'1 }, Y={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [15] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [0] }
+      New connections: { $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [14:3] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [1] } = { $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [13:2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$206 [0] }
+    Consolidated identical input bits for $mux cell $procmux$397:
+      Old ports: A={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$216_Y [15] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$216_Y [2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [0] 1'1 }, Y=$7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214
+      New ports: A={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [14] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$216_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$216_Y [2] 1'1 }, Y={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [15] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [0] }
+      New connections: { $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [14:3] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [1] } = { $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [13:2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$210 [0] }
+    Consolidated identical input bits for $mux cell $procmux$286:
+      Old ports: A={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$266_Y [15] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$266_Y [2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [0] 1'1 }, Y=$8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264
+      New ports: A={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [14] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$266_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$266_Y [2] 1'1 }, Y={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [15] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [0] }
+      New connections: { $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [14:3] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [1] } = { $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [13:2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [0] }
+    Consolidated identical input bits for $mux cell $procmux$391:
+      Old ports: A={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$220_Y [15] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$220_Y [2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [0] 1'1 }, Y=$8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218
+      New ports: A={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [14] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$220_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$220_Y [2] 1'1 }, Y={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [15] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [0] }
+      New connections: { $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [14:3] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [1] } = { $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [13:2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$214 [0] }
+    Consolidated identical input bits for $mux cell $procmux$691:
+      Old ports: A={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$132_Y [15] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$132_Y [2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [0] 1'1 }, Y=$9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$130
+      New ports: A={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [14] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$132_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$132_Y [2] 1'1 }, Y={ $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$130 [15] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$130 [2] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$130 [0] }
+      New connections: { $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$130 [14:3] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$130 [1] } = { $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [13:2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$126 [0] }
+    Consolidated identical input bits for $mux cell $procmux$292:
+      Old ports: A={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$262_Y [15] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$262_Y [2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [0] 1'1 }, Y=$7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260
+      New ports: A={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [14] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$262_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$262_Y [2] 1'1 }, Y={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [15] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [0] }
+      New connections: { $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [14:3] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$260 [1] } = { $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [13:2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [0] }
+    Consolidated identical input bits for $mux cell $procmux$502:
+      Old ports: A={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$170_Y [15] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$170_Y [2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [0] 1'1 }, Y=$7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168
+      New ports: A={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [14] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$170_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$170_Y [2] 1'1 }, Y={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [15] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [0] }
+      New connections: { $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [14:3] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [1] } = { $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [13:2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [0] }
+    Consolidated identical input bits for $mux cell $procmux$481:
+      Old ports: A={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$224_Y [15] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$224_Y [2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [0] 1'1 }, Y=$9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$222
+      New ports: A={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [14] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$224_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$224_Y [2] 1'1 }, Y={ $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$222 [15] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$222 [2] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$222 [0] }
+      New connections: { $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$222 [14:3] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$222 [1] } = { $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [13:2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$15.next_state[15:0]$218 [0] }
+    Consolidated identical input bits for $mux cell $procmux$496:
+      Old ports: A={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$174_Y [15] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$174_Y [2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [0] 1'1 }, Y=$8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172
+      New ports: A={ $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [14] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$174_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$174_Y [2] 1'1 }, Y={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [15] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [0] }
+      New connections: { $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [14:3] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [1] } = { $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [13:2] $7\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$168 [0] }
+    Consolidated identical input bits for $mux cell $procmux$298:
+      Old ports: A={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$258_Y [15] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$258_Y [2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [0] 1'1 }, Y=$6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256
+      New ports: A={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [14] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$258_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$258_Y [2] 1'1 }, Y={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [15] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [0] }
+      New connections: { $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [14:3] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$256 [1] } = { $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [13:2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [0] }
+    Consolidated identical input bits for $mux cell $procmux$304:
+      Old ports: A={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$254_Y [15] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$254_Y [2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [0] 1'1 }, Y=$5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252
+      New ports: A={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [14] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$254_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$254_Y [2] 1'1 }, Y={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [15] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [0] }
+      New connections: { $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [14:3] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$252 [1] } = { $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [13:2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [0] }
+    Consolidated identical input bits for $mux cell $procmux$310:
+      Old ports: A={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$250_Y [15] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$250_Y [2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [0] 1'1 }, Y=$4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248
+      New ports: A={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [14] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$250_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$250_Y [2] 1'1 }, Y={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [15] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [0] }
+      New connections: { $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [14:3] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$248 [1] } = { $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [13:2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [0] }
+    Consolidated identical input bits for $mux cell $procmux$514:
+      Old ports: A={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$162_Y [15] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$162_Y [2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [0] 1'1 }, Y=$5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160
+      New ports: A={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [14] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$162_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$162_Y [2] 1'1 }, Y={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [15] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [0] }
+      New connections: { $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [14:3] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [1] } = { $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [13:2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [0] }
+    Consolidated identical input bits for $mux cell $procmux$520:
+      Old ports: A={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$158_Y [15] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$158_Y [2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [0] 1'1 }, Y=$4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156
+      New ports: A={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [14] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$158_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$158_Y [2] 1'1 }, Y={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [15] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [0] }
+      New connections: { $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [14:3] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$156 [1] } = { $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [13:2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [0] }
+    Consolidated identical input bits for $mux cell $procmux$316:
+      Old ports: A={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$246_Y [15] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$246_Y [2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [0] 1'1 }, Y=$3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244
+      New ports: A={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [14] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$246_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$246_Y [2] 1'1 }, Y={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [15] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [0] }
+      New connections: { $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [14:3] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$244 [1] } = { $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [13:2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [0] }
+    Consolidated identical input bits for $mux cell $procmux$526:
+      Old ports: A={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$154_Y [15] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$154_Y [2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [0] 1'1 }, Y=$3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152
+      New ports: A={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [14] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$154_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$154_Y [2] 1'1 }, Y={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [15] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [0] }
+      New connections: { $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [14:3] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$152 [1] } = { $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [13:2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [0] }
+    Consolidated identical input bits for $mux cell $procmux$532:
+      Old ports: A={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$147_Y [14:8] $1\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$89 [7:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$150_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$147_Y [13:8] $1\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$89 [7:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$150_Y [2] $1\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$89 [0] 1'1 }, Y=$2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148
+      New ports: A={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$147_Y [14] $1\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$89 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$150_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$150_Y [2] 1'1 }, Y={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [15] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [0] }
+      New connections: { $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [14:3] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$148 [1] } = { $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$147_Y [13:8] $1\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$89 [7:2] $1\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$89 [0] }
+    Consolidated identical input bits for $mux cell $procmux$586:
+      Old ports: A={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$178_Y [15] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$178_Y [2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [0] 1'1 }, Y=$9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$176
+      New ports: A={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [14] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$178_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$178_Y [2] 1'1 }, Y={ $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$176 [15] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$176 [2] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$176 [0] }
+      New connections: { $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$176 [14:3] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$176 [1] } = { $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [13:2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$172 [0] }
+    Consolidated identical input bits for $mux cell $procmux$322:
+      Old ports: A={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$239_Y [14:8] $3\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$181 [7:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$242_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$239_Y [13:8] $3\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$181 [7:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$242_Y [2] $3\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$181 [0] 1'1 }, Y=$2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240
+      New ports: A={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$239_Y [14] $3\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$181 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$242_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$242_Y [2] 1'1 }, Y={ $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [15] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [2] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [0] }
+      New connections: { $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [14:3] $2\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$240 [1] } = { $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:81$xor$239_Y [13:8] $3\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$181 [7:2] $3\crc_word_update$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:152$9.current_state[15:0]$181 [0] }
+    Consolidated identical input bits for $mux cell $procmux$376:
+      Old ports: A={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$270_Y [15] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$270_Y [2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [0] 1'1 }, Y=$9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$268
+      New ports: A={ $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [14] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$270_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$270_Y [2] 1'1 }, Y={ $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$268 [15] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$268 [2] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$268 [0] }
+      New connections: { $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$268 [14:3] $9\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$268 [1] } = { $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [13:2] $8\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$17.next_state[15:0]$264 [0] }
+    Consolidated identical input bits for $mux cell $procmux$613:
+      Old ports: A={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$120_Y [15] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$120_Y [2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [0] 1'1 }, Y=$6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118
+      New ports: A={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [14] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$120_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$120_Y [2] 1'1 }, Y={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [15] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [0] }
+      New connections: { $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [14:3] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$118 [1] } = { $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [13:2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$114 [0] }
+    Consolidated identical input bits for $mux cell $procmux$625:
+      Old ports: A={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$112_Y [15] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$112_Y [2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [0] 1'1 }, Y=$4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110
+      New ports: A={ $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [14] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$112_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$112_Y [2] 1'1 }, Y={ $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [15] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [2] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [0] }
+      New connections: { $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [14:3] $4\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$110 [1] } = { $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [13:2] $3\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$11.next_state[15:0]$106 [0] }
+    Consolidated identical input bits for $mux cell $procmux$508:
+      Old ports: A={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [14:0] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$166_Y [15] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [13:2] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$166_Y [2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [0] 1'1 }, Y=$6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164
+      New ports: A={ $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [14] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [1] 1'0 }, B={ $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$166_Y [15] $E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:85$xor$166_Y [2] 1'1 }, Y={ $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [15] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [2] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [0] }
+      New connections: { $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [14:3] $6\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$164 [1] } = { $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [13:2] $5\crc_byte_step$func$E:/GSB/lowlevel-formal-20261209/workspaces/74952/crc_wide_frame/rtl/crc_wide_frame.v:109$13.next_state[15:0]$160 [0] }
+  Optimizing cells in module \crc_wide_frame.
+Performed a total of 32 changes.
+
+2.21.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 110 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.21.6. Executing OPT_SHARE pass.
+
+2.21.7. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.21.8. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.21.9. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.21.10. Rerunning OPT passes. (Maybe there is more to do..)
+
+2.21.11. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \crc_wide_frame..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~83 debug messages>
+
+2.21.12. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \crc_wide_frame.
+Performed a total of 0 changes.
+
+2.21.13. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 110 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.21.14. Executing OPT_SHARE pass.
+
+2.21.15. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.21.16. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+
+2.21.17. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+
+2.21.18. Finished fast OPT passes. (There is nothing left to do.)
+
+2.22. Executing TECHMAP pass (map to technology primitives).
+
+2.22.1. Executing Verilog-2005 frontend: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\../share/yosys/techmap.v
+Parsing Verilog input from `E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\../share/yosys/techmap.v' to AST representation.
+Generating RTLIL representation for module `\_90_simplemap_bool_ops'.
+Generating RTLIL representation for module `\_90_simplemap_reduce_ops'.
+Generating RTLIL representation for module `\_90_simplemap_logic_ops'.
+Generating RTLIL representation for module `\_90_simplemap_compare_ops'.
+Generating RTLIL representation for module `\_90_simplemap_various'.
+Generating RTLIL representation for module `\_90_simplemap_registers'.
+Generating RTLIL representation for module `\_90_shift_ops_shr_shl_sshl_sshr'.
+Generating RTLIL representation for module `\_90_shift_shiftx'.
+Generating RTLIL representation for module `\_90_fa'.
+Generating RTLIL representation for module `\_90_lcu_brent_kung'.
+Generating RTLIL representation for module `\_90_alu'.
+Generating RTLIL representation for module `\_90_macc'.
+Generating RTLIL representation for module `\_90_alumacc'.
+Generating RTLIL representation for module `$__div_mod_u'.
+Generating RTLIL representation for module `$__div_mod_trunc'.
+Generating RTLIL representation for module `\_90_div'.
+Generating RTLIL representation for module `\_90_mod'.
+Generating RTLIL representation for module `$__div_mod_floor'.
+Generating RTLIL representation for module `\_90_divfloor'.
+Generating RTLIL representation for module `\_90_modfloor'.
+Generating RTLIL representation for module `\_90_pow'.
+Generating RTLIL representation for module `\_90_demux'.
+Generating RTLIL representation for module `\_90_lut'.
+Generating RTLIL representation for module `$connect'.
+Generating RTLIL representation for module `$input_port'.
+Successfully finished Verilog frontend.
+
+2.22.2. Continuing TECHMAP pass.
+Using extmapper simplemap for cells of type $sdffe.
+Using extmapper simplemap for cells of type $reduce_bool.
+Using extmapper simplemap for cells of type $reduce_and.
+Using extmapper simplemap for cells of type $logic_and.
+Using extmapper simplemap for cells of type $logic_not.
+Using extmapper simplemap for cells of type $logic_or.
+Using template $paramod$3ef7d3dd227da7627a99c5e5a6a4deb817573e39\_90_alu for cells of type $alu.
+Using extmapper simplemap for cells of type $mux.
+Using template $paramod$d1615bf4e5e328245ffd1550e5fe105901cda77b\_90_alu for cells of type $alu.
+Using template $paramod$79fc7abbb3333dbd5736999d565fd903198fb1eb\_90_alu for cells of type $alu.
+Using template $paramod$adbaf76fa5a3091a329503792521395f8ff4d1a4\_90_alu for cells of type $alu.
+Using template $paramod$c3cd1564c35d873179656addd6052d7ea8b6d991\_90_alu for cells of type $alu.
+Using extmapper simplemap for cells of type $xor.
+Using extmapper simplemap for cells of type $not.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000000011 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000000011 for cells of type $lcu.
+Using extmapper simplemap for cells of type $pos.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000000010 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000000010 for cells of type $lcu.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000000001 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000000001 for cells of type $lcu.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000001000 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000001000 for cells of type $lcu.
+Using extmapper simplemap for cells of type $or.
+Using extmapper simplemap for cells of type $and.
+No more expansions possible.
+<suppressed ~772 debug messages>
+
+2.23. Executing OPT pass (performing simple optimizations).
+
+2.23.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+<suppressed ~194 debug messages>
+
+2.23.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 413 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Computing hashes of 406 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+<suppressed ~21 debug messages>
+Removed a total of 7 cells.
+
+2.23.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.23.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+Removed 15 unused cells and 236 unused wires.
+<suppressed ~16 debug messages>
+
+2.23.5. Finished fast OPT passes.
+
+2.24. Executing ABC pass (technology mapping using ABC).
+
+2.24.1. Summary of detected clock domains:
+  4 cells in clk=\clk, en=$auto$simple.cc:230:make_patterns_logic$835, arst={ }, srst=\reset
+  6 cells in clk=\clk, en=$auto$simple.cc:213:make_patterns_logic$849, arst={ }, srst=\reset
+  92 cells in clk=\clk, en=\accepted_beat, arst={ }, srst=\reset
+  289 cells in clk=\clk, en=\frame_complete, arst={ }, srst=\reset
+
+2.24.2. Extracting gate netlist of module `\crc_wide_frame' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \clk, enabled by $auto$simple.cc:230:make_patterns_logic$835, synchronously reset by \reset
+
+2.24.3. Extracting gate netlist of module `\crc_wide_frame' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \clk, enabled by $auto$simple.cc:213:make_patterns_logic$849, synchronously reset by \reset
+
+2.24.4. Extracting gate netlist of module `\crc_wide_frame' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \clk, enabled by \accepted_beat, synchronously reset by \reset
+
+2.24.5. Extracting gate netlist of module `\crc_wide_frame' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \clk, enabled by \frame_complete, synchronously reset by \reset
+
+2.24.5.1. Executed ABC.
+Extracted 3 gates and 6 wires to a netlist network with 3 inputs and 2 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        1
+ABC RESULTS:               NOT cells:        1
+ABC RESULTS:                OR cells:        1
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        2
+Removing temp directory.
+
+2.24.5.1. Executed ABC.
+Extracted 5 gates and 8 wires to a netlist network with 3 inputs and 3 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        1
+ABC RESULTS:            ANDNOT cells:        1
+ABC RESULTS:               NOT cells:        1
+ABC RESULTS:                OR cells:        1
+ABC RESULTS:        internal signals:        2
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        3
+Removing temp directory.
+
+2.24.5.1. Executed ABC.
+Extracted 68 gates and 141 wires to a netlist network with 71 inputs and 55 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:       19
+ABC RESULTS:            ANDNOT cells:        1
+ABC RESULTS:               MUX cells:       28
+ABC RESULTS:              NAND cells:        1
+ABC RESULTS:               NOR cells:        1
+ABC RESULTS:               NOT cells:        2
+ABC RESULTS:                OR cells:        1
+ABC RESULTS:             ORNOT cells:        2
+ABC RESULTS:              XNOR cells:        8
+ABC RESULTS:        internal signals:       15
+ABC RESULTS:           input signals:       71
+ABC RESULTS:          output signals:       55
+Removing temp directory.
+
+2.24.5.1. Executed ABC.
+Extracted 256 gates and 327 wires to a netlist network with 70 inputs and 52 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.24.5.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:       32
+ABC RESULTS:            ANDNOT cells:        4
+ABC RESULTS:               MUX cells:       54
+ABC RESULTS:              NAND cells:       18
+ABC RESULTS:               NOT cells:        6
+ABC RESULTS:                OR cells:        5
+ABC RESULTS:             ORNOT cells:        1
+ABC RESULTS:              XNOR cells:       44
+ABC RESULTS:               XOR cells:       47
+ABC RESULTS:        internal signals:      205
+ABC RESULTS:           input signals:       70
+ABC RESULTS:          output signals:       52
+Removing temp directory.
+Removing global temp directory.
+
+2.25. Executing OPT pass (performing simple optimizations).
+
+2.25.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module crc_wide_frame.
+<suppressed ~16 debug messages>
+
+2.25.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\crc_wide_frame'.
+Computing hashes of 340 cells of `\crc_wide_frame'.
+Finding duplicate cells in `\crc_wide_frame'.
+Removed a total of 0 cells.
+
+2.25.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.25.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \crc_wide_frame..
+Removed 1 unused cells and 317 unused wires.
+<suppressed ~4 debug messages>
+
+2.25.5. Finished fast OPT passes.
+
+2.26. Executing HIERARCHY pass (managing design hierarchy).
+Attribute `top' found on module `crc_wide_frame'. Setting top module to crc_wide_frame.
+
+2.26.1. Analyzing design hierarchy..
+Top module:  \crc_wide_frame
+
+2.26.2. Analyzing design hierarchy..
+Top module:  \crc_wide_frame
+Removed 0 unused modules.
+
+2.27. Printing statistics.
+
+=== crc_wide_frame ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      281 wires
+     1338 wire bits
+       71 public wires
+      907 public wire bits
+       19 ports
+      103 port bits
+      339 cells
+        6   $_ANDNOT_
+       53   $_AND_
+       82   $_MUX_
+       19   $_NAND_
+        1   $_NOR_
+        9   $_NOT_
+        3   $_ORNOT_
+        8   $_OR_
+       59   $_SDFFE_PP0P_
+       52   $_XNOR_
+       47   $_XOR_
+
+2.28. Executing CHECK pass (checking for obvious problems).
+Checking module crc_wide_frame...
+Found and reported 0 problems.
+
+3. Executing CHECK pass (checking for obvious problems).
+Checking module crc_wide_frame...
+Found and reported 0 problems.
+
+4. Printing statistics.
+
+=== crc_wide_frame ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      281 wires
+     1338 wire bits
+       71 public wires
+      907 public wire bits
+       19 ports
+      103 port bits
+      339 cells
+        6   $_ANDNOT_
+       53   $_AND_
+       82   $_MUX_
+       19   $_NAND_
+        1   $_NOR_
+        9   $_NOT_
+        3   $_ORNOT_
+        8   $_OR_
+       59   $_SDFFE_PP0P_
+       52   $_XNOR_
+       47   $_XOR_
+
+5. Executing Verilog backend.
+
+5.1. Executing BMUXMAP pass.
+
+5.2. Executing DEMUXMAP pass.
+Dumping module `\crc_wide_frame'.
+
+End of script. Logfile hash: 615230787b
+Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)
+Time spent: 1% 25x opt_expr (0 sec), 1% 21x opt_clean (0 sec), ...
