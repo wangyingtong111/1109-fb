@@ -12,6 +12,10 @@ build
 dist
 test/*
 !test/*.py
+!test/fractional/
+!test/fractional/*.py
+!test/fractional/*.cpp
+!test/fractional/*.md
 !test/cpp
 !test/cpp/
 !test/issues/*.py
