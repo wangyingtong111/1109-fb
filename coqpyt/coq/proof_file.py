@@ -21,6 +21,7 @@ from coqpyt.coq.lsp.client import CoqLspClient
 from coqpyt.coq.structs import TermType, Step, Term, ProofStep, ProofTerm
 from coqpyt.coq.exceptions import *
 from coqpyt.coq.changes import *
+from coqpyt.coq.progress import ProofProgressReport, progress_from_goal_answer
 from coqpyt.coq.context import FileContext
 from coqpyt.coq.base_file import CoqFile
 
@@ -801,23 +802,7 @@ class ProofFile(CoqFile):
         return goals is not None and goals.goals is not None
 
     def __can_close_proof(self, goals: Optional[GoalAnswer]):
-        def empty_stack(stack):
-            # e.g. [([], [])]
-            for tuple in stack:
-                if len(tuple[0]) > 0 or len(tuple[1]) > 0:
-                    return False
-            return True
-
-        goals = goals.goals
-        if goals is None:
-            return False
-
-        return (
-            len(goals.goals) == 0
-            and empty_stack(goals.stack)
-            and len(goals.shelf) == 0
-            and goals.bullet is None
-        )
+        return progress_from_goal_answer(goals).can_close_with_qed
 
     def __is_proven(self, proof: ProofTerm) -> bool:
         if len(proof.steps) == 0:
@@ -909,6 +894,16 @@ class ProofFile(CoqFile):
             bool: True if the next step can be a [Qed].
         """
         return self.__can_close_proof(self.current_goals)
+
+    @property
+    def progress(self) -> ProofProgressReport:
+        """Structured progress at the current CoqPyt position.
+
+        Unlike :attr:`can_close_proof`, the report preserves active,
+        shelved, and given-up obligations and identifies the blocker that
+        prevents the kernel from accepting the proof with ``Qed``.
+        """
+        return progress_from_goal_answer(self.current_goals, "current")
 
     def exec(self, nsteps=1) -> List[Step]:
         sign = 1 if nsteps > 0 else -1

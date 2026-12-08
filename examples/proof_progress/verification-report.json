@@ -1,0 +1,1180 @@
+{
+  "ok": true,
+  "tool": "CoqPyt CoqLspClient + structured proof-progress",
+  "environment": {
+    "python": "3.11.2",
+    "platform": "linux",
+    "coq_lsp": "/home/runner/.nix-profile/bin/coq-lsp",
+    "coq_lsp_version": "0.2.4",
+    "coqc": "/home/runner/.nix-profile/bin/coqc",
+    "coqc_version": "The Coq Proof Assistant, version 8.20.1",
+    "sample_dir": "/home/runner/task74935-attempt003-full/examples/proof_progress",
+    "workdir": "/tmp/coq-progress-sample-y1imkiwq"
+  },
+  "caller_conclusions": {
+    "main_active_stop": "ACTIVE_GOALS",
+    "main_shelved_stop": "SHELVED_OBLIGATIONS_RECOVERABLE",
+    "main_ready_stop": "READY_TO_CLOSE_WITH_QED",
+    "retrieved_main_proof": "RETRIEVED_SHELF_AND_QED_KERNEL_CHECKED",
+    "abandoned_subgoal": "ABANDONED_GIVEN_UP_ONLY_ADMITTED",
+    "proactive_exit": "PROACTIVE_SESSION_EXIT_WITH_ACTIVE_GOALS",
+    "successor_coqc_reference": "INDEPENDENT_COQC_SUCCESS"
+  },
+  "three_stops": {
+    "active": {
+      "checkpoint_id": "main-active",
+      "status": "active_goals",
+      "can_close_with_qed": false,
+      "kernel_blockers": [
+        "active:0 < 1 /\\ 1 = 1"
+      ],
+      "primary_blocker": {
+        "kind": "active",
+        "index": 0,
+        "goal_text": "0 < 1 /\\ 1 = 1",
+        "goal_type": "0 < 1 /\\ 1 = 1",
+        "hypotheses": [],
+        "stack_depth": null,
+        "stack_side": null,
+        "recoverable": false
+      },
+      "obligations": [
+        {
+          "kind": "active",
+          "index": 0,
+          "goal_text": "0 < 1 /\\ 1 = 1",
+          "goal_type": "0 < 1 /\\ 1 = 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": false
+        }
+      ],
+      "active_obligations": [
+        {
+          "kind": "active",
+          "index": 0,
+          "goal_text": "0 < 1 /\\ 1 = 1",
+          "goal_type": "0 < 1 /\\ 1 = 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": false
+        }
+      ],
+      "shelved_obligations": [],
+      "given_up_obligations": [],
+      "focus_bullet": null,
+      "position": {
+        "line": 10,
+        "character": 2
+      },
+      "messages": [],
+      "error": null
+    },
+    "shelved": {
+      "checkpoint_id": "main-shelved",
+      "status": "shelved_obligations",
+      "can_close_with_qed": false,
+      "kernel_blockers": [
+        "shelf:0 < 1"
+      ],
+      "primary_blocker": {
+        "kind": "shelf",
+        "index": 0,
+        "goal_text": "0 < 1",
+        "goal_type": "0 < 1",
+        "hypotheses": [],
+        "stack_depth": null,
+        "stack_side": null,
+        "recoverable": true
+      },
+      "obligations": [
+        {
+          "kind": "shelf",
+          "index": 0,
+          "goal_text": "0 < 1",
+          "goal_type": "0 < 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": true
+        }
+      ],
+      "active_obligations": [],
+      "shelved_obligations": [
+        {
+          "kind": "shelf",
+          "index": 0,
+          "goal_text": "0 < 1",
+          "goal_type": "0 < 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": true
+        }
+      ],
+      "given_up_obligations": [],
+      "focus_bullet": null,
+      "position": {
+        "line": 13,
+        "character": 2
+      },
+      "messages": [],
+      "error": null
+    },
+    "ready": {
+      "checkpoint_id": "main-ready",
+      "status": "ready_to_close",
+      "can_close_with_qed": true,
+      "kernel_blockers": [],
+      "primary_blocker": null,
+      "obligations": [],
+      "active_obligations": [],
+      "shelved_obligations": [],
+      "given_up_obligations": [],
+      "focus_bullet": null,
+      "position": {
+        "line": 15,
+        "character": 0
+      },
+      "messages": [],
+      "error": null
+    }
+  },
+  "main_session": {
+    "uri": "file:///tmp/coq-progress-sample-y1imkiwq/exists_progress.v",
+    "document_spans": 17,
+    "document_completed": [
+      "Yes"
+    ],
+    "diagnostics": [
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.ltac is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.number_string_notation is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.tauto is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.cc is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.firstorder is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 4,
+        "message": "exists_deferred_witness is defined"
+      },
+      {
+        "severity": 4,
+        "message": "exists_progress_checkpoint_ready is defined"
+      }
+    ],
+    "checkpoints": {
+      "main-active": {
+        "checkpoint_id": "main-active",
+        "status": "active_goals",
+        "can_close_with_qed": false,
+        "kernel_blockers": [
+          "active:0 < 1 /\\ 1 = 1"
+        ],
+        "primary_blocker": {
+          "kind": "active",
+          "index": 0,
+          "goal_text": "0 < 1 /\\ 1 = 1",
+          "goal_type": "0 < 1 /\\ 1 = 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": false
+        },
+        "obligations": [
+          {
+            "kind": "active",
+            "index": 0,
+            "goal_text": "0 < 1 /\\ 1 = 1",
+            "goal_type": "0 < 1 /\\ 1 = 1",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": false
+          }
+        ],
+        "active_obligations": [
+          {
+            "kind": "active",
+            "index": 0,
+            "goal_text": "0 < 1 /\\ 1 = 1",
+            "goal_type": "0 < 1 /\\ 1 = 1",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": false
+          }
+        ],
+        "shelved_obligations": [],
+        "given_up_obligations": [],
+        "focus_bullet": null,
+        "position": {
+          "line": 10,
+          "character": 2
+        },
+        "messages": [],
+        "error": null
+      },
+      "main-shelved": {
+        "checkpoint_id": "main-shelved",
+        "status": "shelved_obligations",
+        "can_close_with_qed": false,
+        "kernel_blockers": [
+          "shelf:0 < 1"
+        ],
+        "primary_blocker": {
+          "kind": "shelf",
+          "index": 0,
+          "goal_text": "0 < 1",
+          "goal_type": "0 < 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": true
+        },
+        "obligations": [
+          {
+            "kind": "shelf",
+            "index": 0,
+            "goal_text": "0 < 1",
+            "goal_type": "0 < 1",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": true
+          }
+        ],
+        "active_obligations": [],
+        "shelved_obligations": [
+          {
+            "kind": "shelf",
+            "index": 0,
+            "goal_text": "0 < 1",
+            "goal_type": "0 < 1",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": true
+          }
+        ],
+        "given_up_obligations": [],
+        "focus_bullet": null,
+        "position": {
+          "line": 13,
+          "character": 2
+        },
+        "messages": [],
+        "error": null
+      },
+      "main-ready": {
+        "checkpoint_id": "main-ready",
+        "status": "ready_to_close",
+        "can_close_with_qed": true,
+        "kernel_blockers": [],
+        "primary_blocker": null,
+        "obligations": [],
+        "active_obligations": [],
+        "shelved_obligations": [],
+        "given_up_obligations": [],
+        "focus_bullet": null,
+        "position": {
+          "line": 15,
+          "character": 0
+        },
+        "messages": [],
+        "error": null
+      }
+    },
+    "positions": {
+      "main-active": {
+        "line": 10,
+        "character": 2
+      },
+      "main-shelved": {
+        "line": 13,
+        "character": 2
+      },
+      "main-ready": {
+        "line": 15,
+        "character": 0
+      }
+    },
+    "goal_requests": 3,
+    "checkpoint_replay_rpc_delta": 0,
+    "old_shelved_record_after_close": {
+      "checkpoint_id": "main-shelved",
+      "status": "shelved_obligations",
+      "can_close_with_qed": false,
+      "kernel_blockers": [
+        "shelf:0 < 1"
+      ],
+      "primary_blocker": {
+        "kind": "shelf",
+        "index": 0,
+        "goal_text": "0 < 1",
+        "goal_type": "0 < 1",
+        "hypotheses": [],
+        "stack_depth": null,
+        "stack_side": null,
+        "recoverable": true
+      },
+      "obligations": [
+        {
+          "kind": "shelf",
+          "index": 0,
+          "goal_text": "0 < 1",
+          "goal_type": "0 < 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": true
+        }
+      ],
+      "active_obligations": [],
+      "shelved_obligations": [
+        {
+          "kind": "shelf",
+          "index": 0,
+          "goal_text": "0 < 1",
+          "goal_type": "0 < 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": true
+        }
+      ],
+      "given_up_obligations": [],
+      "focus_bullet": null,
+      "position": {
+        "line": 13,
+        "character": 2
+      },
+      "messages": [],
+      "error": null
+    }
+  },
+  "abandon_session": {
+    "caller_conclusion": "ABANDONED_GIVEN_UP_ONLY_ADMITTED",
+    "checkpoint": {
+      "checkpoint_id": "abandon-given-up",
+      "status": "given_up_obligations",
+      "can_close_with_qed": false,
+      "kernel_blockers": [
+        "given_up:0 < 1"
+      ],
+      "primary_blocker": {
+        "kind": "given_up",
+        "index": 0,
+        "goal_text": "0 < 1",
+        "goal_type": "0 < 1",
+        "hypotheses": [],
+        "stack_depth": null,
+        "stack_side": null,
+        "recoverable": false
+      },
+      "obligations": [
+        {
+          "kind": "given_up",
+          "index": 0,
+          "goal_text": "0 < 1",
+          "goal_type": "0 < 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": false
+        }
+      ],
+      "active_obligations": [],
+      "shelved_obligations": [],
+      "given_up_obligations": [
+        {
+          "kind": "given_up",
+          "index": 0,
+          "goal_text": "0 < 1",
+          "goal_type": "0 < 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": false
+        }
+      ],
+      "focus_bullet": null,
+      "position": {
+        "line": 12,
+        "character": 0
+      },
+      "messages": [],
+      "error": null
+    },
+    "position": {
+      "line": 12,
+      "character": 0
+    },
+    "document_spans": 11,
+    "document_completed": [
+      "Yes"
+    ],
+    "diagnostics": [
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.ltac is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.number_string_notation is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.tauto is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.cc is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 2,
+        "message": "Serlib plugin: coq-lsp.serlib.firstorder is not available.\nIncremental checking for commands in this plugin will be impacted."
+      },
+      {
+        "severity": 4,
+        "message": "exists_abandoned_side_goal is declared"
+      }
+    ],
+    "goal_requests": 1
+  },
+  "lifecycle": {
+    "exit": {
+      "caller_conclusion": "PROACTIVE_SESSION_EXIT_WITH_ACTIVE_GOALS",
+      "checkpoint": {
+        "checkpoint_id": "proactive-exit-active",
+        "status": "active_goals",
+        "can_close_with_qed": false,
+        "kernel_blockers": [
+          "active:2 + 2 = 4"
+        ],
+        "primary_blocker": {
+          "kind": "active",
+          "index": 0,
+          "goal_text": "2 + 2 = 4",
+          "goal_type": "2 + 2 = 4",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": false
+        },
+        "obligations": [
+          {
+            "kind": "active",
+            "index": 0,
+            "goal_text": "2 + 2 = 4",
+            "goal_type": "2 + 2 = 4",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": false
+          }
+        ],
+        "active_obligations": [
+          {
+            "kind": "active",
+            "index": 0,
+            "goal_text": "2 + 2 = 4",
+            "goal_type": "2 + 2 = 4",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": false
+          }
+        ],
+        "shelved_obligations": [],
+        "given_up_obligations": [],
+        "focus_bullet": null,
+        "position": {
+          "line": 2,
+          "character": 2
+        },
+        "messages": [],
+        "error": null
+      },
+      "position": {
+        "line": 2,
+        "character": 2
+      },
+      "document_spans": 5,
+      "document_completed": [
+        "Yes"
+      ],
+      "diagnostics": [
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.ltac is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.number_string_notation is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.tauto is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.cc is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.firstorder is not available.\nIncremental checking for commands in this plugin will be impacted."
+        }
+      ],
+      "goal_requests": 1,
+      "closed": true
+    },
+    "next_short_theorem": {
+      "checkpoint": {
+        "checkpoint_id": "next-ready",
+        "status": "ready_to_close",
+        "can_close_with_qed": true,
+        "kernel_blockers": [],
+        "primary_blocker": null,
+        "obligations": [],
+        "active_obligations": [],
+        "shelved_obligations": [],
+        "given_up_obligations": [],
+        "focus_bullet": null,
+        "position": {
+          "line": 5,
+          "character": 0
+        },
+        "messages": [],
+        "error": null
+      },
+      "position": {
+        "line": 5,
+        "character": 0
+      },
+      "document_spans": 6,
+      "document_completed": [
+        "Yes"
+      ],
+      "diagnostics": [
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.ltac is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.number_string_notation is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.tauto is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.cc is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.firstorder is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 4,
+          "message": "next_short_theorem is defined"
+        }
+      ],
+      "goal_requests": 1,
+      "elapsed_ms": 16929,
+      "new_session_after_close": true
+    }
+  },
+  "independent_coqc": {
+    "exists_progress": {
+      "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/exists_progress.v",
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "",
+      "elapsed_ms": 8192
+    },
+    "successor_reference": {
+      "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/successor_reference.v",
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "",
+      "elapsed_ms": 5797
+    },
+    "abandon_progress": {
+      "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/abandon_progress.v",
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "",
+      "elapsed_ms": 4621
+    },
+    "proactive_exit": {
+      "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/proactive_exit.v",
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "",
+      "elapsed_ms": 11099
+    },
+    "next_short_theorem": {
+      "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/next_short_theorem.v",
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "",
+      "elapsed_ms": 12542
+    }
+  },
+  "assertions": [
+    {
+      "name": "main active stop has a foreground 0 < 1 obligation",
+      "passed": true,
+      "detail": {
+        "report": {
+          "checkpoint_id": "main-active",
+          "status": "active_goals",
+          "can_close_with_qed": false,
+          "kernel_blockers": [
+            "active:0 < 1 /\\ 1 = 1"
+          ],
+          "primary_blocker": {
+            "kind": "active",
+            "index": 0,
+            "goal_text": "0 < 1 /\\ 1 = 1",
+            "goal_type": "0 < 1 /\\ 1 = 1",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": false
+          },
+          "obligations": [
+            {
+              "kind": "active",
+              "index": 0,
+              "goal_text": "0 < 1 /\\ 1 = 1",
+              "goal_type": "0 < 1 /\\ 1 = 1",
+              "hypotheses": [],
+              "stack_depth": null,
+              "stack_side": null,
+              "recoverable": false
+            }
+          ],
+          "active_obligations": [
+            {
+              "kind": "active",
+              "index": 0,
+              "goal_text": "0 < 1 /\\ 1 = 1",
+              "goal_type": "0 < 1 /\\ 1 = 1",
+              "hypotheses": [],
+              "stack_depth": null,
+              "stack_side": null,
+              "recoverable": false
+            }
+          ],
+          "shelved_obligations": [],
+          "given_up_obligations": [],
+          "focus_bullet": null,
+          "position": {
+            "line": 10,
+            "character": 2
+          },
+          "messages": [],
+          "error": null
+        },
+        "position": {
+          "line": 10,
+          "character": 2
+        },
+        "anchor": "exists 1.",
+        "candidate_count": 1
+      }
+    },
+    {
+      "name": "main shelved stop has empty active area and one recoverable obligation",
+      "passed": true,
+      "detail": {
+        "report": {
+          "checkpoint_id": "main-shelved",
+          "status": "shelved_obligations",
+          "can_close_with_qed": false,
+          "kernel_blockers": [
+            "shelf:0 < 1"
+          ],
+          "primary_blocker": {
+            "kind": "shelf",
+            "index": 0,
+            "goal_text": "0 < 1",
+            "goal_type": "0 < 1",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": true
+          },
+          "obligations": [
+            {
+              "kind": "shelf",
+              "index": 0,
+              "goal_text": "0 < 1",
+              "goal_type": "0 < 1",
+              "hypotheses": [],
+              "stack_depth": null,
+              "stack_side": null,
+              "recoverable": true
+            }
+          ],
+          "active_obligations": [],
+          "shelved_obligations": [
+            {
+              "kind": "shelf",
+              "index": 0,
+              "goal_text": "0 < 1",
+              "goal_type": "0 < 1",
+              "hypotheses": [],
+              "stack_depth": null,
+              "stack_side": null,
+              "recoverable": true
+            }
+          ],
+          "given_up_obligations": [],
+          "focus_bullet": null,
+          "position": {
+            "line": 13,
+            "character": 2
+          },
+          "messages": [],
+          "error": null
+        },
+        "position": {
+          "line": 13,
+          "character": 2
+        },
+        "anchor": "- reflexivity.",
+        "candidate_count": 1
+      }
+    },
+    {
+      "name": "main ready stop can close with Qed and has no blockers",
+      "passed": true,
+      "detail": {
+        "report": {
+          "checkpoint_id": "main-ready",
+          "status": "ready_to_close",
+          "can_close_with_qed": true,
+          "kernel_blockers": [],
+          "primary_blocker": null,
+          "obligations": [],
+          "active_obligations": [],
+          "shelved_obligations": [],
+          "given_up_obligations": [],
+          "focus_bullet": null,
+          "position": {
+            "line": 15,
+            "character": 0
+          },
+          "messages": [],
+          "error": null
+        },
+        "position": {
+          "line": 15,
+          "character": 0
+        },
+        "anchor": "repeat constructor.",
+        "candidate_count": 1
+      }
+    },
+    {
+      "name": "main Coq document completed without severity-one diagnostics",
+      "passed": true,
+      "detail": {
+        "span_count": 17,
+        "completion": [
+          "Yes"
+        ],
+        "diagnostics": [
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.ltac is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.number_string_notation is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.tauto is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.cc is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.firstorder is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 4,
+            "message": "exists_deferred_witness is defined"
+          },
+          {
+            "severity": 4,
+            "message": "exists_progress_checkpoint_ready is defined"
+          }
+        ]
+      }
+    },
+    {
+      "name": "repeated checkpoint reads do not issue Coq goal requests",
+      "passed": true,
+      "detail": {
+        "goal_requests": 3,
+        "replay_request_delta": 0,
+        "replays": 3
+      }
+    },
+    {
+      "name": "each main stop is resolved at its first anchored position",
+      "passed": true,
+      "detail": {
+        "active_candidates": 1,
+        "shelved_candidates": 1,
+        "ready_candidates": 1
+      }
+    },
+    {
+      "name": "old shelved record remains historical after session close",
+      "passed": true,
+      "detail": {
+        "checkpoint_id": "main-shelved",
+        "status": "shelved_obligations",
+        "can_close_with_qed": false,
+        "kernel_blockers": [
+          "shelf:0 < 1"
+        ],
+        "primary_blocker": {
+          "kind": "shelf",
+          "index": 0,
+          "goal_text": "0 < 1",
+          "goal_type": "0 < 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": true
+        },
+        "obligations": [
+          {
+            "kind": "shelf",
+            "index": 0,
+            "goal_text": "0 < 1",
+            "goal_type": "0 < 1",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": true
+          }
+        ],
+        "active_obligations": [],
+        "shelved_obligations": [
+          {
+            "kind": "shelf",
+            "index": 0,
+            "goal_text": "0 < 1",
+            "goal_type": "0 < 1",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": true
+          }
+        ],
+        "given_up_obligations": [],
+        "focus_bullet": null,
+        "position": {
+          "line": 13,
+          "character": 2
+        },
+        "messages": [],
+        "error": null
+      }
+    },
+    {
+      "name": "old checkpoint replay is stable",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "abandoned checkpoint is a non-recoverable given_up blocker",
+      "passed": true,
+      "detail": {
+        "report": {
+          "checkpoint_id": "abandon-given-up",
+          "status": "given_up_obligations",
+          "can_close_with_qed": false,
+          "kernel_blockers": [
+            "given_up:0 < 1"
+          ],
+          "primary_blocker": {
+            "kind": "given_up",
+            "index": 0,
+            "goal_text": "0 < 1",
+            "goal_type": "0 < 1",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": false
+          },
+          "obligations": [
+            {
+              "kind": "given_up",
+              "index": 0,
+              "goal_text": "0 < 1",
+              "goal_type": "0 < 1",
+              "hypotheses": [],
+              "stack_depth": null,
+              "stack_side": null,
+              "recoverable": false
+            }
+          ],
+          "active_obligations": [],
+          "shelved_obligations": [],
+          "given_up_obligations": [
+            {
+              "kind": "given_up",
+              "index": 0,
+              "goal_text": "0 < 1",
+              "goal_type": "0 < 1",
+              "hypotheses": [],
+              "stack_depth": null,
+              "stack_side": null,
+              "recoverable": false
+            }
+          ],
+          "focus_bullet": null,
+          "position": {
+            "line": 12,
+            "character": 0
+          },
+          "messages": [],
+          "error": null
+        },
+        "position": {
+          "line": 12,
+          "character": 0
+        },
+        "anchor": "- reflexivity.",
+        "candidate_count": 1
+      }
+    },
+    {
+      "name": "abandoned fixture has no fatal LSP diagnostic before Admitted",
+      "passed": true,
+      "detail": [
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.ltac is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.number_string_notation is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.tauto is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.cc is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 2,
+          "message": "Serlib plugin: coq-lsp.serlib.firstorder is not available.\nIncremental checking for commands in this plugin will be impacted."
+        },
+        {
+          "severity": 4,
+          "message": "exists_abandoned_side_goal is declared"
+        }
+      ]
+    },
+    {
+      "name": "proactive exit returns distinct active-goal conclusion",
+      "passed": true,
+      "detail": {
+        "report": {
+          "checkpoint_id": "proactive-exit-active",
+          "status": "active_goals",
+          "can_close_with_qed": false,
+          "kernel_blockers": [
+            "active:2 + 2 = 4"
+          ],
+          "primary_blocker": {
+            "kind": "active",
+            "index": 0,
+            "goal_text": "2 + 2 = 4",
+            "goal_type": "2 + 2 = 4",
+            "hypotheses": [],
+            "stack_depth": null,
+            "stack_side": null,
+            "recoverable": false
+          },
+          "obligations": [
+            {
+              "kind": "active",
+              "index": 0,
+              "goal_text": "2 + 2 = 4",
+              "goal_type": "2 + 2 = 4",
+              "hypotheses": [],
+              "stack_depth": null,
+              "stack_side": null,
+              "recoverable": false
+            }
+          ],
+          "active_obligations": [
+            {
+              "kind": "active",
+              "index": 0,
+              "goal_text": "2 + 2 = 4",
+              "goal_type": "2 + 2 = 4",
+              "hypotheses": [],
+              "stack_depth": null,
+              "stack_side": null,
+              "recoverable": false
+            }
+          ],
+          "shelved_obligations": [],
+          "given_up_obligations": [],
+          "focus_bullet": null,
+          "position": {
+            "line": 2,
+            "character": 2
+          },
+          "messages": [],
+          "error": null
+        },
+        "position": {
+          "line": 2,
+          "character": 2
+        },
+        "anchor": "intros.",
+        "candidate_count": 1
+      }
+    },
+    {
+      "name": "new CoqPyt session starts and verifies next short theorem after close",
+      "passed": true,
+      "detail": {
+        "report": {
+          "checkpoint_id": "next-ready",
+          "status": "ready_to_close",
+          "can_close_with_qed": true,
+          "kernel_blockers": [],
+          "primary_blocker": null,
+          "obligations": [],
+          "active_obligations": [],
+          "shelved_obligations": [],
+          "given_up_obligations": [],
+          "focus_bullet": null,
+          "position": {
+            "line": 5,
+            "character": 0
+          },
+          "messages": [],
+          "error": null
+        },
+        "diagnostics": [
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.ltac is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.number_string_notation is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.tauto is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.cc is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 2,
+            "message": "Serlib plugin: coq-lsp.serlib.firstorder is not available.\nIncremental checking for commands in this plugin will be impacted."
+          },
+          {
+            "severity": 4,
+            "message": "next_short_theorem is defined"
+          }
+        ],
+        "elapsed_ms": 16929
+      }
+    },
+    {
+      "name": "independent coqc accepts main existence lemma",
+      "passed": true,
+      "detail": {
+        "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/exists_progress.v",
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "elapsed_ms": 8192
+      }
+    },
+    {
+      "name": "independent coqc accepts successor referencing main lemma",
+      "passed": true,
+      "detail": {
+        "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/successor_reference.v",
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "elapsed_ms": 5797
+      }
+    },
+    {
+      "name": "independent coqc accepts abandoned admitted fixture",
+      "passed": true,
+      "detail": {
+        "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/abandon_progress.v",
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "elapsed_ms": 4621
+      }
+    },
+    {
+      "name": "independent coqc accepts proactive-exit fixture source",
+      "passed": true,
+      "detail": {
+        "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/proactive_exit.v",
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "elapsed_ms": 11099
+      }
+    },
+    {
+      "name": "independent coqc accepts next short theorem",
+      "passed": true,
+      "detail": {
+        "command": "/home/runner/.nix-profile/bin/coqc -Q /tmp/coq-progress-sample-y1imkiwq ProofProgress /tmp/coq-progress-sample-y1imkiwq/next_short_theorem.v",
+        "returncode": 0,
+        "stdout": "",
+        "stderr": "",
+        "elapsed_ms": 12542
+      }
+    }
+  ]
+}

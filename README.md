@@ -25,6 +25,7 @@ If you use CoqPyt in an article, please cite:
 - [Usage](#usage)
     - [Interaction with Coq](#interaction-with-coq)
     - [Proof Modification](#proof-modification)
+    - [Proof Progress Checkpoints](#proof-progress-checkpoints)
 - [Tests](#tests)
 - [Contributing](#contributing)
 - [Credits](#credits)
@@ -223,6 +224,45 @@ with ProofFile(os.path.join(os.getcwd(), "examples/readme.v")) as proof_file:
             # Some batch of changes was invalid
             # Rollback is automatic, so no rollback needed
             print("Proof attempt not valid.")
+```
+
+### Proof Progress Checkpoints
+
+`ProofFile.can_close_proof` is a boolean and cannot distinguish an active goal,
+a goal on Coq's shelf that can be recovered with `Unshelve`, and a goal given up
+with `give_up`/`Admitted`.  Use `ProofFile.progress` for the structured report:
+
+```py
+from coqpyt.coq.progress import ProgressStatus
+
+report = proof_file.progress
+if report.status == ProgressStatus.SHELVED_OBLIGATIONS:
+    blocker = report.shelved_obligations[0]
+elif report.status == ProgressStatus.GIVEN_UP_OBLIGATIONS:
+    blocker = report.given_up_obligations[0]
+else:
+    blocker = report.primary_blocker
+
+print(report.status, report.kernel_blockers)
+```
+
+`ProofProgressTracker` stores immutable named observations so an old checkpoint
+can be replayed after the live proof moves on without another `proof/goals`
+request.  The end-to-end existence, shelf-retrieval, abandonment, proactive
+exit, new-session, and independent `coqc` reference sample is in
+[`examples/proof_progress`](examples/proof_progress/README.md); its recorded
+real `coq-lsp 0.2.4`/`coqc 8.20.1` result is in
+[`examples/proof_progress/verification-summary.json`](examples/proof_progress/verification-summary.json).
+
+The classification types can be imported directly:
+
+```py
+from coqpyt.coq.progress import (
+    ProgressStatus,
+    ProofProgressReport,
+    ProofProgressTracker,
+    progress_from_goal_answer,
+)
 ```
 
 ## Tests

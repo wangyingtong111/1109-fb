@@ -1,0 +1,113 @@
+{
+  "ok": true,
+  "verified_with": "real CoqPyt CoqLspClient sessions against coq-lsp 0.2.4 and independent coqc 8.20.1 in the prepared Linux Coq guest",
+  "environment": {
+    "python": "3.11.2",
+    "platform": "linux",
+    "coq_lsp": "/home/runner/.nix-profile/bin/coq-lsp",
+    "coq_lsp_version": "0.2.4",
+    "coqc": "/home/runner/.nix-profile/bin/coqc",
+    "coqc_version": "The Coq Proof Assistant, version 8.20.1",
+    "sample_dir": "/home/runner/task74935-attempt003-full/examples/proof_progress",
+    "workdir": "/tmp/coq-progress-sample-y1imkiwq"
+  },
+  "caller_conclusions": {
+    "main_active_stop": "ACTIVE_GOALS",
+    "main_shelved_stop": "SHELVED_OBLIGATIONS_RECOVERABLE",
+    "main_ready_stop": "READY_TO_CLOSE_WITH_QED",
+    "retrieved_main_proof": "RETRIEVED_SHELF_AND_QED_KERNEL_CHECKED",
+    "abandoned_subgoal": "ABANDONED_GIVEN_UP_ONLY_ADMITTED",
+    "proactive_exit": "PROACTIVE_SESSION_EXIT_WITH_ACTIVE_GOALS",
+    "successor_coqc_reference": "INDEPENDENT_COQC_SUCCESS"
+  },
+  "three_stops": {
+    "active": {
+      "status": "active_goals",
+      "can_close_with_qed": false,
+      "kernel_blockers": [
+        "active:0 < 1 /\\ 1 = 1"
+      ],
+      "position": {
+        "line": 10,
+        "character": 2
+      },
+      "obligations": [
+        {
+          "kind": "active",
+          "index": 0,
+          "goal_text": "0 < 1 /\\ 1 = 1",
+          "goal_type": "0 < 1 /\\ 1 = 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": false
+        }
+      ]
+    },
+    "shelved": {
+      "status": "shelved_obligations",
+      "can_close_with_qed": false,
+      "kernel_blockers": [
+        "shelf:0 < 1"
+      ],
+      "position": {
+        "line": 13,
+        "character": 2
+      },
+      "obligations": [
+        {
+          "kind": "shelf",
+          "index": 0,
+          "goal_text": "0 < 1",
+          "goal_type": "0 < 1",
+          "hypotheses": [],
+          "stack_depth": null,
+          "stack_side": null,
+          "recoverable": true
+        }
+      ]
+    },
+    "ready": {
+      "status": "ready_to_close",
+      "can_close_with_qed": true,
+      "kernel_blockers": [],
+      "position": {
+        "line": 15,
+        "character": 0
+      },
+      "obligations": []
+    }
+  },
+  "lifecycle_conclusions": {
+    "abandoned": "ABANDONED_GIVEN_UP_ONLY_ADMITTED",
+    "proactive_exit": "PROACTIVE_SESSION_EXIT_WITH_ACTIVE_GOALS",
+    "next_short_theorem_session_elapsed_ms": 16929,
+    "replay_rpc_delta": 0,
+    "main_goal_requests": 3
+  },
+  "independent_coqc": {
+    "exists_progress": {
+      "returncode": 0,
+      "elapsed_ms": 8192
+    },
+    "successor_reference": {
+      "returncode": 0,
+      "elapsed_ms": 5797
+    },
+    "abandon_progress": {
+      "returncode": 0,
+      "elapsed_ms": 4621
+    },
+    "proactive_exit": {
+      "returncode": 0,
+      "elapsed_ms": 11099
+    },
+    "next_short_theorem": {
+      "returncode": 0,
+      "elapsed_ms": 12542
+    }
+  },
+  "assertions_passed": 17,
+  "assertions_total": 17,
+  "failed_assertions": []
+}
