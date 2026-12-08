@@ -1,0 +1,13 @@
+native self-test: schwarz_native 1.0 (jacobi eigendecomposition)
+  [PASS] cavity pseudoinverse solve status
+  [PASS] cavity patch detected as rank 2/3
+  [PASS] cavity exact null eigenvalue
+  [PASS] minimum-norm correction has zero null mean
+  [PASS] normal patch full rank
+  [PASS] normal patch correction matches hand calculation
+  [PASS] bounds-checked scatter add
+  [PASS] out-of-range scatter index rejected
+  [PASS] null-space mean projection
+  [PASS] boundary flux kernel
+  [PASS] residual norm on exact solution is zero
+ALL NATIVE KERNEL CHECKS PASSED

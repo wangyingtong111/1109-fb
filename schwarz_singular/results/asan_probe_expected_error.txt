@@ -1,0 +1,6 @@
+=================================================================
+==21424==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x121f2a1a004c at pc 0x7ff7e31d13d0 bp 0x00bb9c13f910 sp 0x00bb9c13f958
+READ of size 4 at 0x121f2a1a004c thread T0
+    #0 0x7ff7e31d13cf in deliberate_overflow E:\GSB\lowlevel-formal-20261209\workspaces\74921\schwarz_singular\native/asan_probe.c:12:17
+    #1 0x7ff7e31d13cf in main E:\GSB\lowlevel-formal-20261209\workspaces\74921\schwarz_singular\native/asan_probe.c:18:12
+    #2 0x7ff7e31d1238 in __tmainCRTStartup /home/runner/work/llvm-mingw/llvm-mingw/mingw-w64/mingw-w64-crt/build-x86_64/../crt/crtexe.c:241:11

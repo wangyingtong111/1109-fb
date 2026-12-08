@@ -1,0 +1,166 @@
+{
+  "capacities_tested": [
+    3,
+    6
+  ],
+  "batch_runs": [
+    {
+      "regime": "matching",
+      "run": 0,
+      "capacity": 6,
+      "size": 6,
+      "peak_size": 6,
+      "hits": 354,
+      "misses": 6,
+      "evictions": 0,
+      "bound_respected": true
+    },
+    {
+      "regime": "matching",
+      "run": 1,
+      "capacity": 6,
+      "size": 6,
+      "peak_size": 6,
+      "hits": 354,
+      "misses": 6,
+      "evictions": 0,
+      "bound_respected": true
+    },
+    {
+      "regime": "matching",
+      "run": 2,
+      "capacity": 6,
+      "size": 6,
+      "peak_size": 6,
+      "hits": 354,
+      "misses": 6,
+      "evictions": 0,
+      "bound_respected": true
+    },
+    {
+      "regime": "matching",
+      "run": 3,
+      "capacity": 6,
+      "size": 6,
+      "peak_size": 6,
+      "hits": 354,
+      "misses": 6,
+      "evictions": 0,
+      "bound_respected": true
+    },
+    {
+      "regime": "matching",
+      "run": 4,
+      "capacity": 6,
+      "size": 6,
+      "peak_size": 6,
+      "hits": 354,
+      "misses": 6,
+      "evictions": 0,
+      "bound_respected": true
+    },
+    {
+      "regime": "matching",
+      "run": 5,
+      "capacity": 6,
+      "size": 6,
+      "peak_size": 6,
+      "hits": 354,
+      "misses": 6,
+      "evictions": 0,
+      "bound_respected": true
+    },
+    {
+      "regime": "matching",
+      "run": 6,
+      "capacity": 6,
+      "size": 6,
+      "peak_size": 6,
+      "hits": 354,
+      "misses": 6,
+      "evictions": 0,
+      "bound_respected": true
+    },
+    {
+      "regime": "matching",
+      "run": 7,
+      "capacity": 6,
+      "size": 6,
+      "peak_size": 6,
+      "hits": 354,
+      "misses": 6,
+      "evictions": 0,
+      "bound_respected": true
+    },
+    {
+      "regime": "undersized",
+      "run": 0,
+      "capacity": 3,
+      "size": 3,
+      "peak_size": 3,
+      "hits": 0,
+      "misses": 240,
+      "evictions": 237,
+      "bound_respected": true
+    },
+    {
+      "regime": "undersized",
+      "run": 1,
+      "capacity": 3,
+      "size": 3,
+      "peak_size": 3,
+      "hits": 0,
+      "misses": 240,
+      "evictions": 237,
+      "bound_respected": true
+    },
+    {
+      "regime": "undersized",
+      "run": 2,
+      "capacity": 3,
+      "size": 3,
+      "peak_size": 3,
+      "hits": 0,
+      "misses": 240,
+      "evictions": 237,
+      "bound_respected": true
+    },
+    {
+      "regime": "undersized",
+      "run": 3,
+      "capacity": 3,
+      "size": 3,
+      "peak_size": 3,
+      "hits": 0,
+      "misses": 240,
+      "evictions": 237,
+      "bound_respected": true
+    },
+    {
+      "regime": "undersized",
+      "run": 4,
+      "capacity": 3,
+      "size": 3,
+      "peak_size": 3,
+      "hits": 0,
+      "misses": 240,
+      "evictions": 237,
+      "bound_respected": true
+    },
+    {
+      "regime": "undersized",
+      "run": 5,
+      "capacity": 3,
+      "size": 3,
+      "peak_size": 3,
+      "hits": 0,
+      "misses": 240,
+      "evictions": 237,
+      "bound_respected": true
+    }
+  ],
+  "observed_peak": 6,
+  "peak_bounded_by_capacity": true,
+  "lru_eviction_observed": true,
+  "no_growth_with_overlap": true
+}

@@ -1,0 +1,77 @@
+{
+  "native": {
+    "loaded": true,
+    "path": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74921\\schwarz_singular\\build\\schwarz_native.dll",
+    "version": "schwarz_native 1.0 (jacobi eigendecomposition)"
+  },
+  "baseline": {
+    "iterations": 95,
+    "converged": true,
+    "final_relative_residual": 8.658159275708592e-12,
+    "final_relative_error": 8.628343161446968e-13,
+    "relative_error_below_1e-6": true,
+    "singular_patches": [
+      "P0"
+    ],
+    "singular_explanations": [
+      "P0: RANK DEFICIENT 2/3, null-space component norm 6.928203e-01 (modes [-6.928e-01]), pseudoinverse correction accepted with zero-null gauge; the missing constant mode is not locally determinable"
+    ],
+    "boundary_flux_solution": -5.199999999882257,
+    "boundary_flux_reference": -5.200000000000131,
+    "boundary_value_preserved": true,
+    "cavity_nodes": [
+      0,
+      1,
+      2
+    ],
+    "solution": [
+      1215.0249999991815,
+      1214.874999999182,
+      1214.6749999991823,
+      14.674999999618267,
+      14.208333332980725,
+      13.574999999676518,
+      12.64166666637231,
+      10.50833333311747,
+      7.974999999862633,
+      4.9749999999411285,
+      3.7999999999705643,
+      2.5
+    ],
+    "reference": [
+      1215.025000000142,
+      1214.8750000001419,
+      1214.6750000001418,
+      14.675000000000471,
+      14.208333333333757,
+      13.575000000000378,
+      12.641666666666998,
+      10.508333333333574,
+      7.975000000000153,
+      4.975000000000065,
+      3.8000000000000327,
+      2.5
+    ]
+  },
+  "invariance_all_below_1e-6": true,
+  "transaction_semantics_ok": true,
+  "effective_range_audit": {
+    "p0_only_nodes": [
+      0
+    ],
+    "p0_p1_shared_nodes": [
+      1,
+      2
+    ],
+    "all_free_nodes_covered": true
+  },
+  "normal_region_not_corrupted": true,
+  "normal_region_residual_norm": 9.208869922935192e-11,
+  "cache_peak_bounded": true,
+  "observed_cache_peak": 6,
+  "cache_capacities_tested": [
+    3,
+    6
+  ],
+  "lru_eviction_observed": true
+}

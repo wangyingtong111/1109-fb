@@ -1,0 +1,570 @@
+[sweep   1 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 6.928203e-01 reason=ok
+[sweep   1 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep   1 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep   1 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep   1 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep   1 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep   2 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050271e-13 reason=ok
+[sweep   2 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep   2 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep   2 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep   2 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep   2 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep   3 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050414e-13 reason=ok
+[sweep   3 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep   3 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep   3 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep   3 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep   3 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep   4 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050416e-13 reason=ok
+[sweep   4 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep   4 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep   4 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep   4 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep   4 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep   5 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050416e-13 reason=ok
+[sweep   5 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep   5 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep   5 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep   5 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep   5 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep   6 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050417e-13 reason=ok
+[sweep   6 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep   6 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep   6 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep   6 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep   6 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep   7 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep   7 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep   7 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep   7 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep   7 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep   7 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep   8 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050417e-13 reason=ok
+[sweep   8 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep   8 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep   8 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep   8 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep   8 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep   9 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 4.200553e-13 reason=ok
+[sweep   9 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep   9 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep   9 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep   9 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep   9 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  10 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 4.200552e-13 reason=ok
+[sweep  10 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  10 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  10 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  10 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  10 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  11 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  11 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  11 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  11 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  11 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  11 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  12 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  12 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  12 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  12 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  12 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  12 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  13 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  13 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  13 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  13 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  13 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  13 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  14 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  14 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  14 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  14 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  14 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  14 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  15 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  15 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  15 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  15 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  15 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  15 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  16 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  16 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  16 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  16 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  16 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  16 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  17 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  17 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  17 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  17 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  17 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  17 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  18 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  18 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  18 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  18 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  18 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  18 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  19 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  19 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  19 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  19 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  19 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  19 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  20 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  20 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  20 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  20 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  20 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  20 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  21 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  21 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  21 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  21 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  21 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  21 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  22 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  22 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  22 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  22 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  22 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  22 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  23 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  23 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  23 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  23 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  23 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  23 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  24 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  24 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  24 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  24 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  24 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  24 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  25 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  25 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  25 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  25 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  25 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  25 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  26 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  26 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  26 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  26 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  26 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  26 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  27 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  27 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  27 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  27 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  27 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  27 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  28 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  28 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  28 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  28 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  28 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  28 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  29 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  29 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  29 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  29 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  29 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  29 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  30 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  30 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  30 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  30 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  30 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  30 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  31 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  31 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  31 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  31 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  31 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  31 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  32 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  32 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  32 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  32 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  32 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  32 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  33 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  33 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  33 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  33 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  33 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  33 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  34 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  34 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  34 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  34 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  34 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  34 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  35 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  35 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  35 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  35 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  35 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  35 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  36 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  36 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  36 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  36 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  36 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  36 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  37 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  37 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  37 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  37 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  37 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  37 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  38 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  38 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  38 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  38 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  38 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  38 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  39 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  39 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  39 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  39 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  39 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  39 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  40 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  40 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  40 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  40 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  40 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  40 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  41 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  41 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  41 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  41 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  41 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  41 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  42 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  42 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  42 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  42 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  42 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  42 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  43 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  43 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  43 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  43 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  43 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  43 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  44 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  44 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  44 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  44 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  44 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  44 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  45 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  45 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  45 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  45 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  45 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  45 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  46 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 4.200552e-13 reason=ok
+[sweep  46 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  46 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  46 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  46 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  46 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  47 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  47 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  47 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  47 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  47 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  47 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  48 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  48 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  48 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  48 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  48 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  48 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  49 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  49 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  49 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  49 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  49 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  49 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  50 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  50 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  50 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  50 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  50 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  50 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  51 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  51 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  51 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  51 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  51 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  51 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  52 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 6.301388e-13 reason=ok
+[sweep  52 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  52 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  52 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  52 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  52 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  53 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  53 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  53 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  53 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  53 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  53 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  54 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  54 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  54 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  54 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  54 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  54 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  55 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  55 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  55 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  55 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  55 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  55 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  56 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  56 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  56 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  56 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  56 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  56 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  57 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  57 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  57 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  57 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  57 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  57 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  58 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  58 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  58 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  58 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  58 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  58 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  59 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  59 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  59 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  59 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  59 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  59 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  60 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  60 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  60 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  60 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  60 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  60 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  61 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 6.301388e-13 reason=ok
+[sweep  61 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  61 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  61 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  61 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  61 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  62 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  62 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  62 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  62 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  62 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  62 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  63 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  63 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  63 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  63 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  63 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  63 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  64 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  64 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  64 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  64 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  64 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  64 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  65 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  65 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  65 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  65 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  65 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  65 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  66 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  66 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  66 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  66 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  66 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  66 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  67 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  67 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  67 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  67 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  67 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  67 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  68 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  68 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  68 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  68 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  68 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  68 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  69 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  69 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  69 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  69 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  69 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  69 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  70 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  70 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  70 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  70 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  70 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  70 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  71 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  71 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  71 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  71 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  71 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  71 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  72 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 6.826037e-13 reason=ok
+[sweep  72 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  72 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  72 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  72 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  72 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  73 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  73 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  73 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  73 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  73 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  73 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  74 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  74 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  74 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  74 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  74 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  74 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  75 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  75 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  75 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  75 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  75 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  75 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  76 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  76 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  76 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  76 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  76 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  76 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  77 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  77 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  77 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  77 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  77 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  77 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  78 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  78 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  78 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  78 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  78 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  78 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  79 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 6.826037e-13 reason=ok
+[sweep  79 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  79 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  79 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  79 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  79 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  80 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  80 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  80 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  80 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  80 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  80 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  81 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  81 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  81 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  81 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  81 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  81 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  82 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  82 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  82 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  82 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  82 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  82 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  83 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  83 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  83 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  83 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  83 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  83 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  84 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 6.826037e-13 reason=ok
+[sweep  84 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  84 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  84 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  84 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  84 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  85 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  85 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  85 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  85 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  85 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  85 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  86 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  86 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  86 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  86 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  86 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  86 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  87 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  87 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  87 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  87 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  87 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  87 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  88 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  88 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  88 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  88 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  88 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  88 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  89 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  89 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  89 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  89 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  89 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  89 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  90 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  90 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  90 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  90 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  90 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  90 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  91 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  91 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  91 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  91 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  91 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  91 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  92 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  92 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  92 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  92 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  92 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  92 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  93 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.050418e-13 reason=ok
+[sweep  93 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  93 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  93 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  93 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  93 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  94 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 1.575067e-13 reason=ok
+[sweep  94 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  94 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  94 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  94 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  94 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok
+[sweep  95 #0] OK  P0 nodes=[0, 1, 2] rank 2/3, unresolvable null component norm 6.301388e-13 reason=ok
+[sweep  95 #1] OK  P1 nodes=[1, 2, 3, 4] full rank 4/4 reason=ok
+[sweep  95 #2] OK  P2 nodes=[1, 2, 3, 4, 5] full rank 5/5 reason=ok
+[sweep  95 #3] OK  P3 nodes=[4, 5, 6, 7] full rank 4/4 reason=ok
+[sweep  95 #4] OK  P4 nodes=[7, 8, 9, 10] full rank 4/4 reason=ok
+[sweep  95 #5] OK  P5 nodes=[9, 10] full rank 2/2 reason=ok

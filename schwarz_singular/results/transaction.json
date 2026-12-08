@@ -1,0 +1,41 @@
+{
+  "committed_before_fault": [
+    "P0",
+    "P1"
+  ],
+  "rejected_patch": [
+    "P2"
+  ],
+  "changed_global_nodes": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "expected_changed_nodes": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "partial_effect_visible": true,
+  "rejected_patch_wrote": false,
+  "sweep_aborted_after_rejection": true,
+  "retries": [
+    {
+      "initial_guess": "zero",
+      "converged": true,
+      "relative_error": 8.628343161446968e-13,
+      "iterations": 95
+    },
+    {
+      "initial_guess": "warm",
+      "converged": true,
+      "relative_error": 4.408670191960075e-13,
+      "iterations": 95
+    }
+  ],
+  "retry_distinguishes_partial_effect": true
+}

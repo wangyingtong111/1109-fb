@@ -1,0 +1,75 @@
+{
+  "p0_only_nodes": [
+    0
+  ],
+  "p0_p1_shared_nodes": [
+    1,
+    2
+  ],
+  "p1_p2_near_coincident": [
+    5
+  ],
+  "all_free_nodes_covered": true,
+  "patch_rows": [
+    {
+      "patch": "P0",
+      "support_nodes": [
+        0,
+        1,
+        2
+      ],
+      "rank": 2,
+      "size": 3,
+      "singular": true,
+      "correction": [
+        -0.09999999999999991,
+        -0.04999999999999999,
+        0.1499999999999999
+      ],
+      "null_component_norm": 0.6928203230275508,
+      "smallest_eigenvalue": 1.9993164488231199e-16
+    },
+    {
+      "patch": "P1",
+      "support_nodes": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "rank": 4,
+      "size": 4,
+      "singular": false,
+      "correction": [
+        0.449725457570716,
+        0.8494509151414319,
+        0.30036605657237947,
+        0.2335163616195232
+      ],
+      "null_component_norm": 0.0,
+      "smallest_eigenvalue": 0.7646541858266268
+    },
+    {
+      "patch": "P2",
+      "support_nodes": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "rank": 5,
+      "size": 5,
+      "singular": false,
+      "correction": [
+        0.44999168330006656,
+        0.8499833666001332,
+        0.8333499667332007,
+        0.7666777555999117,
+        0.5333388777999558
+      ],
+      "null_component_norm": 0.0,
+      "smallest_eigenvalue": 0.594727529110042
+    }
+  ]
+}

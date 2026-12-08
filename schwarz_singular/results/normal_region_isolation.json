@@ -1,0 +1,19 @@
+{
+  "normal_region_nodes": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "normal_region_residual_norm": 9.208869922935192e-11,
+  "cavity_residual_norm": 1.032950265952225e-12,
+  "boundary_flux_solution": -5.199999999882257,
+  "boundary_flux_reference": -5.200000000000131,
+  "boundary_flux_relative_error": 2.2668021306169125e-11,
+  "normal_region_not_corrupted": true,
+  "final_relative_error": 8.628343161446968e-13
+}
