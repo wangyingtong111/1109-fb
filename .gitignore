@@ -1,5 +1,6 @@
 a.out
 *.a
+tests/sample_c_app/diagnostic.exe
 build
 dist
 .DS_Store

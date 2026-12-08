@@ -6,13 +6,18 @@ structured output.
 import logging
 import shutil
 import subprocess
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 from pygdbmi.constants import (
     DEFAULT_GDB_TIMEOUT_SEC,
     DEFAULT_TIME_TO_CHECK_FOR_ADDITIONAL_OUTPUT_SEC,
 )
 from pygdbmi.IoManager import IoManager
+from pygdbmi.rawcapture import (
+    DEFAULT_MAX_PENDING_BYTES,
+    DEFAULT_MAX_RAW_BYTES,
+    DEFAULT_MAX_RAW_RECORDS,
+)
 
 
 __all__ = ["GdbController"]
@@ -27,6 +32,10 @@ class GdbController:
         self,
         command: Optional[List[str]] = None,
         time_to_check_for_additional_output_sec: float = DEFAULT_TIME_TO_CHECK_FOR_ADDITIONAL_OUTPUT_SEC,
+        max_pending_bytes: Optional[int] = DEFAULT_MAX_PENDING_BYTES,
+        max_raw_records: Optional[int] = DEFAULT_MAX_RAW_RECORDS,
+        max_raw_bytes: Optional[int] = DEFAULT_MAX_RAW_BYTES,
+        encoding: str = "utf-8",
     ) -> None:
         """
         Run gdb as a subprocess. Send commands and receive structured output.
@@ -35,6 +44,11 @@ class GdbController:
         Args:
             command: Command to run in shell to spawn new gdb subprocess
             time_to_check_for_additional_output_sec: When parsing responses, wait this amout of time before exiting (exits before timeout is reached to save time). If <= 0, full timeout time is used.
+            max_pending_bytes: Maximum bytes buffered for one unfinished stream
+                record, or None for no limit.
+            max_raw_records: Maximum retained raw evidence records, or None.
+            max_raw_bytes: Maximum retained raw evidence bytes, or None.
+            encoding: Encoding used to decode stream and payload bytes.
         Returns:
             New GdbController object
         """
@@ -52,6 +66,10 @@ class GdbController:
         self.time_to_check_for_additional_output_sec = (
             time_to_check_for_additional_output_sec
         )
+        self.max_pending_bytes = max_pending_bytes
+        self.max_raw_records = max_raw_records
+        self.max_raw_bytes = max_raw_bytes
+        self.encoding = encoding
         self.gdb_process: Optional[subprocess.Popen] = None
         self._allow_overwrite_timeout_times = (
             self.time_to_check_for_additional_output_sec > 0
@@ -103,6 +121,10 @@ class GdbController:
             self.gdb_process.stdout,
             self.gdb_process.stderr,
             self.time_to_check_for_additional_output_sec,
+            self.max_pending_bytes,
+            self.max_raw_records,
+            self.max_raw_bytes,
+            self.encoding,
         )
         return self.gdb_process.pid
 
@@ -110,9 +132,12 @@ class GdbController:
         self,
         timeout_sec: float = DEFAULT_GDB_TIMEOUT_SEC,
         raise_error_on_timeout: bool = True,
+        include_raw: bool = False,
     ) -> List[Dict]:
         """Get gdb response. See IoManager.get_gdb_response() for details"""
-        return self.io_manager.get_gdb_response(timeout_sec, raise_error_on_timeout)
+        return self.io_manager.get_gdb_response(
+            timeout_sec, raise_error_on_timeout, include_raw
+        )
 
     def write(
         self,
@@ -120,15 +145,83 @@ class GdbController:
         timeout_sec: float = DEFAULT_GDB_TIMEOUT_SEC,
         raise_error_on_timeout: bool = True,
         read_response: bool = True,
+        include_raw: bool = False,
     ) -> List[Dict]:
         """Write command to gdb. See IoManager.write() for details"""
         return self.io_manager.write(
-            mi_cmd_to_write, timeout_sec, raise_error_on_timeout, read_response
+            mi_cmd_to_write,
+            timeout_sec,
+            raise_error_on_timeout,
+            read_response,
+            include_raw,
         )
+
+    def get_raw_records(
+        self,
+        after_sequence: int = 0,
+        limit: Optional[int] = None,
+        include_pending: bool = False,
+        streams: Optional[Sequence[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Return retained wire bytes and decoded payloads without consuming them."""
+
+        return self.io_manager.get_raw_records(
+            after_sequence=after_sequence,
+            limit=limit,
+            include_pending=include_pending,
+            streams=streams,
+        )
+
+    def get_raw_gdb_response(
+        self,
+        timeout_sec: float = DEFAULT_GDB_TIMEOUT_SEC,
+        raise_error_on_timeout: bool = True,
+        include_pending: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Read gdb once and return only the raw records produced by that read."""
+
+        next_sequence = self.io_manager.get_capture_status()["retained"][
+            "next_sequence"
+        ]
+        self.get_gdb_response(
+            timeout_sec=timeout_sec,
+            raise_error_on_timeout=raise_error_on_timeout,
+        )
+        return self.get_raw_records(
+            after_sequence=next_sequence - 1, include_pending=include_pending
+        )
+
+    def get_capture_status(self) -> Dict[str, Any]:
+        """Return byte-capture limits, retained evidence and stream status."""
+
+        return self.io_manager.get_capture_status()
+
+    def end_stream(
+        self, stream: str, reason: str = "eof", interrupted: bool = False
+    ) -> List[Dict[str, Any]]:
+        """End one stream and expose a permanently missing tail, if any."""
+
+        return self.io_manager.end_stream(stream, reason, interrupted)
+
+    def finalize_streams(
+        self, reason: str = "gdb-process-exited", interrupted: bool = True
+    ) -> List[Dict[str, Any]]:
+        """End all streams, for example when the target or gdb process ends."""
+
+        return self.io_manager.finalize(reason, interrupted)
 
     def exit(self) -> None:
         """Terminate gdb process"""
         if self.gdb_process:
+            try:
+                self.get_gdb_response(
+                    timeout_sec=0, raise_error_on_timeout=False
+                )
+            except (OSError, ValueError):
+                pass
+            self.io_manager.finalize(
+                reason="gdb-process-exited", interrupted=True
+            )
             self.gdb_process.terminate()
             self.gdb_process.wait()
             self.gdb_process.communicate()

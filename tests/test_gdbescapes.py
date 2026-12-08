@@ -3,7 +3,11 @@ from typing import Optional
 
 import pytest
 
-from pygdbmi.gdbescapes import advance_past_string_with_gdb_escapes, unescape
+from pygdbmi.gdbescapes import (
+    advance_past_string_with_gdb_escapes,
+    unescape,
+    unescape_to_bytes,
+)
 
 
 # Split a Unicode character into its UTF-8 bytes and encode each one as a 3-digit
@@ -47,6 +51,21 @@ def test_unescape(input_str: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "input_str, expected",
+    [
+        (GDB_ESCAPED_PIZZA, "\N{SLICE OF PIZZA}".encode()),
+        (r"literal\\n", b"literal\\n"),
+        (r"\377", b"\xff"),
+        (rf"{GDB_ESCAPED_SPACE}tab\t", b" tab\t"),
+    ],
+)
+def test_unescape_to_bytes(input_str: str, expected: bytes) -> None:
+    """Test byte-preserving unescaping independently of UTF-8 validation."""
+
+    assert unescape_to_bytes(input_str) == expected
+
+
+@pytest.mark.parametrize(
     "input_str, exc_message",
     [
         (r'"', "Unescaped quote found"),
@@ -65,6 +84,23 @@ def test_bad_string(input_str: str, exc_message: str) -> None:
     """Test the unescape function with invalid inputs"""
     with pytest.raises(ValueError, match=re.escape(exc_message)):
         unescape(input_str)
+
+
+@pytest.mark.parametrize(
+    "input_str, exc_message",
+    [
+        (r'x"y', "Unescaped quote found"),
+        (r"\777", "Invalid octal number"),
+        (r"\400", "Invalid octal number"),
+        (r"\X", "Invalid escape character"),
+        ("\\", "Invalid escape character at end"),
+    ],
+)
+def test_bad_bytes_string(input_str: str, exc_message: str) -> None:
+    """Test byte-preserving unescaping with invalid inputs."""
+
+    with pytest.raises(ValueError, match=re.escape(exc_message)):
+        unescape_to_bytes(input_str)
 
 
 @pytest.mark.parametrize(

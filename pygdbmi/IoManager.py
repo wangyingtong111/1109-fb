@@ -7,14 +7,19 @@ import os
 import select
 import time
 from pprint import pformat
-from typing import IO, Any, Dict, List, Optional, Tuple, Union
+from typing import IO, Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from pygdbmi import gdbmiparser
 from pygdbmi.constants import (
     DEFAULT_GDB_TIMEOUT_SEC,
     DEFAULT_TIME_TO_CHECK_FOR_ADDITIONAL_OUTPUT_SEC,
     USING_WINDOWS,
     GdbTimeoutError,
+)
+from pygdbmi.rawcapture import (
+    DEFAULT_MAX_PENDING_BYTES,
+    DEFAULT_MAX_RAW_BYTES,
+    DEFAULT_MAX_RAW_RECORDS,
+    RawStreamCapture,
 )
 
 
@@ -39,6 +44,10 @@ class IoManager:
         stdout: IO[bytes],
         stderr: Optional[IO[bytes]],
         time_to_check_for_additional_output_sec: float = DEFAULT_TIME_TO_CHECK_FOR_ADDITIONAL_OUTPUT_SEC,
+        max_pending_bytes: Optional[int] = DEFAULT_MAX_PENDING_BYTES,
+        max_raw_records: Optional[int] = DEFAULT_MAX_RAW_RECORDS,
+        max_raw_bytes: Optional[int] = DEFAULT_MAX_RAW_BYTES,
+        encoding: str = "utf-8",
     ) -> None:
         """
         Manage I/O for file objects created before calling this class
@@ -60,6 +69,13 @@ class IoManager:
         self.write_list = [self.stdin_fileno]
 
         self._incomplete_output: Dict[str, Any] = {"stdout": None, "stderr": None}
+        self.raw_capture = RawStreamCapture(
+            streams=self._incomplete_output,
+            max_pending_bytes=max_pending_bytes,
+            max_raw_records=max_raw_records,
+            max_raw_bytes=max_raw_bytes,
+            encoding=encoding,
+        )
         self.time_to_check_for_additional_output_sec = (
             time_to_check_for_additional_output_sec
         )
@@ -74,6 +90,7 @@ class IoManager:
         self,
         timeout_sec: float = DEFAULT_GDB_TIMEOUT_SEC,
         raise_error_on_timeout: bool = True,
+        include_raw: bool = False,
     ) -> List[Dict]:
         """Get response from GDB, and block while doing so. If GDB does not have any response ready to be read
         by timeout_sec, an exception is raised.
@@ -81,10 +98,14 @@ class IoManager:
         Args:
             timeout_sec: Maximum time to wait for reponse. Must be >= 0. Will return after
             raise_error_on_timeout: Whether an exception should be raised if no response was found after timeout_sec
+            include_raw: Add wire bytes, payload bytes and the full capture record
+                to each parsed response.
 
         Returns:
             List of parsed GDB responses, returned from gdbmiparser.parse_response, with the
-            additional key 'stream' which is either 'stdout' or 'stderr'
+            additional key 'stream' which is either 'stdout' or 'stderr'. When
+            include_raw is true, 'raw', 'payload_bytes' and 'raw_record' are
+            also present.
 
         Raises:
             GdbTimeoutError: if response is not received within timeout_sec
@@ -96,9 +117,9 @@ class IoManager:
             timeout_sec = 0
 
         if USING_WINDOWS:
-            retval = self._get_responses_windows(timeout_sec)
+            retval = self._get_responses_windows(timeout_sec, include_raw)
         else:
-            retval = self._get_responses_unix(timeout_sec)
+            retval = self._get_responses_unix(timeout_sec, include_raw)
 
         if not retval and raise_error_on_timeout:
             raise GdbTimeoutError(
@@ -108,7 +129,9 @@ class IoManager:
         else:
             return retval
 
-    def _get_responses_windows(self, timeout_sec: float) -> List[Dict]:
+    def _get_responses_windows(
+        self, timeout_sec: float, include_raw: bool = False
+    ) -> List[Dict]:
         """Get responses on windows. Assume no support for select and use a while loop."""
         timeout_time_sec = time.time() + timeout_sec
         responses = []
@@ -116,17 +139,21 @@ class IoManager:
             responses_list = []
             try:
                 self.stdout.flush()
-                raw_output = self.stdout.readline().replace(b"\r", b"\n")
-                responses_list = self._get_responses_list(raw_output, "stdout")
-            except OSError:
+                raw_output = self.stdout.readline()
+                responses_list = self._get_responses_list(
+                    raw_output, "stdout", include_raw
+                )
+            except (OSError, ValueError):
                 pass
 
             if self.stderr is not None:
                 try:
                     self.stderr.flush()
-                    raw_output = self.stderr.readline().replace(b"\r", b"\n")
-                    responses_list += self._get_responses_list(raw_output, "stderr")
-                except OSError:
+                    raw_output = self.stderr.readline()
+                    responses_list += self._get_responses_list(
+                        raw_output, "stderr", include_raw
+                    )
+                except (OSError, ValueError):
                     pass
 
             responses += responses_list
@@ -142,7 +169,9 @@ class IoManager:
 
         return responses
 
-    def _get_responses_unix(self, timeout_sec: float) -> List[Dict]:
+    def _get_responses_unix(
+        self, timeout_sec: float, include_raw: bool = False
+    ) -> List[Dict]:
         """Get responses on unix-like system. Use select to wait for output."""
         timeout_time_sec = time.time() + timeout_sec
         responses = []
@@ -169,7 +198,9 @@ class IoManager:
                     raise ValueError(
                         "Developer error. Got unexpected file number %d" % fileno
                     )
-                responses_list = self._get_responses_list(raw_output, stream)
+                responses_list = self._get_responses_list(
+                    raw_output, stream, include_raw
+                )
                 responses += responses_list
 
             if timeout_sec == 0:  # just exit immediately
@@ -188,39 +219,85 @@ class IoManager:
         return responses
 
     def _get_responses_list(
-        self, raw_output: bytes, stream: str
+        self, raw_output: bytes, stream: str, include_raw: bool = False
     ) -> List[Dict[Any, Any]]:
-        """Get parsed response list from string output
+        """Get parsed response list from raw stream bytes.
+
         Args:
-            raw_output (unicode): gdb output to parse
+            raw_output: bytes read from gdb's stdout or stderr
             stream (str): either stdout or stderr
+            include_raw: attach the byte-preserving capture record to each
+                parsed response under the ``raw`` key
         """
         responses: List[Dict[Any, Any]] = []
 
-        (_new_output, self._incomplete_output[stream],) = _buffer_incomplete_responses(
-            raw_output, self._incomplete_output.get(stream)
-        )
+        capture_records = self.raw_capture.feed(raw_output, stream)
+        self._incomplete_output[stream] = self.raw_capture.pending_bytes(stream)
 
-        if not _new_output:
-            return responses
+        for capture_record in capture_records:
+            parsed_response = capture_record.get("parsed")
+            if not parsed_response:
+                continue
 
-        response_list = list(
-            filter(lambda x: x, _new_output.decode(errors="replace").split("\n"))
-        )  # remove blank lines
+            public_response = dict(parsed_response)
+            public_response["stream"] = stream
+            if include_raw:
+                public_response["raw"] = capture_record["wire_bytes"]
+                public_response["raw_record"] = _public_capture_record(
+                    capture_record
+                )
+                public_response["payload_bytes"] = capture_record[
+                    "payload_bytes"
+                ]
 
-        # parse each response from gdb into a dict, and store in a list
-        for response in response_list:
-            if gdbmiparser.response_is_finished(response):
-                pass
-            else:
-                parsed_response = gdbmiparser.parse_response(response)
-                parsed_response["stream"] = stream
-
-                logger.debug("%s", pformat(parsed_response))
-
-                responses.append(parsed_response)
+            logger.debug("%s", pformat(public_response))
+            responses.append(public_response)
 
         return responses
+
+    def get_raw_records(
+        self,
+        after_sequence: int = 0,
+        limit: Optional[int] = None,
+        include_pending: bool = False,
+        streams: Optional[Sequence[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Return retained byte-preserving records without removing them."""
+
+        return self.raw_capture.get_records(
+            after_sequence=after_sequence,
+            limit=limit,
+            include_pending=include_pending,
+            streams=streams,
+        )
+
+    def get_capture_status(self) -> Dict[str, Any]:
+        """Return limits, retained evidence and per-stream interruption status."""
+
+        return self.raw_capture.get_status()
+
+    def end_stream(
+        self, stream: str, reason: str = "eof", interrupted: bool = False
+    ) -> List[Dict[str, Any]]:
+        """End one stream and expose any permanently missing tail."""
+
+        records = self.raw_capture.end_stream(
+            stream, reason=reason, interrupted=interrupted
+        )
+        self._incomplete_output[stream] = self.raw_capture.pending_bytes(stream)
+        return records
+
+    def finalize(
+        self, reason: str = "gdb-process-exited", interrupted: bool = True
+    ) -> List[Dict[str, Any]]:
+        """End all known streams and return any newly classified tails."""
+
+        records: List[Dict[str, Any]] = []
+        for stream in self._incomplete_output:
+            records += self.end_stream(
+                stream, reason=reason, interrupted=interrupted
+            )
+        return records
 
     def write(
         self,
@@ -228,6 +305,7 @@ class IoManager:
         timeout_sec: float = DEFAULT_GDB_TIMEOUT_SEC,
         raise_error_on_timeout: bool = True,
         read_response: bool = True,
+        include_raw: bool = False,
     ) -> List[Dict]:
         """Write to gdb process. Block while parsing responses from gdb for a maximum of timeout_sec.
 
@@ -236,6 +314,8 @@ class IoManager:
             timeout_sec: Maximum number of seconds to wait for response before exiting. Must be >= 0.
             raise_error_on_timeout: If read_response is True, raise error if no response is received
             read_response: Block and read response. If there is a separate thread running, this can be false, and the reading thread read the output.
+            include_raw: Add byte-preserving capture information to parsed
+                responses.
         Returns:
             List of parsed gdb responses if read_response is True, otherwise []
         Raises:
@@ -273,20 +353,33 @@ class IoManager:
         for fileno in outputready:
             if fileno == self.stdin_fileno:
                 # ready to write
-                self.stdin.write(mi_cmd_to_write_nl.encode())  # type: ignore
-                # must flush, otherwise gdb won't realize there is data
-                # to evaluate, and we won't get a response
-                self.stdin.flush()  # type: ignore
+                try:
+                    self.stdin.write(mi_cmd_to_write_nl.encode())  # type: ignore
+                    # must flush, otherwise gdb won't realize there is data
+                    # to evaluate, and we won't get a response
+                    self.stdin.flush()  # type: ignore
+                except ValueError as exc:
+                    raise OSError("gdb subprocess stdin is closed") from exc
             else:
                 logger.error("got unexpected fileno %d" % fileno)
 
         if read_response is True:
             return self.get_gdb_response(
-                timeout_sec=timeout_sec, raise_error_on_timeout=raise_error_on_timeout
+                timeout_sec=timeout_sec,
+                raise_error_on_timeout=raise_error_on_timeout,
+                include_raw=include_raw,
             )
 
         else:
             return []
+
+
+def _public_capture_record(record: Dict[str, Any]) -> Dict[str, Any]:
+    """Copy a capture record without duplicating the parsed tree."""
+
+    public_record = dict(record)
+    public_record.pop("parsed", None)
+    return public_record
 
 
 def _buffer_incomplete_responses(

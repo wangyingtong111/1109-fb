@@ -9,6 +9,7 @@ from typing import Iterator, Tuple
 __all__ = [
     "advance_past_string_with_gdb_escapes",
     "unescape",
+    "unescape_to_bytes",
 ]
 
 
@@ -48,6 +49,70 @@ def advance_past_string_with_gdb_escapes(
         string).
     """
     return _unescape_internal(escaped_str, expect_closing_quote=True, start=start)
+
+
+def unescape_to_bytes(escaped_str: str, *, encoding: str = "utf-8") -> bytes:
+    """Unescape a GDB MI string without decoding the resulting bytes.
+
+    :func:`unescape` decodes groups of octal escapes as UTF-8 and leaves invalid
+    groups in their escaped form.  That is suitable for a readable payload, but
+    it loses the exact bytes emitted by a target.  This function performs the
+    same MI escape processing while retaining every byte.
+
+    Args:
+        escaped_str: String to unescape, without the surrounding double quotes.
+        encoding: Encoding used for literal (non-escaped) characters.
+
+    Returns:
+        The unescaped bytes.
+
+    Raises:
+        ValueError: if an unescaped quote or an invalid escape is found.
+    """
+
+    result = bytearray()
+    index = 0
+    length = len(escaped_str)
+
+    while index < length:
+        char = escaped_str[index]
+
+        if char == '"':
+            raise ValueError(f"Unescaped quote found in {escaped_str!r}")
+
+        if char != "\\":
+            result.extend(char.encode(encoding))
+            index += 1
+            continue
+
+        if index + 1 >= length:
+            raise ValueError(
+                f"Invalid escape character at end of {escaped_str!r}"
+            )
+
+        escaped_char = escaped_str[index + 1]
+
+        if escaped_char in _NON_OCTAL_ESCAPES:
+            result.append(ord(_NON_OCTAL_ESCAPES[escaped_char]))
+            index += 2
+            continue
+
+        octal = escaped_str[index + 1 : index + 4]
+        if len(octal) == 3 and all(digit in "01234567" for digit in octal):
+            value = int(octal, base=8)
+            if value > 0xFF:
+                raise ValueError(
+                    f"Invalid octal number {octal!r} in {escaped_str!r}"
+                )
+            result.append(value)
+            index += 4
+            continue
+
+        raise ValueError(
+            f"Invalid escape character {escaped_char!r} in {escaped_str!r}"
+        )
+
+    return bytes(result)
 
 
 # Regular expression matching both escapes and unescaped quotes in GDB MI escaped

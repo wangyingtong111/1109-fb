@@ -2,7 +2,15 @@
 
 ## <0.11.0.1>.dev0
 
-- *Replace this line with new entries*
+- Add bounded, byte-preserving capture of GDB stdout/stderr alongside the
+  existing readable response API. Raw records expose wire bytes, MI-decoded
+  payload bytes, channel, decode/parse/truncation status, and structured errors.
+- Add `include_raw`, `get_raw_records`, `get_raw_gdb_response`,
+  `get_capture_status`, `end_stream`, and `finalize_streams` to
+  `GdbController` and `IoManager`.
+- Add `pygdbmi.rawcapture.RawStreamCapture` for chunk-independent replay and a
+  diagnostic two-thread sample that covers UTF-8, literal backslashes, invalid
+  bytes, and a real GDB stop.
 
 ## 0.11.0.0
 

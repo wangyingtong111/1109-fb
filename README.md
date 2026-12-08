@@ -143,6 +143,69 @@ response = gdbmi.write('continue')
 response = gdbmi.exit()
 ```
 
+## Raw byte capture
+
+The normal API continues to return readable, unescaped MI data. When the exact
+bytes matter, the same controller also retains a byte-preserving record for
+each completed line:
+
+```python
+from pygdbmi.gdbcontroller import GdbController
+
+gdbmi = GdbController(
+    max_pending_bytes=1024 * 1024,
+    max_raw_records=4096,
+    max_raw_bytes=8 * 1024 * 1024,
+)
+gdbmi.write('-file-exec-and-symbols a.out')
+gdbmi.write('-exec-run', include_raw=True)
+
+for record in gdbmi.get_raw_records():
+    if record['channel'] == 'target-output':
+        print(record['stream'], record['status'])
+        print(record['payload_bytes'])  # exact payload bytes (line ending is in wire_bytes)
+        print(record['text'])           # strict decoding, or a readable fallback
+```
+
+Each raw record contains:
+
+- `sequence`, `stream` (`stdout` or `stderr`), and `channel`
+  (`target-output`, `target-mi`, `debugger-console`, `debugger-log`, and so on).
+- `wire_bytes` / `payload_bytes`: the exact bytes received from GDB and, for
+  textual MI records, the bytes reconstructed after GDB unescaping.
+- `status`: `complete`, `decode_error`, `parse_error`, `truncated`, or
+  `pending_overflow`.
+- `error`: a structured `stage` and reason when the record is not complete.
+
+Decoding is strict for evidence classification. A valid U+FFFD replacement
+character in the source bytes is not a decode error; bytes that are not valid
+UTF-8 are reported with `status="decode_error"` and the fallback `text` is only
+for display.
+
+`GdbController` and `IoManager` support the same raw API. `get_raw_records()`
+is non-destructive, accepts `after_sequence`/`limit`/`streams` filters, and
+`get_capture_status()` reports pending bytes, retained-evidence limits,
+decode/truncation counters, and the list of interrupted streams. Call
+`end_stream(name, reason="target-ended", interrupted=True)` when a stream ends;
+any unfinished tail becomes a distinct `truncated` record rather than a
+complete-but-decode-failed one. If a stream is interrupted without a final
+newline, the status report names that stream explicitly.
+
+When a pending-line or retention bound is exceeded, the status report includes
+the discarded byte/record counts and the oldest retained sequence. Records that
+were confirmed before a pending overflow remain available through
+`after_sequence` and `limit`; an oversized line is represented by an explicit
+`pending_overflow` record instead of being merged into an adjacent record.
+
+Passing `include_raw=True` to `write()` or `get_gdb_response()` adds `raw`
+(wire bytes), `payload_bytes`, and the full `raw_record` to each parsed response
+for callers that want byte evidence and readable data in the same result.
+
+For deterministic replay, `pygdbmi.rawcapture.RawStreamCapture` accepts raw
+chunks directly. Feeding the same bytes one byte at a time and in one call
+produces identical records and status; `compare_raw_captures` reports the
+comparison.
+
 ## Parsed Output Format
 
 Each parsed gdb response consists of a list of dictionaries. Each dictionary has keys `message`, `payload`, `token`, and `type`.
