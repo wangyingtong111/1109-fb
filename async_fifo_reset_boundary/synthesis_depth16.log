@@ -1,0 +1,2152 @@
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)
+<suppressed ~1 debug messages>
+
+-- Executing script file `-' --
+
+1. Executing Verilog-2005 frontend: async_fifo_boundary_d16.v
+Parsing Verilog input from `async_fifo_boundary_d16.v' to AST representation.
+Generating RTLIL representation for module `\async_fifo_boundary_d16'.
+Generating RTLIL representation for module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Generating RTLIL representation for module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Generating RTLIL representation for module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Generating RTLIL representation for module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Successfully finished Verilog frontend.
+
+2. Executing SYNTH pass.
+
+2.1. Executing HIERARCHY pass (managing design hierarchy).
+
+2.1.1. Analyzing design hierarchy..
+Top module:  \async_fifo_boundary_d16
+Used module:     \async_fifo_boundary_d16.FFSynchronizer$4
+Used module:     \async_fifo_boundary_d16.FFSynchronizer$3
+Used module:     \async_fifo_boundary_d16.AsyncFFSynchronizer$2
+Used module:     \async_fifo_boundary_d16.AsyncFFSynchronizer$1
+
+2.1.2. Analyzing design hierarchy..
+Top module:  \async_fifo_boundary_d16
+Used module:     \async_fifo_boundary_d16.FFSynchronizer$4
+Used module:     \async_fifo_boundary_d16.FFSynchronizer$3
+Used module:     \async_fifo_boundary_d16.AsyncFFSynchronizer$2
+Used module:     \async_fifo_boundary_d16.AsyncFFSynchronizer$1
+Removed 0 unused modules.
+
+2.2. Executing PROC pass (convert processes to netlists).
+
+2.2.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+2.2.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:245$proc$100 in module async_fifo_boundary_d16.FFSynchronizer$4.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:242$proc$99 in module async_fifo_boundary_d16.FFSynchronizer$4.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:223$proc$96 in module async_fifo_boundary_d16.FFSynchronizer$3.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:220$proc$95 in module async_fifo_boundary_d16.FFSynchronizer$3.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:199$proc$92 in module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:196$proc$91 in module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:175$proc$88 in module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:172$proc$87 in module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:119$proc$48 in module async_fifo_boundary_d16.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:116$proc$47 in module async_fifo_boundary_d16.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:113$proc$46 in module async_fifo_boundary_d16.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:110$proc$45 in module async_fifo_boundary_d16.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:107$proc$44 in module async_fifo_boundary_d16.
+Marked 1 switch rules as full_case in process $async_fifo_boundary_d16.v:81$proc$18 in module async_fifo_boundary_d16.
+Removed a total of 0 dead cases.
+
+2.2.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 13 redundant assignments.
+Promoted 33 assignments to connections.
+
+2.2.4. Executing PROC_INIT pass (extract init attributes).
+Found init rule in `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:241$proc$102'.
+  Set init value: \stage0 = 5'00000
+Found init rule in `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:236$proc$101'.
+  Set init value: \stage1 = 5'00000
+Found init rule in `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:219$proc$98'.
+  Set init value: \stage0 = 5'00000
+Found init rule in `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:214$proc$97'.
+  Set init value: \stage1 = 5'00000
+Found init rule in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:194$proc$94'.
+  Set init value: \stage0 = 1'1
+Found init rule in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:188$proc$93'.
+  Set init value: \stage1 = 1'1
+Found init rule in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:167$proc$90'.
+  Set init value: \stage0 = 1'1
+Found init rule in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:164$proc$89'.
+  Set init value: \stage1 = 1'1
+Found init rule in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:45$proc$69'.
+  Set init value: \produce_gray = 5'00000
+Found init rule in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:44$proc$68'.
+  Set init value: \produce_bin = 5'00000
+Found init rule in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:39$proc$67'.
+  Set init value: \consume_gray = 5'00000
+Found init rule in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:38$proc$66'.
+  Set init value: \consume_bin = 5'00000
+Found init rule in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:21$proc$65'.
+  Set init value: \r_rdy = 1'0
+
+2.2.5. Executing PROC_ARST pass (detect async resets in processes).
+Found async reset \rf_rst in `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:245$proc$100'.
+Found async reset \rf_rst in `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:242$proc$99'.
+Found async reset \wf_rst in `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:223$proc$96'.
+Found async reset \wf_rst in `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:220$proc$95'.
+Found async reset \async_ff_rst in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:199$proc$92'.
+Found async reset \async_ff_rst in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:196$proc$91'.
+Found async reset \async_ff_rst in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:175$proc$88'.
+Found async reset \async_ff_rst in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:172$proc$87'.
+Found async reset \r_boundary in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:119$proc$48'.
+Found async reset \r_boundary in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:116$proc$47'.
+Found async reset \r_boundary in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:113$proc$46'.
+Found async reset \wf_rst in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:110$proc$45'.
+Found async reset \wf_rst in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:107$proc$44'.
+
+2.2.6. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+<suppressed ~1 debug messages>
+
+2.2.7. Executing PROC_MUX pass (convert decision trees to multiplexers).
+Creating decoders for process `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:241$proc$102'.
+Creating decoders for process `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:236$proc$101'.
+Creating decoders for process `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:245$proc$100'.
+     1/1: $0\stage1[4:0]
+Creating decoders for process `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:242$proc$99'.
+     1/1: $0\stage0[4:0]
+Creating decoders for process `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:219$proc$98'.
+Creating decoders for process `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:214$proc$97'.
+Creating decoders for process `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:223$proc$96'.
+     1/1: $0\stage1[4:0]
+Creating decoders for process `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:220$proc$95'.
+     1/1: $0\stage0[4:0]
+Creating decoders for process `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:194$proc$94'.
+Creating decoders for process `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:188$proc$93'.
+Creating decoders for process `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:199$proc$92'.
+     1/1: $0\stage1[0:0]
+Creating decoders for process `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:196$proc$91'.
+     1/1: $0\stage0[0:0]
+Creating decoders for process `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:167$proc$90'.
+Creating decoders for process `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:164$proc$89'.
+Creating decoders for process `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:175$proc$88'.
+     1/1: $0\stage1[0:0]
+Creating decoders for process `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:172$proc$87'.
+     1/1: $0\stage0[0:0]
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:45$proc$69'.
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:44$proc$68'.
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:39$proc$67'.
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:38$proc$66'.
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:21$proc$65'.
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:119$proc$48'.
+     1/1: $0\r_rdy[0:0]
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:116$proc$47'.
+     1/1: $0\consume_gray[4:0]
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:113$proc$46'.
+     1/1: $0\consume_bin[4:0]
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:110$proc$45'.
+     1/1: $0\produce_gray[4:0]
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:107$proc$44'.
+     1/1: $0\produce_bin[4:0]
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:86$proc$25'.
+Creating decoders for process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:81$proc$18'.
+     1/3: $1$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$24
+     2/3: $1$memwr$\storage$async_fifo_boundary_d16.v:83$17_DATA[15:0]$23
+     3/3: $1$memwr$\storage$async_fifo_boundary_d16.v:83$17_ADDR[3:0]$22
+
+2.2.8. Executing PROC_DLATCH pass (convert process syncs to latches).
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:64$1_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:65$2_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:66$3_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:67$4_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:68$5_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:69$6_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:70$7_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:71$8_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:72$9_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:73$10_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:74$11_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:75$12_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:76$13_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:77$14_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:78$15_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+No latch inferred for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:79$16_EN' from process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+
+2.2.9. Executing PROC_DFF pass (convert process syncs to FFs).
+Creating register for signal `\async_fifo_boundary_d16.FFSynchronizer$4.\stage1' using process `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:245$proc$100'.
+  created $adff cell `$procdff$114' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.FFSynchronizer$4.\stage0' using process `\async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:242$proc$99'.
+  created $adff cell `$procdff$117' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.FFSynchronizer$3.\stage1' using process `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:223$proc$96'.
+  created $adff cell `$procdff$120' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.FFSynchronizer$3.\stage0' using process `\async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:220$proc$95'.
+  created $adff cell `$procdff$123' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.\stage1' using process `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:199$proc$92'.
+  created $adff cell `$procdff$126' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.\stage0' using process `\async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:196$proc$91'.
+  created $adff cell `$procdff$129' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.\stage1' using process `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:175$proc$88'.
+  created $adff cell `$procdff$132' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.\stage0' using process `\async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:172$proc$87'.
+  created $adff cell `$procdff$135' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.\r_rdy' using process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:119$proc$48'.
+  created $adff cell `$procdff$138' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.\consume_gray' using process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:116$proc$47'.
+  created $adff cell `$procdff$141' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.\consume_bin' using process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:113$proc$46'.
+  created $adff cell `$procdff$144' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.\produce_gray' using process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:110$proc$45'.
+  created $adff cell `$procdff$147' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.\produce_bin' using process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:107$proc$44'.
+  created $adff cell `$procdff$150' with positive edge clock and positive level reset.
+Creating register for signal `\async_fifo_boundary_d16.\_0_' using process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:86$proc$25'.
+  created $dff cell `$procdff$151' with positive edge clock.
+Creating register for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:83$17_ADDR' using process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:81$proc$18'.
+  created $dff cell `$procdff$152' with positive edge clock.
+Creating register for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:83$17_DATA' using process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:81$proc$18'.
+  created $dff cell `$procdff$153' with positive edge clock.
+Creating register for signal `\async_fifo_boundary_d16.$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN' using process `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:81$proc$18'.
+  created $dff cell `$procdff$154' with positive edge clock.
+
+2.2.10. Executing PROC_MEMWR pass (convert process memory writes to cells).
+
+2.2.11. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Removing empty process `async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:241$proc$102'.
+Removing empty process `async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:236$proc$101'.
+Removing empty process `async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:245$proc$100'.
+Removing empty process `async_fifo_boundary_d16.FFSynchronizer$4.$async_fifo_boundary_d16.v:242$proc$99'.
+Removing empty process `async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:219$proc$98'.
+Removing empty process `async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:214$proc$97'.
+Removing empty process `async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:223$proc$96'.
+Removing empty process `async_fifo_boundary_d16.FFSynchronizer$3.$async_fifo_boundary_d16.v:220$proc$95'.
+Removing empty process `async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:194$proc$94'.
+Removing empty process `async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:188$proc$93'.
+Removing empty process `async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:199$proc$92'.
+Removing empty process `async_fifo_boundary_d16.AsyncFFSynchronizer$2.$async_fifo_boundary_d16.v:196$proc$91'.
+Removing empty process `async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:167$proc$90'.
+Removing empty process `async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:164$proc$89'.
+Removing empty process `async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:175$proc$88'.
+Removing empty process `async_fifo_boundary_d16.AsyncFFSynchronizer$1.$async_fifo_boundary_d16.v:172$proc$87'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:63$proc$70'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:45$proc$69'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:44$proc$68'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:39$proc$67'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:38$proc$66'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:21$proc$65'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:119$proc$48'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:116$proc$47'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:113$proc$46'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:110$proc$45'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:107$proc$44'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:86$proc$25'.
+Found and cleaned up 1 empty switch in `\async_fifo_boundary_d16.$async_fifo_boundary_d16.v:81$proc$18'.
+Removing empty process `async_fifo_boundary_d16.$async_fifo_boundary_d16.v:81$proc$18'.
+Cleaned up 1 empty switch.
+
+2.2.12. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+<suppressed ~2 debug messages>
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+<suppressed ~2 debug messages>
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+<suppressed ~2 debug messages>
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+<suppressed ~2 debug messages>
+Optimizing module async_fifo_boundary_d16.
+<suppressed ~5 debug messages>
+
+2.3. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.4. Executing CHECK pass (checking for obvious problems).
+Checking module async_fifo_boundary_d16.FFSynchronizer$4...
+Checking module async_fifo_boundary_d16.FFSynchronizer$3...
+Checking module async_fifo_boundary_d16.AsyncFFSynchronizer$2...
+Checking module async_fifo_boundary_d16.AsyncFFSynchronizer$1...
+Checking module async_fifo_boundary_d16...
+Found and reported 0 problems.
+
+2.5. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+Removed 3 unused cells and 101 unused wires.
+<suppressed ~8 debug messages>
+
+2.6. Executing OPT pass (performing simple optimizations).
+
+2.6.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.6.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 48 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Computing hashes of 47 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+<suppressed ~3 debug messages>
+Removed a total of 1 cells.
+
+2.6.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$4..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$3..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~6 debug messages>
+
+2.6.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$4.
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$3.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+  Optimizing cells in module \async_fifo_boundary_d16.
+    Consolidated identical input bits for $mux cell $procmux$104:
+      Old ports: A=16'0000000000000000, B=16'1111111111111111, Y=$0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21
+      New ports: A=1'0, B=1'1, Y=$0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0]
+      New connections: $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [15:1] = { $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] $0$memwr$\storage$async_fifo_boundary_d16.v:83$17_EN[15:0]$21 [0] }
+  Optimizing cells in module \async_fifo_boundary_d16.
+Performed a total of 1 changes.
+
+2.6.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 47 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.6.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.6.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+
+2.6.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.6.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+2.6.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$4..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$3..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~6 debug messages>
+
+2.6.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$4.
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$3.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+  Optimizing cells in module \async_fifo_boundary_d16.
+Performed a total of 0 changes.
+
+2.6.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 47 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.6.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.6.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+
+2.6.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.6.16. Finished fast OPT passes. (There is nothing left to do.)
+
+2.7. Executing FSM pass (extract and optimize FSM).
+
+2.7.1. Executing FSM_DETECT pass (finding FSMs in design).
+
+2.7.2. Executing FSM_EXTRACT pass (extracting FSM from design).
+
+2.7.3. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+2.7.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+
+2.7.5. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+2.7.6. Executing FSM_RECODE pass (re-assigning FSM state encoding).
+
+2.7.7. Executing FSM_INFO pass (dumping all available information on FSM cells).
+
+2.7.8. Executing FSM_MAP pass (mapping FSMs to basic logic).
+
+2.8. Executing OPT pass (performing simple optimizations).
+
+2.8.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.8.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 47 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.8.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$4..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$3..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~6 debug messages>
+
+2.8.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$4.
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$3.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+  Optimizing cells in module \async_fifo_boundary_d16.
+Performed a total of 0 changes.
+
+2.8.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 47 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.8.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.8.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+
+2.8.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.8.9. Finished fast OPT passes. (There is nothing left to do.)
+
+2.9. Executing WREDUCE pass (reducing word size of cells).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:79$meminit$64$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:78$meminit$63$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:77$meminit$62$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:76$meminit$61$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:75$meminit$60$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:74$meminit$59$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:73$meminit$58$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:72$meminit$57$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:71$meminit$56$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:70$meminit$55$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:69$meminit$54$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:68$meminit$53$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:67$meminit$52$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:66$meminit$51$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:65$meminit$50$\storage (storage).
+Removed top 28 address bits (of 32) from memory init port async_fifo_boundary_d16.$async_fifo_boundary_d16.v:64$meminit$49$\storage (storage).
+Removed top 1 bits (of 6) from port Y of cell async_fifo_boundary_d16.$async_fifo_boundary_d16.v:99$add$36 ($add).
+Removed top 1 bits (of 6) from port Y of cell async_fifo_boundary_d16.$async_fifo_boundary_d16.v:101$add$38 ($add).
+Removed top 1 bits (of 5) from port B of cell async_fifo_boundary_d16.$async_fifo_boundary_d16.v:104$xor$41 ($xor).
+Removed top 1 bits (of 5) from port B of cell async_fifo_boundary_d16.$async_fifo_boundary_d16.v:105$xor$42 ($xor).
+
+2.10. Executing PEEPOPT pass (run peephole optimizers).
+
+2.11. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+
+2.12. Executing ALUMACC pass (create $alu and $macc cells).
+Extracting $alu and $macc cells in module async_fifo_boundary_d16.FFSynchronizer$4:
+  created 0 $alu and 0 $macc cells.
+Extracting $alu and $macc cells in module async_fifo_boundary_d16.FFSynchronizer$3:
+  created 0 $alu and 0 $macc cells.
+Extracting $alu and $macc cells in module async_fifo_boundary_d16.AsyncFFSynchronizer$2:
+  created 0 $alu and 0 $macc cells.
+Extracting $alu and $macc cells in module async_fifo_boundary_d16.AsyncFFSynchronizer$1:
+  created 0 $alu and 0 $macc cells.
+Extracting $alu and $macc cells in module async_fifo_boundary_d16:
+  creating $macc model for $async_fifo_boundary_d16.v:101$add$38 ($add).
+  creating $macc model for $async_fifo_boundary_d16.v:99$add$36 ($add).
+  creating $alu model for $macc $async_fifo_boundary_d16.v:99$add$36.
+  creating $alu model for $macc $async_fifo_boundary_d16.v:101$add$38.
+  creating $alu cell for $async_fifo_boundary_d16.v:101$add$38: $auto$alumacc.cc:578:replace_alu$156
+  creating $alu cell for $async_fifo_boundary_d16.v:99$add$36: $auto$alumacc.cc:578:replace_alu$159
+  created 2 $alu and 0 $macc cells.
+
+2.13. Executing SHARE pass (SAT-based resource sharing).
+
+2.14. Executing OPT pass (performing simple optimizations).
+
+2.14.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.14.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 47 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.14.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$4..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$3..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~6 debug messages>
+
+2.14.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$4.
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$3.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+  Optimizing cells in module \async_fifo_boundary_d16.
+Performed a total of 0 changes.
+
+2.14.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 47 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.14.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.14.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+
+2.14.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.14.9. Finished fast OPT passes. (There is nothing left to do.)
+
+2.15. Executing MEMORY pass.
+
+2.15.1. Executing OPT_MEM pass (optimize memories).
+Performed a total of 0 transformations.
+
+2.15.2. Executing OPT_MEM_PRIORITY pass (removing unnecessary memory write priority relations).
+Performed a total of 0 transformations.
+
+2.15.3. Executing OPT_MEM_FEEDBACK pass (finding memory read-to-write feedback paths).
+  Analyzing async_fifo_boundary_d16.storage write port 0.
+
+2.15.4. Executing MEMORY_BMUX2ROM pass (converting muxes to ROMs).
+
+2.15.5. Executing MEMORY_DFF pass (merging $dff cells to $memrd).
+Checking read port `\storage'[0] in module `\async_fifo_boundary_d16':
+    merging output FF to cell.
+
+2.15.6. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+Removed 1 unused cells and 17 unused wires.
+<suppressed ~2 debug messages>
+
+2.15.7. Executing MEMORY_SHARE pass (consolidating $memrd/$memwr cells).
+
+2.15.8. Executing OPT_MEM_WIDEN pass (optimize memories where all ports are wide).
+Performed a total of 0 transformations.
+
+2.15.9. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+
+2.15.10. Executing MEMORY_COLLECT pass (generating $mem cells).
+
+2.16. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+
+2.17. Executing OPT pass (performing simple optimizations).
+
+2.17.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+<suppressed ~11 debug messages>
+
+2.17.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 26 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.17.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.17.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+Removed 0 unused cells and 7 unused wires.
+<suppressed ~1 debug messages>
+
+2.17.5. Finished fast OPT passes.
+
+2.18. Executing MEMORY_MAP pass (converting memories to logic and flip-flops).
+Mapping memory \storage in module \async_fifo_boundary_d16:
+  created 16 $dff cells and 0 static cells of width 16.
+Extracted data FF from read port 0 of async_fifo_boundary_d16.storage: $\storage$rdreg[0]
+  read interface: 1 $dff and 15 $mux cells.
+  write interface: 16 write mux blocks.
+
+2.19. Executing OPT pass (performing simple optimizations).
+
+2.19.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+<suppressed ~8 debug messages>
+
+2.19.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 117 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.19.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$4..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$3..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~48 debug messages>
+
+2.19.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$4.
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$3.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+  Optimizing cells in module \async_fifo_boundary_d16.
+Performed a total of 0 changes.
+
+2.19.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 117 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.19.6. Executing OPT_SHARE pass.
+
+2.19.7. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.19.8. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+Removed 0 unused cells and 36 unused wires.
+<suppressed ~1 debug messages>
+
+2.19.9. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.19.10. Rerunning OPT passes. (Maybe there is more to do..)
+
+2.19.11. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$4..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$3..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~48 debug messages>
+
+2.19.12. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$4.
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$3.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+  Optimizing cells in module \async_fifo_boundary_d16.
+Performed a total of 0 changes.
+
+2.19.13. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 117 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.19.14. Executing OPT_SHARE pass.
+
+2.19.15. Executing OPT_DFF pass (perform DFF optimizations).
+Adding EN signal on $memory\storage[0]$185 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[0]).
+Adding EN signal on $memory\storage[1]$187 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[1]).
+Adding EN signal on $memory\storage[2]$189 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[2]).
+Adding EN signal on $memory\storage[3]$191 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[3]).
+Adding EN signal on $memory\storage[4]$193 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[4]).
+Adding EN signal on $memory\storage[5]$195 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[5]).
+Adding EN signal on $memory\storage[6]$197 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[6]).
+Adding EN signal on $memory\storage[7]$199 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[7]).
+Adding EN signal on $memory\storage[8]$201 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[8]).
+Adding EN signal on $memory\storage[9]$203 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[9]).
+Adding EN signal on $memory\storage[10]$205 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[10]).
+Adding EN signal on $memory\storage[11]$207 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[11]).
+Adding EN signal on $memory\storage[12]$209 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[12]).
+Adding EN signal on $memory\storage[13]$211 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[13]).
+Adding EN signal on $memory\storage[14]$213 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[14]).
+Adding EN signal on $memory\storage[15]$215 ($dff) from module async_fifo_boundary_d16 (D = \w_data, Q = \storage[15]).
+
+2.19.16. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+Removed 16 unused cells and 16 unused wires.
+<suppressed ~17 debug messages>
+
+2.19.17. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.19.18. Rerunning OPT passes. (Maybe there is more to do..)
+
+2.19.19. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$4..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.FFSynchronizer$3..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Running muxtree optimizer on module \async_fifo_boundary_d16..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~16 debug messages>
+
+2.19.20. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$4.
+  Optimizing cells in module \async_fifo_boundary_d16.FFSynchronizer$3.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+  Optimizing cells in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+  Optimizing cells in module \async_fifo_boundary_d16.
+Performed a total of 0 changes.
+
+2.19.21. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 101 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Removed a total of 0 cells.
+
+2.19.22. Executing OPT_SHARE pass.
+
+2.19.23. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.19.24. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+
+2.19.25. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+
+2.19.26. Finished fast OPT passes. (There is nothing left to do.)
+
+2.20. Executing TECHMAP pass (map to technology primitives).
+
+2.20.1. Executing Verilog-2005 frontend: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\../share/yosys/techmap.v
+Parsing Verilog input from `E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\../share/yosys/techmap.v' to AST representation.
+Generating RTLIL representation for module `\_90_simplemap_bool_ops'.
+Generating RTLIL representation for module `\_90_simplemap_reduce_ops'.
+Generating RTLIL representation for module `\_90_simplemap_logic_ops'.
+Generating RTLIL representation for module `\_90_simplemap_compare_ops'.
+Generating RTLIL representation for module `\_90_simplemap_various'.
+Generating RTLIL representation for module `\_90_simplemap_registers'.
+Generating RTLIL representation for module `\_90_shift_ops_shr_shl_sshl_sshr'.
+Generating RTLIL representation for module `\_90_shift_shiftx'.
+Generating RTLIL representation for module `\_90_fa'.
+Generating RTLIL representation for module `\_90_lcu_brent_kung'.
+Generating RTLIL representation for module `\_90_alu'.
+Generating RTLIL representation for module `\_90_macc'.
+Generating RTLIL representation for module `\_90_alumacc'.
+Generating RTLIL representation for module `$__div_mod_u'.
+Generating RTLIL representation for module `$__div_mod_trunc'.
+Generating RTLIL representation for module `\_90_div'.
+Generating RTLIL representation for module `\_90_mod'.
+Generating RTLIL representation for module `$__div_mod_floor'.
+Generating RTLIL representation for module `\_90_divfloor'.
+Generating RTLIL representation for module `\_90_modfloor'.
+Generating RTLIL representation for module `\_90_pow'.
+Generating RTLIL representation for module `\_90_demux'.
+Generating RTLIL representation for module `\_90_lut'.
+Generating RTLIL representation for module `$connect'.
+Generating RTLIL representation for module `$input_port'.
+Successfully finished Verilog frontend.
+
+2.20.2. Continuing TECHMAP pass.
+Using template $paramod$672a140277c71df8314410f22acc08d55222c3c7\_90_alu for cells of type $alu.
+Using extmapper simplemap for cells of type $xor.
+Using extmapper simplemap for cells of type $ne.
+Using extmapper simplemap for cells of type $and.
+Using extmapper simplemap for cells of type $eq.
+Using extmapper simplemap for cells of type $not.
+Using extmapper simplemap for cells of type $dff.
+Using extmapper simplemap for cells of type $mux.
+Using extmapper simplemap for cells of type $adff.
+Using extmapper simplemap for cells of type $dffe.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000000101 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000000101 for cells of type $lcu.
+Using extmapper simplemap for cells of type $pos.
+Using extmapper simplemap for cells of type $or.
+No more expansions possible.
+<suppressed ~349 debug messages>
+
+2.21. Executing OPT pass (performing simple optimizations).
+
+2.21.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+<suppressed ~77 debug messages>
+
+2.21.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 10 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 10 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 646 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Computing hashes of 639 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+<suppressed ~21 debug messages>
+Removed a total of 7 cells.
+
+2.21.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.21.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+Removed 9 unused cells and 101 unused wires.
+<suppressed ~11 debug messages>
+
+2.21.5. Finished fast OPT passes.
+
+2.22. Executing ABC pass (technology mapping using ABC).
+
+2.22.1. Summary of detected clock domains:
+  128 cells in clk=\r_clk, en={ }, arst={ }, srst={ }
+  36 cells in clk=\r_clk, en={ }, arst=\r_boundary, srst={ }
+  48 cells in clk=\w_clk, en={ }, arst=\wf_rst, srst={ }
+  36 cells in clk=\w_clk, en=$memory\storage$wren[0][0][0]$y$277, arst={ }, srst={ }
+  18 cells in clk=\w_clk, en=$memory\storage$wren[1][0][0]$y$287, arst={ }, srst={ }
+  34 cells in clk=\w_clk, en=$memory\storage$wren[2][0][0]$y$297, arst={ }, srst={ }
+  18 cells in clk=\w_clk, en=$memory\storage$wren[3][0][0]$y$305, arst={ }, srst={ }
+  34 cells in clk=\w_clk, en=$memory\storage$wren[4][0][0]$y$315, arst={ }, srst={ }
+  18 cells in clk=\w_clk, en=$memory\storage$wren[5][0][0]$y$321, arst={ }, srst={ }
+  34 cells in clk=\w_clk, en=$memory\storage$wren[6][0][0]$y$327, arst={ }, srst={ }
+  18 cells in clk=\w_clk, en=$memory\storage$wren[7][0][0]$y$333, arst={ }, srst={ }
+  34 cells in clk=\w_clk, en=$memory\storage$wren[8][0][0]$y$343, arst={ }, srst={ }
+  18 cells in clk=\w_clk, en=$memory\storage$wren[9][0][0]$y$349, arst={ }, srst={ }
+  34 cells in clk=\w_clk, en=$memory\storage$wren[10][0][0]$y$355, arst={ }, srst={ }
+  18 cells in clk=\w_clk, en=$memory\storage$wren[11][0][0]$y$361, arst={ }, srst={ }
+  34 cells in clk=\w_clk, en=$memory\storage$wren[12][0][0]$y$369, arst={ }, srst={ }
+  18 cells in clk=\w_clk, en=$memory\storage$wren[13][0][0]$y$375, arst={ }, srst={ }
+  34 cells in clk=\w_clk, en=$memory\storage$wren[14][0][0]$y$381, arst={ }, srst={ }
+  18 cells in clk=\w_clk, en=$memory\storage$wren[15][0][0]$y$387, arst={ }, srst={ }
+
+2.22.2. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \r_clk
+
+2.22.3. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \r_clk, asynchronously reset by \r_boundary
+
+2.22.4. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, asynchronously reset by \wf_rst
+
+2.22.5. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[0][0][0]$y$277
+
+2.22.6. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[1][0][0]$y$287
+
+2.22.7. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[2][0][0]$y$297
+
+2.22.8. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[3][0][0]$y$305
+
+2.22.9. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[4][0][0]$y$315
+
+2.22.10. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[5][0][0]$y$321
+
+2.22.11. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[6][0][0]$y$327
+
+2.22.12. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[7][0][0]$y$333
+
+2.22.13. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[8][0][0]$y$343
+
+2.22.14. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[9][0][0]$y$349
+
+2.22.15. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[10][0][0]$y$355
+
+2.22.16. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[11][0][0]$y$361
+
+2.22.17. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[12][0][0]$y$369
+
+2.22.18. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[13][0][0]$y$375
+
+2.22.19. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[14][0][0]$y$381
+
+2.22.20. Extracting gate netlist of module `\async_fifo_boundary_d16' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \w_clk, enabled by $memory\storage$wren[15][0][0]$y$387
+
+2.22.21. Summary of detected clock domains:
+  10 cells in clk=\rf_clk, en={ }, arst=\rf_rst, srst={ }
+
+2.22.22. Extracting gate netlist of module `\async_fifo_boundary_d16.FFSynchronizer$4' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \rf_clk, asynchronously reset by \rf_rst
+
+2.22.23. Summary of detected clock domains:
+  10 cells in clk=\wf_clk, en={ }, arst=\wf_rst, srst={ }
+
+2.22.24. Extracting gate netlist of module `\async_fifo_boundary_d16.FFSynchronizer$3' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \wf_clk, asynchronously reset by \wf_rst
+
+2.22.25. Summary of detected clock domains:
+  2 cells in clk=\async_ff_clk, en={ }, arst=\async_ff_rst, srst={ }
+
+2.22.26. Extracting gate netlist of module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \async_ff_clk, asynchronously reset by \async_ff_rst
+
+2.22.27. Summary of detected clock domains:
+  2 cells in clk=\async_ff_clk, en={ }, arst=\async_ff_rst, srst={ }
+
+2.22.28. Extracting gate netlist of module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \async_ff_clk, asynchronously reset by \async_ff_rst
+
+2.22.28.1. Executed ABC.
+Extracted 112 gates and 243 wires to a netlist network with 131 inputs and 16 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               MUX cells:      112
+ABC RESULTS:        internal signals:       96
+ABC RESULTS:           input signals:      131
+ABC RESULTS:          output signals:       16
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 24 gates and 36 wires to a netlist network with 12 inputs and 10 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        9
+ABC RESULTS:            ANDNOT cells:        1
+ABC RESULTS:               MUX cells:        1
+ABC RESULTS:              NAND cells:        2
+ABC RESULTS:               NOR cells:        3
+ABC RESULTS:               NOT cells:        3
+ABC RESULTS:                OR cells:        1
+ABC RESULTS:              XNOR cells:        9
+ABC RESULTS:               XOR cells:        1
+ABC RESULTS:        internal signals:       14
+ABC RESULTS:           input signals:       12
+ABC RESULTS:          output signals:       10
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 37 gates and 53 wires to a netlist network with 16 inputs and 21 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:       14
+ABC RESULTS:            ANDNOT cells:        9
+ABC RESULTS:              NAND cells:        3
+ABC RESULTS:               NOR cells:        3
+ABC RESULTS:               NOT cells:        4
+ABC RESULTS:                OR cells:        1
+ABC RESULTS:             ORNOT cells:        6
+ABC RESULTS:              XNOR cells:        5
+ABC RESULTS:               XOR cells:        1
+ABC RESULTS:        internal signals:       16
+ABC RESULTS:           input signals:       16
+ABC RESULTS:          output signals:       21
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 20 gates and 58 wires to a netlist network with 38 inputs and 19 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        4
+ABC RESULTS:               MUX cells:       16
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:       38
+ABC RESULTS:          output signals:       19
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 2 gates and 5 wires to a netlist network with 3 inputs and 1 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        1
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 18 gates and 54 wires to a netlist network with 36 inputs and 17 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:               MUX cells:       16
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:       36
+ABC RESULTS:          output signals:       17
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 2 gates and 5 wires to a netlist network with 3 inputs and 1 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        1
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 18 gates and 54 wires to a netlist network with 36 inputs and 17 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:               MUX cells:       16
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:       36
+ABC RESULTS:          output signals:       17
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 2 gates and 5 wires to a netlist network with 3 inputs and 1 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        1
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 18 gates and 54 wires to a netlist network with 36 inputs and 17 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:               MUX cells:       16
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:       36
+ABC RESULTS:          output signals:       17
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 2 gates and 5 wires to a netlist network with 3 inputs and 1 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        1
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 18 gates and 54 wires to a netlist network with 36 inputs and 17 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:               MUX cells:       16
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:       36
+ABC RESULTS:          output signals:       17
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 2 gates and 5 wires to a netlist network with 3 inputs and 1 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        1
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 18 gates and 54 wires to a netlist network with 36 inputs and 17 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:               MUX cells:       16
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:       36
+ABC RESULTS:          output signals:       17
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 2 gates and 5 wires to a netlist network with 3 inputs and 1 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        1
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 18 gates and 54 wires to a netlist network with 36 inputs and 17 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:               MUX cells:       16
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:       36
+ABC RESULTS:          output signals:       17
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 2 gates and 5 wires to a netlist network with 3 inputs and 1 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        1
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 18 gates and 54 wires to a netlist network with 36 inputs and 17 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:               MUX cells:       16
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:       36
+ABC RESULTS:          output signals:       17
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 2 gates and 5 wires to a netlist network with 3 inputs and 1 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+2.22.28.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:        2
+ABC RESULTS:        internal signals:        1
+ABC RESULTS:           input signals:        3
+ABC RESULTS:          output signals:        1
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 0 gates and 0 wires to a netlist network with 0 inputs and 0 outputs.
+Don't call ABC as there is nothing to map.
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 0 gates and 0 wires to a netlist network with 0 inputs and 0 outputs.
+Don't call ABC as there is nothing to map.
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 0 gates and 0 wires to a netlist network with 0 inputs and 0 outputs.
+Don't call ABC as there is nothing to map.
+Removing temp directory.
+
+2.22.28.1. Executed ABC.
+Extracted 0 gates and 0 wires to a netlist network with 0 inputs and 0 outputs.
+Don't call ABC as there is nothing to map.
+Removing temp directory.
+Removing global temp directory.
+
+2.23. Executing OPT pass (performing simple optimizations).
+
+2.23.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$4.
+Optimizing module async_fifo_boundary_d16.FFSynchronizer$3.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$2.
+Optimizing module async_fifo_boundary_d16.AsyncFFSynchronizer$1.
+Optimizing module async_fifo_boundary_d16.
+<suppressed ~32 debug messages>
+
+2.23.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Computing hashes of 10 cells of `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$4'.
+Finding identical cells in module `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Computing hashes of 10 cells of `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding duplicate cells in `\async_fifo_boundary_d16.FFSynchronizer$3'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$2'.
+Finding identical cells in module `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Computing hashes of 2 cells of `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding duplicate cells in `\async_fifo_boundary_d16.AsyncFFSynchronizer$1'.
+Finding identical cells in module `\async_fifo_boundary_d16'.
+Computing hashes of 645 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+Computing hashes of 633 cells of `\async_fifo_boundary_d16'.
+Finding duplicate cells in `\async_fifo_boundary_d16'.
+<suppressed ~36 debug messages>
+Removed a total of 12 cells.
+
+2.23.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+2.23.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$4..
+Finding unused cells or wires in module \async_fifo_boundary_d16.FFSynchronizer$3..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$2..
+Finding unused cells or wires in module \async_fifo_boundary_d16.AsyncFFSynchronizer$1..
+Finding unused cells or wires in module \async_fifo_boundary_d16..
+Removed 0 unused cells and 597 unused wires.
+<suppressed ~9 debug messages>
+
+2.23.5. Finished fast OPT passes.
+
+2.24. Executing HIERARCHY pass (managing design hierarchy).
+Attribute `top' found on module `async_fifo_boundary_d16'. Setting top module to async_fifo_boundary_d16.
+
+2.24.1. Analyzing design hierarchy..
+Top module:  \async_fifo_boundary_d16
+Used module:     \async_fifo_boundary_d16.FFSynchronizer$4
+Used module:     \async_fifo_boundary_d16.FFSynchronizer$3
+Used module:     \async_fifo_boundary_d16.AsyncFFSynchronizer$2
+Used module:     \async_fifo_boundary_d16.AsyncFFSynchronizer$1
+
+2.24.2. Analyzing design hierarchy..
+Top module:  \async_fifo_boundary_d16
+Used module:     \async_fifo_boundary_d16.FFSynchronizer$4
+Used module:     \async_fifo_boundary_d16.FFSynchronizer$3
+Used module:     \async_fifo_boundary_d16.AsyncFFSynchronizer$2
+Used module:     \async_fifo_boundary_d16.AsyncFFSynchronizer$1
+Removed 0 unused modules.
+
+2.25. Printing statistics.
+
+=== async_fifo_boundary_d16.FFSynchronizer$4 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        6 wires
+       22 wire bits
+        6 public wires
+       22 public wire bits
+        4 ports
+       12 port bits
+       10 cells
+       10   $_DFF_PP0_
+
+=== async_fifo_boundary_d16.FFSynchronizer$3 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        6 wires
+       22 wire bits
+        6 public wires
+       22 public wire bits
+        4 ports
+       12 port bits
+       10 cells
+       10   $_DFF_PP0_
+
+=== async_fifo_boundary_d16.AsyncFFSynchronizer$2 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        7 wires
+        7 wire bits
+        7 public wires
+        7 public wire bits
+        3 ports
+        3 port bits
+        2 cells
+        2   $_DFF_PP1_
+
+=== async_fifo_boundary_d16.AsyncFFSynchronizer$1 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+        7 wires
+        7 wire bits
+        7 public wires
+        7 public wire bits
+        3 ports
+        3 port bits
+        2 cells
+        2   $_DFF_PP1_
+
+=== async_fifo_boundary_d16 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      356 wires
+      746 wire bits
+       54 public wires
+      429 public wire bits
+       10 ports
+       40 port bits
+      629 cells
+       10   $_ANDNOT_
+       45   $_AND_
+      256   $_DFFE_PP_
+       19   $_DFF_PP0_
+       16   $_DFF_P_
+      241   $_MUX_
+        5   $_NAND_
+        6   $_NOR_
+        7   $_NOT_
+        6   $_ORNOT_
+        2   $_OR_
+       14   $_XNOR_
+        2   $_XOR_
+        4 submodules
+        1   async_fifo_boundary_d16.AsyncFFSynchronizer$1
+        1   async_fifo_boundary_d16.AsyncFFSynchronizer$2
+        1   async_fifo_boundary_d16.FFSynchronizer$3
+        1   async_fifo_boundary_d16.FFSynchronizer$4
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+      653 async_fifo_boundary_d16
+        2 async_fifo_boundary_d16.AsyncFFSynchronizer$1
+        2 async_fifo_boundary_d16.AsyncFFSynchronizer$2
+       10 async_fifo_boundary_d16.FFSynchronizer$3
+       10 async_fifo_boundary_d16.FFSynchronizer$4
+
+        +----------Count including submodules.
+        | 
+      382 wires
+      804 wire bits
+       80 public wires
+      487 public wire bits
+       24 ports
+       70 port bits
+        - memories
+        - memory bits
+        - processes
+      653 cells
+       10   $_ANDNOT_
+       45   $_AND_
+      256   $_DFFE_PP_
+       39   $_DFF_PP0_
+        4   $_DFF_PP1_
+       16   $_DFF_P_
+      241   $_MUX_
+        5   $_NAND_
+        6   $_NOR_
+        7   $_NOT_
+        6   $_ORNOT_
+        2   $_OR_
+       14   $_XNOR_
+        2   $_XOR_
+        4 submodules
+        1   async_fifo_boundary_d16.AsyncFFSynchronizer$1
+        1   async_fifo_boundary_d16.AsyncFFSynchronizer$2
+        1   async_fifo_boundary_d16.FFSynchronizer$3
+        1   async_fifo_boundary_d16.FFSynchronizer$4
+
+2.26. Executing CHECK pass (checking for obvious problems).
+Checking module async_fifo_boundary_d16.FFSynchronizer$4...
+Checking module async_fifo_boundary_d16.FFSynchronizer$3...
+Checking module async_fifo_boundary_d16.AsyncFFSynchronizer$2...
+Checking module async_fifo_boundary_d16.AsyncFFSynchronizer$1...
+Checking module async_fifo_boundary_d16...
+Found and reported 0 problems.
+{
+   "creator": "Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)",
+   "invocation": "stat -json ",
+   "modules": {
+      "\\async_fifo_boundary_d16.FFSynchronizer$4": {
+         "num_wires":         6,
+         "num_wire_bits":     22,
+         "num_pub_wires":     6,
+         "num_pub_wire_bits": 22,
+         "num_ports":         4,
+         "num_port_bits":     12,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         10,
+         "num_submodules":       0,
+         "num_cells_by_type": {
+            "$_DFF_PP0_": 10
+         }
+      },
+      "\\async_fifo_boundary_d16.FFSynchronizer$3": {
+         "num_wires":         6,
+         "num_wire_bits":     22,
+         "num_pub_wires":     6,
+         "num_pub_wire_bits": 22,
+         "num_ports":         4,
+         "num_port_bits":     12,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         10,
+         "num_submodules":       0,
+         "num_cells_by_type": {
+            "$_DFF_PP0_": 10
+         }
+      },
+      "\\async_fifo_boundary_d16.AsyncFFSynchronizer$2": {
+         "num_wires":         7,
+         "num_wire_bits":     7,
+         "num_pub_wires":     7,
+         "num_pub_wire_bits": 7,
+         "num_ports":         3,
+         "num_port_bits":     3,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         2,
+         "num_submodules":       0,
+         "num_cells_by_type": {
+            "$_DFF_PP1_": 2
+         }
+      },
+      "\\async_fifo_boundary_d16.AsyncFFSynchronizer$1": {
+         "num_wires":         7,
+         "num_wire_bits":     7,
+         "num_pub_wires":     7,
+         "num_pub_wire_bits": 7,
+         "num_ports":         3,
+         "num_port_bits":     3,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         2,
+         "num_submodules":       0,
+         "num_cells_by_type": {
+            "$_DFF_PP1_": 2
+         }
+      },
+      "\\async_fifo_boundary_d16": {
+         "num_wires":         356,
+         "num_wire_bits":     746,
+         "num_pub_wires":     54,
+         "num_pub_wire_bits": 429,
+         "num_ports":         10,
+         "num_port_bits":     40,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         629,
+         "num_submodules":       4,
+         "num_cells_by_type": {
+            "$_ANDNOT_": 10,
+            "$_AND_": 45,
+            "$_DFFE_PP_": 256,
+            "$_DFF_PP0_": 19,
+            "$_DFF_P_": 16,
+            "$_MUX_": 241,
+            "$_NAND_": 5,
+            "$_NOR_": 6,
+            "$_NOT_": 7,
+            "$_ORNOT_": 6,
+            "$_OR_": 2,
+            "$_XNOR_": 14,
+            "$_XOR_": 2,
+            "async_fifo_boundary_d16.AsyncFFSynchronizer$1": 1,
+            "async_fifo_boundary_d16.AsyncFFSynchronizer$2": 1,
+            "async_fifo_boundary_d16.FFSynchronizer$3": 1,
+            "async_fifo_boundary_d16.FFSynchronizer$4": 1
+         }
+      }
+   },
+      "design": {
+         "num_wires":         382,
+         "num_wire_bits":     804,
+         "num_pub_wires":     80,
+         "num_pub_wire_bits": 487,
+         "num_ports":         24,
+         "num_port_bits":     70,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         653,
+         "num_submodules":       4,
+         "num_cells_by_type": {
+            "$_ANDNOT_": 10,
+            "$_AND_": 45,
+            "$_DFFE_PP_": 256,
+            "$_DFF_PP0_": 39,
+            "$_DFF_PP1_": 4,
+            "$_DFF_P_": 16,
+            "$_MUX_": 241,
+            "$_NAND_": 5,
+            "$_NOR_": 6,
+            "$_NOT_": 7,
+            "$_ORNOT_": 6,
+            "$_OR_": 2,
+            "$_XNOR_": 14,
+            "$_XOR_": 2,
+            "async_fifo_boundary_d16.AsyncFFSynchronizer$1": 1,
+            "async_fifo_boundary_d16.AsyncFFSynchronizer$2": 1,
+            "async_fifo_boundary_d16.FFSynchronizer$3": 1,
+            "async_fifo_boundary_d16.FFSynchronizer$4": 1
+         }
+      }
+}
+
+End of script. Logfile hash: 689c195c4d
+Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)
+Time spent: 2% 18x opt_expr (0 sec), 2% 17x opt_clean (0 sec), ...

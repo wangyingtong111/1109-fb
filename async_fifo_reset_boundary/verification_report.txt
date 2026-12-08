@@ -1,0 +1,4 @@
+PASS: directed multi-clock simulation
+depth 8 : total_cells=352, storage_flops=128, control_flops=51, latches=0
+depth 16: total_cells=653, storage_flops=256, control_flops=59, latches=0
+storage doubles exactly with depth; control flops grow by 8
