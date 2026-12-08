@@ -351,3 +351,153 @@ class PeripheralTestCase(unittest.TestCase):
         sim.add_testbench(testbench)
         with sim.write_vcd(vcd_file="test.vcd"):
             sim.run()
+
+
+class PeripheralDebounceTestCase(unittest.TestCase):
+    mode_addr     = 0x0
+    input_addr    = 0x1
+    debounce_addr = 0x4
+    change_addr   = 0x5
+
+    def _dut(self, *, input_stages=0, debounce_width=8):
+        return gpio.Peripheral(pin_count=4, addr_width=3, data_width=32,
+                               input_stages=input_stages, debounce_width=debounce_width)
+
+    async def _csr_write(self, ctx, dut, addr, data):
+        ctx.set(dut.bus.addr, addr)
+        ctx.set(dut.bus.w_stb, 1)
+        ctx.set(dut.bus.w_data, data)
+        await ctx.tick()
+        ctx.set(dut.bus.w_stb, 0)
+        await ctx.tick()
+
+    async def _csr_read(self, ctx, dut, addr):
+        ctx.set(dut.bus.addr, addr)
+        ctx.set(dut.bus.r_stb, 1)
+        await ctx.tick()
+        data = ctx.get(dut.bus.r_data)
+        ctx.set(dut.bus.r_stb, 0)
+        await ctx.tick()
+        return data
+
+    def test_init_debounce_widths(self):
+        dut = gpio.Peripheral(pin_count=3, addr_width=4, data_width=8,
+                              debounce_width=(3, 8, 2))
+        self.assertEqual(dut.debounce_widths, (3, 8, 2))
+        self.assertEqual(dut.debounce_width, (3, 8, 2))
+
+        dut = gpio.Peripheral(pin_count=3, addr_width=4, data_width=8,
+                              debounce_width=4)
+        self.assertEqual(dut.debounce_widths, (4, 4, 4))
+        self.assertEqual(dut.debounce_width, 4)
+
+        with self.assertRaisesRegex(TypeError,
+                r"Debounce widths must contain one width for each pin"):
+            gpio.Peripheral(pin_count=3, addr_width=4, data_width=8,
+                            debounce_width=(3, 8))
+
+    def test_waveform_glitch_and_bypass(self):
+        dut = self._dut()
+
+        async def testbench(ctx):
+            # pins[0] needs 3 samples, pins[1] needs 4 samples, and pins[2] is not debounced.
+            await self._csr_write(ctx, dut, self.debounce_addr, 0x00000403)
+            self.assertEqual(await self._csr_read(ctx, dut, self.debounce_addr), 0x00000403)
+
+            for _ in range(2):
+                ctx.set(dut.pins[0].i, 1)
+                ctx.set(dut.pins[1].i, 1)
+                await ctx.tick()
+
+            # pins[0] has just reached its stable duration, while pins[1] is one sample short.
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut._input.f.pin[0].r_data), 1)
+            self.assertEqual(ctx.get(dut._input.f.pin[1].r_data), 0)
+            self.assertEqual(ctx.get(dut._change.f.pin[0].data), 1)
+            self.assertEqual(ctx.get(dut._change.f.pin[1].data), 0)
+
+            ctx.set(dut.pins[1].i, 0)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut._input.f.pin[1].r_data), 0)
+            self.assertEqual(ctx.get(dut._change.f.pin[1].data), 0)
+
+            self.assertEqual(await self._csr_read(ctx, dut, self.input_addr),  0b0001)
+            self.assertEqual(await self._csr_read(ctx, dut, self.change_addr), 0b0001)
+
+            # A confirmed high value must survive a one-cycle low glitch.
+            ctx.set(dut.pins[0].i, 0)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut._input.f.pin[0].r_data), 1)
+            self.assertEqual(ctx.get(dut._change.f.pin[0].data), 1)
+            ctx.set(dut.pins[0].i, 1)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut._input.f.pin[0].r_data), 1)
+            self.assertEqual(ctx.get(dut._change.f.pin[0].data), 1)
+
+            # pins[1] now stays high for its full four-sample duration.
+            ctx.set(dut.pins[1].i, 1)
+            for _ in range(4):
+                await ctx.tick()
+            self.assertEqual(ctx.get(dut._input.f.pin[0].r_data), 1)
+            self.assertEqual(ctx.get(dut._input.f.pin[1].r_data), 1)
+            self.assertEqual(ctx.get(dut._change.f.pin[0].data), 1)
+            self.assertEqual(ctx.get(dut._change.f.pin[1].data), 1)
+
+            # pins[2] bypasses debouncing, so every one-cycle change is visible immediately.
+            for level in (1, 0, 1, 0):
+                ctx.set(dut.pins[2].i, level)
+                await ctx.tick()
+                self.assertEqual(ctx.get(dut._input.f.pin[2].r_data), level)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        with sim.write_vcd(vcd_file="test.vcd"):
+            sim.run()
+
+    def test_config_isolation_and_output_flush(self):
+        dut = self._dut()
+
+        async def testbench(ctx):
+            await self._csr_write(ctx, dut, self.debounce_addr, 0x00000303)
+            ctx.set(dut.pins[0].i, 1)
+            ctx.set(dut.pins[1].i, 1)
+            await ctx.tick()
+            await ctx.tick()
+
+            # Changing pins[1] resets only pins[1]. pins[0] still reaches its three-sample
+            # duration on this write cycle.
+            await self._csr_write(ctx, dut, self.debounce_addr, 0x00000503)
+            self.assertEqual(ctx.get(dut._input.f.pin[0].r_data), 1)
+            self.assertEqual(ctx.get(dut._input.f.pin[1].r_data), 0)
+            self.assertEqual(ctx.get(dut._change.f.pin[0].data), 1)
+            self.assertEqual(ctx.get(dut._change.f.pin[1].data), 0)
+
+            for _ in range(5):
+                await ctx.tick()
+            self.assertEqual(ctx.get(dut._input.f.pin[1].r_data), 1)
+            self.assertEqual(ctx.get(dut._change.f.pin[1].data), 1)
+
+            # Switching to output flushes any partial input count. During output, the stable
+            # value is held, and returning to input starts a fresh debounce period.
+            await self._csr_write(ctx, dut, self.mode_addr, 0b00000001)
+            self.assertEqual(ctx.get(dut.pins[0].oe), 1)
+            ctx.set(dut.pins[0].i, 0)
+            for _ in range(6):
+                await ctx.tick()
+            self.assertEqual(ctx.get(dut._input.f.pin[0].r_data), 1)
+
+            await self._csr_write(ctx, dut, self.mode_addr, 0b00000000)
+            self.assertEqual(ctx.get(dut.pins[0].oe), 0)
+            self.assertEqual(ctx.get(dut._input.f.pin[0].r_data), 1)
+            await ctx.tick()
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut._input.f.pin[0].r_data), 1)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut._input.f.pin[0].r_data), 0)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        with sim.write_vcd(vcd_file="test.vcd"):
+            sim.run()

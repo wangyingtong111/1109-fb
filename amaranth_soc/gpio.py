@@ -101,7 +101,9 @@ class Peripheral(wiring.Component):
         array.
 
         Values sampled from pin inputs go through :attr:`Peripheral.input_stages` synchronization
-        stages (on a rising edge of ``ClockSignal("sync")``) before reaching the register.
+        stages (on a rising edge of ``ClockSignal("sync")``) before reaching the register. If
+        input debouncing is enabled for a pin, this field contains its stable, debounced value;
+        otherwise, it contains the synchronized value.
 
         If ``pin_count`` is 8, then the register has the following fields:
 
@@ -127,6 +129,47 @@ class Peripheral(wiring.Component):
         def __init__(self, pin_count):
             super().__init__({
                 "pin": [csr.Field(csr.action.R, unsigned(1)) for _ in range(pin_count)],
+            })
+
+    class Debounce(csr.Register, access="rw"):
+        """Input debounce configuration register.
+
+        This :class:`csr.Register` contains an array of ``pin_count`` read/write fields. A field
+        value of zero disables debouncing for its pin, while a nonzero value ``n`` requires
+        ``n`` consecutive synchronized samples of the opposite value before the pin input is
+        accepted as changed.
+
+        Field widths are chosen per pin by the ``debounce_width`` parameter of
+        :class:`Peripheral`.
+
+        Parameters
+        ----------
+        widths : iterable of :class:`int`
+            Counter width for each pin.
+        """
+        def __init__(self, widths):
+            super().__init__({
+                "pin": [csr.Field(csr.action.RW, unsigned(width)) for width in widths],
+            })
+
+    class Change(csr.Register, access="rw"):
+        """Confirmed input change register.
+
+        This :class:`csr.Register` contains an array of ``pin_count`` read/write-one-to-clear
+        fields. Each field is set when its associated input accepts a new stable value. Reading
+        the field returns the pending flag; writing one clears it.
+
+        A debounced change is latched only after the configured number of stable samples. A
+        non-debounced change is latched as soon as the synchronized input changes.
+
+        Parameters
+        ----------
+        pin_count : :class:`int`
+            Number of GPIO pins.
+        """
+        def __init__(self, pin_count):
+            super().__init__({
+                "pin": [csr.Field(csr.action.RW1C, unsigned(1)) for _ in range(pin_count)],
             })
 
     class Output(csr.Register, access="rw"):
@@ -240,6 +283,11 @@ class Peripheral(wiring.Component):
     input_stages : :class:`int`
         Number of synchronization stages between pin inputs and the :class:`~Peripheral.Input`
         register. Optional. Defaults to ``2``.
+    debounce_width : :class:`int` or iterable of :class:`int`
+        Width of the per-pin debounce counter configuration fields. If an integer is given, all
+        pins use the same width. If an iterable is given, it must contain one width for each pin.
+        Optional. If omitted, debouncing is not available and the peripheral has the same register
+        layout as before.
 
     Attributes
     ----------
@@ -257,11 +305,42 @@ class Peripheral(wiring.Component):
     :exc:`TypeError`
         If ``input_stages`` is not a non-negative integer.
     """
-    def __init__(self, *, pin_count, addr_width, data_width, input_stages=2):
+    def __init__(self, *, pin_count, addr_width, data_width, input_stages=2,
+                 debounce_width=None, debounce_depth=None, debounce_bits=None):
         if not isinstance(pin_count, int) or pin_count <= 0:
             raise TypeError(f"Pin count must be a positive integer, not {pin_count!r}")
         if not isinstance(input_stages, int) or input_stages < 0:
             raise TypeError(f"Input stages must be a non-negative integer, not {input_stages!r}")
+
+        if debounce_width is None:
+            if debounce_depth is not None:
+                debounce_width = debounce_depth
+            elif debounce_bits is not None:
+                debounce_width = debounce_bits
+        elif debounce_depth is not None or debounce_bits is not None:
+            raise TypeError("Debounce width must be specified only once")
+
+        if debounce_width is None:
+            debounce_widths = None
+        elif isinstance(debounce_width, int):
+            if debounce_width <= 0:
+                raise TypeError(
+                    f"Debounce width must be a positive integer, not {debounce_width!r}")
+            debounce_widths = (debounce_width,) * pin_count
+        else:
+            try:
+                debounce_widths = tuple(debounce_width)
+            except TypeError:
+                raise TypeError(
+                    f"Debounce widths must be a positive integer or an iterable of positive "
+                    f"integers, not {debounce_width!r}") from None
+            if len(debounce_widths) != pin_count:
+                raise TypeError(
+                    f"Debounce widths must contain one width for each pin, not "
+                    f"{len(debounce_widths)!r} widths for {pin_count!r} pins")
+            if not all(isinstance(width, int) and width > 0 for width in debounce_widths):
+                raise TypeError(
+                    f"Debounce widths must be positive integers, not {debounce_widths!r}")
 
         regs = csr.Builder(addr_width=addr_width, data_width=data_width)
 
@@ -269,6 +348,14 @@ class Peripheral(wiring.Component):
         self._input  = regs.add("Input",  self.Input(pin_count))
         self._output = regs.add("Output", self.Output(pin_count))
         self._setclr = regs.add("SetClr", self.SetClr(pin_count))
+        if debounce_widths is None:
+            self._debounce = None
+            self._change   = None
+        else:
+            self._debounce = regs.add("Debounce", self.Debounce(debounce_widths))
+            self._change   = regs.add("Change",   self.Change(pin_count))
+        self._sample = self._debounce
+        self._event  = self._change
 
         self._bridge = csr.Bridge(regs.as_memory_map())
 
@@ -281,6 +368,23 @@ class Peripheral(wiring.Component):
 
         self._pin_count    = pin_count
         self._input_stages = input_stages
+        self._debounce_widths = debounce_widths
+        self._mode_field_offsets = tuple(2 * n for n in range(pin_count))
+        self._debounce_field_offsets = tuple(
+            sum(debounce_widths[:n]) for n in range(pin_count)
+        ) if debounce_widths is not None else None
+        for reg, _, (start, _) in self.bus.memory_map.resources():
+            if reg is self._mode:
+                self._mode_start = start
+            if reg is self._debounce:
+                self._debounce_start = start
+        self._mode_words = (
+            self._mode.element.width + self.bus.data_width - 1
+        ) // self.bus.data_width
+        self._debounce_words = (
+            None if self._debounce is None else
+            (self._debounce.element.width + self.bus.data_width - 1) // self.bus.data_width
+        )
 
     @property
     def pin_count(self):
@@ -303,11 +407,53 @@ class Peripheral(wiring.Component):
         """
         return self._input_stages
 
+    @property
+    def debounce_widths(self):
+        """Width of each pin's debounce counter configuration field.
+
+        Returns
+        -------
+        :class:`tuple` of :class:`int`, or ``None``
+            One width per pin, or ``None`` if debouncing is not available.
+        """
+        return self._debounce_widths
+
+    @property
+    def debounce_width(self):
+        """Debounce counter width.
+
+        Returns
+        -------
+        :class:`int` or :class:`tuple` of :class:`int`, or ``None``
+            The common width if all pins use the same width, one width per pin if they differ,
+            or ``None`` if debouncing is not available.
+        """
+        if self._debounce_widths is None:
+            return None
+        if len(set(self._debounce_widths)) == 1:
+            return self._debounce_widths[0]
+        return self._debounce_widths
+
     def elaborate(self, platform):
         m = Module()
         m.submodules.bridge = self._bridge
 
         connect(m, flipped(self.bus), self._bridge.bus)
+
+        mode_transaction = 0
+        if self._mode_words > 1:
+            mode_transaction = (
+                self.bus.w_stb &
+                (self.bus.addr >= self._mode_start) &
+                (self.bus.addr < self._mode_start + self._mode_words)
+            )
+        debounce_transaction = 0
+        if self._debounce_words is not None and self._debounce_words > 1:
+            debounce_transaction = (
+                self.bus.w_stb &
+                (self.bus.addr >= self._debounce_start) &
+                (self.bus.addr < self._debounce_start + self._debounce_words)
+            )
 
         for n, pin in enumerate(self.pins):
             pin_i_sync = pin.i
@@ -317,7 +463,116 @@ class Peripheral(wiring.Component):
                 pin_i_sync = pin_i_sync_ff
                 del pin_i_sync_ff
 
-            m.d.comb += self._input.f.pin[n].r_data.eq(pin_i_sync)
+            mode = self._mode.f.pin[n].data
+            next_mode = self._mode.f.pin[n].port.w_data
+            input_is_driven = (
+                (mode == PinMode.PUSH_PULL) |
+                (mode == PinMode.OPEN_DRAIN)
+            )
+            next_input_is_driven = (
+                (next_mode == PinMode.PUSH_PULL) |
+                (next_mode == PinMode.OPEN_DRAIN)
+            )
+            next_mode_changed = (
+                self._mode.f.pin[n].port.w_stb &
+                (next_input_is_driven != input_is_driven)
+            )
+            mode_field_start = self._mode_field_offsets[n]
+            mode_field_stop = mode_field_start + 2
+            bus_mode_changed = 0
+            bus_next_input_is_driven = 0
+            for word in range(
+                    (self._mode.element.width + self.bus.data_width - 1) //
+                    self.bus.data_width):
+                word_start = word * self.bus.data_width
+                word_stop = word_start + self.bus.data_width
+                overlap_start = max(word_start, mode_field_start)
+                overlap_stop = min(word_stop, mode_field_stop)
+                if overlap_start < overlap_stop:
+                    bus_mode = self.bus.w_data[
+                        overlap_start - word_start:
+                        overlap_stop - word_start
+                    ]
+                    bus_mode_changed |= (
+                        self.bus.w_stb &
+                        (self.bus.addr == self._mode_start + word) &
+                        (bus_mode != mode.as_value()[
+                            overlap_start - mode_field_start:
+                            overlap_stop - mode_field_start
+                        ])
+                    )
+                    bus_next_input_is_driven |= (
+                        (bus_mode == PinMode.PUSH_PULL) |
+                        (bus_mode == PinMode.OPEN_DRAIN)
+                    )
+
+            stable_i = Signal(init=0, name=f"pin_{n}_stable_i")
+            input_i = pin_i_sync
+            if self._debounce is not None:
+                config = self._debounce.f.pin[n].data
+                next_config = self._debounce.f.pin[n].port.w_data
+                count = Signal(unsigned(self._debounce_widths[n]),
+                               init=0, name=f"pin_{n}_debounce_count")
+                config_changed = (
+                    self._debounce.f.pin[n].port.w_stb & (next_config != config)
+                )
+                accepted = Signal(name=f"pin_{n}_change_accepted")
+
+                field_start = self._debounce_field_offsets[n]
+                field_stop = field_start + self._debounce_widths[n]
+                bus_config_changed = 0
+                for word in range(
+                        (self._debounce.element.width + self.bus.data_width - 1) //
+                        self.bus.data_width):
+                    word_start = word * self.bus.data_width
+                    word_stop = word_start + self.bus.data_width
+                    overlap_start = max(word_start, field_start)
+                    overlap_stop = min(word_stop, field_stop)
+                    if overlap_start < overlap_stop:
+                        bus_config_changed |= (
+                            self.bus.w_stb &
+                            (self.bus.addr == self._debounce_start + word) &
+                            (self.bus.w_data[
+                                overlap_start - word_start:
+                                overlap_stop - word_start
+                            ] != config[
+                                overlap_start - field_start:
+                                overlap_stop - field_start
+                            ])
+                        )
+
+                with m.If(input_is_driven |
+                          ((bus_mode_changed | next_mode_changed) &
+                           (bus_next_input_is_driven | next_input_is_driven)) |
+                          bus_config_changed):
+                    m.d.sync += count.eq(0)
+                with m.Elif(debounce_transaction | mode_transaction):
+                    with m.If(pin_i_sync == stable_i):
+                        m.d.sync += count.eq(0)
+                with m.Elif(config_changed):
+                    m.d.sync += count.eq(0)
+                    with m.If(next_config == 0):
+                        m.d.sync += stable_i.eq(pin_i_sync)
+                        m.d.comb += accepted.eq(pin_i_sync != stable_i)
+                with m.Elif(config != 0):
+                    with m.If(pin_i_sync == stable_i):
+                        m.d.sync += count.eq(0)
+                    with m.Elif(count == config - 1):
+                        m.d.sync += [
+                            stable_i.eq(pin_i_sync),
+                            count.eq(0),
+                        ]
+                        m.d.comb += accepted.eq(1)
+                    with m.Else():
+                        m.d.sync += count.eq(count + 1)
+                with m.Else():
+                    m.d.sync += stable_i.eq(pin_i_sync)
+                    m.d.comb += accepted.eq(pin_i_sync != stable_i)
+
+                m.d.comb += self._change.f.pin[n].set.eq(accepted)
+                input_i = Mux(config != 0, stable_i, pin_i_sync)
+
+            m.d.comb += self._input.f.pin[n].r_data.eq(input_i)
 
             with m.If(self._setclr.f.pin[n].set.w_stb & self._setclr.f.pin[n].set.w_data):
                 m.d.comb += self._output.f.pin[n].set.eq(1)
