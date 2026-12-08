@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from functools import cached_property
-from typing import IO, TYPE_CHECKING, NamedTuple
+from typing import IO, TYPE_CHECKING, Any, NamedTuple
 
 from ..common.exceptions import DWARFError
 from ..common.utils import dwarf_assert, parse_cstring_from_stream, struct_parse
@@ -134,6 +134,10 @@ class DWARFInfo:
         # to something else, typically a DWARFInfo file read from an ELFFile
         # which path is stored in the debug_sup_sec or gnu_debugaltlink_sec.
         self.supplementary_dwarfinfo: DWARFInfo | None = None
+
+        # Cached, static replay objects. These retain only decoded CFI data and
+        # an FDE index, never a stop context or a sampled memory object.
+        self._unwind_replayers: dict[str, Any] = {}
 
         # This is the DWARFStructs the context uses, so it doesn't depend on
         # DWARF format and address_size (these are determined per CU) - set them
@@ -388,6 +392,70 @@ class DWARFInfo:
             base_structs=self.structs,
             for_eh_frame=True)
         return cfi.get_entries()
+
+    def get_unwind_replayer(self, prefer: str = 'auto') -> Any:
+        """Return a reusable replay helper for this module's CFI.
+
+        ``prefer`` may be ``'eh_frame'`` (runtime unwind section),
+        ``'debug_frame'``, or ``'auto'`` (default: prefer ``.eh_frame`` then
+        fall back to ``.debug_frame``). The returned helper is cached because it contains
+        only static CFI data; replay calls do not add their contexts or memory
+        samples to it.
+        """
+        from .callframe import UnwindReplay
+
+        if prefer not in ('eh_frame', 'debug_frame', 'auto'):
+            raise ValueError("prefer must be 'eh_frame', 'debug_frame' or 'auto'")
+        key = prefer
+        if key not in self._unwind_replayers:
+            if prefer == 'eh_frame':
+                if not self.has_EH_CFI():
+                    raise ValueError('this module has no .eh_frame section')
+                entries = self.EH_CFI_entries()
+            elif prefer == 'debug_frame':
+                if not self.has_CFI():
+                    raise ValueError('this module has no .debug_frame section')
+                entries = self.CFI_entries()
+            else:
+                entries = []
+                if self.has_EH_CFI():
+                    entries = self.EH_CFI_entries()
+                elif self.has_CFI():
+                    entries = self.CFI_entries()
+            self._unwind_replayers[key] = UnwindReplay(entries)
+        return self._unwind_replayers[key]
+
+    def replay_unwind(
+        self,
+        context: Any = None,
+        memory: Any = None,
+        *,
+        pc: int | None = None,
+        registers: Any = None,
+        load_bias: int | None = None,
+        address_size: int | None = None,
+        base: int | None = None,
+        prefer: str = 'auto',
+    ) -> Any:
+        """Replay one stop against this module's unwind information.
+
+        See :meth:`CallFrameInfo.replay` and :class:`FrameReplayReport` for the
+        report format. Missing memory samples are never turned into guessed
+        return addresses.
+        """
+        return self.get_unwind_replayer(prefer).replay(
+            context,
+            memory,
+            pc=pc,
+            registers=registers,
+            load_bias=load_bias,
+            address_size=address_size,
+            base=base)
+
+    replay_frame = replay_unwind
+    unwind_replay = replay_unwind
+    replay_stop = replay_unwind
+    get_frame_replay = replay_unwind
 
     def get_pubtypes(self) -> NameLUT | None:
         """

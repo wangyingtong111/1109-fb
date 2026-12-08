@@ -193,3 +193,40 @@ interpreted in a special manner. **pyelftools** attempts to provide a
 convenient Pythonic API for this information whenever possible. There\'s
 no way around it - to even understand the API one must have some grasp
 of the [DWARF standard](https://dwarfstd.org/).
+
+### Replaying call-frame rules at a stop
+
+`CFIEntry.get_decoded()` and `DWARFInfo.EH_CFI_entries()` remain the
+rule-query API: they describe the unwind table without needing registers
+or memory. To explain an actual stopped instruction, use
+`DWARFInfo.replay_unwind()` (or `CallFrameInfo.replay()` when working
+with a section directly). It consumes a stop context and a read-only
+sample of the process memory:
+
+``` python
+report = dwarf_info.replay_unwind(
+    {
+        'pc': runtime_pc,
+        'registers': {7: rsp, 6: rbp, 16: rip},
+        'load_bias': load_bias,
+    },
+    memory={cfa_slot: sampled_bytes},
+)
+
+print(report.status)            # 'recovered', 'missing-sample', ...
+print(report.module_pc)         # same link-time location for any load bias
+print(report.return_address)    # only set after the value was recovered
+print(report.evidence)          # register rule, stack slot, or expression
+```
+
+`report.status == 'missing-sample'` means the CFI rule was found but the
+sampled bytes it needs were not supplied. The matching row, CFA rule and
+return-address rule stay in the report. `report.status ==
+'no-unwind-rule'` means no covering FDE/row/register rule was found. A
+computed stack-slot address is reported as evidence; it is never exposed
+as an already recovered return address.
+
+Only the bytes needed for the previous frame's return address (and for a
+CFA expression, if present) are read from the sample. The reusable
+`UnwindReplay` object stores only static CFI data and an FDE index, so
+batch replay does not retain per-stop contexts or consumed stacks.
