@@ -1,0 +1,8 @@
+-Q . ObligationOwner
+obligation_sample_done.v
+obligation_user.v
+# The following files are intentional "before edit / pending obligation"
+# snapshots and are checked through CoqPyt/coq-lsp and verify_obligation_owner.py
+# rather than being built as project targets:
+#   obligation_sample.v
+#   obligation_sample_modified.v

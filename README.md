@@ -225,6 +225,58 @@ with ProofFile(os.path.join(os.getcwd(), "examples/readme.v")) as proof_file:
             print("Proof attempt not valid.")
 ```
 
+### Obligation Queries
+
+`Program Definition` commands generate proof obligations that are owned by the
+declaration they belong to, even when `Obligation`/`Next Obligation` commands
+(or ordinary `Lemma`s) sit between the definitions and their obligations.
+Besides the regular `proofs`/`open_proofs` lists (which keep working for
+ordinary `Lemma`s), `ProofFile` exposes a declaration-scoped obligation
+registry that reconciles CoqPyt's tracked obligation proofs with the
+authoritative program inventory reported by coq-lsp:
+
+```python
+from coqpyt.coq.proof_file import ProofFile
+
+with ProofFile("examples/obligation_owner/obligation_sample.v") as pf:
+    pf.run()
+
+    # All obligations grouped by their owning declaration (source order).
+    for owner, records in pf.obligations_by_declaration().items():
+        for record in records:
+            print(owner, record.index, record.status.value, record.line, record.goal)
+
+    # Query a single declaration; the scope is limited to its obligations.
+    first = pf.obligations_for("first_box")
+    print([(r.index, r.status.value) for r in first])
+    # [(1, 'closed'), (2, 'pending')]
+
+    # Convenience buckets: pending (to fill), closed and hard-to-locate.
+    print([r.stable_id for r in pf.pending_obligations])
+    print(len(pf.closed_obligations), len(pf.unlocated_obligations))
+```
+
+Each `ObligationRecord` has a stable identity
+(`stable_id`/`owner.full_name` + obligation `index` + owner definition
+fingerprint) that never depends on the displayed goal text: two obligations
+that print identically remain distinct records, querying the second
+declaration before the first cannot swap their statuses, and undoing a proof
+fill restores the same record to `pending`.  Editing the owning definition
+changes its fingerprint, so regenerated obligations are reported as new
+pending records.  The registry is built from the already-executed `ProofFile`
+state and read-only `proof/goals` queries; repeated queries do not re-execute
+the Coq file.  A one-call helper is also available:
+
+```python
+from coqpyt.coq.obligations import query_obligations
+
+records = query_obligations("path/to/file.v", owner="first_box")
+```
+
+The scenario fixtures and an end-to-end check against real `coqc`/coq-lsp live
+in `examples/obligation_owner/` and `verify_obligation_owner.py`; the
+integration tests are in `coqpyt/tests/proof_file/test_obligation_owner.py`.
+
 ## Tests
 
 To run the core tests for CoqPyt go to the folder ``coqpyt`` and run:

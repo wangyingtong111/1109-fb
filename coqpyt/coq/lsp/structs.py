@@ -192,14 +192,33 @@ class FlecheDocument(object):
         spans: List[RangedSpan] = []
         for span in fleche_document["spans"]:
             range = Range(**span["range"])
-            spans.append(
-                RangedSpan(range, None if "span" not in span else span["span"])
-            )
+            payload = span.get("span", span.get("ast"))
+            payload = _normalize_span_ast(payload)
+            spans.append(RangedSpan(range, payload))
         completion_status = CompletionStatus(
             fleche_document["completed"]["status"],
             Range(**fleche_document["completed"]["range"]),
         )
         return FlecheDocument(spans, completion_status)
+
+
+def _normalize_span_ast(payload: Any) -> Any:
+    """Normalize coq-lsp document span AST payloads across versions.
+
+    coq-lsp <= 0.2.3 serialized the Fleche node AST wrapper under the
+    ``span`` key, i.e. ``{"v": {"expr": ..., "attrs": ...}}``.  coq-lsp
+    >= 0.2.4 requests the AST explicitly and serializes the unwrapped
+    vernac control record under the ``ast`` key, i.e.
+    ``{"expr": ..., "attrs": ...}``.  CoqPyt's context expects the legacy
+    wrapped shape, so re-wrap the bare record.
+    """
+    if (
+        isinstance(payload, dict)
+        and "v" not in payload
+        and ("expr" in payload or "attrs" in payload)
+    ):
+        return {"v": payload}
+    return payload
 
 
 class CoqFileProgressKind(Enum):

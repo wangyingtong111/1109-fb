@@ -23,6 +23,11 @@ from coqpyt.coq.exceptions import *
 from coqpyt.coq.changes import *
 from coqpyt.coq.context import FileContext
 from coqpyt.coq.base_file import CoqFile
+from coqpyt.coq.obligations import (
+    ObligationRegistry,
+    ObligationRecord,
+    build_registry_from_proof_file,
+)
 
 
 class _AuxFile(object):
@@ -397,6 +402,7 @@ class ProofFile(CoqFile):
         self.__open_proofs: List[ProofTerm] = []
         self.__last_end_pos: Optional[Position] = None
         self.__current_goals = None
+        self.__obligation_registry: Optional[ObligationRegistry] = None
 
     def __enter__(self):
         return self
@@ -544,6 +550,19 @@ class ProofFile(CoqFile):
         if undo:
             self.__open_proofs[-1].steps.pop()
         else:
+            if len(self.__open_proofs) == 0:
+                # This can happen after Coq rejects a closing command (e.g. an
+                # incomplete Qed) and the server's error recovery desynchronizes
+                # the step stream.  Isolate the failure instead of crashing the
+                # whole file analysis with an IndexError.
+                message = (
+                    f"Proof step {step.short_text!r} was executed outside of "
+                    "any tracked open proof; skipping bookkeeping update."
+                )
+                if self.__error_mode == "strict":
+                    raise RuntimeError(message)
+                logging.warning(message)
+                return
             context = self.__step_context(step)
             # The goals will be loaded if used (Lazy Loading)
             self.__open_proofs[-1].steps.append(ProofStep(step, self.__goals, context))
@@ -909,6 +928,81 @@ class ProofFile(CoqFile):
             bool: True if the next step can be a [Qed].
         """
         return self.__can_close_proof(self.current_goals)
+
+    def goals_at(self, position: Position) -> Optional[GoalAnswer]:
+        """Get the goals reported by coq-lsp at an arbitrary position.
+
+        This is a read-only query and does not change the executed state.
+
+        Args:
+            position (Position): Position at which the goals are requested.
+
+        Returns:
+            Optional[GoalAnswer]: The goals and program obligation inventory
+            at the position, if the server answers.
+        """
+        return self.__goals(position)
+
+    def obligation_registry(self, refresh: bool = True) -> ObligationRegistry:
+        """Build (or return the cached) declaration-scoped obligation registry.
+
+        The registry reconciles the authoritative coq-lsp program obligation
+        inventory with the obligation proofs tracked by this ``ProofFile``.
+        Building it only reads the current executed state; it never re-runs
+        the Coq file.  Call again with ``refresh=True`` (the default) after
+        modifying proofs or the file.
+
+        Args:
+            refresh (bool): If True, rebuild the registry from the current
+                state. If False, return the previously built registry when
+                available. Defaults to True.
+
+        Returns:
+            ObligationRegistry: Obligations queryable by owner declaration.
+        """
+        if refresh or self.__obligation_registry is None:
+            self.__obligation_registry = build_registry_from_proof_file(self)
+        return self.__obligation_registry
+
+    @property
+    def obligations(self) -> ObligationRegistry:
+        """The current :class:`ObligationRegistry` (rebuilt on every access)."""
+        return self.obligation_registry(refresh=True)
+
+    def obligations_by_declaration(self) -> Dict[str, List[ObligationRecord]]:
+        """Return all obligations grouped by their owner declaration full name."""
+        return self.obligation_registry().by_owner()
+
+    def obligations_for(
+        self, declaration: Union[str, Term, ObligationRecord]
+    ) -> List[ObligationRecord]:
+        """Return the obligations owned by ``declaration`` only.
+
+        ``declaration`` may be the short name (``"first_box"``), the
+        module-qualified name (``"Mod.first_box"``), the owner
+        :class:`~coqpyt.coq.structs.Term` or an
+        :class:`~coqpyt.coq.obligations.ObligationOwner` (via an
+        :class:`~coqpyt.coq.obligations.ObligationRecord`).  The check scope
+        is limited to that declaration; unrelated proofs are not returned.
+        """
+        if isinstance(declaration, ObligationRecord):
+            declaration = declaration.owner
+        return self.obligation_registry().for_owner(declaration)
+
+    @property
+    def pending_obligations(self) -> List[ObligationRecord]:
+        """All unresolved (pending) program obligations in the file."""
+        return self.obligation_registry().pending
+
+    @property
+    def closed_obligations(self) -> List[ObligationRecord]:
+        """All program obligations closed by a real completed proof."""
+        return self.obligation_registry().closed
+
+    @property
+    def unlocated_obligations(self) -> List[ObligationRecord]:
+        """Obligations Coq reports but that cannot be anchored to a declaration."""
+        return self.obligation_registry().unlocated
 
     def exec(self, nsteps=1) -> List[Step]:
         sign = 1 if nsteps > 0 else -1

@@ -185,7 +185,10 @@ class CoqLspClient(LspClient):
             Optional[FlecheDocument]: Serialized version of Fleche's document
         """
         result_dict = self.lsp_endpoint.call_method(
-            "coq/getDocument", textDocument=textDocument
+            # coq-lsp >= 0.2.4 defaults to omitting the AST payload; request
+            # it explicitly. Older servers ignore this parameter and keep
+            # returning the AST under the legacy "span" field.
+            "coq/getDocument", textDocument=textDocument, ast=True
         )
         return FlecheDocument.parse(result_dict)
 
