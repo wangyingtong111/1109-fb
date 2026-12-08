@@ -1,0 +1,10 @@
+$ /usr/bin/g++ -std=c++17 -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all -I/home/runner/gsb-wheels/mfem/external/ser/include -DFACE_FLUX_CLI /tmp/v74924-case/face_flux_audit/native/face_flux_native.cpp -o /tmp/v74924-case/face_flux_audit/results/native_build/face_flux_lifecycle_asan -L/home/runner/gsb-wheels/mfem/external/ser/lib -lmfem -Wl,-rpath,/home/runner/gsb-wheels/mfem/external/ser/lib
+[stdout]
+
+[stderr]
+
+
+$ /usr/bin/g++ -std=c++17 -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all -I/home/runner/gsb-wheels/mfem/external/ser/include -fPIC -shared /tmp/v74924-case/face_flux_audit/native/face_flux_native.cpp -o /tmp/v74924-case/face_flux_audit/results/native_build/libface_flux_asan.so -L/home/runner/gsb-wheels/mfem/external/ser/lib -lmfem -Wl,-rpath,/home/runner/gsb-wheels/mfem/external/ser/lib
+[stdout]
+
+[stderr]

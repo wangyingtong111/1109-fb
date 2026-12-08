@@ -1,0 +1,3492 @@
+{
+  "schema": "face-flux-audit/v1",
+  "title": "Mixed-orientation serial H(div) face-flux audit",
+  "field": "q(x,y)=(x,y)",
+  "domain": {
+    "bounds_xy": [
+      0.0,
+      0.0,
+      2.0,
+      1.0
+    ],
+    "area": 2.0,
+    "divergence": 2.0,
+    "analytic_total_outward_flux": 4.0
+  },
+  "convention": "Each side scalar is q dot that element's outward unit normal. On an interior face the two outward normals are opposite, so their scalar contributions sum to zero.",
+  "tolerances": {
+    "solver_mode_flux": 1e-06,
+    "physical_face_match": 1e-09,
+    "boundary_alignment": 1e-09,
+    "interior_cancellation": 1e-09
+  },
+  "mesh_sources": {
+    "regular": {
+      "sha256": "914725cfb9006f87ef8b21c622adcb19f279ceceac93e9d46fcb9582d08533a0",
+      "text": "MFEM mesh v1.0\ndimension\n2\nelements\n2\n1 3 0 1 4 3\n1 3 1 2 5 4\nboundary\n6\n1 1 0 1\n1 1 1 2\n1 1 2 5\n1 1 5 4\n1 1 4 3\n1 1 3 0\nvertices\n6\n2\n0 0\n1 0\n2 0\n0 1\n1 1\n2 1\n"
+    },
+    "mixed_reversed": {
+      "sha256": "89bd336fa06bb5fc6e6b8d989a19908ed57952f6476a1f5119e51c256489e868",
+      "text": "MFEM mesh v1.0\ndimension\n2\nelements\n2\n1 3 0 1 4 3\n1 3 1 4 5 2\nboundary\n6\n1 1 0 1\n1 1 1 2\n1 1 2 5\n1 1 5 4\n1 1 4 3\n1 1 3 0\nvertices\n6\n2\n0 0\n1 0\n2 0\n0 1\n1 1\n2 1\n"
+    },
+    "renumbered": {
+      "sha256": "7153ed0369be9892795011f0f69b6b0dbd7374e708154435948f4ac060cc0518",
+      "text": "MFEM mesh v1.0\ndimension\n2\nelements\n2\n1 3 1 2 5 4\n1 3 0 1 4 3\nboundary\n6\n1 1 0 1\n1 1 1 2\n1 1 2 5\n1 1 5 4\n1 1 4 3\n1 1 3 0\nvertices\n6\n2\n0 0\n1 0\n2 0\n0 1\n1 1\n2 1\n"
+    },
+    "illegal_repeated": {
+      "sha256": "6c3ea1709f298be94cac6551767455c3e45c81586836b98cab4040632b5e2d24",
+      "text": "MFEM mesh v1.0\ndimension\n2\nelements\n2\n1 3 0 1 4 3\n1 3 1 2 5 1\nboundary\n6\n1 1 0 1\n1 1 1 2\n1 1 2 5\n1 1 5 4\n1 1 4 3\n1 1 3 0\nvertices\n6\n2\n0 0\n1 0\n2 0\n0 1\n1 1\n2 1\n"
+    }
+  },
+  "cases": [
+    {
+      "variant": "regular",
+      "mode": "standard",
+      "refine": 0,
+      "mesh_path": "/tmp/v74924-case/face_flux_audit/results/meshes/regular.mesh",
+      "mesh_sha256": "914725cfb9006f87ef8b21c622adcb19f279ceceac93e9d46fcb9582d08533a0",
+      "orientation_input": {
+        "valid": true,
+        "status": "regular",
+        "issues": [],
+        "negative_element_count": 0,
+        "signed_areas": [
+          1.0,
+          1.0
+        ],
+        "edge_count": 7,
+        "allow_reversed": true
+      },
+      "mfem_wrong_orientation_after_load": 0,
+      "counts": {
+        "vertices": 6,
+        "elements": 2,
+        "boundary_elements": 6,
+        "faces": 7,
+        "hdiv_dofs": 7,
+        "essential_true_dofs": 6
+      },
+      "solver": {
+        "converged": true,
+        "iterations": 1,
+        "final_norm": 4.440892098500626e-16,
+        "operator_height": 7,
+        "system_vector_size": 7,
+        "hybridization_enabled": false,
+        "assembly_path": "serial MFEM C++ BilinearForm/OperatorHandle",
+        "python_global_matrix_copy": false
+      },
+      "solution_l2_error": 8.722735881576528e-17,
+      "essential_dof_alignment_error": 0.0,
+      "faces": [
+        {
+          "face_index": 0,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            0,
+            1
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 0,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 1,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": 1,
+            "face_infos": [
+              64,
+              193
+            ],
+            "boundary_element_index": -1,
+            "boundary_attribute": null
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            },
+            {
+              "side": "elem2_opposite_outward",
+              "element_index": 1,
+              "outward_normal": [
+                -1.0,
+                0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": -1.0,
+              "integrated_normal_flux": -1.0,
+              "analytic_normal_density": -1.0,
+              "analytic_integrated_normal_flux": -1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": true
+        },
+        {
+          "face_index": 2,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                1.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            4,
+            3
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 4,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 3,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            3,
+            0
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              192,
+              -1
+            ],
+            "boundary_element_index": 5,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            -1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                -1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.0,
+                0.5
+              ],
+              "normal_flux_density": -0.0,
+              "integrated_normal_flux": -0.0,
+              "analytic_normal_density": -0.0,
+              "analytic_integrated_normal_flux": -0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 4,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                2.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            2
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              2.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 1,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 5,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                2.0,
+                0.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              2.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            2,
+            5
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              0.0
+            ],
+            [
+              2.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              64,
+              -1
+            ],
+            "boundary_element_index": 2,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                2.0,
+                0.5
+              ],
+              "normal_flux_density": 2.0,
+              "integrated_normal_flux": 2.0,
+              "analytic_normal_density": 2.0,
+              "analytic_integrated_normal_flux": 2.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 6,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                1.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            5,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 3,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        }
+      ],
+      "metrics": {
+        "boundary_flux_alignment_max_error": 0.0,
+        "interior_outward_sum_max_abs": 0.0,
+        "interior_magnitude_symmetry_max_abs": 0.0,
+        "boundary_integrated_outward_flux": 4.0,
+        "analytic_divergence_integral": 4.0,
+        "conservation_relative_error": 0.0,
+        "interior_integrated_cancellation_sum": 0.0
+      }
+    },
+    {
+      "variant": "regular",
+      "mode": "hybrid",
+      "refine": 0,
+      "mesh_path": "/tmp/v74924-case/face_flux_audit/results/meshes/regular.mesh",
+      "mesh_sha256": "914725cfb9006f87ef8b21c622adcb19f279ceceac93e9d46fcb9582d08533a0",
+      "orientation_input": {
+        "valid": true,
+        "status": "regular",
+        "issues": [],
+        "negative_element_count": 0,
+        "signed_areas": [
+          1.0,
+          1.0
+        ],
+        "edge_count": 7,
+        "allow_reversed": true
+      },
+      "mfem_wrong_orientation_after_load": 0,
+      "counts": {
+        "vertices": 6,
+        "elements": 2,
+        "boundary_elements": 6,
+        "faces": 7,
+        "hdiv_dofs": 7,
+        "essential_true_dofs": 6
+      },
+      "solver": {
+        "converged": true,
+        "iterations": 1,
+        "final_norm": 2.220446049250313e-16,
+        "operator_height": 7,
+        "system_vector_size": 7,
+        "hybridization_enabled": true,
+        "assembly_path": "serial MFEM C++ BilinearForm/OperatorHandle",
+        "python_global_matrix_copy": false
+      },
+      "solution_l2_error": 8.722735881576528e-17,
+      "essential_dof_alignment_error": 0.0,
+      "faces": [
+        {
+          "face_index": 0,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            0,
+            1
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 0,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 1,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": 1,
+            "face_infos": [
+              64,
+              193
+            ],
+            "boundary_element_index": -1,
+            "boundary_attribute": null
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            },
+            {
+              "side": "elem2_opposite_outward",
+              "element_index": 1,
+              "outward_normal": [
+                -1.0,
+                0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": -1.0,
+              "integrated_normal_flux": -1.0,
+              "analytic_normal_density": -1.0,
+              "analytic_integrated_normal_flux": -1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": true
+        },
+        {
+          "face_index": 2,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                1.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            4,
+            3
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 4,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 3,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            3,
+            0
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              192,
+              -1
+            ],
+            "boundary_element_index": 5,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            -1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                -1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.0,
+                0.5
+              ],
+              "normal_flux_density": -0.0,
+              "integrated_normal_flux": -0.0,
+              "analytic_normal_density": -0.0,
+              "analytic_integrated_normal_flux": -0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 4,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                2.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            2
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              2.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 1,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 5,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                2.0,
+                0.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              2.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            2,
+            5
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              0.0
+            ],
+            [
+              2.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              64,
+              -1
+            ],
+            "boundary_element_index": 2,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                2.0,
+                0.5
+              ],
+              "normal_flux_density": 2.0,
+              "integrated_normal_flux": 2.0,
+              "analytic_normal_density": 2.0,
+              "analytic_integrated_normal_flux": 2.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 6,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                1.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            5,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 3,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        }
+      ],
+      "metrics": {
+        "boundary_flux_alignment_max_error": 0.0,
+        "interior_outward_sum_max_abs": 0.0,
+        "interior_magnitude_symmetry_max_abs": 0.0,
+        "boundary_integrated_outward_flux": 4.0,
+        "analytic_divergence_integral": 4.0,
+        "conservation_relative_error": 0.0,
+        "interior_integrated_cancellation_sum": 0.0
+      }
+    },
+    {
+      "variant": "mixed_reversed",
+      "mode": "standard",
+      "refine": 0,
+      "mesh_path": "/tmp/v74924-case/face_flux_audit/results/meshes/mixed_reversed.mesh",
+      "mesh_sha256": "89bd336fa06bb5fc6e6b8d989a19908ed57952f6476a1f5119e51c256489e868",
+      "orientation_input": {
+        "valid": true,
+        "status": "mixed_reversible",
+        "issues": [],
+        "negative_element_count": 1,
+        "signed_areas": [
+          1.0,
+          -1.0
+        ],
+        "edge_count": 7,
+        "allow_reversed": true
+      },
+      "mfem_wrong_orientation_after_load": 0,
+      "counts": {
+        "vertices": 6,
+        "elements": 2,
+        "boundary_elements": 6,
+        "faces": 7,
+        "hdiv_dofs": 7,
+        "essential_true_dofs": 6
+      },
+      "solver": {
+        "converged": true,
+        "iterations": 1,
+        "final_norm": 4.440892098500626e-16,
+        "operator_height": 7,
+        "system_vector_size": 7,
+        "hybridization_enabled": false,
+        "assembly_path": "serial MFEM C++ BilinearForm/OperatorHandle",
+        "python_global_matrix_copy": false
+      },
+      "solution_l2_error": 8.722735881576528e-17,
+      "essential_dof_alignment_error": 0.0,
+      "faces": [
+        {
+          "face_index": 0,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            0,
+            1
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 0,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 1,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": 1,
+            "face_infos": [
+              64,
+              193
+            ],
+            "boundary_element_index": -1,
+            "boundary_attribute": null
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            },
+            {
+              "side": "elem2_opposite_outward",
+              "element_index": 1,
+              "outward_normal": [
+                -1.0,
+                0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": -1.0,
+              "integrated_normal_flux": -1.0,
+              "analytic_normal_density": -1.0,
+              "analytic_integrated_normal_flux": -1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": true
+        },
+        {
+          "face_index": 2,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                1.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            4,
+            3
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 4,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 3,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            3,
+            0
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              192,
+              -1
+            ],
+            "boundary_element_index": 5,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            -1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                -1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.0,
+                0.5
+              ],
+              "normal_flux_density": -0.0,
+              "integrated_normal_flux": -0.0,
+              "analytic_normal_density": -0.0,
+              "analytic_integrated_normal_flux": -0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 4,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                2.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            2
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              2.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 1,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 5,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                2.0,
+                0.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              2.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            2,
+            5
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              0.0
+            ],
+            [
+              2.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              64,
+              -1
+            ],
+            "boundary_element_index": 2,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                2.0,
+                0.5
+              ],
+              "normal_flux_density": 2.0,
+              "integrated_normal_flux": 2.0,
+              "analytic_normal_density": 2.0,
+              "analytic_integrated_normal_flux": 2.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 6,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                1.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            5,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 3,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        }
+      ],
+      "metrics": {
+        "boundary_flux_alignment_max_error": 0.0,
+        "interior_outward_sum_max_abs": 0.0,
+        "interior_magnitude_symmetry_max_abs": 0.0,
+        "boundary_integrated_outward_flux": 4.0,
+        "analytic_divergence_integral": 4.0,
+        "conservation_relative_error": 0.0,
+        "interior_integrated_cancellation_sum": 0.0
+      }
+    },
+    {
+      "variant": "mixed_reversed",
+      "mode": "hybrid",
+      "refine": 0,
+      "mesh_path": "/tmp/v74924-case/face_flux_audit/results/meshes/mixed_reversed.mesh",
+      "mesh_sha256": "89bd336fa06bb5fc6e6b8d989a19908ed57952f6476a1f5119e51c256489e868",
+      "orientation_input": {
+        "valid": true,
+        "status": "mixed_reversible",
+        "issues": [],
+        "negative_element_count": 1,
+        "signed_areas": [
+          1.0,
+          -1.0
+        ],
+        "edge_count": 7,
+        "allow_reversed": true
+      },
+      "mfem_wrong_orientation_after_load": 0,
+      "counts": {
+        "vertices": 6,
+        "elements": 2,
+        "boundary_elements": 6,
+        "faces": 7,
+        "hdiv_dofs": 7,
+        "essential_true_dofs": 6
+      },
+      "solver": {
+        "converged": true,
+        "iterations": 1,
+        "final_norm": 2.220446049250313e-16,
+        "operator_height": 7,
+        "system_vector_size": 7,
+        "hybridization_enabled": true,
+        "assembly_path": "serial MFEM C++ BilinearForm/OperatorHandle",
+        "python_global_matrix_copy": false
+      },
+      "solution_l2_error": 8.722735881576528e-17,
+      "essential_dof_alignment_error": 0.0,
+      "faces": [
+        {
+          "face_index": 0,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            0,
+            1
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 0,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 1,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": 1,
+            "face_infos": [
+              64,
+              193
+            ],
+            "boundary_element_index": -1,
+            "boundary_attribute": null
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            },
+            {
+              "side": "elem2_opposite_outward",
+              "element_index": 1,
+              "outward_normal": [
+                -1.0,
+                0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": -1.0,
+              "integrated_normal_flux": -1.0,
+              "analytic_normal_density": -1.0,
+              "analytic_integrated_normal_flux": -1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": true
+        },
+        {
+          "face_index": 2,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                1.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            4,
+            3
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 4,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 3,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            3,
+            0
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              192,
+              -1
+            ],
+            "boundary_element_index": 5,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            -1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                -1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.0,
+                0.5
+              ],
+              "normal_flux_density": -0.0,
+              "integrated_normal_flux": -0.0,
+              "analytic_normal_density": -0.0,
+              "analytic_integrated_normal_flux": -0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 4,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                2.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            2
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              2.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 1,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 5,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                2.0,
+                0.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              2.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            2,
+            5
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              0.0
+            ],
+            [
+              2.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              64,
+              -1
+            ],
+            "boundary_element_index": 2,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                2.0,
+                0.5
+              ],
+              "normal_flux_density": 2.0,
+              "integrated_normal_flux": 2.0,
+              "analytic_normal_density": 2.0,
+              "analytic_integrated_normal_flux": 2.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 6,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                1.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            5,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 3,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        }
+      ],
+      "metrics": {
+        "boundary_flux_alignment_max_error": 0.0,
+        "interior_outward_sum_max_abs": 0.0,
+        "interior_magnitude_symmetry_max_abs": 0.0,
+        "boundary_integrated_outward_flux": 4.0,
+        "analytic_divergence_integral": 4.0,
+        "conservation_relative_error": 0.0,
+        "interior_integrated_cancellation_sum": 0.0
+      }
+    },
+    {
+      "variant": "renumbered",
+      "mode": "standard",
+      "refine": 0,
+      "mesh_path": "/tmp/v74924-case/face_flux_audit/results/meshes/renumbered.mesh",
+      "mesh_sha256": "7153ed0369be9892795011f0f69b6b0dbd7374e708154435948f4ac060cc0518",
+      "orientation_input": {
+        "valid": true,
+        "status": "regular",
+        "issues": [],
+        "negative_element_count": 0,
+        "signed_areas": [
+          1.0,
+          1.0
+        ],
+        "edge_count": 7,
+        "allow_reversed": true
+      },
+      "mfem_wrong_orientation_after_load": 0,
+      "counts": {
+        "vertices": 6,
+        "elements": 2,
+        "boundary_elements": 6,
+        "faces": 7,
+        "hdiv_dofs": 7,
+        "essential_true_dofs": 6
+      },
+      "solver": {
+        "converged": true,
+        "iterations": 1,
+        "final_norm": 4.440892098500626e-16,
+        "operator_height": 7,
+        "system_vector_size": 7,
+        "hybridization_enabled": false,
+        "assembly_path": "serial MFEM C++ BilinearForm/OperatorHandle",
+        "python_global_matrix_copy": false
+      },
+      "solution_l2_error": 8.722735881576528e-17,
+      "essential_dof_alignment_error": 0.0,
+      "faces": [
+        {
+          "face_index": 0,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                2.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            2
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              2.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 1,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 1,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                2.0,
+                0.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              2.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            2,
+            5
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              0.0
+            ],
+            [
+              2.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              64,
+              -1
+            ],
+            "boundary_element_index": 2,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                2.0,
+                0.5
+              ],
+              "normal_flux_density": 2.0,
+              "integrated_normal_flux": 2.0,
+              "analytic_normal_density": 2.0,
+              "analytic_integrated_normal_flux": 2.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 2,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                1.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            5,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 3,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 3,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            4,
+            1
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": 1,
+            "face_infos": [
+              192,
+              65
+            ],
+            "boundary_element_index": -1,
+            "boundary_attribute": null
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            -1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                -1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": -1.0,
+              "integrated_normal_flux": -1.0,
+              "analytic_normal_density": -1.0,
+              "analytic_integrated_normal_flux": -1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            },
+            {
+              "side": "elem2_opposite_outward",
+              "element_index": 1,
+              "outward_normal": [
+                1.0,
+                0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": true
+        },
+        {
+          "face_index": 4,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            0,
+            1
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 0,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 5,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                1.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            4,
+            3
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 4,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 6,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            3,
+            0
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              192,
+              -1
+            ],
+            "boundary_element_index": 5,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            -1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                -1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.0,
+                0.5
+              ],
+              "normal_flux_density": -0.0,
+              "integrated_normal_flux": -0.0,
+              "analytic_normal_density": -0.0,
+              "analytic_integrated_normal_flux": -0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        }
+      ],
+      "metrics": {
+        "boundary_flux_alignment_max_error": 0.0,
+        "interior_outward_sum_max_abs": 0.0,
+        "interior_magnitude_symmetry_max_abs": 0.0,
+        "boundary_integrated_outward_flux": 4.0,
+        "analytic_divergence_integral": 4.0,
+        "conservation_relative_error": 0.0,
+        "interior_integrated_cancellation_sum": 0.0
+      }
+    },
+    {
+      "variant": "renumbered",
+      "mode": "hybrid",
+      "refine": 0,
+      "mesh_path": "/tmp/v74924-case/face_flux_audit/results/meshes/renumbered.mesh",
+      "mesh_sha256": "7153ed0369be9892795011f0f69b6b0dbd7374e708154435948f4ac060cc0518",
+      "orientation_input": {
+        "valid": true,
+        "status": "regular",
+        "issues": [],
+        "negative_element_count": 0,
+        "signed_areas": [
+          1.0,
+          1.0
+        ],
+        "edge_count": 7,
+        "allow_reversed": true
+      },
+      "mfem_wrong_orientation_after_load": 0,
+      "counts": {
+        "vertices": 6,
+        "elements": 2,
+        "boundary_elements": 6,
+        "faces": 7,
+        "hdiv_dofs": 7,
+        "essential_true_dofs": 6
+      },
+      "solver": {
+        "converged": true,
+        "iterations": 1,
+        "final_norm": 2.220446049250313e-16,
+        "operator_height": 7,
+        "system_vector_size": 7,
+        "hybridization_enabled": true,
+        "assembly_path": "serial MFEM C++ BilinearForm/OperatorHandle",
+        "python_global_matrix_copy": false
+      },
+      "solution_l2_error": 8.722735881576528e-17,
+      "essential_dof_alignment_error": 0.0,
+      "faces": [
+        {
+          "face_index": 0,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                2.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            1,
+            2
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              0.0
+            ],
+            [
+              2.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 1,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 1,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                2.0,
+                0.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              2.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            2,
+            5
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              0.0
+            ],
+            [
+              2.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              64,
+              -1
+            ],
+            "boundary_element_index": 2,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                2.0,
+                0.5
+              ],
+              "normal_flux_density": 2.0,
+              "integrated_normal_flux": 2.0,
+              "analytic_normal_density": 2.0,
+              "analytic_integrated_normal_flux": 2.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 2,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                1.0
+              ],
+              [
+                2.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            5,
+            4
+          ],
+          "vertex_coordinates": [
+            [
+              2.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 3,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 3,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                1.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              1.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            4,
+            1
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 0,
+            "element2": 1,
+            "face_infos": [
+              192,
+              65
+            ],
+            "boundary_element_index": -1,
+            "boundary_attribute": null
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            -1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 0,
+              "outward_normal": [
+                -1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": -1.0,
+              "integrated_normal_flux": -1.0,
+              "analytic_normal_density": -1.0,
+              "analytic_integrated_normal_flux": -1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            },
+            {
+              "side": "elem2_opposite_outward",
+              "element_index": 1,
+              "outward_normal": [
+                1.0,
+                0.0
+              ],
+              "flux_vector_at_midpoint": [
+                1.0,
+                0.5
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": true
+        },
+        {
+          "face_index": 4,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              0.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            0,
+            1
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              0,
+              -1
+            ],
+            "boundary_element_index": 0,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            -1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                -1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                0.0
+              ],
+              "normal_flux_density": 0.0,
+              "integrated_normal_flux": 0.0,
+              "analytic_normal_density": 0.0,
+              "analytic_integrated_normal_flux": 0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 5,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                1.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.5,
+              1.0
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            4,
+            3
+          ],
+          "vertex_coordinates": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              128,
+              -1
+            ],
+            "boundary_element_index": 4,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            0.0,
+            1.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                0.0,
+                1.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.5,
+                1.0
+              ],
+              "normal_flux_density": 1.0,
+              "integrated_normal_flux": 1.0,
+              "analytic_normal_density": 1.0,
+              "analytic_integrated_normal_flux": 1.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        },
+        {
+          "face_index": 6,
+          "physical_face_key": {
+            "kind": "segment-2d",
+            "endpoint_coordinates": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0
+              ]
+            ],
+            "midpoint": [
+              0.0,
+              0.5
+            ],
+            "length": 1.0
+          },
+          "vertex_ids": [
+            3,
+            0
+          ],
+          "vertex_coordinates": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "mfem_topology": {
+            "element1": 1,
+            "element2": -1,
+            "face_infos": [
+              192,
+              -1
+            ],
+            "boundary_element_index": 5,
+            "boundary_attribute": 1
+          },
+          "normal_from_mfem_orthogonal_jacobian": [
+            -1.0,
+            -0.0
+          ],
+          "side_contributions": [
+            {
+              "side": "elem1_reference_orientation",
+              "element_index": 1,
+              "outward_normal": [
+                -1.0,
+                -0.0
+              ],
+              "flux_vector_at_midpoint": [
+                0.0,
+                0.5
+              ],
+              "normal_flux_density": -0.0,
+              "integrated_normal_flux": -0.0,
+              "analytic_normal_density": -0.0,
+              "analytic_integrated_normal_flux": -0.0,
+              "density_error": 0.0,
+              "integrated_error": 0.0
+            }
+          ],
+          "is_interior": false
+        }
+      ],
+      "metrics": {
+        "boundary_flux_alignment_max_error": 0.0,
+        "interior_outward_sum_max_abs": 0.0,
+        "interior_magnitude_symmetry_max_abs": 0.0,
+        "boundary_integrated_outward_flux": 4.0,
+        "analytic_divergence_integral": 4.0,
+        "conservation_relative_error": 0.0,
+        "interior_integrated_cancellation_sum": 0.0
+      }
+    }
+  ],
+  "mode_comparisons": [
+    {
+      "reference": "regular/standard",
+      "candidate": "regular/hybrid",
+      "matched_side_reports": 8,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "max_normal_density_abs_diff": 0.0,
+      "max_integrated_flux_abs_diff": 0.0,
+      "max_relative_normal_density_diff": 0.0,
+      "within_1e-6": true,
+      "physical_match_within_1e-9": true
+    },
+    {
+      "reference": "mixed_reversed/standard",
+      "candidate": "mixed_reversed/hybrid",
+      "matched_side_reports": 8,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "max_normal_density_abs_diff": 0.0,
+      "max_integrated_flux_abs_diff": 0.0,
+      "max_relative_normal_density_diff": 0.0,
+      "within_1e-6": true,
+      "physical_match_within_1e-9": true
+    },
+    {
+      "reference": "renumbered/standard",
+      "candidate": "renumbered/hybrid",
+      "matched_side_reports": 8,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "max_normal_density_abs_diff": 0.0,
+      "max_integrated_flux_abs_diff": 0.0,
+      "max_relative_normal_density_diff": 0.0,
+      "within_1e-6": true,
+      "physical_match_within_1e-9": true
+    }
+  ],
+  "variant_comparisons": [
+    {
+      "reference": "regular/standard",
+      "candidate": "mixed_reversed/standard",
+      "matched_side_reports": 8,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "max_normal_density_abs_diff": 0.0,
+      "max_integrated_flux_abs_diff": 0.0,
+      "max_relative_normal_density_diff": 0.0,
+      "within_1e-6": true,
+      "physical_match_within_1e-9": true
+    },
+    {
+      "reference": "regular/standard",
+      "candidate": "renumbered/standard",
+      "matched_side_reports": 8,
+      "missing_keys": 0,
+      "extra_keys": 0,
+      "max_normal_density_abs_diff": 0.0,
+      "max_integrated_flux_abs_diff": 0.0,
+      "max_relative_normal_density_diff": 0.0,
+      "within_1e-6": true,
+      "physical_match_within_1e-9": true
+    }
+  ],
+  "invalid_orientation": {
+    "status": "invalid",
+    "rejected": true,
+    "error_type": "MeshOrientationError",
+    "message": "Mesh variant 'illegal_repeated' has invalid orientation: element 1 repeats a vertex: (1, 2, 5, 1); boundary segment 3 is not an element edge: (5, 4)",
+    "partial_results": [],
+    "partial_results_written": false
+  },
+  "checks": {
+    "all_solvers_converged": true,
+    "solver_mode_max_flux_diff": 0.0,
+    "solver_mode_tolerance": 1e-06,
+    "solver_modes_within_1e-6": true,
+    "mesh_variant_physical_max_diff": 0.0,
+    "mesh_variant_physical_tolerance": 1e-09,
+    "mesh_variants_match_physical_faces": true,
+    "interior_outward_cancellation_max_abs": 0.0,
+    "interior_cancellation_tolerance": 1e-09,
+    "interior_outward_contributions_cancel": true,
+    "boundary_flux_alignment_max_error": 0.0,
+    "boundary_alignment_tolerance": 1e-09,
+    "fixed_boundary_flux_aligned": true,
+    "essential_dof_alignment_max_error": 0.0,
+    "l2_solution_error_max": 8.722735881576528e-17,
+    "global_conservation_relative_error_max": 0.0,
+    "illegal_orientation_rejected": true,
+    "no_partial_invalid_result_as_valid": true,
+    "assembly_and_recovery_in_serial_cpp": true,
+    "no_unnecessary_global_matrix_copy": true
+  },
+  "status": "pass"
+}

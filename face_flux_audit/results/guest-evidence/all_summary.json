@@ -1,0 +1,41 @@
+{
+  "schema": "face-flux-audit-all/v1",
+  "status": "pass",
+  "audit": {
+    "status": "pass",
+    "report_path": "/tmp/v74924-case/face_flux_audit/results/face_flux_report.json",
+    "csv_path": "/tmp/v74924-case/face_flux_audit/results/face_flux_faces.csv",
+    "checks": {
+      "all_solvers_converged": true,
+      "solver_mode_max_flux_diff": 0.0,
+      "solver_mode_tolerance": 1e-06,
+      "solver_modes_within_1e-6": true,
+      "mesh_variant_physical_max_diff": 0.0,
+      "mesh_variant_physical_tolerance": 1e-09,
+      "mesh_variants_match_physical_faces": true,
+      "interior_outward_cancellation_max_abs": 0.0,
+      "interior_cancellation_tolerance": 1e-09,
+      "interior_outward_contributions_cancel": true,
+      "boundary_flux_alignment_max_error": 0.0,
+      "boundary_alignment_tolerance": 1e-09,
+      "fixed_boundary_flux_aligned": true,
+      "essential_dof_alignment_max_error": 0.0,
+      "l2_solution_error_max": 8.722735881576528e-17,
+      "global_conservation_relative_error_max": 0.0,
+      "illegal_orientation_rejected": true,
+      "no_partial_invalid_result_as_valid": true,
+      "assembly_and_recovery_in_serial_cpp": true,
+      "no_unnecessary_global_matrix_copy": true
+    }
+  },
+  "native_asan": {
+    "status": "pass",
+    "json_path": "/tmp/v74924-case/face_flux_audit/results/asan_lifecycle.json"
+  },
+  "memory": {
+    "status": "pass",
+    "json_path": "/tmp/v74924-case/face_flux_audit/results/memory_profile.json",
+    "growth_peak_rss_kib": 8,
+    "growth_ratio": 1.000058117571848
+  }
+}

@@ -1,0 +1,7 @@
+$ /usr/bin/python3 -B /tmp/v74924-case/face_flux_audit/native_check.py --bridge-worker /tmp/v74924-case/face_flux_audit/results/native_build/libface_flux_asan.so
+LD_PRELOAD=/usr/lib/gcc/x86_64-linux-gnu/12/libasan.so
+exit=0
+[stdout]
+{"returncode": 0, "max_interior_cancellation": 0.0, "message": "ok: 8 serial MFEM C++ lifecycle cycles; worst interior cancellation 0; worst right-boundary error 0", "python_pid": 12472, "python_executable": "/usr/bin/python3"}
+
+[stderr]

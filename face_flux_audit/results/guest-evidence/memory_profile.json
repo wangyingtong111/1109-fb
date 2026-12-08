@@ -1,0 +1,39 @@
+{
+  "schema": "face-flux-memory/v1",
+  "status": "pass",
+  "measurement": "fresh Python process high-water RSS (Linux ru_maxrss/VmHWM)",
+  "no_global_matrix_copy": true,
+  "levels": [
+    {
+      "refine": 0,
+      "peak_rss_kib": 137652,
+      "elements": 2,
+      "vertices": 6,
+      "faces": 7,
+      "hdiv_dofs": 7,
+      "solver_iterations": 1,
+      "solution_l2_error": 8.722735881576528e-17,
+      "interior_flux": 1.0,
+      "python_executable": "/usr/bin/python3"
+    },
+    {
+      "refine": 1,
+      "peak_rss_kib": 137660,
+      "elements": 8,
+      "vertices": 15,
+      "faces": 22,
+      "hdiv_dofs": 22,
+      "solver_iterations": 3,
+      "solution_l2_error": 4.451275250465368e-16,
+      "interior_flux": 0.5000000000000001,
+      "python_executable": "/usr/bin/python3"
+    }
+  ],
+  "growth_peak_rss_kib": 8,
+  "growth_ratio": 1.000058117571848,
+  "interpretation": "One uniform quad refinement increases mesh entities and DOFs; the report still streams local face recovery and never converts the global C++ matrix to a Python dense copy.",
+  "logs": {
+    "level_0": "/tmp/v74924-case/face_flux_audit/results/memory_level_0.log",
+    "level_1": "/tmp/v74924-case/face_flux_audit/results/memory_level_1.log"
+  }
+}

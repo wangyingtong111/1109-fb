@@ -1,0 +1,6 @@
+$ /tmp/v74924-case/face_flux_audit/results/native_build/face_flux_lifecycle_asan --iterations 8 --json /tmp/v74924-case/face_flux_audit/results/asan_lifecycle_cli.json
+exit=0
+[stdout]
+{"status":"ok","exit_code":0,"iterations":8,"max_interior_cancellation":0,"message":"ok: 8 serial MFEM C++ lifecycle cycles; worst interior cancellation 0; worst right-boundary error 0"}
+
+[stderr]

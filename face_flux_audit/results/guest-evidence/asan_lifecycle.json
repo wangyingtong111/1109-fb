@@ -1,0 +1,51 @@
+{
+  "schema": "face-flux-asan/v1",
+  "status": "pass",
+  "source": "/tmp/v74924-case/face_flux_audit/native/face_flux_native.cpp",
+  "sanitizers": [
+    "address",
+    "undefined"
+  ],
+  "build": {
+    "status": "built",
+    "cached": true,
+    "compiler": "/usr/bin/g++",
+    "include_dir": "/home/runner/gsb-wheels/mfem/external/ser/include",
+    "library_dir": "/home/runner/gsb-wheels/mfem/external/ser/lib",
+    "executable": "/tmp/v74924-case/face_flux_audit/results/native_build/face_flux_lifecycle_asan",
+    "shared_library": "/tmp/v74924-case/face_flux_audit/results/native_build/libface_flux_asan.so",
+    "build_log_path": "/tmp/v74924-case/face_flux_audit/results/asan_build.log"
+  },
+  "cli": {
+    "status": "ok",
+    "returncode": 0,
+    "log_path": "/tmp/v74924-case/face_flux_audit/results/asan_cli.log",
+    "json_path": "/tmp/v74924-case/face_flux_audit/results/asan_lifecycle_cli.json",
+    "parsed": {
+      "status": "ok",
+      "exit_code": 0,
+      "iterations": 8,
+      "max_interior_cancellation": 0,
+      "message": "ok: 8 serial MFEM C++ lifecycle cycles; worst interior cancellation 0; worst right-boundary error 0"
+    }
+  },
+  "python_ctypes_bridge": {
+    "status": "ok",
+    "returncode": 0,
+    "asan_runtime": "/usr/lib/gcc/x86_64-linux-gnu/12/libasan.so",
+    "leak_sanitizer": "disabled-for-cpython-shutdown-noise; CLI check enables LSan",
+    "log_path": "/tmp/v74924-case/face_flux_audit/results/asan_bridge.log",
+    "parsed": {
+      "returncode": 0,
+      "max_interior_cancellation": 0.0,
+      "message": "ok: 8 serial MFEM C++ lifecycle cycles; worst interior cancellation 0; worst right-boundary error 0",
+      "python_pid": 12472,
+      "python_executable": "/usr/bin/python3"
+    }
+  },
+  "logs": {
+    "build": "/tmp/v74924-case/face_flux_audit/results/asan_build.log",
+    "cli": "/tmp/v74924-case/face_flux_audit/results/asan_cli.log",
+    "bridge": "/tmp/v74924-case/face_flux_audit/results/asan_bridge.log"
+  }
+}

@@ -1,0 +1,6 @@
+$ /usr/bin/python3 -B /tmp/v74924-case/face_flux_audit/memory_profile.py --memory-worker 1
+exit=0
+[stdout]
+{"refine": 1, "peak_rss_kib": 137660, "elements": 8, "vertices": 15, "faces": 22, "hdiv_dofs": 22, "solver_iterations": 3, "solution_l2_error": 4.451275250465368e-16, "interior_flux": 0.5000000000000001, "python_executable": "/usr/bin/python3"}
+
+[stderr]

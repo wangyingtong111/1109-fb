@@ -1,0 +1,8 @@
+{
+  "status": "invalid",
+  "rejected": true,
+  "error_type": "MeshOrientationError",
+  "message": "Mesh variant 'illegal_repeated' has invalid orientation: element 1 repeats a vertex: (1, 2, 5, 1); boundary segment 3 is not an element edge: (5, 4)",
+  "partial_results": [],
+  "partial_results_written": false
+}

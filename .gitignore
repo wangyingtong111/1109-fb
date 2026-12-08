@@ -21,3 +21,10 @@ test/*
 
 # Generated MPI build configuration
 /mfem/_par/mpi-runtime.json
+
+# Local validation scratch used while preparing the face-flux audit.
+/tmp/
+/tmp_guest_validate.py
+/ssh-v-*.txt
+/tmp-ssh-diag.txt
+/pytest-cache-files-*/
