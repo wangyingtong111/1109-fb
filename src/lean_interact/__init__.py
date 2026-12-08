@@ -2,6 +2,7 @@ from lean_interact.config import LeanREPLConfig
 from lean_interact.interface import (
     Command,
     FileCommand,
+    GapLocation,
     PickleEnvironment,
     PickleProofState,
     ProofStep,
@@ -33,6 +34,7 @@ __all__ = [
     "TempRequireProject",
     "Command",
     "FileCommand",
+    "GapLocation",
     "ProofStep",
     "PickleEnvironment",
     "PickleProofState",

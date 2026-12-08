@@ -36,3 +36,4 @@
         - OpenDecl
         - ScopeInfo
         - DeclarationInfo
+        - GapLocation

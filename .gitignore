@@ -11,6 +11,7 @@ cache
 __pycache__
 
 sandbox*
+.test_tmp
 .vscode
 *.lock
 
