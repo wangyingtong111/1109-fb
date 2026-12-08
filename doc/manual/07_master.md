@@ -208,8 +208,11 @@ the usual LiteX event registers (`master_ev_status`, `master_ev_pending`, `maste
 ## Sharing the PHY with the MMAP {#master-sharing}
 
 The master and the MMAP reach the PHY through a round-robin crossbar
-([Architecture](#architecture)). A frontend keeps the PHY as long as it requests it: the master
-while `cs` is not 0, the MMAP while its burst holds CS low. This has three consequences:
+([Architecture](#architecture)). A frontend keeps the PHY for the whole command: the master
+while `cs` is not 0, the MMAP while its burst holds CS low. A gap while software writes the next
+transfer does not release the grant; a command ends when software writes `cs` back to 0. The
+crossbar also waits for every accepted transfer to return before it moves the grant to the other
+frontend. This has three consequences:
 
 - A master command can wait up to the burst timeout of the MMAP, 256 `sys` cycles after the last
   flash read ([Bursts](#mmap-burst)).

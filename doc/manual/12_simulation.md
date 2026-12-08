@@ -15,6 +15,7 @@ keeps one level where the real PHY talks to a model of the chip pin by pin.
 | Level | What runs | Flash side | Files |
 |---------------|-----------------------|-----------------|------------------------------------------|
 | Frontend | MMAP and master alone, in Migen | Generator answering the transfers | `test_spi_mmap.py`, `test_spi_master.py` |
+| Arbitration | Two stream sources, pause/release/reset boundaries, RX ownership | None | `test_crossbar.py` |
 | Pin level, SDR | Wishbone reads, and MMAP flash writes, through `LiteSPI` and the real SDR PHY | Pin-level flash model | `test_flash_model.py`, `test_mmap_write.py` |
 | Pin level, 1:2 | 1:2 PHY with simulated DDR I/O | Checks on the pins | `test_phy_ddr.py` |
 | PHY details | Startup cycles, CS control, vendor clock backends | Checks on the pins | `test_phy_sdr.py`, `test_cscontrol.py`, `test_phy_xilinx.py` |
@@ -43,11 +44,11 @@ python3 -m pytest -v test/test_flash_model.py
 python3 -m pytest -v test/test_spi_mmap.py -k little_endian
 ```
 
-The suite collects 74 tests; many loop over opcodes, widths or idle times as subtests. The end
+The suite collects 80 tests; many loop over opcodes, widths or idle times as subtests. The end
 of a run of `python3 -m pytest -q` from the repository root reads:
 
 ```console
-74 passed, 754 subtests passed in 46.22s
+80 passed, 756 subtests passed in 46.22s
 ```
 
 ## The pin-level flash model {#sim-flash-model}

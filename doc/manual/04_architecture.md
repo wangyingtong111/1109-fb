@@ -105,9 +105,24 @@ divisor. Only the SDR PHY uses this field ([The clock divider](#phys-divider)).
 ## The crossbar {#arch-crossbar}
 
 The crossbar has one port per frontend: the MMAP first, then the master. A round-robin arbiter
-grants the PHY to one port and keeps the grant until that port drops its request (`RoundRobin`,
-withdraw policy). The transfers of the granted port go to the PHY, its returned words come back to
-it, and its chip select drives the PHY.
+grants the PHY to one port. The grant belongs to the command, not to the individual transfer: it
+stays with a frontend while its chip select is asserted, even when the next transfer is not ready
+yet (for example while software writes the master registers), and it moves only after that
+frontend releases chip select, asserts the optional `release`/`cancel` input, or after a burst
+timeout. A release of chip select is therefore also the explicit end of an occupied command.
+
+The transfers of the granted port go to the PHY, its returned words come back to it, and its chip
+select drives the PHY. The crossbar counts the transfers accepted by the PHY and does not change
+the grant or the RX destination while an accepted transfer has not returned its word. The
+arbitration outputs `grant` and `grant_valid` show the owner, and `pending` shows the number of
+outstanding words.
+
+A temporary gap in the transfer stream is not a cancellation: the other frontend keeps waiting.
+Deasserting the request while chip select is still active is a pause, not a release. An explicit
+`release`/`cancel` ends the command without waiting for chip select to drop; already accepted
+transfers still return to their owner before the grant moves. With a single stable requester the
+crossbar adds no waiting state, and after a completed command the next requester gets the grant
+at the next round-robin turn.
 
 Two rules follow for the user. While the MMAP holds a burst, a master command waits until the
 burst ends. While software holds the master chip select, the MMAP waits too, instruction fetches
@@ -210,7 +225,8 @@ domain, which is not validated on hardware yet.
 | CS control | `litespi/cscontrol.py` | `LiteSPICSControl` |
 
 CS control is covered by `test/test_cscontrol.py`, the frontends by `test/test_spi_mmap.py` and
-`test/test_spi_master.py` ([Simulation and tests](#simulation)).
+`test/test_spi_master.py`, and the arbitration boundaries by `test/test_crossbar.py`
+([Simulation and tests](#simulation)).
 
 Where to go next: [PHYs](#phys) for the other side of the transfer,
 [Memory-mapped reads and writes](#mmap) and [The register master](#master) for the frontends.
