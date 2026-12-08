@@ -21,4 +21,6 @@ with the version in `src/`!
 
 * `aesop.py`: Example of how to use the `aesop` tactic
 * `sketch.py`: Example of loading a sketch
+* `independent_proof_delivery.py`: End-to-end independent proof-delivery scenario for the inclusion-transitivity exercise
+* `74942-inclusion-transitivity.json`: Concrete verified receipt containing the closed inclusion proof term
 

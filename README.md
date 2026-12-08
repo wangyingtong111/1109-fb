@@ -52,6 +52,66 @@ python3 -m http.server -d doc/_build/html
 
 For API interaction examples, see `examples/README.md`.
 
+## Independent proof delivery
+
+`pantograph.delivery` exports a proof that was closed in an interactive
+Pantograph session as a small JSON receipt.  The receipt contains the closed
+proof term, the original statement, an explainable local context, and the
+exact standalone Lean source checked in a **new** one-shot Pantograph process.
+It never reuses goal-state ids or REPL history from the exporting session.
+
+The public verdict is explicit:
+
+* `ProofDelivery.independently_verifiable` is true only when the fresh process
+  accepted the generated declaration.
+* `ProofDelivery.reason` / `reject_reason` names the rejection cause, for
+  example `open_goals`, `has_sorry`, `missing_premise`,
+  `missing_dependency`, `output_too_large`, or `kernel_timeout`.
+
+```python
+from pantograph import Server
+
+with Server() as server:
+    origin = server.goal_start(
+        "∀ (α : Type) (A B C : List α), A ⊆ B → B ⊆ C → A ⊆ C"
+    )
+    context = server.goal_tactic(origin, "intro α A B C hAB hBC")
+    closed = server.goal_tactic(
+        context, "exact fun ⦃x⦄ hx => hBC (hAB hx)"
+    )
+    delivery = server.export_delivery(
+        "list_inclusion_transitivity",
+        closed,
+        origin_state=origin,
+        context_state=context,
+    )
+    assert delivery.independently_verifiable
+```
+
+The original `pantograph.export` names are still available:
+`server.export_proof(...)` returns a `ProofExport`, and
+`server.verify_export(export, verifier, name_map=..., dropped_hypotheses=...)`
+re-checks it.  Both APIs share the same fresh-process verifier.
+
+Run the end-to-end acceptance scenario:
+
+```powershell
+.venv\Scripts\python.exe examples\independent_proof_delivery.py
+```
+
+Re-check the committed inclusion-transitivity receipt in a clean process:
+
+```powershell
+.venv\Scripts\python.exe -m pantograph.delivery examples\74942-inclusion-transitivity.json
+```
+
+The one-premise-missing control omits `hAB`; Lean reports
+`Unknown identifier hAB` and the receipt is not independently consumable:
+
+```powershell
+.venv\Scripts\python.exe -m pantograph.delivery examples\74942-inclusion-transitivity.json --context --omit hAB
+```
+
 ### Contributing
 
 Execute unit tests with

@@ -32,6 +32,7 @@ from .utils import (
     _get_proc_path,
     get_lean_path_async,
     get_lean_path,
+    create_subprocess_exec,
 )
 from .data import (
     CheckTrackResult,
@@ -86,6 +87,9 @@ class Server:
 
         # List of goal states that should be garbage collected
         self.to_remove_goal_states = []
+        # Original statement for each state lineage.  This lets a closed state
+        # be exported even when the caller did not keep its initial goal state.
+        self._state_statements: Dict[int, str] = {}
 
     @classmethod
     async def create(
@@ -148,12 +152,13 @@ class Server:
         Restart the server
         """
         self.to_remove_goal_states = []
+        self._state_statements = {}
         self._close()
         env = os.environ
         if self.lean_path:
             env = env | {'LEAN_PATH': self.lean_path}
 
-        self.proc = await asyncio.create_subprocess_exec(
+        self.proc = await create_subprocess_exec(
             self.proc_path,
             *self.args,
             stdin=asyncio.subprocess.PIPE,
@@ -240,12 +245,14 @@ class Server:
         if "error" in result:
             print(f"Cannot start goal: {expr}")
             raise ServerError(result)
-        return GoalState(
+        state = GoalState(
             state_id=result["stateId"],
             goals=[Goal.sentence(result["root"], expr)],
             messages=[],
             _sentinel=self.to_remove_goal_states,
         )
+        self._state_statements[state.state_id] = str(expr)
+        return state
 
     goal_start = to_sync(goal_start_async)
 
@@ -314,7 +321,11 @@ class Server:
             await self.run_async('goal.delete', {'stateIds': [next_state_id]})
             raise TacticFailure("Tactic generated unsafe", messages)
 
-        return GoalState.parse(result, messages, self.to_remove_goal_states)
+        next_state = GoalState.parse(result, messages, self.to_remove_goal_states)
+        statement = self._state_statements.get(state.state_id)
+        if statement is not None:
+            self._state_statements[next_state.state_id] = statement
+        return next_state
 
     goal_tactic = to_sync(goal_tactic_async)
 
@@ -332,7 +343,11 @@ class Server:
             raise ServerError(result)
         if "parseError" in result:
             raise ServerError(result)
-        return GoalState.parse(result, [], self.to_remove_goal_states)
+        next_state = GoalState.parse(result, [], self.to_remove_goal_states)
+        statement = self._state_statements.get(target.state_id)
+        if statement is not None:
+            self._state_statements[next_state.state_id] = statement
+        return next_state
 
     goal_continue = to_sync(goal_continue_async)
 
@@ -350,7 +365,11 @@ class Server:
             raise ServerError(result)
         if "parseError" in result:
             raise ServerError(result)
-        return GoalState.parse(result, [], self.to_remove_goal_states)
+        next_state = GoalState.parse(result, [], self.to_remove_goal_states)
+        statement = self._state_statements.get(state.state_id)
+        if statement is not None:
+            self._state_statements[next_state.state_id] = statement
+        return next_state
     goal_resume = to_sync(goal_resume_async)
 
     async def goal_subsume_async(
@@ -386,6 +405,9 @@ class Server:
                 messages=[],
                 _sentinel=self.to_remove_goal_states,
             )
+            statement = self._state_statements.get(state.state_id)
+            if statement is not None:
+                self._state_statements[nextState.state_id] = statement
         sub = Subsumption[result["result"].upper()]
         subsumptor = None
         if subsumptor := result.get("subsumptor"):
@@ -693,6 +715,65 @@ class Server:
         return result["file"]
 
     refactor_search_target = to_sync(refactor_search_target_async)
+
+    @staticmethod
+    def _normalize_delivery_args(args, name, state):
+        if len(args) > 2:
+            raise TypeError("expected at most a state and a delivery name")
+        if len(args) == 2:
+            first, second = args
+            if hasattr(first, "state_id"):
+                state, name = first, second
+            else:
+                name, state = first, second
+        elif len(args) == 1:
+            if isinstance(args[0], str):
+                name = args[0]
+            else:
+                state = args[0]
+        return name, state
+
+    def export_delivery(self, *args, name=None, state=None, **kwargs):
+        """
+        Export a closed proof as a :class:`~pantograph.delivery.ProofDelivery`
+        that has been re-checked in a fresh Pantograph process.
+
+        The method accepts both ``("name", closed_state)`` and
+        ``(closed_state, "name")`` argument orders, plus keyword arguments.
+        The interactive goal state is never deleted or modified.
+        """
+        from .delivery import export_proof as export_delivery
+
+        name, state = self._normalize_delivery_args(args, name, state)
+        if name is None:
+            raise ValueError("export_delivery requires a name")
+        return export_delivery(self, name=name, state=state, **kwargs)
+
+    def export_proof(self, *args, name=None, state=None, **kwargs):
+        """
+        Compatibility entry point returning a
+        :class:`~pantograph.export.ProofExport`.
+        """
+        from .export import build_export
+
+        name, state = self._normalize_delivery_args(args, name, state)
+        if name is None:
+            raise ValueError("export_proof requires a name")
+        return build_export(self, state, name, **kwargs)
+
+    @staticmethod
+    def verify_delivery(delivery, verifier=None, **kwargs):
+        """Re-check a serialized delivery in a fresh process."""
+        from .delivery import verify_delivery as verify
+
+        return verify(delivery, verifier, **kwargs)
+
+    @staticmethod
+    def verify_export(export, verifier=None, **kwargs):
+        """Re-check a ``ProofExport`` artifact in a fresh process."""
+        from .export import verify
+
+        return verify(export, verifier, **kwargs)
 
 def get_version() -> str:
     """

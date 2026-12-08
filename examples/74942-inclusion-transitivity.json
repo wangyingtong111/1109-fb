@@ -1,0 +1,246 @@
+{
+  "context": [
+    {
+      "implicit": false,
+      "name": "α",
+      "type": "Type",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "A",
+      "type": "List α",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "B",
+      "type": "List α",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "C",
+      "type": "List α",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "hAB",
+      "type": "A ⊆ B",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "hBC",
+      "type": "B ⊆ C",
+      "value": null
+    }
+  ],
+  "contextProof": "fun ⦃x⦄ hx => hBC (hAB hx)",
+  "contextTarget": "A ⊆ C",
+  "detail": null,
+  "goalsClosed": true,
+  "hypotheses": [
+    {
+      "implicit": false,
+      "name": "α",
+      "type": "Type",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "A",
+      "type": "List α",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "B",
+      "type": "List α",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "C",
+      "type": "List α",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "hAB",
+      "type": "A ⊆ B",
+      "value": null
+    },
+    {
+      "implicit": false,
+      "name": "hBC",
+      "type": "B ⊆ C",
+      "value": null
+    }
+  ],
+  "imports": [
+    "Init"
+  ],
+  "independentlyVerifiable": true,
+  "independently_verifiable": true,
+  "metadata": {},
+  "name": "list_inclusion_transitivity",
+  "outputSize": 156,
+  "proof": "fun α A B C hAB hBC ⦃x⦄ hx => hBC (hAB hx)",
+  "rejectReason": null,
+  "reject_reason": null,
+  "schemaVersion": 1,
+  "source": "theorem list_inclusion_transitivity : ∀ (α : Type) (A B C : List α), A ⊆ B → B ⊆ C → A ⊆ C := fun α A B C hAB hBC ⦃x⦄ hx => hBC (hAB hx)\n",
+  "statement": "∀ (α : Type) (A B C : List α), A ⊆ B → B ⊆ C → A ⊆ C",
+  "status": "verified",
+  "target": "A ⊆ C",
+  "verification": {
+    "durationSeconds": 0.61,
+    "maxHeartbeats": 200000,
+    "messages": [
+      {
+        "data": "Variable name `α` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _α\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+        "kind": "linter.unusedVariables",
+        "pos": {
+          "column": 98,
+          "line": 1
+        },
+        "posEnd": {
+          "column": 99,
+          "line": 1
+        },
+        "severity": "warning"
+      },
+      {
+        "data": "Variable name `A` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _A\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+        "kind": "linter.unusedVariables",
+        "pos": {
+          "column": 100,
+          "line": 1
+        },
+        "posEnd": {
+          "column": 101,
+          "line": 1
+        },
+        "severity": "warning"
+      },
+      {
+        "data": "Variable name `B` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _B\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+        "kind": "linter.unusedVariables",
+        "pos": {
+          "column": 102,
+          "line": 1
+        },
+        "posEnd": {
+          "column": 103,
+          "line": 1
+        },
+        "severity": "warning"
+      },
+      {
+        "data": "Variable name `C` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _C\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+        "kind": "linter.unusedVariables",
+        "pos": {
+          "column": 104,
+          "line": 1
+        },
+        "posEnd": {
+          "column": 105,
+          "line": 1
+        },
+        "severity": "warning"
+      },
+      {
+        "data": "Variable name `x` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _x\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+        "kind": "linter.unusedVariables",
+        "pos": {
+          "column": 115,
+          "line": 1
+        },
+        "posEnd": {
+          "column": 116,
+          "line": 1
+        },
+        "severity": "warning"
+      }
+    ],
+    "missingSymbols": [],
+    "ok": true,
+    "reason": null,
+    "responseBytes": 2536,
+    "sourceBytes": 156,
+    "sourceSha256": "e6dbddd5ac9d18eb2027f376162c09ab8c5bf6d8d33bf8f35f1651ac0e638204",
+    "verifierPath": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74942-codex-attempt-003\\pantograph\\pantograph-repl.exe",
+    "wallTimeoutSeconds": 30.0
+  },
+  "verificationMessages": [
+    {
+      "data": "Variable name `α` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _α\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+      "kind": "linter.unusedVariables",
+      "pos": {
+        "column": 98,
+        "line": 1
+      },
+      "posEnd": {
+        "column": 99,
+        "line": 1
+      },
+      "severity": "warning"
+    },
+    {
+      "data": "Variable name `A` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _A\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+      "kind": "linter.unusedVariables",
+      "pos": {
+        "column": 100,
+        "line": 1
+      },
+      "posEnd": {
+        "column": 101,
+        "line": 1
+      },
+      "severity": "warning"
+    },
+    {
+      "data": "Variable name `B` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _B\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+      "kind": "linter.unusedVariables",
+      "pos": {
+        "column": 102,
+        "line": 1
+      },
+      "posEnd": {
+        "column": 103,
+        "line": 1
+      },
+      "severity": "warning"
+    },
+    {
+      "data": "Variable name `C` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _C\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+      "kind": "linter.unusedVariables",
+      "pos": {
+        "column": 104,
+        "line": 1
+      },
+      "posEnd": {
+        "column": 105,
+        "line": 1
+      },
+      "severity": "warning"
+    },
+    {
+      "data": "Variable name `x` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _x\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`",
+      "kind": "linter.unusedVariables",
+      "pos": {
+        "column": 115,
+        "line": 1
+      },
+      "posEnd": {
+        "column": 116,
+        "line": 1
+      },
+      "severity": "warning"
+    }
+  ],
+  "verificationSeconds": 0.6099999999860302,
+  "verificationSource": "theorem list_inclusion_transitivity : ∀ (α : Type) (A B C : List α), A ⊆ B → B ⊆ C → A ⊆ C := fun α A B C hAB hBC ⦃x⦄ hx => hBC (hAB hx)\n"
+}
