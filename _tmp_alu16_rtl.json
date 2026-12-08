@@ -1,0 +1,2756 @@
+{
+  "creator": "Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)",
+  "modules": {
+    "saturating_alu": {
+      "attributes": {
+        "generator": "Amaranth",
+        "top": "00000000000000000000000000000001",
+        "cells_not_processed": "00000000000000000000000000000001",
+        "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:100"
+      },
+      "ports": {
+        "i_op": {
+          "direction": "input",
+          "bits": [ 2, 3, 4, 5 ]
+        },
+        "i_a": {
+          "direction": "input",
+          "signed": 1,
+          "bits": [ 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 ]
+        },
+        "i_b": {
+          "direction": "input",
+          "signed": 1,
+          "bits": [ 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37 ]
+        },
+        "i_tag": {
+          "direction": "input",
+          "bits": [ 38, 39, 40, 41 ]
+        },
+        "i_saturate": {
+          "direction": "input",
+          "bits": [ 42 ]
+        },
+        "o_ready": {
+          "direction": "input",
+          "bits": [ 43 ]
+        },
+        "clk": {
+          "direction": "input",
+          "bits": [ 44 ]
+        },
+        "rst": {
+          "direction": "input",
+          "bits": [ 45 ]
+        },
+        "i_ready": {
+          "direction": "output",
+          "bits": [ 46 ]
+        },
+        "o_valid": {
+          "direction": "output",
+          "bits": [ 47 ]
+        },
+        "o_result": {
+          "direction": "output",
+          "signed": 1,
+          "bits": [ 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 ]
+        },
+        "o_sat": {
+          "direction": "output",
+          "bits": [ 64 ]
+        },
+        "o_tag": {
+          "direction": "output",
+          "bits": [ 65, 66, 67, 68 ]
+        },
+        "i_valid": {
+          "direction": "input",
+          "bits": [ 69 ]
+        }
+      },
+      "cells": {
+        "$_tmp_alu16.v:116$or$1": {
+          "hide_name": 1,
+          "type": "$or",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000001",
+            "A_WIDTH": "00000000000000000000000000010000",
+            "B_SIGNED": "00000000000000000000000000000001",
+            "B_WIDTH": "00000000000000000000000000010000",
+            "Y_WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:116"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 ],
+            "B": [ 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37 ],
+            "Y": [ 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85 ]
+          }
+        },
+        "$_tmp_alu16.v:117$and$2": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000001",
+            "A_WIDTH": "00000000000000000000000000010000",
+            "B_SIGNED": "00000000000000000000000000000001",
+            "B_WIDTH": "00000000000000000000000000010000",
+            "Y_WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:118"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 ],
+            "B": [ 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37 ],
+            "Y": [ 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101 ]
+          }
+        },
+        "$_tmp_alu16.v:118$xor$3": {
+          "hide_name": 1,
+          "type": "$xor",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000001",
+            "A_WIDTH": "00000000000000000000000000010000",
+            "B_SIGNED": "00000000000000000000000000000001",
+            "B_WIDTH": "00000000000000000000000000010000",
+            "Y_WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:120"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 ],
+            "B": [ 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37 ],
+            "Y": [ 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117 ]
+          }
+        },
+        "$_tmp_alu16.v:119$sub$4": {
+          "hide_name": 1,
+          "type": "$sub",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000001",
+            "A_WIDTH": "00000000000000000000000000010001",
+            "B_SIGNED": "00000000000000000000000000000001",
+            "B_WIDTH": "00000000000000000000000000010001",
+            "Y_WIDTH": "00000000000000000000000000010001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:107"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 21 ],
+            "B": [ 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 37 ],
+            "Y": [ 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134 ]
+          }
+        },
+        "$_tmp_alu16.v:120$add$5": {
+          "hide_name": 1,
+          "type": "$add",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000001",
+            "A_WIDTH": "00000000000000000000000000010001",
+            "B_SIGNED": "00000000000000000000000000000001",
+            "B_WIDTH": "00000000000000000000000000010001",
+            "Y_WIDTH": "00000000000000000000000000010001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:106"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 21 ],
+            "B": [ 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 37 ],
+            "Y": [ 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151 ]
+          }
+        },
+        "$_tmp_alu16.v:121$neg$6": {
+          "hide_name": 1,
+          "type": "$neg",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000001",
+            "A_WIDTH": "00000000000000000000000000010001",
+            "Y_WIDTH": "00000000000000000000000000010001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:108"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 21 ],
+            "Y": [ 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168 ]
+          }
+        },
+        "$_tmp_alu16.v:122$gt$7": {
+          "hide_name": 1,
+          "type": "$gt",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000001",
+            "A_WIDTH": "00000000000000000000000000010001",
+            "B_SIGNED": "00000000000000000000000000000001",
+            "B_WIDTH": "00000000000000000000000000010001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:136"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185 ],
+            "B": [ "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "0", "0" ],
+            "Y": [ 186 ]
+          }
+        },
+        "$_tmp_alu16.v:123$and$8": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:147"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 42 ],
+            "B": [ 187 ],
+            "Y": [ 188 ]
+          }
+        },
+        "$_tmp_alu16.v:124$gt$9": {
+          "hide_name": 1,
+          "type": "$gt",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000001",
+            "A_WIDTH": "00000000000000000000000000010001",
+            "B_SIGNED": "00000000000000000000000000000001",
+            "B_WIDTH": "00000000000000000000000000010001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:136"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185 ],
+            "B": [ "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "0", "0" ],
+            "Y": [ 189 ]
+          }
+        },
+        "$_tmp_alu16.v:125$lt$10": {
+          "hide_name": 1,
+          "type": "$lt",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000001",
+            "A_WIDTH": "00000000000000000000000000010001",
+            "B_SIGNED": "00000000000000000000000000000001",
+            "B_WIDTH": "00000000000000000000000000010001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:137"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185 ],
+            "B": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "1" ],
+            "Y": [ 190 ]
+          }
+        },
+        "$_tmp_alu16.v:126$or$11": {
+          "hide_name": 1,
+          "type": "$or",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:148"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 189 ],
+            "B": [ 190 ],
+            "Y": [ 191 ]
+          }
+        },
+        "$_tmp_alu16.v:127$ne$12": {
+          "hide_name": 1,
+          "type": "$ne",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:161"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 192, 193 ],
+            "B": [ "0", "1" ],
+            "Y": [ 46 ]
+          }
+        },
+        "$_tmp_alu16.v:128$reduce_or$13": {
+          "hide_name": 1,
+          "type": "$reduce_or",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:162"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 192, 193 ],
+            "Y": [ 47 ]
+          }
+        },
+        "$_tmp_alu16.v:129$ternary$14": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:163"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209 ],
+            "B": [ 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225 ],
+            "S": [ 226 ],
+            "Y": [ 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 ]
+          }
+        },
+        "$_tmp_alu16.v:130$ternary$15": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:164"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 227 ],
+            "B": [ 228 ],
+            "S": [ 226 ],
+            "Y": [ 64 ]
+          }
+        },
+        "$_tmp_alu16.v:131$ternary$16": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:165"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 229, 230, 231, 232 ],
+            "B": [ 233, 234, 235, 236 ],
+            "S": [ 226 ],
+            "Y": [ 65, 66, 67, 68 ]
+          }
+        },
+        "$_tmp_alu16.v:132$and$17": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:168"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 69 ],
+            "B": [ 46 ],
+            "Y": [ 237 ]
+          }
+        },
+        "$_tmp_alu16.v:133$not$18": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:184"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 238 ],
+            "Y": [ 239 ]
+          }
+        },
+        "$_tmp_alu16.v:134$and$19": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:169"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 47 ],
+            "B": [ 43 ],
+            "Y": [ 240 ]
+          }
+        },
+        "$_tmp_alu16.v:135$not$20": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:187"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 226 ],
+            "Y": [ 241 ]
+          }
+        },
+        "$_tmp_alu16.v:136$and$21": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:168"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 69 ],
+            "B": [ 46 ],
+            "Y": [ 242 ]
+          }
+        },
+        "$_tmp_alu16.v:137$and$22": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:169"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 47 ],
+            "B": [ 43 ],
+            "Y": [ 243 ]
+          }
+        },
+        "$_tmp_alu16.v:138$not$23": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:189"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 243 ],
+            "Y": [ 244 ]
+          }
+        },
+        "$_tmp_alu16.v:139$and$24": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:189"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 242 ],
+            "B": [ 244 ],
+            "Y": [ 245 ]
+          }
+        },
+        "$_tmp_alu16.v:140$and$25": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:168"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 69 ],
+            "B": [ 46 ],
+            "Y": [ 246 ]
+          }
+        },
+        "$_tmp_alu16.v:141$not$26": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:191"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 246 ],
+            "Y": [ 247 ]
+          }
+        },
+        "$_tmp_alu16.v:142$and$27": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:169"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 47 ],
+            "B": [ 43 ],
+            "Y": [ 248 ]
+          }
+        },
+        "$_tmp_alu16.v:143$and$28": {
+          "hide_name": 1,
+          "type": "$and",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:191"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 247 ],
+            "B": [ 248 ],
+            "Y": [ 249 ]
+          }
+        },
+        "$_tmp_alu16.v:144$add$29": {
+          "hide_name": 1,
+          "type": "$add",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000011"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:190"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 192, 193 ],
+            "B": [ "1" ],
+            "Y": [ 250, 251, 252 ]
+          }
+        },
+        "$_tmp_alu16.v:145$sub$30": {
+          "hide_name": 1,
+          "type": "$sub",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000011"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:192"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 192, 193 ],
+            "B": [ "1" ],
+            "Y": [ 253, 254, 255 ]
+          }
+        },
+        "$procdff$236": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:154"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 44 ],
+            "D": [ 256, 257 ],
+            "Q": [ 192, 193 ]
+          }
+        },
+        "$procdff$237": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:152"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 44 ],
+            "D": [ 258 ],
+            "Q": [ 226 ]
+          }
+        },
+        "$procdff$238": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:153"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 44 ],
+            "D": [ 259 ],
+            "Q": [ 238 ]
+          }
+        },
+        "$procdff$239": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:158"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 44 ],
+            "D": [ 260, 261, 262, 263 ],
+            "Q": [ 229, 230, 231, 232 ]
+          }
+        },
+        "$procdff$240": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:157"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 44 ],
+            "D": [ 264 ],
+            "Q": [ 227 ]
+          }
+        },
+        "$procdff$241": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:156"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 44 ],
+            "D": [ 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280 ],
+            "Q": [ 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209 ]
+          }
+        },
+        "$procdff$242": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:158"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 44 ],
+            "D": [ 281, 282, 283, 284 ],
+            "Q": [ 233, 234, 235, 236 ]
+          }
+        },
+        "$procdff$243": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:157"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 44 ],
+            "D": [ 285 ],
+            "Q": [ 228 ]
+          }
+        },
+        "$procdff$244": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:156"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 44 ],
+            "D": [ 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301 ],
+            "Q": [ 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225 ]
+          }
+        },
+        "$procmux$114": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:361.9-361.12|_tmp_alu16.v:361.5-363.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 302, 303 ],
+            "B": [ "0", "0" ],
+            "S": [ 45 ],
+            "Y": [ 256, 257 ]
+          }
+        },
+        "$procmux$117": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:358.18-358.22|_tmp_alu16.v:358.14-360.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 192, 193 ],
+            "B": [ 253, 254 ],
+            "S": [ 249 ],
+            "Y": [ 304, 305 ]
+          }
+        },
+        "$procmux$120": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:356.9-356.13|_tmp_alu16.v:356.5-360.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 304, 305 ],
+            "B": [ "x", "x" ],
+            "S": [ 245 ],
+            "Y": [ 306, 307 ]
+          }
+        },
+        "$procmux$123": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:356.9-356.13|_tmp_alu16.v:356.5-360.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 306, 307 ],
+            "B": [ 250, 251 ],
+            "S": [ 245 ],
+            "Y": [ 302, 303 ]
+          }
+        },
+        "$procmux$126": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:349.9-349.12|_tmp_alu16.v:349.5-351.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 308 ],
+            "B": [ "0" ],
+            "S": [ 45 ],
+            "Y": [ 258 ]
+          }
+        },
+        "$procmux$129": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:346.9-346.13|_tmp_alu16.v:346.5-348.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 226 ],
+            "B": [ 241 ],
+            "S": [ 240 ],
+            "Y": [ 308 ]
+          }
+        },
+        "$procmux$132": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:339.9-339.12|_tmp_alu16.v:339.5-341.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 309 ],
+            "B": [ "0" ],
+            "S": [ 45 ],
+            "Y": [ 259 ]
+          }
+        },
+        "$procmux$135": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:336.9-336.13|_tmp_alu16.v:336.5-338.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 238 ],
+            "B": [ 239 ],
+            "S": [ 237 ],
+            "Y": [ 309 ]
+          }
+        },
+        "$procmux$138": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:329.9-329.12|_tmp_alu16.v:329.5-331.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 310, 311, 312, 313 ],
+            "B": [ "0", "0", "0", "0" ],
+            "S": [ 45 ],
+            "Y": [ 260, 261, 262, 263 ]
+          }
+        },
+        "$procmux$142": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:324.11-324.15|_tmp_alu16.v:324.7-327.10"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 38, 39, 40, 41 ],
+            "B": [ 229, 230, 231, 232 ],
+            "S": [ 238 ],
+            "Y": [ 314, 315, 316, 317 ]
+          }
+        },
+        "$procmux$144": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:322.9-322.13|_tmp_alu16.v:322.5-328.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "x", "x", "x", "x" ],
+            "B": [ 314, 315, 316, 317 ],
+            "S": [ 237 ],
+            "Y": [ 318, 319, 320, 321 ]
+          }
+        },
+        "$procmux$147": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:322.9-322.13|_tmp_alu16.v:322.5-328.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 229, 230, 231, 232 ],
+            "B": [ 318, 319, 320, 321 ],
+            "S": [ 237 ],
+            "Y": [ 310, 311, 312, 313 ]
+          }
+        },
+        "$procmux$150": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:315.9-315.12|_tmp_alu16.v:315.5-317.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 322 ],
+            "B": [ "0" ],
+            "S": [ 45 ],
+            "Y": [ 264 ]
+          }
+        },
+        "$procmux$154": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:310.11-310.15|_tmp_alu16.v:310.7-313.10"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 323 ],
+            "B": [ 227 ],
+            "S": [ 238 ],
+            "Y": [ 324 ]
+          }
+        },
+        "$procmux$156": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:308.9-308.13|_tmp_alu16.v:308.5-314.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "x" ],
+            "B": [ 324 ],
+            "S": [ 237 ],
+            "Y": [ 325 ]
+          }
+        },
+        "$procmux$159": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:308.9-308.13|_tmp_alu16.v:308.5-314.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 227 ],
+            "B": [ 325 ],
+            "S": [ 237 ],
+            "Y": [ 322 ]
+          }
+        },
+        "$procmux$162": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:301.9-301.12|_tmp_alu16.v:301.5-303.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341 ],
+            "B": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" ],
+            "S": [ 45 ],
+            "Y": [ 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280 ]
+          }
+        },
+        "$procmux$166": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:296.11-296.15|_tmp_alu16.v:296.7-299.10"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357 ],
+            "B": [ 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209 ],
+            "S": [ 238 ],
+            "Y": [ 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373 ]
+          }
+        },
+        "$procmux$168": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:294.9-294.13|_tmp_alu16.v:294.5-300.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x" ],
+            "B": [ 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373 ],
+            "S": [ 237 ],
+            "Y": [ 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389 ]
+          }
+        },
+        "$procmux$171": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:294.9-294.13|_tmp_alu16.v:294.5-300.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209 ],
+            "B": [ 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389 ],
+            "S": [ 237 ],
+            "Y": [ 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341 ]
+          }
+        },
+        "$procmux$174": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:287.9-287.12|_tmp_alu16.v:287.5-289.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 390, 391, 392, 393 ],
+            "B": [ "0", "0", "0", "0" ],
+            "S": [ 45 ],
+            "Y": [ 281, 282, 283, 284 ]
+          }
+        },
+        "$procmux$178": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:283.11-283.15|_tmp_alu16.v:283.7-285.10"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 233, 234, 235, 236 ],
+            "B": [ 38, 39, 40, 41 ],
+            "S": [ 238 ],
+            "Y": [ 394, 395, 396, 397 ]
+          }
+        },
+        "$procmux$180": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:282.9-282.13|_tmp_alu16.v:282.5-286.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "x", "x", "x", "x" ],
+            "B": [ 394, 395, 396, 397 ],
+            "S": [ 237 ],
+            "Y": [ 398, 399, 400, 401 ]
+          }
+        },
+        "$procmux$183": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:282.9-282.13|_tmp_alu16.v:282.5-286.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 233, 234, 235, 236 ],
+            "B": [ 398, 399, 400, 401 ],
+            "S": [ 237 ],
+            "Y": [ 390, 391, 392, 393 ]
+          }
+        },
+        "$procmux$186": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:275.9-275.12|_tmp_alu16.v:275.5-277.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 402 ],
+            "B": [ "0" ],
+            "S": [ 45 ],
+            "Y": [ 285 ]
+          }
+        },
+        "$procmux$190": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:271.11-271.15|_tmp_alu16.v:271.7-273.10"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 228 ],
+            "B": [ 323 ],
+            "S": [ 238 ],
+            "Y": [ 403 ]
+          }
+        },
+        "$procmux$192": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:270.9-270.13|_tmp_alu16.v:270.5-274.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "x" ],
+            "B": [ 403 ],
+            "S": [ 237 ],
+            "Y": [ 404 ]
+          }
+        },
+        "$procmux$195": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:270.9-270.13|_tmp_alu16.v:270.5-274.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 228 ],
+            "B": [ 404 ],
+            "S": [ 237 ],
+            "Y": [ 402 ]
+          }
+        },
+        "$procmux$198": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:263.9-263.12|_tmp_alu16.v:263.5-265.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420 ],
+            "B": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" ],
+            "S": [ 45 ],
+            "Y": [ 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301 ]
+          }
+        },
+        "$procmux$202": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:259.11-259.15|_tmp_alu16.v:259.7-261.10"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225 ],
+            "B": [ 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357 ],
+            "S": [ 238 ],
+            "Y": [ 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436 ]
+          }
+        },
+        "$procmux$204": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:258.9-258.13|_tmp_alu16.v:258.5-262.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x", "x" ],
+            "B": [ 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436 ],
+            "S": [ 237 ],
+            "Y": [ 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452 ]
+          }
+        },
+        "$procmux$207": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:258.9-258.13|_tmp_alu16.v:258.5-262.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225 ],
+            "B": [ 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452 ],
+            "S": [ 237 ],
+            "Y": [ 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420 ]
+          }
+        },
+        "$procmux$210": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:251.9-251.12|_tmp_alu16.v:251.5-253.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0" ],
+            "B": [ 191 ],
+            "S": [ 188 ],
+            "Y": [ 323 ]
+          }
+        },
+        "$procmux$213": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:242.9-242.12|_tmp_alu16.v:242.5-246.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468 ],
+            "B": [ 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484 ],
+            "S": [ 188 ],
+            "Y": [ 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357 ]
+          }
+        },
+        "$procmux$216": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:233.9-233.12|_tmp_alu16.v:233.5-237.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1" ],
+            "B": [ "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "1", "0" ],
+            "S": [ 186 ],
+            "Y": [ 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484 ]
+          }
+        },
+        "$procmux$219": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:224.9-224.14|_tmp_alu16.v:224.5-228.8"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500 ],
+            "B": [ 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184 ],
+            "S": [ 187 ],
+            "Y": [ 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468 ]
+          }
+        },
+        "$procmux$222": {
+          "hide_name": 1,
+          "type": "$pmux",
+          "parameters": {
+            "S_WIDTH": "00000000000000000000000000000011",
+            "WIDTH": "00000000000000000000000000010001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:216.29-216.29|_tmp_alu16.v:206.5-219.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" ],
+            "B": [ 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134 ],
+            "S": [ 501, 502, 503 ],
+            "Y": [ 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185 ]
+          }
+        },
+        "$procmux$223_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:216.29-216.29|_tmp_alu16.v:206.5-219.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "B": [ "1", "0", "1", "0" ],
+            "Y": [ 501 ]
+          }
+        },
+        "$procmux$224_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:214.29-214.29|_tmp_alu16.v:206.5-219.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "B": [ "0", "0", "1", "0" ],
+            "Y": [ 502 ]
+          }
+        },
+        "$procmux$225_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:212.23-212.23|_tmp_alu16.v:206.5-219.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "B": [ "1", "1", "0", "0" ],
+            "Y": [ 503 ]
+          }
+        },
+        "$procmux$227": {
+          "hide_name": 1,
+          "type": "$pmux",
+          "parameters": {
+            "S_WIDTH": "00000000000000000000000000000011",
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:198.24-198.24|_tmp_alu16.v:188.5-201.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0" ],
+            "B": [ "1", "1", "1" ],
+            "S": [ 504, 505, 506 ],
+            "Y": [ 187 ]
+          }
+        },
+        "$procmux$228_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:198.24-198.24|_tmp_alu16.v:188.5-201.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "B": [ "1", "0", "1", "0" ],
+            "Y": [ 504 ]
+          }
+        },
+        "$procmux$229_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:196.24-196.24|_tmp_alu16.v:188.5-201.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "B": [ "0", "0", "1", "0" ],
+            "Y": [ 505 ]
+          }
+        },
+        "$procmux$230_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:194.23-194.23|_tmp_alu16.v:188.5-201.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "B": [ "1", "1", "0", "0" ],
+            "Y": [ 506 ]
+          }
+        },
+        "$procmux$232": {
+          "hide_name": 1,
+          "type": "$pmux",
+          "parameters": {
+            "S_WIDTH": "00000000000000000000000000000011",
+            "WIDTH": "00000000000000000000000000010000"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:180.26-180.26|_tmp_alu16.v:176.5-183.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0" ],
+            "B": [ 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85 ],
+            "S": [ 507, 508, 509 ],
+            "Y": [ 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500 ]
+          }
+        },
+        "$procmux$233_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:180.26-180.26|_tmp_alu16.v:176.5-183.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "B": [ "0", "1", "0", "0" ],
+            "Y": [ 507 ]
+          }
+        },
+        "$procmux$234_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:178.26-178.26|_tmp_alu16.v:176.5-183.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "B": [ "1", "0", "0", "0" ],
+            "Y": [ 508 ]
+          }
+        },
+        "$procmux$235_CMP0": {
+          "hide_name": 1,
+          "type": "$logic_not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "_tmp_alu16.v:176.17-176.17|_tmp_alu16.v:176.5-183.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "Y": [ 509 ]
+          }
+        }
+      },
+      "netnames": {
+        "$1\\$26[15:0]$55": {
+          "hide_name": 1,
+          "bits": [ 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:255.3-266.6"
+          }
+        },
+        "$1\\$27[0:0]$60": {
+          "hide_name": 1,
+          "bits": [ 402 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:267.3-278.6"
+          }
+        },
+        "$1\\$28[3:0]$65": {
+          "hide_name": 1,
+          "bits": [ 390, 391, 392, 393 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:279.3-290.6"
+          }
+        },
+        "$1\\$29[15:0]$70": {
+          "hide_name": 1,
+          "bits": [ 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:291.3-304.6"
+          }
+        },
+        "$1\\$30[0:0]$75": {
+          "hide_name": 1,
+          "bits": [ 322 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:305.3-318.6"
+          }
+        },
+        "$1\\$31[3:0]$80": {
+          "hide_name": 1,
+          "bits": [ 310, 311, 312, 313 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:319.3-332.6"
+          }
+        },
+        "$1\\$32[0:0]$85": {
+          "hide_name": 1,
+          "bits": [ 309 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:333.3-342.6"
+          }
+        },
+        "$1\\$33[0:0]$89": {
+          "hide_name": 1,
+          "bits": [ 308 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:343.3-352.6"
+          }
+        },
+        "$1\\$34[1:0]$93": {
+          "hide_name": 1,
+          "bits": [ 302, 303 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:353.3-364.6"
+          }
+        },
+        "$2\\$26[15:0]$56": {
+          "hide_name": 1,
+          "bits": [ 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:255.3-266.6"
+          }
+        },
+        "$2\\$27[0:0]$61": {
+          "hide_name": 1,
+          "bits": [ 404 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:267.3-278.6"
+          }
+        },
+        "$2\\$28[3:0]$66": {
+          "hide_name": 1,
+          "bits": [ 398, 399, 400, 401 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:279.3-290.6"
+          }
+        },
+        "$2\\$29[15:0]$71": {
+          "hide_name": 1,
+          "bits": [ 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:291.3-304.6"
+          }
+        },
+        "$2\\$30[0:0]$76": {
+          "hide_name": 1,
+          "bits": [ 325 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:305.3-318.6"
+          }
+        },
+        "$2\\$31[3:0]$81": {
+          "hide_name": 1,
+          "bits": [ 318, 319, 320, 321 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:319.3-332.6"
+          }
+        },
+        "$2\\$34[1:0]$94": {
+          "hide_name": 1,
+          "bits": [ 306, 307 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:353.3-364.6"
+          }
+        },
+        "$procmux$117_Y": {
+          "hide_name": 1,
+          "bits": [ 304, 305 ],
+          "attributes": {
+          }
+        },
+        "$procmux$142_Y": {
+          "hide_name": 1,
+          "bits": [ 314, 315, 316, 317 ],
+          "attributes": {
+          }
+        },
+        "$procmux$154_Y": {
+          "hide_name": 1,
+          "bits": [ 324 ],
+          "attributes": {
+          }
+        },
+        "$procmux$166_Y": {
+          "hide_name": 1,
+          "bits": [ 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373 ],
+          "attributes": {
+          }
+        },
+        "$procmux$178_Y": {
+          "hide_name": 1,
+          "bits": [ 394, 395, 396, 397 ],
+          "attributes": {
+          }
+        },
+        "$procmux$190_Y": {
+          "hide_name": 1,
+          "bits": [ 403 ],
+          "attributes": {
+          }
+        },
+        "$procmux$202_Y": {
+          "hide_name": 1,
+          "bits": [ 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436 ],
+          "attributes": {
+          }
+        },
+        "$procmux$223_CMP": {
+          "hide_name": 1,
+          "bits": [ 501 ],
+          "attributes": {
+          }
+        },
+        "$procmux$224_CMP": {
+          "hide_name": 1,
+          "bits": [ 502 ],
+          "attributes": {
+          }
+        },
+        "$procmux$225_CMP": {
+          "hide_name": 1,
+          "bits": [ 503 ],
+          "attributes": {
+          }
+        },
+        "$procmux$228_CMP": {
+          "hide_name": 1,
+          "bits": [ 504 ],
+          "attributes": {
+          }
+        },
+        "$procmux$229_CMP": {
+          "hide_name": 1,
+          "bits": [ 505 ],
+          "attributes": {
+          }
+        },
+        "$procmux$230_CMP": {
+          "hide_name": 1,
+          "bits": [ 506 ],
+          "attributes": {
+          }
+        },
+        "$procmux$233_CMP": {
+          "hide_name": 1,
+          "bits": [ 507 ],
+          "attributes": {
+          }
+        },
+        "$procmux$234_CMP": {
+          "hide_name": 1,
+          "bits": [ 508 ],
+          "attributes": {
+          }
+        },
+        "$procmux$235_CMP": {
+          "hide_name": 1,
+          "bits": [ 509 ],
+          "attributes": {
+          }
+        },
+        "$1": {
+          "hide_name": 0,
+          "bits": [ 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:50.15-50.18"
+          }
+        },
+        "$10": {
+          "hide_name": 0,
+          "bits": [ 190 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:51.8-51.12"
+          }
+        },
+        "$11": {
+          "hide_name": 0,
+          "bits": [ 191 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:52.8-52.12"
+          }
+        },
+        "$12": {
+          "hide_name": 0,
+          "bits": [ 237 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:53.8-53.12"
+          }
+        },
+        "$13": {
+          "hide_name": 0,
+          "bits": [ 239 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:54.8-54.12"
+          }
+        },
+        "$14": {
+          "hide_name": 0,
+          "bits": [ 240 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:55.8-55.12"
+          }
+        },
+        "$15": {
+          "hide_name": 0,
+          "bits": [ 241 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:56.8-56.12"
+          }
+        },
+        "$16": {
+          "hide_name": 0,
+          "bits": [ 242 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:57.8-57.12"
+          }
+        },
+        "$17": {
+          "hide_name": 0,
+          "bits": [ 243 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:58.8-58.12"
+          }
+        },
+        "$18": {
+          "hide_name": 0,
+          "bits": [ 244 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:59.8-59.12"
+          }
+        },
+        "$19": {
+          "hide_name": 0,
+          "bits": [ 245 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:60.8-60.12"
+          }
+        },
+        "$2": {
+          "hide_name": 0,
+          "bits": [ 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:61.15-61.18"
+          }
+        },
+        "$20": {
+          "hide_name": 0,
+          "bits": [ 246 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:62.8-62.12"
+          }
+        },
+        "$21": {
+          "hide_name": 0,
+          "bits": [ 247 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:63.8-63.12"
+          }
+        },
+        "$22": {
+          "hide_name": 0,
+          "bits": [ 248 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:64.8-64.12"
+          }
+        },
+        "$23": {
+          "hide_name": 0,
+          "bits": [ 249 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:65.8-65.12"
+          }
+        },
+        "$24": {
+          "hide_name": 0,
+          "bits": [ 250, 251, 252 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:66.14-66.18"
+          }
+        },
+        "$25": {
+          "hide_name": 0,
+          "bits": [ 253, 254, 255 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:67.14-67.18"
+          }
+        },
+        "$26": {
+          "hide_name": 0,
+          "bits": [ 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:68.14-68.18"
+          }
+        },
+        "$27": {
+          "hide_name": 0,
+          "bits": [ 285 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:69.7-69.11"
+          }
+        },
+        "$28": {
+          "hide_name": 0,
+          "bits": [ 281, 282, 283, 284 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:70.13-70.17"
+          }
+        },
+        "$29": {
+          "hide_name": 0,
+          "bits": [ 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:71.14-71.18"
+          }
+        },
+        "$3": {
+          "hide_name": 0,
+          "bits": [ 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:72.15-72.18"
+          }
+        },
+        "$30": {
+          "hide_name": 0,
+          "bits": [ 264 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:73.7-73.11"
+          }
+        },
+        "$31": {
+          "hide_name": 0,
+          "bits": [ 260, 261, 262, 263 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:74.13-74.17"
+          }
+        },
+        "$32": {
+          "hide_name": 0,
+          "bits": [ 259 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:75.7-75.11"
+          }
+        },
+        "$33": {
+          "hide_name": 0,
+          "bits": [ 258 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:76.7-76.11"
+          }
+        },
+        "$34": {
+          "hide_name": 0,
+          "bits": [ 256, 257 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:77.13-77.17"
+          }
+        },
+        "$4": {
+          "hide_name": 0,
+          "bits": [ 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:78.15-78.18"
+          }
+        },
+        "$5": {
+          "hide_name": 0,
+          "bits": [ 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:79.15-79.18"
+          }
+        },
+        "$6": {
+          "hide_name": 0,
+          "bits": [ 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:80.15-80.18"
+          }
+        },
+        "$7": {
+          "hide_name": 0,
+          "bits": [ 186 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:81.8-81.11"
+          }
+        },
+        "$8": {
+          "hide_name": 0,
+          "bits": [ 188 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:82.8-82.11"
+          }
+        },
+        "$9": {
+          "hide_name": 0,
+          "bits": [ 189 ],
+          "attributes": {
+            "src": "_tmp_alu16.v:83.8-83.11"
+          }
+        },
+        "$auto$verilog_backend.cc:2542:dump_module$1": {
+          "hide_name": 0,
+          "bits": [ "0" ],
+          "attributes": {
+            "src": "_tmp_alu16.v:7.7-7.51"
+          }
+        },
+        "$signal": {
+          "hide_name": 0,
+          "bits": [ 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209 ],
+          "signed": 1,
+          "attributes": {
+            "init": "0000000000000000",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:156"
+          }
+        },
+        "$signal$24": {
+          "hide_name": 0,
+          "bits": [ 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225 ],
+          "signed": 1,
+          "attributes": {
+            "init": "0000000000000000",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:156"
+          }
+        },
+        "$signal$25": {
+          "hide_name": 0,
+          "bits": [ 227 ],
+          "attributes": {
+            "init": "0",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:157"
+          }
+        },
+        "$signal$26": {
+          "hide_name": 0,
+          "bits": [ 228 ],
+          "attributes": {
+            "init": "0",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:157"
+          }
+        },
+        "$signal$27": {
+          "hide_name": 0,
+          "bits": [ 229, 230, 231, 232 ],
+          "attributes": {
+            "init": "0000",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:158"
+          }
+        },
+        "$signal$28": {
+          "hide_name": 0,
+          "bits": [ 233, 234, 235, 236 ],
+          "attributes": {
+            "init": "0000",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:158"
+          }
+        },
+        "arith": {
+          "hide_name": 0,
+          "bits": [ 187 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:111"
+          }
+        },
+        "arith_wide": {
+          "hide_name": 0,
+          "bits": [ 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185 ],
+          "signed": 1,
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:110"
+          }
+        },
+        "bitwise": {
+          "hide_name": 0,
+          "bits": [ 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:112"
+          }
+        },
+        "clk": {
+          "hide_name": 0,
+          "bits": [ 44 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\hdl\\_ir.py:209"
+          }
+        },
+        "count": {
+          "hide_name": 0,
+          "bits": [ 192, 193 ],
+          "attributes": {
+            "init": "00",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:154"
+          }
+        },
+        "head": {
+          "hide_name": 0,
+          "bits": [ 226 ],
+          "attributes": {
+            "init": "0",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:152"
+          }
+        },
+        "i_a": {
+          "hide_name": 0,
+          "bits": [ 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 ],
+          "signed": 1,
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:79"
+          }
+        },
+        "i_b": {
+          "hide_name": 0,
+          "bits": [ 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37 ],
+          "signed": 1,
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:80"
+          }
+        },
+        "i_op": {
+          "hide_name": 0,
+          "bits": [ 2, 3, 4, 5 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:78"
+          }
+        },
+        "i_ready": {
+          "hide_name": 0,
+          "bits": [ 46 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:77"
+          }
+        },
+        "i_saturate": {
+          "hide_name": 0,
+          "bits": [ 42 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:82"
+          }
+        },
+        "i_tag": {
+          "hide_name": 0,
+          "bits": [ 38, 39, 40, 41 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:81"
+          }
+        },
+        "i_valid": {
+          "hide_name": 0,
+          "bits": [ 69 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:76"
+          }
+        },
+        "o_ready": {
+          "hide_name": 0,
+          "bits": [ 43 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:85"
+          }
+        },
+        "o_result": {
+          "hide_name": 0,
+          "bits": [ 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 ],
+          "signed": 1,
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:86"
+          }
+        },
+        "o_sat": {
+          "hide_name": 0,
+          "bits": [ 64 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:87"
+          }
+        },
+        "o_tag": {
+          "hide_name": 0,
+          "bits": [ 65, 66, 67, 68 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:88"
+          }
+        },
+        "o_valid": {
+          "hide_name": 0,
+          "bits": [ 47 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:84"
+          }
+        },
+        "result": {
+          "hide_name": 0,
+          "bits": [ 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:145"
+          }
+        },
+        "result_raw": {
+          "hide_name": 0,
+          "bits": [ 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:128"
+          }
+        },
+        "rst": {
+          "hide_name": 0,
+          "bits": [ 45 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\hdl\\_ir.py:209"
+          }
+        },
+        "saturated": {
+          "hide_name": 0,
+          "bits": [ 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:139"
+          }
+        },
+        "saturated_now": {
+          "hide_name": 0,
+          "bits": [ 323 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:146"
+          }
+        },
+        "tail": {
+          "hide_name": 0,
+          "bits": [ 238 ],
+          "attributes": {
+            "init": "0",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74950\\amaranth\\lib\\alu.py:153"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+read_verilog _tmp_alu16.v
+proc
+opt_clean
+write_json _tmp_alu16_rtl.json
+synth -top saturating_alu
+check
+select -assert-none t:$_DLATCH_* t:$dlatch
+stat
+write_json _tmp_alu16_synth.json
