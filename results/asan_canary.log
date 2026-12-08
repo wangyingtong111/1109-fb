@@ -1,0 +1,58 @@
+command: coarse_lifecycle_asan.exe --canary
+exit_code: 1
+==============================================================================
+
+[stderr]
+=================================================================
+==24616==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x11ea99ea0050 at pc 0x7ff6e75228c1 bp 0x008b60eff6c0 sp 0x008b60eff708
+READ of size 4 at 0x11ea99ea0050 thread T0
+    #0 0x7ff6e75228c0 in (anonymous namespace)::run_canary() E:\GSB\lowlevel-formal-20261209\workspaces\74923\thermal_reuse\native/coarse_lifecycle.cpp:240:25
+    #1 0x7ff6e75228c0 in main E:\GSB\lowlevel-formal-20261209\workspaces\74923\thermal_reuse\native/coarse_lifecycle.cpp:259:24
+    #2 0x7ff6e7521238 in __tmainCRTStartup /home/runner/work/llvm-mingw/llvm-mingw/mingw-w64/mingw-w64-crt/build-x86_64/../crt/crtexe.c:241:11
+    #3 0x7ff6e752125f in mainCRTStartup /home/runner/work/llvm-mingw/llvm-mingw/mingw-w64/mingw-w64-crt/build-x86_64/../crt/crtexe.c:135:3
+    #4 0x7ffdb69ddda6  (C:\Windows\System32\KERNEL32.DLL+0x18002dda6)
+    #5 0x7ffdb7e99c5b  (C:\Windows\SYSTEM32\ntdll.dll+0x1800c9c5b)
+
+0x11ea99ea0050 is located 16 bytes after 16-byte region [0x11ea99ea0030,0x11ea99ea0040)
+allocated by thread T0 here:
+    #0 0x7ffd05c4f801 in operator new[](unsigned long long) /home/runner/work/llvm-mingw/llvm-mingw/llvm-project/compiler-rt/lib/asan/asan_new_delete.cpp:111:37
+    #1 0x7ff6e75216c4 in (anonymous namespace)::run_canary() E:\GSB\lowlevel-formal-20261209\workspaces\74923\thermal_reuse\native/coarse_lifecycle.cpp:238:18
+    #2 0x7ff6e75216c4 in main E:\GSB\lowlevel-formal-20261209\workspaces\74923\thermal_reuse\native/coarse_lifecycle.cpp:259:24
+    #3 0x7ff6e7521238 in __tmainCRTStartup /home/runner/work/llvm-mingw/llvm-mingw/mingw-w64/mingw-w64-crt/build-x86_64/../crt/crtexe.c:241:11
+    #4 0x7ff6e752125f in mainCRTStartup /home/runner/work/llvm-mingw/llvm-mingw/mingw-w64/mingw-w64-crt/build-x86_64/../crt/crtexe.c:135:3
+    #5 0x7ffdb69ddda6  (C:\Windows\System32\KERNEL32.DLL+0x18002dda6)
+    #6 0x7ffdb7e99c5b  (C:\Windows\SYSTEM32\ntdll.dll+0x1800c9c5b)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow E:\GSB\lowlevel-formal-20261209\workspaces\74923\thermal_reuse\native/coarse_lifecycle.cpp:240:25 in (anonymous namespace)::run_canary()
+Shadow bytes around the buggy address:
+  0x11ea99e9fd80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x11ea99e9fe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x11ea99e9fe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x11ea99e9ff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x11ea99e9ff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x11ea99ea0000: fa fa 00 01 fa fa 00 00 fa fa[fa]fa fa fa fa fa
+  0x11ea99ea0080: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x11ea99ea0100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x11ea99ea0180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x11ea99ea0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x11ea99ea0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==24616==ABORTING

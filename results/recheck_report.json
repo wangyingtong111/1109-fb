@@ -1,0 +1,65 @@
+{
+  "all_passed": true,
+  "rounds": {
+    "R00": {
+      "round_id": "R00",
+      "residual_relative": 1.9984044528604334e-14,
+      "q_archived": 44.892095194378484,
+      "q_recomputed_direct": 44.89209519438222,
+      "q_rel_error": 8.32541848161685e-14,
+      "solution_rel_diff_vs_direct": 6.380233709326129e-14,
+      "fingerprint_match": true,
+      "passed": true
+    },
+    "R01": {
+      "round_id": "R01",
+      "residual_relative": 1.998015183043942e-14,
+      "q_archived": 44.89137616643823,
+      "q_recomputed_direct": 44.891376166442,
+      "q_rel_error": 8.404692056882361e-14,
+      "solution_rel_diff_vs_direct": 6.312123490556304e-14,
+      "fingerprint_match": true,
+      "passed": true
+    },
+    "R02": {
+      "round_id": "R02",
+      "residual_relative": 1.9976256313319357e-14,
+      "q_archived": 44.89064855869148,
+      "q_recomputed_direct": 44.89064855869502,
+      "q_rel_error": 7.882494322751135e-14,
+      "solution_rel_diff_vs_direct": 6.52018056105816e-14,
+      "fingerprint_match": true,
+      "passed": true
+    },
+    "R04": {
+      "round_id": "R04",
+      "residual_relative": 8.332444189600221e-14,
+      "q_archived": 6.277349256311878e-06,
+      "q_recomputed_direct": 6.277349256310805e-06,
+      "q_rel_error": 1.7096240791322677e-13,
+      "solution_rel_diff_vs_direct": 1.928800204515562e-13,
+      "fingerprint_match": true,
+      "passed": true
+    },
+    "R05": {
+      "round_id": "R05",
+      "residual_relative": 8.33266132285058e-14,
+      "q_archived": 6.277349256297411e-06,
+      "q_recomputed_direct": 6.277349256296469e-06,
+      "q_rel_error": 1.5004751191787082e-13,
+      "solution_rel_diff_vs_direct": 1.9190728362180778e-13,
+      "fingerprint_match": true,
+      "passed": true
+    },
+    "R06-DUAL": {
+      "round_id": "R06-DUAL",
+      "residual_relative": 1.4339817072228146e-14,
+      "q_archived": 6.277349256311508e-06,
+      "q_recomputed_direct": 6.277349256310805e-06,
+      "q_rel_error": 1.119958946866442e-13,
+      "solution_rel_diff_vs_direct": 7.013075159134415e-14,
+      "fingerprint_match": true,
+      "passed": true
+    }
+  }
+}

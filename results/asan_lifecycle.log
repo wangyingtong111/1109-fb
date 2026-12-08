@@ -1,0 +1,151 @@
+clang++: E:\GSB\lowlevel-formal-20261209\tools\llvm\llvm-mingw-20261202-ucrt-x86_64\bin\clang++.exe
+command: coarse_lifecycle_asan.exe --rounds 120
+exit_code: 0
+==============================================================================
+CONFIG rounds=120 levels=4
+EVENT acquire round-gen=0 level=0 value_elems=120000 index_elems=240000 bytes=1920000 checksum=15788204574448242788
+EVENT acquire round-gen=0 level=1 value_elems=32000 index_elems=64000 bytes=512000 checksum=8129676855090373831
+EVENT acquire round-gen=0 level=2 value_elems=8000 index_elems=16000 bytes=128000 checksum=10883657594463067581
+EVENT acquire round-gen=0 level=3 value_elems=2000 index_elems=4000 bytes=32000 checksum=17600844887041213318
+EVENT rebuild round=0 generation=0 bytes=2592000 peak_live_bytes_after_acquire=2592000
+EVENT reuse round=1 generation=0 blocks=4 bytes=2592000 allocation=none checksum=14762314124505315963
+EVENT reuse round=2 generation=0 blocks=4 bytes=2592000 allocation=none checksum=1403262807836503175
+EVENT reuse round=3 generation=0 blocks=4 bytes=2592000 allocation=none checksum=3466824259071436614
+EVENT reuse round=4 generation=0 blocks=4 bytes=2592000 allocation=none checksum=6768322330481346636
+EVENT reuse round=5 generation=0 blocks=4 bytes=2592000 allocation=none checksum=6763479486515260460
+EVENT reuse round=6 generation=0 blocks=4 bytes=2592000 allocation=none checksum=18273316423368145083
+EVENT reject round=7 reason=illegal_coefficient(negative_or_nan) allocation=none last_good_round=6 active_generation=0
+EVENT reuse round=8 generation=0 blocks=4 bytes=2592000 allocation=none checksum=17941872231855427419
+EVENT reuse round=9 generation=0 blocks=4 bytes=2592000 allocation=none checksum=17462229472994434882
+EVENT reuse round=10 generation=0 blocks=4 bytes=2592000 allocation=none checksum=9235227374837681702
+EVENT reuse round=11 generation=0 blocks=4 bytes=2592000 allocation=none checksum=11326053735243359905
+EVENT reuse round=12 generation=0 blocks=4 bytes=2592000 allocation=none checksum=16247019968274678858
+EVENT reuse round=13 generation=0 blocks=4 bytes=2592000 allocation=none checksum=12133002284840905510
+EVENT reuse round=14 generation=0 blocks=4 bytes=2592000 allocation=none checksum=10919331213609540203
+EVENT reuse round=15 generation=0 blocks=4 bytes=2592000 allocation=none checksum=17356499697241282955
+EVENT reuse round=16 generation=0 blocks=4 bytes=2592000 allocation=none checksum=17025055505728565291
+EVENT reuse round=17 generation=0 blocks=4 bytes=2592000 allocation=none checksum=8919523235004931653
+EVENT reuse round=18 generation=0 blocks=4 bytes=2592000 allocation=none checksum=16117448770922202506
+EVENT reuse round=19 generation=0 blocks=4 bytes=2592000 allocation=none checksum=18208275131327880709
+EVENT reuse round=20 generation=0 blocks=4 bytes=2592000 allocation=none checksum=3776428989331675978
+EVENT reuse round=21 generation=0 blocks=4 bytes=2592000 allocation=none checksum=2684227745533430213
+EVENT reuse round=22 generation=0 blocks=4 bytes=2592000 allocation=none checksum=1470556674302064906
+EVENT reuse round=23 generation=0 blocks=4 bytes=2592000 allocation=none checksum=7907725157933807658
+EVENT release round=24 generation=0 blocks=4 bytes=2592000 reason=connectivity_change_before_rebuild
+EVENT acquire round-gen=1 level=0 value_elems=120000 index_elems=240000 bytes=1920000 checksum=2443450728705960267
+EVENT acquire round-gen=1 level=1 value_elems=32000 index_elems=64000 bytes=512000 checksum=18319521062729516788
+EVENT acquire round-gen=1 level=2 value_elems=8000 index_elems=16000 bytes=128000 checksum=3156362118835519308
+EVENT acquire round-gen=1 level=3 value_elems=2000 index_elems=4000 bytes=32000 checksum=149019026634913874
+EVENT rebuild round=24 generation=1 bytes=2592000 peak_live_bytes_after_acquire=2592000
+EVENT reuse round=25 generation=1 blocks=4 bytes=2592000 allocation=none checksum=3571131422384425096
+EVENT reuse round=26 generation=1 blocks=4 bytes=2592000 allocation=none checksum=4911827669600880839
+EVENT reuse round=27 generation=1 blocks=4 bytes=2592000 allocation=none checksum=2040445621699602441
+EVENT reuse round=28 generation=1 blocks=4 bytes=2592000 allocation=none checksum=11744148896747800233
+EVENT reuse round=29 generation=1 blocks=4 bytes=2592000 allocation=none checksum=4963142309614703561
+EVENT reuse round=30 generation=1 blocks=4 bytes=2592000 allocation=none checksum=12597943254975130781
+EVENT reject round=31 reason=illegal_coefficient(negative_or_nan) allocation=none last_good_round=30 active_generation=1
+EVENT reuse round=32 generation=1 blocks=4 bytes=2592000 allocation=none checksum=12266499063462413117
+EVENT reuse round=33 generation=1 blocks=4 bytes=2592000 allocation=none checksum=15961567554996674252
+EVENT reuse round=34 generation=1 blocks=4 bytes=2592000 allocation=none checksum=10401554360539244396
+EVENT reuse round=35 generation=1 blocks=4 bytes=2592000 allocation=none checksum=6803575377610071692
+EVENT reuse round=36 generation=1 blocks=4 bytes=2592000 allocation=none checksum=16507278652658269484
+EVENT reuse round=37 generation=1 blocks=4 bytes=2592000 allocation=none checksum=9726272065525172812
+EVENT reuse round=38 generation=1 blocks=4 bytes=2592000 allocation=none checksum=14201406337628658412
+EVENT reuse round=39 generation=1 blocks=4 bytes=2592000 allocation=none checksum=11978282138146531234
+EVENT reuse round=40 generation=1 blocks=4 bytes=2592000 allocation=none checksum=1860386556038131884
+EVENT reuse round=41 generation=1 blocks=4 bytes=2592000 allocation=none checksum=3490976576053671372
+EVENT reuse round=42 generation=1 blocks=4 bytes=2592000 allocation=none checksum=16377707455305793132
+EVENT reuse round=43 generation=1 blocks=4 bytes=2592000 allocation=none checksum=12779728472376620428
+EVENT reuse round=44 generation=1 blocks=4 bytes=2592000 allocation=none checksum=4036687673715266604
+EVENT reuse round=45 generation=1 blocks=4 bytes=2592000 allocation=none checksum=15702425160291721548
+EVENT reuse round=46 generation=1 blocks=4 bytes=2592000 allocation=none checksum=1730815358685655532
+EVENT reuse round=47 generation=1 blocks=4 bytes=2592000 allocation=none checksum=5833020780425769510
+EVENT release round=48 generation=1 blocks=4 bytes=2592000 reason=connectivity_change_before_rebuild
+EVENT acquire round-gen=2 level=0 value_elems=120000 index_elems=240000 bytes=1920000 checksum=16016843124285757378
+EVENT acquire round-gen=2 level=1 value_elems=32000 index_elems=64000 bytes=512000 checksum=15353627380983735744
+EVENT acquire round-gen=2 level=2 value_elems=8000 index_elems=16000 bytes=128000 checksum=17165298710805153260
+EVENT acquire round-gen=2 level=3 value_elems=2000 index_elems=4000 bytes=32000 checksum=2187823317842178213
+EVENT rebuild round=48 generation=2 bytes=2592000 peak_live_bytes_after_acquire=2592000
+EVENT reuse round=49 generation=2 blocks=4 bytes=2592000 allocation=none checksum=16074406518361906251
+EVENT reuse round=50 generation=2 blocks=4 bytes=2592000 allocation=none checksum=14866468702158276055
+EVENT reuse round=51 generation=2 blocks=4 bytes=2592000 allocation=none checksum=4219412606341069558
+EVENT reuse round=52 generation=2 blocks=4 bytes=2592000 allocation=none checksum=303812501896343681
+EVENT reuse round=53 generation=2 blocks=4 bytes=2592000 allocation=none checksum=15193759742170377628
+EVENT reuse round=54 generation=2 blocks=4 bytes=2592000 allocation=none checksum=10103874183969943691
+EVENT reject round=55 reason=illegal_coefficient(negative_or_nan) allocation=none last_good_round=54 active_generation=2
+EVENT reuse round=56 generation=2 blocks=4 bytes=2592000 allocation=none checksum=9772429992457226027
+EVENT reuse round=57 generation=2 blocks=4 bytes=2592000 allocation=none checksum=15805858367567101042
+EVENT reuse round=58 generation=2 blocks=4 bytes=2592000 allocation=none checksum=9231811897674430422
+EVENT reuse round=59 generation=2 blocks=4 bytes=2592000 allocation=none checksum=5684595891585793585
+EVENT reuse round=60 generation=2 blocks=4 bytes=2592000 allocation=none checksum=1644277122703628213
+EVENT reuse round=61 generation=2 blocks=4 bytes=2592000 allocation=none checksum=14324047884715323921
+EVENT reuse round=62 generation=2 blocks=4 bytes=2592000 allocation=none checksum=301675106268722038
+EVENT reuse round=63 generation=2 blocks=4 bytes=2592000 allocation=none checksum=6738843589900464790
+EVENT reuse round=64 generation=2 blocks=4 bytes=2592000 allocation=none checksum=6407399398387747126
+EVENT reuse round=65 generation=2 blocks=4 bytes=2592000 allocation=none checksum=7125482096649117584
+EVENT reuse round=66 generation=2 blocks=4 bytes=2592000 allocation=none checksum=1514705925351151861
+EVENT reuse round=67 generation=2 blocks=4 bytes=2592000 allocation=none checksum=16414233992972066640
+EVENT reuse round=68 generation=2 blocks=4 bytes=2592000 allocation=none checksum=7620430217470176949
+EVENT reuse round=69 generation=2 blocks=4 bytes=2592000 allocation=none checksum=890186607177616144
+EVENT reuse round=70 generation=2 blocks=4 bytes=2592000 allocation=none checksum=5314557902440565877
+EVENT reuse round=71 generation=2 blocks=4 bytes=2592000 allocation=none checksum=11751726386072308629
+EVENT release round=72 generation=2 blocks=4 bytes=2592000 reason=connectivity_change_before_rebuild
+EVENT acquire round-gen=3 level=0 value_elems=120000 index_elems=240000 bytes=1920000 checksum=14043892476141502088
+EVENT acquire round-gen=3 level=1 value_elems=32000 index_elems=64000 bytes=512000 checksum=11693061543728621570
+EVENT acquire round-gen=3 level=2 value_elems=8000 index_elems=16000 bytes=128000 checksum=3951318666976265497
+EVENT acquire round-gen=3 level=3 value_elems=2000 index_elems=4000 bytes=32000 checksum=17699809120981305384
+EVENT rebuild round=72 generation=3 bytes=2592000 peak_live_bytes_after_acquire=2592000
+EVENT reuse round=73 generation=3 blocks=4 bytes=2592000 allocation=none checksum=16481059728368316224
+EVENT reuse round=74 generation=3 blocks=4 bytes=2592000 allocation=none checksum=9299217789862871348
+EVENT reuse round=75 generation=3 blocks=4 bytes=2592000 allocation=none checksum=17053459841657241697
+EVENT reuse round=76 generation=3 blocks=4 bytes=2592000 allocation=none checksum=8310419042995887873
+EVENT reuse round=77 generation=3 blocks=4 bytes=2592000 allocation=none checksum=1529412455862791201
+EVENT reuse round=78 generation=3 blocks=4 bytes=2592000 allocation=none checksum=6283689260794201802
+EVENT reject round=79 reason=illegal_coefficient(negative_or_nan) allocation=none last_good_round=78 active_generation=3
+EVENT reuse round=80 generation=3 blocks=4 bytes=2592000 allocation=none checksum=5952245069281484138
+EVENT reuse round=81 generation=3 blocks=4 bytes=2592000 allocation=none checksum=15762186265303219886
+EVENT reuse round=82 generation=3 blocks=4 bytes=2592000 allocation=none checksum=10202173070845790030
+EVENT reuse round=83 generation=3 blocks=4 bytes=2592000 allocation=none checksum=6604194087916617326
+EVENT reuse round=84 generation=3 blocks=4 bytes=2592000 allocation=none checksum=16307897362964815118
+EVENT reuse round=85 generation=3 blocks=4 bytes=2592000 allocation=none checksum=9526890775831718446
+EVENT reuse round=86 generation=3 blocks=4 bytes=2592000 allocation=none checksum=14002025047935204046
+EVENT reuse round=87 generation=3 blocks=4 bytes=2592000 allocation=none checksum=517274303703256900
+EVENT reuse round=88 generation=3 blocks=4 bytes=2592000 allocation=none checksum=1661005266344677518
+EVENT reuse round=89 generation=3 blocks=4 bytes=2592000 allocation=none checksum=3291595286360217006
+EVENT reuse round=90 generation=3 blocks=4 bytes=2592000 allocation=none checksum=16178326165612338766
+EVENT reuse round=91 generation=3 blocks=4 bytes=2592000 allocation=none checksum=12580347182683166062
+EVENT reuse round=92 generation=3 blocks=4 bytes=2592000 allocation=none checksum=3837306384021812238
+EVENT reuse round=93 generation=3 blocks=4 bytes=2592000 allocation=none checksum=15503043870598267182
+EVENT reuse round=94 generation=3 blocks=4 bytes=2592000 allocation=none checksum=1531434068992201166
+EVENT reuse round=95 generation=3 blocks=4 bytes=2592000 allocation=none checksum=15838801764510063859
+EVENT release round=96 generation=3 blocks=4 bytes=2592000 reason=connectivity_change_before_rebuild
+EVENT acquire round-gen=4 level=0 value_elems=120000 index_elems=240000 bytes=1920000 checksum=14771231670566145723
+EVENT acquire round-gen=4 level=1 value_elems=32000 index_elems=64000 bytes=512000 checksum=16883012409626484403
+EVENT acquire round-gen=4 level=2 value_elems=8000 index_elems=16000 bytes=128000 checksum=9258810663181887927
+EVENT acquire round-gen=4 level=3 value_elems=2000 index_elems=4000 bytes=32000 checksum=14324578887344516612
+EVENT rebuild round=96 generation=4 bytes=2592000 peak_live_bytes_after_acquire=2592000
+EVENT reuse round=97 generation=4 blocks=4 bytes=2592000 allocation=none checksum=10175156615192604294
+EVENT reuse round=98 generation=4 blocks=4 bytes=2592000 allocation=none checksum=196273407151751058
+EVENT reuse round=99 generation=4 blocks=4 bytes=2592000 allocation=none checksum=10307359258331620625
+EVENT reuse round=100 generation=4 blocks=4 bytes=2592000 allocation=none checksum=10255318834399152764
+EVENT reuse round=101 generation=4 blocks=4 bytes=2592000 allocation=none checksum=1043836535201085303
+EVENT reuse round=102 generation=4 blocks=4 bytes=2592000 allocation=none checksum=7774375526294455211
+EVENT reject round=103 reason=illegal_coefficient(negative_or_nan) allocation=none last_good_round=102 active_generation=4
+EVENT reuse round=104 generation=4 blocks=4 bytes=2592000 allocation=none checksum=7442931334781737547
+EVENT reuse round=105 generation=4 blocks=4 bytes=2592000 allocation=none checksum=17267508998052313613
+EVENT reuse round=106 generation=4 blocks=4 bytes=2592000 allocation=none checksum=12135273999308563158
+EVENT reuse round=107 generation=4 blocks=4 bytes=2592000 allocation=none checksum=2703408599508298796
+EVENT reuse round=108 generation=4 blocks=4 bytes=2592000 allocation=none checksum=14316731799438467295
+EVENT reuse round=109 generation=4 blocks=4 bytes=2592000 allocation=none checksum=7107947016591691222
+EVENT reuse round=110 generation=4 blocks=4 bytes=2592000 allocation=none checksum=17416967705566268480
+EVENT reuse round=111 generation=4 blocks=4 bytes=2592000 allocation=none checksum=5407392115488459616
+EVENT reuse round=112 generation=4 blocks=4 bytes=2592000 allocation=none checksum=5075947923975741952
+EVENT reuse round=113 generation=4 blocks=4 bytes=2592000 allocation=none checksum=13913287379672329141
+EVENT reuse round=114 generation=4 blocks=4 bytes=2592000 allocation=none checksum=14187160602085990943
+EVENT reuse round=115 generation=4 blocks=4 bytes=2592000 allocation=none checksum=4755295202285726581
+EVENT reuse round=116 generation=4 blocks=4 bytes=2592000 allocation=none checksum=1846140820495464415
+EVENT reuse round=117 generation=4 blocks=4 bytes=2592000 allocation=none checksum=7677991890200827701
+EVENT reuse round=118 generation=4 blocks=4 bytes=2592000 allocation=none checksum=17987012579175404959
+EVENT reuse round=119 generation=4 blocks=4 bytes=2592000 allocation=none checksum=5977436989097596095
+SUMMARY rounds=120 accepted=115 rejected=5 reuse_events=110 rebuild_events=4 acquire_blocks=20 release_blocks=16 peak_live_blocks=4 peak_live_bytes=2592000 one_generation_bytes=2592000 naive_retained_bytes_per_round_policy=298080000 invariant=OK
+NATIVE_LIFECYCLE_EVIDENCE_OK

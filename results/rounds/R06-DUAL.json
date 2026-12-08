@@ -1,0 +1,49 @@
+{
+  "round_id": "R06-DUAL",
+  "params": {
+    "round_id": "R06-DUAL",
+    "gate_q": 0.4999,
+    "seg_k": 0.98,
+    "gate_k_override": null,
+    "note": "same parameters as R04, second initial guess",
+    "derived_gate_k": 1e-08
+  },
+  "fingerprint": "56dd2286ea4bdd30c7e4ea091cba726651e92607ac244b40db90d47500057d2b",
+  "connectivity": {
+    "gate_active": false,
+    "n_components": 18,
+    "n_active_edges": 18886,
+    "threshold_k": 0.001,
+    "signature": [
+      0,
+      18,
+      18886
+    ]
+  },
+  "decision": "dual_initial_check",
+  "dual": {
+    "same_discrete_system_fingerprint": true,
+    "base_round": "R04",
+    "initial_guess": "deterministic smooth field + seeded noise",
+    "dual_cg_iterations": 14,
+    "zero_init_cg_iterations": 13,
+    "solution_rel_diff_vs_R04": 1.949589841286614e-13,
+    "solution_max_abs_diff_vs_R04": 4.754691524651793e-11
+  },
+  "verification": {
+    "q_key": 6.277349256311508e-06,
+    "q_reference": 6.277349256310805e-06,
+    "q_rel_error": 1.119958946866442e-13,
+    "fingerprint_match": true,
+    "passed_1e6": true
+  },
+  "confirmation": {
+    "same_discrete_system_fingerprint": true,
+    "base_round": "R04",
+    "initial_guess": "deterministic smooth field + seeded noise",
+    "dual_cg_iterations": 14,
+    "zero_init_cg_iterations": 13,
+    "solution_rel_diff_vs_R04": 1.949589841286614e-13,
+    "solution_max_abs_diff_vs_R04": 4.754691524651793e-11
+  }
+}

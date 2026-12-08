@@ -1,0 +1,25 @@
+{
+  "available": true,
+  "clangxx": "E:\\GSB\\lowlevel-formal-20261209\\tools\\llvm\\llvm-mingw-20261202-ucrt-x86_64\\bin\\clang++.exe",
+  "exe": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\thermal_reuse\\native\\build\\coarse_lifecycle_asan.exe",
+  "rounds": 120,
+  "summary": {
+    "rounds": 120,
+    "accepted": 115,
+    "rejected": 5,
+    "reuse_events": 110,
+    "rebuild_events": 4,
+    "acquire_blocks": 20,
+    "release_blocks": 16,
+    "peak_live_blocks": 4,
+    "peak_live_bytes": 2592000,
+    "one_generation_bytes": 2592000,
+    "naive_retained_bytes_per_round_policy": 298080000,
+    "invariant": "OK"
+  },
+  "clean_log": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\asan_lifecycle.log",
+  "canary_log": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\asan_canary.log",
+  "clean_asan_errors": [],
+  "canary_detected_overflow": true,
+  "ok": true
+}

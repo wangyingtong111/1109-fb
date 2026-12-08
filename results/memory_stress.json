@@ -1,0 +1,29 @@
+{
+  "n_rounds": 120,
+  "grid": {
+    "nx": 72,
+    "ny": 54,
+    "n_dof": 3888
+  },
+  "records": 120,
+  "accepted": 115,
+  "rejected": 5,
+  "rebuild_events": 4,
+  "reuse_events": 110,
+  "registry_retained_hierarchy_count": 0,
+  "max_simultaneous_active_generations": 1,
+  "active_stack_bytes_series_min": 620552,
+  "active_stack_bytes_series_max": 620552,
+  "active_stack_bytes_constant": true,
+  "rss_first_10_median_mb": 70.890625,
+  "rss_last_10_median_mb": 71.439453125,
+  "rss_peak_mb": 72.578125,
+  "rss_drift_mb": 0.548828125,
+  "rss_linear_slope_mb_per_round": 0.0032328227003609812,
+  "tracemalloc_peak_mib": 3.0394020080566406,
+  "last_good_id": "S119",
+  "query_after_rejection_ok": true,
+  "previous_good_queryable": true,
+  "mean_solve_iterations": 10.4,
+  "ok": true
+}

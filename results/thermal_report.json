@@ -1,0 +1,339 @@
+{
+  "question_id": "74923",
+  "title": "Time-dependent thermal diffusion: adaptive coarse-reuse workflow",
+  "all_gates_passed": true,
+  "gates": [
+    {
+      "gate": "accuracy_q_rel_error_below_1e-6_every_round",
+      "pass": true,
+      "metric": {
+        "max_q_relative_error": 1.7096240791322677e-13
+      }
+    },
+    {
+      "gate": "two_adjacent_micro_rounds_reuse_confirmed",
+      "pass": true,
+      "metric": {
+        "R01": "reuse_confirmed",
+        "R02": "reuse_confirmed"
+      }
+    },
+    {
+      "gate": "connectivity_round_rebuild_after_confirmation",
+      "pass": true,
+      "metric": {
+        "R04": "rebuild_after_connectivity_confirmation",
+        "stale_vcycle_iters": 62,
+        "fresh_vcycle_iters": 34,
+        "ratio": 1.8235294117647058
+      }
+    },
+    {
+      "gate": "micro_interval_construction_saving_at_least_30pct",
+      "pass": true,
+      "metric": {
+        "saving_fraction": 0.7107187158847827,
+        "fresh_median_s": 0.21298820001538843,
+        "reuse_median_s": 0.06161350000184029,
+        "canonical_saving": {
+          "micro_rounds": [
+            "R01",
+            "R02"
+          ],
+          "fresh_interval_construction_seconds": 0.08633159997407347,
+          "reuse_interval_construction_seconds": 0.04870959999971092,
+          "saving_fraction": 0.4357848109575282,
+          "saves_at_least_30pct": true
+        }
+      }
+    },
+    {
+      "gate": "illegal_round_rejected_previous_queryable_next_legal_ok",
+      "pass": true,
+      "metric": {
+        "R03": "rejected",
+        "R02_queryable": true,
+        "R05": "reuse_confirmed"
+      }
+    },
+    {
+      "gate": "dual_initial_same_discrete_system_same_solution",
+      "pass": true,
+      "metric": {
+        "fingerprint_match": true,
+        "solution_rel_diff": 1.949589841286614e-13
+      }
+    },
+    {
+      "gate": "archived_round_recheck_passes",
+      "pass": true,
+      "metric": {
+        "R00": {
+          "passed": true,
+          "q_rel_error": 8.32541848161685e-14
+        },
+        "R01": {
+          "passed": true,
+          "q_rel_error": 8.404692056882361e-14
+        },
+        "R02": {
+          "passed": true,
+          "q_rel_error": 7.882494322751135e-14
+        },
+        "R04": {
+          "passed": true,
+          "q_rel_error": 1.7096240791322677e-13
+        },
+        "R05": {
+          "passed": true,
+          "q_rel_error": 1.5004751191787082e-13
+        },
+        "R06-DUAL": {
+          "passed": true,
+          "q_rel_error": 1.119958946866442e-13
+        }
+      }
+    },
+    {
+      "gate": "120_rounds_bounded_coarse_memory",
+      "pass": true,
+      "metric": {
+        "records": 120,
+        "retained_hierarchies_in_registry": 0,
+        "active_stack_bytes_max": 620552,
+        "rss_drift_mb": 0.548828125,
+        "tracemalloc_peak_mib": 3.0394020080566406
+      }
+    },
+    {
+      "gate": "native_asan_lifecycle_evidence_clean_and_bounded",
+      "pass": true,
+      "metric": {
+        "summary": {
+          "rounds": 120,
+          "accepted": 115,
+          "rejected": 5,
+          "reuse_events": 110,
+          "rebuild_events": 4,
+          "acquire_blocks": 20,
+          "release_blocks": 16,
+          "peak_live_blocks": 4,
+          "peak_live_bytes": 2592000,
+          "one_generation_bytes": 2592000,
+          "naive_retained_bytes_per_round_policy": 298080000,
+          "invariant": "OK"
+        },
+        "canary_detected_overflow": true,
+        "clean_asan_errors": [],
+        "clean_log": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\asan_lifecycle.log",
+        "canary_log": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\asan_canary.log"
+      }
+    }
+  ],
+  "scenario_summary": {
+    "n_rounds": 7,
+    "accepted": 6,
+    "rejected": 1,
+    "max_q_relative_error": 1.7096240791322677e-13,
+    "accuracy_gate_1e6": true,
+    "r03_rejected": true,
+    "r02_queryable_after_rejection": true,
+    "r05_accepted_after_rejection": true,
+    "r04_decision": "rebuild_after_connectivity_confirmation",
+    "r01_decision": "reuse_confirmed",
+    "r02_decision": "reuse_confirmed",
+    "r05_decision": "reuse_confirmed",
+    "stale_vcycle_iterations": 62,
+    "fresh_vcycle_iterations": 34,
+    "stale_vs_fresh_iteration_ratio": 1.8235294117647058,
+    "dual_fingerprint_match": true,
+    "dual_solution_rel_diff": 1.949589841286614e-13,
+    "canonical_micro_construction_saving": {
+      "micro_rounds": [
+        "R01",
+        "R02"
+      ],
+      "fresh_interval_construction_seconds": 0.08633159997407347,
+      "reuse_interval_construction_seconds": 0.04870959999971092,
+      "saving_fraction": 0.4357848109575282,
+      "saves_at_least_30pct": true
+    }
+  },
+  "timing": {
+    "grid": {
+      "nx": 180,
+      "ny": 120,
+      "n_dof": 21600
+    },
+    "micro_steps": 4,
+    "repeats": 5,
+    "policy": "construction time only (assembly included in both paths)",
+    "fresh_interval_cumulative_seconds_median": 0.21298820001538843,
+    "reuse_interval_cumulative_seconds_median": 0.06161350000184029,
+    "construction_saving_fraction": 0.7107187158847827,
+    "saves_at_least_30pct": true,
+    "fresh_setup_only_seconds_median": 0.16367170005105436,
+    "reuse_refresh_only_seconds_median": 0.015191500016953796,
+    "setup_only_saving_fraction": 0.9071830987750779,
+    "base_construction_seconds_median": 0.05247509997570887,
+    "amortized_including_base_saving_fraction": 0.5702283517858202,
+    "amortized_saves_at_least_30pct": true,
+    "per_round_fresh_seconds_median": [
+      0.055539999972097576,
+      0.0600121000315994,
+      0.05223269999260083,
+      0.05543549999129027
+    ],
+    "per_round_reuse_seconds_median": [
+      0.015232599980663508,
+      0.015125100035220385,
+      0.015804600028786808,
+      0.015739599941298366
+    ],
+    "raw_fresh_cumulative": [
+      0.27005009999265894,
+      0.24320750002516434,
+      0.2128488000598736,
+      0.21298820001538843,
+      0.20751009992090985
+    ],
+    "raw_reuse_cumulative": [
+      0.06950020004296675,
+      0.06161350000184029,
+      0.06111920002149418,
+      0.06353190005756915,
+      0.05413789988961071
+    ]
+  },
+  "stress": {
+    "n_rounds": 120,
+    "grid": {
+      "nx": 72,
+      "ny": 54,
+      "n_dof": 3888
+    },
+    "records": 120,
+    "accepted": 115,
+    "rejected": 5,
+    "rebuild_events": 4,
+    "reuse_events": 110,
+    "registry_retained_hierarchy_count": 0,
+    "max_simultaneous_active_generations": 1,
+    "active_stack_bytes_series_min": 620552,
+    "active_stack_bytes_series_max": 620552,
+    "active_stack_bytes_constant": true,
+    "rss_first_10_median_mb": 70.890625,
+    "rss_last_10_median_mb": 71.439453125,
+    "rss_peak_mb": 72.578125,
+    "rss_drift_mb": 0.548828125,
+    "rss_linear_slope_mb_per_round": 0.0032328227003609812,
+    "tracemalloc_peak_mib": 3.0394020080566406,
+    "last_good_id": "S119",
+    "query_after_rejection_ok": true,
+    "previous_good_queryable": true,
+    "mean_solve_iterations": 10.4,
+    "ok": true
+  },
+  "asan": {
+    "available": true,
+    "clangxx": "E:\\GSB\\lowlevel-formal-20261209\\tools\\llvm\\llvm-mingw-20261202-ucrt-x86_64\\bin\\clang++.exe",
+    "exe": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\thermal_reuse\\native\\build\\coarse_lifecycle_asan.exe",
+    "rounds": 120,
+    "summary": {
+      "rounds": 120,
+      "accepted": 115,
+      "rejected": 5,
+      "reuse_events": 110,
+      "rebuild_events": 4,
+      "acquire_blocks": 20,
+      "release_blocks": 16,
+      "peak_live_blocks": 4,
+      "peak_live_bytes": 2592000,
+      "one_generation_bytes": 2592000,
+      "naive_retained_bytes_per_round_policy": 298080000,
+      "invariant": "OK"
+    },
+    "clean_log": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\asan_lifecycle.log",
+    "canary_log": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\asan_canary.log",
+    "clean_asan_errors": [],
+    "canary_detected_overflow": true,
+    "ok": true
+  },
+  "recheck": {
+    "all_passed": true,
+    "rounds": {
+      "R00": {
+        "round_id": "R00",
+        "residual_relative": 1.9984044528604334e-14,
+        "q_archived": 44.892095194378484,
+        "q_recomputed_direct": 44.89209519438222,
+        "q_rel_error": 8.32541848161685e-14,
+        "solution_rel_diff_vs_direct": 6.380233709326129e-14,
+        "fingerprint_match": true,
+        "passed": true
+      },
+      "R01": {
+        "round_id": "R01",
+        "residual_relative": 1.998015183043942e-14,
+        "q_archived": 44.89137616643823,
+        "q_recomputed_direct": 44.891376166442,
+        "q_rel_error": 8.404692056882361e-14,
+        "solution_rel_diff_vs_direct": 6.312123490556304e-14,
+        "fingerprint_match": true,
+        "passed": true
+      },
+      "R02": {
+        "round_id": "R02",
+        "residual_relative": 1.9976256313319357e-14,
+        "q_archived": 44.89064855869148,
+        "q_recomputed_direct": 44.89064855869502,
+        "q_rel_error": 7.882494322751135e-14,
+        "solution_rel_diff_vs_direct": 6.52018056105816e-14,
+        "fingerprint_match": true,
+        "passed": true
+      },
+      "R04": {
+        "round_id": "R04",
+        "residual_relative": 8.332444189600221e-14,
+        "q_archived": 6.277349256311878e-06,
+        "q_recomputed_direct": 6.277349256310805e-06,
+        "q_rel_error": 1.7096240791322677e-13,
+        "solution_rel_diff_vs_direct": 1.928800204515562e-13,
+        "fingerprint_match": true,
+        "passed": true
+      },
+      "R05": {
+        "round_id": "R05",
+        "residual_relative": 8.33266132285058e-14,
+        "q_archived": 6.277349256297411e-06,
+        "q_recomputed_direct": 6.277349256296469e-06,
+        "q_rel_error": 1.5004751191787082e-13,
+        "solution_rel_diff_vs_direct": 1.9190728362180778e-13,
+        "fingerprint_match": true,
+        "passed": true
+      },
+      "R06-DUAL": {
+        "round_id": "R06-DUAL",
+        "residual_relative": 1.4339817072228146e-14,
+        "q_archived": 6.277349256311508e-06,
+        "q_recomputed_direct": 6.277349256310805e-06,
+        "q_rel_error": 1.119958946866442e-13,
+        "solution_rel_diff_vs_direct": 7.013075159134415e-14,
+        "fingerprint_match": true,
+        "passed": true
+      }
+    }
+  },
+  "artifacts": {
+    "scenario_table": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\scenario_table.txt",
+    "round_ledger_json": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\round_ledger.json",
+    "round_ledger_csv": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\round_ledger.csv",
+    "scenario_report": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\scenario_report.json",
+    "timing_benchmark": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\timing_benchmark.json",
+    "memory_stress": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\memory_stress.json",
+    "recheck_report": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\recheck_report.json",
+    "asan_lifecycle_log": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\asan_lifecycle.log",
+    "asan_canary_log": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\asan_canary.log",
+    "round_archives": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds"
+  }
+}

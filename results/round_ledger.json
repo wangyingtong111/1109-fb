@@ -1,0 +1,513 @@
+{
+  "n_rounds": 7,
+  "accepted": 6,
+  "rejected": 1,
+  "active_generation": 2,
+  "active_stack_bytes": 1540840,
+  "records": [
+    {
+      "round_id": "R00",
+      "index": 0,
+      "status": "accepted",
+      "decision": "initial_fresh",
+      "params": {
+        "round_id": "R00",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "baseline: gate fully conducting; fresh G0 setup",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "build_fresh",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": [
+        1,
+        1,
+        18928
+      ],
+      "changed_fraction": 1.0,
+      "construction": {
+        "path": "fresh_full_construction",
+        "assembly_seconds": 0.008084599976427853,
+        "setup_seconds": 0.03508120001060888,
+        "construction_seconds": 0.043165799987036735,
+        "hierarchy_bytes": 1540840,
+        "generation": 1
+      },
+      "confirmation": {
+        "baseline_health_probe": {
+          "probe_cycles": 20,
+          "residual_initial": 2683.281572999748,
+          "residual_final": 3.734654258625607e-09,
+          "residual_reduction": 1.3918234657909894e-12,
+          "rho_tail": 0.34122661303744395,
+          "elapsed_seconds": 0.04895240004407242,
+          "history": [
+            2683.281572999748,
+            31.13049350127641,
+            1.9851940113934305,
+            0.39288525452877593,
+            0.12281747937875123,
+            0.04056449960845408,
+            0.01357766425717131,
+            0.004570421079156269,
+            0.0015434642124071592,
+            0.0005224175798858444,
+            0.00017713144211793804,
+            6.014315891358402e-05,
+            2.0444821387320223e-05,
+            6.956683042969677e-06,
+            2.3690419959180436e-06,
+            8.073018085177663e-07,
+            2.7525916422791214e-07,
+            9.389626678204077e-08,
+            3.204199863136087e-08,
+            1.0937732068769325e-08,
+            3.734654258625607e-09
+          ]
+        }
+      },
+      "solve": {
+        "method": "amg-cg",
+        "iterations": 13,
+        "elapsed_seconds": 0.04594789998373017,
+        "converged": true,
+        "residual_final": 5.3481569380242016e-11
+      },
+      "verification": {
+        "q_key": 44.892095194378484,
+        "q_reference": 44.89209519438222,
+        "q_fresh_amg": 44.8920951943783,
+        "q_rel_error": 8.32541848161685e-14,
+        "q_fresh_amg_rel_error": 8.736941068160648e-14,
+        "solution_rel_error": 6.380233709326129e-14,
+        "fingerprint_match": true,
+        "reference_amg_iterations": 13,
+        "passed_1e6": true
+      },
+      "archive": {
+        "npz": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R00.npz",
+        "json": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R00.json"
+      },
+      "tags": [
+        "generation_G0"
+      ]
+    },
+    {
+      "round_id": "R01",
+      "index": 1,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "R01",
+        "gate_q": 0.5002,
+        "seg_k": 0.99,
+        "gate_k_override": null,
+        "note": "adjacent tiny change #1: local segment 1.00 -> 0.99",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "reuse_recommended_same_connectivity",
+      "reason": "",
+      "signature_before": [
+        1,
+        1,
+        18928
+      ],
+      "signature_after": [
+        1,
+        1,
+        18928
+      ],
+      "changed_fraction": 0.5,
+      "construction": {
+        "path": "reuse_refresh",
+        "assembly_seconds": 0.015057699987664819,
+        "refresh_seconds": 0.015368100022897124,
+        "refresh_wall_seconds": 0.015371799992863089,
+        "construction_seconds": 0.030425800010561943,
+        "hierarchy_bytes": 1540840,
+        "previous_generation": 1
+      },
+      "confirmation": {
+        "probe": {
+          "probe_cycles": 20,
+          "residual_initial": 2683.281572999748,
+          "residual_final": 3.734544070646627e-09,
+          "residual_reduction": 1.3917824011557724e-12,
+          "rho_tail": 0.34122495123336255,
+          "elapsed_seconds": 0.03207990003284067
+        },
+        "baseline_rho_tail": 0.34122661303744395,
+        "probe_healthy": true,
+        "connectivity_signature_changed": false,
+        "rule": "same signature; reuse accepted when late-cycle rho stays near the generation baseline"
+      },
+      "solve": {
+        "method": "amg-cg",
+        "iterations": 13,
+        "elapsed_seconds": 0.03466629999456927,
+        "converged": true,
+        "residual_final": 5.346548939825112e-11
+      },
+      "verification": {
+        "q_key": 44.89137616643823,
+        "q_reference": 44.891376166442,
+        "q_fresh_amg": 44.89137616643846,
+        "q_rel_error": 8.404692056882361e-14,
+        "q_fresh_amg_rel_error": 7.882366561821874e-14,
+        "solution_rel_error": 6.312123490556304e-14,
+        "fingerprint_match": true,
+        "reference_amg_iterations": 13,
+        "passed_1e6": true
+      },
+      "archive": {
+        "npz": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R01.npz",
+        "json": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R01.json"
+      },
+      "tags": [
+        "generation_G1"
+      ]
+    },
+    {
+      "round_id": "R02",
+      "index": 2,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "R02",
+        "gate_q": 0.5001,
+        "seg_k": 0.98,
+        "gate_k_override": null,
+        "note": "adjacent tiny change #2: local segment 0.99 -> 0.98",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "reuse_recommended_same_connectivity",
+      "reason": "",
+      "signature_before": [
+        1,
+        1,
+        18928
+      ],
+      "signature_after": [
+        1,
+        1,
+        18928
+      ],
+      "changed_fraction": 0.5,
+      "construction": {
+        "path": "reuse_refresh",
+        "assembly_seconds": 0.012627399992197752,
+        "refresh_seconds": 0.005656399996951222,
+        "refresh_wall_seconds": 0.005659500020556152,
+        "construction_seconds": 0.018283799989148974,
+        "hierarchy_bytes": 1540840,
+        "previous_generation": 1
+      },
+      "confirmation": {
+        "probe": {
+          "probe_cycles": 20,
+          "residual_initial": 2683.281572999748,
+          "residual_final": 3.734456747053159e-09,
+          "residual_reduction": 1.3917498575739334e-12,
+          "rho_tail": 0.3412236802708833,
+          "elapsed_seconds": 0.04358870000578463
+        },
+        "baseline_rho_tail": 0.34122661303744395,
+        "probe_healthy": true,
+        "connectivity_signature_changed": false,
+        "rule": "same signature; reuse accepted when late-cycle rho stays near the generation baseline"
+      },
+      "solve": {
+        "method": "amg-cg",
+        "iterations": 13,
+        "elapsed_seconds": 0.03093760000774637,
+        "converged": true,
+        "residual_final": 5.344932561891325e-11
+      },
+      "verification": {
+        "q_key": 44.89064855869148,
+        "q_reference": 44.89064855869502,
+        "q_fresh_amg": 44.890648558691154,
+        "q_rel_error": 7.882494322751135e-14,
+        "q_fresh_amg_rel_error": 8.610596207985175e-14,
+        "solution_rel_error": 6.52018056105816e-14,
+        "fingerprint_match": true,
+        "reference_amg_iterations": 13,
+        "passed_1e6": true
+      },
+      "archive": {
+        "npz": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R02.npz",
+        "json": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R02.json"
+      },
+      "tags": [
+        "generation_G1"
+      ]
+    },
+    {
+      "round_id": "R03",
+      "index": 3,
+      "status": "rejected",
+      "decision": "rejected",
+      "params": {
+        "round_id": "R03",
+        "gate_q": 0.5001,
+        "seg_k": 0.98,
+        "gate_k_override": -2.0,
+        "note": "illegal round: negative gate coefficient must be rejected",
+        "derived_gate_k": -2.0,
+        "violations": [
+          "gate conductivity gate_k_override=-2.0 must be finite and > 0"
+        ]
+      },
+      "advisory": "reject",
+      "reason": "round 'R03' rejected: illegal material coefficient(s): gate conductivity gate_k_override=-2.0 must be finite and > 0",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {},
+      "confirmation": {},
+      "solve": {},
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "R04",
+      "index": 4,
+      "status": "accepted",
+      "decision": "rebuild_after_connectivity_confirmation",
+      "params": {
+        "round_id": "R04",
+        "gate_q": 0.4999,
+        "seg_k": 0.98,
+        "gate_k_override": null,
+        "note": "connectivity event: tiny gate edit crosses threshold 1.0 -> 1e-8, conducting -> near-insulating",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "rebuild_recommended_connectivity_change",
+      "reason": "",
+      "signature_before": [
+        1,
+        1,
+        18928
+      ],
+      "signature_after": [
+        0,
+        18,
+        18886
+      ],
+      "changed_fraction": 0.5,
+      "construction": {
+        "path": "reuse_attempt_then_rebuild",
+        "assembly_seconds": 0.009124700038228184,
+        "refresh_seconds": 0.007910100044682622,
+        "refresh_wall_seconds": 0.00791320001007989,
+        "construction_seconds": 0.05483630008529872,
+        "hierarchy_bytes": 1540840,
+        "previous_generation": 1,
+        "fresh_setup_seconds": 0.03780150000238791,
+        "new_generation": 2
+      },
+      "confirmation": {
+        "probe": {
+          "probe_cycles": 20,
+          "residual_initial": 2683.281572999748,
+          "residual_final": 0.01937964920990827,
+          "residual_reduction": 7.22236883557583e-06,
+          "rho_tail": 0.722796985567616,
+          "elapsed_seconds": 0.06631670001661405
+        },
+        "baseline_rho_tail": 0.34122661303744395,
+        "probe_healthy": false,
+        "connectivity_signature_changed": true,
+        "rule": "signature flip forces rebuild; probe records stale convergence",
+        "blind_reuse_diagnostic": {
+          "method": "amg-vcycle",
+          "iterations": 62,
+          "elapsed_seconds": 0.08856200001901016,
+          "residual_final": 2.3228221578042503e-08,
+          "q_key_stale": 6.2773492444159156e-06
+        },
+        "fresh_probe": {
+          "probe_cycles": 20,
+          "residual_initial": 2683.281572999748,
+          "residual_final": 6.212513703325274e-05,
+          "residual_reduction": 2.315267158630712e-08,
+          "rho_tail": 0.5524280200554066,
+          "elapsed_seconds": 0.035018399998079985
+        },
+        "fresh_vcycle_diagnostic": {
+          "iterations": 34,
+          "elapsed_seconds": 0.08545499999308959,
+          "residual_final": 1.5313743853337034e-08
+        },
+        "iteration_speedup": 1.8235294117647058
+      },
+      "solve": {
+        "method": "amg-cg",
+        "iterations": 13,
+        "elapsed_seconds": 0.03623899997910485,
+        "converged": true,
+        "residual_final": 2.2357714374676281e-10
+      },
+      "verification": {
+        "q_key": 6.277349256311878e-06,
+        "q_reference": 6.277349256310805e-06,
+        "q_fresh_amg": 6.277349256311855e-06,
+        "q_rel_error": 1.7096240791322677e-13,
+        "q_fresh_amg_rel_error": 1.6718423315271346e-13,
+        "solution_rel_error": 1.928800204515562e-13,
+        "fingerprint_match": true,
+        "reference_amg_iterations": 13,
+        "passed_1e6": true
+      },
+      "archive": {
+        "npz": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R04.npz",
+        "json": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R04.json"
+      },
+      "tags": [
+        "connectivity_crossing",
+        "generation_G1"
+      ]
+    },
+    {
+      "round_id": "R05",
+      "index": 5,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "R05",
+        "gate_q": 0.4998,
+        "seg_k": 0.97,
+        "gate_k_override": null,
+        "note": "legal follow-up in the near-insulating regime; reuse G1",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "reuse_recommended_same_connectivity",
+      "reason": "",
+      "signature_before": [
+        0,
+        18,
+        18886
+      ],
+      "signature_after": [
+        0,
+        18,
+        18886
+      ],
+      "changed_fraction": 0.5,
+      "construction": {
+        "path": "reuse_refresh",
+        "assembly_seconds": 0.016709799994714558,
+        "refresh_seconds": 0.003220300015527755,
+        "refresh_wall_seconds": 0.003222899977117777,
+        "construction_seconds": 0.019930100010242313,
+        "hierarchy_bytes": 1540840,
+        "previous_generation": 2
+      },
+      "confirmation": {
+        "probe": {
+          "probe_cycles": 20,
+          "residual_initial": 2683.281572999748,
+          "residual_final": 6.213232114118598e-05,
+          "residual_reduction": 2.3155348945256525e-08,
+          "rho_tail": 0.5524318243697279,
+          "elapsed_seconds": 0.0615321000223048
+        },
+        "baseline_rho_tail": 0.34122661303744395,
+        "probe_healthy": true,
+        "connectivity_signature_changed": false,
+        "rule": "same signature; reuse accepted when late-cycle rho stays near the generation baseline"
+      },
+      "solve": {
+        "method": "amg-cg",
+        "iterations": 13,
+        "elapsed_seconds": 0.05201210000086576,
+        "converged": true,
+        "residual_final": 2.235439411111865e-10
+      },
+      "verification": {
+        "q_key": 6.277349256297411e-06,
+        "q_reference": 6.277349256296469e-06,
+        "q_fresh_amg": 6.2773492562974475e-06,
+        "q_rel_error": 1.5004751191787082e-13,
+        "q_fresh_amg_rel_error": 1.558497088715295e-13,
+        "solution_rel_error": 1.9190728362180778e-13,
+        "fingerprint_match": true,
+        "reference_amg_iterations": 13,
+        "passed_1e6": true
+      },
+      "archive": {
+        "npz": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R05.npz",
+        "json": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R05.json"
+      },
+      "tags": [
+        "generation_G2"
+      ]
+    },
+    {
+      "round_id": "R06-DUAL",
+      "index": 6,
+      "status": "accepted",
+      "decision": "dual_initial_check",
+      "params": {
+        "round_id": "R06-DUAL",
+        "gate_q": 0.4999,
+        "seg_k": 0.98,
+        "gate_k_override": null,
+        "note": "same parameters as R04, second initial guess",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "same_parameters_second_initial_guess",
+      "reason": "",
+      "signature_before": [
+        0,
+        18,
+        18886
+      ],
+      "signature_after": [
+        0,
+        18,
+        18886
+      ],
+      "changed_fraction": 0.0,
+      "construction": {
+        "path": "fresh_for_dual_trial",
+        "setup_seconds": 0.0,
+        "note": "independent assembly yields identical fingerprint"
+      },
+      "confirmation": {
+        "same_discrete_system_fingerprint": true,
+        "base_round": "R04",
+        "initial_guess": "deterministic smooth field + seeded noise",
+        "dual_cg_iterations": 14,
+        "zero_init_cg_iterations": 13,
+        "solution_rel_diff_vs_R04": 1.949589841286614e-13,
+        "solution_max_abs_diff_vs_R04": 4.754691524651793e-11
+      },
+      "solve": {
+        "method": "amg-cg",
+        "iterations": 14,
+        "elapsed_seconds": 0.051508900010958314,
+        "converged": true,
+        "residual_final": 3.826977920484187e-11
+      },
+      "verification": {
+        "q_key": 6.277349256311508e-06,
+        "q_reference": 6.277349256310805e-06,
+        "q_rel_error": 1.119958946866442e-13,
+        "fingerprint_match": true,
+        "passed_1e6": true
+      },
+      "archive": {
+        "npz": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R06-DUAL.npz",
+        "json": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74923\\results\\rounds\\R06-DUAL.json"
+      },
+      "tags": [
+        "dual_initial",
+        "same_system_as_R04"
+      ]
+    }
+  ]
+}

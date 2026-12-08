@@ -1,0 +1,8 @@
+轮次	状态	决策(外部可见)	建议	gate_k	连通分量	探针rho_tail	求解迭代	Q相对误差	复核
+R00	接受	initial_fresh	build_fresh	1.000e+00	1		13	8.33e-14	PASS
+R01	接受	reuse_confirmed	reuse_recommended_same_connectivity	1.000e+00	1	0.341	13	8.40e-14	PASS
+R02	接受	reuse_confirmed	reuse_recommended_same_connectivity	1.000e+00	1	0.341	13	7.88e-14	PASS
+R03	拒绝	rejected	reject	-2.000e+00					-
+R04	接受	rebuild_after_connectivity_confirmation	rebuild_recommended_connectivity_change	1.000e-08	18	0.723	13	1.71e-13	PASS
+R05	接受	reuse_confirmed	reuse_recommended_same_connectivity	1.000e-08	18	0.552	13	1.50e-13	PASS
+R06-DUAL	接受	dual_initial_check	same_parameters_second_initial_guess	1.000e-08	18		14	1.12e-13	PASS

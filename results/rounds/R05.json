@@ -1,0 +1,49 @@
+{
+  "round_id": "R05",
+  "params": {
+    "round_id": "R05",
+    "gate_q": 0.4998,
+    "seg_k": 0.97,
+    "gate_k_override": null,
+    "note": "legal follow-up in the near-insulating regime; reuse G1",
+    "derived_gate_k": 1e-08
+  },
+  "fingerprint": "8da91e97bb97fe670074b9d4222578e7a139c522378b1a4a888016c1e28de65f",
+  "connectivity": {
+    "gate_active": false,
+    "n_components": 18,
+    "n_active_edges": 18886,
+    "threshold_k": 0.001,
+    "signature": [
+      0,
+      18,
+      18886
+    ]
+  },
+  "decision": "reuse_confirmed",
+  "verification": {
+    "q_key": 6.277349256297411e-06,
+    "q_reference": 6.277349256296469e-06,
+    "q_fresh_amg": 6.2773492562974475e-06,
+    "q_rel_error": 1.5004751191787082e-13,
+    "q_fresh_amg_rel_error": 1.558497088715295e-13,
+    "solution_rel_error": 1.9190728362180778e-13,
+    "fingerprint_match": true,
+    "reference_amg_iterations": 13,
+    "passed_1e6": true
+  },
+  "confirmation": {
+    "probe": {
+      "probe_cycles": 20,
+      "residual_initial": 2683.281572999748,
+      "residual_final": 6.213232114118598e-05,
+      "residual_reduction": 2.3155348945256525e-08,
+      "rho_tail": 0.5524318243697279,
+      "elapsed_seconds": 0.0615321000223048
+    },
+    "baseline_rho_tail": 0.34122661303744395,
+    "probe_healthy": true,
+    "connectivity_signature_changed": false,
+    "rule": "same signature; reuse accepted when late-cycle rho stays near the generation baseline"
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "round_id": "R04",
+  "params": {
+    "round_id": "R04",
+    "gate_q": 0.4999,
+    "seg_k": 0.98,
+    "gate_k_override": null,
+    "note": "connectivity event: tiny gate edit crosses threshold 1.0 -> 1e-8, conducting -> near-insulating",
+    "derived_gate_k": 1e-08
+  },
+  "fingerprint": "56dd2286ea4bdd30c7e4ea091cba726651e92607ac244b40db90d47500057d2b",
+  "connectivity": {
+    "gate_active": false,
+    "n_components": 18,
+    "n_active_edges": 18886,
+    "threshold_k": 0.001,
+    "signature": [
+      0,
+      18,
+      18886
+    ]
+  },
+  "decision": "rebuild_after_connectivity_confirmation",
+  "verification": {
+    "q_key": 6.277349256311878e-06,
+    "q_reference": 6.277349256310805e-06,
+    "q_fresh_amg": 6.277349256311855e-06,
+    "q_rel_error": 1.7096240791322677e-13,
+    "q_fresh_amg_rel_error": 1.6718423315271346e-13,
+    "solution_rel_error": 1.928800204515562e-13,
+    "fingerprint_match": true,
+    "reference_amg_iterations": 13,
+    "passed_1e6": true
+  },
+  "confirmation": {
+    "probe": {
+      "probe_cycles": 20,
+      "residual_initial": 2683.281572999748,
+      "residual_final": 0.01937964920990827,
+      "residual_reduction": 7.22236883557583e-06,
+      "rho_tail": 0.722796985567616,
+      "elapsed_seconds": 0.06631670001661405
+    },
+    "baseline_rho_tail": 0.34122661303744395,
+    "probe_healthy": false,
+    "connectivity_signature_changed": true,
+    "rule": "signature flip forces rebuild; probe records stale convergence",
+    "blind_reuse_diagnostic": {
+      "method": "amg-vcycle",
+      "iterations": 62,
+      "elapsed_seconds": 0.08856200001901016,
+      "residual_final": 2.3228221578042503e-08,
+      "q_key_stale": 6.2773492444159156e-06
+    },
+    "fresh_probe": {
+      "probe_cycles": 20,
+      "residual_initial": 2683.281572999748,
+      "residual_final": 6.212513703325274e-05,
+      "residual_reduction": 2.315267158630712e-08,
+      "rho_tail": 0.5524280200554066,
+      "elapsed_seconds": 0.035018399998079985
+    },
+    "fresh_vcycle_diagnostic": {
+      "iterations": 34,
+      "elapsed_seconds": 0.08545499999308959,
+      "residual_final": 1.5313743853337034e-08
+    },
+    "iteration_speedup": 1.8235294117647058
+  }
+}

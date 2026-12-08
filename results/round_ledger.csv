@@ -1,0 +1,8 @@
+﻿index,round_id,status,decision,advisory,gate_q,seg_k,derived_gate_k,gate_active,n_components,probe_rho_tail,probe_res_final,solve_iterations,solve_method,q_key,q_reference,q_rel_error,fingerprint_match,reason
+0,R00,accepted,initial_fresh,build_fresh,0.5003,1.0,1.0,1,1,,,13,amg-cg,44.892095194378484,44.89209519438222,8.32541848161685e-14,True,
+1,R01,accepted,reuse_confirmed,reuse_recommended_same_connectivity,0.5002,0.99,1.0,1,1,,,13,amg-cg,44.89137616643823,44.891376166442,8.404692056882361e-14,True,
+2,R02,accepted,reuse_confirmed,reuse_recommended_same_connectivity,0.5001,0.98,1.0,1,1,,,13,amg-cg,44.89064855869148,44.89064855869502,7.882494322751135e-14,True,
+3,R03,rejected,rejected,reject,0.5001,0.98,-2.0,,,,,,,,,,,round 'R03' rejected: illegal material coefficient(s): gate conductivity gate_k_override=-2.0 must be finite and > 0
+4,R04,accepted,rebuild_after_connectivity_confirmation,rebuild_recommended_connectivity_change,0.4999,0.98,1e-08,0,18,,,13,amg-cg,6.277349256311878e-06,6.277349256310805e-06,1.7096240791322677e-13,True,
+5,R05,accepted,reuse_confirmed,reuse_recommended_same_connectivity,0.4998,0.97,1e-08,0,18,,,13,amg-cg,6.277349256297411e-06,6.277349256296469e-06,1.5004751191787082e-13,True,
+6,R06-DUAL,accepted,dual_initial_check,same_parameters_second_initial_guess,0.4999,0.98,1e-08,0,18,,,14,amg-cg,6.277349256311508e-06,6.277349256310805e-06,1.119958946866442e-13,True,

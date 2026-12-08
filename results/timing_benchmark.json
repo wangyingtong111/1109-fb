@@ -1,0 +1,46 @@
+{
+  "grid": {
+    "nx": 180,
+    "ny": 120,
+    "n_dof": 21600
+  },
+  "micro_steps": 4,
+  "repeats": 5,
+  "policy": "construction time only (assembly included in both paths)",
+  "fresh_interval_cumulative_seconds_median": 0.21298820001538843,
+  "reuse_interval_cumulative_seconds_median": 0.06161350000184029,
+  "construction_saving_fraction": 0.7107187158847827,
+  "saves_at_least_30pct": true,
+  "fresh_setup_only_seconds_median": 0.16367170005105436,
+  "reuse_refresh_only_seconds_median": 0.015191500016953796,
+  "setup_only_saving_fraction": 0.9071830987750779,
+  "base_construction_seconds_median": 0.05247509997570887,
+  "amortized_including_base_saving_fraction": 0.5702283517858202,
+  "amortized_saves_at_least_30pct": true,
+  "per_round_fresh_seconds_median": [
+    0.055539999972097576,
+    0.0600121000315994,
+    0.05223269999260083,
+    0.05543549999129027
+  ],
+  "per_round_reuse_seconds_median": [
+    0.015232599980663508,
+    0.015125100035220385,
+    0.015804600028786808,
+    0.015739599941298366
+  ],
+  "raw_fresh_cumulative": [
+    0.27005009999265894,
+    0.24320750002516434,
+    0.2128488000598736,
+    0.21298820001538843,
+    0.20751009992090985
+  ],
+  "raw_reuse_cumulative": [
+    0.06950020004296675,
+    0.06161350000184029,
+    0.06111920002149418,
+    0.06353190005756915,
+    0.05413789988961071
+  ]
+}

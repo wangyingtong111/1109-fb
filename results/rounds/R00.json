@@ -1,0 +1,68 @@
+{
+  "round_id": "R00",
+  "params": {
+    "round_id": "R00",
+    "gate_q": 0.5003,
+    "seg_k": 1.0,
+    "gate_k_override": null,
+    "note": "baseline: gate fully conducting; fresh G0 setup",
+    "derived_gate_k": 1.0
+  },
+  "fingerprint": "1a46f9fbabfd67df618f31c071da15b86ece6f35580b77e5b057eb79d984a9f4",
+  "connectivity": {
+    "gate_active": true,
+    "n_components": 1,
+    "n_active_edges": 18928,
+    "threshold_k": 0.001,
+    "signature": [
+      1,
+      1,
+      18928
+    ]
+  },
+  "decision": "initial_fresh",
+  "verification": {
+    "q_key": 44.892095194378484,
+    "q_reference": 44.89209519438222,
+    "q_fresh_amg": 44.8920951943783,
+    "q_rel_error": 8.32541848161685e-14,
+    "q_fresh_amg_rel_error": 8.736941068160648e-14,
+    "solution_rel_error": 6.380233709326129e-14,
+    "fingerprint_match": true,
+    "reference_amg_iterations": 13,
+    "passed_1e6": true
+  },
+  "confirmation": {
+    "baseline_health_probe": {
+      "probe_cycles": 20,
+      "residual_initial": 2683.281572999748,
+      "residual_final": 3.734654258625607e-09,
+      "residual_reduction": 1.3918234657909894e-12,
+      "rho_tail": 0.34122661303744395,
+      "elapsed_seconds": 0.04895240004407242,
+      "history": [
+        2683.281572999748,
+        31.13049350127641,
+        1.9851940113934305,
+        0.39288525452877593,
+        0.12281747937875123,
+        0.04056449960845408,
+        0.01357766425717131,
+        0.004570421079156269,
+        0.0015434642124071592,
+        0.0005224175798858444,
+        0.00017713144211793804,
+        6.014315891358402e-05,
+        2.0444821387320223e-05,
+        6.956683042969677e-06,
+        2.3690419959180436e-06,
+        8.073018085177663e-07,
+        2.7525916422791214e-07,
+        9.389626678204077e-08,
+        3.204199863136087e-08,
+        1.0937732068769325e-08,
+        3.734654258625607e-09
+      ]
+    }
+  }
+}

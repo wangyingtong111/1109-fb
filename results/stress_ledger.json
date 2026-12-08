@@ -1,0 +1,3699 @@
+{
+  "n_rounds": 120,
+  "accepted": 115,
+  "rejected": 5,
+  "active_generation": null,
+  "active_stack_bytes": 0,
+  "records": [
+    {
+      "round_id": "S000",
+      "index": 0,
+      "status": "accepted",
+      "decision": "initial_fresh",
+      "params": {
+        "round_id": "S000",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S001",
+      "index": 1,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S001",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S002",
+      "index": 2,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S002",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S003",
+      "index": 3,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S003",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S004",
+      "index": 4,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S004",
+        "gate_q": 0.5003,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S005",
+      "index": 5,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S005",
+        "gate_q": 0.5003,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S006",
+      "index": 6,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S006",
+        "gate_q": 0.5003,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S007",
+      "index": 7,
+      "status": "rejected",
+      "decision": "rejected",
+      "params": {
+        "round_id": "S007",
+        "gate_q": 0.5003,
+        "seg_k": -1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "illegal segment coefficient seg_k=-1.0",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {},
+      "confirmation": {},
+      "solve": {},
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S008",
+      "index": 8,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S008",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S009",
+      "index": 9,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S009",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S010",
+      "index": 10,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S010",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S011",
+      "index": 11,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S011",
+        "gate_q": 0.5003,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S012",
+      "index": 12,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S012",
+        "gate_q": 0.5003,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S013",
+      "index": 13,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S013",
+        "gate_q": 0.5003,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S014",
+      "index": 14,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S014",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S015",
+      "index": 15,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S015",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S016",
+      "index": 16,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S016",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S017",
+      "index": 17,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S017",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S018",
+      "index": 18,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S018",
+        "gate_q": 0.5003,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S019",
+      "index": 19,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S019",
+        "gate_q": 0.5003,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S020",
+      "index": 20,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S020",
+        "gate_q": 0.5003,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S021",
+      "index": 21,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S021",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S022",
+      "index": 22,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S022",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S023",
+      "index": 23,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S023",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 1
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S024",
+      "index": 24,
+      "status": "accepted",
+      "decision": "rebuild_after_connectivity_confirmation",
+      "params": {
+        "round_id": "S024",
+        "gate_q": 0.4999,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S025",
+      "index": 25,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S025",
+        "gate_q": 0.4999,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S026",
+      "index": 26,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S026",
+        "gate_q": 0.4999,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S027",
+      "index": 27,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S027",
+        "gate_q": 0.4999,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S028",
+      "index": 28,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S028",
+        "gate_q": 0.4999,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S029",
+      "index": 29,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S029",
+        "gate_q": 0.4999,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S030",
+      "index": 30,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S030",
+        "gate_q": 0.4999,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S031",
+      "index": 31,
+      "status": "rejected",
+      "decision": "rejected",
+      "params": {
+        "round_id": "S031",
+        "gate_q": 0.5003,
+        "seg_k": -1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "illegal segment coefficient seg_k=-1.0",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {},
+      "confirmation": {},
+      "solve": {},
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S032",
+      "index": 32,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S032",
+        "gate_q": 0.4999,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S033",
+      "index": 33,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S033",
+        "gate_q": 0.4999,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S034",
+      "index": 34,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S034",
+        "gate_q": 0.4999,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S035",
+      "index": 35,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S035",
+        "gate_q": 0.4999,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S036",
+      "index": 36,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S036",
+        "gate_q": 0.4999,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S037",
+      "index": 37,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S037",
+        "gate_q": 0.4999,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S038",
+      "index": 38,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S038",
+        "gate_q": 0.4999,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S039",
+      "index": 39,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S039",
+        "gate_q": 0.4999,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S040",
+      "index": 40,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S040",
+        "gate_q": 0.4999,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S041",
+      "index": 41,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S041",
+        "gate_q": 0.4999,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S042",
+      "index": 42,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S042",
+        "gate_q": 0.4999,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S043",
+      "index": 43,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S043",
+        "gate_q": 0.4999,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S044",
+      "index": 44,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S044",
+        "gate_q": 0.4999,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S045",
+      "index": 45,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S045",
+        "gate_q": 0.4999,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S046",
+      "index": 46,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S046",
+        "gate_q": 0.4999,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S047",
+      "index": 47,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S047",
+        "gate_q": 0.4999,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 2
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S048",
+      "index": 48,
+      "status": "accepted",
+      "decision": "rebuild_after_connectivity_confirmation",
+      "params": {
+        "round_id": "S048",
+        "gate_q": 0.5003,
+        "seg_k": 1.006,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S049",
+      "index": 49,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S049",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S050",
+      "index": 50,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S050",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S051",
+      "index": 51,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S051",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S052",
+      "index": 52,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S052",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S053",
+      "index": 53,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S053",
+        "gate_q": 0.5003,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S054",
+      "index": 54,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S054",
+        "gate_q": 0.5003,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S055",
+      "index": 55,
+      "status": "rejected",
+      "decision": "rejected",
+      "params": {
+        "round_id": "S055",
+        "gate_q": 0.5003,
+        "seg_k": -1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "illegal segment coefficient seg_k=-1.0",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {},
+      "confirmation": {},
+      "solve": {},
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S056",
+      "index": 56,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S056",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S057",
+      "index": 57,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S057",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S058",
+      "index": 58,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S058",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S059",
+      "index": 59,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S059",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S060",
+      "index": 60,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S060",
+        "gate_q": 0.5003,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S061",
+      "index": 61,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S061",
+        "gate_q": 0.5003,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S062",
+      "index": 62,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S062",
+        "gate_q": 0.5003,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S063",
+      "index": 63,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S063",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S064",
+      "index": 64,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S064",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S065",
+      "index": 65,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S065",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S066",
+      "index": 66,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S066",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S067",
+      "index": 67,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S067",
+        "gate_q": 0.5003,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S068",
+      "index": 68,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S068",
+        "gate_q": 0.5003,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S069",
+      "index": 69,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S069",
+        "gate_q": 0.5003,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S070",
+      "index": 70,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S070",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S071",
+      "index": 71,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S071",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 3
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S072",
+      "index": 72,
+      "status": "accepted",
+      "decision": "rebuild_after_connectivity_confirmation",
+      "params": {
+        "round_id": "S072",
+        "gate_q": 0.4999,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S073",
+      "index": 73,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S073",
+        "gate_q": 0.4999,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S074",
+      "index": 74,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S074",
+        "gate_q": 0.4999,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S075",
+      "index": 75,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S075",
+        "gate_q": 0.4999,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S076",
+      "index": 76,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S076",
+        "gate_q": 0.4999,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S077",
+      "index": 77,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S077",
+        "gate_q": 0.4999,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S078",
+      "index": 78,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S078",
+        "gate_q": 0.4999,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S079",
+      "index": 79,
+      "status": "rejected",
+      "decision": "rejected",
+      "params": {
+        "round_id": "S079",
+        "gate_q": 0.5003,
+        "seg_k": -1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "illegal segment coefficient seg_k=-1.0",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {},
+      "confirmation": {},
+      "solve": {},
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S080",
+      "index": 80,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S080",
+        "gate_q": 0.4999,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S081",
+      "index": 81,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S081",
+        "gate_q": 0.4999,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S082",
+      "index": 82,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S082",
+        "gate_q": 0.4999,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S083",
+      "index": 83,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S083",
+        "gate_q": 0.4999,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S084",
+      "index": 84,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S084",
+        "gate_q": 0.4999,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S085",
+      "index": 85,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S085",
+        "gate_q": 0.4999,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S086",
+      "index": 86,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S086",
+        "gate_q": 0.4999,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S087",
+      "index": 87,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S087",
+        "gate_q": 0.4999,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S088",
+      "index": 88,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S088",
+        "gate_q": 0.4999,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S089",
+      "index": 89,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S089",
+        "gate_q": 0.4999,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S090",
+      "index": 90,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S090",
+        "gate_q": 0.4999,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S091",
+      "index": 91,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S091",
+        "gate_q": 0.4999,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S092",
+      "index": 92,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S092",
+        "gate_q": 0.4999,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S093",
+      "index": 93,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S093",
+        "gate_q": 0.4999,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S094",
+      "index": 94,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S094",
+        "gate_q": 0.4999,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S095",
+      "index": 95,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S095",
+        "gate_q": 0.4999,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1e-08
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 4
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 11,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S096",
+      "index": 96,
+      "status": "accepted",
+      "decision": "rebuild_after_connectivity_confirmation",
+      "params": {
+        "round_id": "S096",
+        "gate_q": 0.5003,
+        "seg_k": 1.002,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S097",
+      "index": 97,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S097",
+        "gate_q": 0.5003,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S098",
+      "index": 98,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S098",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S099",
+      "index": 99,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S099",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S100",
+      "index": 100,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S100",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S101",
+      "index": 101,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S101",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S102",
+      "index": 102,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S102",
+        "gate_q": 0.5003,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S103",
+      "index": 103,
+      "status": "rejected",
+      "decision": "rejected",
+      "params": {
+        "round_id": "S103",
+        "gate_q": 0.5003,
+        "seg_k": -1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "illegal segment coefficient seg_k=-1.0",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {},
+      "confirmation": {},
+      "solve": {},
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S104",
+      "index": 104,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S104",
+        "gate_q": 0.5003,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S105",
+      "index": 105,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S105",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S106",
+      "index": 106,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S106",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S107",
+      "index": 107,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S107",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S108",
+      "index": 108,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S108",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S109",
+      "index": 109,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S109",
+        "gate_q": 0.5003,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S110",
+      "index": 110,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S110",
+        "gate_q": 0.5003,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S111",
+      "index": 111,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S111",
+        "gate_q": 0.5003,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S112",
+      "index": 112,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S112",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S113",
+      "index": 113,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S113",
+        "gate_q": 0.5003,
+        "seg_k": 0.992,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S114",
+      "index": 114,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S114",
+        "gate_q": 0.5003,
+        "seg_k": 0.996,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S115",
+      "index": 115,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S115",
+        "gate_q": 0.5003,
+        "seg_k": 1.0,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S116",
+      "index": 116,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S116",
+        "gate_q": 0.5003,
+        "seg_k": 1.004,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S117",
+      "index": 117,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S117",
+        "gate_q": 0.5003,
+        "seg_k": 1.008,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S118",
+      "index": 118,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S118",
+        "gate_q": 0.5003,
+        "seg_k": 1.012,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    },
+    {
+      "round_id": "S119",
+      "index": 119,
+      "status": "accepted",
+      "decision": "reuse_confirmed",
+      "params": {
+        "round_id": "S119",
+        "gate_q": 0.5003,
+        "seg_k": 0.988,
+        "gate_k_override": null,
+        "note": "",
+        "derived_gate_k": 1.0
+      },
+      "advisory": "",
+      "reason": "",
+      "signature_before": null,
+      "signature_after": null,
+      "changed_fraction": 0.0,
+      "construction": {
+        "active_stack_bytes": 620552,
+        "generation": 5
+      },
+      "confirmation": {},
+      "solve": {
+        "iterations": 10,
+        "method": "amg-cg"
+      },
+      "verification": {},
+      "archive": {},
+      "tags": []
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "round_id": "R02",
+  "params": {
+    "round_id": "R02",
+    "gate_q": 0.5001,
+    "seg_k": 0.98,
+    "gate_k_override": null,
+    "note": "adjacent tiny change #2: local segment 0.99 -> 0.98",
+    "derived_gate_k": 1.0
+  },
+  "fingerprint": "cd5e46ae188bafc52f2e8a6e01af06c69087f9754d8fe494be202626f0770cd8",
+  "connectivity": {
+    "gate_active": true,
+    "n_components": 1,
+    "n_active_edges": 18928,
+    "threshold_k": 0.001,
+    "signature": [
+      1,
+      1,
+      18928
+    ]
+  },
+  "decision": "reuse_confirmed",
+  "verification": {
+    "q_key": 44.89064855869148,
+    "q_reference": 44.89064855869502,
+    "q_fresh_amg": 44.890648558691154,
+    "q_rel_error": 7.882494322751135e-14,
+    "q_fresh_amg_rel_error": 8.610596207985175e-14,
+    "solution_rel_error": 6.52018056105816e-14,
+    "fingerprint_match": true,
+    "reference_amg_iterations": 13,
+    "passed_1e6": true
+  },
+  "confirmation": {
+    "probe": {
+      "probe_cycles": 20,
+      "residual_initial": 2683.281572999748,
+      "residual_final": 3.734456747053159e-09,
+      "residual_reduction": 1.3917498575739334e-12,
+      "rho_tail": 0.3412236802708833,
+      "elapsed_seconds": 0.04358870000578463
+    },
+    "baseline_rho_tail": 0.34122661303744395,
+    "probe_healthy": true,
+    "connectivity_signature_changed": false,
+    "rule": "same signature; reuse accepted when late-cycle rho stays near the generation baseline"
+  }
+}
