@@ -20,9 +20,10 @@ from coqpyt.coq.exceptions import *
 from coqpyt.coq.changes import *
 from coqpyt.coq.structs import Step
 from coqpyt.coq.context import FileContext
+from coqpyt.coq.rule_query import RuleQueryMixin
 
 
-class CoqFile(object):
+class CoqFile(RuleQueryMixin):
     """Abstraction to interact with a Coq file
 
     Attributes:
@@ -66,6 +67,7 @@ class CoqFile(object):
         if not os.path.isabs(file_path):
             file_path = os.path.abspath(file_path)
         self.__init_path(file_path, library)
+        self.coq_lsp_options = coq_lsp_options
 
         if workspace is not None:
             uri = f"file://{workspace}"
@@ -94,12 +96,38 @@ class CoqFile(object):
         self.context = FileContext(self.path, module=self.file_module, coqtop=coqtop)
         self.version = 1
         self.workspace = workspace
+        self.context.set_induction_rule_resolver(self.get_induction_rules)
 
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
+
+    @property
+    def _rule_aux_file(self):
+        if getattr(self, "_CoqFile__rule_aux_file_obj", None) is None:
+            from coqpyt.coq.proof_file import _AuxFile
+
+            text = "".join(step.text for step in self.steps[: self.steps_taken])
+            aux_file = _AuxFile(
+                self._path,
+                coq_lsp_options=self.coq_lsp_options,
+                workspace=self.workspace,
+                timeout=self.timeout,
+            )
+            aux_file.write(text)
+            aux_file.didOpen()
+            self.__rule_aux_file_obj = aux_file
+            self.__rule_aux_file_text = text
+            return aux_file
+
+        text = "".join(step.text for step in self.steps[: self.steps_taken])
+        if text != self.__rule_aux_file_text:
+            self.__rule_aux_file_obj.write(text)
+            self.__rule_aux_file_obj.didChange()
+            self.__rule_aux_file_text = text
+        return self.__rule_aux_file_obj
 
     def __init_path(self, file_path, library):
         self.file_module = [] if library is None else library.split(".")
@@ -611,6 +639,9 @@ class CoqFile(object):
 
     def close(self):
         """Closes all resources used by this object."""
+        if getattr(self, "_CoqFile__rule_aux_file_obj", None) is not None:
+            self.__rule_aux_file_obj.close()
+            self.__rule_aux_file_obj = None
         self.coq_lsp_client.shutdown()
         self.coq_lsp_client.exit()
         if self.__from_lib:

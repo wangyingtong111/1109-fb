@@ -16,13 +16,20 @@ from coqpyt.lsp.structs import (
     ResponseError,
     ErrorCodes,
 )
-from coqpyt.coq.lsp.structs import Result, Query, Range, GoalAnswer, Position
+from coqpyt.coq.lsp.structs import Result, Query, Range, Goal, GoalAnswer, Position
 from coqpyt.coq.lsp.client import CoqLspClient
-from coqpyt.coq.structs import TermType, Step, Term, ProofStep, ProofTerm
+from coqpyt.coq.structs import (
+    TermType,
+    Step,
+    Term,
+    ProofStep,
+    ProofTerm,
+)
 from coqpyt.coq.exceptions import *
 from coqpyt.coq.changes import *
 from coqpyt.coq.context import FileContext
 from coqpyt.coq.base_file import CoqFile
+from coqpyt.coq.rule_query import RuleQueryMixin
 
 
 class _AuxFile(object):
@@ -138,6 +145,13 @@ class _AuxFile(object):
             f.seek(-(len(file_content) - file_content.rfind(text)), os.SEEK_END)
             f.truncate()
 
+    def truncate_at(self, offset: int):
+        """Truncate the auxiliary file at an absolute byte offset."""
+
+        with open(self.path, "rb+") as f:
+            f.seek(offset)
+            f.truncate()
+
     def didOpen(self):
         uri = f"file://{self.path}"
         try:
@@ -157,6 +171,64 @@ class _AuxFile(object):
         except Exception as e:
             self._handle_exception(e)
             raise e
+
+    def query(self, command: str, keyword: str, search: str):
+        """Run a one-line query without changing the persistent auxiliary state.
+
+        Returns the message and the diagnostics attached to the query.  The
+        call restores the exact previous document, so repeated queries and
+        queries after module switches cannot leak into each other.
+        """
+
+        old_text = self.read()
+        offset = os.path.getsize(self.path)
+        line = len(old_text.split("\n"))
+        self.append("\n" + command)
+        try:
+            self.didChange()
+            message = self.get_diagnostics(keyword, search, line)
+            uri = f"file://{self.path}"
+            diagnostics = [
+                diagnostic
+                for diagnostic in self.coq_lsp_client.lsp_endpoint.diagnostics.get(
+                    uri, []
+                )
+                if diagnostic.range.start.line == line
+            ]
+            return message, diagnostics
+        finally:
+            self.truncate_at(offset)
+            self.didChange()
+
+    def goals(self, position: Optional[Position] = None):
+        """Return the goals at the current end of the auxiliary file."""
+
+        uri = f"file://{self.path}"
+        if position is None:
+            text = self.read()
+            lines = text.split("\n")
+            position = Position(len(lines) - 1, len(lines[-1]))
+        return self.coq_lsp_client.proof_goals(
+            TextDocumentIdentifier(uri), position
+        )
+
+    def transient_goals(self, command: str, position: Optional[Position] = None):
+        """Run a command and return the resulting goals, then restore the file."""
+
+        old_text = self.read()
+        offset = os.path.getsize(self.path)
+        self.append("\n" + command)
+        try:
+            self.didChange()
+            answer = self.goals(position)
+            uri = f"file://{self.path}"
+            diagnostics = list(
+                self.coq_lsp_client.lsp_endpoint.diagnostics.get(uri, [])
+            )
+            return answer, diagnostics
+        finally:
+            self.truncate_at(offset)
+            self.didChange()
 
     def close(self):
         self.coq_lsp_client.shutdown()
@@ -376,6 +448,7 @@ class ProofFile(CoqFile):
         self.__error_mode = error_mode
         self.__use_disk_cache = use_disk_cache
         self.__aux_file.didOpen()
+        self.context.set_induction_rule_resolver(self.get_induction_rules)
         self.__coq_lsp_options = coq_lsp_options
 
         try:
@@ -403,6 +476,10 @@ class ProofFile(CoqFile):
 
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
+
+    @property
+    def _rule_aux_file(self):
+        return self.__aux_file
 
     def _handle_exception(self, e):
         try:

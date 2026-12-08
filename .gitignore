@@ -105,3 +105,9 @@ venv.bak/
 
 # Editor
 .vscode/
+
+# Coq build artifacts
+*.vo
+*.vos
+*.vok
+*.glob

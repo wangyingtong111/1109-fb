@@ -4,7 +4,16 @@ from packaging import version
 from typing import Optional, List, Dict, Tuple, Union
 
 from coqpyt.coq.exceptions import NotationNotFoundException
-from coqpyt.coq.structs import SegmentType, SegmentStack, Step, TermType, Term
+from coqpyt.coq.structs import (
+    SegmentType,
+    SegmentStack,
+    Step,
+    TermType,
+    Term,
+    InductionRule,
+    InductionRuleSet,
+    RuleStatus,
+)
 
 
 class FileContext:
@@ -92,6 +101,7 @@ class FileContext:
         self.__last_terms: List[Tuple[str, Term]] = []
         self.__segments = SegmentStack()
         self.__anonymous_id: Optional[int] = None
+        self.__induction_rule_resolver = None
 
     def __repr__(self) -> str:
         res = ""
@@ -643,6 +653,47 @@ class FileContext:
                 return self.__terms[curr_name][-1]
         return None
 
+    def set_induction_rule_resolver(self, resolver) -> None:
+        """Attach the live Coq query used to retrieve generated rules.
+
+        ``FileContext`` itself only stores source-level terms.  Generated
+        elimination rules are intentionally kept out of ``terms`` so the
+        existing term-query API keeps its original meaning.
+        """
+
+        self.__induction_rule_resolver = resolver
+
+    def get_induction_rules(self, name: str, **kwargs) -> InductionRuleSet:
+        """Get live induction rules for the selected inductive family."""
+
+        if self.__induction_rule_resolver is None:
+            return InductionRuleSet()
+        return self.__induction_rule_resolver(name, **kwargs)
+
+    get_elimination_rules = get_induction_rules
+    get_induction_schemes = get_induction_rules
+    get_elimination_schemes = get_induction_rules
+    get_inductive_rules = get_induction_rules
+    get_eliminator_rules = get_induction_rules
+
+    def get_induction_rule(
+        self, rule_name: str, *, inductive: Optional[str] = None, **kwargs
+    ) -> InductionRule:
+        """Check one named induction rule against the live context."""
+
+        resolver = self.__induction_rule_resolver
+        if resolver is None:
+            return InductionRule(rule_name, member=inductive, status=RuleStatus.MISSING)
+        getter = getattr(resolver, "__self__", None)
+        method = getattr(getter, "get_induction_rule", None) if getter is not None else None
+        if method is not None:
+            return method(rule_name, inductive=inductive, **kwargs)
+        raise RuntimeError("The attached rule resolver cannot check a single rule")
+
+    get_elimination_rule = get_induction_rule
+    get_induction_scheme = get_induction_rule
+    get_rule = get_induction_rule
+
     @staticmethod
     def get_notation_scope(notation: str) -> str:
         """Get the scope of a notation.
@@ -721,4 +772,6 @@ class FileContext:
 
     def reset(self):
         """Resets the context to its initial state."""
+        resolver = self.__induction_rule_resolver
         self.__init_context()
+        self.__induction_rule_resolver = resolver
