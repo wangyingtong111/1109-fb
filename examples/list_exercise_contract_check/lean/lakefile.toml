@@ -1,0 +1,6 @@
+name = "listexercise"
+version = "0.1.0"
+defaultTargets = ["ListExercise"]
+
+[[lean_lib]]
+name = "ListExercise"

@@ -1,0 +1,5 @@
+.work/
+report.json
+run_output.log
+__pycache__/
+*.pyc
