@@ -42,6 +42,7 @@ Helper Routings
     :toctree: generated/
 
     graph
+    neumann
     util
 
 Krylov Methods

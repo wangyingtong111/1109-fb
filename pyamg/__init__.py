@@ -1,7 +1,7 @@
 """PyAMG: Algebraic Multigrid Solvers in Python."""
 
 from . import (aggregation, amg_core, classical, gallery, krylov, relaxation, util, vis)
-from . import (blackbox, graph, graph_ref, multilevel, strength)
+from . import (blackbox, graph, graph_ref, multilevel, neumann, strength)
 
 from .multilevel import coarse_grid_solver, multilevel_solver, MultilevelSolver
 from .classical import ruge_stuben_solver, air_solver
@@ -28,6 +28,7 @@ __all__ = [
     'krylov',
     'multilevel',
     'multilevel_solver',
+    'neumann',
     'pairwise_solver',
     'relaxation',
     'rootnode_solver',

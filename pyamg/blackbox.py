@@ -206,7 +206,7 @@ def solver(A, config):
 
 
 def solve(A, b, x0=None, tol=1e-5, maxiter=400, return_solver=False,
-          existing_solver=None, verb=True, residuals=None):
+          existing_solver=None, verb=True, residuals=None, reference=None):
     """Solve Ax=b.
 
     Solve the arbitrary system Ax=b with the best out-of-the box choice for a
@@ -228,7 +228,9 @@ def solve(A, b, x0=None, tol=1e-5, maxiter=400, return_solver=False,
     maxiter : int
         Stopping criteria: maximum number of allowable iterations
     return_solver : bool
-        True: return the solver generated
+        True: return the solver generated.  With ``reference`` set, the
+        returned solver is the underlying multilevel hierarchy, reusable on
+        later calls.
     existing_solver : smoothed_aggregation_solver
         If instance of a multilevel solver, then existing_solver is used
         to invert A, thus saving time on setup cost.
@@ -238,6 +240,15 @@ def solve(A, b, x0=None, tol=1e-5, maxiter=400, return_solver=False,
         List to contain residual norms at each iteration.
         The preconditioned norm is used, namely
         ||r||_M = (M r, r)^(1/2) = (r, r)^(1/2)
+    reference : None or str
+        Physical reference (gauge) for a singular, full-flux (pure Neumann)
+        problem.  ``None`` (the default) keeps the standard solve semantics
+        unchanged.  ``'zero-mean'`` selects the pure-Neumann path: connected
+        components of A are detected, each must have zero row sums, the
+        right-hand side must balance on every component, and the returned
+        solution has zero mean on each component.  In that case a failed
+        compatibility or structure check raises a
+        :class:`pyamg.neumann.NeumannError` with a readable report.
 
     Returns
     -------
@@ -267,6 +278,18 @@ def solve(A, b, x0=None, tol=1e-5, maxiter=400, return_solver=False,
     6.28e-06
 
     """
+    if reference is not None:
+        from .neumann import solve_neumann
+
+        x, _info = solve_neumann(A, b, x0=x0, tol=tol, maxiter=maxiter,
+                                 reference=reference,
+                                 existing_solver=existing_solver,
+                                 residuals=residuals)
+        neumann_solver = _info['solver']
+        if return_solver:
+            return (x.reshape(b.shape), neumann_solver)
+        return x.reshape(b.shape)
+
     # Convert A to acceptable CSR/BSR format
     A = make_csr(A)
 
