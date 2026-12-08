@@ -1,4 +1,12 @@
 from lean_interact.config import LeanREPLConfig
+from lean_interact.generalization import (
+    GeneralizationReport,
+    InstantiationTarget,
+    OriginalStatementInfo,
+    TargetResult,
+    check_candidate_generalization,
+    read_original_statement,
+)
 from lean_interact.interface import (
     Command,
     FileCommand,
@@ -38,4 +46,10 @@ __all__ = [
     "PickleProofState",
     "UnpickleEnvironment",
     "UnpickleProofState",
+    "InstantiationTarget",
+    "OriginalStatementInfo",
+    "TargetResult",
+    "GeneralizationReport",
+    "check_candidate_generalization",
+    "read_original_statement",
 ]
