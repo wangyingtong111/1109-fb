@@ -484,6 +484,10 @@ class AutoLeanServer(LeanServer):
         """
         Remove an environment from the session cache.
 
+        The removed state immediately becomes unusable to callers. Internally, its replay
+        request is kept only while another cached state still depends on it, so descendants can
+        be restored after a restart without the caller remembering intermediate ids.
+
         Args:
             session_state_id: The session state id to remove.
         """
@@ -530,13 +534,21 @@ class AutoLeanServer(LeanServer):
             self.start()
             self._session_cache.reload(self, timeout_per_state=DEFAULT_TIMEOUT, verbose=verbose)
 
-        # Replace the negative environment / proof state ids with the corresponding REPL ids
-        if request.get("env", 0) < 0:
+        # Replace the negative environment / proof state ids with the corresponding REPL ids.
+        # A negative id which is no longer visible in the session cache has been released:
+        # forwarding it to Lean would let it alias an unrelated state, so reject it explicitly.
+        env_id = request.get("env", 0)
+        if isinstance(env_id, int) and env_id < 0:
+            if env_id not in self._session_cache:
+                return {"message": "Unknown environment."}
             request = deepcopy(request)
-            request["env"] = self._get_repl_state_id(request["env"])
-        if request.get("proofState", 0) < 0:
+            request["env"] = self._get_repl_state_id(env_id)
+        proof_state_id = request.get("proofState", 0)
+        if isinstance(proof_state_id, int) and proof_state_id < 0:
+            if proof_state_id not in self._session_cache:
+                return {"message": "Unknown proof state."}
             request = deepcopy(request)
-            request["proofState"] = self._get_repl_state_id(request["proofState"])
+            request["proofState"] = self._get_repl_state_id(proof_state_id)
 
         return super().run_dict(request=request, verbose=verbose, timeout=timeout)
 
@@ -613,7 +625,7 @@ class AutoLeanServer(LeanServer):
             response = ProofStepResponse.model_validate(result_dict)
             if add_to_session_cache:
                 new_proof_state_id = self._session_cache.add(self, request, response, verbose=verbose)
-                response = response.model_copy(update={"proofState": new_proof_state_id})
+                response = response.model_copy(update={"proof_state": new_proof_state_id})
         else:
             response = BaseREPLResponse.model_validate(result_dict)
 

@@ -57,6 +57,20 @@ from lean_interact.interface import (
 ReplayableRequest = Command | FileCommand | ProofStep | UnpickleEnvironment | UnpickleProofState
 
 
+def _request_dependencies(request: BaseREPLQuery) -> set[int]:
+    """Return the negative session-state ids referenced by a replayable request."""
+    dependencies: set[int] = set()
+    for field_name in ("env", "proof_state"):
+        value = getattr(request, field_name, None)
+        if isinstance(value, int) and value < 0:
+            dependencies.add(value)
+    return dependencies
+
+
+DependencySpec = tuple[int, int | None]
+"""A cached state id plus, optionally, the index of a proof state created by that command."""
+
+
 @dataclass(kw_only=True)
 class SessionState:
     session_id: int
@@ -151,10 +165,19 @@ class BaseSessionCache(ABC):
 class ReplaySessionState(SessionState):
     request: BaseREPLQuery
     _materializing_servers: set[str] = field(default_factory=set, repr=False)
+    dependencies: set[int] = field(default_factory=set, repr=False)
+    dependency_specs: dict[str, DependencySpec] = field(default_factory=dict, repr=False)
+    derived_repl_ids: dict[str, tuple[int | None, ...]] = field(default_factory=dict, repr=False)
 
 
 class ReplaySessionCache(BaseSessionCache):
     """Automatically replays cached Lean commands to restore proof states and environments when needed.
+
+    Cached states form an explicit dependency graph through the negative session ids referenced
+    in their replay requests. When a state is removed, it stops being a usable cache key, but it
+    is retained privately for as long as a still-cached descendant needs it to rebuild its
+    original environment. Once the last such descendant is removed, the released ancestry is
+    pruned as well.
 
     Args:
         lazy: When `True` (default) cached states are re-materialized on demand the next time
@@ -166,6 +189,9 @@ class ReplaySessionCache(BaseSessionCache):
     def __init__(self, lazy: bool = True):
         super().__init__()
         self._cache: dict[int, ReplaySessionState] = {}
+        self._replay_states: dict[int, ReplaySessionState] = {}
+        self._provenance_env: dict[str, dict[int, int]] = {}
+        self._provenance_proof: dict[str, dict[int, DependencySpec]] = {}
         self._state_counter = 0
         self._lazy = lazy
 
@@ -176,6 +202,109 @@ class ReplaySessionCache(BaseSessionCache):
     def _set_state_repl_id(self, state: SessionState, lean_server: "LeanServer", repl_id: int | None) -> None:
         with self._lock:
             state.repl_ids[self._get_server_key(lean_server)] = repl_id
+
+    def _set_state_derived_ids(
+        self,
+        state: ReplaySessionState,
+        lean_server: "LeanServer",
+        proof_state_ids: tuple[int | None, ...],
+    ) -> None:
+        with self._lock:
+            state.derived_repl_ids[self._get_server_key(lean_server)] = proof_state_ids
+
+    def _get_state_derived_ids(
+        self, state: ReplaySessionState, lean_server: "LeanServer"
+    ) -> tuple[int | None, ...] | None:
+        with self._lock:
+            return state.derived_repl_ids.get(self._get_server_key(lean_server))
+
+    def _canonical_dependency_specs(
+        self, lean_server: "LeanServer", request: BaseREPLQuery
+    ) -> dict[str, DependencySpec]:
+        """Translate references in a request to the session states that produced them."""
+        with self._lock:
+            server_key = self._get_server_key(lean_server)
+            env_provenance = self._provenance_env.get(server_key, {})
+            proof_provenance = self._provenance_proof.get(server_key, {})
+            specs: dict[str, DependencySpec] = {}
+
+            env_id = getattr(request, "env", None)
+            if isinstance(env_id, int):
+                if env_id < 0:
+                    specs["env"] = (env_id, None)
+                elif env_id in env_provenance:
+                    specs["env"] = (env_provenance[env_id], None)
+
+            proof_state_id = getattr(request, "proof_state", None)
+            if isinstance(proof_state_id, int):
+                if proof_state_id < 0:
+                    specs["proof_state"] = (proof_state_id, None)
+                elif proof_state_id in proof_provenance:
+                    specs["proof_state"] = proof_provenance[proof_state_id]
+            return specs
+
+    def _record_provenance(
+        self,
+        lean_server: "LeanServer",
+        session_id: int,
+        response: BaseREPLResponse,
+    ) -> None:
+        """Remember which positive REPL ids the newly cached state produced."""
+        with self._lock:
+            server_key = self._get_server_key(lean_server)
+            if isinstance(response, ProofStepResponse):
+                if response.proof_state >= 0:
+                    self._provenance_proof.setdefault(server_key, {})[response.proof_state] = (session_id, None)
+            elif isinstance(response, CommandResponse):
+                if response.env >= 0:
+                    self._provenance_env.setdefault(server_key, {})[response.env] = session_id
+                proof_provenance = self._provenance_proof.setdefault(server_key, {})
+                for index, sorry in enumerate(response.sorries):
+                    if sorry.proof_state is not None and sorry.proof_state >= 0:
+                        proof_provenance[sorry.proof_state] = (session_id, index)
+
+    def _get_state_for_replay(self, session_id: int) -> ReplaySessionState | None:
+        with self._lock:
+            return self._cache.get(session_id) or self._replay_states.get(session_id)
+
+    def _resolve_request(
+        self,
+        lean_server: "LeanServer",
+        state: ReplaySessionState,
+        request: BaseREPLQuery,
+        *,
+        timeout: int | float | None = None,
+        verbose: bool = False,
+    ) -> BaseREPLQuery:
+        """Materialize the dependencies of a request and replace their ids with REPL ids."""
+        updates: dict[str, int] = {}
+        for field_name in ("env", "proof_state"):
+            value = getattr(request, field_name, None)
+            spec = state.dependency_specs.get(field_name)
+            if spec is None:
+                if not isinstance(value, int) or value >= 0:
+                    continue
+                spec = (value, None)
+            dependency_id, proof_index = spec
+            dependency = self._get_state_for_replay(dependency_id)
+            if dependency is None:
+                raise ValueError(
+                    f"Could not replay the cached state: its dependency {dependency_id} is no longer available."
+                )
+            self._materialize_state(lean_server, dependency, timeout=timeout, verbose=verbose)
+            if proof_index is None:
+                repl_id = self._get_state_repl_id(dependency, lean_server)
+            else:
+                derived_ids = self._get_state_derived_ids(dependency, lean_server)
+                repl_id = None if derived_ids is None or proof_index >= len(derived_ids) else derived_ids[proof_index]
+            if repl_id is None:
+                raise ValueError(
+                    f"Could not replay the cached state: its dependency {dependency_id} could not be restored."
+                )
+            updates[field_name] = repl_id
+        if not updates:
+            return request
+        return request.model_copy(update=updates)
 
     def _materialize_state(
         self,
@@ -191,9 +320,19 @@ class ReplaySessionCache(BaseSessionCache):
             server_key = self._get_server_key(lean_server)
             if server_key in state._materializing_servers:
                 raise RuntimeError(f"Session state {state.session_id} is already being materialized.")
-            request_for_server = cast(ReplayableRequest, state.request)
+            request_for_server = cast(ReplayableRequest, state.request.model_copy(deep=True))
             state._materializing_servers.add(server_key)
         try:
+            request_for_server = cast(
+                ReplayableRequest,
+                self._resolve_request(
+                    lean_server,
+                    state,
+                    request_for_server,
+                    timeout=timeout,
+                    verbose=verbose,
+                ),
+            )
             response = lean_server.run(request_for_server, verbose=verbose, timeout=timeout)
         finally:
             with self._lock:
@@ -209,12 +348,21 @@ class ReplaySessionCache(BaseSessionCache):
                     "Could not replay the cached proof state. The Lean server returned an unexpected response."
                 )
             self._set_state_repl_id(state, lean_server, response.proof_state)
+            self._set_state_derived_ids(state, lean_server, ())
         else:
             if not isinstance(response, CommandResponse):
                 raise ValueError(
                     "Could not replay the cached environment. The Lean server returned an unexpected response."
                 )
             self._set_state_repl_id(state, lean_server, response.env)
+            self._set_state_derived_ids(
+                state,
+                lean_server,
+                tuple(sorry.proof_state for sorry in response.sorries),
+            )
+        # Re-register the positive ids produced by this process so later cached states can
+        # refer back to them without assuming ids from a pre-restart process.
+        self._record_provenance(lean_server, state.session_id, response)
 
     def add(
         self,
@@ -235,6 +383,8 @@ class ReplaySessionCache(BaseSessionCache):
             )
 
         request_copy = request.model_copy(deep=True)
+        dependency_specs = self._canonical_dependency_specs(lean_server, request_copy)
+        dependencies = {state_id for state_id, _ in dependency_specs.values()}
         with self._lock:
             self._state_counter -= 1
             session_id = self._state_counter
@@ -242,13 +392,69 @@ class ReplaySessionCache(BaseSessionCache):
                 session_id=session_id,
                 is_proof_state=is_proof_state,
                 request=request_copy,
+                dependencies=dependencies or _request_dependencies(request_copy),
+                dependency_specs=dependency_specs,
             )
         self._set_state_repl_id(self._cache[session_id], lean_server, repl_id)
+        if isinstance(response, CommandResponse):
+            self._set_state_derived_ids(
+                self._cache[session_id],
+                lean_server,
+                tuple(sorry.proof_state for sorry in response.sorries),
+            )
+        self._record_provenance(lean_server, session_id, response)
         return session_id
 
     def remove(self, session_state_id: int, verbose: bool = False) -> None:
         with self._lock:
-            self._cache.pop(session_state_id, None)
+            state = self._cache.pop(session_state_id, None)
+            if state is not None:
+                # Keep the released state available internally only if a live descendant
+                # still needs it. _prune_replay_states will drop it otherwise.
+                self._replay_states[session_state_id] = state
+            self._prune_replay_states()
+
+    def _prune_replay_states(self) -> None:
+        """Drop released states that are not reachable from any visible cached state."""
+        with self._lock:
+            needed: set[int] = set()
+            stack = list(self._cache.keys())
+            while stack:
+                session_id = stack.pop()
+                if session_id in needed:
+                    continue
+                needed.add(session_id)
+                state = self._cache.get(session_id) or self._replay_states.get(session_id)
+                if state is not None:
+                    stack.extend(state.dependencies)
+            for session_id in list(self._replay_states):
+                if session_id not in needed:
+                    del self._replay_states[session_id]
+            self._prune_provenance()
+
+    def _prune_provenance(self) -> None:
+        """Drop provenance entries whose producing state is no longer retained."""
+        with self._lock:
+            live = set(self._cache) | set(self._replay_states)
+            active_server_keys = set(self._server_keys.values())
+            for server_key, provenance in list(self._provenance_env.items()):
+                if server_key not in active_server_keys:
+                    del self._provenance_env[server_key]
+                    continue
+                for repl_id, session_id in list(provenance.items()):
+                    if session_id not in live:
+                        del provenance[repl_id]
+                if not provenance:
+                    del self._provenance_env[server_key]
+            for server_key, provenance in list(self._provenance_proof.items()):
+                if server_key not in active_server_keys:
+                    del self._provenance_proof[server_key]
+                    continue
+                for repl_id, (session_id, _) in list(provenance.items()):
+                    if session_id not in live:
+                        del provenance[repl_id]
+                if not provenance:
+                    del self._provenance_proof[server_key]
 
     def reload(
         self,
@@ -257,10 +463,17 @@ class ReplaySessionCache(BaseSessionCache):
         verbose: bool = False,
     ) -> None:
         with self._lock:
-            states = list(self._cache.values())
-        for state in states:
+            server_key = self._get_server_key(lean_server)
+            # Positive REPL ids from the previous process are no longer meaningful.
+            self._provenance_env.pop(server_key, None)
+            self._provenance_proof.pop(server_key, None)
+            visible_states = list(self._cache.values())
+            replay_states = list(self._replay_states.values())
+        for state in visible_states + replay_states:
             self._set_state_repl_id(state, lean_server, None)
-            if not self._lazy:
+            self._set_state_derived_ids(state, lean_server, ())
+        if not self._lazy:
+            for state in visible_states:
                 self._materialize_state(
                     lean_server,
                     state,
@@ -270,11 +483,14 @@ class ReplaySessionCache(BaseSessionCache):
 
     def is_empty(self) -> bool:
         with self._lock:
-            return len(self._cache) == 0
+            return len(self._cache) == 0 and len(self._replay_states) == 0
 
     def clear(self, verbose: bool = False) -> None:
         with self._lock:
             self._cache.clear()
+            self._replay_states.clear()
+            self._provenance_env.clear()
+            self._provenance_proof.clear()
 
     def __iter__(self) -> Iterator[ReplaySessionState]:
         with self._lock:
