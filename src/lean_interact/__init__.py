@@ -1,4 +1,12 @@
 from lean_interact.config import LeanREPLConfig
+from lean_interact.incremental import (
+    Block,
+    CheckStatus,
+    DeclarationResult,
+    Diagnostic,
+    IncrementalChecker,
+    IncrementalReport,
+)
 from lean_interact.interface import (
     Command,
     FileCommand,
@@ -24,6 +32,12 @@ __all__ = [
     "LeanServer",
     "AutoLeanServer",
     "LeanServerPool",
+    "IncrementalChecker",
+    "IncrementalReport",
+    "DeclarationResult",
+    "Diagnostic",
+    "Block",
+    "CheckStatus",
     "PickleSessionCache",
     "ReplaySessionCache",
     "LeanRequire",

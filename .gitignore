@@ -13,6 +13,12 @@ __pycache__
 sandbox*
 .vscode
 *.lock
+tmp_tests/
+tmp_incremental_example/
+incr_test_*/
+mk_*/
+pytest-cache-files-*/
+.pytest_cache/
 
 # Doc build
 site
