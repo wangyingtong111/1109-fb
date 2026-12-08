@@ -1,0 +1,18 @@
+# Latch + single-storage synthesis check for both generated instances.
+read_verilog build/dual_byte_write_ram_odd.v
+prep -top dual_byte_write_ram_d7
+stat
+select -assert-count 0 t:dlatch
+select -assert-count 0 t:adlatch
+# One shared storage cell, not a duplicated array per read port.
+select -assert-max 1 t:$memwr
+select -assert-max 2 t:$memrd
+select -clear
+
+read_verilog build/dual_byte_write_ram_pow2.v
+prep -top dual_byte_write_ram_d8
+stat
+select -assert-count 0 t:dlatch
+select -assert-count 0 t:adlatch
+select -assert-max 1 t:$memwr
+select -clear
