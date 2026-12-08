@@ -1,0 +1,20 @@
+from pygdbmi.gdbcontroller import GdbController
+import os, time
+path=os.path.abspath('tests/sample_c_app/pygdbmiapp.a').replace('\\','/')
+g=GdbController()
+resp=g.write('-file-exec-and-symbols %s'%path, timeout_sec=2)
+print('loaded',len(resp))
+resp=g.write(['-break-insert main','1-exec-run'], timeout_sec=3)
+print('runkeys',[(r.get('type'),r.get('message'),r.get('token'),r.get('stream')) for r in resp])
+# Query after first stop
+resp=g.write('2-data-evaluate-expression $pc', timeout_sec=3)
+print('query',[(r.get('type'),r.get('message'),r.get('token'),r.get('payload')) for r in resp])
+resp=g.write('-exec-continue', timeout_sec=3)
+print('cont',[(r.get('type'),r.get('message'),r.get('stream')) for r in resp])
+r=g.exit(timeout_sec=2)
+print('status',r['status'],r['returncode'],r['timed_out'],r['complete'])
+print('resp',[(x.get('type'),x.get('message'),x.get('token'),x.get('stream')) for x in r['responses']])
+print('last stop',r['last_stop'])
+print('final query',r['final_query'])
+print('pending',r['pending_requests'])
+print('incomplete',r['incomplete'])

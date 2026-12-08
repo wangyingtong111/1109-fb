@@ -143,6 +143,13 @@ response = gdbmi.write('continue')
 response = gdbmi.exit()
 ```
 
+`GdbController.exit(timeout_sec=...)` now returns a termination summary instead
+of `None`. The summary contains only records not returned by an earlier read,
+keeps stdout and stderr separate, reports incomplete tail fragments, identifies
+the last real stop point and its thread, and lists requests that never received
+a reply. If GDB does not finish within `timeout_sec`, the summary status is
+`timeout` and the process is terminated during cleanup.
+
 ## Parsed Output Format
 
 Each parsed gdb response consists of a list of dictionaries. Each dictionary has keys `message`, `payload`, `token`, and `type`.

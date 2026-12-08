@@ -2,7 +2,9 @@
 
 ## <0.11.0.1>.dev0
 
-- *Replace this line with new entries*
+- `GdbController.exit()` now returns a termination summary and drains stdout
+  and stderr independently, preserving late diagnostics, incomplete tail
+  fragments, the last real stop point, and unanswered request state.
 
 ## 0.11.0.0
 
