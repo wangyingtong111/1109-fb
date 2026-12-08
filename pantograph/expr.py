@@ -31,9 +31,17 @@ class TacticMode(Enum):
 
 @dataclass(frozen=True)
 class Variable:
+    """A local declaration in a goal context.
+
+    ``internal_name`` is the stable raw free-variable id from the REPL.  It is
+    excluded from equality so parsed variables remain comparable with legacy
+    display-only expectations.
+    """
     t: Expr
     v: Optional[Expr] = None
     name: Optional[str] = None
+    internal_name: Optional[str] = field(default=None, compare=False)
+    is_inaccessible: bool = field(default=False, compare=False)
 
     @staticmethod
     def parse(payload: dict):
@@ -42,7 +50,13 @@ class Variable:
         v = payload.get("value")
         if v:
             v = parse_expr(v)
-        return Variable(t, v, name)
+        return Variable(
+            t,
+            v,
+            name,
+            payload.get("name"),
+            bool(payload.get("isInaccessible", False)),
+        )
 
     def __str__(self):
         """

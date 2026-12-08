@@ -391,5 +391,96 @@ def f_composite : { f : Nat → Nat // ∀ (n : Nat), f n = n } :=
         g2b = server.goal_tactic(g2, "exact True.intro")
         assert g2b.is_solved
 
+    def test_goal_shadowed_hypothesis_selection(self):
+        from .message import StaleSelectionError, TacticFailure
+        from .selection import resolve_selection, select_goal
+
+        def layered_exercise(server, expression, have_type):
+            state = server.goal_start(expression)
+            state = server.goal_tactic(state, tactic="intro P Q h hQ")
+            state = server.goal_tactic(
+                state, TacticHave(branch=have_type, binder_name="h")
+            )
+            self.assertEqual(len(state.goals), 2)
+            continuation = next(
+                goal
+                for goal in state.goals
+                if any(variable.is_inaccessible for variable in goal.variables)
+            )
+            proof = next(goal for goal in state.goals if goal.id != continuation.id)
+            inner = next(
+                variable
+                for variable in continuation.variables
+                if variable.name == "h" and not variable.is_inaccessible
+            )
+            outer = next(
+                variable
+                for variable in proof.variables
+                if variable.name == "h" and not variable.is_inaccessible
+            )
+            return state, proof, continuation, outer, inner
+
+        with Server(imports=["Init"]) as server:
+            state, proof, continuation, outer, inner = layered_exercise(
+                server, "forall (P Q : Prop), P -> Q -> P", "P"
+            )
+            inner_selection = select_goal(state, continuation.id, variable=inner)
+            after_inner = server.goal_tactic(
+                state, "exact h", selection=inner_selection
+            )
+            self.assertEqual(
+                [goal.id for goal in after_inner.goals], [proof.id]
+            )
+            remaining_outer = select_goal(
+                after_inner, proof.id, variable_id=outer.internal_name
+            )
+            completed_inner = server.goal_tactic(
+                after_inner, "exact h", selection=remaining_outer
+            )
+            self.assertTrue(completed_inner.is_solved)
+
+            state, proof, continuation, outer, inner = layered_exercise(
+                server, "forall (P Q : Prop), Q -> P -> Q", "Q"
+            )
+            viewed_second = select_goal(state, continuation.id, variable=inner)
+            self.assertEqual(
+                viewed_second.local.variable_id, inner.internal_name
+            )
+            outer_selection = select_goal(state, proof.id, variable=outer)
+            after_outer = server.goal_tactic(
+                state, "exact h", selection=outer_selection
+            )
+            self.assertEqual(
+                [goal.id for goal in after_outer.goals], [continuation.id]
+            )
+
+            with self.assertRaises(StaleSelectionError):
+                resolve_selection(after_outer, outer_selection)
+
+            lean_error = server.run("goal.tactic", {
+                "stateId": after_outer.state_id,
+                "goalId": 99,
+                "tactic": "exact h",
+            })
+            self.assertEqual(lean_error["error"], "index")
+
+            current_inner = next(
+                variable
+                for variable in after_outer.goals[0].variables
+                if variable.internal_name == inner.internal_name
+            )
+            current_selection = select_goal(
+                after_outer, continuation.id, variable=current_inner
+            )
+            with self.assertRaises(TacticFailure):
+                server.goal_tactic(
+                    after_outer, "exact hQ", selection=current_selection
+                )
+            recovered = server.goal_tactic(
+                after_outer, "exact h", selection=current_selection
+            )
+            self.assertTrue(recovered.is_solved)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -26,6 +26,7 @@ from .expr import (
     TacticExpr,
     TacticDraft,
 )
+from .selection import GoalSelection, site_for_selection
 from .utils import (
     to_sync,
     _get_proc_cwd,
@@ -272,10 +273,24 @@ class Server:
 
     goal_root = to_sync(goal_root_async)
 
-    async def goal_tactic_async(self, state: GoalState, tactic: Tactic, site: Site = Site()) -> GoalState:
+    async def goal_tactic_async(
+        self,
+        state: GoalState,
+        tactic: Tactic,
+        site: Site = Site(),
+        selection: Optional[GoalSelection] = None,
+    ) -> GoalState:
         """
         Execute a tactic on `goal_id` of `state`
+
+        When ``selection`` is supplied, its stable goal identity is resolved to
+        the current goal-array position.  The legacy ``site.goal_id`` index
+        behavior remains unchanged when ``selection`` is omitted.
         """
+        if selection is not None:
+            if site.goal_id is not None or site.auto_resume is not None:
+                raise ValueError("Pass either `site` or `selection`, not both")
+            site = site_for_selection(state, selection)
         args = {"stateId": state.state_id, **site.serial()}
         match tactic:
             case str():

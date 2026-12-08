@@ -75,3 +75,22 @@ class ExprError(Exception):
     """
     Indicates an error related to expressions
     """
+
+
+class SelectionError(Exception):
+    """
+    A selected goal or local item cannot be applied to the current goal state.
+    """
+
+
+class AmbiguousSelectionError(SelectionError):
+    """
+    A display name matches more than one stable local item.
+    """
+
+
+class StaleSelectionError(SelectionError):
+    """
+    A saved selection refers to a goal or local item that has left the current
+    goal context.
+    """

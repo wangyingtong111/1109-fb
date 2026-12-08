@@ -21,4 +21,6 @@ with the version in `src/`!
 
 * `aesop.py`: Example of how to use the `aesop` tactic
 * `sketch.py`: Example of loading a sketch
+* `shadowed_hypothesis_selection.py`: Stable selection of nested goals and
+  same-named local hypotheses, including stale-selection and recovery checks
 

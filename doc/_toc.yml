@@ -12,5 +12,6 @@ parts:
   - file: api-message
   - file: api-server
   - file: api-expr
+  - file: api-selection
   - file: api-data
   - file: api-search
