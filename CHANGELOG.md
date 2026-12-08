@@ -2,7 +2,11 @@
 
 ## <0.11.0.1>.dev0
 
-- *Replace this line with new entries*
+- Added `pygdbmi.mi_context.MiTraceRecorder`, which attributes MI events to a
+  specific attach/run epoch, inferior, process, and thread generation without
+  changing the raw parsed MI dictionaries.  It handles thread-number reuse,
+  failed attaches, detach-versus-exit attribution, replay of saved records,
+  and configurable attachment-window/event retention.
 
 ## 0.11.0.0
 

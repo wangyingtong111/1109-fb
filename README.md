@@ -143,6 +143,64 @@ response = gdbmi.write('continue')
 response = gdbmi.exit()
 ```
 
+## Tracking MI attachment contexts
+
+GDB/MI thread numbers are not stable identities.  They can be reused after a
+thread exits or after a process is detached and attached again.  The default
+parsed responses stay exactly as before, but `GdbController` also maintains an
+optional trace of the attachment/run ("window") each MI record belonged to:
+
+```python
+gdbmi = GdbController()
+gdbmi.write("-target-attach 1234")
+gdbmi.write("-target-detach")
+
+report = gdbmi.get_trace_report()
+event = report.events[-1]
+print(event.attachment_id)   # which attach/run epoch
+print(event.pid)             # which process
+print(event.inferior_id)     # e.g. "i1"
+print(event.thread_id)       # original GDB thread number
+print(event.attached)        # was this epoch still attached?
+print(event.stop)            # frame/address/file/line snapshot, when present
+```
+
+The trace records both the raw MI response and a self-contained attribution.
+Old code can keep reading only `type`, `message`, `payload`, and `token` from
+`write()`/`get_gdb_response()`.  New code can resolve a saved record, even after
+the selected inferior changed:
+
+```python
+saved = event.to_dict()
+same = gdbmi.resolve_event(saved)       # same event, same attachment epoch
+
+# Thread lookup defaults to the selected/active epoch.  An explicit epoch
+# distinguishes same-numbered threads in different attachments.
+latest = gdbmi.trace.get_thread_context("1")
+older = gdbmi.trace.get_thread_context("1", context_id=1)
+```
+
+Failed attach commands do not allocate an attachment epoch, and a
+`detach` is not reported as a process exit.  When only the most recent window
+is needed, bound the history and old thread/process records are released:
+
+```python
+gdbmi = GdbController(max_windows=1, max_events=2000)
+```
+
+`MiTraceRecorder` can also be used directly with existing parsed responses if
+the GDB process is managed elsewhere:
+
+```python
+from pygdbmi.mi_context import MiTraceRecorder
+from pygdbmi.gdbmiparser import parse_response
+
+trace = MiTraceRecorder()
+trace.observe_command("-target-attach 1234")
+for line in gdb_output_lines:
+    trace.observe_response(parse_response(line))
+```
+
 ## Parsed Output Format
 
 Each parsed gdb response consists of a list of dictionaries. Each dictionary has keys `message`, `payload`, `token`, and `type`.
