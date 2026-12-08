@@ -84,6 +84,16 @@ def annotate_snippets(snippets, fpath, cache_directory, cache_compression,
 
 def annotate_chunks(chunks, fpath, cache_directory, cache_compression,
                     driver_configs, input_language, exit_code):
+    if isinstance(chunks, dict) and any(
+            key in chunks for key in
+            ("contexts", "chapters", "sections", "snippets", "paragraphs")):
+        from .course import annotate_course
+        annotated_course = annotate_course(
+            chunks, fpath=fpath, cache_directory=cache_directory,
+            cache_compression=cache_compression, driver_configs=driver_configs,
+            default_lang=input_language)
+        exit_code.val = int(exit_code.val or not annotated_course.accepted)
+        return annotated_course.to_dict(encode_fragments=False)
     annotated = driver_configs.annotate_chunks(
         chunks, input_language, fpath, cache_directory, cache_compression)
     exit_code.val = int(exit_code.val or driver_configs.observer.exit_code >= 3)
@@ -422,7 +432,7 @@ def dump_html_standalone(snippets, fname, webpage_style,
 @dataclasses.dataclass
 class HTMLCodeSnippet(CodeSnippet):
     STRIP_MARKER: ClassVar[str] = "data-strip"
-    tag: "Tag"
+    tag: Any = None
 
     @staticmethod
     def _get(t: Tag, key: str) -> str | None:
@@ -844,6 +854,7 @@ def _add_pipelines(pipelines):
     for lang, exts in core.EXTENSIONS_BY_LANGUAGE.items():
         _add_code_pipelines(pipelines, lang, *exts)
     _add_special_pipelines(pipelines)
+    pipelines['coq.course'] = dict(pipelines['coq.json'])
     for markup in core.DOCUTILS_MARKUPS:
         _add_docutils_pipelines(pipelines, markup)
     _add_transliteration_pipelines(pipelines)
@@ -875,6 +886,7 @@ FRONTENDS_BY_EXTENSION = {
     '.typ': 'typst',
     '.json': 'json', # LATER: Remove
 }
+FRONTENDS_BY_EXTENSION['.course.json'] = 'coq.course'
 
 BACKENDS_BY_EXTENSION = {
     **{ext: lang
@@ -902,6 +914,7 @@ DEFAULT_BACKENDS = {
        for markup in core.EXTENSIONS_BY_MARKUP},
 
     'coqdoc': 'webpage',
+    'coq.course': 'json',
     'latex': 'latex',
     'html': 'webpage',
     'typst': 'snippets-typst',
@@ -919,6 +932,7 @@ INPUT_LANGUAGE_BY_FRONTEND = {
        for fr in _input_frontends(lang)},
 
     "coqdoc": "coq",
+    "coq.course": "coq",
     "typst": "coq",
 
     "json": "coq", # LATER: Remove
@@ -927,7 +941,7 @@ INPUT_LANGUAGE_BY_FRONTEND = {
 }
 
 def infer_mode(fpath, kind, arg, table):
-    for (ext, mode) in table.items():
+    for (ext, mode) in sorted(table.items(), key=lambda item: -len(item[0])):
         if fpath.endswith(ext):
             return mode
     MSG = """{}: Not sure what to do with {!r}.

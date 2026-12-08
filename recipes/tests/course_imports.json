@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "contexts": [
+    {
+      "name": "chapter_one",
+      "imports": [
+        "From Coq Require Import List.",
+        "Import ListNotations."
+      ],
+      "depends": []
+    },
+    {
+      "name": "reference_exercise",
+      "depends": ["chapter_one"]
+    },
+    {
+      "name": "standalone_exercise",
+      "imports": ["From Coq Require Import List."],
+      "depends": []
+    },
+    {
+      "name": "chapter_two",
+      "imports": [
+        "From Coq Require Import List PeanoNat.",
+        "Import ListNotations."
+      ],
+      "depends": ["chapter_one"]
+    }
+  ],
+  "snippets": [
+    {
+      "name": "declare_aux",
+      "context": "chapter_one",
+      "premise": true,
+      "code": "Lemma aux_nat_refl : forall n : nat, n = n.\nProof. reflexivity. Qed."
+    },
+    {
+      "name": "reference_calls_aux",
+      "context": "reference_exercise",
+      "expected": true,
+      "code": "Check aux_nat_refl."
+    },
+    {
+      "name": "standalone_calls_aux",
+      "context": "standalone_exercise",
+      "expected": false,
+      "code": "Check aux_nat_refl."
+    },
+    {
+      "name": "dedup_membership",
+      "context": "chapter_two",
+      "premise": true,
+      "code": "Fixpoint dedup (xs : list nat) : list nat :=\n  match xs with\n  | [] => []\n  | x :: xs =>\n      if in_dec Nat.eq_dec x xs then dedup xs else x :: dedup xs\n  end.\n\nLemma dedup_In : forall (xs : list nat) (x : nat),\n  In x (dedup xs) -> In x xs.\nProof.\n  induction xs as [| y ys IH]; intros x Hin.\n  - inversion Hin.\n  - simpl in Hin.\n    destruct (in_dec Nat.eq_dec y ys) as [Hin_y | Hnot_y].\n    + right. apply IH. exact Hin.\n    + destruct Hin as [Heq | Hin].\n      * left. exact Heq.\n      * right. apply IH. exact Hin.\nQed."
+    },
+    {
+      "name": "check_dedup",
+      "context": "chapter_two",
+      "expected": true,
+      "code": "Check dedup_In."
+    }
+  ]
+}

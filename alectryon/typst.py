@@ -165,7 +165,7 @@ FENCE_RE = re.compile(r"^[{]([a-z0-9]+)[}]$")
 
 @dataclasses.dataclass
 class TypstCodeSnippet(CodeSnippet):
-    src: str
+    src: str = ""
     label: Optional[str] = None
 
     def to_json(self) -> dict[str, Any]:

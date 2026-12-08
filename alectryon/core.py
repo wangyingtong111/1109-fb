@@ -1074,11 +1074,52 @@ class DriverConfigs:
     def annotate(self, snippets: Iterable[CodeSnippet], fpath: _Path,
                  cache_directory: Optional[_Path], cache_compression: Optional[str]) -> List[CodeSnippet]:
         from .json import CacheSet
+        snippets = list(snippets)
+        if any(snippet.context is not None for snippet in snippets):
+            return self._annotate_contextual(snippets, fpath, cache_directory,
+                                             cache_compression)
         def _annotate_or_skip(key: SnippetKey, group: List[CodeSnippet]) -> Iterable[CodeSnippet]:
             return self._annotate_or_skip(key, group, fpath, caches)
         with CacheSet(cache_directory, fpath, cache_compression) as caches:
             return by_group(snippets, key=CodeSnippet._polyglot_key, fn=_annotate_or_skip)
         assert False # Pacify pyright
+
+    def _annotate_contextual(self, snippets: List[CodeSnippet], fpath: _Path,
+                             cache_directory: Optional[_Path],
+                             cache_compression: Optional[str]) -> List[CodeSnippet]:
+        """Annotate contextual snippets without leaking across contexts.
+
+        Snippets with the same context share one session plus the imports and
+        prelude commands declared by that group.  Different context names get
+        different sessions and different cache entries.
+        """
+        from .json import CacheSet
+        groups: Dict[Tuple[str, bool, str], List[CodeSnippet]] = defaultdict(list)
+        for snippet in snippets:
+            groups[(snippet.lang, snippet.skipped, snippet.context or "")].append(snippet)
+        annotated_snippets: List[CodeSnippet] = []
+        with CacheSet(cache_directory, fpath, cache_compression) as caches:
+            for (lang, skipped, context), group in groups.items():
+                prelude_commands: List[str] = []
+                for snippet in group:
+                    prelude_commands.extend(snippet.imports)
+                    prelude_commands.extend(snippet.prelude)
+                prelude_commands = list(dict.fromkeys(
+                    command for command in prelude_commands if command
+                ))
+                chunks = CodeSnippet.unwrap(group)
+                all_chunks = [*prelude_commands, *chunks] if prelude_commands else chunks
+                if skipped:
+                    from .noop import NoOp
+                    annotated = NoOp().annotate(all_chunks)
+                else:
+                    driver = self.init_driver(lang, fpath)
+                    cache_key = f"{lang}:context:{context}" if context else lang
+                    annotated = caches[cache_key].update(all_chunks, driver)
+                if prelude_commands:
+                    annotated = annotated[len(prelude_commands):]
+                annotated_snippets.extend(CodeSnippet._update(group, annotated))
+        return annotated_snippets
 
     def annotate_chunks(self, chunks: list[str], lang: str, fpath: _Path,
                         cache_directory: Optional[_Path],
@@ -1093,6 +1134,12 @@ class CodeSnippet:
     lang: str
     io_annots: "IOAnnots"
     contents: Any
+    # Optional context metadata for course/exercise inputs.  Plain snippets
+    # leave these unset and keep the historical continuous-session behavior.
+    context: Optional[str] = None
+    imports: Tuple[str, ...] = ()
+    depends: Tuple[str, ...] = ()
+    prelude: Tuple[str, ...] = ()
 
     @property
     def skipped(self) -> bool:
