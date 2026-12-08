@@ -6,6 +6,15 @@ from .aggregate import (standard_aggregation, naive_aggregation,
                         metis_aggregation)
 from .aggregation import smoothed_aggregation_solver
 from .tentative import fit_candidates
+from .rigid_candidates import (
+    ReducedCandidateTransfer,
+    RigidCandidateError,
+    build_reduced_candidate_solver,
+    classify_rigid_direction,
+    json_safe,
+    rigid_body_modes,
+    select_retained_candidates,
+)
 from .smooth import (jacobi_prolongation_smoother, richardson_prolongation_smoother,
                      energy_prolongation_smoother)
 from .rootnode import rootnode_solver
@@ -20,7 +29,14 @@ __all__ = [
     'lloyd_aggregation',
     'metis_aggregation',
     'naive_aggregation',
+    'ReducedCandidateTransfer',
+    'RigidCandidateError',
+    'build_reduced_candidate_solver',
+    'classify_rigid_direction',
+    'json_safe',
+    'rigid_body_modes',
     'pairwise_solver',
+    'select_retained_candidates',
     'richardson_prolongation_smoother',
     'rootnode_solver',
     'smoothed_aggregation_solver',

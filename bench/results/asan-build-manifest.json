@@ -1,0 +1,181 @@
+{
+  "schema": "gsb-pyamg-asan-build-manifest/v1",
+  "created_at": "2026-12-09T01:35:04.305414+08:00",
+  "toolchain": {
+    "clangpp": "E:\\GSB\\lowlevel-formal-20261209\\tools\\llvm\\llvm-mingw-20261202-ucrt-x86_64\\bin\\clang++.exe",
+    "version": "clang version 23.1.7 (https://github.com/llvm/llvm-project.git 6532c21545b74e8dbc62183785d397da73e2442e)",
+    "native_file": "E:\\GSB\\lowlevel-formal-20261209\\scratch\\pyamg-mingw.ini"
+  },
+  "meson_options": {
+    "buildtype": "release",
+    "b_sanitize": "address",
+    "b_lundef": "false",
+    "vsenv": "false"
+  },
+  "build_directory": "E:\\GSB\\lowlevel-formal-20261209\\service\\codex-homes\\C20\\runs\\f32343fffeb0483dc8e53ee8\\tmp\\pyamg-asan\\build3",
+  "command_source": "ninja -t commands; sequential execution after the bundled Ninja job scheduler stalled in the sandbox",
+  "command_count": 18,
+  "all_commands_succeeded": true,
+  "commands": [
+    {
+      "command": 1,
+      "returncode": 0,
+      "elapsed_seconds": 14.4,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 2,
+      "returncode": 0,
+      "elapsed_seconds": 0.2,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 3,
+      "returncode": 0,
+      "elapsed_seconds": 12.1,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 4,
+      "returncode": 0,
+      "elapsed_seconds": 0.2,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 5,
+      "returncode": 0,
+      "elapsed_seconds": 15.4,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 6,
+      "returncode": 0,
+      "elapsed_seconds": 0.2,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 7,
+      "returncode": 0,
+      "elapsed_seconds": 8.5,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 8,
+      "returncode": 0,
+      "elapsed_seconds": 0.2,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 9,
+      "returncode": 0,
+      "elapsed_seconds": 11.5,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 10,
+      "returncode": 0,
+      "elapsed_seconds": 0.2,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 11,
+      "returncode": 0,
+      "elapsed_seconds": 29.2,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 12,
+      "returncode": 0,
+      "elapsed_seconds": 0.1,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 13,
+      "returncode": 0,
+      "elapsed_seconds": 11.4,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 14,
+      "returncode": 0,
+      "elapsed_seconds": 0.1,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 15,
+      "returncode": 0,
+      "elapsed_seconds": 17.6,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 16,
+      "returncode": 0,
+      "elapsed_seconds": 0.1,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 17,
+      "returncode": 0,
+      "elapsed_seconds": 6.5,
+      "target": "clang++.exe"
+    },
+    {
+      "command": 18,
+      "returncode": 0,
+      "elapsed_seconds": 0.1,
+      "target": "clang++.exe"
+    }
+  ],
+  "installed_extensions": {
+    "air": {
+      "workspace_pyd_sha256": "d34826a5a169b18ee86a1634e9dfd13679f613d4bcdc90e8541ba572992ddfd8",
+      "build_pyd_sha256": "d34826a5a169b18ee86a1634e9dfd13679f613d4bcdc90e8541ba572992ddfd8",
+      "bytes": 1231872
+    },
+    "evolution_strength": {
+      "workspace_pyd_sha256": "3bc8496b9cc52501a37c732ffdedc82ee50c24aa0e4073b3a50c11f07850a842",
+      "build_pyd_sha256": "3bc8496b9cc52501a37c732ffdedc82ee50c24aa0e4073b3a50c11f07850a842",
+      "bytes": 1390592
+    },
+    "graph": {
+      "workspace_pyd_sha256": "8f07add38a4014d5036f6e6e52876b96c88e605df6ecb384fa95be1761095ed6",
+      "build_pyd_sha256": "8f07add38a4014d5036f6e6e52876b96c88e605df6ecb384fa95be1761095ed6",
+      "bytes": 1970688
+    },
+    "krylov": {
+      "workspace_pyd_sha256": "4b2dadcea575ab07d178a510ab688f5e18a8bb59e03938c5763c7bb510e0831b",
+      "build_pyd_sha256": "4b2dadcea575ab07d178a510ab688f5e18a8bb59e03938c5763c7bb510e0831b",
+      "bytes": 956416
+    },
+    "linalg": {
+      "workspace_pyd_sha256": "2e3f29e1bdc2fe9ba62332831178a7e10cc7af6d017afb6ab26f4533e1e1501d",
+      "build_pyd_sha256": "2e3f29e1bdc2fe9ba62332831178a7e10cc7af6d017afb6ab26f4533e1e1501d",
+      "bytes": 1140224
+    },
+    "relaxation": {
+      "workspace_pyd_sha256": "0d30dff65d1d83cd0c3deb010f46cb326ec0789f00f35fd7dbd5cd7fcf6fd54a",
+      "build_pyd_sha256": "0d30dff65d1d83cd0c3deb010f46cb326ec0789f00f35fd7dbd5cd7fcf6fd54a",
+      "bytes": 3714560
+    },
+    "ruge_stuben": {
+      "workspace_pyd_sha256": "c1920c2d55360e989815e92f2232af03b3ff388af0afbde2e20083cfb37eee88",
+      "build_pyd_sha256": "c1920c2d55360e989815e92f2232af03b3ff388af0afbde2e20083cfb37eee88",
+      "bytes": 1527808
+    },
+    "smoothed_aggregation": {
+      "workspace_pyd_sha256": "ad649018090e49002dd88f598287b2ac3ef2fe15ac8fc48b2b437e2797aa1acf",
+      "build_pyd_sha256": "ad649018090e49002dd88f598287b2ac3ef2fe15ac8fc48b2b437e2797aa1acf",
+      "bytes": 2059264
+    }
+  },
+  "asan_runtime": {
+    "path": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\74919\\pyamg\\amg_core\\libclang_rt.asan_dynamic-x86_64.dll",
+    "sha256": "c5c15df089d07330a0eb69516f1da6beafefd732c07b9a39a6956794a82ae6be"
+  },
+  "asan_run": {
+    "json": "bench/results/rigid_candidate_audit_asan.json",
+    "markdown": "bench/results/rigid_candidate_audit_asan.md",
+    "stdout_log": "bench/results/asan-rigid-audit.log",
+    "options": "detect_leaks=0 because this Windows LLVM runtime reports detect_leaks unsupported; abort_on_error=1; symbolize=1; OPENBLAS_NUM_THREADS=OMP_NUM_THREADS=MKL_NUM_THREADS=1"
+  }
+}
