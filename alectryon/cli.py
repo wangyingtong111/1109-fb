@@ -45,11 +45,15 @@ from .core import CodeSnippet
 # Pipelines
 # =========
 
-def read_plain(_, fpath, input_is_stdin):
+def read_plain(_, fpath, input_is_stdin, ctx=None):
     if input_is_stdin:
-        return sys.stdin.read()
-    with open(fpath, encoding="utf-8") as f:
-        return f.read()
+        contents = sys.stdin.read()
+    else:
+        with open(fpath, encoding="utf-8") as f:
+            contents = f.read()
+    if ctx is not None:
+        ctx["coq_source"] = contents
+    return contents
 
 def read_json(_, fpath, input_is_stdin):
     from .json import loads
@@ -669,6 +673,66 @@ def write_file(ext, strip):
         write_output(ext, contents, fname, output,
                      output_directory, strip_re=strip_re)
 
+# Coq witness evidence records (opt-in; see ``alectryon.evidence``).
+# ----------------------------------------------------------------
+
+def _evidence_limits(ctx):
+    max_list_items = ctx.get("evidence_max_list_items")
+    if max_list_items is not None and max_list_items <= 0:
+        max_list_items = None
+    max_output_chars = ctx.get("evidence_max_output_chars")
+    if max_output_chars is not None and max_output_chars <= 0:
+        max_output_chars = None
+    return max_list_items, max_output_chars
+
+
+def build_evidence_report_from_ctx(annotated, ctx):
+    """Build a witness-evidence report from the live annotated fragments."""
+    from .evidence import build_report
+    driver_configs = ctx["driver_configs"]
+    language = ctx.get("input_language") or "coq"
+    driver_name = ctx.get("language_drivers", {}).get(language, "sertop")
+    driver_info = {"name": driver_name}
+    observer = getattr(driver_configs, "observer", None)
+    attached_driver = getattr(observer, "driver", None)
+    if attached_driver is not None:
+        driver_info["class"] = attached_driver.__class__.__name__
+        try:
+            version = attached_driver.version_info()
+            driver_info["version"] = f"{version.name} {version.version}"
+        except Exception:  # pragma: no cover - version probing is best effort
+            pass
+    max_list_items, max_output_chars = _evidence_limits(ctx)
+    return build_report(
+        ctx.get("coq_source", ""), annotated,
+        source_path=ctx["fpath"], driver_name=driver_name,
+        driver_info=driver_info, observer=observer,
+        max_list_items=max_list_items, max_output_chars=max_output_chars,
+        run_id=ctx.get("evidence_run_id"),
+        historical=ctx.get("evidence_historical") or None,
+        auto_discover=bool(ctx.get("evidence_auto", True)))
+
+
+def record_evidence_sidecar(annotated, ctx):
+    """Pipeline step: write an evidence sidecar without changing the main output."""
+    record_path = ctx.get("evidence_record")
+    if not record_path:
+        return annotated
+    from .evidence import write_json_report
+    report = build_evidence_report_from_ctx(annotated, ctx)
+    write_json_report(record_path, report)
+    return annotated
+
+
+def gen_evidence_report(annotated, ctx):
+    """Pipeline step for the ``evidence`` backend: return the report object."""
+    return build_evidence_report_from_ctx(annotated, ctx)
+
+
+def dump_evidence_json(report):
+    from json import dumps
+    return dumps(report, ensure_ascii=False, indent=2) + "\n"
+
 def per_snippet(*pipeline):
     def _dispatch(snippets: Iterable[CodeSnippet], ctx):
         return [run_pipeline(pipeline, snippet, ctx) for snippet in snippets]
@@ -747,6 +811,18 @@ def _add_code_pipelines(pipelines, lang, *exts):
          encode_json, dump_json(7),
          write_file(".io.json", strip=()))
     }
+    if lang == "coq":
+        # The sidecar step runs right after annotation so it sees the live
+        # fragments (not the encoded JSON); it is a no-op unless
+        # ``--evidence-record`` is passed, leaving the original JSON path intact.
+        coq_json_pipeline = pipelines[lang]["json"]
+        pipelines[lang]["json"] = (
+            *coq_json_pipeline[:3], record_evidence_sidecar,
+            *coq_json_pipeline[3:])
+        pipelines[lang]["evidence"] = (
+            read_plain, parse_plain, annotate_chunks,
+            gen_evidence_report, dump_evidence_json,
+            write_file(".evidence.json", strip=()))
     for markup in core.DOCUTILS_MARKUPS:
         mexts = core.EXTENSIONS_BY_MARKUP[markup]
         strip = (*exts, *mexts)
@@ -1133,6 +1209,35 @@ and produce reStructuredText, HTML, LaTeX, or JSON output.""",
                      dest="body_only", default=False,
                      help=BODY_ONLY_HELP)
 
+    evidence_out = parser.add_argument_group("Coq witness evidence records")
+
+    evidence_out.add_argument(
+        "--evidence-record", default=None, metavar="PATH",
+        help="Also write a Python-verifiable Coq witness evidence JSON report "
+             "linking real Compute/Eval results to their completed proof.")
+    evidence_out.add_argument(
+        "--evidence-max-list-items", type=int, default=64, metavar="N",
+        help="Maximum structured list items retained in evidence values "
+             "(0 = unlimited; truncation boundaries are still recorded).")
+    evidence_out.add_argument(
+        "--evidence-max-output-chars", type=int, default=12000, metavar="N",
+        help="Maximum raw output characters retained per evidence item "
+             "(0 = unlimited).")
+    evidence_out.add_argument(
+        "--evidence-historical", action="append", default=[], metavar="REPORT_OR_JSON",
+        help="Prior evidence report or Alectryon JSON from an older run; kept as "
+             "historical lineage and never promoted to the current run's witnesses.")
+    evidence_out.add_argument(
+        "--evidence-auto", dest="evidence_auto", action="store_true", default=True,
+        help="Automatically record unmarked Compute commands and link them to the "
+             "nearest completed sharing proof (default).")
+    evidence_out.add_argument(
+        "--no-evidence-auto", dest="evidence_auto", action="store_false",
+        help="Only record Compute sentences annotated with an "
+             "``alectryon-evidence`` directive.")
+    evidence_out.add_argument(
+        "--evidence-run-id", default=None, help=argparse.SUPPRESS)
+
     cache_out = parser.add_argument_group("Cache configuration")
 
     CACHE_DIRECTORY_HELP = "Cache prover output in DIRECTORY."
@@ -1268,6 +1373,10 @@ def build_context(fpath, args, frontend, backend):
 
     driver_configs = core.DriverConfigs(
         args.language_drivers, args.driver_args_by_name)
+
+    if backend == "evidence" or getattr(args, "evidence_record", None):
+        from .evidence import EvidenceObserver
+        driver_configs.observer = EvidenceObserver(echo=False)
 
     input_language = INPUT_LANGUAGE_BY_FRONTEND.get(frontend)
 

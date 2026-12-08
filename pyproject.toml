@@ -37,6 +37,7 @@ full = [
 
 [project.scripts]
 alectryon = "alectryon.cli:main"
+alectryon-evidence = "alectryon.evidence:main"
 
 [project.entry-points."pygments.styles"]
 alectryon = "alectryon.pygments_style:AlectryonStyle"

@@ -1054,6 +1054,8 @@ class DriverConfigs:
     def init_driver(self, lang: str, fpath: _Path) -> Driver:
         driver = self.drivers[lang].init_driver(fpath)
         driver.observer = self.observer
+        if hasattr(self.observer, "attach_driver"):
+            self.observer.attach_driver(driver)
         return driver
 
     def _annotate(self, chunks: list[str], lang: str, fpath: _Path,
