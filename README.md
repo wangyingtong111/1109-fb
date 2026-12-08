@@ -52,6 +52,28 @@ python3 -m http.server -d doc/_build/html
 
 For API interaction examples, see `examples/README.md`.
 
+### Verified goal recovery
+
+`pantograph/recovery.py` adds immutable named archives for Pantograph goal
+states.  Each new record stores the native goal pickle plus a sidecar with the
+original obligation, toolchain metadata, declaration-level dependency
+fingerprints, and a shared source-file cache.  Restoration returns explicit
+`verified`, `unverified`, `mismatch`, `not_found`, or `error` states; a raw
+legacy `goal.save` file can still be opened in restricted mode and is reported
+as `unverified`.
+
+Run the ordered-list acceptance walkthrough and its regression tests with:
+
+```sh
+python examples/ordered_recovery_demo.py
+python -m pytest -q pantograph/test_recovery.py
+```
+
+The walkthrough covers two archives under one name, an unrelated source
+addition, a change to a participating `OrderedTable.Sorted` definition, legacy
+record reading, and parallel recovery of two named goals in separate REPL
+processes.
+
 ### Contributing
 
 Execute unit tests with
