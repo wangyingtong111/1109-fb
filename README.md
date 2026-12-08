@@ -131,6 +131,31 @@ plt.show()
 ![](https://raw.githubusercontent.com/mfem/PyMFEM/main/docs/example_image.png)
 
 
+## Per-axis PML probes (ex25)
+
+`examples/ex25.py` accepts separate PML strengths for each Cartesian
+axis and each side.  The default remains the original symmetric setup.
+
+```shell
+# Oblique incidence, stronger x absorption, default y absorption
+python examples/ex25.py -prob 5 -m inline-quad.mesh -ref 1 \
+    --direction 1 1 --pml-x 2.0 2.0 --metrics
+
+# Disable the x absorber only; the y side keeps its default value
+python examples/ex25.py -prob 5 -m inline-quad.mesh -ref 1 \
+    --direction 1 1 --pml-x 0.0 0.0 --metrics
+
+# Compare two retained JSON reports
+python examples/ex25_pml_compare.py before.json after.json
+```
+
+The JSON report stores separate `main`, `edge_x_minus`, `edge_x_plus`,
+`edge_y_minus`, `edge_y_plus`, and four corner probes.  `edge_x`,
+`edge_y`, and `corner` are maxima, not averages, so one strong
+reflection cannot be hidden by the other side.  `--self-check` runs the
+normal/oblique and one-axis-off controls in one process.
+
+
 ## License
 
 PyMFEM is licensed under the BSD 3-Clause license. All new contributions
