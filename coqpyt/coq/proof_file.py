@@ -1,6 +1,8 @@
 import os
 import hashlib
+import json
 import logging
+import re
 import tempfile
 import shutil
 import pickle
@@ -66,6 +68,370 @@ class _AuxFile(object):
 
         self.path = new_path
         self.version = 1
+
+    @staticmethod
+    def _canonical_path(path: str, anchor: Optional[str] = None) -> str:
+        """Resolves a path against an explicit project root, not the process cwd."""
+        path = os.fspath(path)
+        if anchor is not None:
+            anchor = os.fspath(anchor)
+        if path.startswith("file://"):
+            path = path[len("file://") :]
+        if not os.path.isabs(path):
+            resolved = os.path.join(anchor, path) if anchor is not None else path
+            # A caller may pass a path relative to the process cwd even when
+            # also supplying a workspace.  Prefer the workspace-relative
+            # interpretation, but fall back to the cwd-relative one if that is
+            # the only path that exists.
+            if (
+                anchor is not None
+                and not os.path.exists(resolved)
+                and os.path.exists(os.path.abspath(path))
+            ):
+                resolved = os.path.abspath(path)
+            path = resolved
+        return os.path.realpath(os.path.abspath(path))
+
+    @staticmethod
+    def _loadpath_roots(coq_lsp_options: Optional[Tuple[str]]) -> List[str]:
+        if not coq_lsp_options:
+            return []
+
+        options = list(coq_lsp_options)
+        roots = []
+        i = 0
+        while i < len(options):
+            option = options[i]
+            if option in ["-R", "-Q"] and i + 1 < len(options):
+                roots.append(_AuxFile._canonical_path(options[i + 1]))
+                i += 3
+            else:
+                i += 1
+        return roots
+
+    @staticmethod
+    def _effective_project_root(
+        workspace: Optional[str],
+        library_file: str,
+        coq_lsp_options: Optional[Tuple[str]] = None,
+    ) -> Tuple[str, bool]:
+        """Returns the project root that owns *library_file*.
+
+        The second element tells whether the root came from an explicit
+        workspace/loadpath rather than from a fallback (the directory of a
+        file in an installed library).
+        """
+        explicit_root = None
+        loadpath_roots = _AuxFile._loadpath_roots(coq_lsp_options)
+        if workspace is not None:
+            root = _AuxFile._canonical_path(workspace)
+            if not os.path.isdir(root):
+                root = os.path.dirname(root)
+            explicit_root = root
+            file_abs = _AuxFile._canonical_path(library_file, root)
+        else:
+            roots = loadpath_roots
+            anchor = roots[0] if roots and not os.path.isabs(library_file) else None
+            file_abs = _AuxFile._canonical_path(library_file, anchor)
+
+        # Use the most specific explicit root that actually contains the
+        # library.  This separates sibling projects even if the caller passed
+        # their common parent as the workspace.
+        for root in loadpath_roots:
+            try:
+                contains_file = (
+                    os.path.commonpath(
+                        [os.path.normcase(root), os.path.normcase(file_abs)]
+                    )
+                    == os.path.normcase(root)
+                )
+            except ValueError:
+                contains_file = False
+            if contains_file:
+                if explicit_root is None or len(root) > len(explicit_root):
+                    explicit_root = root
+
+        # Prefer the closest _CoqProject directory.  This keeps two sibling
+        # projects isolated even when the caller passes their common parent as
+        # the workspace.
+        search_root = explicit_root or os.path.dirname(file_abs)
+        current = os.path.dirname(file_abs)
+        project_root = search_root
+        while True:
+            if os.path.isfile(os.path.join(current, "_CoqProject")) or os.path.isfile(
+                os.path.join(current, "_RocqProject")
+            ):
+                project_root = current
+                break
+            if os.path.normcase(current) == os.path.normcase(search_root):
+                break
+            parent = os.path.dirname(current)
+            if parent == current:
+                break
+            current = parent
+
+        if explicit_root is None:
+            project_root = os.path.dirname(file_abs)
+            return project_root, False
+        return project_root, True
+
+    @staticmethod
+    def _hash_file(path: str) -> str:
+        digest = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    @staticmethod
+    def _project_loadpaths(
+        project_root: str, coq_lsp_options: Optional[Tuple[str]]
+    ) -> List[Tuple[str, str]]:
+        """Returns ``(physical_root, logical_prefix)`` loadpath mappings."""
+        project_root_abs = os.path.realpath(project_root)
+
+        def relevant(root):
+            try:
+                common = os.path.commonpath(
+                    [
+                        os.path.normcase(os.path.realpath(root)),
+                        os.path.normcase(project_root_abs),
+                    ]
+                )
+            except ValueError:
+                return False
+            return common in {
+                os.path.normcase(os.path.realpath(root)),
+                os.path.normcase(project_root_abs),
+            }
+
+        mappings = []
+        options = list(coq_lsp_options or [])
+        i = 0
+        while i < len(options):
+            option = options[i]
+            if option in ["-R", "-Q"] and i + 2 < len(options):
+                root = _AuxFile._canonical_path(options[i + 1], project_root)
+                if relevant(root):
+                    mappings.append(
+                        (
+                            root,
+                            options[i + 2],
+                        )
+                    )
+                i += 3
+            else:
+                i += 1
+
+        for filename in ["_CoqProject", "_RocqProject"]:
+            project_file = os.path.join(project_root, filename)
+            if not os.path.isfile(project_file):
+                continue
+            with open(project_file, "r", encoding="utf-8", errors="replace") as f:
+                tokens = f.read().split()
+            i = 0
+            while i < len(tokens):
+                token = tokens[i]
+                if token in ["-R", "-Q"] and i + 2 < len(tokens):
+                    root = _AuxFile._canonical_path(tokens[i + 1], project_root)
+                    if relevant(root):
+                        mappings.append(
+                            (
+                                root,
+                                tokens[i + 2],
+                            )
+                        )
+                    i += 3
+                else:
+                    i += 1
+        return mappings
+
+    @staticmethod
+    def _source_imports(text: str) -> List[Tuple[str, Optional[str]]]:
+        """Extracts local ``Require`` names from Coq source.
+
+        The result contains ``(logical_name, from_prefix)`` pairs.  The
+        ``from_prefix`` is used by ``From X Require Y`` statements.
+        """
+        imports = []
+        pattern = re.compile(
+            r"(?:^\s*From\s+([^\s]+)\s+)?"
+            r"Require\s+(?:Import\s+|Export\s+)?([^\n]+)",
+            re.MULTILINE,
+        )
+        for match in pattern.finditer(text):
+            from_prefix, names = match.group(1), match.group(2)
+            names = re.sub(r"\(\*.*?\*\)", "", names).strip()
+            for name in names.split():
+                if name in ["Import", "Export"]:
+                    continue
+                terminated = name.endswith(".")
+                name = name.rstrip(".")
+                if name:
+                    imports.append((name, from_prefix))
+                if terminated:
+                    break
+        return imports
+
+    @staticmethod
+    def _resolve_import(
+        logical_name: str,
+        from_prefix: Optional[str],
+        mappings: List[Tuple[str, str]],
+    ) -> Optional[str]:
+        if from_prefix is not None:
+            logical_name = from_prefix + "." + logical_name
+
+        candidates = []
+        for root, prefix in mappings:
+            if prefix in ["", logical_name] or logical_name.startswith(prefix + "."):
+                remainder = logical_name[len(prefix) :].lstrip(".")
+            elif not prefix:
+                remainder = logical_name
+            else:
+                continue
+            if remainder:
+                candidates.append(
+                    os.path.join(root, *remainder.split(".")) + ".v"
+                )
+        for candidate in candidates:
+            if os.path.isfile(candidate):
+                return os.path.realpath(candidate)
+
+        # If the loadpath prefix is not declared in _CoqProject/options, Coq
+        # may still resolve a logical suffix relative to one of the known
+        # roots (as coq_makefile does).  Only use this as a fallback so it
+        # cannot override an explicit mapping.
+        for root, _ in mappings:
+            for i in range(1, len(logical_name.split("."))):
+                candidate = (
+                    os.path.join(root, *logical_name.split(".")[i:]) + ".v"
+                )
+                if os.path.isfile(candidate):
+                    return os.path.realpath(candidate)
+        return None
+
+    @staticmethod
+    def _dependency_fingerprint(
+        project_root: str,
+        library_file: str,
+        coq_lsp_options: Optional[Tuple[str]] = None,
+    ) -> str:
+        """Hashes a library and its project-local transitive dependencies.
+
+        Installed libraries and unrelated files in the workspace are not
+        walked.  Editing a main proof file therefore does not evict an
+        unchanged helper library, while changing the helper (or one of its
+        local imports) does.
+        """
+        root = os.path.normcase(os.path.realpath(project_root))
+        file_abs = os.path.normcase(os.path.realpath(library_file))
+        try:
+            if os.path.commonpath([root, file_abs]) != root:
+                return ""
+        except ValueError:
+            return ""
+        if not os.path.isdir(root):
+            return ""
+
+        mappings = _AuxFile._project_loadpaths(project_root, coq_lsp_options)
+        if not mappings:
+            mappings = [(os.path.realpath(project_root), "")]
+
+        visited = set()
+        digest = hashlib.sha256()
+        stack = [os.path.realpath(library_file)]
+        while stack:
+            path = stack.pop()
+            if path in visited:
+                continue
+            visited.add(path)
+            if not os.path.isfile(path):
+                continue
+            source_digest = _AuxFile._hash_file(path)
+            digest.update(os.path.relpath(path, project_root).encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(source_digest.encode("ascii"))
+            digest.update(b"\0")
+
+            vo_path = os.path.splitext(path)[0] + ".vo"
+            if os.path.isfile(vo_path):
+                digest.update(b".vo\0")
+                digest.update(_AuxFile._hash_file(vo_path).encode("ascii"))
+                digest.update(b"\0")
+
+            if not path.endswith(".v"):
+                continue
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                source = f.read()
+            for logical_name, from_prefix in _AuxFile._source_imports(source):
+                dependency = _AuxFile._resolve_import(
+                    logical_name, from_prefix, mappings
+                )
+                if dependency is None:
+                    continue
+                dependency_norm = os.path.normcase(dependency)
+                try:
+                    if os.path.commonpath([root, dependency_norm]) != root:
+                        continue
+                except ValueError:
+                    continue
+                stack.append(dependency)
+
+        for filename in ["_CoqProject", "_RocqProject"]:
+            project_file = os.path.join(project_root, filename)
+            if os.path.isfile(project_file):
+                digest.update(filename.encode("utf-8"))
+                digest.update(b"\0")
+                digest.update(_AuxFile._hash_file(project_file).encode("ascii"))
+                digest.update(b"\0")
+        return digest.hexdigest()
+
+    @staticmethod
+    def get_library_identity(
+        library_name: str,
+        library_file: str,
+        coq_lsp_options: Optional[Tuple[str]] = None,
+        workspace: Optional[str] = None,
+    ) -> Tuple[str, str, str]:
+        """Returns ``(source_path, project_root, identity_hash)``.
+
+        The identity includes the physical project root, the exact source, the
+        loadpath options and a fingerprint of project-local dependencies.  A
+        logical library name alone is never enough to reuse cached terms.
+        """
+        project_root, explicit_root = _AuxFile._effective_project_root(
+            workspace, library_file, coq_lsp_options
+        )
+        file_abs = _AuxFile._canonical_path(library_file, project_root)
+        dependency_hash = (
+            _AuxFile._dependency_fingerprint(
+                project_root, file_abs, coq_lsp_options=coq_lsp_options
+            )
+            if explicit_root
+            else ""
+        )
+        object_file = os.path.splitext(file_abs)[0] + ".vo"
+        object_hash = (
+            _AuxFile._hash_file(object_file)
+            if os.path.isfile(object_file)
+            else ""
+        )
+        payload = {
+            "library_name": library_name,
+            "library_file": file_abs,
+            "project_root": os.path.realpath(project_root),
+            "coq_lsp_options": list(coq_lsp_options) if coq_lsp_options else [],
+            "source_hash": _AuxFile._hash_file(file_abs),
+            "object_hash": object_hash,
+            "dependency_hash": dependency_hash,
+        }
+        identity = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(
+                "utf-8"
+            )
+        ).hexdigest()
+        return file_abs, project_root, identity
 
     def _handle_exception(self, e):
         if not isinstance(e, ResponseError) or e.code not in [
@@ -181,10 +547,13 @@ class _AuxFile(object):
             library=library_name,
             timeout=timeout,
         )
-        coq_file.run()
-        context = coq_file.context
-        coq_file.close()
-        return context
+        try:
+            coq_file.run()
+            if not coq_file.is_valid:
+                raise InvalidFileException(library_file)
+            return coq_file.context
+        finally:
+            coq_file.close()
 
     @staticmethod
     def set_cache_size(size: Optional[int]):
@@ -232,10 +601,16 @@ class _AuxFile(object):
         coq_lsp_options: Tuple[str],
         workspace: Optional[str] = None,
         use_disk_cache: bool = False,
+        library_hash: Optional[str] = None,
     ) -> Dict[str, Term]:
-        with open(library_file, "r") as f:
-            contents_to_hash = library_name + library_file + str(workspace) + f.read()
-            library_hash = hashlib.md5(contents_to_hash.encode("utf-8")).hexdigest()
+        library_file, project_root, identity = cls.get_library_identity(
+            library_name,
+            library_file,
+            coq_lsp_options=coq_lsp_options,
+            workspace=workspace,
+        )
+        if library_hash is None:
+            library_hash = identity
         if use_disk_cache:
             cached_library = cls.get_from_disk_cache(library_hash)
             if cached_library is not None:
@@ -246,7 +621,7 @@ class _AuxFile(object):
             library_hash,
             timeout,
             coq_lsp_options,
-            workspace=workspace,
+            workspace=project_root,
         )
         # FIXME: we ignore the usage of "Local" from imported files to
         # simplify the implementation. However, they can be used:
@@ -273,6 +648,23 @@ class _AuxFile(object):
         return list(map(lambda line: line.strip(), libraries.split("\n")[1:-1]))
 
     @staticmethod
+    def _parse_located_library(message: str) -> str:
+        """Extracts the source path from a ``Locate Library`` response."""
+        lines = [line.strip() for line in message.splitlines() if line.strip()]
+        if not lines:
+            raise RuntimeError("Empty Locate Library response")
+        path = lines[-1].strip("\"'")
+        if path.endswith(".vo"):
+            return path[:-1]
+        if path.endswith(".v"):
+            return path
+        # Older coq-lsp versions append a full stop to the path.
+        if path.endswith(".vo."):
+            return path[:-2]
+        token = path.split()[-1]
+        return token[:-1] if token.endswith(".") else token
+
+    @staticmethod
     def get_coq_context(
         timeout: int,
         workspace: Optional[str] = None,
@@ -284,7 +676,10 @@ class _AuxFile(object):
         )
 
         with _AuxFile(
-            file_path=temp_path, coq_lsp_options=coq_lsp_options, timeout=timeout
+            file_path=temp_path,
+            coq_lsp_options=coq_lsp_options,
+            timeout=timeout,
+            workspace=workspace,
         ) as aux_file:
             aux_file.didOpen()
             libraries = _AuxFile.get_libraries(aux_file)
@@ -294,18 +689,27 @@ class _AuxFile(object):
 
             context = FileContext(temp_path)
             for i, library in enumerate(libraries):
-                v_file = aux_file.get_diagnostics(
-                    "Locate Library", library, i + 1
-                ).split()[-1][:-1]
-                terms = _AuxFile.get_library(
+                v_file = _AuxFile._parse_located_library(
+                    aux_file.get_diagnostics("Locate Library", library, i + 1)
+                )
+                library_file, _, identity = _AuxFile.get_library_identity(
                     library,
                     v_file,
+                    coq_lsp_options=coq_lsp_options,
+                    workspace=workspace,
+                )
+                terms = _AuxFile.get_library(
+                    library,
+                    library_file,
                     timeout,
                     workspace=workspace,
                     use_disk_cache=use_disk_cache,
                     coq_lsp_options=coq_lsp_options,
+                    library_hash=identity,
                 )
-                context.add_library(library, terms)
+                context.add_library(
+                    library, terms, identity=identity, source=library_file
+                )
 
         return context
 
@@ -351,8 +755,8 @@ class ProofFile(CoqFile):
                 Defaults to "strict".
             use_disk_cache (bool, optional): If True, the terms from each loaded library are stored
                 in a cache on disk. Then, when creating or manipulating future proof files, terms are
-                loaded from the cache if their corresponing library (file) has the same text.
-                Note that caching only depends on the text of the file, so if the Coq version changes,
+                loaded from the cache if the library has the same project root, loadpath, source
+                and project-local dependency fingerprint. Note that if the Coq version changes,
                 or the version of coqpyt changes, the cache should be deleted.
         """
         if not os.path.isabs(file_path):
@@ -367,11 +771,16 @@ class ProofFile(CoqFile):
             coqtop=coqtop,
             coq_lsp_options=coq_lsp_options,
         )
+        workspace_root = self.workspace if self.workspace is not None else self.path
+        workspace_root = _AuxFile._canonical_path(workspace_root)
+        if not os.path.isdir(workspace_root):
+            workspace_root = os.path.dirname(workspace_root)
+        self.__workspace_root = workspace_root
         self.__aux_file = _AuxFile(
             file_path,
             timeout=self.timeout,
             coq_lsp_options=coq_lsp_options,
-            workspace=workspace,
+            workspace=self.__workspace_root,
         )
         self.__error_mode = error_mode
         self.__use_disk_cache = use_disk_cache
@@ -383,7 +792,7 @@ class ProofFile(CoqFile):
             self.context.update(
                 _AuxFile.get_coq_context(
                     self.timeout,
-                    workspace=self.workspace,
+                    workspace=self.__workspace_root,
                     coq_lsp_options=coq_lsp_options,
                     use_disk_cache=self.__use_disk_cache,
                 )
@@ -627,29 +1036,83 @@ class ProofFile(CoqFile):
 
     def __update_libraries(self):
         libraries = _AuxFile.get_libraries(self.__aux_file)
-        # New libraries
-        new_libraries = [l for l in libraries if l not in self.context.libraries.keys()]
+        # Only query Coq for libraries whose physical source is not known
+        # yet.  A library that is already present is re-identified from its
+        # recorded source, so an in-place dependency update is noticed
+        # without loading another project's module with the same logical name.
+        libraries_to_locate = [
+            lib
+            for lib in libraries
+            if self.context.get_library_source(lib) is None
+            or not os.path.isfile(self.context.get_library_source(lib))
+        ]
         last_line = len(self.__aux_file.read().split("\n")) - 1
-        for library in new_libraries:
+        for library in libraries_to_locate:
             self.__aux_file.append(f"\nLocate Library {library}.")
 
         # The didChange is expensive so we only do it if needed
-        if len(new_libraries) > 0:
+        if len(libraries_to_locate) > 0:
             self.__aux_file.didChange()
 
-        for i, library in enumerate(new_libraries):
-            library_file = self.__aux_file.get_diagnostics(
-                "Locate Library", library, last_line + i + 1
-            ).split()[-1][:-1]
+        located_sources = {}
+        for i, library in enumerate(libraries_to_locate):
+            library_file = _AuxFile._parse_located_library(
+                self.__aux_file.get_diagnostics(
+                    "Locate Library", library, last_line + i + 1
+                )
+            )
+            located_sources[library] = library_file
+
+        for library in libraries:
+            library_file = self.context.get_library_source(
+                library
+            ) or located_sources.get(library)
+            if library_file is None:
+                raise RuntimeError(
+                    f"Could not locate library {library} in the current project"
+                )
+
+            try:
+                resolved_file, _, identity = _AuxFile.get_library_identity(
+                    library,
+                    library_file,
+                    coq_lsp_options=self.__coq_lsp_options,
+                    workspace=self.__workspace_root,
+                )
+            except Exception:
+                # The current context must not keep advertising a library
+                # that can no longer be identified/loaded.
+                if library in self.context.libraries:
+                    self.context.remove_library(library)
+                raise
+            previous_identity = self.context.get_library_identity(library)
+            if (
+                library in self.context.libraries
+                and previous_identity is not None
+                and previous_identity == identity
+            ):
+                continue
+
+            # Remove the previous version before attempting the reload.  If
+            # the reload raises, the context is left without a stale proof
+            # conclusion instead of falling back to the previous terms.
+            if library in self.context.libraries:
+                self.context.remove_library(library)
             library_terms = _AuxFile.get_library(
                 library,
-                library_file,
+                resolved_file,
                 self.timeout,
                 self.__coq_lsp_options,
-                workspace=self.workspace,
+                workspace=self.__workspace_root,
                 use_disk_cache=self.__use_disk_cache,
+                library_hash=identity,
             )
-            self.context.add_library(library, library_terms)
+            self.context.add_library(
+                library,
+                library_terms,
+                identity=identity,
+                source=resolved_file,
+            )
 
         # Deleted libraries
         for library in [l for l in self.context.libraries.keys() if l not in libraries]:

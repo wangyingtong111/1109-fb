@@ -89,6 +89,12 @@ class FileContext:
         # 1) File A imports a file B with term C
         # 2) File A defines a new term C
         self.__terms: Dict[str, List[Term]] = {} if terms is None else terms
+        # Libraries are keyed by their logical name because that is how Coq
+        # exposes them.  Keep the physical identity separately so that the
+        # same logical name loaded from another project does not silently
+        # reuse (or shadow) terms from the previous project.
+        self.__library_identities: Dict[str, str] = {}
+        self.__library_sources: Dict[str, str] = {}
         self.__last_terms: List[Tuple[str, Term]] = []
         self.__segments = SegmentStack()
         self.__anonymous_id: Optional[int] = None
@@ -189,8 +195,20 @@ class FileContext:
 
     def __remove_term(self, name: str, term: Term):
         def remove_term(name):
-            self.__terms[name].pop()
-            if len(self.__terms[name]) == 0:
+            terms = self.__terms[name]
+            for i in range(len(terms) - 1, -1, -1):
+                if terms[i] is term:
+                    terms.pop(i)
+                    break
+            else:
+                # Terms loaded from the disk cache are copies, so identity
+                # comparison is not always possible.  Removing the last
+                # matching term keeps the stack in the same order.
+                for i in range(len(terms) - 1, -1, -1):
+                    if terms[i] == term:
+                        terms.pop(i)
+                        break
+            if len(terms) == 0:
                 del self.__terms[name]
 
         # Terms that are not part of the accessible context (e.g. obligations),
@@ -583,26 +601,69 @@ class FileContext:
             terms (Dict[str, Term]): The new terms to be added.
         """
         if isinstance(context, FileContext):
-            terms = context.terms
-            for library in context.libraries:
-                self.add_library(library, context.libraries[library])
-        else:
-            terms = context
+            for library, terms in list(context.libraries.items()):
+                self.add_library(
+                    library,
+                    terms,
+                    identity=context.get_library_identity(library),
+                    source=context.get_library_source(library),
+                )
 
-        for name, term in terms.items():
-            if name not in self.__terms:
-                self.__terms[name] = []
-            self.__terms[name].append(term)
+            # Copy any terms that are not owned by a library (for example,
+            # terms from the temporary context itself).
+            library_terms = {
+                id(term)
+                for terms in context.libraries.values()
+                for term in terms.values()
+            }
+            for name, term in context.terms.items():
+                if id(term) not in library_terms:
+                    self.__append_term(name, term)
+            return
 
-    def add_library(self, name: str, terms: Dict[str, Term]):
+        for name, term in context.items():
+            self.__append_term(name, term)
+
+    def __append_term(self, name: str, term: Term):
+        if name not in self.__terms:
+            self.__terms[name] = []
+        self.__terms[name].append(term)
+
+    def add_library(
+        self,
+        name: str,
+        terms: Dict[str, Term],
+        identity: Optional[str] = None,
+        source: Optional[str] = None,
+    ):
         """Adds a library to the context.
 
         Args:
             name (str): The name of the library.
             terms (List[Term]): The terms defined by the library.
+            identity (Optional[str]): Physical identity of the library
+                (workspace root, source file and dependency fingerprint).
+                If omitted, only the logical name is used to detect a
+                replacement.
+            source (Optional[str]): Source file used to load the library.
         """
+        if name in self.libraries:
+            self.remove_library(name)
+
         self.libraries[name] = terms
+        if identity is not None:
+            self.__library_identities[name] = identity
+        if source is not None:
+            self.__library_sources[name] = source
         self.update(terms)
+
+    def get_library_identity(self, name: str) -> Optional[str]:
+        """Returns the physical identity associated with a library."""
+        return self.__library_identities.get(name)
+
+    def get_library_source(self, name: str) -> Optional[str]:
+        """Returns the source file used to load a library."""
+        return self.__library_sources.get(name)
 
     def remove_library(self, name: str):
         """Removes a library from the context.
@@ -614,8 +675,20 @@ class FileContext:
             for term_name, term in self.libraries[name].items():
                 self.__remove_term(term_name, term)
             del self.libraries[name]
+            self.__library_identities.pop(name, None)
+            self.__library_sources.pop(name, None)
         else:
             raise RuntimeError(f"Library {name} not found.")
+
+    def refresh_library(
+        self,
+        name: str,
+        terms: Dict[str, Term],
+        identity: Optional[str],
+        source: Optional[str] = None,
+    ):
+        """Replaces a library with the terms from its current source."""
+        self.add_library(name, terms, identity=identity, source=source)
 
     def append_module_prefix(self, name: str) -> str:
         """Attaches the current module path to the start of a name.
