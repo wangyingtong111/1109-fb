@@ -1,0 +1,13 @@
+read_verilog -sv rtl/sort8_stable.v
+hierarchy -top sort8_stable
+select -module sort8_stable
+select -assert-count 24 c:u_stage*
+select -clear
+select -assert-none N:*asc*
+select -assert-none N:*desc*
+synth -top sort8_stable
+check
+select -assert-none t:$dlatch
+stat
+write_json build/synth.json
+write_verilog -noattr build/sort8_stable_synth.v

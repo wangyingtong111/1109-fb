@@ -42,3 +42,9 @@ myhdl/**/*.vhd
 *.hex
 *.vhd
 *.v
+
+# Task 74954 stable eight-lane sorter deliverables
+!sort8_stable/rtl/*.v
+!sort8_stable/tb_sort8_stable.v
+!sort8_stable/evidence/*.v
+!sort8_stable/evidence/*.log

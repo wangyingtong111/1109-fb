@@ -1,0 +1,1383 @@
+$ E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\yosys.EXE -Q -s E:\GSB\lowlevel-formal-20261209\workspaces\74954\sort8_stable\synth_check.ys
+
+<suppressed ~1 debug messages>
+
+-- Executing script file `E:\GSB\lowlevel-formal-20261209\workspaces\74954\sort8_stable\synth_check.ys' --
+
+1. Executing Verilog-2005 frontend: rtl/sort8_stable.v
+Parsing SystemVerilog input from `rtl/sort8_stable.v' to AST representation.
+Generating RTLIL representation for module `\sort8_stable'.
+Generating RTLIL representation for module `\sort8_compare'.
+Successfully finished Verilog frontend.
+
+2. Executing HIERARCHY pass (managing design hierarchy).
+
+2.1. Analyzing design hierarchy..
+Top module:  \sort8_stable
+Used module:     \sort8_compare
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+
+2.2. Executing AST frontend in derive mode using pre-parsed AST for module `\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Generating RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Reprocessing module sort8_stable because instantiated module sort8_compare has become available.
+Generating RTLIL representation for module `\sort8_stable'.
+
+2.3. Analyzing design hierarchy..
+Top module:  \sort8_stable
+Used module:     \sort8_compare
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Parameter \KEY_WIDTH = 8
+Parameter \TAG_WIDTH = 8
+Parameter \SLOT_WIDTH = 3
+Found cached RTLIL representation for module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+
+2.4. Analyzing design hierarchy..
+Top module:  \sort8_stable
+Used module:     $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+
+2.5. Analyzing design hierarchy..
+Top module:  \sort8_stable
+Used module:     $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+Removing unused module `\sort8_compare'.
+Removed 1 unused modules.
+
+3. Executing SYNTH pass.
+
+3.1. Executing HIERARCHY pass (managing design hierarchy).
+
+3.1.1. Analyzing design hierarchy..
+Top module:  \sort8_stable
+Used module:     $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+
+3.1.2. Analyzing design hierarchy..
+Top module:  \sort8_stable
+Used module:     $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+Removed 0 unused modules.
+
+3.2. Executing PROC pass (convert processes to netlists).
+
+3.2.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+3.2.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 2 switch rules as full_case in process $rtl/sort8_stable.v:337$proc$204 in module sort8_stable.
+Marked 4 switch rules as full_case in process $rtl/sort8_stable.v:503$proc$75 in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+Removed a total of 0 dead cases.
+
+3.2.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 0 redundant assignments.
+Promoted 64 assignments to connections.
+
+3.2.4. Executing PROC_INIT pass (extract init attributes).
+
+3.2.5. Executing PROC_ARST pass (detect async resets in processes).
+Found async reset \rst_n in `\sort8_stable.$rtl/sort8_stable.v:337$proc$204'.
+
+3.2.6. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+<suppressed ~6 debug messages>
+
+3.2.7. Executing PROC_MUX pass (convert decision trees to multiplexers).
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:326$proc$284'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:325$proc$283'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:316$proc$282'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:315$proc$281'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:306$proc$280'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:305$proc$279'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:296$proc$278'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:295$proc$277'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:286$proc$276'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:285$proc$275'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:276$proc$274'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:275$proc$273'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:266$proc$272'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:265$proc$271'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:256$proc$270'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:255$proc$269'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:246$proc$268'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:245$proc$267'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:236$proc$266'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:235$proc$265'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:226$proc$264'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:225$proc$263'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:216$proc$262'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:215$proc$261'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:206$proc$260'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:205$proc$259'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:196$proc$258'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:195$proc$257'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:186$proc$256'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:185$proc$255'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:176$proc$254'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:175$proc$253'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:166$proc$252'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:165$proc$251'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:156$proc$250'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:155$proc$249'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:146$proc$248'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:145$proc$247'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:136$proc$246'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:135$proc$245'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:126$proc$244'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:125$proc$243'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:116$proc$242'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:115$proc$241'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:106$proc$240'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:105$proc$239'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:96$proc$238'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:95$proc$237'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:88$proc$236'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:452$proc$223'.
+Creating decoders for process `\sort8_stable.$rtl/sort8_stable.v:337$proc$204'.
+     1/2: $0\out_frame_valid_r[0:0]
+     2/2: $0\out_record_r[159:0]
+Creating decoders for process `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.$rtl/sort8_stable.v:503$proc$75'.
+     1/4: $4\compare_before$func$rtl/sort8_stable.v:503$72.$result[0:0]$97
+     2/4: $3\compare_before$func$rtl/sort8_stable.v:503$72.$result[0:0]$94
+     3/4: $2\compare_before$func$rtl/sort8_stable.v:503$72.$result[0:0]$92
+     4/4: $1\compare_before$func$rtl/sort8_stable.v:503$72.$result[0:0]$89
+
+3.2.8. Executing PROC_DLATCH pass (convert process syncs to latches).
+No latch inferred for signal `\sort8_stable.\cmp_stage[6] [159:140]' from process `\sort8_stable.$rtl/sort8_stable.v:326$proc$284'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[6] [139:120]' from process `\sort8_stable.$rtl/sort8_stable.v:325$proc$283'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[6] [119:100]' from process `\sort8_stable.$rtl/sort8_stable.v:316$proc$282'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[6] [99:80]' from process `\sort8_stable.$rtl/sort8_stable.v:315$proc$281'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[6] [79:60]' from process `\sort8_stable.$rtl/sort8_stable.v:306$proc$280'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[6] [59:40]' from process `\sort8_stable.$rtl/sort8_stable.v:305$proc$279'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[6] [39:20]' from process `\sort8_stable.$rtl/sort8_stable.v:296$proc$278'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[6] [19:0]' from process `\sort8_stable.$rtl/sort8_stable.v:295$proc$277'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[5] [159:140]' from process `\sort8_stable.$rtl/sort8_stable.v:286$proc$276'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[5] [119:100]' from process `\sort8_stable.$rtl/sort8_stable.v:285$proc$275'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[5] [139:120]' from process `\sort8_stable.$rtl/sort8_stable.v:276$proc$274'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[5] [99:80]' from process `\sort8_stable.$rtl/sort8_stable.v:275$proc$273'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[5] [79:60]' from process `\sort8_stable.$rtl/sort8_stable.v:266$proc$272'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[5] [39:20]' from process `\sort8_stable.$rtl/sort8_stable.v:265$proc$271'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[5] [59:40]' from process `\sort8_stable.$rtl/sort8_stable.v:256$proc$270'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[5] [19:0]' from process `\sort8_stable.$rtl/sort8_stable.v:255$proc$269'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[4] [159:140]' from process `\sort8_stable.$rtl/sort8_stable.v:246$proc$268'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[4] [79:60]' from process `\sort8_stable.$rtl/sort8_stable.v:245$proc$267'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[4] [139:120]' from process `\sort8_stable.$rtl/sort8_stable.v:236$proc$266'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[4] [59:40]' from process `\sort8_stable.$rtl/sort8_stable.v:235$proc$265'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[4] [119:100]' from process `\sort8_stable.$rtl/sort8_stable.v:226$proc$264'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[4] [39:20]' from process `\sort8_stable.$rtl/sort8_stable.v:225$proc$263'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[4] [99:80]' from process `\sort8_stable.$rtl/sort8_stable.v:216$proc$262'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[4] [19:0]' from process `\sort8_stable.$rtl/sort8_stable.v:215$proc$261'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[3] [139:120]' from process `\sort8_stable.$rtl/sort8_stable.v:206$proc$260'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[3] [159:140]' from process `\sort8_stable.$rtl/sort8_stable.v:205$proc$259'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[3] [99:80]' from process `\sort8_stable.$rtl/sort8_stable.v:196$proc$258'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[3] [119:100]' from process `\sort8_stable.$rtl/sort8_stable.v:195$proc$257'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[3] [79:60]' from process `\sort8_stable.$rtl/sort8_stable.v:186$proc$256'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[3] [59:40]' from process `\sort8_stable.$rtl/sort8_stable.v:185$proc$255'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[3] [39:20]' from process `\sort8_stable.$rtl/sort8_stable.v:176$proc$254'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[3] [19:0]' from process `\sort8_stable.$rtl/sort8_stable.v:175$proc$253'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[2] [119:100]' from process `\sort8_stable.$rtl/sort8_stable.v:166$proc$252'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[2] [159:140]' from process `\sort8_stable.$rtl/sort8_stable.v:165$proc$251'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[2] [99:80]' from process `\sort8_stable.$rtl/sort8_stable.v:156$proc$250'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[2] [139:120]' from process `\sort8_stable.$rtl/sort8_stable.v:155$proc$249'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[2] [79:60]' from process `\sort8_stable.$rtl/sort8_stable.v:146$proc$248'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[2] [39:20]' from process `\sort8_stable.$rtl/sort8_stable.v:145$proc$247'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[2] [59:40]' from process `\sort8_stable.$rtl/sort8_stable.v:136$proc$246'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[2] [19:0]' from process `\sort8_stable.$rtl/sort8_stable.v:135$proc$245'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[1] [159:140]' from process `\sort8_stable.$rtl/sort8_stable.v:126$proc$244'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[1] [139:120]' from process `\sort8_stable.$rtl/sort8_stable.v:125$proc$243'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[1] [99:80]' from process `\sort8_stable.$rtl/sort8_stable.v:116$proc$242'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[1] [119:100]' from process `\sort8_stable.$rtl/sort8_stable.v:115$proc$241'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[1] [59:40]' from process `\sort8_stable.$rtl/sort8_stable.v:106$proc$240'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[1] [79:60]' from process `\sort8_stable.$rtl/sort8_stable.v:105$proc$239'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[1] [39:20]' from process `\sort8_stable.$rtl/sort8_stable.v:96$proc$238'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[1] [19:0]' from process `\sort8_stable.$rtl/sort8_stable.v:95$proc$237'.
+No latch inferred for signal `\sort8_stable.\cmp_stage[0]' from process `\sort8_stable.$rtl/sort8_stable.v:88$proc$236'.
+No latch inferred for signal `\sort8_stable.\count_set_bits$func$rtl/sort8_stable.v:452$199.$result' from process `\sort8_stable.$rtl/sort8_stable.v:452$proc$223'.
+No latch inferred for signal `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.\compare_before$func$rtl/sort8_stable.v:503$71.$result' from process `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.$rtl/sort8_stable.v:503$proc$75'.
+
+3.2.9. Executing PROC_DFF pass (convert process syncs to FFs).
+Creating register for signal `\sort8_stable.\out_record_r' using process `\sort8_stable.$rtl/sort8_stable.v:337$proc$204'.
+  created $adff cell `$procdff$329' with positive edge clock and positive level reset.
+Creating register for signal `\sort8_stable.\out_frame_valid_r' using process `\sort8_stable.$rtl/sort8_stable.v:337$proc$204'.
+  created $adff cell `$procdff$334' with positive edge clock and positive level reset.
+
+3.2.10. Executing PROC_MEMWR pass (convert process memory writes to cells).
+
+3.2.11. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:326$proc$284'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:325$proc$283'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:316$proc$282'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:315$proc$281'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:306$proc$280'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:305$proc$279'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:296$proc$278'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:295$proc$277'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:286$proc$276'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:285$proc$275'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:276$proc$274'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:275$proc$273'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:266$proc$272'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:265$proc$271'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:256$proc$270'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:255$proc$269'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:246$proc$268'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:245$proc$267'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:236$proc$266'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:235$proc$265'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:226$proc$264'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:225$proc$263'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:216$proc$262'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:215$proc$261'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:206$proc$260'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:205$proc$259'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:196$proc$258'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:195$proc$257'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:186$proc$256'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:185$proc$255'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:176$proc$254'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:175$proc$253'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:166$proc$252'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:165$proc$251'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:156$proc$250'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:155$proc$249'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:146$proc$248'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:145$proc$247'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:136$proc$246'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:135$proc$245'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:126$proc$244'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:125$proc$243'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:116$proc$242'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:115$proc$241'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:106$proc$240'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:105$proc$239'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:96$proc$238'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:95$proc$237'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:88$proc$236'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:452$proc$223'.
+Found and cleaned up 2 empty switches in `\sort8_stable.$rtl/sort8_stable.v:337$proc$204'.
+Removing empty process `sort8_stable.$rtl/sort8_stable.v:337$proc$204'.
+Found and cleaned up 4 empty switches in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.$rtl/sort8_stable.v:503$proc$75'.
+Removing empty process `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.$rtl/sort8_stable.v:503$proc$75'.
+Cleaned up 6 empty switches.
+
+3.2.12. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+<suppressed ~4 debug messages>
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+<suppressed ~2 debug messages>
+
+3.3. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+<suppressed ~1 debug messages>
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.4. Executing CHECK pass (checking for obvious problems).
+Checking module sort8_stable...
+Checking module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare...
+Found and reported 0 problems.
+
+3.5. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+Removed 4 unused cells and 213 unused wires.
+<suppressed ~7 debug messages>
+
+3.6. Executing OPT pass (performing simple optimizations).
+
+3.6.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.6.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 57 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 22 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 21 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+<suppressed ~3 debug messages>
+Removed a total of 1 cells.
+
+3.6.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \sort8_stable..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Running muxtree optimizer on module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+    dead port 1/2 on $mux $procmux$314.
+    dead port 1/2 on $mux $procmux$311.
+    dead port 1/2 on $mux $procmux$305.
+    dead port 1/2 on $mux $procmux$302.
+    dead port 2/2 on $mux $procmux$299.
+    dead port 1/2 on $mux $procmux$320.
+Removed 6 multiplexer ports.
+<suppressed ~54 debug messages>
+
+3.6.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \sort8_stable.
+  Optimizing cells in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+Performed a total of 0 changes.
+
+3.6.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 57 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 15 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.6.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.6.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+Removed 0 unused cells and 7 unused wires.
+<suppressed ~1 debug messages>
+
+3.6.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.6.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+3.6.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \sort8_stable..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Running muxtree optimizer on module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~48 debug messages>
+
+3.6.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \sort8_stable.
+  Optimizing cells in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+Performed a total of 0 changes.
+
+3.6.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 57 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 15 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.6.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.6.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+
+3.6.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.6.16. Finished fast OPT passes. (There is nothing left to do.)
+
+3.7. Executing FSM pass (extract and optimize FSM).
+
+3.7.1. Executing FSM_DETECT pass (finding FSMs in design).
+
+3.7.2. Executing FSM_EXTRACT pass (extracting FSM from design).
+
+3.7.3. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+3.7.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+
+3.7.5. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+3.7.6. Executing FSM_RECODE pass (re-assigning FSM state encoding).
+
+3.7.7. Executing FSM_INFO pass (dumping all available information on FSM cells).
+
+3.7.8. Executing FSM_MAP pass (mapping FSMs to basic logic).
+
+3.8. Executing OPT pass (performing simple optimizations).
+
+3.8.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.8.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 57 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 15 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.8.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \sort8_stable..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Running muxtree optimizer on module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~48 debug messages>
+
+3.8.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \sort8_stable.
+  Optimizing cells in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+Performed a total of 0 changes.
+
+3.8.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 57 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 15 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.8.6. Executing OPT_DFF pass (perform DFF optimizations).
+Adding EN signal on $procdff$329 ($adff) from module sort8_stable (D = $0\out_record_r[159:0], Q = \out_record_r).
+Adding EN signal on $procdff$334 ($adff) from module sort8_stable (D = $0\out_frame_valid_r[0:0], Q = \out_frame_valid_r).
+
+3.8.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+
+3.8.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+<suppressed ~2 debug messages>
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.8.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+3.8.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \sort8_stable..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Running muxtree optimizer on module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~48 debug messages>
+
+3.8.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \sort8_stable.
+  Optimizing cells in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+Performed a total of 0 changes.
+
+3.8.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 59 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Computing hashes of 58 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+<suppressed ~3 debug messages>
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 15 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 1 cells.
+
+3.8.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.8.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+Removed 0 unused cells and 1 unused wires.
+<suppressed ~1 debug messages>
+
+3.8.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.8.16. Rerunning OPT passes. (Maybe there is more to do..)
+
+3.8.17. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \sort8_stable..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Running muxtree optimizer on module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~48 debug messages>
+
+3.8.18. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \sort8_stable.
+  Optimizing cells in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+Performed a total of 0 changes.
+
+3.8.19. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 58 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 15 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.8.20. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.8.21. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+
+3.8.22. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.8.23. Finished fast OPT passes. (There is nothing left to do.)
+
+3.9. Executing WREDUCE pass (reducing word size of cells).
+Removed top 3 bits (of 4) from port A of cell sort8_stable.$rtl/sort8_stable.v:448$add$229 ($add).
+Removed top 2 bits (of 4) from port Y of cell sort8_stable.$rtl/sort8_stable.v:448$add$229 ($add).
+Removed top 2 bits (of 4) from port A of cell sort8_stable.$rtl/sort8_stable.v:448$add$230 ($add).
+Removed top 1 bits (of 4) from port Y of cell sort8_stable.$rtl/sort8_stable.v:448$add$230 ($add).
+Removed top 1 bits (of 4) from port A of cell sort8_stable.$rtl/sort8_stable.v:448$add$231 ($add).
+Removed top 2 bits (of 4) from wire sort8_stable.$rtl/sort8_stable.v:448$add$229_Y.
+Removed top 1 bits (of 4) from wire sort8_stable.$rtl/sort8_stable.v:448$add$230_Y.
+
+3.10. Executing PEEPOPT pass (run peephole optimizers).
+
+3.11. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+Removed 0 unused cells and 2 unused wires.
+<suppressed ~1 debug messages>
+
+3.12. Executing ALUMACC pass (create $alu and $macc cells).
+Extracting $alu and $macc cells in module sort8_stable:
+  creating $macc model for $rtl/sort8_stable.v:448$add$235 ($add).
+  creating $macc model for $rtl/sort8_stable.v:448$add$234 ($add).
+  creating $macc model for $rtl/sort8_stable.v:448$add$233 ($add).
+  creating $macc model for $rtl/sort8_stable.v:448$add$232 ($add).
+  creating $macc model for $rtl/sort8_stable.v:448$add$231 ($add).
+  creating $macc model for $rtl/sort8_stable.v:448$add$230 ($add).
+  creating $macc model for $rtl/sort8_stable.v:448$add$229 ($add).
+  merging $macc model for $rtl/sort8_stable.v:448$add$229 into $rtl/sort8_stable.v:448$add$230.
+  merging $macc model for $rtl/sort8_stable.v:448$add$230 into $rtl/sort8_stable.v:448$add$231.
+  merging $macc model for $rtl/sort8_stable.v:448$add$231 into $rtl/sort8_stable.v:448$add$232.
+  merging $macc model for $rtl/sort8_stable.v:448$add$232 into $rtl/sort8_stable.v:448$add$233.
+  merging $macc model for $rtl/sort8_stable.v:448$add$233 into $rtl/sort8_stable.v:448$add$234.
+  merging $macc model for $rtl/sort8_stable.v:448$add$234 into $rtl/sort8_stable.v:448$add$235.
+  creating $macc cell for $rtl/sort8_stable.v:448$add$235: $auto$alumacc.cc:427:replace_macc$343
+  created 0 $alu and 1 $macc cells.
+Extracting $alu and $macc cells in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare:
+  creating $alu model for $rtl/sort8_stable.v:499$lt$101 ($lt): new $alu
+  creating $alu model for $rtl/sort8_stable.v:497$lt$99 ($lt): new $alu
+  creating $alu model for $rtl/sort8_stable.v:496$gt$98 ($gt): merged with $rtl/sort8_stable.v:497$lt$99.
+  creating $alu model for $rtl/sort8_stable.v:495$ne$96 ($ne): merged with $rtl/sort8_stable.v:497$lt$99.
+  creating $alu cell for $rtl/sort8_stable.v:497$lt$99, $rtl/sort8_stable.v:496$gt$98, $rtl/sort8_stable.v:495$ne$96: $auto$alumacc.cc:578:replace_alu$346
+  creating $alu cell for $rtl/sort8_stable.v:499$lt$101: $auto$alumacc.cc:578:replace_alu$359
+  created 2 $alu and 0 $macc cells.
+
+3.13. Executing SHARE pass (SAT-based resource sharing).
+
+3.14. Executing OPT pass (performing simple optimizations).
+
+3.14.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+<suppressed ~1 debug messages>
+
+3.14.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 58 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 19 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.14.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \sort8_stable..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Running muxtree optimizer on module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~48 debug messages>
+
+3.14.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \sort8_stable.
+  Optimizing cells in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+Performed a total of 0 changes.
+
+3.14.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 58 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 19 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.14.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.14.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+Removed 7 unused cells and 11 unused wires.
+<suppressed ~9 debug messages>
+
+3.14.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.14.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+3.14.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \sort8_stable..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Running muxtree optimizer on module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~48 debug messages>
+
+3.14.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \sort8_stable.
+  Optimizing cells in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+Performed a total of 0 changes.
+
+3.14.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 52 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 18 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.14.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.14.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+
+3.14.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.14.16. Finished fast OPT passes. (There is nothing left to do.)
+
+3.15. Executing MEMORY pass.
+
+3.15.1. Executing OPT_MEM pass (optimize memories).
+Performed a total of 0 transformations.
+
+3.15.2. Executing OPT_MEM_PRIORITY pass (removing unnecessary memory write priority relations).
+Performed a total of 0 transformations.
+
+3.15.3. Executing OPT_MEM_FEEDBACK pass (finding memory read-to-write feedback paths).
+
+3.15.4. Executing MEMORY_BMUX2ROM pass (converting muxes to ROMs).
+
+3.15.5. Executing MEMORY_DFF pass (merging $dff cells to $memrd).
+
+3.15.6. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+
+3.15.7. Executing MEMORY_SHARE pass (consolidating $memrd/$memwr cells).
+
+3.15.8. Executing OPT_MEM_WIDEN pass (optimize memories where all ports are wide).
+Performed a total of 0 transformations.
+
+3.15.9. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+
+3.15.10. Executing MEMORY_COLLECT pass (generating $mem cells).
+
+3.16. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+
+3.17. Executing OPT pass (performing simple optimizations).
+
+3.17.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+<suppressed ~4 debug messages>
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+<suppressed ~1 debug messages>
+
+3.17.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 49 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 18 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.17.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.17.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+Removed 0 unused cells and 3 unused wires.
+<suppressed ~1 debug messages>
+
+3.17.5. Finished fast OPT passes.
+
+3.18. Executing MEMORY_MAP pass (converting memories to logic and flip-flops).
+
+3.19. Executing OPT pass (performing simple optimizations).
+
+3.19.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.19.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 49 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 18 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.19.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \sort8_stable..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Running muxtree optimizer on module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~43 debug messages>
+
+3.19.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \sort8_stable.
+  Optimizing cells in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+Performed a total of 0 changes.
+
+3.19.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 49 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 18 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.19.6. Executing OPT_SHARE pass.
+
+3.19.7. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.19.8. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+
+3.19.9. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.19.10. Finished fast OPT passes. (There is nothing left to do.)
+
+3.20. Executing TECHMAP pass (map to technology primitives).
+
+3.20.1. Executing Verilog-2005 frontend: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\../share/yosys/techmap.v
+Parsing Verilog input from `E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\../share/yosys/techmap.v' to AST representation.
+Generating RTLIL representation for module `\_90_simplemap_bool_ops'.
+Generating RTLIL representation for module `\_90_simplemap_reduce_ops'.
+Generating RTLIL representation for module `\_90_simplemap_logic_ops'.
+Generating RTLIL representation for module `\_90_simplemap_compare_ops'.
+Generating RTLIL representation for module `\_90_simplemap_various'.
+Generating RTLIL representation for module `\_90_simplemap_registers'.
+Generating RTLIL representation for module `\_90_shift_ops_shr_shl_sshl_sshr'.
+Generating RTLIL representation for module `\_90_shift_shiftx'.
+Generating RTLIL representation for module `\_90_fa'.
+Generating RTLIL representation for module `\_90_lcu_brent_kung'.
+Generating RTLIL representation for module `\_90_alu'.
+Generating RTLIL representation for module `\_90_macc'.
+Generating RTLIL representation for module `\_90_alumacc'.
+Generating RTLIL representation for module `$__div_mod_u'.
+Generating RTLIL representation for module `$__div_mod_trunc'.
+Generating RTLIL representation for module `\_90_div'.
+Generating RTLIL representation for module `\_90_mod'.
+Generating RTLIL representation for module `$__div_mod_floor'.
+Generating RTLIL representation for module `\_90_divfloor'.
+Generating RTLIL representation for module `\_90_modfloor'.
+Generating RTLIL representation for module `\_90_pow'.
+Generating RTLIL representation for module `\_90_demux'.
+Generating RTLIL representation for module `\_90_lut'.
+Generating RTLIL representation for module `$connect'.
+Generating RTLIL representation for module `$input_port'.
+Successfully finished Verilog frontend.
+
+3.20.2. Continuing TECHMAP pass.
+Using template $paramod$a1bc51c02ce12ac21eb18988e83292af48ed7d72\_90_alu for cells of type $alu.
+Using extmapper simplemap for cells of type $not.
+Using extmapper simplemap for cells of type $reduce_and.
+Using extmapper simplemap for cells of type $or.
+Using template $paramod$78e969f2586efcf3a5b0b0440bcca0db83d5cca2\_90_alu for cells of type $alu.
+Using extmapper simplemap for cells of type $mux.
+Using extmapper simplemap for cells of type $logic_not.
+Using extmapper simplemap for cells of type $logic_and.
+Using extmapper simplemap for cells of type $xor.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000001000 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000001000 for cells of type $lcu.
+Using extmapper simplemap for cells of type $pos.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000000011 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000000011 for cells of type $lcu.
+Using extmapper simplemap for cells of type $and.
+Using extmapper simplemap for cells of type $adffe.
+Using extmapper simplemap for cells of type $reduce_bool.
+Using extmapper maccmap for cells of type $macc_v2.
+  add \out_record_r [19] (1 bits, unsigned)
+  add \out_record_r [39] (1 bits, unsigned)
+  add \out_record_r [59] (1 bits, unsigned)
+  add \out_record_r [79] (1 bits, unsigned)
+  add \out_record_r [99] (1 bits, unsigned)
+  add \out_record_r [119] (1 bits, unsigned)
+  add \out_record_r [139] (1 bits, unsigned)
+  add \out_record_r [159] (1 bits, unsigned)
+  packed 3 (3) bits / 3 words into adder tree
+Using extmapper simplemap for cells of type $logic_or.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000000001 for cells of type $fa.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000000010 for cells of type $fa.
+Using template $paramod$740b056ede97228d3eae64ea2fdc81f0a33e0fe7\_90_alu for cells of type $alu.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000000100 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000000100 for cells of type $lcu.
+No more expansions possible.
+<suppressed ~589 debug messages>
+
+3.21. Executing OPT pass (performing simple optimizations).
+
+3.21.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+<suppressed ~45 debug messages>
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+<suppressed ~50 debug messages>
+
+3.21.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 507 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 136 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 133 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 132 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+<suppressed ~12 debug messages>
+Removed a total of 4 cells.
+
+3.21.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.21.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+Removed 22 unused cells and 165 unused wires.
+<suppressed ~24 debug messages>
+
+3.21.5. Finished fast OPT passes.
+
+3.22. Executing ABC pass (technology mapping using ABC).
+
+3.22.1. Summary of detected clock domains:
+  504 cells in clk=\clk, en=$auto$simple.cc:213:make_patterns_logic$336, arst=!\rst_n, srst={ }
+
+3.22.2. Extracting gate netlist of module `\sort8_stable' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \clk, enabled by $auto$simple.cc:213:make_patterns_logic$336, asynchronously reset by !\rst_n
+
+3.22.3. Summary of detected clock domains:
+  113 cells in clk={ }, en={ }, arst={ }, srst={ }
+
+3.22.4. Extracting gate netlist of module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare' to `<abc-temp-dir>/input.blif'..
+No matching clock domain found. Not extracting any FF cells.
+
+3.22.4.1. Executed ABC.
+Extracted 319 gates and 619 wires to a netlist network with 299 inputs and 295 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+3.22.4.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:      291
+ABC RESULTS:            ANDNOT cells:        4
+ABC RESULTS:               MUX cells:        1
+ABC RESULTS:              NAND cells:        6
+ABC RESULTS:               NOT cells:        1
+ABC RESULTS:                OR cells:        2
+ABC RESULTS:             ORNOT cells:        2
+ABC RESULTS:              XNOR cells:        3
+ABC RESULTS:               XOR cells:        8
+ABC RESULTS:        internal signals:       25
+ABC RESULTS:           input signals:      299
+ABC RESULTS:          output signals:      295
+Removing temp directory.
+
+3.22.4.1. Executed ABC.
+Extracted 113 gates and 155 wires to a netlist network with 41 inputs and 40 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: ======== ABC command line "source <abc-temp-dir>/abc.script"
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_library <abc-temp-dir>/stdcells.genlib 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+
+3.22.4.2. Re-integrating ABC results.
+ABC RESULTS:               AND cells:       20
+ABC RESULTS:            ANDNOT cells:        2
+ABC RESULTS:               MUX cells:       39
+ABC RESULTS:              NAND cells:       14
+ABC RESULTS:                OR cells:        2
+ABC RESULTS:             ORNOT cells:       21
+ABC RESULTS:              XNOR cells:        2
+ABC RESULTS:        internal signals:       74
+ABC RESULTS:           input signals:       41
+ABC RESULTS:          output signals:       40
+Removing temp directory.
+Removing global temp directory.
+
+3.23. Executing OPT pass (performing simple optimizations).
+
+3.23.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module sort8_stable.
+Optimizing module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare.
+
+3.23.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\sort8_stable'.
+Computing hashes of 503 cells of `\sort8_stable'.
+Finding duplicate cells in `\sort8_stable'.
+Finding identical cells in module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Computing hashes of 100 cells of `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Finding duplicate cells in `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Removed a total of 0 cells.
+
+3.23.3. Executing OPT_DFF pass (perform DFF optimizations).
+
+3.23.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \sort8_stable..
+Finding unused cells or wires in module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare..
+Removed 0 unused cells and 733 unused wires.
+<suppressed ~3 debug messages>
+
+3.23.5. Finished fast OPT passes.
+
+3.24. Executing HIERARCHY pass (managing design hierarchy).
+Attribute `top' found on module `sort8_stable'. Setting top module to sort8_stable.
+
+3.24.1. Analyzing design hierarchy..
+Top module:  \sort8_stable
+Used module:     $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+
+3.24.2. Analyzing design hierarchy..
+Top module:  \sort8_stable
+Used module:     $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+Removed 0 unused modules.
+
+3.25. Printing statistics.
+
+=== sort8_stable ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       53 wires
+     1973 wire bits
+       28 public wires
+     1789 public wire bits
+       15 ports
+      307 port bits
+      479 cells
+        4   $_ANDNOT_
+      291   $_AND_
+      161   $_DFFE_PN0P_
+        1   $_MUX_
+        6   $_NAND_
+        1   $_NOT_
+        2   $_ORNOT_
+        2   $_OR_
+        3   $_XNOR_
+        8   $_XOR_
+       24 submodules
+       24   $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+
+=== $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       74 wires
+      206 wire bits
+       14 public wires
+      146 public wire bits
+        5 ports
+       81 port bits
+      100 cells
+        2   $_ANDNOT_
+       20   $_AND_
+       39   $_MUX_
+       14   $_NAND_
+       21   $_ORNOT_
+        2   $_OR_
+        2   $_XNOR_
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+     2879 sort8_stable
+      100 $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+
+        +----------Count including submodules.
+        | 
+     1829 wires
+     6917 wire bits
+      364 public wires
+     5293 public wire bits
+      135 ports
+     2251 port bits
+        - memories
+        - memory bits
+        - processes
+     2879 cells
+       52   $_ANDNOT_
+      771   $_AND_
+      161   $_DFFE_PN0P_
+      937   $_MUX_
+      342   $_NAND_
+        1   $_NOT_
+      506   $_ORNOT_
+       50   $_OR_
+       51   $_XNOR_
+        8   $_XOR_
+       24 submodules
+       24   $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+
+3.26. Executing CHECK pass (checking for obvious problems).
+Checking module sort8_stable...
+Checking module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare...
+Found and reported 0 problems.
+
+4. Executing CHECK pass (checking for obvious problems).
+Checking module sort8_stable...
+Checking module $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare...
+Found and reported 0 problems.
+
+5. Printing statistics.
+
+=== sort8_stable ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       53 wires
+     1973 wire bits
+       28 public wires
+     1789 public wire bits
+       15 ports
+      307 port bits
+      479 cells
+        4   $_ANDNOT_
+      291   $_AND_
+      161   $_DFFE_PN0P_
+        1   $_MUX_
+        6   $_NAND_
+        1   $_NOT_
+        2   $_ORNOT_
+        2   $_OR_
+        3   $_XNOR_
+        8   $_XOR_
+       24 submodules
+       24   $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+
+=== $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       74 wires
+      206 wire bits
+       14 public wires
+      146 public wire bits
+        5 ports
+       81 port bits
+      100 cells
+        2   $_ANDNOT_
+       20   $_AND_
+       39   $_MUX_
+       14   $_NAND_
+       21   $_ORNOT_
+        2   $_OR_
+        2   $_XNOR_
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        | 
+     2879 sort8_stable
+      100 $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+
+        +----------Count including submodules.
+        | 
+     1829 wires
+     6917 wire bits
+      364 public wires
+     5293 public wire bits
+      135 ports
+     2251 port bits
+        - memories
+        - memory bits
+        - processes
+     2879 cells
+       52   $_ANDNOT_
+      771   $_AND_
+      161   $_DFFE_PN0P_
+      937   $_MUX_
+      342   $_NAND_
+        1   $_NOT_
+      506   $_ORNOT_
+       50   $_OR_
+       51   $_XNOR_
+        8   $_XOR_
+       24 submodules
+       24   $paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare
+
+6. Executing JSON backend.
+
+7. Executing Verilog backend.
+
+7.1. Executing BMUXMAP pass.
+
+7.2. Executing DEMUXMAP pass.
+Dumping module `$paramod$f762574675f3d603719b27c0c6d8aaf663570839\sort8_compare'.
+Dumping module `\sort8_stable'.
+
+End of script. Logfile hash: 0ab7405cc9
+Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)
+Time spent: 1% 23x opt_expr (0 sec), 1% 20x opt_clean (0 sec), ...
+
+[stderr]

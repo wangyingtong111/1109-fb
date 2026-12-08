@@ -1,0 +1,17 @@
+Question 74954 verification environment
+Date: 2026-12-09 Asia/Shanghai
+
+Python:
+Python 3.12.14 (workspace .venv)
+
+Icarus Verilog:
+Icarus Verilog version 14.0 (devel) (s20260301-1427-g70e06496c-dirty)
+
+Yosys:
+Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)
+
+Reproduction commands:
+  ..\.venv\Scripts\python.exe -B verify_sort8.py
+  iverilog -g2012 -Wall -o build/sort8_sim.vvp rtl/sort8_stable.v tb_sort8_stable.v
+  vvp build/sort8_sim.vvp
+  yosys -Q -s synth_check.ys

@@ -1,0 +1,67 @@
+{
+  "question_id": "74954",
+  "rtl": "sort8_stable\\rtl\\sort8_stable.v",
+  "testbench_generated": "sort8_stable\\tb_sort8_stable.v",
+  "python_cases": 22,
+  "directed_direction_runs": 44,
+  "network": {
+    "lanes": 8,
+    "comparator_count": 24,
+    "stage_count": 6,
+    "topology_permutation_checked": true,
+    "rtl_audit": {
+      "top_module": "sort8_stable",
+      "module_definitions": [
+        "sort8_stable",
+        "sort8_compare"
+      ],
+      "comparator_module_definitions": 1,
+      "comparator_instances": 24,
+      "named_stage_instances": 24,
+      "direction_connections": 24,
+      "direction_specific_modules": [],
+      "single_shared_network": true
+    }
+  },
+  "simulation": {
+    "returncode": 0,
+    "lane_observation_lines": 400,
+    "lane_checks": 448,
+    "markers_verified": 15
+  },
+  "synthesis": {
+    "returncode": 0,
+    "select_assert_none_dlatch": true,
+    "latch_cells_in_json": [],
+    "json_modules": [
+      "$paramod$f762574675f3d603719b27c0c6d8aaf663570839\\sort8_compare",
+      "sort8_stable"
+    ],
+    "top_cell_count": 503,
+    "comparator_cells_in_top": 24,
+    "top_cell_types": [
+      "$_ANDNOT_",
+      "$_AND_",
+      "$_DFFE_PN0P_",
+      "$_MUX_",
+      "$_NAND_",
+      "$_NOT_",
+      "$_ORNOT_",
+      "$_OR_",
+      "$_XNOR_",
+      "$_XOR_",
+      "$paramod$f762574675f3d603719b27c0c6d8aaf663570839\\sort8_compare"
+    ]
+  },
+  "checks": {
+    "stable_equal_key_order": true,
+    "sparse_far_slot_labels": true,
+    "empty_after_valid": true,
+    "full_width_extrema": true,
+    "pause_holds_previous_result": true,
+    "resume_one_frame_per_cycle": true,
+    "no_latches_yosys_assert": true,
+    "single_shared_direction_network": true
+  }
+}
+ALL_CHECKS_PASSED
