@@ -1,12 +1,14 @@
 import sys
 import threading
 import subprocess
+from typing import Dict, Optional, Tuple
 
 from coqpyt.lsp.structs import *
 from coqpyt.lsp.json_rpc_endpoint import JsonRpcEndpoint
 from coqpyt.lsp.endpoint import LspEndpoint
 from coqpyt.lsp.client import LspClient
 from coqpyt.coq.lsp.structs import *
+from coqpyt.coq.goal_cache import GoalCache
 
 
 class CoqLspClient(LspClient):
@@ -33,6 +35,8 @@ class CoqLspClient(LspClient):
         coq_lsp: str = "coq-lsp",
         coq_lsp_options: Tuple[str] = None,
         init_options: Dict = __DEFAULT_INIT_OPTIONS,
+        goal_cache_size: Optional[int] = 256,
+        goal_cache_entries_per_document: Optional[int] = 64,
     ):
         """Creates a CoqLspClient
 
@@ -61,6 +65,11 @@ class CoqLspClient(LspClient):
                         Defaults to 1.
         """
         self.file_progress: Dict[str, List[CoqFileProgressParams]] = {}
+        self.goal_cache = GoalCache(
+            max_entries=goal_cache_size,
+            max_entries_per_document=goal_cache_entries_per_document,
+        )
+        self._document_versions: Dict[str, int] = {}
 
         if sys.platform.startswith("linux"):
             command = f"ulimit -v {memory_limit}; {coq_lsp}"
@@ -136,6 +145,10 @@ class CoqLspClient(LspClient):
         Args:
             textDocument (TextDocumentItem): Text document to open
         """
+        self._document_versions[textDocument.uri] = textDocument.version
+        # Re-opening a URI starts a fresh document history.  Cached answers
+        # from a previous open must not be attributed to the new document.
+        self.goal_cache.close_document(textDocument.uri)
         self.lsp_endpoint.diagnostics[textDocument.uri] = []
         super().didOpen(textDocument)
         self.__wait_for_operation()
@@ -151,23 +164,69 @@ class CoqLspClient(LspClient):
             textDocument (VersionedTextDocumentIdentifier): Text document changed.
             contentChanges (list[TextDocumentContentChangeEvent]): Changes made.
         """
+        self._document_versions[textDocument.uri] = textDocument.version
         self.lsp_endpoint.diagnostics[textDocument.uri] = []
         super().didChange(textDocument, contentChanges)
         self.__wait_for_operation()
 
+    def didClose(self, textDocument: TextDocumentIdentifier):
+        """Close one document without affecting other open documents."""
+        self._document_versions.pop(textDocument.uri, None)
+        self.goal_cache.close_document(textDocument.uri)
+        return super().didClose(textDocument)
+
     def proof_goals(
-        self, textDocument: TextDocumentIdentifier, position: Position
+        self,
+        textDocument: TextDocumentIdentifier,
+        position: Position,
+        version: Optional[int] = None,
+        use_cache: bool = True,
     ) -> Optional[GoalAnswer]:
         """Get proof goals and relevant information at a position.
 
         Args:
             textDocument (TextDocumentIdentifier): Text document to consider.
             position (Position): Position used to get the proof goals.
+            version (Optional[int]): Document version the caller observed.  If
+                omitted, the version recorded by didOpen/didChange is used.
+            use_cache (bool): Whether a previously observed exact version may
+                be returned.  Internal callers that are populating a cache
+                layer can disable it to avoid re-entering the same cache.
 
         Returns:
             GoalAnswer: Contains the goals at a position, messages associated
                 to the position and if errors exist, the top error at the position.
         """
+        uri = textDocument.uri
+        if not use_cache:
+            return self.proof_goals_raw(textDocument, position)
+
+        request_version = (
+            self._document_versions.get(uri) if version is None else version
+        )
+
+        def loader():
+            return self.proof_goals_raw(textDocument, position)
+
+        if request_version is None:
+            answer = loader()
+            if answer is not None and getattr(answer, "textDocument", None):
+                response_version = getattr(answer.textDocument, "version", 0)
+                self.goal_cache.put(uri, response_version, position, answer)
+            return answer
+
+        return self.goal_cache.get_or_load(
+            uri,
+            request_version,
+            position,
+            loader,
+            current_version=self._document_versions.get(uri),
+        )
+
+    def proof_goals_raw(
+        self, textDocument: TextDocumentIdentifier, position: Position
+    ) -> Optional[GoalAnswer]:
+        """Issue a goal request without consulting the cache."""
         result_dict = self.lsp_endpoint.call_method(
             "proof/goals", textDocument=textDocument, position=position
         )

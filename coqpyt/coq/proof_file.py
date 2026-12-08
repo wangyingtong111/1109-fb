@@ -5,6 +5,7 @@ import tempfile
 import shutil
 import pickle
 import uuid
+import time
 from functools import lru_cache
 from typing import Optional, Tuple, Union, List, Dict
 
@@ -18,7 +19,15 @@ from coqpyt.lsp.structs import (
 )
 from coqpyt.coq.lsp.structs import Result, Query, Range, GoalAnswer, Position
 from coqpyt.coq.lsp.client import CoqLspClient
-from coqpyt.coq.structs import TermType, Step, Term, ProofStep, ProofTerm
+from coqpyt.coq.structs import (
+    TermType,
+    Step,
+    Term,
+    ProofStep,
+    ProofTerm,
+    GoalObservation,
+)
+from coqpyt.coq.goal_cache import GoalCache
 from coqpyt.coq.exceptions import *
 from coqpyt.coq.changes import *
 from coqpyt.coq.context import FileContext
@@ -329,6 +338,8 @@ class ProofFile(CoqFile):
         coqtop: str = "coqtop",
         error_mode: str = "strict",
         use_disk_cache: bool = False,
+        goal_cache_size: Optional[int] = 256,
+        goal_cache_entries_per_document: Optional[int] = 64,
     ):
         """Creates a ProofFile.
 
@@ -354,6 +365,11 @@ class ProofFile(CoqFile):
                 loaded from the cache if their corresponing library (file) has the same text.
                 Note that caching only depends on the text of the file, so if the Coq version changes,
                 or the version of coqpyt changes, the cache should be deleted.
+            goal_cache_size (Optional[int], optional): Maximum number of historical
+                goal answers retained across all documents. Defaults to 256.
+            goal_cache_entries_per_document (Optional[int], optional): Maximum
+                number of historical goal answers retained per document. Defaults
+                to 64. Set either value to None to disable that bound.
         """
         if not os.path.isabs(file_path):
             file_path = os.path.abspath(file_path)
@@ -367,6 +383,12 @@ class ProofFile(CoqFile):
             coqtop=coqtop,
             coq_lsp_options=coq_lsp_options,
         )
+        self.coq_lsp_client.goal_cache = GoalCache(
+            max_entries=goal_cache_size,
+            max_entries_per_document=goal_cache_entries_per_document,
+        )
+        self.__goal_cache = self.coq_lsp_client.goal_cache
+        self.__goal_uri = f"file://{self._path}"
         self.__aux_file = _AuxFile(
             file_path,
             timeout=self.timeout,
@@ -537,7 +559,9 @@ class ProofFile(CoqFile):
             open_index = -1 if open_index is None else open_index
             open_proof = self.__open_proofs.pop(open_index)
             # The goals will be loaded if used (Lazy Loading)
-            open_proof.steps.append(ProofStep(step, self.__goals, []))
+            open_proof.steps.append(
+                ProofStep(step, self.__lazy_goals(step, step.ast.range.start), [])
+            )
             self.__proofs.insert(index, open_proof)
 
     def __handle_proof_step(self, step: Step, undo: bool = False):
@@ -546,7 +570,9 @@ class ProofFile(CoqFile):
         else:
             context = self.__step_context(step)
             # The goals will be loaded if used (Lazy Loading)
-            self.__open_proofs[-1].steps.append(ProofStep(step, self.__goals, context))
+            self.__open_proofs[-1].steps.append(
+                ProofStep(step, self.__lazy_goals(step, step.ast.range.start), context)
+            )
 
     def __handle_proof_term(
         self, step: Step, index: Optional[int] = None, undo: bool = False
@@ -621,8 +647,11 @@ class ProofFile(CoqFile):
         self.__aux_file.didChange()
         context = self.__step_context(self.steps[step_index])
 
-        # The goals will be loaded if used (Lazy Loading)
-        goals = self.__goals
+        # The goals will be loaded if used, but the observation remains
+        # anchored to this document version even if the file is edited later.
+        goals = self.__lazy_goals(
+            self.steps[step_index], self.steps[step_index].ast.range.start
+        )
         return ProofStep(self.steps[step_index], goals, context)
 
     def __update_libraries(self):
@@ -699,7 +728,7 @@ class ProofFile(CoqFile):
         # Handles case where Qed is added
         if self.context.is_end_proof(step):
             # This is not outside of the ifs for performance reasons
-            goals = self.__goals(step.ast.range.end)
+            goals = self.__goals(step.ast.range.end, version=self.version)
             index = self.__find_proof_index(step)
             open_index = self.__find_open_proof_index(step) - 1
             self.__handle_end_proof(step, index=index, open_index=open_index)
@@ -709,7 +738,7 @@ class ProofFile(CoqFile):
         # Allows to add open proofs
         elif self.context.is_proof_term(step):
             # This is not outside of the ifs for performance reasons
-            goals = self.__goals(step.ast.range.end)
+            goals = self.__goals(step.ast.range.end, version=self.version)
             if self.__in_proof(goals):
                 index = self.__find_open_proof_index(step)
                 self.__handle_proof_term(step, index=index)
@@ -717,12 +746,6 @@ class ProofFile(CoqFile):
         elif optional is not None:
             proof, _, prev = optional
             proof.steps.insert(prev + 1, self.__get_step(index))
-            # We should change the goals of all the steps in the same proof
-            # after the one that was changed
-            # NOTE: We assume the proofs and steps are in the order they are written
-            for e in range(prev + 2, len(proof.steps)):
-                # The goals will be loaded if used (Lazy Loading)
-                proof.steps[e].goals = self.__goals
             if prev + 1 < self.steps_taken:
                 # This will force current_goals to refresh if used
                 self.__last_end_pos = None
@@ -749,9 +772,6 @@ class ProofFile(CoqFile):
                 self.__handle_proof_term(step, index=proof_index, undo=True)
             else:
                 proof.steps.pop(i)
-                for e in range(i, len(proof.steps)):
-                    # The goals will be loaded if used (Lazy Loading)
-                    proof.steps[e].goals = self.__goals
                 if i <= self.steps_taken:
                     # This will force current_goals to refresh if used
                     self.__last_end_pos = None
@@ -789,13 +809,66 @@ class ProofFile(CoqFile):
                     deletes.append(i)
         return adds, deletes, new_steps_taken
 
-    def __goals(self, end_pos: Position):
-        uri = f"file://{self._path}"
+    def __refresh_goal_views(self):
+        """Give every live proof step an observation for the new version.
+
+        Old ProofStep objects are replaced rather than mutated.  A caller that
+        kept a proof record from before an edit therefore continues to see the
+        exact goals it observed (or an explicit stale-version error), while
+        the file's live proof list describes the newly edited document.
+        """
+        for proof in self.__proofs + self.__open_proofs:
+            for i, proof_step in enumerate(proof.steps):
+                proof.steps[i] = proof_step.with_goals(
+                    self.__lazy_goals(
+                        proof_step.step,
+                        proof_step.ast.range.start,
+                        self.version,
+                    )
+                )
+
+    def __goals_raw(self, end_pos: Position):
+        """Ask coq-lsp without consulting the goal cache."""
+        uri = self.__goal_uri
         try:
+            raw = getattr(self.coq_lsp_client, "proof_goals_raw", None)
+            if raw is not None:
+                return raw(TextDocumentIdentifier(uri), end_pos)
             return self.coq_lsp_client.proof_goals(TextDocumentIdentifier(uri), end_pos)
         except Exception as e:
             self._handle_exception(e)
             raise e
+
+    def __goals(self, end_pos: Position, version: Optional[int] = None):
+        if version is None:
+            version = self.version
+        return self.__goal_cache.get_or_load(
+            self.__goal_uri,
+            version,
+            end_pos,
+            lambda: self.__goals_raw(end_pos),
+            current_version=self.version,
+        )
+
+    def __lazy_goals(
+        self,
+        step: Optional[Step],
+        end_pos: Optional[Position] = None,
+        version: Optional[int] = None,
+    ) -> GoalObservation:
+        if end_pos is None:
+            if step is None:
+                raise ValueError("A step or position is required for goal observation")
+            end_pos = step.ast.range.start
+        if version is None:
+            version = self.version
+        return self.__goal_cache.observation(
+            self.__goal_uri,
+            version,
+            end_pos,
+            lambda: self.__goals_raw(end_pos),
+            current_version=lambda: self.version,
+        )
 
     def __in_proof(self, goals: Optional[GoalAnswer]):
         return goals is not None and goals.goals is not None
@@ -826,6 +899,88 @@ class ProofFile(CoqFile):
             self.context.is_end_proof(proof.steps[-1].step)
             and "Admitted" not in proof.steps[-1].step.short_text
         )
+
+    @property
+    def goal_cache(self) -> GoalCache:
+        """The bounded cache holding exact historical goal observations."""
+        return self.__goal_cache
+
+    def observe_goals(
+        self,
+        position: Optional[Position] = None,
+        step: Optional[ProofStep] = None,
+        version: Optional[int] = None,
+        resolve: bool = False,
+    ) -> GoalObservation:
+        """Record a goal query tied to a document version and position.
+
+        The returned observation is resolved lazily.  It is safe to keep the
+        observation after editing the proof: if its exact version is still in
+        the cache the original answer is returned, otherwise resolving raises
+        :class:`StaleGoalException`.  It will never resolve against a newer
+        document that merely happens to contain the same line/column.
+
+        If ``resolve`` is true, the answer is fetched now, before a later edit
+        can make the version unavailable.  :meth:`snapshot_goals` is the eager
+        shorthand.
+        """
+        if step is not None:
+            if step.observation is not None:
+                observation = step.observation
+                if observation.requested_at is None:
+                    observation.requested_at = time.time()
+                if resolve:
+                    observation.resolve()
+                return observation.pin()
+            if position is None:
+                concrete = step._goals
+                position = getattr(
+                    concrete,
+                    "observation_position",
+                    step.ast.range.start,
+                )
+            if version is None:
+                version = getattr(step, "observed_version", None)
+        if position is None:
+            if self.steps_taken == len(self.steps):
+                position = self.prev_step.ast.range.end
+            else:
+                position = self.curr_step.ast.range.start
+        if version is None:
+            version = self.version
+
+        observation = self.__lazy_goals(None, position, version)
+        if observation.requested_at is None:
+            observation.requested_at = time.time()
+        if resolve:
+            observation.resolve()
+        return observation.pin()
+
+    get_goal_observation = observe_goals
+
+    def snapshot_goals(
+        self,
+        position: Optional[Position] = None,
+        step: Optional[ProofStep] = None,
+        version: Optional[int] = None,
+    ) -> GoalObservation:
+        """Resolve and retain an exact goal record before further edits."""
+        return self.observe_goals(
+            position=position, step=step, version=version, resolve=True
+        )
+
+    def goals_at(
+        self,
+        position: Position,
+        version: Optional[int] = None,
+    ) -> GoalAnswer:
+        """Return the exact goals observed at ``position`` in ``version``."""
+        if version is None:
+            version = self.version
+        return self.__goals(position, version=version)
+
+    def clear_goal_cache(self):
+        self.__goal_cache.clear_document(self.__goal_uri)
 
     @staticmethod
     def set_library_cache_size(size: Optional[int]):
@@ -1004,6 +1159,7 @@ class ProofFile(CoqFile):
             self.__local_exec()  # Execute added step
             self.__add_step(previous_step_index + 1)
             self.__local_exec(n_steps)  # Execute until starting point
+        self.__refresh_goal_views()
 
     def delete_step(self, step_index: int) -> None:
         deleted = self.steps[step_index]  # Get step before deletion
@@ -1013,6 +1169,7 @@ class ProofFile(CoqFile):
         self._make_change(self._delete_step, step_index)
         if processed:
             self.__delete_step(deleted)
+        self.__refresh_goal_views()
 
     def change_steps(self, changes: List[CoqChange]):
         adds, deletes, new_steps_taken = self.__get_changes_data(changes)
@@ -1040,8 +1197,10 @@ class ProofFile(CoqFile):
         for add in adds:
             self.__add_step(add)
         self.__local_exec(new_steps_taken - self.steps_taken)
+        self.__refresh_goal_views()
 
     def close(self):
+        self.__goal_cache.close_document(self.__goal_uri)
         super().close()
         self.__aux_file.close()
 

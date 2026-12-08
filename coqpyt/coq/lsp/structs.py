@@ -135,6 +135,16 @@ class GoalAnswer(object):
 
         return res
 
+    @property
+    def version(self):
+        """The document version reported by coq-lsp for this answer."""
+        return getattr(self.textDocument, "version", None)
+
+    @property
+    def uri(self):
+        """The document URI reported by coq-lsp for this answer."""
+        return getattr(self.textDocument, "uri", None)
+
     @staticmethod
     def parse(goal_answer) -> Optional["GoalAnswer"]:
         goal_answer["textDocument"] = VersionedTextDocumentIdentifier(
