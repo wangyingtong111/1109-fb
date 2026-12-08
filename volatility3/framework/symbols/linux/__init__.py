@@ -8,7 +8,16 @@ import contextlib
 import functools
 import logging
 from abc import ABC, abstractmethod
-from typing import List, Tuple, Optional, Union, Dict, Generator, Iterator
+from typing import (
+    Callable,
+    List,
+    Tuple,
+    Optional,
+    Union,
+    Dict,
+    Generator,
+    Iterator,
+)
 
 import volatility3.framework.symbols.linux.utilities.modules as linux_utilities_modules
 from volatility3 import framework
@@ -100,10 +109,11 @@ class LinuxKernelIntermedSymbols(intermed.IntermediateSymbolTable):
 class LinuxUtilities(interfaces.configuration.VersionableInterface):
     """Class with multiple useful linux functions."""
 
-    _version = (2, 4, 0)
+    _version = (2, 5, 0)
     _required_framework_version = (2, 0, 0)
     deleted = "(deleted)"
     smear = "<potentially smeared>"
+    unknown = "<unknown>"
 
     framework.require_interface_version(*_required_framework_version)
 
@@ -174,11 +184,16 @@ class LinuxUtilities(interfaces.configuration.VersionableInterface):
         inode = dentry.d_inode
         path_reversed = []
         smeared = False
-        while (
-            dentry
-            and dentry.is_readable()
-            and (dentry != rdentry or not vfsmnt.is_equal(rmnt))
-        ):
+        unknown = False
+        while dentry and (dentry != rdentry or not vfsmnt.is_equal(rmnt)):
+            if not dentry.is_readable():
+                # A dentry in the chain cannot be read. The confirmed file
+                # object is still reported, but the remaining path components
+                # (those closest to the root) are unknown. This must not be
+                # confused with a deleted file or with a complete path.
+                unknown = True
+                break
+
             if dentry == vfsmnt.get_mnt_root() or dentry.is_root():
                 # Escaped?
                 if dentry != vfsmnt.get_mnt_root():
@@ -204,11 +219,13 @@ class LinuxUtilities(interfaces.configuration.VersionableInterface):
             dentry = parent
 
         path = "/" + "/".join(reversed(path_reversed))
+        if unknown:
+            path = f"{LinuxUtilities.unknown} {path}"
         if smeared:
             # if there is smear the missing dname will be empty. e.g. if the normal
             # path would be /foo/bar/baz, but bar is missing due to smear the results
             # returned here will show /foo//baz. Note the // for the missing dname.
-            return f"{LinuxUtilities.smear} {path}"
+            path = f"{LinuxUtilities.smear} {path}"
 
         if inode and inode.is_readable() and inode.is_valid() and inode.i_nlink == 0:
             path = f" {path} {LinuxUtilities.deleted}"
@@ -362,7 +379,28 @@ class LinuxUtilities(interfaces.configuration.VersionableInterface):
         symbol_table: str,
         task: interfaces.objects.ObjectInterface,
         files_only: bool = False,
+        fd_filter: Optional[Callable[[int], bool]] = None,
+        resolve_paths: bool = True,
     ):
+        """Enumerates the open file descriptors of a task
+
+        Args:
+            context: The context to retrieve required elements (layers, symbol tables) from
+            symbol_table: The name of the symbol table the task belongs to
+            task: The task_struct to enumerate file descriptors for
+            files_only: Only yield file descriptors of type file
+            fd_filter: An optional function which takes a file descriptor number and
+                returns True if this descriptor should be included. Descriptors that do
+                not match are skipped before the underlying file object is read, so the
+                memory read cost scales with the requested descriptors
+            resolve_paths: Resolve the full path of each file descriptor. When False,
+                the path is reported as None and no dentry tree is walked, which allows
+                obtaining the file objects' identity without parsing directory trees
+
+        Yields:
+            A tuple of the file descriptor number, the file object and its full path
+            (or None when resolve_paths is False)
+        """
         try:
             files = task.files
             fd_table = files.get_fds()
@@ -384,10 +422,16 @@ class LinuxUtilities(interfaces.configuration.VersionableInterface):
         )
 
         for fd_num, filp in enumerate(fds):
+            if fd_filter is not None and not fd_filter(fd_num):
+                continue
+
             if filp and filp.is_readable():
-                full_path = LinuxUtilities.path_for_file(
-                    context, task, filp, files_only
-                )
+                if resolve_paths:
+                    full_path = LinuxUtilities.path_for_file(
+                        context, task, filp, files_only
+                    )
+                else:
+                    full_path = None
 
                 yield fd_num, filp, full_path
 

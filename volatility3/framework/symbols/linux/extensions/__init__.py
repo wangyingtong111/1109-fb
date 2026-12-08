@@ -1549,6 +1549,17 @@ class struct_file(objects.StructType):
 
         raise AttributeError("Unable to find file -> dentry")
 
+    def get_file_position(self) -> Optional[int]:
+        """Returns the current file offset (f_pos) of this open file description.
+
+        Descriptors that are copies of the same open (e.g. via dup or fork)
+        share the same file structure and therefore the same file offset.
+        """
+        if not self.has_member("f_pos"):
+            return None
+
+        return int(self.f_pos)
+
     def get_vfsmnt(self) -> interfaces.objects.ObjectInterface:
         """Returns the fs (vfsmount) where this file is mounted"""
         if self.has_member("f_path"):

@@ -4,12 +4,13 @@
 import logging
 import datetime
 import dataclasses
-from typing import List, Callable, Tuple, Iterable
+from typing import List, Callable, Optional, Tuple, Iterable
 
-from volatility3.framework import renderers, interfaces, constants
+from volatility3.framework import exceptions, renderers, interfaces, constants
 from volatility3.framework.configuration import requirements
 from volatility3.framework.interfaces import plugins
 from volatility3.framework.objects import utility
+from volatility3.framework.renderers import format_hints
 from volatility3.framework.symbols import linux
 from volatility3.plugins.linux import pslist
 from volatility3.plugins import timeliner
@@ -45,6 +46,33 @@ class FDUser:
 
 
 @dataclasses.dataclass
+class FDIdentity:
+    """FD identity representation, featuring augmented information and formatted fields.
+
+    This allows comparing open file descriptions within a single memory sample,
+    without resolving any path: descriptors sharing the same file address are
+    copies of the same open (and share the same file offset), while descriptors
+    with different file addresses but the same inode address are separate opens
+    of the same file.
+    """
+
+    task_tgid: int
+    task_tid: int
+    task_comm: str
+    fd_num: int
+    file_address: format_hints.Hex
+    dentry_address: format_hints.Hex = dataclasses.field(
+        default=renderers.NotAvailableValue()
+    )
+    inode_address: format_hints.Hex = dataclasses.field(
+        default=renderers.NotAvailableValue()
+    )
+    device: str = dataclasses.field(default=renderers.NotAvailableValue())
+    inode_num: int = dataclasses.field(default=renderers.NotAvailableValue())
+    file_position: int = dataclasses.field(default=renderers.NotAvailableValue())
+
+
+@dataclasses.dataclass
 class FDInternal:
     """FD internal representation containing only the core objects
 
@@ -54,7 +82,7 @@ class FDInternal:
     """
 
     task: interfaces.objects.ObjectInterface
-    fd_fields: Tuple[int, interfaces.objects.ObjectInterface, str]
+    fd_fields: Tuple[int, interfaces.objects.ObjectInterface, Optional[str]]
 
     def to_user(self) -> FDUser:
         """Augment the FD information to be presented to the user
@@ -105,12 +133,74 @@ class FDInternal:
 
         return fd_user
 
+    def to_identity(self) -> FDIdentity:
+        """Augment the FD identity information to be presented to the user
+
+        This only reads the file object itself and the objects it directly
+        points to. In particular, it doesn't walk any dentry tree, so the
+        identity of a descriptor can be obtained without parsing the
+        directory trees of all processes.
+
+        Returns:
+            A FDIdentity dataclass
+        """
+        # Ensure all types are atomic immutable. Otherwise, astuple() will take a long
+        # time doing a deepcopy of the Volatility objects.
+        task_tgid = int(self.task.tgid)
+        task_tid = int(self.task.pid)
+        task_comm = utility.array_to_string(self.task.comm)
+        fd_num, filp, _full_path = self.fd_fields
+        fd_num = int(fd_num)
+
+        try:
+            dentry_ptr = filp.get_dentry()
+            if dentry_ptr and dentry_ptr.is_readable():
+                dentry_address = format_hints.Hex(int(dentry_ptr))
+            else:
+                dentry_address = renderers.NotAvailableValue()
+        except exceptions.InvalidAddressException:
+            dentry_address = renderers.NotAvailableValue()
+
+        inode = filp.get_inode()
+        if inode:
+            inode_address = format_hints.Hex(inode.vol.offset)
+            inode_num = int(inode.i_ino)
+            superblock_ptr = inode.i_sb
+            if superblock_ptr and superblock_ptr.is_readable():
+                device = f"{superblock_ptr.major}:{superblock_ptr.minor}"
+            else:
+                device = renderers.NotAvailableValue()
+        else:
+            inode_address = renderers.NotAvailableValue()
+            inode_num = renderers.NotAvailableValue()
+            device = renderers.NotAvailableValue()
+
+        try:
+            file_position = filp.get_file_position()
+        except exceptions.InvalidAddressException:
+            file_position = None
+        if file_position is None:
+            file_position = renderers.NotAvailableValue()
+
+        return FDIdentity(
+            task_tgid=task_tgid,
+            task_tid=task_tid,
+            task_comm=task_comm,
+            fd_num=fd_num,
+            file_address=format_hints.Hex(int(filp)),
+            dentry_address=dentry_address,
+            inode_address=inode_address,
+            device=device,
+            inode_num=inode_num,
+            file_position=file_position,
+        )
+
 
 class Lsof(plugins.PluginInterface, timeliner.TimeLinerInterface):
     """Lists open files for each processes."""
 
     _required_framework_version = (2, 0, 0)
-    _version = (2, 1, 0)
+    _version = (2, 2, 0)
 
     @classmethod
     def get_requirements(cls) -> List[interfaces.configuration.RequirementInterface]:
@@ -129,7 +219,7 @@ class Lsof(plugins.PluginInterface, timeliner.TimeLinerInterface):
                 version=(1, 0, 0),
             ),
             requirements.VersionRequirement(
-                name="linuxutils", component=linux.LinuxUtilities, version=(2, 0, 0)
+                name="linuxutils", component=linux.LinuxUtilities, version=(2, 5, 0)
             ),
             requirements.ListRequirement(
                 name="pid",
@@ -137,9 +227,26 @@ class Lsof(plugins.PluginInterface, timeliner.TimeLinerInterface):
                 element_type=int,
                 optional=True,
             ),
+            requirements.ListRequirement(
+                name="fd",
+                description="Filter on specific file descriptor numbers",
+                element_type=int,
+                optional=True,
+            ),
             requirements.BooleanRequirement(
                 name="files_only",
                 description="Include only file descriptors of type file",
+                optional=True,
+                default=False,
+            ),
+            requirements.BooleanRequirement(
+                name="identity",
+                description=(
+                    "Show the open file identity (file, dentry and inode addresses, "
+                    "device, inode number and file offset) instead of resolving paths. "
+                    "This allows comparing open file descriptions within a single "
+                    "memory sample without parsing the directory trees"
+                ),
                 optional=True,
                 default=False,
             ),
@@ -152,6 +259,8 @@ class Lsof(plugins.PluginInterface, timeliner.TimeLinerInterface):
         vmlinux_module_name: str,
         filter_func: Callable[[int], bool] = lambda _: False,
         include_files_only: bool = False,
+        fd_filter: Optional[Callable[[int], bool]] = None,
+        resolve_paths: bool = True,
     ) -> Iterable[FDInternal]:
         """Enumerates open file descriptors in tasks
 
@@ -160,6 +269,10 @@ class Lsof(plugins.PluginInterface, timeliner.TimeLinerInterface):
             vmlinux_module_name: The name of the kernel module on which to operate
             filter_func: A function which takes a process object and returns True if the process
                 should be ignored/filtered
+            fd_filter: An optional function which takes a file descriptor number and
+                returns True if this descriptor should be included
+            resolve_paths: Resolve the full path of each file descriptor. When False,
+                no dentry tree is walked and the path is reported as None
 
         Yields:
             A FDInternal object
@@ -174,48 +287,83 @@ class Lsof(plugins.PluginInterface, timeliner.TimeLinerInterface):
                 linuxutils_symbol_table = task.vol.type_name.split(constants.BANG)[0]
 
             fd_generator = linux.LinuxUtilities.files_descriptors_for_process(
-                context, linuxutils_symbol_table, task, files_only=include_files_only
+                context,
+                linuxutils_symbol_table,
+                task,
+                files_only=include_files_only,
+                fd_filter=fd_filter,
+                resolve_paths=resolve_paths,
             )
 
             for fd_fields in fd_generator:
                 yield FDInternal(task=task, fd_fields=fd_fields)
 
-    def _generator(self, pids, vmlinux_module_name, include_files_only):
+    def _generator(self, pids, fds, vmlinux_module_name, include_files_only, identity):
         filter_func = pslist.PsList.create_pid_filter(pids)
+
+        fd_filter = None
+        if fds:
+            fd_filter = set(fds).__contains__
 
         for fd_internal in self.list_fds(
             self.context,
             vmlinux_module_name,
             filter_func=filter_func,
             include_files_only=include_files_only,
+            fd_filter=fd_filter,
+            resolve_paths=not identity,
         ):
-            fd_user = fd_internal.to_user()
-            yield (0, dataclasses.astuple(fd_user))
+            if identity:
+                fd_identity = fd_internal.to_identity()
+                yield (0, dataclasses.astuple(fd_identity))
+            else:
+                fd_user = fd_internal.to_user()
+                yield (0, dataclasses.astuple(fd_user))
 
     def run(self):
         pids = self.config.get("pid", None)
+        fds = self.config.get("fd", None)
         vmlinux_module_name = self.config["kernel"]
         include_files_only = self.config.get("files_only")
+        identity = self.config.get("identity")
 
-        tree_grid_args = [
-            ("PID", int),
-            ("TID", int),
-            ("Process", str),
-            ("FD", int),
-            ("Path", str),
-            ("Device", str),
-            ("Inode", int),
-            ("Type", str),
-            ("Mode", str),
-            ("Changed", datetime.datetime),
-            ("Modified", datetime.datetime),
-            ("Accessed", datetime.datetime),
-            ("Size", int),
-        ]
+        if identity:
+            tree_grid_args = [
+                ("PID", int),
+                ("TID", int),
+                ("Process", str),
+                ("FD", int),
+                ("FileAddr", format_hints.Hex),
+                ("DentryAddr", format_hints.Hex),
+                ("InodeAddr", format_hints.Hex),
+                ("Device", str),
+                ("Inode", int),
+                ("Offset", int),
+            ]
+        else:
+            tree_grid_args = [
+                ("PID", int),
+                ("TID", int),
+                ("Process", str),
+                ("FD", int),
+                ("Path", str),
+                ("Device", str),
+                ("Inode", int),
+                ("Type", str),
+                ("Mode", str),
+                ("Changed", datetime.datetime),
+                ("Modified", datetime.datetime),
+                ("Accessed", datetime.datetime),
+                ("Size", int),
+            ]
         return renderers.TreeGrid(
             tree_grid_args,
             self._generator(
-                pids, vmlinux_module_name, include_files_only=include_files_only
+                pids,
+                fds,
+                vmlinux_module_name,
+                include_files_only=include_files_only,
+                identity=identity,
             ),
         )
 

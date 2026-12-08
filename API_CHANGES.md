@@ -4,6 +4,17 @@ API Changes
 When an addition to the existing API is made, the minor version is bumped.
 When an API feature or function is removed or changed, the major version is bumped.
 
+2.30.0
+======
+Linux open file identity support:
+* `LinuxUtilities.files_descriptors_for_process` gained optional `fd_filter` and
+  `resolve_paths` parameters, so specific descriptors can be inspected without
+  walking every dentry tree.
+* `LinuxUtilities.do_get_path` now marks paths with unreadable components as
+  `<unknown>` instead of silently returning a truncated path, keeping them
+  distinct from `(deleted)` files.
+* `struct_file` linux extension addition of `get_file_position`.
+
 2.25.0
 ======
 Pointer class now supports `get_raw_value()`.

@@ -1,7 +1,13 @@
 import contextlib
+import csv
+import io
+import json
 import tempfile
 import os
 import re
+
+import pytest
+
 from test import test_volatility, LinuxSamples
 
 
@@ -72,6 +78,95 @@ class TestLinuxLsof:
         out = out.lower()
         assert out.count(b"socket:") >= 10
         assert out.count(b"\n") > 35
+
+
+class TestLinuxLsofIdentity:
+    def _run_lsof_identity_csv(self, image, volatility, python, pluginargs=()):
+        rc, out, _err = test_volatility.runvol_plugin(
+            "linux.lsof.Lsof",
+            image,
+            volatility,
+            python,
+            pluginargs=("--identity",) + tuple(pluginargs),
+            globalargs=("-r", "csv"),
+        )
+        assert rc == 0
+        rows = list(csv.DictReader(io.StringIO(out.decode("utf-8"))))
+        assert rows
+        return rows
+
+    def test_linux_generic_lsof_identity(self, image, volatility, python):
+        rows = self._run_lsof_identity_csv(image, volatility, python)
+        for row in rows:
+            # The identity of a descriptor never depends on resolving paths
+            assert row["FileAddr"].startswith("0x")
+            assert row["InodeAddr"].startswith("0x") or row["InodeAddr"] == "-"
+
+    def test_linux_generic_lsof_identity_shared_offset(self, image, volatility, python):
+        # Descriptors that are copies of the same open share the same file
+        # object, so within a single memory sample they must report the same
+        # file offset
+        rows = self._run_lsof_identity_csv(image, volatility, python)
+        offsets_by_file = {}
+        for row in rows:
+            if row["FileAddr"] == "-" or row["Offset"] == "-":
+                continue
+            offsets_by_file.setdefault(row["FileAddr"], set()).add(row["Offset"])
+        assert offsets_by_file
+        for file_address, offsets in offsets_by_file.items():
+            message = f"{file_address} has conflicting offsets: {offsets}"
+            assert len(offsets) == 1, message
+
+    def test_linux_generic_lsof_fd_filter(self, image, volatility, python):
+        # Only the requested descriptors of the requested process are listed
+        rows = self._run_lsof_identity_csv(
+            image, volatility, python, pluginargs=("--pid", "1", "--fd", "0", "1", "2")
+        )
+        assert {int(row["PID"]) for row in rows} == {1}
+        assert {int(row["FD"]) for row in rows} <= {0, 1, 2}
+
+    def test_linux_specific_lsof_identity_witness(self, image, volatility, python):
+        # Cross-check the identity view against the witness records left by the
+        # test processes in the guest (development/fd_identity_witness.py)
+        witness_path = image + ".fdwitness.json"
+        if not os.path.exists(witness_path):
+            pytest.skip("No fdwitness records for this image")
+
+        with open(witness_path) as witness_file:
+            witness = json.load(witness_file)
+        records = [r for r in witness["records"] if r["phase"] == "after"]
+        assert records
+
+        rows = self._run_lsof_identity_csv(image, volatility, python)
+        rows_by_pid_fd = {}
+        for row in rows:
+            rows_by_pid_fd[(int(row["PID"]), int(row["FD"]))] = row
+
+        rows_by_name = {}
+        for record in records:
+            row = rows_by_pid_fd.get((record["pid"], record["fd"]))
+            assert row is not None, f"Descriptor not found for {record}"
+            assert int(row["Inode"]) == record["ino"]
+            assert int(row["Offset"]) == record["pos"]
+            assert row["Device"] == record["dev"]
+            rows_by_name[record["name"]] = row
+
+        # The deleted old log and the same-name replacement are different
+        # files, even though their path strings are identical
+        assert rows_by_name["old_log"]["Inode"] != rows_by_name["new_log"]["Inode"]
+        # The peer opened the old file separately: same inode, different open
+        # file description
+        old_log = rows_by_name["old_log"]
+        peer_old_log = rows_by_name["old_log_via_link"]
+        assert old_log["Inode"] == peer_old_log["Inode"]
+        assert old_log["InodeAddr"] == peer_old_log["InodeAddr"]
+        assert old_log["FileAddr"] != peer_old_log["FileAddr"]
+        # The duplicated descriptor is a copy of the same open: same file
+        # object and same shared offset
+        new_log = rows_by_name["new_log"]
+        new_log_dup = rows_by_name["new_log_dup"]
+        assert new_log["FileAddr"] == new_log_dup["FileAddr"]
+        assert new_log["Offset"] == new_log_dup["Offset"]
 
 
 class TestLinuxProcMaps:
