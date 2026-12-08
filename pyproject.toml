@@ -59,6 +59,7 @@ packages = [
     "elftools.ehabi",
     "elftools.construct",
     "elftools.construct.lib",
+    "locvalue",
 ]
 script-files = [
     "scripts/readelf.py",
