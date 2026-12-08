@@ -1,0 +1,7 @@
+read_verilog dut.v
+synth -top event_counter
+check
+select -assert-none t:$_DLATCH_*
+select -assert-none t:$dlatch
+stat
+write_json synth.json

@@ -1,0 +1,18 @@
+Event counter snapshot verification
+========================================
+
+narrow_8x4: width=8, read_width=4, segments=2
+  Yosys FF bits: 23 (expected ~23); latches: none
+  - atomic_high_first: 122 cycles, 14 accepted reads, 6 carries
+  - atomic_low_first: 122 cycles, 14 accepted reads, 6 carries
+  - clear_event_overlap: 14 cycles, 4 accepted reads, 0 carries
+  - clear_reset_interrupt: 22 cycles, 4 accepted reads, 0 carries
+  - new_snapshot_after_read: 32 cycles, 8 accepted reads, 1 carries
+
+wide_16x8: width=16, read_width=8, segments=2
+  Yosys FF bits: 43 (expected ~43); latches: none
+  - atomic_high_first: 1082 cycles, 14 accepted reads, 4 carries
+  - atomic_low_first: 1082 cycles, 14 accepted reads, 4 carries
+  - clear_event_overlap: 14 cycles, 4 accepted reads, 0 carries
+  - clear_reset_interrupt: 22 cycles, 4 accepted reads, 0 carries
+  - new_snapshot_after_read: 32 cycles, 8 accepted reads, 0 carries

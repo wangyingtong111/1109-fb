@@ -1,0 +1,1501 @@
+{
+  "creator": "Yosys 0.71+211 (git sha1 bc7e35f27, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 15.2.1)",
+  "modules": {
+    "event_counter": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "generator": "Amaranth",
+        "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:122"
+      },
+      "ports": {
+        "rst": {
+          "direction": "input",
+          "bits": [ 2 ]
+        },
+        "event_i": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "clear": {
+          "direction": "input",
+          "bits": [ 4 ]
+        },
+        "snapshot_req": {
+          "direction": "input",
+          "bits": [ 5 ]
+        },
+        "read_addr": {
+          "direction": "input",
+          "bits": [ 6 ]
+        },
+        "read_en": {
+          "direction": "input",
+          "bits": [ 7 ]
+        },
+        "clear_event": {
+          "direction": "output",
+          "bits": [ 8 ]
+        },
+        "count": {
+          "direction": "output",
+          "bits": [ 9, 10, 11, 12, 13, 14, 15, 16 ]
+        },
+        "round": {
+          "direction": "output",
+          "bits": [ 17, 18 ]
+        },
+        "snapshot_ack": {
+          "direction": "output",
+          "bits": [ 19 ]
+        },
+        "snapshot_valid": {
+          "direction": "output",
+          "bits": [ 20 ]
+        },
+        "snapshot_count": {
+          "direction": "output",
+          "bits": [ 21, 22, 23, 24, 25, 26, 27, 28 ]
+        },
+        "snapshot_round": {
+          "direction": "output",
+          "bits": [ 29, 30 ]
+        },
+        "read_data": {
+          "direction": "output",
+          "bits": [ 31, 32, 33, 34 ]
+        },
+        "read_valid": {
+          "direction": "output",
+          "bits": [ 20 ]
+        },
+        "read_ack": {
+          "direction": "output",
+          "bits": [ 35 ]
+        },
+        "clk": {
+          "direction": "input",
+          "bits": [ 36 ]
+        }
+      },
+      "cells": {
+        "$abc$353$blif$353$0": {
+          "hide_name": 1,
+          "type": "$_AND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 5 ],
+            "B": [ 37 ],
+            "Y": [ 38 ]
+          }
+        },
+        "$abc$353$blif$353$1": {
+          "hide_name": 1,
+          "type": "$_AND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 7 ],
+            "B": [ 20 ],
+            "Y": [ 35 ]
+          }
+        },
+        "$abc$353$blif$353$10": {
+          "hide_name": 1,
+          "type": "$_ANDNOT_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 39 ],
+            "B": [ 4 ],
+            "Y": [ 40 ]
+          }
+        },
+        "$abc$353$blif$353$11": {
+          "hide_name": 1,
+          "type": "$_MUX_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 23 ],
+            "B": [ 27 ],
+            "S": [ 6 ],
+            "Y": [ 33 ]
+          }
+        },
+        "$abc$353$blif$353$12": {
+          "hide_name": 1,
+          "type": "$_ANDNOT_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 41 ],
+            "B": [ 4 ],
+            "Y": [ 42 ]
+          }
+        },
+        "$abc$353$blif$353$13": {
+          "hide_name": 1,
+          "type": "$_ANDNOT_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 43 ],
+            "B": [ 4 ],
+            "Y": [ 44 ]
+          }
+        },
+        "$abc$353$blif$353$14": {
+          "hide_name": 1,
+          "type": "$_ANDNOT_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 45 ],
+            "B": [ 4 ],
+            "Y": [ 46 ]
+          }
+        },
+        "$abc$353$blif$353$15": {
+          "hide_name": 1,
+          "type": "$_ANDNOT_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 47 ],
+            "B": [ 4 ],
+            "Y": [ 48 ]
+          }
+        },
+        "$abc$353$blif$353$2": {
+          "hide_name": 1,
+          "type": "$_MUX_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 18 ],
+            "B": [ 49 ],
+            "S": [ 4 ],
+            "Y": [ 50 ]
+          }
+        },
+        "$abc$353$blif$353$3": {
+          "hide_name": 1,
+          "type": "$_ANDNOT_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 51 ],
+            "B": [ 4 ],
+            "Y": [ 52 ]
+          }
+        },
+        "$abc$353$blif$353$4": {
+          "hide_name": 1,
+          "type": "$_MUX_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 24 ],
+            "B": [ 28 ],
+            "S": [ 6 ],
+            "Y": [ 34 ]
+          }
+        },
+        "$abc$353$blif$353$5": {
+          "hide_name": 1,
+          "type": "$_MUX_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 17 ],
+            "B": [ 53 ],
+            "S": [ 4 ],
+            "Y": [ 54 ]
+          }
+        },
+        "$abc$353$blif$353$6": {
+          "hide_name": 1,
+          "type": "$_MUX_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 55 ],
+            "B": [ 3 ],
+            "S": [ 4 ],
+            "Y": [ 56 ]
+          }
+        },
+        "$abc$353$blif$353$7": {
+          "hide_name": 1,
+          "type": "$_MUX_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 21 ],
+            "B": [ 25 ],
+            "S": [ 6 ],
+            "Y": [ 31 ]
+          }
+        },
+        "$abc$353$blif$353$8": {
+          "hide_name": 1,
+          "type": "$_ANDNOT_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 57 ],
+            "B": [ 4 ],
+            "Y": [ 58 ]
+          }
+        },
+        "$abc$353$blif$353$9": {
+          "hide_name": 1,
+          "type": "$_MUX_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 22 ],
+            "B": [ 26 ],
+            "S": [ 6 ],
+            "Y": [ 32 ]
+          }
+        },
+        "$abc$354$blif$354$0": {
+          "hide_name": 1,
+          "type": "$_NOT_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 59 ],
+            "Y": [ 37 ]
+          }
+        },
+        "$abc$354$blif$354$1": {
+          "hide_name": 1,
+          "type": "$_NOT_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 17 ],
+            "Y": [ 53 ]
+          }
+        },
+        "$abc$354$blif$354$10": {
+          "hide_name": 1,
+          "type": "$_XNOR_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 16 ],
+            "B": [ 60 ],
+            "Y": [ 51 ]
+          }
+        },
+        "$abc$354$blif$354$11": {
+          "hide_name": 1,
+          "type": "$_XOR_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 3 ],
+            "B": [ 9 ],
+            "Y": [ 55 ]
+          }
+        },
+        "$abc$354$blif$354$12": {
+          "hide_name": 1,
+          "type": "$_XOR_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 10 ],
+            "B": [ 61 ],
+            "Y": [ 57 ]
+          }
+        },
+        "$abc$354$blif$354$13": {
+          "hide_name": 1,
+          "type": "$_XOR_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 11 ],
+            "B": [ 62 ],
+            "Y": [ 39 ]
+          }
+        },
+        "$abc$354$blif$354$14": {
+          "hide_name": 1,
+          "type": "$_XOR_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 12 ],
+            "B": [ 63 ],
+            "Y": [ 41 ]
+          }
+        },
+        "$abc$354$blif$354$15": {
+          "hide_name": 1,
+          "type": "$_XOR_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 13 ],
+            "B": [ 64 ],
+            "Y": [ 43 ]
+          }
+        },
+        "$abc$354$blif$354$16": {
+          "hide_name": 1,
+          "type": "$_XOR_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 14 ],
+            "B": [ 65 ],
+            "Y": [ 45 ]
+          }
+        },
+        "$abc$354$blif$354$17": {
+          "hide_name": 1,
+          "type": "$_XOR_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 15 ],
+            "B": [ 66 ],
+            "Y": [ 47 ]
+          }
+        },
+        "$abc$354$blif$354$18": {
+          "hide_name": 1,
+          "type": "$_AND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 3 ],
+            "B": [ 4 ],
+            "Y": [ 8 ]
+          }
+        },
+        "$abc$354$blif$354$2": {
+          "hide_name": 1,
+          "type": "$_XOR_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 18 ],
+            "B": [ 17 ],
+            "Y": [ 49 ]
+          }
+        },
+        "$abc$354$blif$354$3": {
+          "hide_name": 1,
+          "type": "$_AND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 3 ],
+            "B": [ 9 ],
+            "Y": [ 61 ]
+          }
+        },
+        "$abc$354$blif$354$4": {
+          "hide_name": 1,
+          "type": "$_AND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 10 ],
+            "B": [ 61 ],
+            "Y": [ 62 ]
+          }
+        },
+        "$abc$354$blif$354$5": {
+          "hide_name": 1,
+          "type": "$_AND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 11 ],
+            "B": [ 62 ],
+            "Y": [ 63 ]
+          }
+        },
+        "$abc$354$blif$354$6": {
+          "hide_name": 1,
+          "type": "$_AND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 12 ],
+            "B": [ 63 ],
+            "Y": [ 64 ]
+          }
+        },
+        "$abc$354$blif$354$7": {
+          "hide_name": 1,
+          "type": "$_AND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 13 ],
+            "B": [ 64 ],
+            "Y": [ 65 ]
+          }
+        },
+        "$abc$354$blif$354$8": {
+          "hide_name": 1,
+          "type": "$_AND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 14 ],
+            "B": [ 65 ],
+            "Y": [ 66 ]
+          }
+        },
+        "$abc$354$blif$354$9": {
+          "hide_name": 1,
+          "type": "$_NAND_",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 15 ],
+            "B": [ 66 ],
+            "Y": [ 60 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$136": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:81"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ "1" ],
+            "E": [ 38 ],
+            "Q": [ 20 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$137": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:79"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 5 ],
+            "Q": [ 59 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$138": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:84"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 54 ],
+            "E": [ 38 ],
+            "Q": [ 29 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$139": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:84"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 50 ],
+            "E": [ 38 ],
+            "Q": [ 30 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$140": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:74"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 54 ],
+            "Q": [ 17 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$141": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:74"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 50 ],
+            "Q": [ 18 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$142": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:83"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 56 ],
+            "E": [ 38 ],
+            "Q": [ 21 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$143": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:83"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 58 ],
+            "E": [ 38 ],
+            "Q": [ 22 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$144": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:83"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 40 ],
+            "E": [ 38 ],
+            "Q": [ 23 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$145": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:83"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 42 ],
+            "E": [ 38 ],
+            "Q": [ 24 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$146": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:83"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 44 ],
+            "E": [ 38 ],
+            "Q": [ 25 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$147": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:83"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 46 ],
+            "E": [ 38 ],
+            "Q": [ 26 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$148": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:83"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 48 ],
+            "E": [ 38 ],
+            "Q": [ 27 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$149": {
+          "hide_name": 1,
+          "type": "$_SDFFE_PP0P_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:83"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "E": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 52 ],
+            "E": [ 38 ],
+            "Q": [ 28 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$150": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:73"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 56 ],
+            "Q": [ 9 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$151": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:73"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 58 ],
+            "Q": [ 10 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$152": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:73"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 40 ],
+            "Q": [ 11 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$153": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:73"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 42 ],
+            "Q": [ 12 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$154": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:73"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 44 ],
+            "Q": [ 13 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$155": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:73"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 46 ],
+            "Q": [ 14 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$156": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:73"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 48 ],
+            "Q": [ 15 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$157": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:73"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 52 ],
+            "Q": [ 16 ],
+            "R": [ 2 ]
+          }
+        },
+        "$auto$ff.cc:337:slice$158": {
+          "hide_name": 1,
+          "type": "$_SDFF_PP0_",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:80"
+          },
+          "port_directions": {
+            "C": "input",
+            "D": "input",
+            "Q": "output",
+            "R": "input"
+          },
+          "connections": {
+            "C": [ 36 ],
+            "D": [ 38 ],
+            "Q": [ 19 ],
+            "R": [ 2 ]
+          }
+        }
+      },
+      "netnames": {
+        "$abc$354$new_n29": {
+          "hide_name": 1,
+          "bits": [ 61 ],
+          "attributes": {
+          }
+        },
+        "$abc$354$new_n30": {
+          "hide_name": 1,
+          "bits": [ 62 ],
+          "attributes": {
+          }
+        },
+        "$abc$354$new_n31": {
+          "hide_name": 1,
+          "bits": [ 63 ],
+          "attributes": {
+          }
+        },
+        "$abc$354$new_n32": {
+          "hide_name": 1,
+          "bits": [ 64 ],
+          "attributes": {
+          }
+        },
+        "$abc$354$new_n33": {
+          "hide_name": 1,
+          "bits": [ 65 ],
+          "attributes": {
+          }
+        },
+        "$abc$354$new_n34": {
+          "hide_name": 1,
+          "bits": [ 66 ],
+          "attributes": {
+          }
+        },
+        "$abc$354$new_n35": {
+          "hide_name": 1,
+          "bits": [ 60 ],
+          "attributes": {
+          }
+        },
+        "$1": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+          }
+        },
+        "$10": {
+          "hide_name": 0,
+          "bits": [ 38 ],
+          "attributes": {
+            "src": "dut.v:61.8-61.12"
+          }
+        },
+        "$11": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+          }
+        },
+        "$13": {
+          "hide_name": 0,
+          "bits": [ 55, 57, 39, 41, 43, 45, 47, 51 ],
+          "attributes": {
+          }
+        },
+        "$14": {
+          "hide_name": 0,
+          "bits": [ 56, 58, 40, 42, 44, 46, 48, 52 ],
+          "attributes": {
+          }
+        },
+        "$15": {
+          "hide_name": 0,
+          "bits": [ 53, 49 ],
+          "attributes": {
+          }
+        },
+        "$16": {
+          "hide_name": 0,
+          "bits": [ 54, 50 ],
+          "attributes": {
+          }
+        },
+        "$3": {
+          "hide_name": 0,
+          "bits": [ 55, 57, 39, 41, 43, 45, 47, 51 ],
+          "attributes": {
+          }
+        },
+        "$4": {
+          "hide_name": 0,
+          "bits": [ 56, 58, 40, 42, 44, 46, 48, 52 ],
+          "attributes": {
+          }
+        },
+        "$5": {
+          "hide_name": 0,
+          "bits": [ 53, 49 ],
+          "attributes": {
+          }
+        },
+        "$6": {
+          "hide_name": 0,
+          "bits": [ 54, 50 ],
+          "attributes": {
+          }
+        },
+        "$7": {
+          "hide_name": 0,
+          "bits": [ 37 ],
+          "attributes": {
+            "src": "dut.v:80.8-80.11"
+          }
+        },
+        "$8": {
+          "hide_name": 0,
+          "bits": [ 38 ],
+          "attributes": {
+            "src": "dut.v:81.8-81.11"
+          }
+        },
+        "$9": {
+          "hide_name": 0,
+          "bits": [ 37 ],
+          "attributes": {
+            "src": "dut.v:82.8-82.11"
+          }
+        },
+        "$auto$verilog_backend.cc:2542:dump_module$1": {
+          "hide_name": 0,
+          "bits": [ "0" ],
+          "attributes": {
+            "src": "dut.v:7.7-7.51"
+          }
+        },
+        "clear": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:71"
+          }
+        },
+        "clear_event": {
+          "hide_name": 0,
+          "bits": [ 8 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:72"
+          }
+        },
+        "clk": {
+          "hide_name": 0,
+          "bits": [ 36 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:66"
+          }
+        },
+        "count": {
+          "hide_name": 0,
+          "bits": [ 9, 10, 11, 12, 13, 14, 15, 16 ],
+          "attributes": {
+            "init": "00000000",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:73"
+          }
+        },
+        "event_i": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:70"
+          }
+        },
+        "read_ack": {
+          "hide_name": 0,
+          "bits": [ 35 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:97"
+          }
+        },
+        "read_addr": {
+          "hide_name": 0,
+          "bits": [ 6 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:88"
+          }
+        },
+        "read_data": {
+          "hide_name": 0,
+          "bits": [ 31, 32, 33, 34 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:91"
+          }
+        },
+        "read_en": {
+          "hide_name": 0,
+          "bits": [ 7 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:90"
+          }
+        },
+        "read_valid": {
+          "hide_name": 0,
+          "bits": [ 20 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:93"
+          }
+        },
+        "round": {
+          "hide_name": 0,
+          "bits": [ 17, 18 ],
+          "attributes": {
+            "init": "00",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:74"
+          }
+        },
+        "rst": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:66"
+          }
+        },
+        "snapshot_ack": {
+          "hide_name": 0,
+          "bits": [ 19 ],
+          "attributes": {
+            "init": "0",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:80"
+          }
+        },
+        "snapshot_count": {
+          "hide_name": 0,
+          "bits": [ 21, 22, 23, 24, 25, 26, 27, 28 ],
+          "attributes": {
+            "init": "00000000",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:83"
+          }
+        },
+        "snapshot_prev": {
+          "hide_name": 0,
+          "bits": [ 59 ],
+          "attributes": {
+            "init": "0",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:79"
+          }
+        },
+        "snapshot_req": {
+          "hide_name": 0,
+          "bits": [ 5 ],
+          "attributes": {
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:76"
+          }
+        },
+        "snapshot_round": {
+          "hide_name": 0,
+          "bits": [ 29, 30 ],
+          "attributes": {
+            "init": "00",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:84"
+          }
+        },
+        "snapshot_valid": {
+          "hide_name": 0,
+          "bits": [ 20 ],
+          "attributes": {
+            "init": "0",
+            "src": "E:\\GSB\\lowlevel-formal-20261209\\workspaces\\retries\\74951-codex-attempt-003\\amaranth\\lib\\event_counter.py:93"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+read_verilog dut.v
+proc
+opt_clean
+stat
+write_json rtl.json

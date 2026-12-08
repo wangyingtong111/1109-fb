@@ -1,0 +1,7 @@
+COMMAND: E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\vvp.EXE tb.vvp
+EXIT: 0
+STDOUT:
+VCD info: dumpfile wave.vcd opened for output.
+
+STDERR:
+

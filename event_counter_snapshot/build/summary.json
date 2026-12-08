@@ -1,0 +1,740 @@
+{
+  "toolchain": {
+    "iverilog": "E:\\GSB\\lowlevel-formal-20261209\\tools\\cad\\oss-cad-suite\\bin\\iverilog.EXE",
+    "vvp": "E:\\GSB\\lowlevel-formal-20261209\\tools\\cad\\oss-cad-suite\\bin\\vvp.EXE",
+    "yosys": "E:\\GSB\\lowlevel-formal-20261209\\tools\\cad\\oss-cad-suite\\bin\\yosys.EXE"
+  },
+  "configs": [
+    {
+      "config": {
+        "name": "narrow_8x4",
+        "width": 8,
+        "read_width": 4,
+        "round_width": 2
+      },
+      "synthesis": {
+        "workdir": "event_counter_snapshot\\build\\narrow_8x4\\synthesis",
+        "rtl": {
+          "cells": 37,
+          "dff_cells": 7,
+          "dff_bits": 23,
+          "latch_cells": [],
+          "memory_cells": []
+        },
+        "gate": {
+          "cells": 58,
+          "dff_cells": 23,
+          "dff_bits": 23,
+          "latch_cells": [],
+          "memory_cells": []
+        },
+        "expected_register_bits": 23,
+        "snapshot_added_bits_approx": 13
+      },
+      "scenarios": [
+        {
+          "name": "atomic_high_first",
+          "title": "Atomic high_first segment read with two low-half wraps",
+          "rows": 122,
+          "amaranth_vcd": "event_counter_snapshot\\build\\narrow_8x4\\atomic_high_first.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\atomic_high_first\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\atomic_high_first",
+          "narrative": {
+            "cycles": 122,
+            "accepted_reads": 14,
+            "low_half_carries": 6,
+            "reads_by_addr": {
+              "1": [
+                0
+              ],
+              "0": [
+                15
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 18,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 19,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 20,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 47,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 48,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 49,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 50,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 83,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 84,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 85,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 115,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 116,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 117,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 118,
+              "addr": 0,
+              "data": 15
+            }
+          ]
+        },
+        {
+          "name": "atomic_low_first",
+          "title": "Atomic low_first segment read with two low-half wraps",
+          "rows": 122,
+          "amaranth_vcd": "event_counter_snapshot\\build\\narrow_8x4\\atomic_low_first.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\atomic_low_first\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\atomic_low_first",
+          "narrative": {
+            "cycles": 122,
+            "accepted_reads": 14,
+            "low_half_carries": 6,
+            "reads_by_addr": {
+              "0": [
+                15
+              ],
+              "1": [
+                0
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 18,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 19,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 20,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 47,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 48,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 49,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 50,
+              "addr": 0,
+              "data": 15
+            },
+            {
+              "cycle": 83,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 84,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 85,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 115,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 116,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 117,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 118,
+              "addr": 1,
+              "data": 0
+            }
+          ]
+        },
+        {
+          "name": "clear_event_overlap",
+          "title": "Clear and event coincide; event is assigned to the new round",
+          "rows": 14,
+          "amaranth_vcd": "event_counter_snapshot\\build\\narrow_8x4\\clear_event_overlap.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\clear_event_overlap\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\clear_event_overlap",
+          "narrative": {
+            "cycles": 14,
+            "accepted_reads": 4,
+            "low_half_carries": 0,
+            "reads_by_addr": {
+              "1": [
+                0
+              ],
+              "0": [
+                1
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 8,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 9,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 10,
+              "addr": 0,
+              "data": 1
+            },
+            {
+              "cycle": 11,
+              "addr": 0,
+              "data": 1
+            }
+          ]
+        },
+        {
+          "name": "clear_reset_interrupt",
+          "title": "Reset has priority over a clear/event/snapshot cycle",
+          "rows": 22,
+          "amaranth_vcd": "event_counter_snapshot\\build\\narrow_8x4\\clear_reset_interrupt.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\clear_reset_interrupt\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\clear_reset_interrupt",
+          "narrative": {
+            "cycles": 22,
+            "accepted_reads": 4,
+            "low_half_carries": 0,
+            "reads_by_addr": {
+              "1": [
+                0
+              ],
+              "0": [
+                3
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 11,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 12,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 20,
+              "addr": 0,
+              "data": 3
+            },
+            {
+              "cycle": 21,
+              "addr": 0,
+              "data": 3
+            }
+          ]
+        },
+        {
+          "name": "new_snapshot_after_read",
+          "title": "A new snapshot is requested immediately after the first read",
+          "rows": 32,
+          "amaranth_vcd": "event_counter_snapshot\\build\\narrow_8x4\\new_snapshot_after_read.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\new_snapshot_after_read\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\narrow_8x4\\verilog\\new_snapshot_after_read",
+          "narrative": {
+            "cycles": 32,
+            "accepted_reads": 8,
+            "low_half_carries": 1,
+            "reads_by_addr": {
+              "0": [
+                3,
+                4
+              ],
+              "1": [
+                0,
+                1
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 6,
+              "addr": 0,
+              "data": 3
+            },
+            {
+              "cycle": 7,
+              "addr": 0,
+              "data": 3
+            },
+            {
+              "cycle": 25,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 26,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 28,
+              "addr": 0,
+              "data": 4
+            },
+            {
+              "cycle": 29,
+              "addr": 0,
+              "data": 4
+            },
+            {
+              "cycle": 30,
+              "addr": 1,
+              "data": 1
+            },
+            {
+              "cycle": 31,
+              "addr": 1,
+              "data": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "config": {
+        "name": "wide_16x8",
+        "width": 16,
+        "read_width": 8,
+        "round_width": 4
+      },
+      "synthesis": {
+        "workdir": "event_counter_snapshot\\build\\wide_16x8\\synthesis",
+        "rtl": {
+          "cells": 37,
+          "dff_cells": 7,
+          "dff_bits": 43,
+          "latch_cells": [],
+          "memory_cells": []
+        },
+        "gate": {
+          "cells": 123,
+          "dff_cells": 43,
+          "dff_bits": 43,
+          "latch_cells": [],
+          "memory_cells": []
+        },
+        "expected_register_bits": 43,
+        "snapshot_added_bits_approx": 23
+      },
+      "scenarios": [
+        {
+          "name": "atomic_high_first",
+          "title": "Atomic high_first segment read with two low-half wraps",
+          "rows": 1082,
+          "amaranth_vcd": "event_counter_snapshot\\build\\wide_16x8\\atomic_high_first.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\wide_16x8\\verilog\\atomic_high_first\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\wide_16x8\\verilog\\atomic_high_first",
+          "narrative": {
+            "cycles": 1082,
+            "accepted_reads": 14,
+            "low_half_carries": 4,
+            "reads_by_addr": {
+              "1": [
+                0
+              ],
+              "0": [
+                255
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 258,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 259,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 260,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 527,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 528,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 529,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 530,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 803,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 804,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 805,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 1075,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 1076,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 1077,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 1078,
+              "addr": 0,
+              "data": 255
+            }
+          ]
+        },
+        {
+          "name": "atomic_low_first",
+          "title": "Atomic low_first segment read with two low-half wraps",
+          "rows": 1082,
+          "amaranth_vcd": "event_counter_snapshot\\build\\wide_16x8\\atomic_low_first.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\wide_16x8\\verilog\\atomic_low_first\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\wide_16x8\\verilog\\atomic_low_first",
+          "narrative": {
+            "cycles": 1082,
+            "accepted_reads": 14,
+            "low_half_carries": 4,
+            "reads_by_addr": {
+              "0": [
+                255
+              ],
+              "1": [
+                0
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 258,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 259,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 260,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 527,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 528,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 529,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 530,
+              "addr": 0,
+              "data": 255
+            },
+            {
+              "cycle": 803,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 804,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 805,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 1075,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 1076,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 1077,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 1078,
+              "addr": 1,
+              "data": 0
+            }
+          ]
+        },
+        {
+          "name": "clear_event_overlap",
+          "title": "Clear and event coincide; event is assigned to the new round",
+          "rows": 14,
+          "amaranth_vcd": "event_counter_snapshot\\build\\wide_16x8\\clear_event_overlap.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\wide_16x8\\verilog\\clear_event_overlap\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\wide_16x8\\verilog\\clear_event_overlap",
+          "narrative": {
+            "cycles": 14,
+            "accepted_reads": 4,
+            "low_half_carries": 0,
+            "reads_by_addr": {
+              "1": [
+                0
+              ],
+              "0": [
+                1
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 8,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 9,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 10,
+              "addr": 0,
+              "data": 1
+            },
+            {
+              "cycle": 11,
+              "addr": 0,
+              "data": 1
+            }
+          ]
+        },
+        {
+          "name": "clear_reset_interrupt",
+          "title": "Reset has priority over a clear/event/snapshot cycle",
+          "rows": 22,
+          "amaranth_vcd": "event_counter_snapshot\\build\\wide_16x8\\clear_reset_interrupt.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\wide_16x8\\verilog\\clear_reset_interrupt\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\wide_16x8\\verilog\\clear_reset_interrupt",
+          "narrative": {
+            "cycles": 22,
+            "accepted_reads": 4,
+            "low_half_carries": 0,
+            "reads_by_addr": {
+              "1": [
+                0
+              ],
+              "0": [
+                3
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 11,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 12,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 20,
+              "addr": 0,
+              "data": 3
+            },
+            {
+              "cycle": 21,
+              "addr": 0,
+              "data": 3
+            }
+          ]
+        },
+        {
+          "name": "new_snapshot_after_read",
+          "title": "A new snapshot is requested immediately after the first read",
+          "rows": 32,
+          "amaranth_vcd": "event_counter_snapshot\\build\\wide_16x8\\new_snapshot_after_read.amaranth.vcd",
+          "iverilog_vcd": "event_counter_snapshot\\build\\wide_16x8\\verilog\\new_snapshot_after_read\\wave.vcd",
+          "trace_workdir": "event_counter_snapshot\\build\\wide_16x8\\verilog\\new_snapshot_after_read",
+          "narrative": {
+            "cycles": 32,
+            "accepted_reads": 8,
+            "low_half_carries": 0,
+            "reads_by_addr": {
+              "0": [
+                3,
+                20
+              ],
+              "1": [
+                0
+              ]
+            }
+          },
+          "accepted_reads": [
+            {
+              "cycle": 6,
+              "addr": 0,
+              "data": 3
+            },
+            {
+              "cycle": 7,
+              "addr": 0,
+              "data": 3
+            },
+            {
+              "cycle": 25,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 26,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 28,
+              "addr": 0,
+              "data": 20
+            },
+            {
+              "cycle": 29,
+              "addr": 0,
+              "data": 20
+            },
+            {
+              "cycle": 30,
+              "addr": 1,
+              "data": 0
+            },
+            {
+              "cycle": 31,
+              "addr": 1,
+              "data": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
