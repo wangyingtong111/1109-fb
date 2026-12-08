@@ -206,7 +206,7 @@ def solver(A, config):
 
 
 def solve(A, b, x0=None, tol=1e-5, maxiter=400, return_solver=False,
-          existing_solver=None, verb=True, residuals=None):
+          existing_solver=None, verb=True, residuals=None, return_info=False):
     """Solve Ax=b.
 
     Solve the arbitrary system Ax=b with the best out-of-the box choice for a
@@ -238,6 +238,11 @@ def solve(A, b, x0=None, tol=1e-5, maxiter=400, return_solver=False,
         List to contain residual norms at each iteration.
         The preconditioned norm is used, namely
         ||r||_M = (M r, r)^(1/2) = (r, r)^(1/2)
+    return_info : bool
+        If True, also return the solver halting status.  A status of 0
+        means that the requested tolerance was reached, a positive value
+        means that the iteration budget was exhausted, and a negative value
+        indicates numerical breakdown or invalid input.
 
     Returns
     -------
@@ -245,6 +250,8 @@ def solve(A, b, x0=None, tol=1e-5, maxiter=400, return_solver=False,
         Solution to Ax = b
     ml : MultilevelSolver
         Optional return of the multilevel structure used for the solve
+    info : int
+        Optional return of the solver halting status
 
     Notes
     -----
@@ -307,8 +314,10 @@ def solve(A, b, x0=None, tol=1e-5, maxiter=400, return_solver=False,
         callback2 = None
 
     # Solve with accelerated Krylov method
-    x = existing_solver.solve(b, x0=x0, accel=accel, tol=tol, maxiter=maxiter,
-                              callback=callback2, residuals=residuals)
+    x, info = existing_solver.solve(
+        b, x0=x0, accel=accel, tol=tol, maxiter=maxiter,
+        callback=callback2, residuals=residuals, return_info=True
+    )
 
     if verb:
         r0 = b - A @ x0
@@ -321,6 +330,11 @@ def solve(A, b, x0=None, tol=1e-5, maxiter=400, return_solver=False,
             ratio = nrk / nr0
             print(f'  Residual reduction ||r_k||_M/||r_0||_M = {ratio:1.2e}')
 
+    x = x.reshape(b.shape)
+    if return_solver and return_info:
+        return x, existing_solver, info
     if return_solver:
-        return (x.reshape(b.shape), existing_solver)
-    return x.reshape(b.shape)
+        return x, existing_solver
+    if return_info:
+        return x, info
+    return x

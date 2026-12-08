@@ -263,3 +263,62 @@ def test_defaults(method):
     x, info = method(A, b)
     assert info == 0
     assert np.linalg.norm(b - A @ x) < np.linalg.norm(b)
+
+
+@pytest.mark.parametrize('method', [fgmres, gmres_mgs, gmres_householder, gmres])
+def test_one_dimensional_complex_restart(method):
+    A = np.array([[2.0 + 1.0j]])
+    b = np.array([4.0 - 2.0j])
+    residuals = []
+
+    x, info = method(A, b, tol=1e-14, restart=1, maxiter=4,
+                     residuals=residuals)
+
+    assert info == 0
+    assert np.allclose(x, [1.2 - 1.6j])
+    assert residuals[-1] == pytest.approx(np.linalg.norm(b - A @ x))
+
+
+@pytest.mark.parametrize('method', [fgmres, gmres_mgs, gmres_householder, gmres])
+def test_converged_initial_guess_is_reported(method):
+    A = np.array([[8.0 + 2.0j, 1.0 - 1.0j],
+                  [-2.0 + 1.0j, 5.0 + 4.0j]])
+    b = np.array([1.0 - 2.0j, 3.0 + 1.0j])
+    x0 = np.linalg.solve(A, b)
+    residuals = []
+
+    x, info = method(A, b, x0=x0, tol=1e-12, restart=2, maxiter=3,
+                     residuals=residuals)
+
+    assert info == 0
+    assert np.allclose(x, x0)
+    assert len(residuals) == 1
+    assert residuals[0] == pytest.approx(np.linalg.norm(b - A @ x))
+
+
+def test_complex_restart_exhaustion_then_retry():
+    A = np.array([[6.0 + 1.0j, 1.0 - 2.0j, 0.5j],
+                  [-1.0 + 1.0j, 7.0 - 1.0j, 2.0],
+                  [0.5, -1.0j, 5.0 + 2.0j]])
+    b = np.array([1.0 - 1.0j, 2.0 + 1.0j, -1.0 + 2.0j])
+    reference = np.linalg.solve(A, b)
+    residuals = []
+
+    x, info = gmres_householder(A, b, tol=1e-13, restart=1, maxiter=1,
+                                residuals=residuals)
+
+    assert info > 0
+    assert residuals[-1] == pytest.approx(
+        np.linalg.norm(b - A @ x)
+    )
+    assert np.linalg.norm(b - A @ x) > 1e-13 * np.linalg.norm(b)
+
+    residuals = []
+    x, info = gmres_householder(A, b, x0=x, tol=1e-13, restart=3,
+                                maxiter=2, residuals=residuals)
+
+    assert info == 0
+    assert np.linalg.norm(x - reference) / np.linalg.norm(reference) < 1e-12
+    assert residuals[-1] == pytest.approx(
+        np.linalg.norm(b - A @ x)
+    )

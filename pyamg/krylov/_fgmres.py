@@ -133,6 +133,11 @@ def fgmres(A, b, x0=None, tol=1e-5,
     #     then set max_inner=maxiter and max_outer=n
     # If restarts are set,
     #     then set max_inner=restart and max_outer=maxiter
+    if restart is not None and restart < 0:
+        raise ValueError('Number of inner iterations must be nonnegative')
+    if maxiter is not None and maxiter < 1:
+        raise ValueError('Number of iterations must be positive')
+
     if restart:
         if maxiter:
             max_outer = maxiter
@@ -150,11 +155,6 @@ def fgmres(A, b, x0=None, tol=1e-5,
             warn('Setting maxiter to maximum allowed, n.')
             maxiter = n
         max_inner = maxiter
-
-    # Is this a one dimensional matrix?
-    if n == 1:
-        entry = np.ravel(A @ np.array([1.0], dtype=x.dtype))
-        return (b/entry, 0)
 
     # Prep for method
     r = b - A @ x
@@ -328,6 +328,10 @@ def fgmres(A, b, x0=None, tol=1e-5,
         if residuals is not None:
             residuals.append(normr)
 
+        # test for convergence
+        if normr < tol * normb:
+            return (x, 0)
+
         # Has fGMRES stagnated?
         indices = x != 0
         if indices.any():
@@ -335,10 +339,6 @@ def fgmres(A, b, x0=None, tol=1e-5,
             if change < 1e-12:
                 # No change, halt
                 return (x, -1)
-
-        # test for convergence
-        if normr < tol * normb:
-            return (x, 0)
 
     # end outer loop
 

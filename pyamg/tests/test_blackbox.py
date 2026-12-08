@@ -61,3 +61,15 @@ class TestBlackbox(TestCase):
         (x, ml) = solve(A, b, return_solver=True, verb=False,
                         maxiter=A.shape[0])
         assert ml.levels[0].BH is not None
+
+        # (6) Return the halting status without changing the default return
+        A, b = self.cases[0]
+        x, info = solve(A, b, maxiter=1, tol=1e-14, verb=False,
+                        return_info=True)
+        assert info > 0
+        assert np.linalg.norm(b - A@x) > 1e-14 * np.linalg.norm(b)
+
+        x0 = np.linalg.solve(A.toarray(), b)
+        x, info = solve(A, b, x0=x0, tol=1e-12, verb=False, return_info=True)
+        assert info == 0
+        assert np.allclose(x, x0)
