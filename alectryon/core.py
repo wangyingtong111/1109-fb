@@ -814,6 +814,12 @@ class Driver():
         """
         raise NotImplementedError()
 
+    def annotate_exercise(self, *args, **kwargs):
+        """Annotate learner and reference views of an exercise with this driver."""
+        from .exercise import annotate_exercise
+        kwargs.setdefault("driver", self)
+        return annotate_exercise(*args, **kwargs)
+
 class CLIDriver(Driver): # pylint: disable=abstract-method
     BIN: ClassVar[str]
     NAME: ClassVar[str]
@@ -1088,6 +1094,12 @@ class DriverConfigs:
             return self._annotate(chunks, lang, fpath, caches)
         assert False # Pacify pyright
 
+    def annotate_exercise(self, *args, **kwargs):
+        """Annotate learner and reference views using this configuration."""
+        from .exercise import annotate_exercise
+        kwargs.setdefault("configs", self)
+        return annotate_exercise(*args, **kwargs)
+
 @dataclass
 class CodeSnippet:
     lang: str
@@ -1132,3 +1144,18 @@ class CodeSnippet:
                 block = must(next(it, None))
             yield block
         assert next(it, None) is None
+
+def annotate_exercise(*args, **kwargs):
+    """Annotate learner and reference views of a proof exercise.
+
+    See :mod:`alectryon.exercise` for the complete interface.
+    """
+    from .exercise import annotate_exercise as _annotate_exercise
+    return _annotate_exercise(*args, **kwargs)
+
+def __getattr__(name):
+    if name in {"Exercise", "ExerciseView", "ExerciseViews", "annotate_views",
+                "annotate_student", "annotate_reference", "split_exercise"}:
+        from . import exercise
+        return getattr(exercise, name)
+    raise AttributeError(name)

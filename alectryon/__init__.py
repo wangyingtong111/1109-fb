@@ -27,3 +27,11 @@ filterwarnings("ignore", module=r"dominate[.].*", category=DeprecationWarning,
 __version__ = "2.0.0"
 __author__ = 'Clément Pit-Claudel'
 GENERATOR = "Alectryon"
+
+def __getattr__(name):
+    if name in {"Exercise", "ExerciseView", "ExerciseViews", "annotate_exercise",
+                "annotate_views", "annotate_student", "annotate_reference",
+                "split_exercise"}:
+        from . import exercise
+        return getattr(exercise, name)
+    raise AttributeError(name)

@@ -603,6 +603,37 @@ Extra roles and directives
 
 For convenience, Alectryon includes a few extra roles and directives:
 
+Exercise views with hidden reference branches
+-----------------------------------------------
+
+The ``alectryon.exercise`` module annotates one proof exercise as two independent views: a learner view that stops at the current subgoals, and a complete reference view that continues with a hidden proof.  Both views use the real prover, but only the reference view executes the hidden continuation:
+
+.. code-block:: python
+
+   from alectryon.exercise import Exercise, annotate_exercise
+
+   exercise = Exercise(
+       prefix="Lemma t : True.\\nProof.\\n",
+       reference="  exact I.\\nQed.\\n")
+   views = annotate_exercise(exercise, driver_name="sertop")
+
+   views.student.final_goals     # Open goals at the learner hand-off point
+   views.reference.final_goals   # No goals: the reference proof is closed
+
+The two views build their own rich fragments and labels, while the common prefix's raw annotation objects and strings are shared.  Calling ``annotate_exercise(..., views=("student",))`` (or passing ``include_reference=False``) never sends the hidden continuation to the prover.
+
+An exercise can also be extracted from a single source string using a marker comment such as ``(* .solution *)``:
+
+.. code-block:: coq
+
+   Lemma t : True.
+   Proof.
+   (* .solution *)
+     exact I.
+   Qed.
+
+``Exercise.learner_script`` inserts a submitted proof into the original declaration for an independent ``coqc`` check.  Existing annotations and the regular annotation entry points are unchanged for ordinary snippets and exercises without hidden content.
+
 Markers and marker references
 -----------------------------
 

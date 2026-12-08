@@ -44,6 +44,54 @@ class core(unittest.TestCase):
         backend._gen_any(RichSentence(RichCode("i"), [], IOAnnots(), [], []))
         self.assertEqual(backend.out, "fr!")
 
+class exercise(unittest.TestCase):
+    @staticmethod
+    def fake_driver():
+        from alectryon.core import Driver, Goal, Message, Sentence
+
+        class FakeDriver(Driver):
+            ID, LANGUAGE = "fake", "coq"
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.calls = []
+            def annotate(self, chunks):
+                self.calls.append(list(chunks))
+                return [[Sentence(chunk, [Message("ok")],
+                                  [Goal(None, f"pending:{idx}", [])])]
+                        for idx, chunk in enumerate(chunks)]
+
+        return FakeDriver()
+
+    def test_views_isolation_and_single_view(self):
+        from alectryon.exercise import Exercise, annotate_exercise
+
+        exercise = Exercise("prefix", "hidden", "suffix")
+        driver = self.fake_driver()
+        views = annotate_exercise(exercise, driver=driver)
+        self.assertEqual(driver.calls, [["prefix", "hidden", "suffix"]])
+        self.assertEqual(len(views.student.fragments), 1)
+        self.assertEqual(len(views.reference.fragments), 3)
+        self.assertIs(views.student.fragments[0], views.reference.fragments[0])
+        self.assertIs(views.student.fragments[0].contents,
+                      views.reference.fragments[0].contents)
+        views.reference.rich_fragments[0].props["label"] = "reference-only"
+        self.assertNotIn("label", views.student.rich_fragments[0].props)
+
+        student_only = annotate_exercise(exercise, driver=self.fake_driver(), views=("student",))
+        self.assertEqual(student_only.student.final_goals[0].conclusion, "pending:0")
+        self.assertEqual(student_only.student.fragments[0].contents, "prefix")
+
+    def test_markers_and_learner_script(self):
+        from alectryon.exercise import Exercise
+
+        source = "Lemma t : True.\n(* .solution *)\nexact I.\n(* .end *)\n"
+        exercise = Exercise.from_source(source)
+        self.assertEqual(exercise.prefix, "Lemma t : True.\n")
+        self.assertEqual(exercise.reference, "exact I.\n")
+        self.assertEqual(exercise.suffix, "")
+        self.assertEqual(exercise.learner_script("exact I."),
+                         "Lemma t : True.\nexact I.\nQed.\n")
+
 class json(unittest.TestCase):
     @staticmethod
     def cache(chunks, driver, root, docpath, lang, compression):
