@@ -1,0 +1,7 @@
+read_verilog scanner/column_scanner.v
+chparam -set COL_COUNT 3 -set INDEX_WIDTH 2 column_scanner
+synth -flatten -top column_scanner
+stat
+select -assert-count 0 t:*latch*
+select -clear
+write_json scanner/build/column_scanner_3col.json

@@ -1,0 +1,6 @@
+read_verilog scanner/column_scanner.v
+synth -flatten -top column_scanner
+stat
+select -assert-count 0 t:*latch*
+select -clear
+write_json scanner/build/column_scanner.json
