@@ -12,6 +12,8 @@ build
 dist
 test/*
 !test/*.py
+!test/distance/
+!test/distance/**
 !test/cpp
 !test/cpp/
 !test/issues/*.py
