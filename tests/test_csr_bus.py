@@ -267,13 +267,13 @@ class MultiplexerTestCase(unittest.TestCase):
                     ctx.set(dut.bus.addr, 2)
                     await ctx.tick()
                     self.assertEqual(ctx.get(reg_4_r.element.r_stb), 0)
-                    self.assertEqual(ctx.get(reg_16_rw.element.r_stb), 1)
+                    self.assertEqual(ctx.get(reg_16_rw.element.r_stb), 0)
                     self.assertEqual(ctx.get(dut.bus.r_data), 0xa5)
 
                     ctx.set(dut.bus.addr, 3) # pipeline a read
                     await ctx.tick()
                     self.assertEqual(ctx.get(reg_4_r.element.r_stb), 0)
-                    self.assertEqual(ctx.get(reg_16_rw.element.r_stb), 0)
+                    self.assertEqual(ctx.get(reg_16_rw.element.r_stb), 1)
                     self.assertEqual(ctx.get(dut.bus.r_data), 0x5a)
                     ctx.set(dut.bus.r_stb, 0)
 
@@ -308,14 +308,14 @@ class MultiplexerTestCase(unittest.TestCase):
                     ctx.set(dut.bus.w_data, 0x66)
                     ctx.set(dut.bus.w_stb, 1)
                     await ctx.tick()
-                    self.assertEqual(ctx.get(reg_16_rw.element.r_stb), 1)
+                    self.assertEqual(ctx.get(reg_16_rw.element.r_stb), 0)
                     self.assertEqual(ctx.get(reg_16_rw.element.w_stb), 0)
                     self.assertEqual(ctx.get(dut.bus.r_data), 0xa5)
                     ctx.set(dut.bus.addr, 3) # pipeline a read and a write
                     ctx.set(dut.bus.w_data, 0xbb)
                     await ctx.tick()
                     self.assertEqual(ctx.get(dut.bus.r_data), 0x5a)
-                    self.assertEqual(ctx.get(reg_16_rw.element.r_stb), 0)
+                    self.assertEqual(ctx.get(reg_16_rw.element.r_stb), 1)
                     self.assertEqual(ctx.get(reg_16_rw.element.w_stb), 1)
                     self.assertEqual(ctx.get(reg_16_rw.element.w_data), 0xbb66)
 

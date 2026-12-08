@@ -21,7 +21,14 @@ class WishboneCSRBridge(wiring.Component):
     -------
 
     Reads and writes always take ``self.data_width // csr_bus.data_width + 1`` cycles to complete,
-    regardless of the select inputs. Write side effects occur simultaneously with acknowledgement.
+    regardless of the select inputs. The master may insert wait states by deasserting ``stb``,
+    extending a transfer accordingly. Write side effects occur simultaneously with
+    acknowledgement. Read side effects occur when the last chunk of a register is read; a read
+    that is aborted before then, or that does not select the segments containing the last chunk
+    of a register, performs no read side effects.
+
+    A bus cycle may be aborted by deasserting ``cyc`` at any time before acknowledgement; the
+    bridge discards the aborted cycle and returns to its idle state.
 
     Parameters
     ----------
@@ -79,6 +86,16 @@ class WishboneCSRBridge(wiring.Component):
         cycle = Signal(range(len(wb_bus.sel) + 1))
         m.d.comb += csr_bus.addr.eq(Cat(cycle[:exact_log2(len(wb_bus.sel))], wb_bus.adr))
 
+        # Read data of a CSR access is valid exactly one cycle after the access is issued, even
+        # if the Wishbone master inserts wait states in between; capture it as soon as it
+        # becomes valid.
+        r_segment = Signal(unsigned(max(1, exact_log2(len(wb_bus.sel)))))
+        r_pending = Signal()
+
+        m.d.sync += r_pending.eq(0)
+        with m.If(r_pending):
+            m.d.sync += wb_bus.dat_r.word_select(r_segment, wb_bus.granularity).eq(csr_bus.r_data)
+
         with m.If(wb_bus.cyc & wb_bus.stb):
             with m.Switch(cycle):
                 def segment(index):
@@ -86,19 +103,17 @@ class WishboneCSRBridge(wiring.Component):
 
                 for index, sel_index in enumerate(wb_bus.sel):
                     with m.Case(index):
-                        if index > 0:
-                            # CSR reads are registered, and we need to re-register them.
-                            m.d.sync += wb_bus.dat_r[segment(index - 1)].eq(csr_bus.r_data)
                         m.d.comb += csr_bus.r_stb.eq(sel_index & ~wb_bus.we)
                         m.d.comb += csr_bus.w_data.eq(wb_bus.dat_w[segment(index)])
                         m.d.comb += csr_bus.w_stb.eq(sel_index & wb_bus.we)
+                        m.d.sync += r_segment.eq(index)
+                        m.d.sync += r_pending.eq(1)
                         m.d.sync += cycle.eq(index + 1)
 
                 with m.Default():
-                    m.d.sync += wb_bus.dat_r[segment(index)].eq(csr_bus.r_data)
                     m.d.sync += wb_bus.ack.eq(1)
 
-        with m.If(wb_bus.ack):
+        with m.If(wb_bus.ack | ~wb_bus.cyc):
             m.d.sync += cycle.eq(0)
             m.d.sync += wb_bus.ack.eq(0)
 

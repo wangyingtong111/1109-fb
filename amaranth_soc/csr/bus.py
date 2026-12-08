@@ -40,7 +40,8 @@ class Element(wiring.PureInterface):
         Interface attributes
         --------------------
         r_data : Signal(width)
-            Read data. Must be always valid, and is sampled when ``r_stb`` is asserted.
+            Read data. Must be always valid, and is captured by the bus no later than when
+            ``r_stb`` is asserted.
         r_stb : Signal()
             Read strobe. Registers with read side effects should perform the read side effect when this
             strobe is asserted.
@@ -149,10 +150,10 @@ class Signature(wiring.Signature):
         Read data. Valid on the next cycle after ``r_stb`` is asserted. Otherwise, zero. (Keeping
         read data of an unused interface at zero simplifies multiplexers.)
     r_stb : Signal()
-        Read strobe. If ``addr`` points to the first chunk of a register, captures register value
-        and causes read side effects to be performed (if any). If ``addr`` points to any chunk
-        of a register, latches the captured value to ``r_data``. Otherwise, latches zero
-        to ``r_data``.
+        Read strobe. If ``addr`` points to the first chunk of a register, captures register value.
+        If ``addr`` points to the last chunk of a register, causes read side effects to be
+        performed (if any). If ``addr`` points to any chunk of a register, latches the captured
+        value to ``r_data``. Otherwise, latches zero to ``r_data``.
     w_data : Signal(data_width)
         Write data. Must be valid when ``w_stb`` is asserted.
     w_stb : Signal()
@@ -227,7 +228,8 @@ class Interface(wiring.PureInterface):
     When the first chunk of a register is read, the value of a register is captured, and reads
     from subsequent chunks of the same register return the captured values. When any chunk except
     the last chunk of a register is written, the written value is captured; a write to the last
-    chunk writes the captured value to the register. This allows atomically accessing CSRs larger
+    chunk writes the captured value to the register. When the last chunk of a register is read,
+    its read side effects (if any) are performed. This allows atomically accessing CSRs larger
     than datapath width.
 
     Parameters
@@ -457,7 +459,8 @@ class Multiplexer(wiring.Component):
         * an initiator must have exclusive ownership over the multiplexer for the full duration of
           a register transaction;
         * an initiator must access a register in ascending order of addresses, but it may abort a
-          transaction after any bus cycle.
+          transaction after any bus cycle. A read transaction that is aborted before the last
+          chunk of a register is read performs no read side effects.
 
     Latency
     -------
@@ -540,6 +543,15 @@ class Multiplexer(wiring.Component):
         self._r_shadow.prepare()
         self._w_shadow.prepare()
 
+        # The value of a register is captured into the shadow register when its first chunk is
+        # read, and its read side effects are performed when its last chunk is read. This allows
+        # an initiator to abort a read transaction before it has any observable side effects.
+        r_capture = {}
+        for reg, reg_name, (reg_start, reg_end) in self.bus.memory_map.resources():
+            if reg.element.access.readable():
+                name = "__".join(str(component) for component in reg_name)
+                r_capture[range(reg_start, reg_end)] = Signal(name=f"{name}__r_capture")
+
         # Instead of a straightforward multiplexer for reads, use an address comparator for each
         # shadow register chunk, AND the comparator output with the chunk contents, and OR all of
         # those together. If the toolchain doesn't already synthesize multiplexer trees this way,
@@ -563,12 +575,14 @@ class Multiplexer(wiring.Component):
 
                     with m.Case(chunk_addr):
                         if chunk_addr == reg_range.start:
+                            m.d.comb += r_capture[reg_range].eq(self.bus.r_stb)
+                        if chunk_addr == reg_range.stop - 1:
                             m.d.comb += reg.element.r_stb.eq(self.bus.r_stb)
                         # Delay by 1 cycle, allowing reads to be pipelined.
                         m.d.sync += r_chunk.r_en.eq(self.bus.r_stb)
 
-                    r_chunk_w_en_fanin |= reg.element.r_stb
-                    r_chunk_data_fanin |= Mux(reg.element.r_stb, reg_r_data, 0)
+                    r_chunk_w_en_fanin |= r_capture[reg_range]
+                    r_chunk_data_fanin |= Mux(r_capture[reg_range], reg_r_data, 0)
 
             m.d.comb += r_chunk.w_en.eq(r_chunk_w_en_fanin)
             with m.If(r_chunk.w_en):
