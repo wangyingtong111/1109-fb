@@ -4,6 +4,18 @@ API Changes
 When an addition to the existing API is made, the minor version is bumped.
 When an API feature or function is removed or changed, the major version is bumped.
 
+2.26.0
+======
+New `linux.mounttree` plugin and `volatility3.plugins.linux.mounttree.view`
+module providing per-process interpretation of the Linux mount tree:
+* `MountView`/`MountNode`/`PathResolution` build the mount hierarchy per mount
+  namespace, distinguish genuine roots from subtrees with a missing parent, and
+  resolve absolute paths with kernel `follow_mount` semantics.
+* `MountViewProvider` caches one view per mount namespace so processes sharing a
+  namespace reuse the same intermediate tree.
+* `MountTree` plugin adds hierarchical tree output, per-process path
+  resolution, and a `flat` mode delegating to the legacy mountinfo output.
+
 2.25.0
 ======
 Pointer class now supports `get_raw_value()`.
