@@ -96,6 +96,40 @@ imported_by = client.get_module_imported_by(module)
 print(f"Module is imported by {len(imported_by)} other modules")
 ```
 
+### Bounded earliest counterexamples
+
+The optional `leanclient.counterexample` package finds the earliest value in a
+finite `Nat` scope that violates a Lean predicate. Executable scans are only
+candidate observations; an `earliest_confirmed` result requires a Lean kernel
+certificate for the violating point and complete interval certificates for all
+earlier in-scope values under the same target name, declarations, and premises.
+
+The result states one of:
+
+- `confirmed_no_counterexample`: every requested interval is kernel-certified.
+- `earliest_confirmed`: the witness and its complete left-side minimality proof
+  are verified.
+- `possible_counterexample`: an executable candidate exists, but its violating
+  point is not yet kernel-certified.
+- `earlier_interval_uncertain`: a candidate or witness is known, but part of the
+  earlier range is not certified.
+- `partial_certified`: the interaction budget stopped the search after durable
+  subinterval certificates were obtained.
+
+Run the bundled `18` versus descending `512` exercise:
+
+```bash
+python -m leanclient.counterexample demo --include-descending-scan \
+  --ledger counterexample-certificates.json
+python -m leanclient.counterexample replay counterexample-certificates.json
+```
+
+The same flow is available as a library with `PredicateQuery`,
+`SearchBudget`, `LeanCertificateRunner`, and `search_earliest`; deterministic
+`FakeKernelRunner` supports offline tests. See
+[`examples/counterexample_witness.py`](examples/counterexample_witness.py) and
+`tests/unit/test_counterexample.py`.
+
 ### Implemented LSP Interactions
 
 See the [documentation](https://leanclient.readthedocs.io) for more information on:

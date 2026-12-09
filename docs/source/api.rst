@@ -24,6 +24,31 @@ API
 |
 
 
+Counterexample certificates
+---------------------------
+
+.. automodule:: leanclient.counterexample
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: leanclient.counterexample.search
+   :members:
+   :undoc-members:
+
+.. automodule:: leanclient.counterexample.lean_runner
+   :members:
+   :undoc-members:
+
+.. automodule:: leanclient.counterexample.certificates
+   :members:
+   :undoc-members:
+
+|
+|
+|
+
+
 .. automodule:: leanclient.pool
    :members:
    :private-members:
