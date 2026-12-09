@@ -50,8 +50,10 @@ builds it from the registers in the following order:
 3. Write the data to `rxtx` while `status.tx_ready` is 1: a write to a full TX FIFO is dropped
    without notice. The master pushes it into the TX FIFO with the current `phyconfig` and
    `clk_divisor`, so `phyconfig` can change before the next write.
-4. The PHY clocks `len / width` SCK cycles. It sends the low `len` bits of the data, most
-   significant first, and shifts in the same number of bits.
+4. The PHY uses `ceil(len / width)` SCK cycles. Each full group transfers `width` lanes; when
+   `len` is not a multiple of `width`, the final group transfers only the remaining bits on the
+   high lanes of that group and limits its output enables to those lanes. It sends the requested
+   `len` bits, most significant first, and shifts in the same number of bits.
 5. `status.rx_ready` rises. Reading `rxtx` returns the bits shifted in, the last one in bit 0,
    and pops them. The bits above the low `len` bits read 0.
 6. Repeat from step 1 or 3 for the next phase; write `cs` with 0 to end the command.
@@ -194,6 +196,10 @@ The length is a multiple of the width, and a dummy phase on 4 lines lasts `len /
 wide modes need the `dq` pads (`spiflash4x` in LiteX) and a flash with quad mode enabled
 ([Inside a SPI NOR flash](#flash-primer)). QPI and octal commands are in development
 ([status](#intro-status)).
+
+The register master also accepts a non-multiple tail. For example, a 5-bit transfer on 4 lines
+takes two SCK cycles: the first group drives four lanes and the final group drives only the one
+remaining high lane, without clocking or driving three additional padding bits.
 
 ## FIFO depth and interrupt {#master-fifo-irq}
 
