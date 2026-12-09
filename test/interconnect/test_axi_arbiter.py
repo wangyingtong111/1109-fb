@@ -33,7 +33,8 @@ class AXIMemory:
     - write_order: "aw_first" (W taken only for an accepted AW), "w_first" (AW taken only once its
       WVALID is seen, as some hard controllers do) or "aw_after_w" (AW taken after its whole burst).
     """
-    def __init__(self, bus, latency=8, reorder=False, ready_rate=1.0, write_order="aw_first", seed=0):
+    def __init__(self, bus, latency=8, reorder=False, ready_rate=1.0, write_order="aw_first", seed=0,
+        error_slots=(), error_beats=()):
         self.bus         = bus
         self.latency     = latency
         self.reorder     = reorder
@@ -42,6 +43,9 @@ class AXIMemory:
         self.prng        = random.Random(seed)
         self.mem         = {}
         self.r_beats     = 0
+        self.ar_count    = 0
+        self.error_slots = set(error_slots)
+        self.error_beats = set(error_beats)
 
     def read(self, word):
         return self.mem.get(word, init_word(word))
@@ -59,7 +63,9 @@ class AXIMemory:
                     word  = (yield bus.ar.addr)//BEAT_BYTES,
                     beats = (yield bus.ar.len) + 1,
                     ready = cycle + self.latency,
-                    beat  = 0))
+                    beat  = 0,
+                    error = self.ar_count in self.error_slots))
+                self.ar_count += 1
             if (yield bus.r.valid) and (yield bus.r.ready):
                 self.r_beats += 1
                 current["beat"] += 1
@@ -78,7 +84,8 @@ class AXIMemory:
                 yield bus.r.id.eq(current["id"])
                 yield bus.r.data.eq(self.read(current["word"] + current["beat"]))
                 yield bus.r.last.eq(current["beat"] == current["beats"] - 1)
-                yield bus.r.resp.eq(0)
+                error = current["error"] or (current["beat"] in self.error_beats)
+                yield bus.r.resp.eq(0b10 if error else 0)
             else:
                 yield bus.r.valid.eq(0)
             yield bus.ar.ready.eq(self._ready())
@@ -329,6 +336,223 @@ class TestAXIArbiter(unittest.TestCase):
         self.assertEqual(axi_interleaved_id_width([axi(2), axi(4)]), 5)
         self.assertEqual(axi_interleaved_id_width([axi(1) for _ in range(5)]), 4)
 
+# Test AXIArbiter narrow target mode ---------------------------------------------------------------
+
+class TestAXIArbiterNarrowTarget(unittest.TestCase):
+    def narrow_dut(self, n_masters=2, target_id_width=2, capacity=None, mode="r", **mem_kwargs):
+        masters = [axi(target_id_width, mode=mode) for _ in range(n_masters)]
+        target  = axi(target_id_width, mode=mode)
+        dut     = Module()
+        dut.submodules.arbiter = AXIArbiter(masters, target, interleave="narrow",
+            narrow_capacity=capacity)
+        memory = AXIMemory(target, **mem_kwargs)
+        return dut, masters, target, dut.arbiter, memory
+
+    def test_same_ids_reordered_multi_beat_error_and_stalled_master(self):
+        dut, masters, target, arb, memory = self.narrow_dut(latency=8, reorder=True,
+            ready_rate=0.8, error_slots=(1, 3), error_beats=(2,), seed=11)
+        bursts = [read_bursts(0x0000, 8, 4, n_ids=2), read_bursts(0x0800, 8, 4, n_ids=2)]
+        results, beats = {}, {0: 0, 1: 0}
+
+        @passive
+        def port_watcher():
+            while sum(beats.values()) < 2*8*4:
+                if (yield target.r.valid) and (yield target.r.ready):
+                    owner = (yield arb.slot_owner[(yield target.r.id)])
+                    fired = 0
+                    for i, m in enumerate(masters):
+                        if (yield m.r.valid) and (yield m.r.ready):
+                            self.assertEqual(owner, i)
+                            self.assertEqual((yield m.r.data), (yield target.r.data))
+                            self.assertEqual((yield m.r.last), (yield target.r.last))
+                            self.assertEqual((yield m.r.resp), (yield target.r.resp))
+                            beats[i] += 1
+                            fired += 1
+                    self.assertEqual(fired, 1)
+                yield
+
+        gens = [memory.reads(), port_watcher(),
+            read_master(masters[0], bursts[0], 4, results, "m0", seed=12, r_ready_rate=0.5),
+            read_master(masters[1], bursts[1], 4, results, "m1", seed=13, r_ready_rate=1.0)]
+        run_simulation(dut, gens)
+        self.assertEqual(set(results), {"m0", "m1"})
+        self.assertEqual(memory.r_beats, 2*8*4)
+        self.assertEqual(sum(beats.values()), 2*8*4)
+
+    def test_four_slots_busy_then_fifth_waits_with_back_to_back_grants(self):
+        dut, masters, target, arb, memory = self.narrow_dut(latency=14, reorder=True, seed=14)
+        bursts = [read_bursts(0x0000, 2, 4, n_ids=2), read_bursts(0x0800, 3, 4, n_ids=3)]
+        results = {}
+        grants, consumed = [], []
+
+        @passive
+        def watcher():
+            cycle = 0
+            while len(consumed) < 5*4:
+                if (yield target.ar.valid) and (yield target.ar.ready):
+                    grants.append((cycle, (yield target.ar.id)))
+                if (yield target.r.valid) and (yield target.r.ready) and (yield target.r.last):
+                    consumed.append(cycle)
+                cycle += 1
+                self.assertLess(cycle, 5000)
+                yield
+
+        gens = [memory.reads(), watcher(),
+            read_master(masters[0], bursts[0], 4, results, "m0", seed=15),
+            read_master(masters[1], bursts[1], 4, results, "m1", seed=16)]
+        run_simulation(dut, gens)
+        self.assertEqual(len(grants), 5)
+        self.assertEqual(len({slot for _, slot in grants[:4]}), 4)
+        self.assertLessEqual(max(grants[k + 1][0] - grants[k][0] for k in range(3)), 2)
+        self.assertGreater(grants[4][0], min(consumed))
+
+    def test_same_master_same_id_preserves_order(self):
+        dut, masters, target, arb, memory = self.narrow_dut(latency=5, reorder=True,
+            ready_rate=0.6, seed=24)
+        bursts = [
+            [(0, 0x0000 + 0x40*k, 1 + (k % 3)) for k in range(12)],
+            [(0, 0x1000 + 0x40*k, 1 + (k % 3)) for k in range(12)],
+        ]
+        results = {}
+        gens = [memory.reads(),
+            read_master(masters[0], bursts[0], 8, results, "m0", seed=25, r_ready_rate=0.5),
+            read_master(masters[1], bursts[1], 8, results, "m1", seed=26, r_ready_rate=0.6)]
+        run_simulation(dut, gens)
+        self.assertEqual(set(results), {"m0", "m1"})
+        self.assertEqual(memory.r_beats, sum(b for _, _, b in bursts[0] + bursts[1]))
+
+    def test_capacity_limits_same_id_requests(self):
+        dut, masters, target, arb, memory = self.narrow_dut(n_masters=1, latency=10, seed=28)
+        bursts = [(0, 0x0100 + 0x20*k, 4) for k in range(5)]
+        results = {}
+        grants, consumed = [], []
+
+        @passive
+        def watcher():
+            cycle = 0
+            while len(consumed) < 5*4:
+                if (yield target.ar.valid) and (yield target.ar.ready):
+                    grants.append(cycle)
+                if (yield target.r.valid) and (yield target.r.ready) and (yield target.r.last):
+                    consumed.append(cycle)
+                cycle += 1
+                yield
+
+        gens = [memory.reads(), watcher(),
+            read_master(masters[0], bursts, 5, results, "m0", seed=29)]
+        run_simulation(dut, gens)
+        self.assertEqual(len(grants), 5)
+        self.assertLessEqual(max(grants[k + 1] - grants[k] for k in range(3)), 2)
+        self.assertGreater(grants[4], consumed[0])
+
+    def test_buffered_last_beat_keeps_slot_until_consumed(self):
+        masters = [axi(2, mode="r") for _ in range(2)]
+        target  = axi(2, mode="r")
+        dut     = Module()
+        dut.submodules.arbiter = AXIArbiter(masters, target, interleave="narrow",
+            narrow_capacity=1, r_buffer=8)
+        memory = AXIMemory(target, latency=2, seed=27)
+        events = {}
+
+        def own_first(m):
+            yield m.r.ready.eq(0)
+            yield m.ar.valid.eq(1)
+            yield m.ar.id.eq(0)
+            yield m.ar.addr.eq(0)
+            yield m.ar.len.eq(1)
+            yield m.ar.size.eq(log2_int(BEAT_BYTES))
+            yield m.ar.burst.eq(0b01)
+            while not (yield m.ar.ready):
+                yield
+            yield m.ar.valid.eq(0)
+            for _ in range(8):
+                yield
+            yield m.r.ready.eq(1)
+            while not ((yield m.r.valid) and (yield m.r.ready) and (yield m.r.last)):
+                yield
+            events["first_last"] = 1
+
+        def second(m):
+            for _ in range(4):
+                yield
+            yield m.ar.valid.eq(1)
+            yield m.ar.id.eq(0)
+            yield m.ar.addr.eq(0x1000)
+            yield m.ar.len.eq(0)
+            yield m.ar.size.eq(log2_int(BEAT_BYTES))
+            yield m.ar.burst.eq(0b01)
+            cycle = 0
+            while not ((yield m.ar.valid) and (yield m.ar.ready)):
+                cycle += 1
+                yield
+            self.assertIn("first_last", events)
+            events["second_grant"] = cycle + 4
+            yield m.ar.valid.eq(0)
+            yield m.r.ready.eq(1)
+            while not ((yield m.r.valid) and (yield m.r.ready) and (yield m.r.last)):
+                yield
+
+        run_simulation(dut, [memory.reads(), own_first(masters[0]), second(masters[1])])
+        self.assertIn("second_grant", events)
+
+    def test_narrow_read_buffer_reordered_same_ids(self):
+        masters = [axi(2, mode="r") for _ in range(2)]
+        target  = axi(2, mode="r")
+        dut     = Module()
+        dut.submodules.arbiter = AXIArbiter(masters, target, interleave="narrow", r_buffer=12)
+        memory  = AXIMemory(target, latency=6, reorder=True, ready_rate=0.7, seed=30)
+        results = {}
+        gens = [memory.reads(),
+            read_master(masters[0], read_bursts(0x0000, 8, 4, 2), 4, results, "m0",
+                seed=31, r_ready_rate=0.3),
+            read_master(masters[1], read_bursts(0x0800, 8, 4, 2), 4, results, "m1",
+                seed=32, r_ready_rate=1.0)]
+        run_simulation(dut, gens)
+        self.assertEqual(set(results), {"m0", "m1"})
+        self.assertEqual(memory.r_beats, 2*8*4)
+
+    def test_narrow_mode_synthesis_has_no_latches_and_scales_with_capacity(self):
+        from migen.fhdl import verilog
+
+        def converted(capacity=None):
+            masters = [axi(2, mode="r") for _ in range(2)]
+            target  = axi(2, mode="r")
+            dut     = Module()
+            dut.clock_domains += ClockDomain("sys")
+            dut.submodules.arbiter = AXIArbiter(masters, target, interleave="narrow",
+                narrow_capacity=capacity)
+            ios = set()
+            for bus in [target] + masters:
+                for channel, name, _ in bus.layout_flat():
+                    ios.add(getattr(getattr(bus, channel), name))
+            return str(verilog.convert(dut, ios=ios))
+
+        v4, v3 = converted(), converted(3)
+        self.assertNotIn("latch", v4.lower())
+        self.assertNotIn("latch", v3.lower())
+        self.assertLess(v3.count("reg "), v4.count("reg "))
+
+    def test_narrow_mode_writes(self):
+        for write_order in ["aw_first", "w_first", "aw_after_w"]:
+            with self.subTest(write_order=write_order):
+                a, b    = axi(2), axi(2)
+                target  = axi(2)
+                dut     = Module()
+                dut.submodules.arbiter = AXIArbiter([a, b], target, narrow_target=True)
+                memory  = AXIMemory(target, latency=4, ready_rate=0.8, seed=17,
+                    write_order=write_order)
+                results = {}
+                a_bursts = write_bursts(0x0000, 3, 8, seed=18)
+                b_bursts = write_bursts(0x1000, 3, 8, seed=19)
+                gens  = [memory.reads(), memory.writes()]
+                gens += write_master(a, a_bursts, results, "a")
+                gens += write_master(b, b_bursts, results, "b")
+                run_simulation(dut, gens)
+                self.assertEqual(set(results), {"a", "b"})
+                for i, word, data in a_bursts + b_bursts:
+                    for k, d in enumerate(data):
+                        self.assertEqual(memory.read(word + k), d)
+
 # Test AXIInterconnectShared -----------------------------------------------------------------------
 
 class TestAXIInterconnectSharedInterleave(unittest.TestCase):
@@ -357,7 +581,41 @@ class TestAXIInterconnectSharedInterleave(unittest.TestCase):
         with self.assertRaises(ValueError):
             AXIInterconnectShared(masters, [(lambda a: 1, axi(2))], interleave=True)
 
+    def test_narrow_mode_keeps_slave_id_width(self):
+        masters = [axi(2) for _ in range(2)]
+        slaves  = [axi(2) for _ in range(2)]
+        dut = Module()
+        dut.submodules.interconnect = AXIInterconnectShared(masters, [
+            (lambda a: a[16] == 0, slaves[0]),
+            (lambda a: a[16] == 1, slaves[1]),
+        ], interleave="narrow")
+        memories = [AXIMemory(s, latency=6 + 4*n, reorder=True, seed=n + 21)
+            for n, s in enumerate(slaves)]
+        results = {}
+        gens = [mem.reads() for mem in memories]
+        gens += [read_master(masters[0], read_bursts(0x0000, 6, 8, 2), 4, results, "m0", seed=22),
+                 read_master(masters[1], read_bursts(0x2000, 6, 8, 2), 4, results, "m1", seed=23)]
+        run_simulation(dut, gens)
+        self.assertEqual(set(results), {"m0", "m1"})
+
 class TestAXIInterconnectChecks(unittest.TestCase):
+    def test_crossbar_narrow_mode(self):
+        masters = [axi(2) for _ in range(2)]
+        slaves  = [axi(2) for _ in range(2)]
+        dut = Module()
+        dut.submodules.crossbar = AXICrossbar(masters, [
+            (lambda a: a[16] == 0, slaves[0]),
+            (lambda a: a[16] == 1, slaves[1]),
+        ], narrow_target=True)
+        memories = [AXIMemory(s, latency=5 + 3*n, reorder=True, seed=n + 40)
+            for n, s in enumerate(slaves)]
+        results = {}
+        gens = [mem.reads() for mem in memories]
+        gens += [read_master(masters[0], read_bursts(0x0000, 5, 4, 2), 4, results, "m0", seed=41),
+                 read_master(masters[1], read_bursts(0x2000, 5, 4, 2), 4, results, "m1", seed=42)]
+        run_simulation(dut, gens)
+        self.assertEqual(set(results), {"m0", "m1"})
+
     def test_rejects_data_width_mismatch(self):
         master = AXIInterface(data_width=32)
         slave  = AXIInterface(data_width=64)

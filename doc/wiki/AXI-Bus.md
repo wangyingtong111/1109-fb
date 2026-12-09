@@ -50,7 +50,10 @@ and an `AXILite` or `AXI` prefix:
 The bus handler picks them: a Wishbone CPU on an AXI main bus gets a `Wishbone2AXI`, an
 AXI-Lite vendor IP on a Wishbone bus an `AXILite2Wishbone`, and the widths are converted on the
 way (`SoCBusHandler.add_adapter`). `--bus-low-latency` selects the lower-latency bridges
-where they exist. The AXI arbiter can interleave transactions by ID.
+where they exist. The AXI arbiter can interleave transactions by ID. When a target's ID width
+can not be widened for that, `interleave="narrow"` (or `narrow_target=True`) maps each in-flight
+master stream to one of the target's own IDs and restores the owner and original ID on responses;
+`narrow_capacity` bounds the number of slots.
 
 ## Where AXI appears in a LiteX SoC
 

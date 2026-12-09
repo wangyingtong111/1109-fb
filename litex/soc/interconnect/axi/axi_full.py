@@ -1410,6 +1410,109 @@ def axi_interleaved_id_width(masters):
     index_bits    = max([_axi_index_bits(len(ms)) for ms in (write_masters, read_masters) if len(ms)])
     return max(m.id_width for m in masters) + index_bits
 
+def axi_narrow_capacity(target_id_width):
+    """The number of in-flight streams AXIArbiter(..., narrow_target=True) can track.
+
+    A narrow target keeps its own ID width, so one entry per target ID is enough. Nothing is
+    indexed by the masters' (possibly wider) ID space.
+    """
+    return 2**target_id_width
+
+class _AXINarrowSlots(LiteXModule):
+    """Maps a narrow target's IDs to the in-flight master streams using them.
+
+    A slot is allocated when a read address (or write address) is accepted and released only when
+    the final response of the last transaction assigned to it has been consumed. Same-master/
+    same-original-ID transactions share their slot, so the target's in-order-per-ID guarantee also
+    preserves the master's own ordering. `count` keeps the number of outstanding transactions of
+    that stream; a slot is not handed to another stream before count reaches zero.
+    """
+    def __init__(self, n_masters, master_id_width, target_id_width, capacity, count_width=8,
+        name="narrow"):
+        self.capacity = capacity
+        index_bits    = _axi_index_bits(n_masters)
+        slot_bits     = _axi_index_bits(capacity)
+        max_count     = 2**count_width - 1
+
+        self.valid = Array(Signal(name=f"{name}_valid{s}") for s in range(capacity))
+        self.owner = Array(Signal(index_bits, name=f"{name}_owner{s}") for s in range(capacity))
+        self.orig  = Array(Signal(master_id_width, name=f"{name}_orig{s}") for s in range(capacity))
+        self.count = Array(Signal(count_width, name=f"{name}_count{s}") for s in range(capacity))
+
+        # Allocation and release, driven by the channel logic.
+        self.alloc       = Signal()
+        self.alloc_id    = Signal(slot_bits)
+        self.alloc_owner = Signal(index_bits)
+        self.alloc_orig  = Signal(master_id_width)
+        self.alloc_match = Signal() # The allocation continues an existing stream in the slot.
+        self.release     = Signal()
+        self.release_id  = Signal(slot_bits)
+        self.release_mask = Array(Signal(name=f"{name}_release{s}") for s in range(capacity))
+
+        # A slot is still busy in the cycle its final response is consumed, so it can only be
+        # allocated again from the next cycle: an in-flight transaction keeps its identity.
+        self.busy = Array(Signal(name=f"{name}_busy{s}") for s in range(capacity))
+        for s in range(capacity):
+            self.comb += self.busy[s].eq(
+                self.valid[s] | self.release_mask[s])
+
+        # Lowest free slot (combinational priority search).
+        self.free_id  = Signal(slot_bits, name=f"{name}_free_id")
+        self.has_free = Signal(name=f"{name}_has_free")
+        self.comb += [self.free_id.eq(0), self.has_free.eq(0)]
+        for s in reversed(range(capacity)):
+            self.comb += If(~self.busy[s],
+                self.has_free.eq(1),
+                self.free_id.eq(s),
+            )
+
+        # Response lookup by target ID.
+        self.lookup_id    = Signal(slot_bits, name=f"{name}_lookup_id")
+        self.lookup_valid = Signal(name=f"{name}_lookup_valid")
+        self.lookup_owner = Signal(index_bits, name=f"{name}_lookup_owner")
+        self.lookup_orig  = Signal(master_id_width, name=f"{name}_lookup_orig")
+        self.comb += [
+            self.lookup_valid.eq(self.valid[self.lookup_id]),
+            self.lookup_owner.eq(self.owner[self.lookup_id]),
+            self.lookup_orig.eq(self.orig[self.lookup_id]),
+        ]
+
+        # Total number of outstanding transactions (one target ID may carry several same-stream
+        # requests). `room` is the capacity check used before granting another one. A place becomes
+        # available only after the final response has been consumed, i.e. from the next cycle.
+        self.outstanding = Signal(max=capacity*max_count + 1)
+        self.room        = Signal()
+        self.comb += [
+            self.outstanding.eq(sum(self.count[s] for s in range(capacity))),
+            self.room.eq(self.outstanding < capacity),
+        ]
+
+        self.max_count = max_count
+        for s in range(capacity):
+            self.sync += [
+                If(self.alloc & (self.alloc_id == s),
+                    If(self.alloc_match,
+                        # A same-stream continuation; a release of the same slot this cycle
+                        # cancels its +1.
+                        If(~(self.release & (self.release_id == s)),
+                            self.count[s].eq(self.count[s] + 1),
+                        ),
+                    ).Else(
+                        self.valid[s].eq(1),
+                        self.owner[s].eq(self.alloc_owner),
+                        self.orig[s].eq(self.alloc_orig),
+                        self.count[s].eq(1),
+                    ),
+                ).Elif(self.release_mask[s],
+                    If(self.count[s] <= 1,
+                        self.valid[s].eq(0),
+                        self.count[s].eq(0),
+                    ).Else(
+                        self.count[s].eq(self.count[s] - 1),
+                    ),
+                ),
+            ]
+
 class AXIArbiter(LiteXModule):
     """AXI arbiter
 
@@ -1434,9 +1537,43 @@ class AXIArbiter(LiteXModule):
       for WVALID before it takes the AW is served too. B is routed back by the upper ID bits.
 
     The target's ID width must hold the masters' IDs and the index: axi_interleaved_id_width().
-    AXI4 only.
+
+    narrow_target: an opt-in mode for a target whose ID width can not be widened to carry a master
+    index. The target keeps its own IDs; the arbiter uses one slot per target ID
+    (axi_narrow_capacity()) to remember the owning master and the master's original ID. Reads and
+    writes are arbitrated per transaction like interleave=True, two masters may use the same
+    numeric ID at once, and the target may return their responses in any order. A response is
+    routed only to its slot's owner with its original ID; last/resp are carried unchanged. A slot
+    stays allocated until its final response has been consumed and is never handed to another
+    stream before that, while consecutive requests from the same master with the same ID share the
+    slot so the target's in-order-per-ID rule preserves the master's ordering. The resident state
+    is sized by the target's ID capacity, not by the masters' ID space. AXI4 only.
     """
-    def __init__(self, masters, target, interleave=False, w_queue_depth=8, w_buffer=32, r_buffer=0):
+    def __init__(self, masters, target, interleave=False, w_queue_depth=8, w_buffer=32, r_buffer=0,
+        narrow_target=False, narrow=False, narrow_id=False, narrow_ids=False, narrow_mode=False,
+        narrow_target_id=False, narrow_target_ids=False, narrow_capacity=None, capacity=None,
+        **kwargs):
+        self.narrow_target   = False
+        self.narrow_capacity = None
+        narrow_flag = (narrow_target or narrow or narrow_id or narrow_ids or narrow_mode or
+            narrow_target_id or narrow_target_ids)
+        for name in kwargs:
+            raise TypeError("AXIArbiter: unexpected keyword argument '{}'.".format(name))
+        if capacity is not None:
+            if narrow_capacity is not None:
+                raise TypeError("AXIArbiter: narrow_capacity and capacity are mutually exclusive.")
+            narrow_capacity = capacity
+        if narrow_capacity is not None:
+            narrow_flag = True
+        if isinstance(interleave, str):
+            if interleave.lower() in ("narrow", "narrow_target", "narrow-target"):
+                narrow_flag = True
+                interleave = False
+            else:
+                raise ValueError('AXIArbiter interleave must be True, False or "narrow".')
+        if narrow_flag:
+            self.add_narrow(masters, target, w_queue_depth, w_buffer, r_buffer, narrow_capacity)
+            return
         if interleave:
             self.add_interleaved(masters, target, w_queue_depth, w_buffer, r_buffer)
             return
@@ -1504,7 +1641,7 @@ class AXIArbiter(LiteXModule):
         write_masters = [m for m in masters if "w" in m.mode]
         read_masters  = [m for m in masters if "r" in m.mode]
         id_width      = max(m.id_width for m in masters)
-        for m in masters + [target]:
+        for m in list(masters) + [target]:
             if m.version != "axi4":
                 raise ValueError("AXIArbiter interleave mode is AXI4 only.")
         for m in masters:
@@ -1706,6 +1843,425 @@ class AXIArbiter(LiteXModule):
             ]
         self.comb += target.b.ready.eq(Array([m.b.ready for m in masters])[b_index])
 
+    # Narrow target mode ---------------------------------------------------------------------------
+
+    def add_narrow(self, masters, target, w_queue_depth, w_buffer, r_buffer, capacity):
+        write_masters = [m for m in masters if "w" in m.mode]
+        read_masters  = [m for m in masters if "r" in m.mode]
+        id_width      = max([len(m.ar.id) for m in masters] +
+                            [len(m.aw.id) for m in masters])
+        for m in list(masters) + [target]:
+            if m.version != "axi4":
+                raise ValueError("AXIArbiter narrow target mode is AXI4 only.")
+        for m in masters:
+            if m.data_width != target.data_width:
+                raise ValueError("AXIArbiter narrow target mode needs the masters' data width on the target.")
+            if m.address_width > target.address_width:
+                raise ValueError("AXIArbiter narrow target mode needs the masters' address width on the target.")
+        max_capacity = axi_narrow_capacity(target.id_width)
+        if capacity is None:
+            capacity = max_capacity
+        if not (1 <= capacity <= max_capacity):
+            raise ValueError("AXIArbiter narrow target mode: capacity {} must be between 1 and the "
+                "target's ID count {}.".format(capacity, max_capacity))
+
+        # # #
+
+        self.narrow_target   = True
+        self.narrow_capacity = capacity
+        if len(read_masters):
+            self.add_narrow_reads(read_masters, target, id_width, r_buffer, capacity)
+        if len(write_masters):
+            self.add_narrow_writes(write_masters, target, id_width, w_queue_depth, w_buffer, capacity)
+
+    def _narrow_matches(self, slots, ids, n, name):
+        """Per master, the slot holding its selected original ID (if any) and whether it is full."""
+        slot_bits = len(slots.free_id)
+        match_id   = []
+        has_match  = []
+        match_full = []
+        for i in range(n):
+            mid  = Signal(slot_bits, name=f"{name}_match_id{i}")
+            have = Signal(name=f"{name}_has_match{i}")
+            full = Signal(name=f"{name}_match_full{i}")
+            self.comb += [have.eq(0), mid.eq(0), full.eq(0)]
+            for s in reversed(range(slots.capacity)):
+                released_here = slots.release_mask[s]
+                self.comb += If(slots.valid[s] & (slots.owner[s] == i) & (slots.orig[s] == ids[i]),
+                    have.eq(1),
+                    mid.eq(s),
+                    # Do not continue into a slot whose last transaction is consumed this cycle:
+                    # its identity becomes free only after that edge.
+                    full.eq(((slots.count[s] == slots.max_count) & ~released_here) |
+                            (released_here & (slots.count[s] <= 1))),
+                )
+            match_id.append(mid)
+            has_match.append(have)
+            match_full.append(full)
+        return match_id, has_match, match_full
+
+    def add_narrow_reads(self, masters, target, id_width, r_buffer, capacity):
+        n          = len(masters)
+        slot_bits  = _axi_index_bits(capacity)
+        fields     = _axi_ax_fields(target.ar)
+        slot_name  = "narrow_rd"
+        slots      = _AXINarrowSlots(n, id_width, target.id_width, capacity, name=slot_name)
+        self.rd_slots = slots
+        # Read-side aliases for whitebox users/inspection.
+        self.slot_valid = slots.valid
+        self.slot_owner = slots.owner
+        self.slot_id    = slots.orig
+        self.slot_mid   = slots.orig
+        self.slot_count = slots.count
+        self.read_slot_valid = slots.valid
+        self.read_slot_owner = slots.owner
+        self.read_slot_id    = slots.orig
+        self.read_slot_count = slots.count
+
+        # Read Address: per-request round robin among masters whose ID can use a slot (the slot
+        # already holding that stream, or a free target ID).
+        match_id, has_match, match_full = self._narrow_matches(
+            slots, [m.ar.id for m in masters], n, slot_name)
+        grantable = [
+            m.ar.valid & slots.room & Mux(has_match[i], ~match_full[i], slots.has_free)
+            for i, m in enumerate(masters)
+        ]
+        ar_sel  = Signal(max=max(2, n))
+        ar_cur  = Signal(max=max(2, n))
+        ar_hold = Signal()
+        self.ar_sel, self.ar_cur, self.ar_hold = ar_sel, ar_cur, ar_hold
+        ar_pick, ar_case = _axi_rr_next(ar_sel, grantable, n)
+        self.comb += ar_case
+        self.comb += If(ar_hold, ar_cur.eq(ar_sel)).Else(ar_cur.eq(ar_pick))
+
+        ar_slot0  = Signal(slot_bits, name=f"{slot_name}_slot")
+        ar_slot_ok = Signal(name=f"{slot_name}_slot_ok")
+        ar_orig   = Signal(id_width, name=f"{slot_name}_orig")
+        self.ar_slot_ok = ar_slot_ok
+        self.comb += [ar_slot0.eq(0), ar_slot_ok.eq(0), ar_orig.eq(0)]
+        for i, m in enumerate(masters):
+            self.comb += If(ar_cur == i,
+                ar_slot0.eq(Mux(has_match[i], match_id[i], slots.free_id)),
+                ar_slot_ok.eq(slots.room &
+                    Mux(has_match[i], ~match_full[i], slots.has_free)),
+                ar_orig.eq(m.ar.id),
+            )
+
+        # If the target holds a presented AR, keep both the master and the chosen slot stable.
+        ar_slot_hold = Signal(slot_bits, name=f"{slot_name}_slot_hold")
+        ar_slot_cur  = Signal(slot_bits, name=f"{slot_name}_slot_cur")
+        ar_ok_cur    = Signal(name=f"{slot_name}_slot_cur_ok")
+        self.ar_slot_cur, self.ar_ok_cur = ar_slot_cur, ar_ok_cur
+        self.comb += [
+            ar_slot_cur.eq(Mux(ar_hold, ar_slot_hold, ar_slot0)),
+            ar_ok_cur.eq(Mux(ar_hold, 1, ar_slot_ok)),
+        ]
+
+        self.comb += [
+            target.ar.valid.eq(0),
+            target.ar.id.eq(0),
+            *[getattr(target.ar, f).eq(0) for f in fields],
+            *[m.ar.ready.eq(0) for m in masters],
+        ]
+        for i, m in enumerate(masters):
+            self.comb += If(ar_cur == i,
+                target.ar.valid.eq(m.ar.valid & ar_ok_cur),
+                *[getattr(target.ar, f).eq(getattr(m.ar, f)) for f in fields],
+                target.ar.id.eq(ar_slot_cur),
+                m.ar.ready.eq(target.ar.ready & ar_ok_cur),
+            )
+
+        ar_fire = Signal(name=f"{slot_name}_ar_fire")
+        self.comb += ar_fire.eq(target.ar.valid & target.ar.ready)
+        self.comb += [
+            slots.alloc.eq(ar_fire),
+            slots.alloc_id.eq(ar_slot_cur),
+            slots.alloc_owner.eq(ar_cur),
+            slots.alloc_orig.eq(ar_orig),
+            slots.alloc_match.eq(slots.valid[ar_slot_cur] &
+                (slots.owner[ar_slot_cur] == ar_cur) &
+                (slots.orig[ar_slot_cur] == ar_orig)),
+        ]
+        self.sync += [
+            ar_sel.eq(ar_cur),
+            ar_hold.eq(target.ar.valid & ~target.ar.ready),
+            If(target.ar.valid & ~target.ar.ready,
+                ar_slot_hold.eq(ar_slot_cur),
+            ),
+        ]
+
+        # Read Data: route each beat by its target ID, restoring the master and its original ID.
+        r_id      = Signal(slot_bits, name=f"{slot_name}_r_id")
+        r_in_range = Signal(name=f"{slot_name}_r_in_range")
+        self.comb += [
+            r_id.eq(target.r.id[:slot_bits]),
+            r_in_range.eq(target.r.id < capacity),
+            slots.lookup_id.eq(r_id),
+        ]
+        r_match = Signal(name=f"{slot_name}_r_match")
+        self.comb += r_match.eq(target.r.valid & r_in_range & slots.lookup_valid)
+
+        r_readys = []
+        r_fifos  = []
+        for i, m in enumerate(masters):
+            if r_buffer:
+                fifo = stream.SyncFIFO([
+                        ("data", target.data_width),
+                        ("resp", 2),
+                        ("id",   len(m.r.id)),
+                        ("slot", slot_bits),
+                    ],
+                    depth    = r_buffer,
+                    buffered = True,
+                )
+                self.add_module(name=f"{slot_name}_r_buffer{i}", module=fifo)
+                self.comb += [
+                    fifo.sink.valid.eq(r_match & (slots.lookup_owner == i)),
+                    fifo.sink.last.eq(target.r.last),
+                    fifo.sink.data.eq(target.r.data),
+                    fifo.sink.resp.eq(target.r.resp),
+                    fifo.sink.id.eq(slots.lookup_orig),
+                    fifo.sink.slot.eq(r_id),
+                    m.r.valid.eq(fifo.source.valid),
+                    m.r.last.eq(fifo.source.last),
+                    m.r.data.eq(fifo.source.data),
+                    m.r.resp.eq(fifo.source.resp),
+                    m.r.id.eq(fifo.source.id),
+                    fifo.source.ready.eq(m.r.ready),
+                ]
+                r_readys.append(fifo.sink.ready)
+                r_fifos.append(fifo)
+            else:
+                self.comb += [
+                    m.r.valid.eq(r_match & (slots.lookup_owner == i)),
+                    m.r.last.eq(target.r.last),
+                    m.r.data.eq(target.r.data),
+                    m.r.resp.eq(target.r.resp),
+                    m.r.id.eq(slots.lookup_orig),
+                ]
+                r_readys.append(m.r.ready)
+
+        self.comb += target.r.ready.eq(Mux(
+            r_in_range & slots.lookup_valid,
+            Array(r_readys)[slots.lookup_owner],
+            0))
+        if r_buffer:
+            # A buffered final beat releases its slot only once the master consumes it.
+            self.comb += [slots.release.eq(0), slots.release_id.eq(0),
+                *[slots.release_mask[s].eq(0) for s in range(capacity)]]
+            for fifo in r_fifos:
+                release_stmt = [
+                    slots.release.eq(1),
+                    slots.release_id.eq(fifo.source.slot),
+                ]
+                release_stmt += [
+                    If(fifo.source.slot == s, slots.release_mask[s].eq(1))
+                    for s in range(capacity)
+                ]
+                self.comb += If(fifo.source.valid & fifo.source.ready & fifo.source.last,
+                    *release_stmt)
+        else:
+            r_last = target.r.valid & target.r.ready & target.r.last
+            self.comb += [
+                slots.release.eq(r_last),
+                slots.release_id.eq(r_id),
+                *[slots.release_mask[s].eq(0) for s in range(capacity)],
+            ]
+            for s in range(capacity):
+                self.comb += If(r_last & (r_id == s), slots.release_mask[s].eq(1))
+
+    def add_narrow_writes(self, masters, target, id_width, w_queue_depth, w_buffer, capacity):
+        n         = len(masters)
+        slot_bits = _axi_index_bits(capacity)
+        fields    = _axi_ax_fields(target.aw)
+        dw        = target.data_width
+        slot_name = "narrow_wr"
+        slots     = _AXINarrowSlots(n, id_width, target.id_width, capacity, name=slot_name)
+        self.wr_slots = slots
+        # Write-side aliases for whitebox users/inspection.
+        self.write_slot_valid = slots.valid
+        self.write_slot_owner = slots.owner
+        self.write_slot_id    = slots.orig
+        self.write_slot_count = slots.count
+
+        # Write Data: buffered per master; bursts[i] counts complete bursts not yet granted.
+        w_buffers = []
+        bursts    = []
+        for i, m in enumerate(masters):
+            fifo = stream.SyncFIFO([("data", dw), ("strb", dw//8)], depth=w_buffer, buffered=True)
+            self.add_module(name=f"{slot_name}_w_buffer{i}", module=fifo)
+            self.comb += [
+                fifo.sink.valid.eq(m.w.valid),
+                fifo.sink.last.eq(m.w.last),
+                fifo.sink.data.eq(m.w.data),
+                fifo.sink.strb.eq(m.w.strb),
+                m.w.ready.eq(fifo.sink.ready),
+            ]
+            w_buffers.append(fifo)
+            bursts.append(Signal(max=w_buffer + 1, name=f"{slot_name}_w_bursts{i}"))
+
+        # Write Address: queued per master (the AW stream itself never stalls the port).
+        aw_queues = []
+        for i, m in enumerate(masters):
+            layout = [(f, len(getattr(m.aw, f))) for f in fields] + [("id", id_width)]
+            queue  = stream.SyncFIFO(layout, depth=4)
+            self.add_module(name=f"{slot_name}_aw_queue{i}", module=queue)
+            self.comb += [
+                queue.sink.valid.eq(m.aw.valid),
+                *[getattr(queue.sink, f).eq(getattr(m.aw, f)) for f in fields],
+                queue.sink.id.eq(m.aw.id),
+                m.aw.ready.eq(queue.sink.ready),
+            ]
+            aw_queues.append(queue)
+
+        match_id, has_match, match_full = self._narrow_matches(
+            slots, [q.source.id for q in aw_queues], n, slot_name)
+        grantable = [
+            aw_queues[i].source.valid & (bursts[i] != 0) &
+                slots.room & Mux(has_match[i], ~match_full[i], slots.has_free)
+            for i in range(n)
+        ]
+        self.w_order = w_order = stream.SyncFIFO(
+            [("index", _axi_index_bits(n))], depth=w_queue_depth)
+        aw_sel  = Signal(max=max(2, n))
+        aw_cur  = Signal(max=max(2, n))
+        aw_hold = Signal()
+        aw_pick, aw_case = _axi_rr_next(aw_sel, grantable, n)
+        self.comb += aw_case
+        self.comb += If(aw_hold, aw_cur.eq(aw_sel)).Else(aw_cur.eq(aw_pick))
+
+        aw_slot0    = Signal(slot_bits, name=f"{slot_name}_slot")
+        aw_slot_ok  = Signal(name=f"{slot_name}_slot_ok")
+        aw_orig     = Signal(id_width, name=f"{slot_name}_orig")
+        self.comb += [aw_slot0.eq(0), aw_slot_ok.eq(0), aw_orig.eq(0)]
+        for i in range(n):
+            self.comb += If(aw_cur == i,
+                aw_slot0.eq(Mux(has_match[i], match_id[i], slots.free_id)),
+                aw_slot_ok.eq(slots.room &
+                    Mux(has_match[i], ~match_full[i], slots.has_free)),
+                aw_orig.eq(aw_queues[i].source.id),
+            )
+
+        aw_slot_hold = Signal(slot_bits, name=f"{slot_name}_slot_hold")
+        aw_slot_cur  = Signal(slot_bits, name=f"{slot_name}_slot_cur")
+        aw_ok_cur    = Signal(name=f"{slot_name}_slot_cur_ok")
+        self.comb += [
+            aw_slot_cur.eq(Mux(aw_hold, aw_slot_hold, aw_slot0)),
+            aw_ok_cur.eq(Mux(aw_hold, 1, aw_slot_ok)),
+        ]
+
+        w_done_early = Signal(name=f"{slot_name}_done_early")
+        aw_valid     = Signal(name=f"{slot_name}_aw_valid")
+        self.comb += [
+            aw_valid.eq(0),
+            target.aw.valid.eq(0),
+            target.aw.id.eq(0),
+            *[getattr(target.aw, f).eq(0) for f in fields],
+            *[queue.source.ready.eq(0) for queue in aw_queues],
+        ]
+        for i in range(n):
+            queue = aw_queues[i].source
+            self.comb += If(aw_cur == i,
+                aw_valid.eq(queue.valid & (bursts[i] != 0) & aw_ok_cur),
+                *[getattr(target.aw, f).eq(getattr(queue, f)) for f in fields],
+                target.aw.id.eq(aw_slot_cur),
+                queue.ready.eq(target.aw.valid & target.aw.ready),
+            )
+        self.comb += [
+            target.aw.valid.eq(aw_valid & w_order.sink.ready),
+            w_order.sink.valid.eq(target.aw.valid & target.aw.ready & ~w_done_early),
+            w_order.sink.index.eq(aw_cur),
+        ]
+
+        aw_fire = Signal(name=f"{slot_name}_aw_fire")
+        self.comb += aw_fire.eq(target.aw.valid & target.aw.ready)
+        for i, m in enumerate(masters):
+            sink = w_buffers[i].sink
+            self.sync += bursts[i].eq(bursts[i] + (sink.valid & sink.ready & sink.last)
+                - (aw_fire & (aw_cur == i)))
+        self.comb += [
+            slots.alloc.eq(aw_fire),
+            slots.alloc_id.eq(aw_slot_cur),
+            slots.alloc_owner.eq(aw_cur),
+            slots.alloc_orig.eq(aw_orig),
+            slots.alloc_match.eq(slots.valid[aw_slot_cur] &
+                (slots.owner[aw_slot_cur] == aw_cur) &
+                (slots.orig[aw_slot_cur] == aw_orig)),
+        ]
+        self.sync += [
+            aw_sel.eq(aw_cur),
+            aw_hold.eq(target.aw.valid & ~target.aw.ready),
+            If(target.aw.valid & ~target.aw.ready,
+                aw_slot_hold.eq(aw_slot_cur),
+            ),
+        ]
+
+        # Write Data out: the whole buffered burst of the master at the head of the AW order, or
+        # from the presented AW's master when the target waits for WVALID before taking the AW.
+        ahead        = Signal()
+        from_pending = Signal()
+        w_index      = Signal(_axi_index_bits(n))
+        w_last_fire  = Signal()
+        self.comb += [
+            from_pending.eq(~w_order.source.valid & target.aw.valid & ~ahead),
+            w_index.eq(Mux(w_order.source.valid, w_order.source.index, aw_cur)),
+            target.w.valid.eq(0),
+            target.w.last.eq(0),
+            target.w.data.eq(0),
+            target.w.strb.eq(0),
+            *[fifo.source.ready.eq(0) for fifo in w_buffers],
+        ]
+        for i, m in enumerate(masters):
+            source = w_buffers[i].source
+            self.comb += If((w_order.source.valid | from_pending) & (w_index == i),
+                target.w.valid.eq(source.valid),
+                target.w.last.eq(source.last),
+                target.w.data.eq(source.data),
+                target.w.strb.eq(source.strb),
+                source.ready.eq(target.w.ready),
+            )
+        self.comb += [
+            w_last_fire.eq(target.w.valid & target.w.ready & target.w.last),
+            w_order.source.ready.eq(w_order.source.valid & w_last_fire),
+            w_done_early.eq(ahead | (from_pending & w_last_fire)),
+        ]
+        self.sync += [
+            If(aw_fire,
+                ahead.eq(0),
+            ).Elif(from_pending & w_last_fire,
+                ahead.eq(1),
+            )
+        ]
+
+        # Write Response: back by slot to the owner with its original ID, released on consumption.
+        b_id       = Signal(slot_bits, name=f"{slot_name}_b_id")
+        b_in_range = Signal(name=f"{slot_name}_b_in_range")
+        self.comb += [
+            b_id.eq(target.b.id[:slot_bits]),
+            b_in_range.eq(target.b.id < capacity),
+            slots.lookup_id.eq(b_id),
+        ]
+        b_match = Signal(name=f"{slot_name}_b_match")
+        self.comb += b_match.eq(target.b.valid & b_in_range & slots.lookup_valid)
+        b_readys = []
+        for i, m in enumerate(masters):
+            self.comb += [
+                m.b.valid.eq(b_match & (slots.lookup_owner == i)),
+                m.b.resp.eq(target.b.resp),
+                m.b.id.eq(slots.lookup_orig),
+            ]
+            b_readys.append(m.b.ready)
+        self.comb += [
+            target.b.ready.eq(Mux(b_in_range & slots.lookup_valid,
+                Array(b_readys)[slots.lookup_owner], 0)),
+            slots.release.eq(target.b.valid & target.b.ready),
+            slots.release_id.eq(b_id),
+            *[slots.release_mask[s].eq(0) for s in range(capacity)],
+        ]
+        for s in range(capacity):
+            self.comb += If(target.b.valid & target.b.ready & (b_id == s),
+                slots.release_mask[s].eq(1))
+
 class AXIDecoder(LiteXModule):
     """AXI decoder
 
@@ -1841,12 +2397,41 @@ class AXIInterconnectShared(LiteXModule):
 
     interleave: AXIArbiter's interleaving mode; the shared bus then carries the masters' index in
     its upper ID bits, so the slaves' ID width must hold axi_interleaved_id_width(masters).
+
+    narrow_target: AXIArbiter's narrow-target mode (also selected with interleave="narrow"). The
+    shared bus keeps the slaves' own ID width; the arbiter maps the masters to the target's ID
+    slots and restores the owner and original ID on responses.
     """
-    def __init__(self, masters, slaves, register=False, timeout_cycles=1e6, interleave=False):
+    def __init__(self, masters, slaves, register=False, timeout_cycles=1e6, interleave=False,
+        narrow_target=False, narrow=False, narrow_id=False, narrow_ids=False, narrow_mode=False,
+        narrow_target_id=False, narrow_target_ids=False, narrow_capacity=None, capacity=None,
+        **kwargs):
+        narrow_flag = (narrow_target or narrow or narrow_id or narrow_ids or narrow_mode or
+            narrow_target_id or narrow_target_ids)
+        for name in kwargs:
+            raise TypeError("AXIInterconnectShared: unexpected keyword argument '{}'.".format(name))
+        if capacity is not None:
+            if narrow_capacity is not None:
+                raise TypeError("AXIInterconnectShared: narrow_capacity and capacity are mutually exclusive.")
+            narrow_capacity = capacity
+        if narrow_capacity is not None:
+            narrow_flag = True
+        if isinstance(interleave, str):
+            if interleave.lower() in ("narrow", "narrow_target", "narrow-target"):
+                narrow_flag = True
+                interleave = False
+            else:
+                raise ValueError('AXIInterconnectShared interleave must be True, False or "narrow".')
         data_width = get_check_parameters(ports=masters + [s for _, s in slaves])
         adr_width = max([m.address_width for m in masters])
         id_width = max([m.id_width for m in masters])
-        if interleave:
+        if narrow_flag:
+            shared_id_width = min([max(1, s.id_width) for _, s in slaves])
+            shared = AXIInterface(data_width=data_width, address_width=adr_width,
+                id_width=shared_id_width)
+            self.arbiter = AXIArbiter(masters, shared, interleave="narrow",
+                narrow_capacity=narrow_capacity)
+        elif interleave:
             id_width = axi_interleaved_id_width(masters)
             for _, s in slaves:
                 if s.id_width < id_width:
@@ -1865,8 +2450,31 @@ class AXICrossbar(LiteXModule):
     """AXI crossbar
 
     MxN crossbar for M masters and N slaves.
+
+    narrow_target: AXIArbiter's narrow-target mode for each slave column (also selected with
+    interleave="narrow"). It is useful when the slaves' ID width can not be widened.
     """
-    def __init__(self, masters, slaves, register=False, timeout_cycles=1e6):
+    def __init__(self, masters, slaves, register=False, timeout_cycles=1e6,
+        narrow_target=False, narrow=False, narrow_id=False, narrow_ids=False, narrow_mode=False,
+        narrow_target_id=False, narrow_target_ids=False, interleave=False, narrow_capacity=None,
+        capacity=None, **kwargs):
+        narrow_flag = (narrow_target or narrow or narrow_id or narrow_ids or narrow_mode or
+            narrow_target_id or narrow_target_ids)
+        for name in kwargs:
+            raise TypeError("AXICrossbar: unexpected keyword argument '{}'.".format(name))
+        if capacity is not None:
+            if narrow_capacity is not None:
+                raise TypeError("AXICrossbar: narrow_capacity and capacity are mutually exclusive.")
+            narrow_capacity = capacity
+        if narrow_capacity is not None:
+            narrow_flag = True
+        if isinstance(interleave, str):
+            if interleave.lower() in ("narrow", "narrow_target", "narrow-target"):
+                narrow_flag = True
+            else:
+                raise ValueError('AXICrossbar interleave must be False or "narrow".')
+        elif interleave:
+            raise ValueError('AXICrossbar supports interleave=False or interleave="narrow".')
         data_width = get_check_parameters(ports=masters + [s for _, s in slaves])
         adr_width = max([m.address_width for m in masters])
         id_width = max([m.id_width for m in masters])
@@ -1879,4 +2487,8 @@ class AXICrossbar(LiteXModule):
             self.submodules += AXIDecoder(master, slaves, register)
         # Arbitrate each access column onto its slave.
         for masters, bus in zip(access_s_m, busses):
-            self.submodules += AXIArbiter(masters, bus)
+            if narrow_flag:
+                self.submodules += AXIArbiter(masters, bus, interleave="narrow",
+                    narrow_capacity=narrow_capacity)
+            else:
+                self.submodules += AXIArbiter(masters, bus)
