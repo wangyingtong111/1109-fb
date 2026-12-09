@@ -1,0 +1,8 @@
+# Generated verification artifacts.
+cache_top.v
+cache_top_synth.v
+cache_err.vcd
+sim.vvp
+synth_log.txt
+run.log
+__pycache__/

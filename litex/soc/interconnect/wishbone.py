@@ -912,6 +912,8 @@ class Cache(LiteXModule):
     consecutive cycles. Equal/narrower slave widths retain the normal hit path.
     With with_refill_bypass, read misses can acknowledge directly from an equal/wider slave's
     refill response; this adds a combinational path from slave data/ack to the master.
+    A slave error during an eviction aborts that transfer and keeps the dirty victim for a later
+    full retry; a slave error during a refill leaves the line invalid and is reported to the master.
     """
     def __init__(self, cachesize, master, slave, reverse=True,
         with_bursting=False, with_refill_bypass=False):
@@ -1012,7 +1014,10 @@ class Cache(LiteXModule):
 
         # Tag memory.
         # -----------
-        tag_layout = [("tag", tagbits), ("dirty", 1)]
+        # A line is valid only after a complete refill. Keeping the victim
+        # valid/dirty when an eviction is terminated by ERR protects the bytes
+        # that the cache accepted but the external bus has not stored yet.
+        tag_layout = [("tag", tagbits), ("dirty", 1), ("valid", 1)]
         tag_mem    = Memory(layout_len(tag_layout), 2**linebits)
         tag_port   = tag_mem.get_port(write_capable=True)
         self.specials += tag_mem, tag_port
@@ -1081,18 +1086,22 @@ class Cache(LiteXModule):
         )
         fsm.act("TEST_HIT",
             word_clr.eq(1),
-            If(tag_do.tag == adr_tag,
+            If(tag_do.valid & (tag_do.tag == adr_tag),
                 master.ack.eq(1),
                 If(master.we,
                     tag_di.dirty.eq(1),
+                    tag_di.valid.eq(1),
                     tag_port.we.eq(1)
                 ),
                 *hit_next,
             ).Else(
-                If(tag_do.dirty,
+                If(tag_do.valid & tag_do.dirty,
                     NextState("EVICT")
                 ).Else(
-                    # Write the tag first to set the slave address
+                    # Install the replacement tag invalid; REFILL makes it
+                    # valid only after every slave beat has been acknowledged.
+                    tag_di.dirty.eq(0),
+                    tag_di.valid.eq(0),
                     tag_port.we.eq(1),
                     word_clr.eq(1),
                     NextState("REFILL")
@@ -1107,7 +1116,7 @@ class Cache(LiteXModule):
                 read_offset.eq(adr_offset),
                 If(~master.cyc | ~master.stb,
                     NextState("IDLE")
-                ).Elif(master.we | (adr_line != adr_line_r) | (tag_do.tag != adr_tag),
+                ).Elif(master.we | (adr_line != adr_line_r) | ~tag_do.valid | (tag_do.tag != adr_tag),
                     # Let both synchronous memories catch up before testing the
                     # next line, or using the normal byte-write/dirty-tag path.
                     NextState("TEST_HIT")
@@ -1121,10 +1130,17 @@ class Cache(LiteXModule):
             slave.stb.eq(1),
             slave.cyc.eq(1),
             slave.we.eq(1),
-            If(slave.ack,
+            If(slave.err,
+                # The external transfer was terminated. Leave the victim tag
+                # and data untouched so a later access can retry the complete
+                # writeback from word 0.
+                NextState("MASTER_ERROR")
+            ).Elif(slave.ack,
                 word_inc.eq(1),
-                 If(word_is_last(word),
-                    # Write the tag first to set the slave address
+                If(word_is_last(word),
+                    # Install the replacement tag invalid until REFILL completes.
+                    tag_di.dirty.eq(0),
+                    tag_di.valid.eq(0),
                     tag_port.we.eq(1),
                     word_clr.eq(1),
                     NextState("REFILL")
@@ -1135,13 +1151,30 @@ class Cache(LiteXModule):
             slave.stb.eq(1),
             slave.cyc.eq(1),
             slave.we.eq(0),
-            If(slave.ack,
+            If(slave.err,
+                # A partial refill is never made visible as a cache hit. The
+                # tag already says invalid, so the next access refills again.
+                NextState("MASTER_ERROR")
+            ).Elif(slave.ack,
                 write_from_slave.eq(1),
                 word_inc.eq(1),
                 If(word_is_last(word),
+                    tag_di.dirty.eq(0),
+                    tag_di.valid.eq(1),
+                    tag_port.we.eq(1),
                     *refill_next,
                 ).Else(
                     NextState("REFILL")
                 )
+            )
+        )
+        fsm.act("MASTER_ERROR",
+            # Terminate the failed master request without acknowledging it.
+            # This state stores no transaction data and leaves as soon as the
+            # master ends the beat/cycle.
+            If(~master.cyc | ~master.stb,
+                NextState("IDLE")
+            ).Else(
+                master.err.eq(1)
             )
         )

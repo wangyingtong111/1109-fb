@@ -1,0 +1,8 @@
+# Synthesise the generated cache and prove that no latch is inferred. Memories
+# are kept as behavioural arrays so the latch audit covers the FSM and glue.
+read_verilog cache_top.v
+synth -top cache_top -flatten
+stat
+select -assert-none t:latch t:$dlatch %d "LATCH FOUND IN DESIGN"
+select -clear
+write_verilog -noexpr -noattr cache_top_synth.v
