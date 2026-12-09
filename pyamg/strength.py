@@ -583,7 +583,7 @@ def evolution_strength_of_connection(A, B=None, epsilon=4.0, k=2,
     if B is None:
         Bmat = np.ones((A.shape[0], 1), dtype=A.dtype)
     else:
-        Bmat = np.asarray(B)
+        Bmat = np.asarray(B, dtype=A.dtype)
 
     # Pre-process A.  We need A in CSR, to be devoid of explicit 0's and have
     # sorted indices
@@ -625,7 +625,7 @@ def evolution_strength_of_connection(A, B=None, epsilon=4.0, k=2,
 
     # Get spectral radius of Dinv@A, this will be used to scale the time step
     # size for the ODE
-    rho_DinvA = approximate_spectral_radius(Dinv_A)
+    rho_DinvA = np.asarray(approximate_spectral_radius(Dinv_A), dtype=A.dtype)
 
     # Calculate D_A for later use in the minimization problem
     if proj_type == 'D_A':
@@ -643,7 +643,9 @@ def evolution_strength_of_connection(A, B=None, epsilon=4.0, k=2,
 
     # Calculate one time step
     Id = sparse.eye_array(dimen, format='csr', dtype=A.dtype)
-    Atilde = Id - (1.0 / rho_DinvA) * Dinv_A
+    Atilde = Id - np.asarray(1.0 / rho_DinvA, dtype=A.dtype) * Dinv_A
+    if Atilde.dtype != A.dtype:
+        Atilde = Atilde.astype(A.dtype)
     Atilde = Atilde.T.tocsr()
 
     # Construct a sparsity mask for Atilde that will restrict Atilde^T to the
@@ -671,7 +673,10 @@ def evolution_strength_of_connection(A, B=None, epsilon=4.0, k=2,
         for _i in range(nsquare):
             Atilde = Atilde @ Atilde
 
-        JacobiStep = (Id - (1.0 / rho_DinvA) @ Dinv_A).T.tocsr()
+        JacobiStep = (Id - np.asarray(1.0 / rho_DinvA, dtype=A.dtype) *
+                      Dinv_A).T.tocsr()
+        if JacobiStep.dtype != A.dtype:
+            JacobiStep = JacobiStep.astype(A.dtype)
         for _i in range(ninc):
             Atilde = Atilde @ JacobiStep
         del JacobiStep
@@ -815,7 +820,8 @@ def evolution_strength_of_connection(A, B=None, epsilon=4.0, k=2,
 
     # All of the strength values are real by this point, so ditch the complex
     # part
-    Atilde.data = np.array(np.real(Atilde.data), dtype=float)
+    real_dtype = np.empty((), dtype=A.dtype).real.dtype
+    Atilde.data = np.asarray(np.real(Atilde.data), dtype=real_dtype)
 
     # Apply drop tolerance
     if epsilon != np.inf:
@@ -825,10 +831,10 @@ def evolution_strength_of_connection(A, B=None, epsilon=4.0, k=2,
 
     # Symmetrize
     if symmetrize_measure:
-        Atilde = 0.5 * (Atilde + Atilde.T)
+        Atilde = np.asarray(0.5, dtype=Atilde.dtype) * (Atilde + Atilde.T)
 
     # Set diagonal to 1.0, as each point is strongly connected to itself.
-    Id = sparse.eye_array(dimen, format='csr')
+    Id = sparse.eye_array(dimen, format='csr', dtype=Atilde.dtype)
     Id.data -= Atilde.diagonal()
     Atilde = Atilde + Id
 
@@ -839,7 +845,7 @@ def evolution_strength_of_connection(A, B=None, epsilon=4.0, k=2,
 
         n_blocks = Atilde.indices.shape[0]
         blocksize = Atilde.blocksize[0] * Atilde.blocksize[1]
-        CSRdata = np.zeros((n_blocks,))
+        CSRdata = np.zeros((n_blocks,), dtype=Atilde.dtype)
         amg_core.min_blocks(n_blocks, blocksize,
                             np.ravel(np.asarray(Atilde.data)), CSRdata)
         # Atilde = sparse.csr_array((data, row, col), shape=(*,*))

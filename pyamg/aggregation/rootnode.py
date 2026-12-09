@@ -254,7 +254,7 @@ def rootnode_solver(A, B=None, BH=None,
     # Right near nullspace candidates use constant for each variable as default
     if B is None:
         B = np.kron(np.ones((int(A.shape[0]/get_blocksize(A)), 1), dtype=A.dtype),
-                    np.eye(get_blocksize(A)))
+                    np.eye(get_blocksize(A), dtype=A.dtype))
     else:
         B = np.asarray(B, dtype=A.dtype)
         if len(B.shape) == 1:
@@ -325,6 +325,7 @@ def _extend_hierarchy(levels, strength, aggregate, smooth, improve_candidates,
         return v, {}
 
     A = levels[-1].A
+    A_dtype = A.dtype
     B = levels[-1].B
     if A.symmetry == 'nonsymmetric':
         AH = A.T.conjugate().asformat(A.format)
@@ -385,9 +386,13 @@ def _extend_hierarchy(levels, strength, aggregate, smooth, improve_candidates,
     if fn is not None:
         b = np.zeros((A.shape[0], 1), dtype=A.dtype)
         B = relaxation_as_linear_operator((fn, kwargs), A, b) @ B
+        if B.dtype != A.dtype:
+            B = B.astype(A.dtype)
         levels[-1].B = B
         if A.symmetry == 'nonsymmetric':
             BH = relaxation_as_linear_operator((fn, kwargs), AH, b) @ BH
+            if BH.dtype != A.dtype:
+                BH = BH.astype(A.dtype)
             levels[-1].BH = BH
 
     # Compute the tentative prolongator, T, which is a tentative interpolation
@@ -421,6 +426,9 @@ def _extend_hierarchy(levels, strength, aggregate, smooth, improve_candidates,
         P = T
     else:
         raise ValueError(f'Unrecognized prolongation smoother method: {fn!s}')
+
+    if P.dtype != A.dtype:
+        P = P.astype(A.dtype)
 
     # Compute the restriction matrix R, which interpolates from the fine-grid
     # to the coarse-grid.  If A is nonsymmetric, then R must be constructed
@@ -456,6 +464,8 @@ def _extend_hierarchy(levels, strength, aggregate, smooth, improve_candidates,
 
     levels.append(MultilevelSolver.Level())
     A = R @ A @ P                                # Galerkin operator
+    if A.dtype != A_dtype:
+        A = A.astype(A_dtype)
     A.symmetry = symmetry
     levels[-1].A = A
     levels[-1].B = B                             # right near nullspace candidates

@@ -791,7 +791,8 @@ def unamal(A, rows_per_block, cols_per_block):
            [1., 1., 1., 1., 1., 1.]])
 
     """
-    data = np.ones((A.indices.shape[0], rows_per_block, cols_per_block))
+    data = np.ones((A.indices.shape[0], rows_per_block, cols_per_block),
+                   dtype=A.dtype)
     blockI = (data, A.indices, A.indptr)
     shape = (rows_per_block*A.shape[0], cols_per_block*A.shape[1])
     return bsr_array(blockI, shape=shape)
@@ -1501,7 +1502,7 @@ def get_Cpt_params(A, Cnodes, AggOp, T):
 
     # Create two maps, one for F points and one for C points
     ncoarse = T.shape[1]
-    I_C = eye_array(A.shape[0], A.shape[1], format='csr')
+    I_C = eye_array(A.shape[0], A.shape[1], format='csr', dtype=T.dtype)
     I_F = I_C.copy()
     I_F.data[Cpts] = 0.0
     I_F.eliminate_zeros()

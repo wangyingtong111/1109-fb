@@ -158,7 +158,9 @@ def jacobi_prolongation_smoother(S, T, C, B, omega=4.0/3.0, degree=1,
         # Use diagonal of S
         D_inv = get_diagonal(S, inv=True)
         D_inv_S = scale_rows(S, D_inv, copy=True)
-        D_inv_S = (omega/approximate_spectral_radius(D_inv_S))*D_inv_S
+        scale = np.asarray(omega/approximate_spectral_radius(D_inv_S),
+                           dtype=D_inv_S.dtype)
+        D_inv_S = scale*D_inv_S
     elif weighting == 'block':
         # Use block diagonal of S
         D_inv = get_block_diag(S, blocksize=S.blocksize[0], inv_flag=True)
@@ -166,7 +168,9 @@ def jacobi_prolongation_smoother(S, T, C, B, omega=4.0/3.0, degree=1,
                                    np.arange(D_inv.shape[0] + 1, dtype=S.indptr.dtype)),
                                   shape=S.shape)
         D_inv_S = D_inv@S
-        D_inv_S = (omega/approximate_spectral_radius(D_inv_S))*D_inv_S
+        scale = np.asarray(omega/approximate_spectral_radius(D_inv_S),
+                           dtype=D_inv_S.dtype)
+        D_inv_S = scale*D_inv_S
     elif weighting == 'local':
         # Use the Gershgorin estimate as each row's weight, instead of a global
         # spectral radius estimate
@@ -175,7 +179,7 @@ def jacobi_prolongation_smoother(S, T, C, B, omega=4.0/3.0, degree=1,
         D_inv[D != 0] = 1.0 / np.abs(D[D != 0])
 
         D_inv_S = scale_rows(S, D_inv, copy=True)
-        D_inv_S = omega*D_inv_S
+        D_inv_S = np.asarray(omega, dtype=D_inv_S.dtype)*D_inv_S
     else:
         raise ValueError('Incorrect weighting option')
 
@@ -263,7 +267,7 @@ def richardson_prolongation_smoother(S, T, omega=4.0/3.0, degree=1):
            [0.        , 0.64930164]])
 
     """
-    weight = omega/approximate_spectral_radius(S)
+    weight = np.asarray(omega/approximate_spectral_radius(S), dtype=S.dtype)
 
     P = T
     for _ in range(degree):
@@ -1026,6 +1030,13 @@ def energy_prolongation_smoother(A, T, Atilde, B, Bf, Cpt_params,
     if T.blocksize[0] != A.blocksize[0]:
         raise ValueError('T row-blocksize should be the same as A blocksize')
 
+    if T.dtype != A.dtype:
+        T = T.astype(A.dtype)
+    if B is not None:
+        B = np.asarray(B, dtype=A.dtype)
+    if Bf is not None:
+        Bf = np.asarray(Bf, dtype=A.dtype)
+
     if B.shape[0] != T.shape[1]:
         raise ValueError('B is the candidates for the coarse grid. '
                          '  num_rows(b) = num_cols(T)')
@@ -1050,10 +1061,12 @@ def energy_prolongation_smoother(A, T, Atilde, B, Bf, Cpt_params,
 
     # Prepocess Atilde, the strength matrix
     if Atilde is None:
-        Atilde = sparse.csr_array((np.ones(len(A.indices)),
+        Atilde = sparse.csr_array((np.ones(len(A.indices), dtype=A.dtype),
                                     A.indices.copy(), A.indptr.copy()),
                                    shape=(A.shape[0]/A.blocksize[0],
                                           A.shape[1]/A.blocksize[1]))
+    elif Atilde.dtype != A.dtype:
+        Atilde = Atilde.astype(A.dtype)
 
     # If Atilde has no nonzeros, then return T
     if min(T.nnz, A.nnz) == 0:
@@ -1066,7 +1079,8 @@ def energy_prolongation_smoother(A, T, Atilde, B, Bf, Cpt_params,
         T.sort_indices()
         shape = (int(T.shape[0]/T.blocksize[0]),
                  int(T.shape[1]/T.blocksize[1]))
-        pattern = sparse.csr_array((np.ones(T.indices.shape), T.indices, T.indptr),
+        pattern = sparse.csr_array((np.ones(T.indices.shape, dtype=A.dtype),
+                                    T.indices, T.indptr),
                                     shape=shape)
 
         AtildeCopy = Atilde.copy()

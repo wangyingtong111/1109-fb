@@ -75,7 +75,7 @@ def relaxation_as_linear_operator(method, A, b):
 
     # Define matvec
     def matvec(x):
-        xcopy = x.copy()
+        xcopy = np.array(x, dtype=A.dtype, copy=True)
         relax(A, xcopy, b)
         return xcopy
 

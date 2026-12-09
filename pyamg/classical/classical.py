@@ -128,6 +128,7 @@ def _extend_hierarchy(levels, strength, CF, interpolation, keep):
         return v, {}
 
     A = levels[-1].A
+    A_dtype = A.dtype
 
     # Compute the strength-of-connection matrix C, where larger
     # C[i,j] denote stronger couplings between i and j.
@@ -184,6 +185,9 @@ def _extend_hierarchy(levels, strength, CF, interpolation, keep):
     else:
         raise ValueError(f'Unknown interpolation method {interpolation}')
 
+    if P.dtype != A.dtype:
+        P = P.astype(A.dtype)
+
     # Generate the restriction matrix that maps from the fine-grid to the
     # coarse-grid
     R = P.T.tocsr()
@@ -199,5 +203,7 @@ def _extend_hierarchy(levels, strength, CF, interpolation, keep):
     # Form next level through Galerkin product
     levels.append(MultilevelSolver.Level())
     A = R @ A @ P
+    if A.dtype != A_dtype:
+        A = A.astype(A_dtype)
     levels[-1].A = A
     return False

@@ -14,6 +14,23 @@ from .relaxation import smoothing
 from .util import upcast
 
 
+def _residual_and_energy(A, b, x):
+    """Return the residual and solution energy in at least double precision."""
+    acc_dtype = upcast(A.dtype, b.dtype, x.dtype, np.float64)
+    b_acc = np.asarray(b, dtype=acc_dtype).ravel()
+    x_acc = np.asarray(x, dtype=acc_dtype).ravel()
+    Ax = A @ x_acc
+    residual = b_acc - Ax
+    energy = np.abs(np.real(np.inner(np.conjugate(x_acc), Ax)))
+    return residual, energy
+
+
+def _residual_norm(A, b, x):
+    """Return the Euclidean norm of the residual in at least double precision."""
+    residual, _ = _residual_and_energy(A, b, x)
+    return np.linalg.norm(residual)
+
+
 class MultilevelSolver:
     """Stores multigrid hierarchy and implements the multigrid cycle.
 
@@ -396,7 +413,8 @@ class MultilevelSolver:
         return LinearOperator(shape, matvec, dtype=dtype)
 
     def solve(self, b, x0=None, tol=1e-5, maxiter=100, cycle='V', accel=None,
-              callback=None, residuals=None, cycles_per_level=1, return_info=False):
+              callback=None, residuals=None, cycles_per_level=1, return_info=False,
+              energy_tol=None):
         """Execute multigrid cycling.
 
         Parameters
@@ -431,6 +449,14 @@ class MultilevelSolver:
         return_info : bool
             If true, will return ``(x, info)``.
             If false, will return ``x`` (default).
+        energy_tol : float, optional
+            Relative energy-norm error tolerance for mixed-precision solves.
+            When a single-precision hierarchy is combined with wider working
+            vectors, the residual is evaluated against the original fine-grid
+            operator.  If `energy_tol` is None and ``tol <= 1e-9``, a value of
+            ``1e-9`` is used so that convergence is not declared while error
+            remains concentrated in a weakly coupled region.  Set to ``0`` to
+            disable this additional check.
 
         Returns
         -------
@@ -537,21 +563,84 @@ class MultilevelSolver:
         else:
             # Scale tol by normb
             # Don't scale tol earlier. The accel routine should also scale tol
-            normb = np.linalg.norm(b)
-            if normb == 0.0:
-                normb = 1.0  # set so that we have an absolute tolerance
+            normb = _residual_norm(A, np.zeros_like(b), b)
 
         # Start cycling (no acceleration)
-        normr = np.linalg.norm(b - A @ x)
-        if residuals is not None:
-            residuals[:] = [normr]  # initial residual
-
-        # Create uniform types for A, x and b
-        # Clearly, this logic doesn't handle the case of real A and complex b
         tp = upcast(b.dtype, x.dtype, A.dtype)
+
+        # A single-precision hierarchy cannot represent a solution to the
+        # requested tolerance by itself.  Keep the hierarchy in single
+        # precision, but perform tight solves with wider working vectors.
+        real_dtype = np.empty((), dtype=A.dtype).real.dtype
+        if (real_dtype.itemsize <= 4) and (tol <= 1e-9):
+            acc_dtype = np.complex128 if np.issubdtype(tp, np.complexfloating) \
+                else np.float64
+            tp = upcast(tp, acc_dtype)
+
         [b, x] = to_type(tp, [b, x])
         b = np.ravel(b)
         x = np.ravel(x)
+
+        normr = _residual_norm(A, b, x)
+        if residuals is not None:
+            residuals[:] = [normr]  # initial residual
+
+        mixed = np.dtype(tp) != np.dtype(A.dtype)
+        if mixed and energy_tol is None and tol <= 1e-9:
+            energy_tol = 1e-9
+
+        def converged(normr, corr_energy=0.0, solution_energy=0.0):
+            residual_ok = (normr / normb <= tol) if normb > 0 else (normr <= tol)
+            if energy_tol is None or energy_tol <= 0:
+                return residual_ok
+
+            scale = max(solution_energy, corr_energy)
+            if scale == 0:
+                return residual_ok
+            return residual_ok and (corr_energy <= energy_tol**2 * scale)
+
+        if maxiter <= 0:
+            info = 0 if converged(normr) else maxiter
+            if return_info:
+                return x, info
+            return x
+
+        if mixed:
+            work_dtype = A.dtype
+            residual, _ = _residual_and_energy(A, b, x)
+            it = 0
+            while it < maxiter:
+                residual_old = residual
+                residual_work = np.asarray(residual, dtype=work_dtype)
+                correction = np.zeros_like(residual_work)
+                if len(self.levels) == 1:
+                    correction[:] = self.coarse_solver(A, residual_work)
+                else:
+                    self.__solve(0, correction, residual_work, cycle,
+                                 cycles_per_level)
+
+                correction = np.asarray(correction, dtype=tp)
+                x += correction
+                it += 1
+
+                residual, solution_energy = _residual_and_energy(A, b, x)
+                normr = np.linalg.norm(residual)
+                corr_energy = np.abs(np.real(
+                    np.inner(np.conjugate(residual_old), correction)))
+                if residuals is not None:
+                    residuals.append(normr)
+
+                if callback is not None:
+                    callback(x)
+
+                if converged(normr, corr_energy, solution_energy):
+                    if return_info:
+                        return x, 0
+                    return x
+
+            if return_info:
+                return x, it
+            return x
 
         it = 0
 
@@ -564,7 +653,7 @@ class MultilevelSolver:
 
             it += 1
 
-            normr = np.linalg.norm(b - A @ x)
+            normr = _residual_norm(A, b, x)
             if residuals is not None:
                 residuals.append(normr)
 
