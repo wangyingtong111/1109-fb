@@ -67,6 +67,7 @@ Links
     cpuif/wishbone
     cpuif/internal_protocol
     cpuif/customizing
+    write_replay
 
 .. toctree::
     :hidden:

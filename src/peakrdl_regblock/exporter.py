@@ -18,6 +18,7 @@ from .cpuif.apb4 import APB4_Cpuif
 from .hwif import Hwif
 from .write_buffering import WriteBuffering
 from .read_buffering import ReadBuffering
+from .write_replay import WriteReplay
 from .external_acks import ExternalWriteAckGenerator, ExternalReadAckGenerator
 from .parity import ParityErrorReduceGenerator
 from .sv_int import SVInt
@@ -34,6 +35,7 @@ class RegblockExporter:
     readback: Readback
     write_buffering: WriteBuffering
     read_buffering: ReadBuffering
+    write_replay: WriteReplay
     dereferencer: Dereferencer
     ds: 'DesignState'
 
@@ -127,6 +129,19 @@ class RegblockExporter:
             If overriden to True: If an illegal access is performed to a read-only or write-only
             register, the CPUIF response signal shows an error. For example: APB.PSLVERR = 1'b1,
             AXI4LITE.*RESP = 2'b10.
+        write_replay: bool
+            If set to ``True``, insert a bounded tagged write-replay tracker in
+            front of address decode.  The added ``wr_replay_*`` sideband carries
+            the transaction tag, explicit tag release, and response
+            classification.  A repeated write with the same active tag and
+            payload is acknowledged from the retained transaction without
+            repeating field side effects.  Disabled by default.
+        write_replay_tag_width: int
+            Width of the write transaction tag and index into the tracker's
+            direct-mapped replay state.  Defaults to 4.
+        write_replay_generation_width: int
+            Width of the per-tag reuse generation reported when a released tag
+            is legally reused.  Defaults to 2.
         """
         # If it is the root node, skip to top addrmap
         if isinstance(node, RootNode):
@@ -153,6 +168,7 @@ class RegblockExporter:
         self.cpuif = cpuif_cls(self)
         self.hwif = Hwif(self, hwif_report_file=hwif_report_file)
         self.readback = Readback(self)
+        self.write_replay = WriteReplay(self)
         self.address_decode = AddressDecode(self)
         self.field_logic = FieldLogic(self)
         self.write_buffering = WriteBuffering(self)
@@ -174,6 +190,7 @@ class RegblockExporter:
             "get_module_port_list": self.get_module_port_list,
             "write_buffering": self.write_buffering,
             "read_buffering": self.read_buffering,
+            "write_replay": self.write_replay,
             "get_resetsignal": self.dereferencer.get_resetsignal,
             "default_resetsignal_name": self.dereferencer.default_resetsignal_name,
             "address_decode": self.address_decode,
@@ -237,6 +254,9 @@ class RegblockExporter:
         # CPU interface ports
         groups.append(self.cpuif.port_declaration)
 
+        if self.ds.write_replay_enabled:
+            groups.append(self.write_replay.port_declaration)
+
         if self.hwif.has_input_struct or self.hwif.has_output_struct:
             groups.append(self.hwif.port_declaration)
 
@@ -278,6 +298,11 @@ class DesignState:
         # Generating a cpuif error
         self.err_if_bad_addr = kwargs.pop("err_if_bad_addr", False) # type: bool
         self.err_if_bad_rw = kwargs.pop("err_if_bad_rw", False) # type: bool
+
+        # Optional bounded, tagged write replay tracking
+        self.write_replay_enabled = bool(kwargs.pop("write_replay", False)) # type: bool
+        self.write_replay_tag_width = int(kwargs.pop("write_replay_tag_width", 4)) # type: int
+        self.write_replay_generation_width = int(kwargs.pop("write_replay_generation_width", 2)) # type: int
 
         #------------------------
         # Info about the design

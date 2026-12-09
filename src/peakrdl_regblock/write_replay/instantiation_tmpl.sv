@@ -1,0 +1,33 @@
+peakrdl_write_replay_tracker #(
+    .TAG_WIDTH({{ wr.tag_width }}),
+    .GEN_WIDTH({{ wr.generation_width }}),
+    .ADDR_WIDTH({{ cpuif.addr_width }}),
+    .DATA_WIDTH({{ cpuif.data_width }}),
+    .TAG_COUNT(1 << {{ wr.tag_width }})
+) wr_replay_tracker_inst (
+    .clk(clk),
+    .rst({{ get_resetsignal(cpuif.reset) }}),
+    .req(cpuif_req_masked),
+    .req_is_wr(cpuif_req_is_wr),
+    .addr(cpuif_addr),
+    .wr_data(cpuif_wr_data),
+    .wr_biten(cpuif_wr_biten),
+    .tag(wr_replay_tag),
+    .req_valid(decoded_req_valid),
+    .req_err(decoded_err),
+    .release_valid(wr_replay_release_valid),
+    .release_tag(wr_replay_release_tag),
+    .core_req({{ wr.core_req_signal }}),
+    .core_is_wr({{ wr.core_is_wr_signal }}),
+    .core_addr({{ wr.core_addr_signal }}),
+    .core_wr_data({{ wr.core_data_signal }}),
+    .core_wr_biten({{ wr.core_biten_signal }}),
+    .rsp_valid(wr_replay_response_valid),
+    .rsp_ack({{ wr.response_ack_signal }}),
+    .rsp_tag(wr_replay_response_tag),
+    .rsp_status(wr_replay_response_status),
+    .rsp_generation(wr_replay_generation),
+    .rsp_mask(wr_replay_response_mask),
+    .rsp_err(wr_replay_response_err),
+    .occupied_slots(wr_replay_occupied)
+);

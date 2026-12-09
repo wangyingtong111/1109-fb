@@ -163,6 +163,27 @@ class Exporter(ExporterSubcommandPlugin):
             performed to a read-only or write-only register."""
         )
 
+        arg_group.add_argument(
+            "--write-replay",
+            action="store_true",
+            default=False,
+            help="""Enable bounded tagged write replay tracking. Adds a
+            wr_replay_* sideband for transaction tags, explicit release, and
+            duplicate-response classification."""
+        )
+        arg_group.add_argument(
+            "--wr-replay-tag-width",
+            type=int,
+            default=4,
+            help="Width of the write replay transaction tag [4]"
+        )
+        arg_group.add_argument(
+            "--wr-replay-generation-width",
+            type=int,
+            default=2,
+            help="Width of the write replay tag reuse generation [2]"
+        )
+
     def do_export(self, top_node: 'AddrmapNode', options: 'argparse.Namespace') -> None:
         cpuifs = self.get_cpuifs()
 
@@ -227,4 +248,7 @@ class Exporter(ExporterSubcommandPlugin):
             err_if_bad_addr=options.err_if_bad_addr or self.cfg['err_if_bad_addr'],
             err_if_bad_rw=options.err_if_bad_rw or self.cfg['err_if_bad_rw'],
             default_reset_async=default_reset_async,
+            write_replay=options.write_replay,
+            write_replay_tag_width=options.wr_replay_tag_width,
+            write_replay_generation_width=options.wr_replay_generation_width,
         )

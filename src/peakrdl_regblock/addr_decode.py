@@ -133,9 +133,14 @@ class DecodeLogicGenerator(RDLForLoopGenerator):
         self._array_stride_stack = [] # type: List[int]
 
     def _add_addressablenode_decoding_flags(self, node: 'AddressableNode') -> None:
+        write_replay = self.addr_decode.exp.write_replay
         addr_lo = self._get_address_str(node)
         addr_hi = f"{addr_lo} + {SVInt(node.size - 1, self.addr_decode.exp.ds.addr_width)}"
-        addr_decoding_str = f"cpuif_req_masked & (cpuif_addr >= {addr_lo}) & (cpuif_addr <= {addr_hi})"
+        addr_decoding_str = (
+            f"{write_replay.core_req_signal} & "
+            f"({write_replay.core_addr_signal} >= {addr_lo}) & "
+            f"({write_replay.core_addr_signal} <= {addr_hi})"
+        )
         rhs = addr_decoding_str
         rhs_valid_addr = addr_decoding_str
         if isinstance(node, MemNode):
@@ -152,13 +157,12 @@ class DecodeLogicGenerator(RDLForLoopGenerator):
         # Add decoding flags
         self.add_content(f"{self.addr_decode.get_external_block_access_strobe(node)} = {rhs};")
         self.add_content(f"is_external |= {rhs};")
-        # Also assign is_valid_adddr when err_if_bad_rw is set so that it can be used to catch
-        # invalid RW accesses on existing registers only.
-        if self.addr_decode.exp.ds.err_if_bad_addr or self.addr_decode.exp.ds.err_if_bad_rw:
-            self.add_content(f"is_valid_addr |= {rhs_valid_addr};")
+        # Track address validity even when no CPUIF error response is generated.
+        # The optional write replay tracker uses this to avoid retaining a
+        # transaction that could never reach a register.
+        self.add_content(f"is_valid_addr |= {rhs_valid_addr};")
         if isinstance(node, MemNode):
-            if self.addr_decode.exp.ds.err_if_bad_rw:
-                self.add_content(f"is_valid_rw |= {rhs};")
+            self.add_content(f"is_valid_rw |= {rhs};")
         else:
             # For external register blocks, all accesses are valid RW
             self.add_content(f"is_valid_rw |= {rhs_valid_addr};")
@@ -201,10 +205,18 @@ class DecodeLogicGenerator(RDLForLoopGenerator):
         node: RegNode,
         subword_index: Union[int, None] = None,
         subword_stride: Union[int, None] = None) -> None:
+        write_replay = self.addr_decode.exp.write_replay
         if subword_index is None or subword_stride is None:
-            addr_decoding_str = f"cpuif_req_masked & (cpuif_addr == {self._get_address_str(node)})"
+            addr_decoding_str = (
+                f"{write_replay.core_req_signal} & "
+                f"({write_replay.core_addr_signal} == {self._get_address_str(node)})"
+            )
         else:
-            addr_decoding_str = f"cpuif_req_masked & (cpuif_addr == {self._get_address_str(node, subword_offset=subword_index*subword_stride)})"
+            addr_decoding_str = (
+                f"{write_replay.core_req_signal} & "
+                f"({write_replay.core_addr_signal} == "
+                f"{self._get_address_str(node, subword_offset=subword_index*subword_stride)})"
+            )
         rhs_valid_addr = addr_decoding_str
         readable = node.has_sw_readable
         writable = node.has_sw_writable
@@ -223,12 +235,9 @@ class DecodeLogicGenerator(RDLForLoopGenerator):
             self.add_content(f"{self.addr_decode.get_access_strobe(node)}[{subword_index}] = {rhs};")
         if node.external:
             self.add_content(f"is_external |= {rhs};")
-        # Also assign is_valid_adddr when err_if_bad_rw is set so that it can be used to catch
-        # invalid RW accesses on existing registers only.
-        if self.addr_decode.exp.ds.err_if_bad_addr or self.addr_decode.exp.ds.err_if_bad_rw:
-            self.add_content(f"is_valid_addr |= {rhs_valid_addr};")
-        if self.addr_decode.exp.ds.err_if_bad_rw:
-            self.add_content(f"is_valid_rw |= {rhs};")
+        # Track address validity even when no CPUIF error response is generated.
+        self.add_content(f"is_valid_addr |= {rhs_valid_addr};")
+        self.add_content(f"is_valid_rw |= {rhs};")
 
     def enter_Reg(self, node: RegNode) -> None:
         regwidth = node.get_property('regwidth')

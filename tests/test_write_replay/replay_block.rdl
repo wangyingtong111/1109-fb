@@ -1,0 +1,52 @@
+addrmap replay_block {
+    reg {
+        field {
+            sw = rw;
+            hw = na;
+            onwrite = wot;
+        } toggle[11:8] = 4'h0;
+
+        field {
+            sw = rw;
+            hw = na;
+            onwrite = woclr;
+        } clear[7:4] = 4'hF;
+    } control @ 0x0;
+
+    reg {
+        field {
+            sw = rw;
+            hw = na;
+            onwrite = woclr;
+        } clear_bits[7:0] = 8'hF0;
+    } strobe_clear @ 0x4;
+
+    reg {
+        regwidth = 64;
+        accesswidth = 32;
+
+        field {
+            sw = rw;
+            hw = na;
+            onwrite = wot;
+        } low_toggle[7:0] = 8'h00;
+
+        field {
+            sw = rw;
+            hw = na;
+            onwrite = woclr;
+        } low_clear[15:8] = 8'hFF;
+
+        field {
+            sw = rw;
+            hw = na;
+            onwrite = wot;
+        } high_toggle[39:32] = 8'h00;
+
+        field {
+            sw = rw;
+            hw = na;
+            onwrite = woclr;
+        } high_clear[47:40] = 8'hFF;
+    } wide_replay @ 0x10;
+};

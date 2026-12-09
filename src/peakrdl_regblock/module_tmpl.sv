@@ -85,6 +85,16 @@ module {{ds.module_name}}
                             & !(!cpuif_req_is_wr & cpuif_req_stall_rd)
                             & !(cpuif_req_is_wr & cpuif_req_stall_wr);
 
+{%- if write_replay.enabled %}
+    logic {{ write_replay.core_req_signal }};
+    logic {{ write_replay.core_is_wr_signal }};
+    logic [{{cpuif.addr_width-1}}:0] {{ write_replay.core_addr_signal }};
+    logic [{{cpuif.data_width-1}}:0] {{ write_replay.core_data_signal }};
+    logic [{{cpuif.data_width-1}}:0] {{ write_replay.core_biten_signal }};
+    logic {{ write_replay.response_ack_signal }};
+    logic wr_replay_response_err;
+{%- endif %}
+
     //--------------------------------------------------------------------------
     // Address Decode
     //--------------------------------------------------------------------------
@@ -97,6 +107,9 @@ module {{ds.module_name}}
     logic [{{cpuif.addr_width-1}}:0] decoded_addr;
     logic decoded_req;
     logic decoded_req_is_wr;
+{%- if write_replay.enabled %}
+    logic decoded_req_valid;
+{%- endif %}
     logic [{{cpuif.data_width-1}}:0] decoded_wr_data;
     logic [{{cpuif.data_width-1}}:0] decoded_wr_biten;
 
@@ -107,12 +120,12 @@ module {{ds.module_name}}
         automatic logic is_external;
         is_external = '0;
     {%- endif %}
-    {%- if ds.err_if_bad_addr or ds.err_if_bad_rw %}
+    {%- if ds.err_if_bad_addr or ds.err_if_bad_rw or write_replay.enabled %}
         is_valid_addr = '0;
     {%- else %}
         is_valid_addr = '1; // No valid address check
     {%- endif %}
-    {%- if ds.err_if_bad_rw %}
+    {%- if ds.err_if_bad_rw or write_replay.enabled %}
         is_valid_rw = '0;
     {%- else %}
         is_valid_rw = '1; // No valid RW check
@@ -127,10 +140,17 @@ module {{ds.module_name}}
     {%- else %}
         decoded_err = '0;
     {%- endif %}
+    {%- if write_replay.enabled %}
+        decoded_req_valid = is_valid_addr & is_valid_rw;
+    {%- endif %}
     {%- if ds.has_external_addressable %}
         decoded_req_is_external = is_external;
     {%- endif %}
     end
+
+{%- if write_replay.enabled %}
+    {{ write_replay.get_instantiation()|indent(4) }}
+{%- endif %}
 
 {%- if ds.has_external_addressable %}
     logic external_wr_ack;
@@ -152,11 +172,11 @@ module {{ds.module_name}}
 {%- endif %}
 
     // Pass down signals to next stage
-    assign decoded_addr = cpuif_addr;
-    assign decoded_req = cpuif_req_masked;
-    assign decoded_req_is_wr = cpuif_req_is_wr;
-    assign decoded_wr_data = cpuif_wr_data;
-    assign decoded_wr_biten = cpuif_wr_biten;
+    assign decoded_addr = {{ write_replay.core_addr_signal }};
+    assign decoded_req = {{ write_replay.core_req_signal }};
+    assign decoded_req_is_wr = {{ write_replay.core_is_wr_signal }};
+    assign decoded_wr_data = {{ write_replay.core_data_signal }};
+    assign decoded_wr_biten = {{ write_replay.core_biten_signal }};
 {% if ds.has_writable_msb0_fields %}
     // bitswap for use by fields with msb0 ordering
     logic [{{cpuif.data_width-1}}:0] decoded_wr_data_bswap;
@@ -220,15 +240,25 @@ module {{ds.module_name}}
         {{ext_write_acks.get_implementation()|indent(8)}}
         external_wr_ack = wr_ack;
     end
-    assign cpuif_wr_ack = external_wr_ack | (decoded_req & decoded_req_is_wr & ~decoded_req_is_external);
+    assign cpuif_wr_ack = external_wr_ack
+                        | (decoded_req & decoded_req_is_wr & ~decoded_req_is_external)
+                        {%- if write_replay.enabled %}
+                        | {{ write_replay.response_ack_signal }}
+                        {%- endif %};
 {%- else %}
-    assign cpuif_wr_ack = decoded_req & decoded_req_is_wr;
+    assign cpuif_wr_ack = decoded_req & decoded_req_is_wr
+                        {%- if write_replay.enabled %}
+                        | {{ write_replay.response_ack_signal }}
+                        {%- endif %};
 {%- endif %}
     // Writes are always granted with no error response
     {%- if ds.err_if_bad_addr or ds.err_if_bad_rw %}
-    assign cpuif_wr_err = decoded_err;
+    assign cpuif_wr_err = decoded_err
+                        {%- if write_replay.enabled %}
+                        | wr_replay_response_err
+                        {%- endif %};
     {%- else %}
-    assign cpuif_wr_err = '0;
+    assign cpuif_wr_err = {% if write_replay.enabled %}wr_replay_response_err{% else %}'0{% endif %};
     {%- endif %}
 
     //--------------------------------------------------------------------------
@@ -310,4 +340,8 @@ module {{ds.module_name}}
     assign cpuif_rd_err = readback_err;
 {%- endif %}
 endmodule
+
+{%- if write_replay.enabled %}
+{{ write_replay.get_tracker_definition() }}
+{%- endif %}
 {# (eof newline anchor) #}
