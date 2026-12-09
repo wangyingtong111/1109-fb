@@ -2644,19 +2644,42 @@ class ProceduralBlock(Statement):
 
     allowedScope = StatementScope.NON_PROCEDURAL
     sensitivityList: Optional[SensitivityList | EdgeTrigger]
+    # Optional synchronous update enable. When specified, the whole block body is guarded by
+    # this expression evaluated only on the original sensitivity-list edges.
+    enable: Optional[Expression]
     body: Block
     logicType: LogicType
 
 
 
     def __init__(self, sensitivityList: Optional[SensitivityList | EdgeTrigger],
-                 logicType=LogicType.NONE, *, frameDepth: int):
+                 logicType=LogicType.NONE, *, enable: Optional[RawExpression] = None,
+                 frameDepth: int):
         super().__init__(frameDepth + 1, deferPush=True)
         self.sensitivityList = sensitivityList
         self.logicType = logicType
+        self.enable = None
         if sensitivityList is not None and logicType != ProceduralBlock.LogicType.NONE and \
             logicType != ProceduralBlock.LogicType.FF:
             raise Exception(f"Sensitivity list cannot be specified for logic type {logicType}")
+        if enable is not None:
+            if logicType != ProceduralBlock.LogicType.NONE and \
+                logicType != ProceduralBlock.LogicType.FF:
+                raise ParseException(
+                    f"Synchronous enable is not supported for logic type {logicType}")
+            if not ProceduralBlock._HasEdgeTrigger(sensitivityList):
+                raise ParseException(
+                    "Synchronous enable requires an edge-triggered sensitivity list")
+            self.enable = Expression._FromRaw(enable, frameDepth + 1)
+
+
+    @staticmethod
+    def _HasEdgeTrigger(sensitivityList: Optional[SensitivityList | EdgeTrigger]) -> bool:
+        if isinstance(sensitivityList, EdgeTrigger):
+            return True
+        if isinstance(sensitivityList, SensitivityList):
+            return any(isinstance(signal, EdgeTrigger) for signal in sensitivityList.signals)
+        return False
 
 
     def __enter__(self):
@@ -2666,14 +2689,25 @@ class ProceduralBlock(Statement):
             raise ParseException("Nested procedural block")
         ctx.PushBlock(self.body)
         ctx.proceduralBlock = self
+        self._enableContext: Optional[IfContext] = None
+        if self.enable is not None:
+            # The implicit conditional is created inside the procedural body, so user statements
+            # are collected in its nested block and receive the correct indentation.
+            enableStatement = IfStatement(1)
+            enableStatement.srcFrame = self.srcFrame
+            self._enableContext = enableStatement._GetContext(self.enable)
+            self._enableContext.__enter__()
 
 
     def __exit__(self, excType, excValue, tb):
         ctx = CompileCtx.Current()
+        if self._enableContext is not None:
+            self._enableContext.__exit__(excType, excValue, tb)
         if ctx.PopBlock() is not self.body:
             raise Exception("Unexpected current block")
         ctx.proceduralBlock = None
-        if len(self.body) == 0:
+        userBody = self._enableContext.body if self._enableContext is not None else self.body
+        if len(userBody) == 0:
             ctx.Warning(f"Empty procedural block", self.srcFrame)
         else:
             if self.sensitivityList is not None:

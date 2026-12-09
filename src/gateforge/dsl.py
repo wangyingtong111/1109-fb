@@ -45,7 +45,8 @@ def concat(*items: RawExpression) -> ConcatExpr:
 
 
 def _CreateProceduralBlock(sensitivityList: SensitivityList | EdgeTrigger | Net | ArithmeticExpr | None,
-                           logicType: ProceduralBlock.LogicType) -> ProceduralBlock:
+                           logicType: ProceduralBlock.LogicType,
+                           enable: RawExpression | None = None) -> ProceduralBlock:
     sl: Optional[SensitivityList | EdgeTrigger]
     if isinstance(sensitivityList, Net):
         sl = SensitivityList(1)
@@ -55,24 +56,32 @@ def _CreateProceduralBlock(sensitivityList: SensitivityList | EdgeTrigger | Net 
         sl = sensitivityList._ToSensitivityList(1)
     else:
         sl = sensitivityList
-    return ProceduralBlock(sl, logicType, frameDepth=2)
+    return ProceduralBlock(sl, logicType, enable=enable, frameDepth=2)
 
 
-def always(sensitivityList: SensitivityList | EdgeTrigger | Net | ArithmeticExpr | None = None) -> \
+def always(sensitivityList: SensitivityList | EdgeTrigger | Net | ArithmeticExpr | None = None,
+           enable: RawExpression | None = None) -> \
     ProceduralBlock:
-    return _CreateProceduralBlock(sensitivityList, ProceduralBlock.LogicType.NONE)
+    """Create a procedural block.
+
+    :param sensitivityList: Empty for a combinational block, or an edge/activity trigger list.
+    :param enable: Optional synchronous update condition. Only valid with edge-triggered blocks.
+    """
+    return _CreateProceduralBlock(sensitivityList, ProceduralBlock.LogicType.NONE, enable)
 
 
-def always_ff(sensitivityList: SensitivityList | Net | ArithmeticExpr) -> ProceduralBlock:
-    return _CreateProceduralBlock(sensitivityList, ProceduralBlock.LogicType.FF)
+def always_ff(sensitivityList: SensitivityList | Net | ArithmeticExpr,
+              enable: RawExpression | None = None) -> ProceduralBlock:
+    """Create an edge-triggered procedural block with an optional synchronous update enable."""
+    return _CreateProceduralBlock(sensitivityList, ProceduralBlock.LogicType.FF, enable)
 
 
-def always_comb() -> ProceduralBlock:
-    return _CreateProceduralBlock(None, ProceduralBlock.LogicType.COMB)
+def always_comb(enable: RawExpression | None = None) -> ProceduralBlock:
+    return _CreateProceduralBlock(None, ProceduralBlock.LogicType.COMB, enable)
 
 
-def always_latch() -> ProceduralBlock:
-    return _CreateProceduralBlock(None, ProceduralBlock.LogicType.LATCH)
+def always_latch(enable: RawExpression | None = None) -> ProceduralBlock:
+    return _CreateProceduralBlock(None, ProceduralBlock.LogicType.LATCH, enable)
 
 
 def initial() -> InitialBlock:

@@ -421,6 +421,33 @@ with always(clk.posedge | rst.negedge):
     temp //= a + b
 ```
 
+An optional synchronous update enable keeps the original clock as the only clock. The enable
+condition is evaluated only when the selected edge actually occurs, so changing it while the
+clock is held high does not create a sampling event:
+```python
+with always(clk.posedge, enable=en):
+    value <<= input_value
+
+# Equivalent positional form.
+with always(clk.posedge, en):
+    value <<= input_value
+```
+`always_ff` accepts the same optional argument. The generated hardware is still a normal
+edge-triggered register with a data-enable multiplexer; no derived clock or latch is introduced.
+The argument is rejected for combinational or level-sensitive blocks because those have no
+synchronous sampling edge.
+
+Each branch can use its own enable, so one paused branch does not affect another running on the
+same clock. For a branch that also has a reset, include the reset condition in the body and in
+the enable expression when the reset must force the update even while the data path is paused:
+```python
+with always(clk.posedge | rst.negedge, enable=rst | en):
+    with _if(rst):
+        value <<= 0
+    with _else():
+        value <<= input_value
+```
+
 ### Combinational Logic
 
 ```python

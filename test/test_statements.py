@@ -409,6 +409,74 @@ end
 """.strip())
 
 
+    def test_reg_single_edge_trigger_enable(self):
+        r = reg("r", 8)
+        w = wire("w")
+        en = wire("en")
+        with always(w.posedge, enable=en):
+            r <<= 4
+        self.CheckResult("""
+always @(posedge w) begin
+    if (en) begin
+        r <= 'h4;
+    end
+end
+""".strip())
+
+
+    def test_reg_single_edge_trigger_enable_positional(self):
+        r = reg("r", 8)
+        w = wire("w")
+        en = wire("en")
+        with always(w.posedge, en):
+            r <<= 4
+        self.CheckResult("""
+always @(posedge w) begin
+    if (en) begin
+        r <= 'h4;
+    end
+end
+""".strip())
+
+
+    def test_reg_single_edge_trigger_enable_nested_if(self):
+        r = reg("r", 8)
+        w = wire("w")
+        w1 = wire("w1")
+        w2 = wire("w2")
+        en = wire("en")
+        with always(w.posedge, enable=en):
+            with _if(w1 == w2):
+                r <<= 4
+        self.CheckResult("""
+always @(posedge w) begin
+    if (en) begin
+        if (w1 == w2) begin
+            r <= 'h4;
+        end
+    end
+end
+""".strip())
+
+
+    def test_reg_single_edge_trigger_no_enable(self):
+        r = reg("r", 8)
+        w = wire("w")
+        en = wire("en")
+        with self.assertRaises(ParseException):
+            with always(enable=en):
+                r <<= 4
+
+
+    def test_reg_single_edge_trigger_level_enable(self):
+        r = reg("r", 8)
+        w = wire("w")
+        en = wire("en")
+        with self.assertRaises(ParseException):
+            with always(w, enable=en):
+                r <<= 4
+
+
     def test_reg_two_edge_triggers(self):
         r = reg("r", 8)
         w1 = wire("w1")
@@ -836,6 +904,13 @@ end
 """.strip())
 
 
+    def test_comb_enable_rejected(self):
+        en = wire("en")
+        with self.assertRaises(ParseException):
+            with always_comb(enable=en):
+                pass
+
+
     def test_ff(self):
         r = reg("r", 8)
         w = wire("w")
@@ -844,6 +919,21 @@ end
         self.CheckResult("""
 always_ff @(posedge w) begin
     r <= 'h4;
+end
+""".strip())
+
+
+    def test_ff_enable(self):
+        r = reg("r", 8)
+        w = wire("w")
+        en = wire("en")
+        with always_ff(w.posedge, enable=en):
+            r <<= 4
+        self.CheckResult("""
+always_ff @(posedge w) begin
+    if (en) begin
+        r <= 'h4;
+    end
 end
 """.strip())
 
@@ -857,6 +947,13 @@ always_latch begin
     r <= 'h4;
 end
 """.strip())
+
+
+    def test_latch_enable_rejected(self):
+        en = wire("en")
+        with self.assertRaises(ParseException):
+            with always_latch(enable=en):
+                pass
 
 
 class InitialBlocks(TestBase):
