@@ -13,7 +13,13 @@ from .arithmetics import (
     Subtractor,
     ZeroComparator,
 )
-from .crossbars import Crossbar
+from .crossbars import (
+    Crossbar,
+    GroupedCrossbar,
+    MulticastCrossbar,
+    ReconfigurableCrossbar,
+    VersionedCrossbar,
+)
 from .encoders import Encoder
 from .register_files import RegisterFile, RegisterFileRst
 from .registers import Reg, RegEn, RegEnRst, RegRst
