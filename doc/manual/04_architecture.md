@@ -61,7 +61,9 @@ For each transfer, the PHY returns one 32-bit word (`spi_phy2core_layout`) holdi
 shifted in, the last one in bit 0. Only the low `len` bits are meaningful; both PHYs return the
 other ones at 0. Every transfer returns a word,
 even a pure write, and the frontend drops the words it does not need. One transfer lasts
-`len / width` SCK cycles.
+`ceil(len / width)` SCK cycles: a short final group carries the remaining bits, most significant
+first. The PHY leaves the low DQ lines of that group out of the output mask, so they carry no extra
+bits and do not disturb a device connected to them.
 
 A command is a sequence of transfers while the frontend keeps CS active. The MMAP reads one 32-bit
 word with up to four transfers: opcode, address, dummy (skipped when the dummy length is 0) and

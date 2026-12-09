@@ -484,6 +484,66 @@ class TestLiteSPIDDRPHY(unittest.TestCase):
                     })
                     self.assertEqual(results, [0xffffffff, 0xff])
 
+    def test_partial_group_output_and_direction(self):
+        dut    = _LiteSPIDDRPHYDUT(width=4, extra_latency=0)
+        phy    = dut.phy
+        trace  = []
+
+        def monitor():
+            yield "passive"
+            while True:
+                yield
+                if (yield dut.pads.clk):
+                    trace.append(((yield dut.bus.oe) & 0xf, (yield dut.bus.o) & 0xf))
+
+        def generator():
+            yield phy.source.ready.eq(1)
+            yield phy.cs.eq(1)
+            for _ in range(3):
+                yield
+            yield from self._transfer(phy, 0b10101, 5, 4, 0xf)
+
+        self._run(dut, {
+            "sys"   : generator(),
+            "sys_n" : monitor(),
+        })
+        # Five bits on four lines: one full group and one bit on DQ3.
+        self.assertEqual(trace, [(0xf, 0xa), (0x8, 0x8)])
+
+    def test_partial_group_input(self):
+        dut      = _LiteSPIDDRPHYDUT(width=4, extra_latency=0)
+        phy      = dut.phy
+        expected = 0b10101
+        groups   = [0xa, 0x8]
+        results  = []
+        edges    = []
+
+        def flash_model():
+            yield "passive"
+            index = 0
+            yield dut.bus.i.eq(groups[0])
+            while True:
+                yield
+                if (yield dut.pads.clk):
+                    edges.append(1)
+                    index += 1
+                    if index < len(groups):
+                        yield dut.bus.i.eq(groups[index])
+
+        def generator():
+            yield phy.source.ready.eq(1)
+            yield phy.cs.eq(1)
+            for _ in range(3):
+                yield
+            results.append((yield from self._transfer(phy, 0, 5, 4, 0)))
+
+        self._run(dut, {
+            "sys"   : generator(),
+            "sys_n" : flash_model(),
+        })
+        self.assertEqual(results, [expected])
+        self.assertEqual(len(edges), 2)
+
     def test_extra_latency_rejects_non_half_cycle_steps(self):
         for extra_latency in [0.25, -0.5]:
             with self.subTest(extra_latency=extra_latency):

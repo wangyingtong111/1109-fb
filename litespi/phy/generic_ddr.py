@@ -136,7 +136,26 @@ class LiteSPIDDRPHYCore(LiteXModule):
         current_data   = Signal(len(dq))
         next_data      = Signal(len(dq))
         last_width     = Signal.like(sink.width)
+        last_mask      = Signal.like(sink.mask)
         no_read        = Signal()
+        first_group    = Signal(len(sink.len))
+        next_out_group = Signal(len(sink.len))
+        in_group       = Signal(len(sink.len))
+        sr_in_bits     = Signal(len(sink.data))
+        dq_i_bus       = Signal(bus_width)
+
+        if hasattr(pads, "mosi"):
+            self.comb += dq_i_bus.eq(dq_i[0][1])
+        else:
+            self.comb += dq_i_bus.eq(dq_i[0][:bus_width])
+
+        self.comb += [
+            first_group.eq(Mux(sink.len > sink.width, sink.width, sink.len)),
+            next_out_group.eq(Mux(sr_out_cnt > last_width, sr_out_cnt - last_width, 0)),
+            in_group.eq(Mux(sr_in_cnt > last_width, last_width, sr_in_cnt)),
+            sr_in_bits.eq((dq_i_bus & spi_lane_mask(last_width, in_group)) >>
+                (last_width - in_group)),
+        ]
 
         # Determine if the transfer only drives DQ and can skip the input-pipeline drain.
         self.sync += If(sr_out_load,
@@ -175,13 +194,8 @@ class LiteSPIDDRPHYCore(LiteXModule):
 
         # SCK rising edges are always aligned to lane 0.
         self.sync += If(sr_in_shift,
-            Case(last_width, {
-                1 : sr_in.eq(Cat(dq_i[0][1],  sr_in)), # 1: pads.miso
-                2 : sr_in.eq(Cat(dq_i[0][:2], sr_in)),
-                4 : sr_in.eq(Cat(dq_i[0][:4], sr_in)),
-                8 : sr_in.eq(Cat(dq_i[0][:8], sr_in)),
-            }),
-            sr_in_cnt.eq(sr_in_cnt - last_width),
+            sr_in.eq((sr_in << in_group) | sr_in_bits),
+            sr_in_cnt.eq(sr_in_cnt - in_group),
         )
 
         # FSM.
@@ -189,44 +203,51 @@ class LiteSPIDDRPHYCore(LiteXModule):
         fsm.act("WAIT-CMD-DATA",
             # Wait for CS and a command from the Core.
             If(cs_control.enable & sink.valid,
-                clkgen.start.eq(1),
                 NextValue(last_width, sink.width),
-                NextValue(dq_oe, sink.mask),
+                NextValue(last_mask, sink.mask),
+                NextValue(dq_oe, sink.mask & spi_lane_mask(sink.width, first_group)),
                 sr_out_load.eq(1),
                 sink.ready.eq(1),
                 If(sink.clk_div > 0,
                     clkgen.div.eq(sink.clk_div),
                 ),
-                NextState("XFER"),
+                If(sink.len == 0,
+                    NextState("SEND-STATUS-DATA"),
+                ).Else(
+                    clkgen.start.eq(1),
+                    NextState("XFER"),
+                ),
             )
         )
         fsm.act("XFER",
             clkgen.en.eq(1),
 
             # Capture registered input data after each delayed SCK rising edge.
-            If(clkgen.sample,
+            If(clkgen.sample & (sr_in_cnt != 0),
                 sr_in_shift.eq(1),
             ),
 
             # Advance output data after each SCK falling edge.
             If(clkgen.negedge != 0,
-                sr_out_shift.eq(1),
-                If(sr_out_cnt == last_width,
+                If(sr_out_cnt <= last_width,
                     clkgen.en.eq(0),
                     NextValue(dq_oe, 0),
-                    If(no_read | (sr_in_cnt == 0) | (clkgen.sample & (sr_in_cnt == last_width)),
+                    If(no_read | (sr_in_cnt == 0) | (clkgen.sample & (sr_in_cnt != 0) & (sr_in_cnt <= last_width)),
                         NextState("SEND-STATUS-DATA"),
                     ).Else(
                         NextState("XFER-END"),
                     )
+                ).Else(
+                    sr_out_shift.eq(1),
+                    NextValue(dq_oe, last_mask & spi_lane_mask(last_width, next_out_group)),
                 )
             )
         )
         fsm.act("XFER-END",
             # Drain input events that are still crossing the IDDR/fabric pipeline.
-            If(clkgen.sample,
+            If(clkgen.sample & (sr_in_cnt != 0),
                 sr_in_shift.eq(1),
-                If(sr_in_cnt == last_width,
+                If(sr_in_cnt <= last_width,
                     NextState("SEND-STATUS-DATA"),
                 )
             )

@@ -52,6 +52,24 @@ def _opcode_widths(opcode):
     cfg.name = SpiNorFlashOpCodes.name_from_value(SpiNorFlashOpCodes, opcode)
     return [int(cfg.cmd_width), int(cfg.addr_width), int(cfg.data_width)]
 
+def spi_lane_mask(width, group):
+    """Output-enable mask of the DQ lines that carry a group of ``group`` bits on a ``width``-line
+    transfer. The first bit of a group goes to the highest DQ line (the output shift register
+    sends the MSB first), so a short final group leaves the low lines idle."""
+    if isinstance(width, int):
+        width = Constant(width)
+    masks = {
+        1 : [0b00000000, 0b00000001],
+        2 : [0b00000000, 0b00000010, 0b00000011],
+        4 : [0b00000000, 0b00001000, 0b00001100, 0b00001110, 0b00001111],
+        8 : [0b00000000, 0b10000000, 0b11000000, 0b11100000, 0b11110000,
+             0b11111000, 0b11111100, 0b11111110, 0b11111111],
+    }
+    return Mux(width == 1, Array(masks[1])[group],
+           Mux(width == 2, Array(masks[2])[group],
+           Mux(width == 4, Array(masks[4])[group],
+               Array(masks[8])[group])))
+
 def spi_wp_hold_x1(pads):
     """Hold the WP#/HOLD# pads of x1 pads high (write protect and hold released): x1 transfers never
     use them."""

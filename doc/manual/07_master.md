@@ -50,8 +50,9 @@ builds it from the registers in the following order:
 3. Write the data to `rxtx` while `status.tx_ready` is 1: a write to a full TX FIFO is dropped
    without notice. The master pushes it into the TX FIFO with the current `phyconfig` and
    `clk_divisor`, so `phyconfig` can change before the next write.
-4. The PHY clocks `len / width` SCK cycles. It sends the low `len` bits of the data, most
-   significant first, and shifts in the same number of bits.
+4. The PHY clocks `ceil(len / width)` SCK cycles. It sends the low `len` bits of the data, most
+   significant first, and shifts in the same number of bits. When `len` is not a multiple of
+   `width`, the last group is short and uses only the high DQ lines.
 5. `status.rx_ready` rises. Reading `rxtx` returns the bits shifted in, the last one in bit 0,
    and pops them. The bits above the low `len` bits read 0.
 6. Repeat from step 1 or 3 for the next phase; write `cs` with 0 to end the command.
@@ -190,8 +191,10 @@ dummy cycles.
 | | Address | 24 | 1 | `0x01` |
 | | Data, 4 bytes | 32 | 4 | `0x0f` |
 
-The length is a multiple of the width, and a dummy phase on 4 lines lasts `len / 4` cycles. The
-wide modes need the `dq` pads (`spiflash4x` in LiteX) and a flash with quad mode enabled
+The length need not be a multiple of the width: the last group then carries the remaining bits on
+the high DQ lines and leaves the low lines released. A dummy phase on 4 lines lasts
+`ceil(len / 4)` cycles. The wide modes need the `dq` pads (`spiflash4x` in LiteX) and a flash with
+quad mode enabled
 ([Inside a SPI NOR flash](#flash-primer)). QPI and octal commands are in development
 ([status](#intro-status)).
 

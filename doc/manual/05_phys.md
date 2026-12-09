@@ -36,9 +36,11 @@ default.
 
 ### Datapath {#phys-sdr-datapath}
 
-The PHY loads each transfer into an output shift register and shifts it out MSB first, `width` bits
-per SCK cycle. In parallel, an input shift register collects `width` bits per SCK cycle from the DQ
-lines. The clock generator gives both the strobes. The figure below shows the datapath.
+The PHY loads each transfer into an output shift register and shifts it out MSB first, up to
+`width` bits per SCK cycle. In parallel, an input shift register collects the same number of bits
+per SCK cycle from the DQ lines. A transfer whose length is not a multiple of the width ends with a
+short group: its remaining bits occupy the high DQ lines, and only those lines stay in the output
+mask. The clock generator gives both the strobes. The figure below shows the datapath.
 
 ![SDR PHY datapath: the output shift register drives the DQ lines through SDRTristate and the
 input shift register collects them; the clock generator drives SCK through SDROutput and times the
@@ -189,7 +191,8 @@ On the input side, the PHY takes the first-half lane (`i1`) of each line once pe
 fabric pipeline. It shifts in exactly `len` bits and clears the word when the transfer starts.
 
 The PHY accepts a transfer when it starts and latches its width and mask. A transfer that only
-drives its lines returns without waiting for the input pipeline.
+drives its lines returns without waiting for the input pipeline. A short final group uses only the
+high DQ lines and releases the others.
 
 ### What the 1:2 PHY does not have {#phys-ddr-limits}
 

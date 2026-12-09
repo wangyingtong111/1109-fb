@@ -264,3 +264,70 @@ class TestLiteSPIXilinxUSPHY(unittest.TestCase):
                 )
                 self.assertEqual(result, [expected])
                 self.assertEqual(edges, [0xf]*len(groups))
+
+    def test_partial_group_output_and_direction(self):
+        dut     = _LiteSPIXilinxUSDUT()
+        core    = dut.phy.spiflash_phy
+        io      = core.io
+        edges   = []
+
+        def monitor():
+            yield "passive"
+            previous = 0
+            while True:
+                yield
+                clk = yield io.pads.clk
+                if not previous and clk and not (yield io.pads.cs_n):
+                    edges.append(((yield io.do) & 0xf, (yield io.dts) & 0xf))
+                previous = clk
+
+        def generator():
+            yield core.source.ready.eq(1)
+            yield core.cs.eq(1)
+            yield from self._transfer(core, 0b10101, 5, 4, 0xf)
+
+        run_simulation(
+            dut,
+            [generator(), monitor()],
+            special_overrides = {Instance : _IgnoreInstance},
+        )
+        # Five bits on four lines: one full group and one bit on DQ3.
+        self.assertEqual(edges, [(0xa, 0x0), (0x8, 0x7)])
+
+    def test_partial_group_input(self):
+        dut      = _LiteSPIXilinxUSDUT()
+        core     = dut.phy.spiflash_phy
+        io       = core.io
+        expected = 0b10101
+        groups   = [0xa, 0x8]
+        result   = []
+
+        def flash_model():
+            yield "passive"
+            previous   = 0
+            index      = 0
+            saw_rising = False
+            yield io.di.eq(groups[0])
+
+            while True:
+                yield
+                clk = yield io.pads.clk
+                if not previous and clk and not (yield io.pads.cs_n):
+                    saw_rising = True
+                if saw_rising and previous and not clk and not (yield io.pads.cs_n):
+                    index += 1
+                    if index < len(groups):
+                        yield io.di.eq(groups[index])
+                previous = clk
+
+        def generator():
+            yield core.source.ready.eq(1)
+            yield core.cs.eq(1)
+            result.append((yield from self._transfer(core, 0, 5, 4, 0)))
+
+        run_simulation(
+            dut,
+            [generator(), flash_model()],
+            special_overrides = {Instance : _IgnoreInstance},
+        )
+        self.assertEqual(result, [expected])

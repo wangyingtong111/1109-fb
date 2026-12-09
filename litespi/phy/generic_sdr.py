@@ -146,10 +146,12 @@ class LiteSPISDRPHYCore(LiteXModule):
             dq_o  = io.dq_o
             dq_i  = io.dq_i
             dq_oe = io.dq_oe
+            dq_i_bus = Signal(len(dq_i))
         elif hasattr(pads, "mosi"):
             dq_o  = Signal()
             dq_i  = Signal(2)
             dq_oe = Signal() # Unused.
+            dq_i_bus = Signal(len(dq_i))
             self.specials += SDROutput(
                 i = dq_o,
                 o = pads.mosi
@@ -164,6 +166,7 @@ class LiteSPISDRPHYCore(LiteXModule):
             dq_o  = Signal().like(pads.dq)
             dq_i  = Signal().like(pads.dq)
             dq_oe = Signal().like(pads.dq)
+            dq_i_bus = Signal(len(dq_i))
             # WP#/HOLD# (DQ2/DQ3) high when the module never uses them for data.
             wp_hold_mask = spi_wp_hold_x4_mask(bus_width, flash)
             self.specials += SDRTristate(
@@ -184,6 +187,28 @@ class LiteSPISDRPHYCore(LiteXModule):
 
         no_read = Signal()
         last_sink_width = Signal.like(sink.width)
+        last_sink_mask  = Signal.like(sink.mask)
+        first_group     = Signal(len(sink.len))
+        next_out_group  = Signal(len(sink.len))
+        in_group        = Signal(len(sink.len))
+        sr_in_bits      = Signal(len(sink.data))
+
+        if len(dq_i) > 1:
+            self.comb += If(last_sink_width == 1,
+                dq_i_bus.eq(dq_i[1]),
+            ).Else(
+                dq_i_bus.eq(dq_i),
+            )
+        else:
+            self.comb += dq_i_bus.eq(dq_i)
+
+        self.comb += [
+            first_group.eq(Mux(sink.len > sink.width, sink.width, sink.len)),
+            next_out_group.eq(Mux(sr_out_cnt > last_sink_width, sr_out_cnt - last_sink_width, 0)),
+            in_group.eq(Mux(sr_in_cnt > last_sink_width, last_sink_width, sr_in_cnt)),
+            sr_in_bits.eq((dq_i_bus & spi_lane_mask(last_sink_width, in_group)) >>
+                (last_sink_width - in_group)),
+        ]
 
         if not hasattr(pads, "mosi"):
             # Determine if no read is expected based on mask for current transfer width,
@@ -209,7 +234,7 @@ class LiteSPISDRPHYCore(LiteXModule):
         self.sync += If(sr_out_load,
             sr_out.eq(sink.data << (len(sink.data) - sink.len)),
             sr_in.eq(0),
-            sr_out_cnt.eq(sink.len - sink.width),
+            sr_out_cnt.eq(sink.len),
             sr_in_cnt.eq(sink.len),
         )
         self.sync += If(sr_out_shift,
@@ -219,13 +244,8 @@ class LiteSPISDRPHYCore(LiteXModule):
 
         # Data In Shift.
         self.sync += If(sr_in_shift,
-            Case(last_sink_width, {
-                1 : sr_in.eq(Cat(dq_i[1], sr_in)),
-                2 : sr_in.eq(Cat(dq_i[:2], sr_in)),
-                4 : sr_in.eq(Cat(dq_i[:4], sr_in)),
-                8 : sr_in.eq(Cat(dq_i[:8], sr_in)),
-            }),
-            sr_in_cnt.eq(sr_in_cnt - last_sink_width),
+            sr_in.eq((sr_in << in_group) | sr_in_bits),
+            sr_in_cnt.eq(sr_in_cnt - in_group),
         )
 
         # FSM.
@@ -234,17 +254,22 @@ class LiteSPISDRPHYCore(LiteXModule):
             NextValue(spi_clk_divisor_delayed, spi_clk_divisor),
             # Wait for CS and a CMD from the Core.
             If(cs_control.enable & sink.valid,
-                self.clkgen.start.eq(1),
-                NextValue(dq_oe, sink.mask),
+                NextValue(dq_oe, sink.mask & spi_lane_mask(sink.width, first_group)),
                 NextValue(last_sink_width, sink.width),
+                NextValue(last_sink_mask, sink.mask),
                 sr_out_load.eq(1),
                 sink.ready.eq(1),
                 If(sink.clk_div > 0,
                     clkgen.div.eq(sink.clk_div),
                     NextValue(spi_clk_divisor_delayed, sink.clk_div),
                 ),
-                # Start XFER.
-                NextState("XFER"),
+                If(sink.len == 0,
+                    NextState("SEND-STATUS-DATA"),
+                ).Else(
+                    # Start XFER.
+                    self.clkgen.start.eq(1),
+                    NextState("XFER"),
+                ),
             ),
         )
         fsm.act("XFER",
@@ -252,26 +277,29 @@ class LiteSPISDRPHYCore(LiteXModule):
             self.clkgen.en.eq(1),
 
             # Data In Shift.
-            If(clkgen.posedge_reg2, sr_in_shift.eq(1)),
+            If(clkgen.posedge_reg2 & (sr_in_cnt != 0),
+                sr_in_shift.eq(1),
+            ),
 
             # Data Out Shift.
             If(self.clkgen.negedge,
-                sr_out_shift.eq(1),
-                # End XFer.
-                If(sr_out_cnt == 0,
+                If(sr_out_cnt <= last_sink_width,
                     self.clkgen.en.eq(0),
                     NextState("XFER-END"),
-                    If(no_read | (sr_in_cnt == 0) | (clkgen.posedge_reg2 & (sr_in_cnt == last_sink_width)),
+                    If(no_read | (sr_in_cnt == 0) | (clkgen.posedge_reg2 & (sr_in_cnt != 0) & (sr_in_cnt <= last_sink_width)),
                         NextState("SEND-STATUS-DATA"),
                     ),
+                ).Else(
+                    sr_out_shift.eq(1),
+                    NextValue(dq_oe, last_sink_mask & spi_lane_mask(last_sink_width, next_out_group)),
                 ),
             ),
 
         )
         fsm.act("XFER-END",
-            If(clkgen.posedge_reg2,
+            If(clkgen.posedge_reg2 & (sr_in_cnt != 0),
                 sr_in_shift.eq(1),
-                If(sr_in_cnt == last_sink_width,
+                If(sr_in_cnt <= last_sink_width,
                     # Send Status/Data to Core.
                     NextState("SEND-STATUS-DATA"),
                 ),
