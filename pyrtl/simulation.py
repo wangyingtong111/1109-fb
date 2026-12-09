@@ -10,6 +10,7 @@ import sys
 import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, TextIO
 
 from pyrtl.core import Block, PostSynthBlock, _PythonSanitizer, working_block
@@ -630,12 +631,145 @@ class Simulation:
         if write_enable:
             self.memvalue[memid][write_addr] = write_val
 
+    def snapshot(self) -> SimulationSnapshot:
+        """Capture an immutable state at the current cycle boundary.
+
+        The snapshot stores the register values in :attr:`regvalue`, which are the
+        values that will be latched by the next clock edge. The values in
+        :attr:`value` are the values displayed by the cycle that just finished and
+        are retained separately as
+        :attr:`SimulationSnapshot.display_register_values`. Memory contents are
+        copied, so continuing the original simulation cannot modify the snapshot.
+
+        Use :meth:`SimulationSnapshot.restore` or :meth:`Simulation.from_snapshot`
+        to create an independent simulation from the edge-ready state.
+        """
+        return SimulationSnapshot.capture(self)
+
+    @classmethod
+    def from_snapshot(
+        cls,
+        snapshot: SimulationSnapshot,
+        *,
+        tracer: SimulationTrace | bool | None = True,
+        **kwargs,
+    ) -> Simulation:
+        """Create a new :class:`Simulation` from a :class:`SimulationSnapshot`."""
+        return snapshot.restore(cls, tracer=tracer, **kwargs)
+
 
 # ----------------------------------------------------------------
 #    ___       __  ___     __
 #   |__   /\  /__`  |     /__` |  |\/|
 #   |    /~~\ .__/  |     .__/ |  |  |
 #
+
+
+@dataclass(frozen=True)
+class SimulationSnapshot:
+    """An immutable, cycle-boundary view of a simulation's committed state.
+
+    ``register_values`` contains the values that will affect the next clock edge
+    (the simulator's ``regvalue`` map). ``display_register_values`` contains the
+    register values visible in the trace at the pause point (the simulator's
+    ``value`` map). Restoring a snapshot uses ``register_values``, not the older
+    displayed values.
+
+    Memory maps are copied and wrapped in read-only mappings. Each call to
+    :meth:`memory_value_map` returns fresh mutable dictionaries, so multiple
+    restored simulations are isolated from each other and from the source
+    simulation.
+    """
+
+    block: Block
+    default_value: int
+    register_values: Mapping[Register, int]
+    display_register_values: Mapping[Register, int]
+    memory_values: Mapping[MemBlock, Mapping[int, int]]
+    cycle_count: int | None = None
+
+    @classmethod
+    def capture(cls, sim: Simulation | FastSimulation) -> SimulationSnapshot:
+        """Capture a snapshot from a :class:`Simulation` or :class:`FastSimulation`."""
+        block = sim.block
+        registers = tuple(block.wirevector_subset(Register))
+        memories = tuple(
+            mem
+            for net in block.logic_subset("m@")
+            if isinstance((mem := net.op_param[1]), MemBlock)
+            and not isinstance(mem, RomBlock)
+        )
+
+        if hasattr(sim, "regvalue"):
+            register_values = {
+                register: int(sim.regvalue[register]) for register in registers
+            }
+            display_values = {
+                register: int(sim.value[register]) for register in registers
+            }
+            memory_values = {
+                mem: dict(sim.memvalue.get(mem.id, {})) for mem in memories
+            }
+        elif hasattr(sim, "regs") and hasattr(sim, "mems"):
+            register_values = {
+                register: int(sim.regs[register.name]) for register in registers
+            }
+            context = getattr(sim, "context", {})
+            display_values = {
+                register: int(context.get(register.name, register_values[register]))
+                for register in registers
+            }
+            memory_values = {
+                mem: dict(sim.mems.get(sim._mem_varname(mem), {})) for mem in memories
+            }
+        else:
+            msg = "SimulationSnapshot can only capture Simulation and FastSimulation"
+            raise PyrtlError(msg)
+
+        tracer = getattr(sim, "tracer", None)
+        cycle_count = len(tracer) if tracer is not None else None
+
+        return cls(
+            block=block,
+            default_value=int(sim.default_value),
+            register_values=MappingProxyType(register_values),
+            display_register_values=MappingProxyType(display_values),
+            memory_values=MappingProxyType(
+                {
+                    mem: MappingProxyType(contents)
+                    for mem, contents in memory_values.items()
+                }
+            ),
+            cycle_count=cycle_count,
+        )
+
+    def register_value_map(self) -> dict[Register, int]:
+        """Return a fresh ``register_value_map`` for a new simulator."""
+        return dict(self.register_values)
+
+    def memory_value_map(self) -> dict[MemBlock, dict[int, int]]:
+        """Return fresh ``memory_value_map`` dictionaries for a new simulator."""
+        return {mem: dict(values) for mem, values in self.memory_values.items()}
+
+    def restore(
+        self,
+        simulator_class: type = Simulation,
+        *,
+        tracer: SimulationTrace | bool | None = True,
+        **simulator_kwargs,
+    ) -> Simulation | FastSimulation:
+        """Create an independent simulator initialized from this snapshot.
+
+        The restored simulator starts at the edge-ready register state and the
+        committed memory contents. Its first :meth:`Simulation.step` therefore
+        observes the same position and storage state as the uninterrupted run's
+        next cycle.
+        """
+        simulator_kwargs["register_value_map"] = self.register_value_map()
+        simulator_kwargs["memory_value_map"] = self.memory_value_map()
+        simulator_kwargs.setdefault("default_value", self.default_value)
+        simulator_kwargs.setdefault("block", self.block)
+        return simulator_class(tracer=tracer, **simulator_kwargs)
 
 
 def shift(value: str, direction: str, amount: int) -> str:
@@ -949,6 +1083,10 @@ class FastSimulation:
             msg = "ROM blocks are not stored in the simulation object"
             raise PyrtlError(msg)
         return self.mems[self._mem_varname(mem)]
+
+    def snapshot(self) -> SimulationSnapshot:
+        """Capture an immutable cycle-boundary state from this fast simulation."""
+        return SimulationSnapshot.capture(self)
 
     def _to_name(self, name: WireVector | str) -> str:
         """Converts Wires to strings, keeps strings as is"""

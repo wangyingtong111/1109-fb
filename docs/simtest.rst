@@ -8,6 +8,12 @@ Simulation
     :members:
     :special-members: __init__
 
+Simulation Snapshots
+--------------------
+
+.. autoclass:: pyrtl.SimulationSnapshot
+    :members:
+
 Fast (JIT to Python) Simulation
 -------------------------------
 

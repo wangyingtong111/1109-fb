@@ -92,7 +92,13 @@ from .memory import MemBlock, RomBlock
 from .conditional import conditional_assignment, otherwise, currently_under_condition
 
 # block simulation support
-from .simulation import Simulation, FastSimulation, SimulationTrace, enum_name
+from .simulation import (
+    Simulation,
+    FastSimulation,
+    SimulationSnapshot,
+    SimulationTrace,
+    enum_name,
+)
 from .compilesim import CompiledSimulation
 
 # block visualization output formats
@@ -235,6 +241,7 @@ __all__ = [
     # simulation
     "Simulation",
     "FastSimulation",
+    "SimulationSnapshot",
     "SimulationTrace",
     "enum_name",
     # compilesim
