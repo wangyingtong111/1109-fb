@@ -5,6 +5,21 @@ Notable PyRTL changes are documented in this file. Only published PyPI releases 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Switching-activity analysis for dynamic power budgeting in
+  `pyrtl.activity`: `ActivityProfiler`, `ActivityReport`, `PhysicalNetlist`,
+  `PhysicalNet`, `CycleActivity`, `Boundary`, and `ActivityScope`. Connectivity
+  nets (`w`, `s`, `c`) are folded so aliases, probes and fan-out share one
+  physical net and are counted once. Reports group toggles by physical net,
+  clock domain, and combinational boundary, distinguish reset from active
+  cycles, skip undetermined values explicitly, and keep a bounded per-cycle
+  window while retaining the full-run peak. `analyze_trace` and
+  `profile_simulation` are the entry points, with `ActivityReport.compare` for
+  matching pre- and post-synthesis observations on the same cycles.
+
 ## [1.0.3] - 2026-08-04
 
 ### Added

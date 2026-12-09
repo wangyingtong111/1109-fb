@@ -95,6 +95,22 @@ from .conditional import conditional_assignment, otherwise, currently_under_cond
 from .simulation import Simulation, FastSimulation, SimulationTrace, enum_name
 from .compilesim import CompiledSimulation
 
+# switching-activity / dynamic power analysis
+from .activity import (
+    ActivityProfiler,
+    ActivityReport,
+    ActivityScope,
+    CycleActivity,
+    PhysicalNet,
+    PhysicalNetlist,
+    Boundary,
+    analyze_trace,
+    profile_simulation,
+    DEFAULT_CLOCK,
+    NO_CLOCK,
+    UNKNOWN_CLOCK,
+)
+
 # block visualization output formats
 from .visualization import (
     output_to_trivialgraph,
@@ -239,6 +255,19 @@ __all__ = [
     "enum_name",
     # compilesim
     "CompiledSimulation",
+    # activity analysis
+    "ActivityProfiler",
+    "ActivityReport",
+    "ActivityScope",
+    "CycleActivity",
+    "PhysicalNet",
+    "PhysicalNetlist",
+    "Boundary",
+    "analyze_trace",
+    "profile_simulation",
+    "DEFAULT_CLOCK",
+    "NO_CLOCK",
+    "UNKNOWN_CLOCK",
     # visualization
     "output_to_trivialgraph",
     "graphviz_detailed_namer",
