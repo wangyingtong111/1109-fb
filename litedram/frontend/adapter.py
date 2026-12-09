@@ -178,8 +178,17 @@ class LiteDRAMNativePortUpConverter(Module):
     middle of a burst, but last command has to use cmd.last=1 if the last burst
     is not complete (not all N addresses have been used).
     Up to read_depth reads to the controller can be in flight (0: one at a time).
+
+    Read coalescing: a small, fully associative read cache keeps the most recently
+    fetched controller (wide) words. Repeated reads to an unchanged controller word are
+    served from that cache and do not generate a new controller read, while every user
+    read still gets its own rdata item in the order the commands were accepted. A wide
+    write (with byte enables) invalidates the matching cached word so that reads accepted
+    after the write observe the new bytes; reads accepted (and buffered) before it keep
+    the snapshot they were issued with. Writes to unrelated words only invalidate their
+    own cache line and never flush in-flight reads.
     """
-    def __init__(self, port_from, port_to, reverse=False, read_depth=8):
+    def __init__(self, port_from, port_to, reverse=False, read_depth=8, read_cache_depth=None):
         assert port_from.clock_domain == port_to.clock_domain
         assert port_from.data_width    < port_to.data_width
         assert port_from.mode         == port_to.mode
@@ -191,6 +200,7 @@ class LiteDRAMNativePortUpConverter(Module):
         ratio      = port_to.data_width//port_from.data_width
         mode       = port_from.mode
         chunk_bits = log2_int(ratio)
+        line_bits  = len(port_from.cmd.addr) - chunk_bits
 
         # Command ----------------------------------------------------------------------------------
 
@@ -205,11 +215,16 @@ class LiteDRAMNativePortUpConverter(Module):
         cmd_chunks       = Signal(ratio)
         cmd_sel          = Signal(ratio)
         cmd_selected     = Signal()
+        cmd_cached       = Signal()
         cmd_buffer       = stream.SyncFIFO([
-            ("we",    1),
-            ("count", len(cmd_count)),
-            ("order", len(cmd_order)),
-        ], read_depth)
+            ("we",     1),
+            ("count",  len(cmd_count)),
+            ("order",  len(cmd_order)),
+            ("cached", 1),
+            ("line",   line_bits),
+        # At least one entry: a miss group must stay buffered while its wide read is issued and
+        # until its data is returned (read_depth=0 processes one read at a time).
+        ], max(1, read_depth))
         self.submodules += cmd_buffer
         # Store last received command.
         cmd_addr         = Signal.like(port_from.cmd.addr)
@@ -221,19 +236,77 @@ class LiteDRAMNativePortUpConverter(Module):
         # Signals that indicate that write/read conversion has finished.
         wdata_finished   = Signal()
         rdata_finished   = Signal()
-        # Used to prevent reading old memory value if previous command has written the same address.
-        read_lock        = Signal()
-        read_unlocked    = Signal()
-        rw_collision     = Signal()
+
+        # Read coalescing cache --------------------------------------------------------------------
+        # Fully associative table of recent controller (wide) words. A hit on an unchanged word
+        # serves the user reads without issuing a controller read; a wide write invalidates its
+        # own line. Reads accepted before a write keep the snapshot already buffered for them.
+        if read_cache_depth is None:
+            # Hold the reads in flight plus a couple of hot words so an unrelated write does not
+            # evict a repeatedly read word.
+            read_cache_depth = max(2, read_depth + 2)
+        assert read_cache_depth >= 1
+        slot_bits = max(1, log2_int(read_cache_depth, need_pow2=False))
+        cache_valid = Array(Signal(name=f"cache_valid{i}") for i in range(read_cache_depth))
+        cache_tag   = Array(Signal(line_bits, name=f"cache_tag{i}")
+                            for i in range(read_cache_depth))
+        cache_data  = Array(Signal(port_to.data_width, name=f"cache_data{i}")
+                            for i in range(read_cache_depth))
+        # Round-robin pointer used to pick an allocation slot (a free one when available).
+        cache_rr       = Signal(slot_bits)
+        line_addr      = Signal(line_bits)
+        cache_hit      = Signal()
+        cache_hit_slot = Signal(slot_bits)
+        cache_free     = Signal()
+        cache_free_slot = Signal(slot_bits)
+        self.comb += [
+            line_addr.eq(cmd_addr[chunk_bits:]),
+            cache_hit.eq(0),
+            cache_hit_slot.eq(0),
+            cache_free.eq(0),
+            cache_free_slot.eq(cache_rr),
+        ]
+        # Fully associative parallel search across every slot (not only the round-robin slot).
+        hit_chain  = []
+        free_chain = []
+        for i in range(read_cache_depth):
+            hit_chain = If(cache_valid[i] & (cache_tag[i] == line_addr),
+                cache_hit.eq(1),
+                cache_hit_slot.eq(i),
+            ).Else(*([hit_chain] if hit_chain else []))
+            free_chain = If(~cache_valid[i],
+                cache_free.eq(1),
+                cache_free_slot.eq(i),
+            ).Else(*([free_chain] if free_chain else []))
+        self.comb += hit_chain
+        self.comb += free_chain
+
+        # In-flight misses: lines for which a controller read was issued but whose word has not
+        # come back yet. A later group to an in-flight line is not re-issued; once the word
+        # returns and fills the cache it is served as a hit, so a physical line is read once.
+        # Issues and returns are both in-order, so a small circular buffer is sufficient.
+        inflight_depth = max(1, read_depth + 1)
+        inflight_pbits = max(1, log2_int(inflight_depth, need_pow2=False))
+        inflight_head  = Signal(inflight_pbits)
+        inflight_tail  = Signal(inflight_pbits)
+        inflight_valid = Array(Signal(name=f"inflight_valid{i}") for i in range(inflight_depth))
+        inflight_tag   = Array(Signal(line_bits, name=f"inflight_tag{i}")
+                               for i in range(inflight_depth))
+        inflight_hit   = Signal()
+        inflight_match = Array(Signal(name=f"inflight_match{i}") for i in range(inflight_depth))
+        for i in range(inflight_depth):
+            self.comb += inflight_match[i].eq(
+                inflight_valid[i] & (inflight_tag[i] == line_addr))
+        self.comb += inflight_hit.eq(Cat(*inflight_match) != 0)
 
         # Different order depending on read/write:
-        # - read:  new -> cmd -> fill -> commit -> new
+        # - read:  new -> fill -> commit -> (miss: rcmd) -> new (hits skip rcmd)
         # - write: new -> fill -> commit -> cmd -> new
         # For writes we have to send the command at the end to prevent situations when, during
         # a burst, LiteDRAM expects data (wdata_ready=1) but write converter is still converting.
         self.submodules.fsm = fsm = FSM()
         fsm.act("NEW",
-            port_from.cmd.ready.eq(port_from.cmd.valid & ~read_lock),
+            port_from.cmd.ready.eq(port_from.cmd.valid),
             If(port_from.cmd.ready,
                 NextValue(cmd_addr, port_from.cmd.addr),
                 NextValue(cmd_we, port_from.cmd.we),
@@ -241,23 +314,27 @@ class LiteDRAMNativePortUpConverter(Module):
                 NextValue(cmd_count, 1),
                 NextValue(cmd_order[:chunk_bits], port_from.cmd.addr[:chunk_bits]),
                 NextValue(cmd_chunks, cmd_sel),
-                If(port_from.cmd.we,
-                    NextState("FILL"),
-                ).Else(
-                    NextState("CMD"),
-                )
+                # Both reads and writes first group their subword requests in FILL. A read only
+                # issues a controller command later (in RCMD) if its word is not cached/in-flight.
+                NextState("FILL"),
             )
         )
+        # Wide write command (write datapath only; reads use RCMD).
         fsm.act("CMD",
             port_to.cmd.valid.eq(1),
             port_to.cmd.we.eq(cmd_we),
             port_to.cmd.addr.eq(cmd_addr[chunk_bits:]),
             If(port_to.cmd.ready,
-                If(cmd_we,
-                    NextState("NEW")
-                ).Else(
-                    NextState("FILL")
-                )
+                NextState("NEW")
+            )
+        )
+        # Wide read command for a cache miss (read datapath only).
+        fsm.act("RCMD",
+            port_to.cmd.valid.eq(1),
+            port_to.cmd.we.eq(0),
+            port_to.cmd.addr.eq(line_addr),
+            If(port_to.cmd.ready,
+                NextState("NEW")
             )
         )
         cmd_order_cases = {}
@@ -283,6 +360,8 @@ class LiteDRAMNativePortUpConverter(Module):
             cmd_buffer.sink.we.eq(cmd_we),
             cmd_buffer.sink.count.eq(cmd_count),
             cmd_buffer.sink.order.eq(cmd_order),
+            cmd_buffer.sink.cached.eq(cmd_cached),
+            cmd_buffer.sink.line.eq(line_addr),
             If(cmd_we,
                 # Write: commit when nothing else is outstanding (head of the buffer), go to
                 # CMD when its data has been assembled.
@@ -293,7 +372,13 @@ class LiteDRAMNativePortUpConverter(Module):
             ).Else(
                 cmd_buffer.sink.valid.eq(1),
                 If(cmd_buffer.sink.ready,
-                    NextState("NEW")
+                    # A line already held (cached) or being fetched (in-flight) needs no new
+                    # controller read. Only a real miss issues the wide read.
+                    If(cmd_cached | inflight_hit,
+                        NextState("NEW")
+                    ).Else(
+                        NextState("RCMD")
+                    )
                 )
             )
         )
@@ -303,8 +388,9 @@ class LiteDRAMNativePortUpConverter(Module):
             cmd_selected.eq((cmd_chunks & cmd_sel) != 0),
             cmd_buffer.source.ready.eq(wdata_finished | rdata_finished),
             addr_changed.eq(cmd_addr[chunk_bits:] != port_from.cmd.addr[chunk_bits:]),
-            # Collision happens on write to read transition when address does not change.
-            rw_collision.eq(cmd_we & (port_from.cmd.valid & ~port_from.cmd.we) & ~addr_changed),
+            # A read group needs no controller read when the word is cached or already being
+            # fetched (in-flight miss): it will be served from the cache once the word returns.
+            cmd_cached.eq(cache_hit | inflight_hit),
             # Go to the next command if one of the following happens:
             #  - a valid command has a different port_to address.
             #  - a valid command has a different type.
@@ -319,58 +405,127 @@ class LiteDRAMNativePortUpConverter(Module):
                         | (cmd_count == ratio) | cmd_last | port_from.flush),
         ]
 
-        self.sync += [
-            # Block sending read command if we have just written to that address
-            If(wdata_finished,
-                read_lock.eq(0),
-                read_unlocked.eq(1),
-            ).Elif(rw_collision & ~port_to.cmd.valid & ~read_unlocked,
-                read_lock.eq(1)
-            ),
-            If(port_from.cmd.valid & port_from.cmd.ready,
-                read_unlocked.eq(0)
-            )
-        ]
-
         # Read Datapath ----------------------------------------------------------------------------
 
         if mode in ["read", "both"]:
-            # Queue received data not to lose it when it comes too fast: one word per read in
-            # flight (read_depth buffered + 1 issued and waiting to be buffered).
+            # Controller words coming back from misses. Cached groups never enter here: the FIFO
+            # only holds the wide words of misses, one per issued controller read. Queue them so
+            # data coming back faster than it is consumed is not lost (read_depth buffered + 1
+            # issued and waiting to be buffered). The line of each miss is taken from the head
+            # command-buffer group, which always corresponds to the oldest outstanding miss.
             rdata_fifo = stream.SyncFIFO(port_to.rdata.description, max(ratio - 1, read_depth + 1))
             self.submodules += rdata_fifo
 
             rdata_count = Signal(max=ratio)
             rdata_chunk = Signal(chunk_bits)
             rdata_valid = Signal()
+            head_cached = Signal()
+            head_line   = cmd_buffer.source.line
+            head_slot   = Signal(slot_bits)
+
+            # Fully associative lookup of the head group's line (cached data mux + refill reuse).
+            head_hit    = Signal()
+            head_chain  = []
+            for i in range(read_cache_depth):
+                head_chain = If(cache_valid[i] & (cache_tag[i] == head_line),
+                    head_hit.eq(1),
+                    head_slot.eq(i),
+                ).Else(*([head_chain] if head_chain else []))
+            self.comb += [
+                head_cached.eq(cmd_buffer.source.valid & ~cmd_buffer.source.we
+                               & cmd_buffer.source.cached),
+                head_hit.eq(0),
+                head_slot.eq(0),
+            ]
+            self.comb += head_chain
 
             rdata_order_cases = {}
-            rdata_mux_cases   = {}
+            rdata_cache_cases = {}
+            rdata_fifo_cases  = {}
             for i in range(ratio):
                 n = ratio - 1 - i if reverse else i
                 rdata_order_cases[i] = rdata_chunk.eq(
                     cmd_buffer.source.order[i*chunk_bits:(i + 1)*chunk_bits])
-                rdata_mux_cases[i] = port_from.rdata.data.eq(
-                    rdata_fifo.source.data[
-                        n*port_from.data_width:(n + 1)*port_from.data_width])
+                rdata_fifo_cases[i] = port_from.rdata.data.eq(
+                    rdata_fifo.source.data[n*port_from.data_width:(n + 1)*port_from.data_width])
+                rdata_cache_cases[i] = port_from.rdata.data.eq(
+                    cache_data[head_slot][n*port_from.data_width:(n + 1)*port_from.data_width])
 
+            # Slot used to install a returning miss: reuse the line if it is still cached,
+            # otherwise allocate a free slot (falls back to the round-robin slot).
+            refill_slot = Signal(slot_bits)
+            self.comb += refill_slot.eq(Mux(head_hit, head_slot, cache_free_slot))
+
+            # A committed wide write invalidates only the matching cache line (its own line).
+            write_commit = Signal()
+            write_hit    = Signal()
+            write_slot   = Signal(slot_bits)
+            write_chain  = []
+            for i in range(read_cache_depth):
+                write_chain = If(cache_valid[i] & (cache_tag[i] == port_to.cmd.addr),
+                    write_hit.eq(1),
+                    write_slot.eq(i),
+                ).Else(*([write_chain] if write_chain else []))
             self.comb += [
-                # port_to -> rdata_fifo -> order mux -> port_from
+                write_commit.eq(port_to.cmd.valid & port_to.cmd.ready & port_to.cmd.we),
+                write_hit.eq(0),
+                write_slot.eq(0),
+            ]
+            self.comb += write_chain
+
+            # A miss word returns into the rdata FIFO (one pulse per controller read).
+            miss_return = Signal()
+            # A miss read is accepted by the controller (one pulse per physical read).
+            miss_issue  = Signal()
+            self.comb += [
+                # port_to.rdata -> rdata_fifo (misses only).
                 port_to.rdata.connect(rdata_fifo.sink),
+                miss_return.eq(port_to.rdata.valid & rdata_fifo.sink.ready),
+                miss_issue.eq(port_to.cmd.valid & port_to.cmd.ready & ~port_to.cmd.we),
+
                 Case(rdata_count, rdata_order_cases),
-                Case(rdata_chunk, rdata_mux_cases),
-                rdata_valid.eq(cmd_buffer.source.valid & ~cmd_buffer.source.we & rdata_fifo.source.valid),
+                If(head_cached,
+                    Case(rdata_chunk, rdata_cache_cases),
+                ).Else(
+                    Case(rdata_chunk, rdata_fifo_cases),
+                ),
+                rdata_valid.eq(cmd_buffer.source.valid & ~cmd_buffer.source.we
+                               & (head_cached | rdata_fifo.source.valid)),
                 port_from.rdata.valid.eq(rdata_valid),
-                rdata_fifo.source.ready.eq(rdata_finished),
+                # Pop a miss word only when its (non-cached) head group is fully returned.
+                rdata_fifo.source.ready.eq(rdata_finished & ~head_cached),
                 rdata_finished.eq(rdata_valid & port_from.rdata.ready
                                   & (rdata_count == (cmd_buffer.source.count - 1))),
             ]
+
             self.sync += [
                 If(rdata_finished,
                     rdata_count.eq(0)
                 ).Elif(rdata_valid & port_from.rdata.ready,
                     rdata_count.eq(rdata_count + 1)
-                )
+                ),
+                # In-flight miss FIFO: push on issue (tail), pop the oldest on return (head).
+                # In-order issue/return makes a simple circular buffer sufficient.
+                If(miss_issue,
+                    inflight_valid[inflight_tail].eq(1),
+                    inflight_tag[inflight_tail].eq(line_addr),
+                    inflight_tail.eq(inflight_tail + 1),
+                ),
+                If(miss_return,
+                    inflight_valid[inflight_head].eq(0),
+                    inflight_head.eq(inflight_head + 1),
+                ),
+                # Refill the cache with each returning miss word.
+                If(miss_return,
+                    cache_valid[refill_slot].eq(1),
+                    cache_tag[refill_slot].eq(head_line),
+                    cache_data[refill_slot].eq(port_to.rdata.data),
+                    cache_rr.eq(refill_slot + 1),
+                ),
+                # A committed wide write invalidates only its own cache line.
+                If(write_commit & write_hit,
+                    cache_valid[write_slot].eq(0),
+                ),
             ]
 
         # Write Datapath ---------------------------------------------------------------------------

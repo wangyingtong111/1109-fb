@@ -109,6 +109,15 @@ grouped into one DRAM access, with up to 8 reads in flight. A burst that stops b
 word must be closed by `cmd.last` on its last command or by a pulse on the port `flush`. The
 Wishbone and Avalon bridges do it for you.
 
+The read side coalesces repeated accesses through a small fully associative read cache (plus a
+table of in-flight misses). Reads to a controller word that is already cached, or whose read is
+still in flight, generate no new DRAM read: a physical word is fetched once and every user read
+still receives its own data beat, in the order its command was accepted. A wide write with byte
+enables only invalidates its own cache line, so reads accepted after the write observe the new
+bytes together with the bytes that were not modified, while reads accepted before it keep the
+snapshot they were issued with. Writing one word never adds a command to an unrelated hot word and
+never flushes the reads in flight.
+
 ## Choosing a frontend {#fe-choosing}
 
 The right frontend depends on the master and on the traffic. The table below gives the usual

@@ -564,6 +564,188 @@ class TestAdapter(MemoryTestDataMixin, unittest.TestCase):
         pipelined = self.up_converter_pipelined_reads_test(read_depth=8, rdata_latency=0)
         self.assertLess(2*pipelined, serial)
 
+    def up_converter_coalescing_test(self, read_depth=4, read_cache_depth=None):
+        # Up-converter with a counting controller: repeated reads of an unchanged controller word
+        # must hit the read coalescing cache and issue a single physical read, while every user
+        # read gets its own rdata item in command acceptance order.
+        ratio = 4
+        port_from = LiteDRAMNativePort(mode="both", address_width=32, data_width=8)
+        port_to   = LiteDRAMNativePort(mode="both", address_width=32, data_width=8*ratio)
+        dut       = LiteDRAMNativePortUpConverter(port_from, port_to,
+                                                  read_depth=read_depth,
+                                                  read_cache_depth=read_cache_depth)
+        driver    = NativePortDriver(port_from)
+        mem       = DRAMMemory(port_to.data_width, 8, init=[0x44332211, 0x88776655])
+        physical_reads, physical_writes = [], []
+
+        @passive
+        def command_monitor(port):
+            while True:
+                if (yield port.cmd.valid) and (yield port.cmd.ready):
+                    address = yield port.cmd.addr
+                    (physical_writes if (yield port.cmd.we) else physical_reads).append(address)
+                yield
+
+        def main_generator():
+            # Two groups read the two halves of the same unchanged controller word 0.
+            for address in (0x0, 0x1, 0x0, 0x1):
+                yield from driver.read(address, wait_data=False, last=int(address == 0x1))
+            while len(driver.rdata) != 4:
+                yield
+            self.assertEqual(driver.rdata, [0x11, 0x22, 0x11, 0x22])
+            self.assertEqual(physical_reads, [0])
+            driver.rdata.clear()
+            driver.rdata_expected = 0
+
+            # Interleave two different controller words: request order must be preserved.
+            for i, address in enumerate((0x1, 0x4, 0x5, 0x0)):
+                yield from driver.read(address, wait_data=False, last=int(i == 3))
+            while len(driver.rdata) != 4:
+                yield
+            self.assertEqual(driver.rdata, [0x22, 0x55, 0x66, 0x11])
+            self.assertEqual(physical_reads, [0, 1])
+            driver.rdata.clear()
+            driver.rdata_expected = 0
+
+        run_simulation(dut, [
+            main_generator(),
+            driver.write_data_handler(),
+            driver.read_data_handler(),
+            mem.write_handler(port_to),
+            mem.read_handler(port_to),
+            command_monitor(port_to),
+            timeout_generator(4000),
+        ])
+
+    def test_up_converter_read_coalescing(self):
+        # Repeated reads to an unchanged word use one physical read; interleaved words stay ordered.
+        for read_depth in (0, 1, 4, 8):
+            with self.subTest(read_depth=read_depth):
+                self.up_converter_coalescing_test(read_depth=read_depth)
+
+    def test_up_converter_coalescing_minimal_cache(self):
+        # A single-entry cache still coalesces a repeatedly read hot word (one physical read even
+        # though the word is requested many times); a second distinct word cannot be held at once.
+        ratio = 4
+        port_from = LiteDRAMNativeReadPort(address_width=32, data_width=8)
+        port_to   = LiteDRAMNativeReadPort(address_width=32, data_width=8*ratio)
+        dut       = LiteDRAMNativePortUpConverter(port_from, port_to,
+                                                  read_depth=0, read_cache_depth=1)
+        driver    = NativePortDriver(port_from)
+        mem       = DRAMMemory(port_to.data_width, 4, init=[0x44332211])
+        physical_reads = []
+
+        @passive
+        def command_monitor(port):
+            while True:
+                if (yield port.cmd.valid) and (yield port.cmd.ready) and not (yield port.cmd.we):
+                    physical_reads.append((yield port.cmd.addr))
+                yield
+
+        def main_generator():
+            for i in range(8):
+                yield from driver.read(0x0, wait_data=False, last=int(i == 7))
+            while len(driver.rdata) != 8:
+                yield
+            self.assertEqual(driver.rdata, [0x11]*8)
+            self.assertEqual(physical_reads, [0])
+
+        run_simulation(dut, [
+            main_generator(),
+            driver.read_data_handler(),
+            mem.read_handler(port_to),
+            command_monitor(port_to),
+            timeout_generator(4000),
+        ])
+
+    def up_converter_coherence_test(self, separate_rw):
+        dut = ConverterDUT(user_data_width=8, native_data_width=32, mem_depth=8,
+                           separate_rw=separate_rw)
+        dut.memory.mem = [0x44332211, 0x88776655, 0, 0, 0, 0, 0, 0]
+        port_to = dut.read_crossbar_port
+        physical_reads, physical_writes = [], []
+
+        @passive
+        def command_monitor(port):
+            while True:
+                if (yield port.cmd.valid) and (yield port.cmd.ready):
+                    address = yield port.cmd.addr
+                    (physical_writes if (yield port.cmd.we) else physical_reads).append(address)
+                yield
+
+        def main_generator(dut):
+            # Prime the cache with controller words 0 and 1 (both become cached hot words).
+            yield from dut.read(0x0, wait_data=False)
+            yield from dut.read(0x3, wait_data=False, last=1)
+            yield from dut.read(0x4, wait_data=False)
+            yield from dut.read(0x7, wait_data=False, last=1)
+            yield from dut.read_driver.wait_all()
+            self.assertEqual(dut.read_driver.rdata, [0x11, 0x44, 0x55, 0x88])
+            dut.read_driver.rdata.clear()
+            dut.read_driver.rdata_expected = 0
+
+            # Byte-mask write to byte 0 of controller word 0 (only that byte changes).
+            yield from dut.write(0x0, 0xAB, last=1)
+            yield from dut.write_driver.wait_all()
+            while not physical_writes:
+                yield
+            for _ in range(4):
+                yield
+            self.assertEqual(dut.memory.mem[0], 0x443322AB)
+
+            # Reads accepted after the write see the new byte plus the untouched bytes.
+            for i, address in enumerate((0x0, 0x1, 0x2, 0x3)):
+                yield from dut.read(address, wait_data=False, last=int(i == 3))
+            yield from dut.read_driver.wait_all()
+            self.assertEqual(dut.read_driver.rdata, [0xAB, 0x22, 0x33, 0x44])
+            # One prime read and one re-fetch after the invalidating write.
+            self.assertEqual(physical_reads.count(0), 2)
+
+            # The unrelated hot word 1 stays cached: reading it adds no physical read.
+            before = len(physical_reads)
+            dut.read_driver.rdata.clear()
+            dut.read_driver.rdata_expected = 0
+            yield from dut.read(0x4, wait_data=False)
+            yield from dut.read(0x7, wait_data=False, last=1)
+            yield from dut.read_driver.wait_all()
+            self.assertEqual(dut.read_driver.rdata, [0x55, 0x88])
+            self.assertEqual(len(physical_reads), before)
+
+        run_simulation(dut, [
+            main_generator(dut),
+            *dut.driver_generators,
+            dut.memory.write_handler(dut.write_crossbar_port),
+            dut.memory.read_handler(dut.read_crossbar_port),
+            command_monitor(port_to),
+            timeout_generator(4000),
+        ])
+
+    def test_up_converter_write_coherence(self):
+        # A byte-mask write invalidates its own cache line only; unrelated hot words stay cached.
+        self.up_converter_coherence_test(separate_rw=False)
+
+    def test_up_converter_read_snapshot_before_write(self):
+        # Reads accepted before a write keep the snapshot they were issued with.
+        dut = ConverterDUT(user_data_width=8, native_data_width=32, mem_depth=8, separate_rw=False)
+        dut.memory.mem = [0x44332211, 0, 0, 0, 0, 0, 0, 0]
+
+        def main_generator(dut):
+            yield from dut.read(0x0, wait_data=False)
+            yield from dut.read(0x1, wait_data=False, last=1)
+            # Write the same word before the buffered read results are consumed.
+            yield from dut.write(0x0, 0xAB, last=1)
+            yield from dut.read_driver.wait_all()
+            # The already accepted reads return the old, pre-write values.
+            self.assertEqual(dut.read_driver.rdata, [0x11, 0x22])
+
+        run_simulation(dut, [
+            main_generator(dut),
+            *dut.driver_generators,
+            dut.memory.write_handler(dut.write_crossbar_port),
+            dut.memory.read_handler(dut.read_crossbar_port),
+            timeout_generator(4000),
+        ])
+
     def cdc_readback_test(self, dut, pattern, mem_expected, clocks):
         assert len(set(adr for adr, _ in pattern)) == len(pattern), "Pattern has duplicates!"
         read_data = []
