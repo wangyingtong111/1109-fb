@@ -107,6 +107,67 @@ class _LiteDRAMFIFOReader(Module):
 
 # _LiteDRAMFIFO ------------------------------------------------------------------------------------
 
+class _LiteDRAMFIFOSlotCtrl(Module):
+    """Ring-slot progress tracker for a DRAM-backed FIFO.
+
+    ``occupied`` counts accepted words whose read data has not yet been
+    received from the read port.  A physical slot may therefore be reused only
+    after the read issued for its previous generation has completed.  Write
+    completion and read issuance are tracked separately so the oldest word
+    that has actually reached DRAM can be read without waiting for later
+    writes whose data is still delayed.
+    """
+    def __init__(self, base, depth):
+        self.base  = base
+        self.depth = depth
+
+        # Handshake events in the current cycle.
+        self.input_accept   = Signal()
+        self.write_complete = Signal()
+        self.read_issue     = Signal()
+        self.read_complete  = Signal()
+
+        # Capacity and ordering state.
+        self.occupied      = Signal(max=depth + 1)
+        self.write_pending = Signal(max=depth + 1)
+        self.alloc_ready   = Signal()
+        self.write_address = Signal(max=depth)
+        self.read_address  = Signal(max=depth)
+        self.read_valid    = Signal()
+
+        # Independently observable progress counters.
+        self.input_count      = Signal(32)
+        self.write_count      = Signal(32)
+        self.read_issue_count = Signal(32)
+        self.read_done_count  = Signal(32)
+
+        # # #
+
+        self.comb += [
+            self.alloc_ready.eq(self.occupied < depth),
+            self.read_valid.eq(self.write_pending > 0),
+        ]
+
+        self.sync += [
+            self.occupied.eq(self.occupied + self.input_accept - self.read_complete),
+            self.write_pending.eq(self.write_pending + self.write_complete - self.read_issue),
+            If(self.input_accept,
+                _inc(self.write_address, depth),
+                self.input_count.eq(self.input_count + 1)
+            ),
+            If(self.read_issue,
+                _inc(self.read_address, depth),
+                self.read_issue_count.eq(self.read_issue_count + 1)
+            ),
+            If(self.write_complete,
+                self.write_count.eq(self.write_count + 1)
+            ),
+            If(self.read_complete,
+                self.read_done_count.eq(self.read_done_count + 1)
+            ),
+        ]
+
+
 class _LiteDRAMFIFO(Module):
     """LiteDRAM frontend that allows to use DRAM as a FIFO"""
     def __init__(self, data_width, base, depth, write_port, read_port,
@@ -119,12 +180,31 @@ class _LiteDRAMFIFO(Module):
 
         # # #
 
-        self.submodules.ctrl   = _LiteDRAMFIFOCtrl(base, depth)
-        self.submodules.writer = _LiteDRAMFIFOWriter(data_width, write_port, self.ctrl, writer_fifo_depth)
-        self.submodules.reader = _LiteDRAMFIFOReader(data_width, read_port,  self.ctrl, reader_fifo_depth)
+        self.submodules.ctrl   = ctrl = _LiteDRAMFIFOSlotCtrl(base, depth)
+        self.submodules.writer = writer = dma.LiteDRAMDMAWriter(
+            write_port, fifo_depth=writer_fifo_depth)
+        self.submodules.reader = reader = dma.LiteDRAMDMAReader(
+            read_port, fifo_depth=reader_fifo_depth)
+
+        input_accept   = writer.sink.valid & writer.sink.ready
+        write_complete = write_port.wdata.valid & write_port.wdata.ready
+        read_issue     = reader.sink.valid & reader.sink.ready
+        read_complete  = read_port.rdata.valid & read_port.rdata.ready
+
         self.comb += [
-            self.sink.connect(self.writer.sink),
-            self.reader.source.connect(self.source)
+            ctrl.input_accept.eq(input_accept),
+            ctrl.write_complete.eq(write_complete),
+            ctrl.read_issue.eq(read_issue),
+            ctrl.read_complete.eq(read_complete),
+
+            writer.sink.valid.eq(self.sink.valid & ctrl.alloc_ready),
+            writer.sink.address.eq(ctrl.base + ctrl.write_address),
+            writer.sink.data.eq(self.sink.data),
+            self.sink.ready.eq(input_accept),
+
+            reader.sink.valid.eq(ctrl.read_valid),
+            reader.sink.address.eq(ctrl.base + ctrl.read_address),
+            reader.source.connect(self.source),
         ]
 
 # LiteDRAMFIFO -------------------------------------------------------------------------------------

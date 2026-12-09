@@ -220,6 +220,12 @@ directly. Once the post-FIFO is full and the pre-FIFO holds a whole word, the da
 path. It returns to bypass when the DRAM path is empty. Without bypass, the stream width must
 equal the port width.
 
+The ring tracks input acceptance, actual write-data completion, read issuance, and read-data
+reception separately. A slot becomes readable only after its write-data handshake completes, and
+its physical address is reused only after the read for that generation has returned. The oldest
+completed slot can therefore be read without waiting for later writes whose data is delayed, while
+two generations sharing a wrapped address cannot be mixed.
+
 ## BIST {#fe-bist}
 
 The BIST tests the memory from gateware, without a CPU in the data path. The generator writes a
