@@ -41,6 +41,7 @@ class LFSR(Module):
     """
     def __init__(self, n_out, n_state, taps):
         self.o = Signal(n_out)
+        self.reset = Signal()
 
         # # #
 
@@ -52,7 +53,11 @@ class LFSR(Module):
             curval.insert(0, nv)
             curval.pop()
 
-        self.sync += state.eq(Cat(*curval[:n_state]))
+        self.sync += If(self.reset,
+            state.eq(0)
+        ).Else(
+            state.eq(Cat(*curval[:n_state]))
+        )
         self.comb += self.o.eq(Cat(*curval))
 
 # Counter ------------------------------------------------------------------------------------------
@@ -72,10 +77,15 @@ class Counter(Module):
     """
     def __init__(self, n_out):
         self.o = Signal(n_out)
+        self.reset = Signal()
 
         # # #
 
-        self.sync += self.o.eq(self.o + 1)
+        self.sync += If(self.reset,
+            self.o.eq(0)
+        ).Else(
+            self.o.eq(self.o + 1)
+        )
 
 # Generator ----------------------------------------------------------------------------------------
 
@@ -98,6 +108,7 @@ class Generator(Module):
     """
     def __init__(self, n_out, n_state, taps):
         self.random_enable = Signal()
+        self.reset = Signal()
         self.o = Signal(n_out)
 
         # # #
@@ -106,12 +117,99 @@ class Generator(Module):
         count = Counter(n_out)
         self.submodules += lfsr, count
 
+        self.comb += [
+            lfsr.reset.eq(self.reset),
+            count.reset.eq(self.reset),
+        ]
+
         self.comb += \
             If(self.random_enable,
                 self.o.eq(lfsr.o)
             ).Else(
                 self.o.eq(count.o)
             )
+
+# BIST address generator ---------------------------------------------------------------------------
+
+class _LiteDRAMBISTAddressGenerator(Module):
+    """Generate a complete traversal of a range of port words.
+
+    The range is described by `span` (the number of port words in the BIST window). Sequential mode
+    walks the range in increasing order and wraps at `span - 1`. Random mode walks a permutation of
+    the smallest power-of-two range that contains `span`; values outside the requested range are
+    skipped ("cycle walking"). The affine map used for the permutation has a full period, so one
+    traversal visits every offset in <span> exactly once before repeating, without storing a bitmap
+    or a history of visited addresses.
+    """
+    def __init__(self, width):
+        self.random = Signal()
+        self.span   = Signal(width)
+        self.ce     = Signal()
+        self.reset  = Signal()
+        self.o      = Signal(width)
+        self.valid  = Signal(reset=1)
+
+        # # #
+
+        # Sequential walk ----------------------------------------------------------------------
+        seq = Signal(width)
+        self.sync += If(self.reset,
+            seq.eq(0)
+        ).Elif(self.ce & self.valid & ~self.random,
+            If(seq == (self.span - 1),
+                seq.eq(0)
+            ).Else(
+                seq.eq(seq + 1)
+            )
+        )
+
+        # Random walk --------------------------------------------------------------------------
+        # The affine map x -> a*x + b (mod 2^k) has period 2^k when a == 1 (mod 4) and b is odd.
+        # Keeping the state in the smallest 2^k >= span and skipping values >= span therefore
+        # produces a permutation of [0, span). This is a full-coverage traversal with bounded state.
+        rnd       = Signal(width)
+        rnd_valid = Signal(reset=1)
+        need_next = Signal()
+
+        span_m1 = Signal(width)
+        mask    = Signal(width)
+        nbits   = Signal(max=width + 1)
+        self.comb += span_m1.eq(self.span - 1)
+        nbits_value = 0
+        for i in range(width):
+            nbits_value = Mux(span_m1 >= (1 << i), i + 1, nbits_value)
+        self.comb += [
+            nbits.eq(nbits_value),
+            mask.eq((1 << nbits) - 1),
+        ]
+
+        next_offset = Signal(width)
+        self.comb += next_offset.eq((0x9E3779B5*rnd + 1) & mask)
+
+        self.sync += If(self.reset,
+            rnd.eq(0),
+            rnd_valid.eq(1),
+            need_next.eq(0),
+        ).Elif(self.ce & self.valid & self.random,
+            rnd_valid.eq(0),
+            need_next.eq(1),
+        ).Elif(need_next,
+            rnd.eq(next_offset),
+            If(next_offset < self.span,
+                rnd_valid.eq(1),
+                need_next.eq(0)
+            )
+        )
+
+        self.comb += [
+            If(self.random,
+                self.o.eq(rnd),
+                self.valid.eq(rnd_valid),
+            ).Else(
+                self.o.eq(seq),
+                self.valid.eq(1),
+            )
+        ]
 
 
 def get_ashift_awidth(dram_port):
@@ -146,59 +244,108 @@ class _LiteDRAMBISTGenerator(Module):
         # # #
 
         # Data / Address generators ----------------------------------------------------------------
+        word_width = dram_port.address_width
         data_gen = Generator(31, n_state=31, taps=[27, 30]) # PRBS31
-        addr_gen = Generator(31, n_state=31, taps=[27, 30])
+        addr_gen = _LiteDRAMBISTAddressGenerator(word_width)
         self.submodules += data_gen, addr_gen
-        self.comb += data_gen.random_enable.eq(self.random_data)
-        self.comb += addr_gen.random_enable.eq(self.random_addr)
 
-        # mask random address to the range <base, end), range size must be power of 2. base/end are
-        # in bytes and the random address is a port word offset: mask with the range size in words.
-        addr_mask = Signal(awidth)
-        self.comb += addr_mask.eq(((self.end - self.base) >> ashift) - 1)
+        # Latch the configuration of the accepted run. This keeps a restarted run from using a
+        # partially updated window and lets the address generator be replayed independently.
+        span_words   = Signal(word_width)
+        length_words = Signal(word_width)
+        base_words   = Signal(word_width)
+        run_span        = Signal(word_width)
+        run_length      = Signal(word_width)
+        run_base        = Signal(word_width)
+        run_random_addr = Signal()
+        run_random_data = Signal()
+        run_valid       = Signal()
+        self.comb += [
+            span_words.eq((self.end - self.base) >> ashift),
+            length_words.eq(self.length >> ashift),
+            base_words.eq(self.base[ashift:]),
+            run_valid.eq((span_words != 0) & (length_words != 0)),
+            addr_gen.span.eq(run_span),
+            addr_gen.random.eq(run_random_addr),
+            addr_gen.reset.eq(self.start),
+            data_gen.random_enable.eq(run_random_data),
+            data_gen.reset.eq(self.start),
+        ]
+        self.sync += If(self.start,
+            run_span.eq(span_words),
+            run_length.eq(length_words),
+            run_base.eq(base_words),
+            run_random_addr.eq(self.random_addr),
+            run_random_data.eq(self.random_data),
+        )
 
         # DMA --------------------------------------------------------------------------------------
         dma = LiteDRAMDMAWriter(dram_port)
         self.submodules += dma
 
         cmd_counter = Signal(dram_port.address_width, reset_less=True)
+        run_ce      = Signal()
+        self.comb += data_gen.ce.eq(self.start | run_ce)
+        self.sync += If(self.start, cmd_counter.eq(0))
 
         # Data / Address FSM -----------------------------------------------------------------------
         fsm = FSM(reset_state="IDLE")
         self.submodules += fsm
         fsm.act("IDLE",
             If(self.start,
-                NextValue(cmd_counter, 0),
-                NextState("RUN")
+                If(~run_valid,
+                    NextState("DONE")
+                ).Else(
+                    NextState("RUN")
+                )
             ),
             NextValue(self.ticks, 0)
         )
         fsm.act("WAIT",
-            If(self.run_cascade_in,
+            If(self.start & ~run_valid,
+                NextState("DONE")
+            ).Elif(self.start,
+                NextState("RUN")
+            ).Elif(self.run_cascade_in,
                 NextState("RUN")
             )
         )
         fsm.act("RUN",
-            dma.sink.valid.eq(1),
-            If(dma.sink.ready,
-                self.run_cascade_out.eq(1),
-                data_gen.ce.eq(1),
-                addr_gen.ce.eq(1),
-                NextValue(cmd_counter, cmd_counter + 1),
-                If(cmd_counter == (self.length[ashift:] - 1),
-                    NextState("AWAIT_FIFO_EMPTY")
-                ).Elif(~self.run_cascade_in,
-                    NextState("WAIT")
+            If(self.start & ~run_valid,
+                NextState("DONE")
+            ).Elif(self.start,
+                NextState("RUN")
+            ).Else(
+                dma.sink.valid.eq(addr_gen.valid),
+                If(dma.sink.valid & dma.sink.ready,
+                    self.run_cascade_out.eq(1),
+                    run_ce.eq(1),
+                    addr_gen.ce.eq(1),
+                    NextValue(cmd_counter, cmd_counter + 1),
+                    If(cmd_counter == (run_length - 1),
+                        NextState("AWAIT_FIFO_EMPTY")
+                    ).Elif(~self.run_cascade_in,
+                        NextState("WAIT")
+                    )
                 )
             ),
             NextValue(self.ticks, self.ticks + 1)
         )
         fsm.act("AWAIT_FIFO_EMPTY",
-            If(~dma.fifo.source.valid,
+            If(self.start & ~run_valid,
+                NextState("DONE")
+            ).Elif(self.start,
+                NextState("RUN")
+            ).Elif(~dma.fifo.source.valid,
                 NextState("DONE"),
             ),
         )
         fsm.act("DONE",
+            If(self.start & ~run_valid,
+                NextState("DONE")
+            ).Elif(self.start,
+                NextState("RUN")
+            ),
             self.run_cascade_out.eq(1),
             self.done.eq(1)
         )
@@ -210,7 +357,7 @@ class _LiteDRAMBISTGenerator(Module):
         else:
             raise NotImplementedError
 
-        self.comb += dma_sink_addr.eq(self.base[ashift:] + (addr_gen.o & addr_mask))
+        self.comb += dma_sink_addr.eq(run_base + addr_gen.o)
         self.comb += dma.sink.data.eq(
             Replicate(
                 data_gen.o,
@@ -328,7 +475,8 @@ class LiteDRAMBISTGenerator(Module, AutoCSR):
         Enable random data (LFSR)
 
     random_addr : in
-        Enable random address (LFSR). Wrapped to (end - base), so may not be unique.
+        Enable a deterministic scrambled traversal. Every word in (end - base) is visited before
+        the sequence repeats.
 
     ticks : out
         Duration of the generation.
@@ -374,11 +522,17 @@ class LiteDRAMBISTGenerator(Module, AutoCSR):
             status_cdc  = stream.AsyncFIFO(status_layout)
             status_cdc  = ClockDomainsRenamer({"write" : clock_domain, "read": "sys"})(status_cdc)
             self.submodules += control_cdc, status_cdc
+            cfg_base        = Signal(awidth)
+            cfg_end         = Signal(awidth)
+            cfg_length      = Signal(awidth)
+            cfg_random_data = Signal()
+            cfg_random_addr = Signal()
             # Control CDC In
             self.comb += [
-                control_cdc.sink.valid.eq(self.reset.wr_stb | self.start.wr_stb),
+                control_cdc.sink.valid.eq(self.reset.wr_stb |
+                    (self.start.wr_stb & self.start.wr_data)),
                 control_cdc.sink.reset.eq(self.reset.wr_stb),
-                control_cdc.sink.start.eq(self.start.wr_stb),
+                control_cdc.sink.start.eq(self.start.wr_stb & self.start.wr_data),
                 control_cdc.sink.base.eq(self.base.storage),
                 control_cdc.sink.end.eq(self.end.storage),
                 control_cdc.sink.length.eq(self.length.storage),
@@ -390,15 +544,22 @@ class LiteDRAMBISTGenerator(Module, AutoCSR):
                 control_cdc.source.ready.eq(1),
                 core.reset.eq(control_cdc.source.valid & control_cdc.source.reset),
                 core.start.eq(control_cdc.source.valid & control_cdc.source.start),
+                core.base.eq(Mux(control_cdc.source.valid, control_cdc.source.base, cfg_base)),
+                core.end.eq(Mux(control_cdc.source.valid, control_cdc.source.end, cfg_end)),
+                core.length.eq(Mux(control_cdc.source.valid, control_cdc.source.length, cfg_length)),
+                core.random_data.eq(Mux(control_cdc.source.valid,
+                    control_cdc.source.random_data, cfg_random_data)),
+                core.random_addr.eq(Mux(control_cdc.source.valid,
+                    control_cdc.source.random_addr, cfg_random_addr)),
             ]
             sync = getattr(self.sync, clock_domain)
             sync += [
                 If(control_cdc.source.valid,
-                    core.base.eq(control_cdc.source.base),
-                    core.end.eq(control_cdc.source.end),
-                    core.length.eq(control_cdc.source.length),
-                    core.random_data.eq(control_cdc.source.random_data),
-                    core.random_addr.eq(control_cdc.source.random_addr),
+                    cfg_base.eq(control_cdc.source.base),
+                    cfg_end.eq(control_cdc.source.end),
+                    cfg_length.eq(control_cdc.source.length),
+                    cfg_random_data.eq(control_cdc.source.random_data),
+                    cfg_random_addr.eq(control_cdc.source.random_addr),
                 )
             ]
             # Status CDC In
@@ -418,7 +579,7 @@ class LiteDRAMBISTGenerator(Module, AutoCSR):
         else:
             self.comb += [
                 core.reset.eq(self.reset.wr_stb),
-                core.start.eq(self.start.wr_stb),
+                core.start.eq(self.start.wr_stb & self.start.wr_data),
                 self.done.status.eq(core.done),
                 core.base.eq(self.base.storage),
                 core.end.eq(self.end.storage),
@@ -450,16 +611,40 @@ class _LiteDRAMBISTChecker(Module, AutoCSR):
         # # #
 
         # Data / Address generators ----------------------------------------------------------------
+        word_width = dram_port.address_width
         data_gen = Generator(31, n_state=31, taps=[27, 30]) # PRBS31
-        addr_gen = Generator(31, n_state=31, taps=[27, 30])
+        addr_gen = _LiteDRAMBISTAddressGenerator(word_width)
         self.submodules += data_gen, addr_gen
-        self.comb += data_gen.random_enable.eq(self.random_data)
-        self.comb += addr_gen.random_enable.eq(self.random_addr)
 
-        # mask random address to the range <base, end), range size must be power of 2. base/end are
-        # in bytes and the random address is a port word offset: mask with the range size in words.
-        addr_mask = Signal(awidth)
-        self.comb += addr_mask.eq(((self.end - self.base) >> ashift) - 1)
+        # Latch the configuration of the accepted run. Both generator and checker use the same
+        # iterator so that independently replayed runs see the same sequence of addresses.
+        span_words   = Signal(word_width)
+        length_words = Signal(word_width)
+        base_words   = Signal(word_width)
+        run_span        = Signal(word_width)
+        run_length      = Signal(word_width)
+        run_base        = Signal(word_width)
+        run_random_addr = Signal()
+        run_random_data = Signal()
+        run_valid       = Signal()
+        self.comb += [
+            span_words.eq((self.end - self.base) >> ashift),
+            length_words.eq(self.length >> ashift),
+            base_words.eq(self.base[ashift:]),
+            run_valid.eq((span_words != 0) & (length_words != 0)),
+            addr_gen.span.eq(run_span),
+            addr_gen.random.eq(run_random_addr),
+            addr_gen.reset.eq(self.start),
+            data_gen.random_enable.eq(run_random_data),
+            data_gen.reset.eq(self.start),
+        ]
+        self.sync += If(self.start,
+            run_span.eq(span_words),
+            run_length.eq(length_words),
+            run_base.eq(base_words),
+            run_random_addr.eq(self.random_addr),
+            run_random_data.eq(self.random_data),
+        )
 
         # DMA --------------------------------------------------------------------------------------
         dma = LiteDRAMDMAReader(dram_port, fifo_depth=fifo_depth)
@@ -467,34 +652,56 @@ class _LiteDRAMBISTChecker(Module, AutoCSR):
 
         # Address FSM ------------------------------------------------------------------------------
         cmd_counter = Signal(dram_port.address_width, reset_less=True)
+        run_ce      = Signal()
+        self.comb += data_gen.ce.eq(self.start | run_ce)
+        self.sync += If(self.start, cmd_counter.eq(0))
 
         cmd_fsm = FSM(reset_state="IDLE")
         self.submodules += cmd_fsm
         cmd_fsm.act("IDLE",
             If(self.start,
-                NextValue(cmd_counter, 0),
-                NextState("WAIT")
-            )
-        )
-        cmd_fsm.act("WAIT",
-            If(self.run_cascade_in,
-                NextState("RUN")
-            )
-        )
-        cmd_fsm.act("RUN",
-            dma.sink.valid.eq(1),
-            If(dma.sink.ready,
-                self.run_cascade_out.eq(1),
-                addr_gen.ce.eq(1),
-                NextValue(cmd_counter, cmd_counter + 1),
-                If(cmd_counter == (self.length[ashift:] - 1),
+                If(~run_valid,
                     NextState("DONE")
-                ).Elif(~self.run_cascade_in,
+                ).Else(
                     NextState("WAIT")
                 )
             )
         )
-        cmd_fsm.act("DONE")
+        cmd_fsm.act("WAIT",
+            If(self.start & ~run_valid,
+                NextState("DONE")
+            ).Elif(self.start,
+                NextState("WAIT")
+            ).Elif(self.run_cascade_in,
+                NextState("RUN")
+            )
+        )
+        cmd_fsm.act("RUN",
+            If(self.start & ~run_valid,
+                NextState("DONE")
+            ).Elif(self.start,
+                NextState("WAIT")
+            ).Else(
+                dma.sink.valid.eq(addr_gen.valid),
+                If(dma.sink.valid & dma.sink.ready,
+                    self.run_cascade_out.eq(1),
+                    addr_gen.ce.eq(1),
+                    NextValue(cmd_counter, cmd_counter + 1),
+                    If(cmd_counter == (run_length - 1),
+                        NextState("DONE")
+                    ).Elif(~self.run_cascade_in,
+                        NextState("WAIT")
+                    )
+                )
+            )
+        )
+        cmd_fsm.act("DONE",
+            If(self.start & ~run_valid,
+                NextState("DONE")
+            ).Elif(self.start,
+                NextState("WAIT")
+            )
+        )
 
         if isinstance(dram_port, LiteDRAMNativePort): # addressing in dwords
             dma_sink_addr = dma.sink.address
@@ -503,7 +710,7 @@ class _LiteDRAMBISTChecker(Module, AutoCSR):
         else:
             raise NotImplementedError
 
-        self.comb += dma_sink_addr.eq(self.base[ashift:] + (addr_gen.o & addr_mask))
+        self.comb += dma_sink_addr.eq(run_base + addr_gen.o)
 
         # Data FSM ---------------------------------------------------------------------------------
         data_counter = Signal(dram_port.address_width, reset_less=True)
@@ -514,30 +721,49 @@ class _LiteDRAMBISTChecker(Module, AutoCSR):
             If(self.start,
                 NextValue(data_counter, 0),
                 NextValue(self.errors, 0),
-                NextState("RUN")
+                If(~run_valid,
+                    NextState("DONE")
+                ).Else(
+                    NextState("RUN")
+                )
             ),
             NextValue(self.ticks, 0)
         )
 
         data_fsm.act("RUN",
-            dma.source.ready.eq(1),
-            If(dma.source.valid,
-                data_gen.ce.eq(1),
-                NextValue(data_counter, data_counter + 1),
-                If(dma.source.data != Replicate(
-                                          data_gen.o,
-                                          ceil(dram_port.data_width / len(data_gen.o)),
-                                      )[:dram_port.data_width],
-                    NextValue(self.errors, self.errors + 1)
-                ),
-                If(data_counter == (self.length[ashift:] - 1),
-                    NextState("DONE")
+            If(self.start & ~run_valid,
+                NextState("DONE")
+            ).Elif(self.start,
+                NextValue(data_counter, 0),
+                NextValue(self.errors, 0),
+                NextState("RUN")
+            ).Else(
+                dma.source.ready.eq(1),
+                If(dma.source.valid,
+                    run_ce.eq(1),
+                    NextValue(data_counter, data_counter + 1),
+                    If(dma.source.data != Replicate(
+                                              data_gen.o,
+                                              ceil(dram_port.data_width / len(data_gen.o)),
+                                          )[:dram_port.data_width],
+                        NextValue(self.errors, self.errors + 1)
+                    ),
+                    If(data_counter == (run_length - 1),
+                        NextState("DONE")
+                    )
                 )
             ),
             NextValue(self.ticks, self.ticks + 1)
         )
         data_fsm.act("DONE",
-            self.done.eq(1)
+            self.done.eq(1),
+            If(self.start & ~run_valid,
+                NextState("DONE")
+            ).Elif(self.start,
+                NextValue(data_counter, 0),
+                NextValue(self.errors, 0),
+                NextState("RUN")
+            )
         )
 
 @ResetInserter()
@@ -689,7 +915,8 @@ class LiteDRAMBISTChecker(Module, AutoCSR):
     random_data : in
         Enable random data (LFSR)
     random_addr : in
-        Enable random address (LFSR). Wrapped to (end - base), so may not be unique.
+        Enable a deterministic scrambled traversal. Every word in (end - base) is visited before
+        the sequence repeats.
 
     ticks: out
         Duration of the check.
@@ -740,11 +967,17 @@ class LiteDRAMBISTChecker(Module, AutoCSR):
             status_cdc  = stream.AsyncFIFO(status_layout)
             status_cdc  = ClockDomainsRenamer({"write" : clock_domain, "read": "sys"})(status_cdc)
             self.submodules += control_cdc, status_cdc
+            cfg_base        = Signal(awidth)
+            cfg_end         = Signal(awidth)
+            cfg_length      = Signal(awidth)
+            cfg_random_data = Signal()
+            cfg_random_addr = Signal()
             # Control CDC In
             self.comb += [
-                control_cdc.sink.valid.eq(self.reset.wr_stb | self.start.wr_stb),
+                control_cdc.sink.valid.eq(self.reset.wr_stb |
+                    (self.start.wr_stb & self.start.wr_data)),
                 control_cdc.sink.reset.eq(self.reset.wr_stb),
-                control_cdc.sink.start.eq(self.start.wr_stb),
+                control_cdc.sink.start.eq(self.start.wr_stb & self.start.wr_data),
                 control_cdc.sink.base.eq(self.base.storage),
                 control_cdc.sink.end.eq(self.end.storage),
                 control_cdc.sink.length.eq(self.length.storage),
@@ -756,15 +989,22 @@ class LiteDRAMBISTChecker(Module, AutoCSR):
                 control_cdc.source.ready.eq(1),
                 core.reset.eq(control_cdc.source.valid & control_cdc.source.reset),
                 core.start.eq(control_cdc.source.valid & control_cdc.source.start),
+                core.base.eq(Mux(control_cdc.source.valid, control_cdc.source.base, cfg_base)),
+                core.end.eq(Mux(control_cdc.source.valid, control_cdc.source.end, cfg_end)),
+                core.length.eq(Mux(control_cdc.source.valid, control_cdc.source.length, cfg_length)),
+                core.random_data.eq(Mux(control_cdc.source.valid,
+                    control_cdc.source.random_data, cfg_random_data)),
+                core.random_addr.eq(Mux(control_cdc.source.valid,
+                    control_cdc.source.random_addr, cfg_random_addr)),
             ]
             sync = getattr(self.sync, clock_domain)
             sync += [
                 If(control_cdc.source.valid,
-                    core.base.eq(control_cdc.source.base),
-                    core.end.eq(control_cdc.source.end),
-                    core.length.eq(control_cdc.source.length),
-                    core.random_data.eq(control_cdc.source.random_data),
-                    core.random_addr.eq(control_cdc.source.random_addr),
+                    cfg_base.eq(control_cdc.source.base),
+                    cfg_end.eq(control_cdc.source.end),
+                    cfg_length.eq(control_cdc.source.length),
+                    cfg_random_data.eq(control_cdc.source.random_data),
+                    cfg_random_addr.eq(control_cdc.source.random_addr),
                 )
             ]
             # Status CDC In
@@ -786,7 +1026,7 @@ class LiteDRAMBISTChecker(Module, AutoCSR):
         else:
             self.comb += [
                 core.reset.eq(self.reset.wr_stb),
-                core.start.eq(self.start.wr_stb),
+                core.start.eq(self.start.wr_stb & self.start.wr_data),
                 self.done.status.eq(core.done),
                 core.base.eq(self.base.storage),
                 core.end.eq(self.end.storage),

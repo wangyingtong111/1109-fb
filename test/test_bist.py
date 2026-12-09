@@ -160,17 +160,13 @@ class TestBIST(MemoryTestDataMixin, unittest.TestCase):
         data = self.bist_test_data["8bit"]
         self.generator_test(data.pop("expected"), data_width=8, config_args=data)
 
-    def test_bist_generator_range_must_be_pow2(self):
-        # NOTE:
-        # in the current implementation (end - start) must be a power of 2,
-        # but it would be better if this restriction didn't hold, this test
-        # is here just to notice the change if it happens unintentionally
-        # and may be removed if we start supporting arbitrary ranges
+    def test_bist_generator_arbitrary_range(self):
+        # Non-power-of-two ranges are traversed as a window of their actual size.
         data = self.bist_test_data["8bit"]
         data["end"] += 1
         reference = data.pop("expected")
         dut = self.generator_test(reference, data_width=8, config_args=data, check_mem=False)
-        self.assertNotEqual(dut.mem.mem, reference)
+        self.assertEqual(dut.mem.mem, reference)
 
     def test_bist_generator_32bit(self):
         # Verify BISTGenerator with a 32-bit datapath.
@@ -320,6 +316,39 @@ class TestBIST(MemoryTestDataMixin, unittest.TestCase):
                     self.assertGreater(len(set(addrs)), 1)
             with self.subTest(data_width=data_width):
                 self.assertEqual(accesses["generator"], accesses["checker"])
+
+    def test_bist_random_addr_coverage(self):
+        # A random-address run must cover every word of a non-power-of-two window, without
+        # accessing the words just outside it.
+        for data_width in [8, 32, 128]:
+            nbytes = data_width//8
+            for first, last in [(18, 29), (37, 50)]:
+                class DUT(Module):
+                    def __init__(self):
+                        self.port = LiteDRAMNativeWritePort(address_width=32, data_width=data_width)
+                        self.submodules.bist = _LiteDRAMBISTGenerator(self.port)
+                        self.mem = DRAMMemory(data_width, 128)
+                dut   = DUT()
+                addrs = []
+                def main_generator(driver):
+                    yield from driver.reset()
+                    yield from driver.configure(base=first*nbytes, end=last*nbytes,
+                                                length=48*nbytes, random_addr=1)
+                    yield from driver.run()
+                @passive
+                def monitor():
+                    while True:
+                        if (yield dut.port.cmd.valid) and (yield dut.port.cmd.ready):
+                            addrs.append((yield dut.port.cmd.addr))
+                        yield
+                run_simulation(dut, [
+                    main_generator(GenCheckDriver(dut.bist)),
+                    dut.mem.write_handler(dut.port),
+                    monitor(),
+                ])
+                with self.subTest(data_width=data_width, window=(first, last)):
+                    self.assertEqual(sorted(set(addrs)), list(range(first, last)))
+                    self.assertTrue(all(first <= addr < last for addr in addrs))
 
     def test_bist_checker_read_fifo_depth(self):
         for depth, options in ((16, {}), (64, {"fifo_depth": 64})):
