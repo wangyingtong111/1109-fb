@@ -132,10 +132,20 @@ class LiteSPISDRPHYCore(LiteXModule):
 
         self.submodules += ResyncReg(mode.storage, clkgen.mode, clock_domain)
 
-        # CS control.
-        cs = Signal().like(self.cs)
+        # CS control. A queued transfer carries its own CS snapshot. Latch it when the transfer is
+        # accepted and keep it for the whole shift/response phase, so later CSR/queue changes cannot
+        # move the physical target mid-transfer. The legacy external CS input remains the fallback
+        # for direct PHY users and for idle periods without a stream descriptor.
+        assert len(self.cs) <= SPI_CS_WIDTH
+        active_cs  = Signal.like(self.cs)
+        cs_locked  = Signal()
+        stream_cs  = sink.cs[:len(self.cs)]
+        head_cs    = Mux(sink.valid & (sink.cs != 0), stream_cs, self.cs)
+        cs_releasing = Signal()
+        cs_target  = Mux(cs_locked, active_cs, Mux(cs_releasing, 0, head_cs))
+        cs         = Signal().like(self.cs)
         # Keep the flash deselected until vendor-specific clock startup is complete.
-        self.comb += cs.eq(self.cs & Replicate(clkgen.ready, len(self.cs)))
+        self.comb += cs.eq(cs_target & Replicate(clkgen.ready, len(cs_target)))
         self.cs_control = cs_control = LiteSPICSControl(pads, cs, **kwargs)
 
         spi_clk_divisor_delayed = Signal(len(sink.clk_div))
@@ -230,6 +240,7 @@ class LiteSPISDRPHYCore(LiteXModule):
 
         # FSM.
         self.fsm = fsm = FSM(reset_state="WAIT-CMD-DATA")
+        self.comb += cs_releasing.eq(fsm.ongoing("CS-RELEASE"))
         fsm.act("WAIT-CMD-DATA",
             NextValue(spi_clk_divisor_delayed, spi_clk_divisor),
             # Wait for CS and a CMD from the Core.
@@ -237,6 +248,8 @@ class LiteSPISDRPHYCore(LiteXModule):
                 self.clkgen.start.eq(1),
                 NextValue(dq_oe, sink.mask),
                 NextValue(last_sink_width, sink.width),
+                NextValue(active_cs, head_cs),
+                NextValue(cs_locked, 1),
                 sr_out_load.eq(1),
                 sink.ready.eq(1),
                 If(sink.clk_div > 0,
@@ -278,11 +291,22 @@ class LiteSPISDRPHYCore(LiteXModule):
             ),
         )
         self.comb += source.data.eq(sr_in)
+        self.comb += source.cs.eq(extend_cs(active_cs))
         fsm.act("SEND-STATUS-DATA",
             # Send Data In to Core and return to WAIT when accepted.
             source.valid.eq(1),
             NextValue(dq_oe, 0),
             If(source.ready,
-                NextState("WAIT-CMD-DATA"),
+                NextValue(cs_locked, 0),
+                # Different queued target: end the current CS before starting the next one. Same
+                # target stays asserted and keeps the ordinary back-to-back CS semantics.
+                If(sink.valid & (sink.cs != 0) & (stream_cs != active_cs),
+                    NextState("CS-RELEASE"),
+                ).Else(
+                    NextState("WAIT-CMD-DATA"),
+                ),
             )
+        )
+        fsm.act("CS-RELEASE",
+            NextState("WAIT-CMD-DATA"),
         )

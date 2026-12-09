@@ -15,20 +15,38 @@ data - flash byte address when cmd=1, data to transmit when cmd=2, unused in cmd
 len - xfer length (in bits)
 width - xfer width (1/2/4/8)
 mask - dq output enable control (1 enables a output on a particular pin)
+clk_div - clock divisor
+cs - one-hot chip select captured with the queued transfer
 """
+
+# Stream CS sideband width. The register-facing CS width may be smaller; the low bits carry the
+# one-hot selection while the unused upper bits are zero.
+SPI_CS_WIDTH = 8
+
+
+def extend_cs(cs):
+    """Zero-extend a one-hot CS vector to the stream CS sideband width."""
+    cs_width = len(cs)
+    if cs_width >= SPI_CS_WIDTH:
+        return cs[:SPI_CS_WIDTH]
+    return Cat(cs, Constant(0, SPI_CS_WIDTH - cs_width))
+
 spi_core2phy_layout = [
     ("data", 32),
     ("len",   6),
     ("width", 4),
     ("mask",  8),
     ("clk_div", 10),
+    ("cs", SPI_CS_WIDTH),
 ]
 """
 Stream layout for PHY->LiteSPICore connection
 data - 32-bits of data from flash
+cs - chip select that produced the returned word
 """
 spi_phy2core_layout = [
     ("data", 32),
+    ("cs", SPI_CS_WIDTH),
 ]
 
 MMAP_DEFAULT_TIMEOUT = 256

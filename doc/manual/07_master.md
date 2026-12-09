@@ -13,7 +13,7 @@ explained in [Inside a SPI NOR flash](#flash-primer).
 | Control | Five registers: `cs`, `phyconfig`, `rxtx`, `status`, `clk_divisor` |
 | Transfer | Up to 32 bits per write of `rxtx`, on 1, 2, 4 or 8 lines, with an output enable per DQ line |
 | Return | One 32-bit word per transfer: the bits shifted in during it |
-| Chip select | Held by software for the whole command, one bit per CS line |
+| Chip select | One-hot CS is captured with each accepted transfer; the `cs` register is the current selection and idle/fallback value |
 | FIFOs | TX and RX, depth 1 by default (`master_tx_fifo_depth`, `master_rx_fifo_depth`) |
 | Interrupt | Optional, on RX data available (`master_with_irq`) |
 | Sharing | Round-robin crossbar with the MMAP |
@@ -29,7 +29,7 @@ master, `spiflash_master_`; offsets are in the [Register reference](#registers).
 | `cs` | 1 per CS line | Read-write | 1 selects the chip (CS low) and claims the PHY, 0 ends the command |
 | `phyconfig` | 24 | Read-write | Settings of the next transfers: `len`, `width`, `mask` |
 | `rxtx` | 32 | Write, read | Write: push one transfer. Read: pop one returned word |
-| `status` | 2 | Read-only | Bit 0 `tx_ready` (TX FIFO not full), bit 1 `rx_ready` (RX FIFO not empty) |
+| `status` | `2 + cs_width` | Read-only | Bit 0 `tx_ready`, bit 1 `rx_ready`, bits 2+ `rx_cs` (CS of the RX FIFO head) |
 | `clk_divisor` | 10 | Read-write | Divisor of the master transfers, 0: use the PHY register |
 
 The fields of `phyconfig` describe one transfer, as the table below shows.
@@ -46,15 +46,22 @@ A transfer is one element of the core-to-PHY stream ([Architecture](#architectur
 builds it from the registers in the following order:
 
 1. Write `phyconfig` with the length, width and mask of the transfer.
-2. Write `cs` with 1: CS goes low once the master holds the PHY.
+2. Write `cs` with the one-hot line of the target chip (for example `0x1` for CS0 or `0x2` for CS1).
+   The value is captured by the next accepted `rxtx` write.
 3. Write the data to `rxtx` while `status.tx_ready` is 1: a write to a full TX FIFO is dropped
-   without notice. The master pushes it into the TX FIFO with the current `phyconfig` and
-   `clk_divisor`, so `phyconfig` can change before the next write.
-4. The PHY clocks `len / width` SCK cycles. It sends the low `len` bits of the data, most
-   significant first, and shifts in the same number of bits.
-5. `status.rx_ready` rises. Reading `rxtx` returns the bits shifted in, the last one in bit 0,
-   and pops them. The bits above the low `len` bits read 0.
-6. Repeat from step 1 or 3 for the next phase; write `cs` with 0 to end the command.
+   without notice. The master pushes it into the TX FIFO together with the current `cs`,
+   `phyconfig` and `clk_divisor`; those values are the transfer descriptor and can change before
+   the next write without affecting the accepted entry.
+4. The PHY clocks `len / width` SCK cycles using the captured width, output mask and clock divisor.
+   It sends the low `len` bits of the data, most significant first, and shifts in the same number
+   of bits while holding the captured CS.
+5. `status.rx_ready` rises and `status.rx_cs` gives the CS of the returned head word. Reading
+   `rxtx` returns the bits shifted in, the last one in bit 0, and pops them. The bits above the
+   low `len` bits read 0.
+6. Repeat from step 1 or 3 for the next phase. Several queued entries keep their own CS and
+   settings in enqueue order; equal adjacent CS values use the ordinary continuous CS waveform,
+   while a different CS has a release/start boundary. Write `cs` with 0 when no queued descriptor
+   remains and the software-controlled command should end.
 
 Every transfer returns a word, even when nothing is read: software pops it. With the default
 RX FIFO depth of 1, an unread word holds the PHY, and the next transfer waits until software reads
@@ -199,7 +206,10 @@ wide modes need the `dq` pads (`spiflash4x` in LiteX) and a flash with quad mode
 
 The TX and RX FIFOs hold one transfer each by default. `master_tx_fifo_depth` and
 `master_rx_fifo_depth` of `LiteSPI` make them deeper, so that software can push several transfers
-before it reads the results; each transfer still returns one word to pop.
+to different chips before it reads the results. Each TX entry stores its own CS, length, width,
+output mask and clock divisor; each RX word carries the CS of the transfer that produced it, and
+`status.rx_cs` exposes the CS of the current RX head. A full TX FIFO still drops the new `rxtx`
+write, while entries already admitted remain immutable.
 
 With `master_with_irq=True`, the master raises an event when the RX FIFO becomes non-empty, with
 the usual LiteX event registers (`master_ev_status`, `master_ev_pending`, `master_ev_enable`).
@@ -229,7 +239,7 @@ frequencies.
 | Instantiation | `litespi/__init__.py` | `LiteSPI`: `with_master`, `master_tx_fifo_depth`, `master_rx_fifo_depth`, `master_with_irq` |
 | Arbitration | `litespi/crossbar.py` | `LiteSPICrossbar` |
 | BIOS driver | LiteX `liblitespi/spiflash.c` | `spiflash_master_write`, `transfer_cmd` |
-| Tests | `test/test_spi_master.py` | Width of the `len` field |
+| Tests | `test/test_spi_master.py`, `test/test_spi_master_queue.py` | Register layout and per-entry CS/queue timing |
 
 Where to go next: [Memory-mapped reads and writes](#mmap) for the other frontend, [BIOS, boot and
 flash update](#software) for the BIOS commands built on the master, [Debugging](#debugging) for

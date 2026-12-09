@@ -56,10 +56,11 @@ meanwhile. The table below lists its fields (`spi_core2phy_layout`).
 | `width` | 4 | Number of DQ lines used: 1, 2, 4 or 8 |
 | `mask` | 8 | Output enable per DQ line; 0 releases the line so the flash can drive it (ignored on `mosi`/`miso` pads) |
 | `clk_div` | 10 | SCK divisor for this transfer; 0 uses the PHY register |
+| `cs` | 8 | One-hot chip select captured with the queued transfer; the low `cs_width` bits are the CS vector |
 
 For each transfer, the PHY returns one 32-bit word (`spi_phy2core_layout`) holding the bits it
-shifted in, the last one in bit 0. Only the low `len` bits are meaningful; both PHYs return the
-other ones at 0. Every transfer returns a word,
+shifted in, the last one in bit 0, together with the `cs` vector that produced it. Only the low
+`len` data bits are meaningful; both PHYs return the other data bits at 0. Every transfer returns a word,
 even a pure write, and the frontend drops the words it does not need. One transfer lasts
 `len / width` SCK cycles.
 
@@ -136,7 +137,12 @@ The SDR PHY also keeps CS high until its vendor clock backend has finished its s
 
 The width of the CS pad (`cs_n`) sets the number of chip selects; the crossbar, the frontends and
 CS control take that width. The MMAP drives the lines set in `mmap_cs_mask`, the first one by
-default. The master drives the lines set in its chip select register.
+default. The master snapshots the value of its `cs` register into every accepted `rxtx` entry, along
+with `phyconfig` and `clk_divisor`; later register updates do not change a queued or started
+transfer. The SDR PHY latches that entry CS when it accepts the transfer and keeps it until the
+returned word has been accepted. Adjacent entries with the same CS remain back-to-back without a CS
+release; a different queued CS gets one released cycle before the new selection starts. The returned
+word carries the same CS sideband, so a slow reader can attribute each FIFO word to its device.
 
 With several lines, CS control skips the delay when the new command selects another line than
 the previous one: only the same chip needs its minimum CS high time. The MMAP reads one chip, the

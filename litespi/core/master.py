@@ -47,6 +47,7 @@ class LiteSPIMaster(LiteXModule):
         self.source = stream.Endpoint(spi_core2phy_layout)
         self.cs     = Signal(cs_width)
         assert self.sink.data.nbits == self.source.data.nbits
+        assert cs_width <= SPI_CS_WIDTH
 
         self._cs = CSRStorage(cs_width)
         self._phyconfig = CSRStorage(fields=[
@@ -58,6 +59,10 @@ class LiteSPIMaster(LiteXModule):
         self._status = CSRStatus(fields=[
             CSRField("tx_ready", size=1, offset=0, description="TX FIFO is not full. Write rxtx only when set: a write to a full TX FIFO is dropped."),
             CSRField("rx_ready", size=1, offset=1, description="RX FIFO is not empty."),
+            CSRField(
+                "rx_cs", size=cs_width, offset=2,
+                description="Chip select associated with the word at the RX FIFO head.",
+            ),
         ])
 
         # Clock Divider.
@@ -83,12 +88,14 @@ class LiteSPIMaster(LiteXModule):
             tx_fifo.sink.width.eq(self._phyconfig.fields.width),
             tx_fifo.sink.mask.eq(self._phyconfig.fields.mask),
             tx_fifo.sink.clk_div.eq(self._clk_divisor.storage),
+            tx_fifo.sink.cs.eq(extend_cs(self._cs.storage)),
         ]
 
         # SPI RX (MISO).
         self.comb += [
             rx_fifo.source.ready.eq(self._rxtx.rd_stb),
             self._status.fields.rx_ready.eq(rx_fifo.source.valid),
+            self._status.fields.rx_cs.eq(rx_fifo.source.cs[:cs_width]),
             self._rxtx.rd_data.eq(rx_fifo.source.data),
         ]
 

@@ -134,12 +134,20 @@
       "reset": 0,
       "size": 1,
       "values": []
+     },
+     {
+      "description": "Chip select associated with the word at the RX FIFO head.",
+      "name": "rx_cs",
+      "offset": 2,
+      "reset": 0,
+      "size": 1,
+      "values": []
      }
     ],
     "name": "master_status",
     "offset": 32,
     "reset": null,
-    "size": 2
+    "size": 3
    },
    {
     "access": "rw",

@@ -169,6 +169,7 @@ class LiteSPIMMAP(LiteXModule):
         self.byte_count = byte_count = Signal(2, reset_less=True)
 
         self.comb += If(self.request, self.cs.eq(cs_mask))
+        self.comb += source.cs.eq(extend_cs(self.cs))
 
         # FSM.
         self.fsm = fsm = FSM(reset_state="IDLE")

@@ -47,7 +47,7 @@ class LiteSPICrossbar(Module):
 
         if cd != "sys":
             rx_cdc = stream.AsyncFIFO(spi_phy2core_layout, 32, buffered=True)
-            tx_cdc = stream.AsyncFIFO(spi_core2phy_layout + [("cs", cs_width), ("cs_only", 1)], 32, buffered=True)
+            tx_cdc = stream.AsyncFIFO(spi_core2phy_layout + [("cs_only", 1)], 32, buffered=True)
             self.submodules.rx_cdc = ClockDomainsRenamer({"write": cd, "read": "sys"})(rx_cdc)
             self.submodules.tx_cdc = ClockDomainsRenamer({"write": "sys", "read": cd})(tx_cdc)
             self.phy_source = stream.Endpoint(spi_core2phy_layout)
@@ -72,12 +72,11 @@ class LiteSPICrossbar(Module):
                     self.tx_cdc.sink.cs_only.eq(1),
                 ).Else(
                     self.master.source.connect(self.tx_cdc.sink),
-                    self.tx_cdc.sink.cs.eq(cs_sent),
                 )
             ]
             self.sync += [
                 If(self.tx_cdc.sink.valid & self.tx_cdc.sink.ready & self.tx_cdc.sink.cs_only,
-                    cs_sent.eq(self.tx_cdc.sink.cs),
+                    cs_sent.eq(self.tx_cdc.sink.cs[:cs_width]),
                 ),
                 If(cs_need_release,
                     cs_release.eq(~self.tx_cdc.sink.ready),
@@ -92,12 +91,12 @@ class LiteSPICrossbar(Module):
                 If(self.tx_cdc.source.cs_only,
                     self.tx_cdc.source.ready.eq(pending == 0),
                 ).Else(
-                    self.tx_cdc.source.connect(self.phy_source, omit={"cs", "cs_only"}),
+                    self.tx_cdc.source.connect(self.phy_source, omit={"cs_only"}),
                 )
             ]
             sync_cd += [
                 If(self.tx_cdc.source.valid & self.tx_cdc.source.ready & self.tx_cdc.source.cs_only,
-                    self.phy_cs.eq(self.tx_cdc.source.cs),
+                    self.phy_cs.eq(self.tx_cdc.source.cs[:cs_width]),
                 ),
                 If(self.phy_source.valid & self.phy_source.ready,
                     If(~(self.rx_cdc.sink.valid & self.rx_cdc.sink.ready),

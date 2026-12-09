@@ -70,7 +70,7 @@ Bank `spiflash`.
 | `master_cs` | `0x0014` | 1 | rw | Chip select of the master, one bit per CS line: 1 selects the chip (CS low) and holds the PHY through the crossbar, 0 ends the command. Reset `0x0`. |
 | `master_` `phyconfig` | `0x0018` | 24 | rw | SPI PHY settings. Reset `0x0`. |
 | `master_rxtx` | `0x001c` | 32 | wo | Write: push one transfer of `phyconfig.len` bits, right aligned, to the TX FIFO. Read: pop the 32-bit word shifted in during one transfer from the RX FIFO. |
-| `master_status` | `0x0020` | 2 | ro | See the fields below. |
+| `master_status` | `0x0020` | 3 | ro | See the fields below. |
 | `master_clk_` `divisor` | `0x0024` | 10 | rw | Divisor of the master transfers, sent with each transfer. 0: use `phy_clk_divisor`. Reset `0x0`. |
 | `master_ev_` `status` | `0x0028` | 1 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
 | `master_ev_` `pending` | `0x002c` | 1 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
@@ -90,3 +90,4 @@ Fields of `master_status`:
 |------------------------|---------|------------------------------------------------------|
 | `tx_ready` | 0 | TX FIFO is not full. Write rxtx only when set: a write to a full TX FIFO is dropped. |
 | `rx_ready` | 1 | RX FIFO is not empty. |
+| `rx_cs` | 2 | Chip select associated with the word at the RX FIFO head. |
