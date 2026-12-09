@@ -113,15 +113,26 @@ class Record:
           for f in self.layout if hasattr(other, f[0])]
 
     def iter_flat(self):
+        for path, signal, direction in self.iter_flat_paths():
+            yield signal, direction
+
+    def iter_flat_paths(self, _prefix=""):
+        """Iterate over all leaf fields as (path, signal, direction) tuples.
+
+        The path uniquely identifies a field within the record hierarchy
+        using "/" as separator (e.g. "position/x"), so fields sharing the
+        same short name in different groups stay distinct.
+        """
         for f in self.layout:
             e = getattr(self, f[0])
+            path = _prefix + f[0]
             if isinstance(e, Signal):
                 if len(f) == 3:
-                    yield e, f[2]
+                    yield path, e, f[2]
                 else:
-                    yield e, DIR_NONE
+                    yield path, e, DIR_NONE
             elif isinstance(e, Record):
-                yield from e.iter_flat()
+                yield from e.iter_flat_paths(path + "/")
             else:
                 raise TypeError
 
@@ -131,59 +142,110 @@ class Record:
     def raw_bits(self):
         return Cat(*self.flatten())
 
-    def connect(self, *slaves, keep=None, omit=None):
-        if keep is None:
-            _keep = set([f[0] for f in self.layout])
-        elif isinstance(keep, list):
-            _keep = set(keep)
-        else:
-            _keep = keep
-        if omit is None:
-            _omit = set()
-        elif isinstance(omit, list):
-            _omit = set(omit)
-        else:
-            _omit = omit
+    @staticmethod
+    def _resolve_selection(paths, groups, entries, kind):
+        selected = set()
+        for entry in entries:
+            if entry in paths:
+                selected.add(entry)
+                continue
+            if entry in groups:
+                selected |= groups[entry]
+                continue
+            units = [u for u in list(paths) + list(groups)
+                     if u.rsplit("/", 1)[-1] == entry]
+            if not units:
+                raise KeyError("Unknown field '{}' in {} selection".format(
+                    entry, kind))
+            if len(units) > 1:
+                raise ValueError(
+                    "Ambiguous field '{}' in {} selection matches {}; "
+                    "use a full path".format(entry, kind, sorted(units)))
+            unit = units[0]
+            selected |= groups.get(unit, {unit})
+        return selected
 
-        _keep = _keep - _omit
+    def connect(self, *slaves, keep=None, omit=None):
+        """Connect this record (master) to slave records.
+
+        Fields are matched between records by their full hierarchical
+        path, so reordering declarations in one record's layout never
+        changes which physical signals are connected.
+
+        `keep` and `omit` select a subset of the hierarchy to connect.
+        Entries may be full paths ("position/x"), group paths selecting a
+        whole subtree ("position"), or short names ("x") provided they
+        resolve to exactly one field or group in the whole hierarchy.
+        Unknown or ambiguous entries raise KeyError or ValueError.
+
+        Fields with direction DIR_M_TO_S are driven from this record to
+        every slave; fields with direction DIR_S_TO_M are driven from the
+        OR of all slaves into this record. Missing fields, direction
+        conflicts and width mismatches raise an exception instead of
+        silently producing a misconnected netlist.
+        """
+        master_fields = dict((path, (signal, direction))
+            for path, signal, direction in self.iter_flat_paths())
+        slave_fields = [dict((path, (signal, direction))
+            for path, signal, direction in slave.iter_flat_paths())
+            for slave in slaves]
+
+        groups = dict()
+        for path in master_fields:
+            parts = path.split("/")
+            for i in range(1, len(parts)):
+                groups.setdefault("/".join(parts[:i]), set()).add(path)
+
+        if keep is None:
+            selected = set(master_fields)
+        else:
+            if isinstance(keep, str):
+                keep = [keep]
+            selected = self._resolve_selection(
+                master_fields, groups, keep, "keep")
+        if omit is not None:
+            if isinstance(omit, str):
+                omit = [omit]
+            selected -= self._resolve_selection(
+                master_fields, groups, omit, "omit")
 
         r = []
-        for f in self.layout:
-            field = f[0]
-            self_e = getattr(self, field)
-            if isinstance(self_e, Signal):
-                if field in _keep:
-                    direction = f[2]
-                    if direction == DIR_M_TO_S:
-                        r += [getattr(slave, field).eq(self_e) for slave in slaves]
-                    elif direction == DIR_S_TO_M:
-                        r.append(self_e.eq(reduce(or_, [getattr(slave, field) for slave in slaves])))
-                    else:
-                        raise TypeError
+        for path, (m_signal, m_direction) in master_fields.items():
+            if path not in selected:
+                continue
+            if m_direction == DIR_NONE:
+                raise TypeError(
+                    "Cannot connect field '{}' with no direction".format(path))
+            s_signals = []
+            for slave, fields in zip(slaves, slave_fields):
+                if path not in fields:
+                    raise KeyError(
+                        "Slave record {} has no field '{}'".format(slave, path))
+                s_signal, s_direction = fields[path]
+                if s_direction != m_direction:
+                    raise ValueError(
+                        "Direction mismatch on field '{}'".format(path))
+                if len(s_signal) != len(m_signal):
+                    raise ValueError(
+                        "Width mismatch on field '{}' ({} vs {} bits)".format(
+                            path, len(m_signal), len(s_signal)))
+                s_signals.append(s_signal)
+            if m_direction == DIR_M_TO_S:
+                r += [s_signal.eq(m_signal) for s_signal in s_signals]
+            elif m_direction == DIR_S_TO_M:
+                r.append(m_signal.eq(reduce(or_, s_signals)))
             else:
-                for slave in slaves:
-                    r += self_e.connect(getattr(slave, field), keep=keep, omit=omit)
+                raise TypeError(
+                    "Unknown direction for field '{}'".format(path))
         return r
 
     def connect_flat(self, *slaves):
-        r = []
-        iter_slaves = [slave.iter_flat() for slave in slaves]
-        for m_signal, m_direction in self.iter_flat():
-            if m_direction == DIR_M_TO_S:
-                for iter_slave in iter_slaves:
-                    s_signal, s_direction = next(iter_slave)
-                    assert(s_direction == DIR_M_TO_S)
-                    r.append(s_signal.eq(m_signal))
-            elif m_direction == DIR_S_TO_M:
-                s_signals = []
-                for iter_slave in iter_slaves:
-                    s_signal, s_direction = next(iter_slave)
-                    assert(s_direction == DIR_S_TO_M)
-                    s_signals.append(s_signal)
-                r.append(m_signal.eq(reduce(or_, s_signals)))
-            else:
-                raise TypeError
-        return r
+        """Connect all fields, matched by full hierarchical path.
+
+        Equivalent to `connect` with all fields kept; declaration order
+        differences between the records do not affect the pairing.
+        """
+        return self.connect(*slaves)
 
     def __len__(self):
         return layout_len(self.layout)
