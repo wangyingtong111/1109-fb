@@ -71,6 +71,7 @@ you are familiar with Verilog and Python, then you are mostly familiar with this
   - [Compilation example](#compilation-example)
 - [Verilator integration](#verilator-integration)
 - [High-level helpers](#high-level-helpers)
+  - [Clock-enabled sample registers](#clock-enabled-sample-registers)
   - [Typing](#typing)
   - [Nets construction by annotations](#nets-construction-by-annotations)
   - [Bus](#bus)
@@ -755,6 +756,35 @@ Use `.OpenVcd()` and `.DumpVcd()` methods if waveform dump is needed.
 The above functionality is mostly one-to-one mapped to generated Verilog. It is up to the framework
 user to decide how to organize the design at higher level using all the power of Python. However,
 several helpers are provided for typical tasks.
+
+### Clock-enabled sample registers
+
+`SampleRegister` and `DualLaneSampleRegister` implement single-entry elastic registers whose
+`enable`, `ready` and per-lane `reset` inputs are sampled only on the rising edge of the shared
+clock. They never gate or add edges to the clock, and do not infer latches.
+
+```python
+from gateforge.clocked import DualLaneSampleRegisterModule
+from gateforge.compiler import CompileModule
+
+def Top():
+    return DualLaneSampleRegisterModule(width=8)
+
+CompileModule(Top, moduleName="Top")
+```
+
+The dual-lane module has `clk`, `dataInA`, `dataInB`, `enableA`, `enableB`, `readyA`, `readyB`,
+`resetA`, `resetB` inputs and `dataOutA`, `dataOutB`, `validA`, `validB` outputs. Both lanes use
+one `posedge clk` block but have completely independent state.
+
+For each lane, a new value is accepted at a clock edge when `enable` is high and the occupied slot
+has been consumed (`valid && !ready` is false). While an output is valid but not ready, the data and
+valid flag are held unchanged. Enable changes outside a clock edge affect only the next accepted
+edge. Asserting `resetA` or `resetB` clears only that lane.
+
+`SampleRegister` provides the same behavior for a single lane. `SampleRegisterModule` and
+`DualLaneSampleRegisterModule` are ready-to-compile top-level module factories; the classes can also
+be instantiated directly when composing a larger design.
 
 ### Typing
 
