@@ -12,6 +12,8 @@ nav:
       - "gdbmiparser": "api/gdbmiparser.md"
       - "gdbcontroller": "api/gdbcontroller.md"
       - "iomanager": "api/iomanager.md"
+      - "multiplexer": "api/multiplexer.md"
+      - "gdbmisession": "api/gdbmisession.md"
   - Changelog: "CHANGELOG.md"
 
 markdown_extensions:

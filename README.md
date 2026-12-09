@@ -161,6 +161,62 @@ The `type` is defined based on gdb's various [mi output record types](<(https://
 - `target` - output from remote target
 - `done` - when gdb has finished its output
 
+## Concurrent Requests and Preserved Events
+
+When several consumers share one GDB session, use
+`GdbController.create_mi_dispatcher()` (or `pygdbmi.MIDispatcher`). The
+dispatcher runs the only MI reader thread, assigns a unique token to every
+request, and routes each terminal result to the matching request handle.
+Asynchronous `*running`, `*stopped`, `=thread-exited`, console, log, and
+target-output records remain in one FIFO event stream in observed order.
+
+```python
+gdb = GdbController()
+mi = gdb.create_mi_dispatcher(
+    poll_interval=0.01,
+    max_pending_requests=64,
+    max_pending_events=1024,
+)
+
+# The familiar one-command style still returns the terminal result.
+mi.execute("-file-exec-and-symbols /path/to/worker.elf", timeout=5)
+mi.execute("-break-insert worker_loop", timeout=5)
+
+continue_request = mi.submit("-exec-continue")
+continue_request.wait(timeout=5)
+
+stopped = mi.get_event(timeout=5)
+while stopped is None or stopped.message != "stopped":
+    stopped = mi.get_event(timeout=5)
+
+thread_id = stopped.payload["thread-id"]
+registers = mi.read_register_values(
+    thread_id=thread_id,
+    registers=["rax", "rbx", "rsp", "rip"],
+    timeout=5,
+)
+```
+
+`read_register_values(thread_id=...)` emits `-thread-select <thread-id>` and
+the register query as one contiguous write group, so the result does not depend
+on GDB's randomly selected current thread. Each event also has monotonic
+`sequence` and `round_id` metadata; `MIRouter.get_round()` resolves a run/stop
+cycle even when an event is consumed late.
+
+A request that times out keeps its token. Its later terminal record is marked
+`late` and attached to that request instead of being returned as the answer to
+a newer command. Request and event queues have explicit capacity limits;
+overflow raises `MIRequestCapacityError` or `MIEventCapacityError`, while answers
+already completed remain available on their `MIRequest` handles.
+
+The transport-independent `pygdbmi.MIRouter` can be fed batches from a custom
+MI source or tests. `pygdbmi.GdbMiSession` provides a dictionary-oriented
+facade with `send()`, `wait_response()`, `events()`, and `wait_event()`.
+See [`docs/api/multiplexer.md`](docs/api/multiplexer.md) for the routing
+contract. While a dispatcher is active, it should be the only reader of the MI
+pipe; the original `GdbController.write()` and `get_gdb_response()` batch API
+remains available for single-consumer use.
+
 ## Contributing
 
 Documentation fixes, bug fixes, performance improvements, and functional improvements are welcome. You may want to create an issue before beginning work to make sure I am interested in merging it to the master branch.

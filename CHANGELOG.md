@@ -2,7 +2,14 @@
 
 ## <0.11.0.1>.dev0
 
-- *Replace this line with new entries*
+- Added token-routed MI requests and a preserved global event stream for
+  shared GDB sessions. Terminal records are delivered to the matching request,
+  including late records after a timeout; asynchronous run, stop, thread-exit,
+  and console records retain observed FIFO order and run-round identity.
+- Added explicit pending-request and pending-event capacity errors, thread
+  pinning for register reads, a background `GdbController` dispatcher factory,
+  and the dictionary-oriented `GdbMiSession` facade. The existing batch
+  `write()`/`get_gdb_response()` API remains unchanged.
 
 ## 0.11.0.0
 

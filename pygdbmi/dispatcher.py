@@ -1,0 +1,46 @@
+"""Compatibility entry point for :mod:`pygdbmi.multiplexer`."""
+
+from pygdbmi.multiplexer import (
+    GdbMIDispatcher,
+    GdbMIEventRouter,
+    MIEvent,
+    MIEventCapacityError,
+    MIEventDispatcher,
+    MIEventTimeoutError,
+    MIRequest,
+    MIRequestCapacityError,
+    MIRequestRouter,
+    MIRequestTimeoutError,
+    MIResponseDispatcher,
+    MIResponseRouter,
+    MIDispatcher,
+    MIDispatcherClosedError,
+    MIDispatchError,
+    MIMultiplexer,
+    MIRouter,
+    RunRound,
+    ThreadedMIDispatcher,
+)
+
+
+__all__ = [
+    "MIEvent",
+    "MIRequest",
+    "RunRound",
+    "MIRouter",
+    "MIDispatcher",
+    "MIMultiplexer",
+    "GdbMIDispatcher",
+    "ThreadedMIDispatcher",
+    "MIResponseDispatcher",
+    "MIEventDispatcher",
+    "GdbMIEventRouter",
+    "MIResponseRouter",
+    "MIRequestRouter",
+    "MIDispatchError",
+    "MIRequestCapacityError",
+    "MIEventCapacityError",
+    "MIRequestTimeoutError",
+    "MIEventTimeoutError",
+    "MIDispatcherClosedError",
+]
