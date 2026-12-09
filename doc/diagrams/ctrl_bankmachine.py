@@ -22,8 +22,8 @@ def build():
     bot  = reg.y + reg.h
     d.add(Arrow((40, reg.y), (720, act.y), via=[(40, 22), (720, 22)], label="no open row",
         label_pos=(380, 10)))
-    d.add(Arrow((100, reg.y), (pre, "l"), via=[(100, pre.cy)], label="row miss",
-        label_pos=(172, pre.cy - 12)))
+    d.add(Arrow((100, reg.y), (pre, "l"), via=[(100, pre.cy)], label="row miss or\nidle timeout",
+        label_pos=(172, pre.cy - 24)))
     d.add(Arrow((pre, "r"), (trp, "l")))
     d.add(Arrow((reg, "r"), (apre, "l"), label="CAS with\nprecharge", label_pos=(205, 150)))
     d.add(Arrow((apre, "r"), (trp, "b")))

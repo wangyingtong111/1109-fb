@@ -64,6 +64,11 @@ class ControllerSettings(Settings):
         # Auto-Precharge.
         with_auto_precharge = True,           # Enable auto-precharge after read/write operations.
 
+        # Row idle timeout.
+        row_idle_timeout    = 0,              # Close the open row of a bank machine after this many
+                                              # cycles without a request for it (0: the row stays open
+                                              # until a row miss or a refresh).
+
         # Address mapping.
         address_mapping     = "ROW_BANK_COL", # Address mapping scheme (e.g., row-bank-column).
 

@@ -12,7 +12,7 @@ are explained in [DRAM in a nutshell](#dram-primer).
 | Top-level class | `LiteDRAMController` (`litedram/core/controller.py`) |
 | Parts | Bank machines, multiplexer, refresher, optional bandwidth monitor |
 | Bank machines | One per bank and rank, or fewer shared by consecutive banks |
-| Open rows | One per bank machine, closed by PRE or by auto-precharge |
+| Open rows | One per bank machine, closed by PRE, auto-precharge or the idle timeout |
 | Commands per cycle | One RD or WR and one ACT or PRE per `sys` cycle on a multi-phase PHY |
 | Read and write windows | 64 and 32 cycles by default, before turning the bus around |
 | Refresh | REF every tREFI, up to 8 postponed, ZQCS once per second by default |
@@ -44,6 +44,13 @@ Requests enter a command buffer of `cmd_buffer_depth` entries (8 by default), fo
 single-entry stage that holds the current request. The buffer lets the bank machine look ahead:
 when the next request targets another row, the current RD or WR carries the auto-precharge flag
 and the row closes without a separate PRE command (`with_auto_precharge`).
+
+A bank machine can also close its row on its own. With `row_idle_timeout` set, an open row is
+precharged after that many cycles without a request for the bank machine, so an idle bank does
+not keep its row open until the next row miss or refresh. A request already accepted but still
+waiting in the command buffer is not idle time, and a request presented on the very cycle the
+timeout fires still belongs to the open row. The close respects tRAS, tRTP and the write
+recovery, like any PRE. The default of 0 keeps the row open.
 
 The figure below shows the state machine of a bank machine. REGULAR issues RD and WR on row hits.
 The other states open and close rows and wait for the timings between them.
@@ -220,6 +227,7 @@ but `refresh_cls` as YAML keys ([Build options](#build-options)). The table belo
 | `refresh_postponing` | `1` | Refreshes grouped per request, 8 at most |
 | `with_dynamic_odt` | `False` | ODT only around writes, DDR3 single rank |
 | `with_auto_precharge` | `True` | Close the row with the CAS when the next request misses |
+| `row_idle_timeout` | `0` | Cycles without a request before the open row is closed |
 | `address_mapping` | `"ROW_BANK_COL"` | Address mapping, the only one |
 | `bank_byte_alignment` | `0` | Minimum byte distance between bank changes |
 

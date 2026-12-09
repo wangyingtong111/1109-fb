@@ -17,7 +17,7 @@
 <polyline points="40,150 40,22 720,22 720,150" fill="none" stroke="#5b5b5b" stroke-width="1.0" marker-end="url(#arrow-ctrl)"/>
 <text x="380" y="10" font-family="Carlito, Calibri, &#x27;Liberation Sans&#x27;, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle" dominant-baseline="central"><tspan x="380" dy="0">no open row</tspan></text>
 <polyline points="100,150 100,73 245,73" fill="none" stroke="#5b5b5b" stroke-width="1.0" marker-end="url(#arrow-ctrl)"/>
-<text x="172" y="61" font-family="Carlito, Calibri, &#x27;Liberation Sans&#x27;, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle" dominant-baseline="central"><tspan x="172" dy="0">row miss</tspan></text>
+<text x="172" y="41.8" font-family="Carlito, Calibri, &#x27;Liberation Sans&#x27;, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle" dominant-baseline="central"><tspan x="172" dy="0">row miss or</tspan><tspan x="172" dy="14.4">idle timeout</tspan></text>
 <polyline points="395,73 425,73" fill="none" stroke="#5b5b5b" stroke-width="1.0" marker-end="url(#arrow-ctrl)"/>
 <polyline points="165,173 245,173" fill="none" stroke="#5b5b5b" stroke-width="1.0" marker-end="url(#arrow-ctrl)"/>
 <text x="205" y="142.8" font-family="Carlito, Calibri, &#x27;Liberation Sans&#x27;, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle" dominant-baseline="central"><tspan x="205" dy="0">CAS with</tspan><tspan x="205" dy="14.4">precharge</tspan></text>

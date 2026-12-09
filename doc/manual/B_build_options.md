@@ -141,6 +141,7 @@ file; `add_sdram` takes them as keyword arguments or as a `controller_settings` 
 | `refresh_postponing` | `1` | Refreshes that can be postponed and issued together |
 | `with_dynamic_odt` | `False` | ODT only around writes (DDR3, single rank) |
 | `with_auto_precharge` | `True` | Auto-precharge after reads and writes |
+| `row_idle_timeout` | `0` | Idle cycles before a bank machine closes its open row |
 | `address_mapping` | `ROW_BANK_COL` | Address mapping, the only one available |
 | `bank_byte_alignment` | `0` | Minimum byte distance between bank changes |
 

@@ -61,6 +61,10 @@ class BankMachine(Module):
     keeps track and enforces some DRAM timings (other timings are enforced in
     the Multiplexer).
 
+    With settings.row_idle_timeout != 0, an open row is also closed by the BankMachine itself
+    after that many cycles without a request for it, so that an idle bank does not keep its row
+    open until the next row miss or refresh.
+
     BankMachines work independently from the data path (which connects
     LiteDRAMCrossbar with the Multiplexer directly).
 
@@ -215,6 +219,21 @@ class BankMachine(Module):
                 row.eq(slicer.row(cmd_buffer.source.addr))
             )
 
+        # Row idle timeout ---------------------------------------------------------------------------
+        # Close the open row when no request has been pending for row_idle_timeout cycles (0: the
+        # feature is disabled). A request being presented or already accepted but still waiting in
+        # the command buffers means the row is not idle.
+        row_idle = Signal()
+        if settings.row_idle_timeout:
+            idle_count = Signal(max=settings.row_idle_timeout)
+            self.comb += row_idle.eq(idle_count == settings.row_idle_timeout - 1)
+            self.sync += \
+                If(~row_opened | req.lock | req.valid,
+                    idle_count.eq(0)
+                ).Elif(~row_idle,
+                    idle_count.eq(idle_count + 1)
+                )
+
         # Address generation -----------------------------------------------------------------------
         row_col_n_addr_sel = Signal()
         ba = n
@@ -293,6 +312,10 @@ class BankMachine(Module):
                 ).Else(  # ~row_opened
                     NextState("ACTIVATE")
                 )
+            ).Elif(row_idle & ~req.valid,
+                # Idle timeout: close the row. A request presented on this very cycle still
+                # belongs to the open row and is served first.
+                NextState("PRECHARGE")
             )
         )
         fsm.act("PRECHARGE",
@@ -315,7 +338,10 @@ class BankMachine(Module):
             row_close.eq(1)
         )
         fsm.act("ACTIVATE",
-            If(trccon.ready,
+            If(~cmd_buffer.source.valid,
+                # Row closed by the idle timeout with no request pending: nothing to activate.
+                NextState("REGULAR")
+            ).Elif(trccon.ready,
                 row_col_n_addr_sel.eq(1),
                 row_open.eq(1),
                 cmd.valid.eq(1),

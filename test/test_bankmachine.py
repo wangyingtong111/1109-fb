@@ -21,6 +21,7 @@ class BankMachineDUT(Module):
         cmd_buffer_depth    = 8,
         cmd_buffer_buffered = False,
         with_auto_precharge = True,
+        row_idle_timeout    = 0,
     )
     default_phy_settings = dict(
         cwl          = 2,
@@ -428,6 +429,277 @@ class TestBankMachine(unittest.TestCase):
         write_commands = [cmd for cmd in commands if cmd[0] == "write"]
         expected_writes = [("write", i << dut.address_align) for i in range(16)]
         self.assertEqual(write_commands, expected_writes)
+
+    def test_row_idle_timeout_closes_row(self):
+        # Verify that an open row is closed by the bank machine itself after row_idle_timeout
+        # cycles without a request, and re-activated by the next access to it.
+        row_idle_timeout = 16
+
+        @passive
+        def idle_checker(dut):
+            # Count the cycles from the end of the read to the PRECHARGE of the idle row.
+            while not (yield dut.bankmachine.req.rdata_valid):
+                yield
+            yield
+            cycles = 1
+            while True:
+                cmd = (yield from dut.get_cmd())
+                if cmd["valid"] and cmd["type"] == "precharge":
+                    break
+                yield
+                cycles += 1
+            self.assertEqual(cycles, row_idle_timeout + 1)
+
+        dut = BankMachineDUT(1, controller_settings=dict(row_idle_timeout=row_idle_timeout))
+        requests = [
+            dict(addr=dut.req_address(row=0xba, col=0xad), we=0, delay=40),
+            dict(addr=dut.req_address(row=0xba, col=0xad), we=0),
+        ]
+        commands = self.bankmachine_commands_test(dut=dut, requests=requests,
+                                                  generators=[idle_checker])
+        commands = [(cmd["type"], cmd["a"]) for cmd in commands]
+        expected = [
+            ("activate",  0xba),
+            ("read",      0xad << dut.address_align),
+            ("precharge", 0),
+            ("activate",  0xba),
+            ("read",      0xad << dut.address_align),
+        ]
+        self.assertEqual(commands, expected)
+
+    def test_row_idle_timeout_row_hits_keep_row_open(self):
+        # Verify that requests keep the row open: with a request every less than row_idle_timeout
+        # cycles there is no precharge and a single activate, the row closes once traffic stops.
+        dut = BankMachineDUT(1, controller_settings=dict(row_idle_timeout=16))
+        requests = [dict(addr=dut.req_address(row=0xba, col=i), we=0, delay=8) for i in range(5)]
+        requests.append(dict(addr=dut.req_address(row=0xba, col=5), we=0, delay=32))
+        commands = self.bankmachine_commands_test(dut=dut, requests=requests)
+        commands = [(cmd["type"], cmd["a"]) for cmd in commands]
+        expected = ([("activate", 0xba)] +
+                    [("read", i << dut.address_align) for i in range(6)] +
+                    [("precharge", 0)])
+        self.assertEqual(commands, expected)
+
+    def test_row_idle_timeout_respects_write_recovery(self):
+        # Verify that the idle precharge still respects the write recovery: with a timeout
+        # shorter than the write-to-precharge time, the PRECHARGE waits for it.
+        controller_settings = dict(row_idle_timeout=4)
+        timing_settings     = dict(tWR=6, tCCD=4)
+        phy_settings        = dict(cwl=2, nphases=2)
+        write_latency = math.ceil(phy_settings["cwl"] / phy_settings["nphases"])
+        precharge_time = write_latency + timing_settings["tWR"] + timing_settings["tCCD"]
+
+        @passive
+        def timing_checker(dut):
+            # Count the cycles from the end of the write to the PRECHARGE of the idle row.
+            while not (yield dut.bankmachine.req.wdata_ready):
+                yield
+            yield
+            cycles = 1
+            while True:
+                cmd = (yield from dut.get_cmd())
+                if cmd["valid"] and cmd["type"] == "precharge":
+                    break
+                yield
+                cycles += 1
+            self.assertEqual(cycles, precharge_time)
+
+        dut = BankMachineDUT(1,
+            controller_settings = controller_settings,
+            phy_settings        = phy_settings,
+            timing_settings     = timing_settings)
+        requests = [dict(addr=dut.req_address(row=0xba, col=0xad), we=1, delay=32)]
+        commands = self.bankmachine_commands_test(dut=dut, requests=requests,
+                                                  generators=[timing_checker])
+        self.assertEqual([cmd["type"] for cmd in commands], ["activate", "write", "precharge"])
+
+    def row_idle_timeout_request_test(self, second_request_cycle):
+        # Open a row with a read, present a second read to the same row second_request_cycle
+        # cycles after the first one completed and return the commands of the bank machine.
+        row_idle_timeout = 16
+        dut = BankMachineDUT(1, controller_settings=dict(row_idle_timeout=row_idle_timeout))
+        commands = []
+
+        def producer(dut):
+            bm = dut.bankmachine
+            # Open the row.
+            yield bm.req.addr.eq(dut.req_address(row=0xba, col=0xad))
+            yield bm.req.we.eq(0)
+            yield bm.req.valid.eq(1)
+            yield
+            while not (yield bm.req.ready):
+                yield
+            yield bm.req.valid.eq(0)
+            # Wait for the read to complete.
+            while not (yield bm.req.rdata_valid):
+                yield
+            # Present the second request the given number of cycles after the read completed.
+            for _ in range(second_request_cycle - 1):
+                yield
+            yield bm.req.addr.eq(dut.req_address(row=0xba, col=0xbe))
+            yield bm.req.valid.eq(1)
+            yield
+            while not (yield bm.req.ready):
+                yield
+            yield bm.req.valid.eq(0)
+            # Let the commands of the second request (and the next idle close) complete.
+            for _ in range(32):
+                yield
+
+        def req_consumer(dut):
+            for _ in range(2):
+                while not (yield dut.bankmachine.req.rdata_valid):
+                    yield
+                yield
+
+        @passive
+        def cmd_consumer(dut):
+            while True:
+                while not (yield dut.bankmachine.cmd.valid):
+                    yield
+                yield dut.bankmachine.cmd.ready.eq(1)
+                yield
+                commands.append((yield from dut.get_cmd()))
+                yield dut.bankmachine.cmd.ready.eq(0)
+                yield
+
+        run_simulation(dut, [
+            producer(dut),
+            req_consumer(dut),
+            cmd_consumer(dut),
+            timeout_generator(200),
+        ])
+        return [(cmd["type"], cmd["a"]) for cmd in commands], dut
+
+    def test_row_idle_timeout_critical_cycle_hit(self):
+        # Verify that a request presented on the very cycle the idle timeout fires still belongs
+        # to the open row: it is served as a row hit, before any precharge.
+        commands, dut = self.row_idle_timeout_request_test(second_request_cycle=16)
+        expected = [
+            ("activate",  0xba),
+            ("read",      0xad << dut.address_align),
+            ("read",      0xbe << dut.address_align),
+            ("precharge", 0),
+        ]
+        self.assertEqual(commands, expected)
+
+    def test_row_idle_timeout_late_request_reactivates(self):
+        # Verify that a request presented one cycle after the idle timeout fired finds the row
+        # already closing: it is precharged and the request re-activates it.
+        commands, dut = self.row_idle_timeout_request_test(second_request_cycle=17)
+        expected = [
+            ("activate",  0xba),
+            ("read",      0xad << dut.address_align),
+            ("precharge", 0),
+            ("activate",  0xba),
+            ("read",      0xbe << dut.address_align),
+            ("precharge", 0),
+        ]
+        self.assertEqual(commands, expected)
+
+    def test_row_idle_timeout_refresh_same_cycle(self):
+        # Verify that a refresh requested on the cycle the idle timeout fires takes precedence
+        # and closes the row itself: no PRECHARGE comes from the bank machine and the next
+        # access re-activates the row.
+        row_idle_timeout = 16
+
+        @passive
+        def refresh_generator(dut):
+            bm = dut.bankmachine
+            # Wait for the read to complete, then ask for a refresh on the cycle the idle
+            # timeout fires.
+            while not (yield bm.req.rdata_valid):
+                yield
+            for _ in range(row_idle_timeout - 1):
+                yield
+            yield bm.refresh_req.eq(1)
+            while not (yield bm.refresh_gnt):
+                yield
+            for _ in range(8):
+                yield
+            yield bm.refresh_req.eq(0)
+
+        dut = BankMachineDUT(1, controller_settings=dict(row_idle_timeout=row_idle_timeout))
+        requests = [
+            dict(addr=dut.req_address(row=0xba, col=0xad), we=0, delay=48),
+            dict(addr=dut.req_address(row=0xba, col=0xad), we=0),
+        ]
+        commands = self.bankmachine_commands_test(dut=dut, requests=requests,
+                                                  generators=[refresh_generator])
+        types = [cmd["type"] for cmd in commands]
+        self.assertEqual(types, ["activate", "read", "activate", "read"])
+
+    def test_row_idle_timeout_independent_banks(self):
+        # Verify that the idle timeout of a bank machine does not disturb another one: the idle
+        # bank closes its row while the busy bank keeps its row open, without an extra activate.
+        row_idle_timeout = 16
+
+        class DualBankMachineDUT(Module):
+            def __init__(self):
+                self.submodules.dut0 = BankMachineDUT(0,
+                    controller_settings=dict(row_idle_timeout=row_idle_timeout))
+                self.submodules.dut1 = BankMachineDUT(1,
+                    controller_settings=dict(row_idle_timeout=row_idle_timeout))
+
+        dut      = DualBankMachineDUT()
+        commands = {0: [], 1: []}
+
+        def producer(bm_dut, requests):
+            for req in requests:
+                yield bm_dut.bankmachine.req.addr.eq(req["addr"])
+                yield bm_dut.bankmachine.req.we.eq(req["we"])
+                yield bm_dut.bankmachine.req.valid.eq(1)
+                yield
+                while not (yield bm_dut.bankmachine.req.ready):
+                    yield
+                yield bm_dut.bankmachine.req.valid.eq(0)
+                for _ in range(req.get("delay", 0)):
+                    yield
+
+        def req_consumer(bm_dut, count):
+            for _ in range(count):
+                while not (yield bm_dut.bankmachine.req.rdata_valid):
+                    yield
+                yield
+
+        @passive
+        def cmd_consumer(bm_dut, index):
+            while True:
+                while not (yield bm_dut.bankmachine.cmd.valid):
+                    yield
+                yield bm_dut.bankmachine.cmd.ready.eq(1)
+                yield
+                commands[index].append((yield from bm_dut.get_cmd()))
+                yield bm_dut.bankmachine.cmd.ready.eq(0)
+                yield
+
+        def close_waiter(bm_dut):
+            # Keep the simulation running until the idle bank machine closed its row.
+            while True:
+                cmd = (yield from bm_dut.get_cmd())
+                if cmd["valid"] and cmd["type"] == "precharge":
+                    break
+                yield
+
+        requests0 = [dict(addr=dut.dut0.req_address(row=0xba, col=0x0), we=0)]
+        requests1 = [dict(addr=dut.dut1.req_address(row=0x5a, col=i), we=0, delay=8)
+                     for i in range(6)]
+        run_simulation(dut, [
+            producer(dut.dut0, requests0),
+            producer(dut.dut1, requests1),
+            req_consumer(dut.dut0, len(requests0)),
+            req_consumer(dut.dut1, len(requests1)),
+            cmd_consumer(dut.dut0, 0),
+            cmd_consumer(dut.dut1, 1),
+            close_waiter(dut.dut0),
+            timeout_generator(200),
+        ])
+        # The idle bank closed its row by itself.
+        types0 = [cmd["type"] for cmd in commands[0]]
+        self.assertEqual(types0, ["activate", "read", "precharge"])
+        # The busy bank kept its row open: one activate, hits only.
+        types1 = [cmd["type"] for cmd in commands[1]]
+        self.assertEqual(types1, ["activate"] + ["read"]*len(requests1))
 
     def test_output_annotations(self):
         # Verify that all commands are annotated correctly using is_* signals.
