@@ -1,0 +1,14 @@
+Video underrun guard verification
+=================================
+
+Simulation: PASS (Icarus Verilog E:\GSB\lowlevel-formal-20261209\tools\cad\oss-cad-suite\bin\iverilog.EXE)
+Waveform statistics: {"bus_pause_cycles": 7, "clean_pixels": 96, "fault_pixels": 96, "good_line_events": 9, "stale_responses": 4, "underrun_pixels": 7, "vcd_bytes": 88577, "vcd_clean_pixels": 96, "vcd_fault_pixels": 96, "vcd_underrun_pixels": 7}
+Expected underrun positions/colors: [(0, 1, 3, 'ff8c00'), (0, 1, 4, 'ff8c00'), (0, 1, 5, 'ff8c00'), (0, 3, 0, 'ff8c00'), (0, 3, 1, 'ff8c00'), (0, 3, 2, 'ff8c00'), (1, 0, 0, 'ff8c00')]
+Rejected stale responses: 4
+Recovery line events checked: [(0, 2, 2), (0, 4, 3), (1, 1, 5)]
+Bus pause cycles/groups: [15, 16, 17, 35, 36, 37, 38] -> groups lengths [3, 4]
+Clean no-stall reference: 96/96 column pixels exact, 0 underruns, 0 stale drops.
+Synthesis default: {"cells": 381, "latch_cells": 0, "memory_cells": 0, "sequential_cells": 142, "top_cells": {"$_AND_": 109, "$_NAND_": 4, "$_ORNOT_": 8, "$_OR_": 12, "$_SDFFE_PN0P_": 103, "$_SDFF_PN0_": 38, "$_XNOR_": 9, "$_XOR_": 90}}
+Synthesis H_ACTIVE=12: {"cells": 381, "latch_cells": 0, "memory_cells": 0, "sequential_cells": 142, "top_cells": {"$_AND_": 109, "$_NAND_": 4, "$_ORNOT_": 8, "$_OR_": 12, "$_SDFFE_PN0P_": 103, "$_SDFF_PN0_": 38, "$_XNOR_": 9, "$_XOR_": 90}}
+Latch check: PASS (Yosys select assertion plus JSON cell scan)
+Artifacts: build/video_underrun_guard.vcd and build/*.csv

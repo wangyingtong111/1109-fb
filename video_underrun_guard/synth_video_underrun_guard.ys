@@ -1,0 +1,7 @@
+read_verilog video_underrun_guard.v
+synth -flatten -top video_underrun_guard
+stat
+select -assert-count 0 t:*LATCH*
+select -assert-count 0 t:*latch*
+select -clear
+write_json build/video_underrun_guard.json

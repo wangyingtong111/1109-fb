@@ -1,0 +1,8 @@
+read_verilog video_underrun_guard.v
+chparam -set H_ACTIVE 12 -set COL_W 4 -set ROW_W 4 -set FRAME_W 2 video_underrun_guard
+synth -flatten -top video_underrun_guard
+stat
+select -assert-count 0 t:*LATCH*
+select -assert-count 0 t:*latch*
+select -clear
+write_json build/video_underrun_guard_h12.json
