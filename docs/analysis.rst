@@ -20,6 +20,13 @@ Estimation
 .. autoclass:: pyrtl.analysis.PathsResult
    :members:
 .. autofunction:: pyrtl.paths
+.. autofunction:: pyrtl.actual_paths
+.. autofunction:: pyrtl.sensitizable_paths
+.. autofunction:: pyrtl.path_evidence
+.. autoclass:: pyrtl.analysis.PathEvidence
+   :members:
+.. autoclass:: pyrtl.analysis.InputObservation
+   :members:
 .. autofunction:: pyrtl.yosys_area_delay
 
 Optimization
