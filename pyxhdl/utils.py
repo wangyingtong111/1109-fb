@@ -33,6 +33,64 @@ def get_obj_globals(obj, defval=None):
   return mod.__dict__ if mod is not None else getattr(obj, '__globals__', defval)
 
 
+# Keyword arguments whose name starts with this prefix are debug-only labels
+# (like instance location tags). They never affect the generated HDL, so they
+# must not be part of the entity/instance identity used for deduplication.
+LABEL_PREFIX = '_'
+
+
+def is_label_key(key):
+  return isinstance(key, str) and key.startswith(LABEL_PREFIX)
+
+
+def strip_label_keys(data):
+  if pycu.isdict(data):
+    return {k: v for k, v in data.items() if not is_label_key(k)}
+
+  return data
+
+
+def strict_equal(a, b):
+  """Type-aware structural equality.
+
+  Python's ``==`` conflates values that share a numeric representation but
+  have a different type (``1 == 1.0 == True``). Generated hardware depends on
+  the actual type (an integer and a real drive different operations), so the
+  entity/instance deduplication must distinguish them. This mirrors the
+  type-aware hashing implemented by ``py_misc_utils.core_utils.genhash``.
+  """
+  if type(a) is not type(b):
+    return False
+
+  if pycu.isdict(a):
+    if len(a) != len(b):
+      return False
+
+    for k, va in a.items():
+      vb = b.get(k, NONE)
+      if vb is NONE or not strict_equal(va, vb):
+        return False
+
+    return True
+
+  if isinstance(a, (list, tuple)):
+    if len(a) != len(b):
+      return False
+
+    return all(strict_equal(ea, eb) for ea, eb in zip(a, b))
+
+  if isinstance(a, set):
+    if len(a) != len(b):
+      return False
+
+    # Sets are unordered, so compare them through the same type-aware hashing
+    # used for the container identity rather than relying on element ordering.
+    return sorted(pycu.genhash(e) for e in a) == sorted(
+      pycu.genhash(e) for e in b)
+
+  return a == b
+
+
 def create_globals(obj, source_globals=None):
   obj_globs = get_obj_globals(obj, defval=dict())
   if source_globals:
@@ -117,14 +175,18 @@ class _EntityRecord:
   def __init__(self, eclass, pargs, kwargs):
     self.eclass = eclass
     self.pargs = pargs
-    self.kwargs = kwargs
+    # Debug-only label arguments do not contribute to the generated hardware,
+    # so they must be excluded from the entity identity. Two instantiations
+    # that only differ by a label share the same effective definition.
+    self.kwargs = strip_label_keys(kwargs)
 
   def __hash__(self):
     return pycu.genhash((self.eclass, self.pargs, self.kwargs))
 
   def __eq__(self, other):
-    return (self.eclass == other.eclass and self.kwargs == other.kwargs and
-            self.pargs == other.pargs)
+    return (self.eclass == other.eclass and
+            strict_equal(self.kwargs, other.kwargs) and
+            strict_equal(self.pargs, other.pargs))
 
 
 class EntityVersions:

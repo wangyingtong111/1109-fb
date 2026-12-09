@@ -15,8 +15,9 @@ class _Instance:
     return self._hash
 
   def __eq__(self, other):
-    return (self.name == other.name and self.params == other.params and
-            self.args == other.args)
+    return (self.name == other.name and
+            strict_equal(self.params, other.params) and
+            strict_equal(self.args, other.args))
 
 
 class Instanciator:
