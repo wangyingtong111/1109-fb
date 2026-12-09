@@ -859,6 +859,15 @@ class Expression(SyntaxNode):
     # Single-dimensional vector can be of unbound size, e.g. unbound size constant or its
     # concatenation
     isUnboundSize: bool = False
+    # Result value is interpreted as signed. This is set for explicitly signed expressions and
+    # propagated through operations which preserve the interpretation of their operand.
+    isSigned: bool = False
+    # Expression is using self-determined numeric semantics. The result has a fixed width,
+    # signedness and overflow behavior which do not depend on the expression consumer. Such
+    # expressions are materialized into an internal net and shared between all consumers.
+    isNumeric: bool = False
+    # Internal net holding the self-determined result of this expression, if materialized.
+    _materializedNet: Optional["Net"] = None
     isLhs: bool = False
     # Expression is wired when used in some statement. Unwired expressions are dangling and do not
     # affect the produced output, however, may be used, for example, to define external module ports.
@@ -940,7 +949,32 @@ class Expression(SyntaxNode):
             child._Wire(isLhs, frameDepth + 1)
         self.isWired = True
         self.wiringFrame = self.GetFrame(frameDepth + 1)
+        if not isLhs and self.isNumeric and self._ShouldMaterialize():
+            self._Materialize(frameDepth + 1)
         return True
+
+
+    def _ShouldMaterialize(self) -> bool:
+        """Whether the self-determined result should be stored in an internal net."""
+        # Leaves already denote a net or a literal and have no computed result to share.
+        return not self.isArray and not isinstance(self, (Net, Const))
+
+
+    def _Materialize(self, frameDepth: int):
+        """Create an internal wire for the self-determined result and assign it once."""
+        if self._materializedNet is not None:
+            return
+
+        ctx = CompileCtx.Current()
+        net = Wire(dims=self.dims, isReg=False, name=None, frameDepth=frameDepth + 1)
+        net.isSigned = self.isSigned
+        net._Wire(True, frameDepth + 1)
+        net._Assign(None, frameDepth + 1)
+        self._materializedNet = net
+
+        stmt = _MaterializationStatement(net, self, frameDepth + 1)
+        stmt.indent = 0
+        ctx._blockStack[0].PushStatement(stmt)
 
 
     def _Assign(self, bitIndex: Optional[Tuple[int, ...]], frameDepth: int):
@@ -987,6 +1021,59 @@ class Expression(SyntaxNode):
         self.Render(ctx)
         if self.needParentheses:
             ctx.Write("}" if useCurly else ")")
+
+
+    def _RenderMaterialized(self, ctx: RenderCtx) -> bool:
+        """Render the materialized representation of this expression if it has one."""
+        net = self._materializedNet
+        if net is None:
+            return False
+        net.Render(ctx)
+        return True
+
+
+    def RenderAsSigned(self, ctx: RenderCtx):
+        """Render this expression so that its own bit pattern is sign interpreted.
+
+        The value width stays the width of this expression. An enclosing context may then
+        sign-extend it to the operation result width.
+        """
+        if isinstance(self, Const):
+            self.RenderSignedLiteral(ctx)
+        elif self._materializedNet is not None:
+            if self._materializedNet.isSigned:
+                self._materializedNet.Render(ctx)
+            else:
+                ctx.Write("$signed(")
+                self._materializedNet.Render(ctx)
+                ctx.Write(")")
+        elif isinstance(self, FunctionCallExpr) and self.funcName == "$signed":
+            self.Render(ctx)
+        elif isinstance(self, Net) and self.isSigned:
+            self.Render(ctx)
+        else:
+            ctx.Write("$signed(")
+            self.Render(ctx)
+            ctx.Write(")")
+
+
+    def RenderAsUnsigned(self, ctx: RenderCtx):
+        """Render this expression so that its own bit pattern is unsigned interpreted."""
+        if isinstance(self, Const):
+            self.RenderUnsignedLiteral(ctx)
+        elif self._materializedNet is not None:
+            if not self._materializedNet.isSigned:
+                self._materializedNet.Render(ctx)
+            else:
+                ctx.Write("$unsigned(")
+                self._materializedNet.Render(ctx)
+                ctx.Write(")")
+        elif isinstance(self, Net) and not self.isSigned:
+            self.Render(ctx)
+        else:
+            ctx.Write("$unsigned(")
+            self.Render(ctx)
+            ctx.Write(")")
 
 
     def __bool__(self):
@@ -1160,7 +1247,12 @@ class Expression(SyntaxNode):
 
     @property
     def signed(self) -> "FunctionCallExpr":
-        return FunctionCallExpr("$signed", [self], self.dims, 1)
+        return FunctionCallExpr("$signed", [self], self.dims, 1, signed=True, numeric=True)
+
+
+    @property
+    def unsigned(self) -> "FunctionCallExpr":
+        return FunctionCallExpr("$unsigned", [self], self.dims, 1, signed=False, numeric=True)
 
 
 RawExpression = Expression | int | bool
@@ -1258,6 +1350,50 @@ class Const(Expression):
                     ctx.Write("1")
                 else:
                     ctx.Write("0")
+
+
+    def RenderSignedLiteral(self, ctx: RenderCtx):
+        """Render a constant as a signed literal with this constant's own width.
+
+        The bit pattern is preserved and reinterpreted as two's complement. This is different
+        from the unsized form used by `Render()` which can acquire a 32-bit width in an
+        arithmetic context.
+        """
+        self._RenderSizedLiteral(ctx, True)
+
+
+    def RenderUnsignedLiteral(self, ctx: RenderCtx):
+        """Render a constant as an unsigned literal with this constant's own width."""
+        self._RenderSizedLiteral(ctx, False)
+
+
+    def _RenderSizedLiteral(self, ctx: RenderCtx, signed: bool):
+        size = len(self.dims)
+        if signed and self.isUnboundSize and self.value >= 0 and \
+                self.zMask == 0 and self.xMask == 0:
+            # Keep a positive unbound literal positive instead of turning its minimal
+            # value width into a two's complement negative value.
+            size = max(size, self.valueSize + 1)
+        mask = (1 << size) - 1
+        value = self.value & mask
+        zMask = self.zMask & mask
+        xMask = self.xMask & mask
+        if zMask == 0 and xMask == 0:
+            base = "'sh" if signed else "'h"
+            ctx.Write(f"{size}{base}{value:x}")
+            return
+        base = "'sb" if signed else "'b"
+        ctx.Write(f"{size}{base}")
+        for i in range(size - 1, -1, -1):
+            bitMask = 1 << i
+            if zMask & bitMask != 0:
+                ctx.Write("z")
+            elif xMask & bitMask != 0:
+                ctx.Write("x")
+            elif value & bitMask != 0:
+                ctx.Write("1")
+            else:
+                ctx.Write("0")
 
 
     @staticmethod
@@ -1519,6 +1655,8 @@ class Net(Expression):
                 ctx.Write(f"// {self.sourceMapEntry}\n")
                 ctx.WriteIndent(self.indent)
             ctx.Write("reg" if self.isReg else "wire")
+            if self.isSigned:
+                ctx.Write(" signed")
             if self.dims is not None:
                 self.dims.RenderDeclaration(ctx, f"{self.namespacePrefix}{name}")
             else:
@@ -1794,6 +1932,8 @@ class ConcatExpr(Expression):
     def __init__(self, args: Iterable[RawExpression], frameDepth: int):
         super().__init__(frameDepth + 1)
         self.args = list(ConcatExpr._FlattenConcat(args, frameDepth + 1))
+        self.isSigned = False
+        self.isNumeric = any(e.isNumeric for e in self.args)
         self._CalculateSize()
 
 
@@ -1863,6 +2003,8 @@ class ConcatExpr(Expression):
 
 
     def Render(self, ctx: RenderCtx):
+        if self._RenderMaterialized(ctx):
+            return
         ctx.Write("{")
         isFirst = True
         for e in self.args:
@@ -1888,6 +2030,9 @@ class SliceExpr(Expression):
         self.index = Dimensions.ParseSlice(index, self.arg.dims)
         self.dims = self.arg.dims.Slice(index)
         self.isLhs = self.arg.isLhs
+        self.isSigned = self.arg.isSigned
+        self.isNumeric = self.arg.isNumeric or \
+            (isinstance(self.index, Expression) and self.index.isNumeric)
 
 
     def _GetChildren(self) -> Iterator["Expression"]:
@@ -1932,6 +2077,8 @@ class SliceExpr(Expression):
 
 
     def Render(self, ctx: RenderCtx):
+        if self._RenderMaterialized(ctx):
+            return
         # Arithmetic expression cannot be sliced in Verilog, enclose in curly braces
         self.arg.RenderNested(ctx, True)
         ctx.Write("[")
@@ -1955,6 +2102,8 @@ class ArithmeticExpr(Expression):
         self.strValue = f"Op({op})"
         self.op = op
         self.args = list(self._FlattenArithmeticExpr(args, frameDepth + 1))
+        self.isSigned = any(e.isSigned for e in self.args)
+        self.isNumeric = any(e.isNumeric for e in self.args)
         self._CalculateSize()
 
 
@@ -1979,12 +2128,18 @@ class ArithmeticExpr(Expression):
                 raise ParseException(f"Unpacked array is not supported in arithmetic expression: {e}")
             if e.vectorSize > size:
                 size = e.vectorSize
+        if self.isNumeric and self.op in ("+", "-"):
+            # Keep carry/borrow bits for the whole flattened chain so the result does not
+            # depend on the destination width.
+            size += (len(self.args) - 1).bit_length()
         self.dims = Dimensions.Vector(size)
 
 
     def _Wire(self, isLhs: bool, frameDepth: int) -> bool:
         if not super()._Wire(isLhs, frameDepth + 1):
             return False
+        if self.isNumeric:
+            return True
         ctx = CompileCtx.Current()
         for e in self.args:
             if (e.vectorSize != self.vectorSize and not e.isUnboundSize) or \
@@ -2015,13 +2170,20 @@ class ArithmeticExpr(Expression):
 
 
     def Render(self, ctx: RenderCtx):
+        if self._RenderMaterialized(ctx):
+            return
         isFirst = True
         for e in self.args:
             if isFirst:
                 isFirst = False
             else:
                 ctx.Write(f" {self.op} ")
-            e.RenderNested(ctx)
+            if self.isSigned:
+                e.RenderAsSigned(ctx)
+            elif self.isNumeric:
+                e.RenderAsUnsigned(ctx)
+            else:
+                e.RenderNested(ctx)
 
 
 class ComparisonExpr(Expression):
@@ -2037,11 +2199,15 @@ class ComparisonExpr(Expression):
         self.op = op
         self.lhs = Expression._CheckType(lhs)
         self.rhs = Expression._FromRaw(rhs, frameDepth + 1)
+        self.isSigned = False
+        self.isNumeric = self.lhs.isNumeric or self.rhs.isNumeric
 
 
     def _Wire(self, isLhs: bool, frameDepth: int) -> bool:
         if not super()._Wire(isLhs, frameDepth + 1):
             return False
+        if self.isNumeric:
+            return True
 
         if not Dimensions.MatchAny(self.lhs.dims, self.rhs.dims):
             CompileCtx.Current().Warning(
@@ -2057,9 +2223,18 @@ class ComparisonExpr(Expression):
 
 
     def Render(self, ctx: RenderCtx):
-        self.lhs.RenderNested(ctx)
+        if self._RenderMaterialized(ctx):
+            return
+        signed = self.lhs.isSigned or self.rhs.isSigned
+        if signed:
+            self.lhs.RenderAsSigned(ctx)
+        else:
+            self.lhs.RenderNested(ctx)
         ctx.Write(f" {self.op} ")
-        self.rhs.RenderNested(ctx)
+        if signed:
+            self.rhs.RenderAsSigned(ctx)
+        else:
+            self.rhs.RenderNested(ctx)
 
 
 class ShiftExpr(Expression):
@@ -2076,11 +2251,15 @@ class ShiftExpr(Expression):
         self.lhs = Expression._CheckType(lhs)
         self.rhs = Expression._FromRaw(rhs, frameDepth + 1)
         self.dims = self.lhs.dims
+        self.isSigned = self.lhs.isSigned
+        self.isNumeric = self.lhs.isNumeric or self.rhs.isNumeric
 
 
     def _Wire(self, isLhs: bool, frameDepth: int) -> bool:
         if not super()._Wire(isLhs, frameDepth + 1):
             return False
+        if self.isNumeric:
+            return True
 
         if isinstance(self.rhs, Const) and self.rhs.value >= self.lhs.vectorSize:
             CompileCtx.Current().Warning(
@@ -2095,9 +2274,20 @@ class ShiftExpr(Expression):
 
 
     def Render(self, ctx: RenderCtx):
-        self.lhs.RenderNested(ctx)
+        if self._RenderMaterialized(ctx):
+            return
+        if self.isSigned:
+            self.lhs.RenderAsSigned(ctx)
+        elif self.isNumeric:
+            self.lhs.RenderAsUnsigned(ctx)
+        else:
+            self.lhs.RenderNested(ctx)
         ctx.Write(f" {self.op} ")
-        self.rhs.RenderNested(ctx)
+        if self.isNumeric:
+            # Shift amount is self-determined and does not contribute to the result type.
+            self.rhs.RenderAsUnsigned(ctx)
+        else:
+            self.rhs.RenderNested(ctx)
 
 
 class UnaryOperator(Expression):
@@ -2111,6 +2301,8 @@ class UnaryOperator(Expression):
         self.op = op
         self.arg = Expression._FromRaw(arg, frameDepth + 1)
         self.dims = self.arg.dims
+        self.isSigned = self.arg.isSigned
+        self.isNumeric = self.arg.isNumeric
 
 
     def _GetChildren(self) -> Iterator["Expression"]:
@@ -2118,8 +2310,15 @@ class UnaryOperator(Expression):
 
 
     def Render(self, ctx: RenderCtx):
+        if self._RenderMaterialized(ctx):
+            return
         ctx.Write(self.op)
-        self.arg.RenderNested(ctx)
+        if self.isSigned:
+            self.arg.RenderAsSigned(ctx)
+        elif self.isNumeric:
+            self.arg.RenderAsUnsigned(ctx)
+        else:
+            self.arg.RenderNested(ctx)
 
 
 class ReductionOperator(UnaryOperator):
@@ -2128,12 +2327,20 @@ class ReductionOperator(UnaryOperator):
             raise ParseException("Reduction operator applied on another reduction, probably a bug")
         super().__init__(op, arg, frameDepth + 1)
         self.strValue = f"Reduce({op})"
+        self.isSigned = False
         if self.arg.isArray:
             raise ParseException("Reduction operator cannot be applied to unpacked array")
         self.dims = Dimensions.Vector(1)
         if self.arg.vectorSize == 1:
             CompileCtx.Current().Warning(f"Reduction operator applied to 1 bit argument {arg}",
                                          self.srcFrame)
+
+
+    def Render(self, ctx: RenderCtx):
+        if self._RenderMaterialized(ctx):
+            return
+        ctx.Write(self.op)
+        self.arg.RenderNested(ctx)
 
 
 class ReplicationOperator(Expression):
@@ -2145,6 +2352,8 @@ class ReplicationOperator(Expression):
         self.strValue = f"Replicate({count})"
         self.arg = Expression._CheckType(arg)
         self.count = count
+        self.isSigned = False
+        self.isNumeric = self.arg.isNumeric
         if self.arg.dims is not None and self.arg.dims.isArray:
             raise ParseException("Replication operator cannot be applied to unpacked array")
         if self.arg.isUnboundSize:
@@ -2157,6 +2366,8 @@ class ReplicationOperator(Expression):
 
 
     def Render(self, ctx: RenderCtx):
+        if self._RenderMaterialized(ctx):
+            return
         ctx.Write("{")
         ctx.Write(str(self.count))
         ctx.Write("{")
@@ -2177,6 +2388,9 @@ class ConditionalExpr(Expression):
         self.condition = Expression._CheckType(condition)
         self.ifCase = Expression._FromRaw(ifCase, frameDepth + 1)
         self.elseCase = Expression._FromRaw(elseCase, frameDepth + 1)
+        self.isSigned = self.ifCase.isSigned or self.elseCase.isSigned
+        self.isNumeric = self.condition.isNumeric or self.ifCase.isNumeric or \
+            self.elseCase.isNumeric
         if self.ifCase.isArray or self.elseCase.isArray:
             if not Dimensions.MatchAny(self.ifCase.dims, self.elseCase.dims):
                 raise ParseException(
@@ -2199,11 +2413,23 @@ class ConditionalExpr(Expression):
 
 
     def Render(self, ctx: RenderCtx):
+        if self._RenderMaterialized(ctx):
+            return
         self.condition.RenderNested(ctx)
         ctx.Write(" ? ")
-        self.ifCase.RenderNested(ctx)
+        if self.isSigned:
+            self.ifCase.RenderAsSigned(ctx)
+        elif self.isNumeric:
+            self.ifCase.RenderAsUnsigned(ctx)
+        else:
+            self.ifCase.RenderNested(ctx)
         ctx.Write(" : ")
-        self.elseCase.RenderNested(ctx)
+        if self.isSigned:
+            self.elseCase.RenderAsSigned(ctx)
+        elif self.isNumeric:
+            self.elseCase.RenderAsUnsigned(ctx)
+        else:
+            self.elseCase.RenderNested(ctx)
 
 
 class FunctionCallExpr(Expression):
@@ -2212,19 +2438,37 @@ class FunctionCallExpr(Expression):
 
 
     def __init__(self, funcName: str, args: Iterable[RawExpression], dims: Optional[Dimensions],
-                 frameDepth: int):
+                 frameDepth: int, *, signed: bool = False, numeric: bool = False):
         super().__init__(frameDepth + 1)
         self.funcName = funcName
         self.strValue = f"{funcName}()"
         self.args = [Expression._FromRaw(e, frameDepth + 1) for e in args]
         self.dims = dims
+        self.isSigned = signed
+        self.isNumeric = numeric
 
 
     def _GetChildren(self) -> Iterator["Expression"]:
         yield from self.args
 
 
+    def _ShouldMaterialize(self) -> bool:
+        if self.isArray:
+            return False
+        if self.funcName not in ("$signed", "$unsigned"):
+            return super()._ShouldMaterialize()
+        if len(self.args) != 1:
+            return super()._ShouldMaterialize()
+        arg = self.args[0]
+        # A cast of a leaf or of an already materialized result does not duplicate arithmetic.
+        if isinstance(arg, (Net, Const)) or arg._materializedNet is not None:
+            return False
+        return True
+
+
     def Render(self, ctx: RenderCtx):
+        if self._RenderMaterialized(ctx):
+            return
         ctx.Write(self.funcName)
         ctx.Write("(")
         isFirst = True
@@ -2233,7 +2477,12 @@ class FunctionCallExpr(Expression):
                 isFirst = False
             else:
                 ctx.Write(", ")
-            e.Render(ctx)
+            if self.funcName == "$signed" and isinstance(e, Const):
+                e.RenderSignedLiteral(ctx)
+            elif self.funcName == "$unsigned" and isinstance(e, Const):
+                e.RenderUnsignedLiteral(ctx)
+            else:
+                e.Render(ctx)
         ctx.Write(")")
 
 
@@ -2334,9 +2583,9 @@ class AssignmentStatement(Statement):
                 "Arrays of different shape in assignment statement: "
                 f"{Dimensions.StrAny(self.lhs.dims)} <= {Dimensions.StrAny(self.rhs.dims)}")
 
-        if rhs.vectorSize > lhs.vectorSize:
+        if rhs.vectorSize > lhs.vectorSize and not rhs.isNumeric:
             raise ParseException(f"Assignment size exceeded: {lhs.vectorSize} bits <<= {rhs.vectorSize} bits")
-        elif not rhs.isUnboundSize and rhs.vectorSize < lhs.vectorSize:
+        elif not rhs.isUnboundSize and rhs.vectorSize < lhs.vectorSize and not rhs.isNumeric:
             ctx.Warning(f"Assignment of insufficient size: {lhs.vectorSize} bits <<= {rhs.vectorSize} bits",
                         self.srcFrame)
 
@@ -2353,6 +2602,30 @@ class AssignmentStatement(Statement):
             ctx.Write(" = ")
             self.rhs.Render(ctx)
         ctx.Write(";")
+
+
+class _MaterializationStatement(Statement):
+    """Continuous assignment of a self-determined expression result to its internal net."""
+
+    def __init__(self, lhs: Expression, rhs: Expression, frameDepth: int):
+        super().__init__(frameDepth + 1, deferPush=True)
+        self.lhs = lhs
+        self.rhs = rhs
+
+
+    def Render(self, ctx: RenderCtx):
+        rhs = self.rhs
+        materialized = rhs._materializedNet
+        # Render the expression body rather than the net this statement is defining.
+        rhs._materializedNet = None
+        try:
+            ctx.Write("assign ")
+            self.lhs.Render(ctx)
+            ctx.Write(" = ")
+            rhs.Render(ctx)
+            ctx.Write(";")
+        finally:
+            rhs._materializedNet = materialized
 
 
 class IfContext:

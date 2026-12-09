@@ -56,6 +56,7 @@ you are familiar with Verilog and Python, then you are mostly familiar with this
   - [Reduction Operators](#reduction-operators)
   - [Replication Operator](#replication-operator)
   - [Operator Precedence Solutions](#operator-precedence-solutions)
+  - [Mixed Sign and Width Semantics](#mixed-sign-and-width-semantics)
   - [Operator Reference Table](#operator-reference-table)
 - [Functions](#functions)
   - [Signed Signal Handling](#signed-signal-handling)
@@ -546,13 +547,53 @@ if (w1 < w2) == w3:  # Verilog: (w1 < w2) == w3
 | `a.sra(2)`             | `a >>> 2`                | Arithmetic right shift             |
 
 
+### Mixed Sign and Width Semantics
+
+Arithmetic on plain signals keeps the legacy Verilog-style context rules. When an operation
+needs a fixed-width numeric interpretation independent of its destination, opt in with
+`.signed` or `.unsigned`:
+
+```python
+correction = (raw.signed + bias).sra(distance)
+monitor <<= correction
+record <<= correction
+```
+
+The numeric contract is:
+
+- Every operator computes a self-determined result from its operands. Its width, signedness and
+  overflow behavior do not depend on the port or net receiving the result.
+- In a signed operation every operand is interpreted as two's complement at its own declared
+  width and is sign-extended to the result width. This preserves the sign of a narrow operand
+  such as a seven-bit correction value. An unsigned operation zero-extends its operands.
+- Addition and subtraction keep guard bits for the whole flattened chain, so a temporary sum
+  is not truncated to the widest input before a following shift or slice. Bitwise operations
+  keep the widest operand width.
+- Conditional selection uses the widest branch. A shift keeps the left operand width and
+  signedness; the shift amount is self-determined and does not change the result type. A slice
+  keeps the selected width and inherits the signedness of its source.
+- A numeric result used by several consumers is materialized once into an internal signed or
+  unsigned net. Narrow consumers read its low bits and wide consumers extend it according to
+  the result interpretation, so adding a consumer cannot change another consumer's value. The
+  shared arithmetic is instantiated once and adds no clocked state.
+- Expressions which do not use `.signed`, `.unsigned` or a numeric operation nested inside
+  them keep their existing rendering and bit patterns.
+
+The expansion is purely combinational; it introduces no extra clock cycle and no latch.
+
+
 ## Functions
 
 ### Signed Signal Handling
-`.signed` property is a shorthand for calling Verilog `$signed` built-in function.
+`.signed` property is a shorthand for calling Verilog `$signed` built-in function and opts the
+expression into the self-determined numeric semantics described above. `.unsigned` provides the
+corresponding unsigned reinterpretation and opt-in.
 ```python
 # Convert wire to signed interpretation
 signed_wire = w1.signed  # Verilog: $signed(w1)
+
+# Convert wire to unsigned interpretation
+unsigned_wire = w1.unsigned  # Verilog: $unsigned(w1)
 ```
 
 ### Custom Function Calls
