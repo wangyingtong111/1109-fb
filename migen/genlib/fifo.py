@@ -90,9 +90,12 @@ class SyncFIFO(Module, _FIFOInterface):
     level : out
         Number of unread entries.
     replace : in
-        Replaces the last entry written into the FIFO with `din`. Does nothing
-        if that entry has already been read (i.e. the FIFO is empty).
-        Assert in conjunction with `we`.
+        Replaces the last entry still waiting in the FIFO with `din`. Assert
+        in conjunction with `we`. The request has no effect when the FIFO is
+        empty, or when its only public entry is consumed in the same cycle.
+    replace_accepted : out
+        Combinational acceptance of the current `replace` request. It is high
+        when the replacement write will occur at the next clock edge.
     """
     __doc__ = __doc__.format(interface=_FIFOInterface.__doc__)
 
@@ -101,30 +104,48 @@ class SyncFIFO(Module, _FIFOInterface):
 
         self.level = Signal(max=depth+1)
         self.replace = Signal()
+        self.replace_accepted = Signal()
 
         ###
 
         produce = Signal(max=depth)
         consume = Signal(max=depth)
+        tail_address = Signal(max=depth)
         storage = Memory(self.width, depth)
         self.specials += storage
 
+        self.comb += [
+            If(produce == 0,
+                tail_address.eq(depth - 1)
+            ).Else(
+                tail_address.eq(produce - 1)
+            )
+        ]
+
         wrport = storage.get_port(write_capable=True, read_capable=False, mode=READ_FIRST)
         self.specials += wrport
+
         self.comb += [
-            If(self.replace,
-                wrport.adr.eq(produce-1)
-            ).Else(
-                wrport.adr.eq(produce)
-            ),
             wrport.dat_w.eq(self.din),
-            wrport.we.eq(self.we & (self.writable | self.replace))
         ]
-        self.sync += If(self.we & self.writable & ~self.replace,
-            _inc(produce, depth))
 
         do_read = Signal()
         self.comb += do_read.eq(self.readable & self.re)
+
+        do_write = Signal()
+        self.comb += do_write.eq(self.we & self.writable & ~self.replace)
+
+        single_public_head_consumed = do_read & (self.level == 1)
+        self.comb += [
+            self.replace_accepted.eq(
+                self.we & self.replace & (self.level != 0)
+                & (single_public_head_consumed == 0)
+            ),
+            wrport.adr.eq(Mux(self.replace_accepted, tail_address, produce)),
+            wrport.we.eq(self.replace_accepted | do_write)
+        ]
+        self.sync += If(do_write,
+            _inc(produce, depth))
 
         rdport = storage.get_port(async_read=fwft, has_re=not fwft, mode=READ_FIRST)
         self.specials += rdport
@@ -137,7 +158,7 @@ class SyncFIFO(Module, _FIFOInterface):
         self.sync += If(do_read, _inc(consume, depth))
 
         self.sync += \
-            If(self.we & self.writable & ~self.replace,
+            If(do_write,
                 If(~do_read, self.level.eq(self.level + 1))
             ).Elif(do_read,
                 self.level.eq(self.level - 1)
