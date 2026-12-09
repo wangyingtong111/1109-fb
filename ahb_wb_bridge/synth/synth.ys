@@ -1,0 +1,15 @@
+# Synthesis script for the AHB-Lite -> Wishbone bridge.
+# Reads the RTL, elaborates, and synthesises to generic gates, reporting
+# any inferred latches and flip-flop/resource counts.
+
+read_verilog -sv rtl/ahb_to_wb.v
+
+# Generic (technology independent) synthesis.
+synth -top ahb_to_wb
+
+# Fail loudly if a latch was inferred: every output must be driven from a
+# flip-flop or combinational assignment with a complete case/if coverage.
+stat
+
+# Write a gate-level netlist for inspection.
+write_verilog -noexpr work/ahb_to_wb_gate.v

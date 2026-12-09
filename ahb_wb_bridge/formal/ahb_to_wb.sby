@@ -1,0 +1,17 @@
+[tasks]
+bmc
+
+[options]
+mode bmc
+depth 30
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -sv ahb_to_wb.v ahb_to_wb_formal.v
+prep -top ahb_to_wb_formal
+
+[files]
+rtl/ahb_to_wb.v
+formal/ahb_to_wb_formal.v
