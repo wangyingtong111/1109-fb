@@ -4,7 +4,15 @@ from myhdl import *
 from TimeCount import TimeCount
 from bcd2led import bcd2led
 
-def StopWatch(tens_led, ones_led, tenths_led, startstop, reset, clock):
+def StopWatch(
+    tens_led,
+    ones_led,
+    tenths_led,
+    startstop,
+    reset,
+    clock,
+    **time_controls,
+):
 
     """ 3 digit stopwatch with seconds and tenths of a second.
     
@@ -14,12 +22,22 @@ def StopWatch(tens_led, ones_led, tenths_led, startstop, reset, clock):
     startstop: input that starts or stops the stopwatch on a posedge
     reset: reset input
     clock: 10Hz clock input
+    time_controls: optional AdjustableTimeCount ports such as adjust,
+        preset_tens, preset_ones, preset_tenths and preset.
 
     """
 
     tens, ones, tenths = [Signal(intbv(0)[4:]) for i in range(3)]
 
-    timecount_inst = TimeCount(tens, ones, tenths, startstop, reset, clock)
+    timecount_inst = TimeCount(
+        tens,
+        ones,
+        tenths,
+        startstop,
+        reset,
+        clock,
+        **time_controls,
+    )
     bcd2led_tens = bcd2led(tens_led, tens, clock)
     bcd2led_ones = bcd2led(ones_led, ones, clock)
     bcd2led_tenths = bcd2led(tenths_led, tenths, clock)
