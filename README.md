@@ -52,6 +52,19 @@ python3 -m http.server -d doc/_build/html
 
 For API interaction examples, see `examples/README.md`.
 
+### Teaching lab
+
+A Lean teaching corpus and a structured termination-obligation diagnostic
+workflow live under `teaching/` (see `teaching/README.md`).  It drives the
+Pantograph REPL over the hero traverser, a missing-return contrast exercise,
+a grouped file with adjacent declarations, a wrong-measure localization
+case, and 42 independent short exercises through one persistent REPL:
+
+```sh
+python -m pantograph.teaching demo
+python -m pytest -q pantograph/test_teaching.py
+```
+
 ### Contributing
 
 Execute unit tests with

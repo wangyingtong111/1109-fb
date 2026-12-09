@@ -9,3 +9,6 @@
 # Output
 /dist
 /venv
+
+# Local agent scratch/probes
+/scratch

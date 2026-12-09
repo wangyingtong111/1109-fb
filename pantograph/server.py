@@ -33,6 +33,7 @@ from .utils import (
     get_lean_path_async,
     get_lean_path,
 )
+from .transport import create_subprocess
 from .data import (
     CheckTrackResult,
     CompilationUnit,
@@ -153,14 +154,12 @@ class Server:
         if self.lean_path:
             env = env | {'LEAN_PATH': self.lean_path}
 
-        self.proc = await asyncio.create_subprocess_exec(
-            self.proc_path,
-            *self.args,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            #stderr=asyncio.subprocess.PIPE,
+        self.proc = await create_subprocess(
+            str(self.proc_path),
+            self.args,
             cwd=self.project_path,
             env=env,
+            timeout=self.timeout,
             limit=self.buffer_limit,
         )
         await self.proc.stdin.drain()
