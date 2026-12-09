@@ -16,10 +16,13 @@ Things you should know
 
 * By default external ``hwif_out`` signals are driven combinationally. An
   optional output retiming stage can be enabled if needed.
-* Due to the uncertain access latency of external components, the regblock will
-  only issue one outstanding transaction to an external component at a time.
-  This is enforced even if the CPUIF is capable of pipelined accesses such as
-  AXI4-Lite.
+* External read acknowledgements are matched to the read transaction that was
+  actually admitted, including its target and address. A small bounded
+  ownership table allows two distinct external reads to be in flight; when the
+  table is full, the CPU read interface is stalled. An acknowledgement without
+  an admitted read (for example a late, orphan, or duplicate pulse) is marked
+  by ``ext_rd_invalid_ack`` and produces a simulation diagnostic instead of
+  completing another transaction. External writes remain serialized as before.
 
 
 External Registers
