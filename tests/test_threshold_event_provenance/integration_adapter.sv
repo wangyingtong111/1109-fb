@@ -1,0 +1,102 @@
+module threshold_integration_adapter (
+    input logic clk,
+    input logic rst,
+    input logic increment,
+
+    input logic s_cpuif_req,
+    input logic s_cpuif_req_is_wr,
+    input logic [2:0] s_cpuif_addr,
+    input logic [31:0] s_cpuif_wr_data,
+    input logic [31:0] s_cpuif_wr_biten,
+    output wire s_cpuif_req_stall_wr,
+    output wire s_cpuif_req_stall_rd,
+    output wire s_cpuif_rd_ack,
+    output wire s_cpuif_rd_err,
+    output wire [31:0] s_cpuif_rd_data,
+    output wire s_cpuif_wr_ack,
+    output wire s_cpuif_wr_err,
+
+    output wire [3:0] count,
+    output wire level,
+
+    input logic tev_ack,
+    input logic tev_overflow_clear,
+    output wire [23:0] tev_head_seq,
+    output wire [0:0] tev_head_channel,
+    output wire [1:0] tev_head_kind,
+    output wire tev_head_lower,
+    output wire tev_head_enter,
+    output wire [2:0] tev_head_motion,
+    output wire tev_head_threshold_up,
+    output wire tev_head_count_cross,
+    output wire tev_head_config_relation,
+    output wire tev_head_wrap,
+    output wire tev_head_saturate,
+    output wire [15:0] tev_head_count_version,
+    output wire [15:0] tev_head_threshold_version,
+    output wire [3:0] tev_head_count_old,
+    output wire [3:0] tev_head_count_new,
+    output wire [3:0] tev_head_threshold_old,
+    output wire [3:0] tev_head_threshold_new,
+    output wire [84:0] tev_head_record,
+    output wire tev_pending,
+    output wire tev_full,
+    output wire tev_overflow,
+    output wire [3:0] tev_occupancy,
+    output wire [15:0] tev_dropped_count,
+    output wire [23:0] tev_event_sequence
+);
+
+    threshold_event_pkg::top__in_t hwif_in;
+    threshold_event_pkg::top__out_t hwif_out;
+
+    assign hwif_in.sample_count.value.incr = increment;
+    assign count = hwif_out.sample_count.value.value;
+    assign level = hwif_out.sample_count.value.incrthreshold;
+
+    threshold_event_block dut (
+        .clk(clk),
+        .rst(rst),
+        .hwif_in(hwif_in),
+        .hwif_out(hwif_out),
+        .s_cpuif_req(s_cpuif_req),
+        .s_cpuif_req_is_wr(s_cpuif_req_is_wr),
+        .s_cpuif_addr(s_cpuif_addr),
+        .s_cpuif_wr_data(s_cpuif_wr_data),
+        .s_cpuif_wr_biten(s_cpuif_wr_biten),
+        .s_cpuif_req_stall_wr(s_cpuif_req_stall_wr),
+        .s_cpuif_req_stall_rd(s_cpuif_req_stall_rd),
+        .s_cpuif_rd_ack(s_cpuif_rd_ack),
+        .s_cpuif_rd_err(s_cpuif_rd_err),
+        .s_cpuif_rd_data(s_cpuif_rd_data),
+        .s_cpuif_wr_ack(s_cpuif_wr_ack),
+        .s_cpuif_wr_err(s_cpuif_wr_err),
+        .tev_ack(tev_ack),
+        .tev_overflow_clear(tev_overflow_clear),
+        .tev_head_seq(tev_head_seq),
+        .tev_head_channel(tev_head_channel),
+        .tev_head_kind(tev_head_kind),
+        .tev_head_lower(tev_head_lower),
+        .tev_head_enter(tev_head_enter),
+        .tev_head_motion(tev_head_motion),
+        .tev_head_threshold_up(tev_head_threshold_up),
+        .tev_head_count_cross(tev_head_count_cross),
+        .tev_head_config_relation(tev_head_config_relation),
+        .tev_head_wrap(tev_head_wrap),
+        .tev_head_saturate(tev_head_saturate),
+        .tev_head_count_version(tev_head_count_version),
+        .tev_head_threshold_version(tev_head_threshold_version),
+        .tev_head_count_old(tev_head_count_old),
+        .tev_head_count_new(tev_head_count_new),
+        .tev_head_threshold_old(tev_head_threshold_old),
+        .tev_head_threshold_new(tev_head_threshold_new),
+        .tev_head_record(tev_head_record),
+        .tev_pending(tev_pending),
+        .tev_full(tev_full),
+        .tev_overflow(tev_overflow),
+        .tev_occupancy(tev_occupancy),
+        .tev_dropped_count(tev_dropped_count),
+        .tev_event_sequence(tev_event_sequence)
+    );
+
+endmodule

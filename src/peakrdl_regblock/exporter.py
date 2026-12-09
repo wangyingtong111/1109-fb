@@ -20,6 +20,7 @@ from .write_buffering import WriteBuffering
 from .read_buffering import ReadBuffering
 from .external_acks import ExternalWriteAckGenerator, ExternalReadAckGenerator
 from .parity import ParityErrorReduceGenerator
+from .threshold_events import ThresholdEventGenerator
 from .sv_int import SVInt
 
 if TYPE_CHECKING:
@@ -34,6 +35,7 @@ class RegblockExporter:
     readback: Readback
     write_buffering: WriteBuffering
     read_buffering: ReadBuffering
+    threshold_events: ThresholdEventGenerator
     dereferencer: Dereferencer
     ds: 'DesignState'
 
@@ -155,6 +157,7 @@ class RegblockExporter:
         self.readback = Readback(self)
         self.address_decode = AddressDecode(self)
         self.field_logic = FieldLogic(self)
+        self.threshold_events = ThresholdEventGenerator(self)
         self.write_buffering = WriteBuffering(self)
         self.read_buffering = ReadBuffering(self)
         self.dereferencer = Dereferencer(self)
@@ -178,6 +181,7 @@ class RegblockExporter:
             "default_resetsignal_name": self.dereferencer.default_resetsignal_name,
             "address_decode": self.address_decode,
             "field_logic": self.field_logic,
+            "threshold_events": self.threshold_events,
             "readback_implementation": self.readback.get_implementation(),
             "ext_write_acks": ext_write_acks,
             "ext_read_acks": ext_read_acks,
@@ -237,6 +241,9 @@ class RegblockExporter:
         # CPU interface ports
         groups.append(self.cpuif.port_declaration)
 
+        if self.threshold_events.enabled:
+            groups.append(self.threshold_events.port_declaration())
+
         if self.hwif.has_input_struct or self.hwif.has_output_struct:
             groups.append(self.hwif.port_declaration)
 
@@ -278,6 +285,14 @@ class DesignState:
         # Generating a cpuif error
         self.err_if_bad_addr = kwargs.pop("err_if_bad_addr", False) # type: bool
         self.err_if_bad_rw = kwargs.pop("err_if_bad_rw", False) # type: bool
+
+        # Optional threshold event provenance ledger. Disabled by default so
+        # existing exports, port lists and register timing are unchanged.
+        self.threshold_event_provenance = bool(kwargs.pop("threshold_event_provenance", False)) # type: bool
+        self.threshold_event_depth = int(kwargs.pop("threshold_event_depth", 8)) # type: int
+        self.threshold_event_seq_width = int(kwargs.pop("threshold_event_seq_width", 24)) # type: int
+        self.threshold_event_version_width = int(kwargs.pop("threshold_event_version_width", 16)) # type: int
+        self.threshold_event_drop_width = int(kwargs.pop("threshold_event_drop_width", 16)) # type: int
 
         #------------------------
         # Info about the design

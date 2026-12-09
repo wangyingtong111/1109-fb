@@ -17,3 +17,6 @@ build/
 dist/
 *.egg-info/
 .eggs/
+
+# Local threshold-event verification scratch output
+**/run.out/

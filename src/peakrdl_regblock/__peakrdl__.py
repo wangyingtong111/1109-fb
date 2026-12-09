@@ -163,6 +163,39 @@ class Exporter(ExporterSubcommandPlugin):
             performed to a read-only or write-only register."""
         )
 
+        arg_group.add_argument(
+            "--threshold-event-provenance",
+            action="store_true",
+            default=False,
+            help="""Instantiate an opt-in bounded provenance ledger for counter
+            fields with incrthreshold/decrthreshold. The tev_* ports expose
+            immutable event records, acknowledgement and overflow status."""
+        )
+        arg_group.add_argument(
+            "--threshold-event-depth",
+            type=int,
+            default=8,
+            help="Number of immutable event records retained per ledger [8]"
+        )
+        arg_group.add_argument(
+            "--threshold-event-seq-width",
+            type=int,
+            default=24,
+            help="Width of the monotonic event sequence identifier [24]"
+        )
+        arg_group.add_argument(
+            "--threshold-event-version-width",
+            type=int,
+            default=16,
+            help="Width of per-channel count and threshold versions [16]"
+        )
+        arg_group.add_argument(
+            "--threshold-event-drop-width",
+            type=int,
+            default=16,
+            help="Width of the saturating dropped-event counter [16]"
+        )
+
     def do_export(self, top_node: 'AddrmapNode', options: 'argparse.Namespace') -> None:
         cpuifs = self.get_cpuifs()
 
@@ -227,4 +260,9 @@ class Exporter(ExporterSubcommandPlugin):
             err_if_bad_addr=options.err_if_bad_addr or self.cfg['err_if_bad_addr'],
             err_if_bad_rw=options.err_if_bad_rw or self.cfg['err_if_bad_rw'],
             default_reset_async=default_reset_async,
+            threshold_event_provenance=options.threshold_event_provenance,
+            threshold_event_depth=options.threshold_event_depth,
+            threshold_event_seq_width=options.threshold_event_seq_width,
+            threshold_event_version_width=options.threshold_event_version_width,
+            threshold_event_drop_width=options.threshold_event_drop_width,
         )

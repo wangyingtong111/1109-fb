@@ -183,6 +183,10 @@ module {{ds.module_name}}
 
     {{field_logic.get_implementation()|indent}}
 
+{%- if threshold_events.enabled %}
+{{ threshold_events.get_instantiation() }}
+{%- endif %}
+
 {%- if ds.has_paritycheck %}
 
     //--------------------------------------------------------------------------
@@ -310,4 +314,9 @@ module {{ds.module_name}}
     assign cpuif_rd_err = readback_err;
 {%- endif %}
 endmodule
+
+{%- if threshold_events.enabled %}
+
+{{ threshold_events.get_ledger_definition() }}
+{%- endif %}
 {# (eof newline anchor) #}
