@@ -2556,7 +2556,13 @@ class AxiSlave(object):
             writeval = vtypes.Ands(ready, writeval)
 
         readval = vtypes.Ands(
-            vtypes.Not(readvalid), vtypes.Not(writevalid), prev_arvalid, vtypes.Not(prev_awvalid)
+            vtypes.Not(readvalid),
+            vtypes.Not(writevalid),
+            vtypes.Not(self.write_queue.paired),
+            vtypes.Not(self.waddr.awvalid),
+            vtypes.Not(self.wdata.wvalid),
+            prev_arvalid,
+            vtypes.Not(prev_awvalid),
         )
         if ready is not None:
             readval = vtypes.Ands(ready, readval)
@@ -2663,8 +2669,260 @@ class AxiSlave(object):
         self.rdata.connect(ports, name)
 
 
+class AxiLiteSlaveWriteQueue(object):
+    def __init__(self, m, name, clk, rst, waddr, wdata, wresp, depth=4):
+        if depth < 2:
+            raise ValueError("depth must be 2 or more.")
+        if depth & (depth - 1) != 0:
+            raise ValueError("depth must be a power of two.")
+
+        self.m = m
+        self.name = name
+        self.clk = clk
+        self.rst = rst
+        self.waddr = waddr
+        self.wdata = wdata
+        self.wresp = wresp
+        self.depth = depth
+        self.mask = depth - 1
+        self.indexwidth = util.log2(depth)
+        self.countwidth = util.log2(depth + 1)
+
+        self.enable = m.Wire(name + "_write_enable")
+        self.enable.assign(1)
+
+        self.used = m.Reg(name + "_write_used", 1, depth, initval=0)
+        self.has_aw = m.Reg(name + "_write_has_aw", 1, depth, initval=0)
+        self.has_w = m.Reg(name + "_write_has_w", 1, depth, initval=0)
+        self.addr = m.Reg(name + "_write_addr", waddr.awaddr.width, depth, initval=0)
+        self.data = m.Reg(name + "_write_data", wdata.wdata.width, depth, initval=0)
+        self.strb = m.Reg(name + "_write_strb", wdata.wstrb.width, depth, initval=0)
+        self.aw_delivered = m.Reg(name + "_write_aw_delivered", 1, depth, initval=0)
+        self.w_delivered = m.Reg(name + "_write_w_delivered", 1, depth, initval=0)
+
+        self.head = m.Reg(name + "_write_head", self.indexwidth, initval=0)
+        self.tail = m.Reg(name + "_write_tail", self.indexwidth, initval=0)
+        self.count = m.Reg(name + "_write_count", self.countwidth, initval=0)
+        self.bvalid = wresp.bvalid
+        self.paired = m.Wire(name + "_write_paired")
+
+        self.seq = Seq(m, name + "_write_queue", clk, rst)
+
+        self._addr_ready = None
+        self._data_ready = None
+
+        self._build_queue()
+
+    def _index(self, offset):
+        return vtypes.And(self.head + offset, self.mask)
+
+    def _next_index(self, index):
+        return vtypes.And(index + 1, self.mask)
+
+    def _build_queue(self):
+        self.paired.assign(
+            vtypes.Ors(
+                *[
+                    vtypes.Ands(
+                        self.used[index],
+                        self.has_aw[index],
+                        self.has_w[index],
+                    )
+                    for index in range(self.depth)
+                ]
+            )
+        )
+
+        aw_existing = []
+        w_existing = []
+        for offset in range(self.depth):
+            index = self._index(offset)
+            aw_existing.append(
+                vtypes.Ands(
+                    self.used[index],
+                    vtypes.Not(self.has_aw[index]),
+                )
+            )
+            w_existing.append(
+                vtypes.Ands(
+                    self.used[index],
+                    vtypes.Not(self.has_w[index]),
+                )
+            )
+
+        aw_has_existing = vtypes.Ors(*aw_existing)
+        w_has_existing = vtypes.Ors(*w_existing)
+        has_space = self.count < self.depth
+
+        aw_existing_index = vtypes.PatternMux(
+            [(cond, self._index(offset)) for offset, cond in enumerate(aw_existing)]
+            + [(None, vtypes.Int(0, self.indexwidth))]
+        )
+        w_existing_index = vtypes.PatternMux(
+            [(cond, self._index(offset)) for offset, cond in enumerate(w_existing)]
+            + [(None, vtypes.Int(0, self.indexwidth))]
+        )
+
+        aw_ready = vtypes.Ands(self.enable, vtypes.Ors(aw_has_existing, has_space))
+        w_ready = vtypes.Ands(self.enable, vtypes.Ors(w_has_existing, has_space))
+        self.waddr.awready.assign(aw_ready)
+        self.wdata.wready.assign(w_ready)
+
+        aw_accept = vtypes.Ands(aw_ready, self.waddr.awvalid)
+        w_accept = vtypes.Ands(w_ready, self.wdata.wvalid)
+        aw_new = vtypes.Ands(aw_accept, vtypes.Not(aw_has_existing))
+        w_new = vtypes.Ands(w_accept, vtypes.Not(w_has_existing))
+        new_entry = vtypes.Ors(aw_new, w_new)
+
+        aw_index = vtypes.Mux(aw_has_existing, aw_existing_index, self.tail)
+        w_index = vtypes.Mux(w_has_existing, w_existing_index, self.tail)
+
+        self.seq.If(aw_accept)(
+            self.used[aw_index](1),
+            self.has_aw[aw_index](1),
+            self.addr[aw_index](self.waddr.awaddr),
+        )
+        self.seq.If(w_accept)(
+            self.used[w_index](1),
+            self.has_w[w_index](1),
+            self.data[w_index](self.wdata.wdata),
+            self.strb[w_index](self.wdata.wstrb),
+        )
+        self.seq.If(new_entry)(self.count(self.count + 1))
+        self.seq.If(new_entry)(self.tail(self._next_index(self.tail)))
+
+        head_complete = vtypes.Ands(
+            self.used[self.head],
+            self.has_aw[self.head],
+            self.has_w[self.head],
+            self.aw_delivered[self.head],
+            self.w_delivered[self.head],
+        )
+        next_head = self._next_index(self.head)
+        next_complete = vtypes.Ands(
+            self.count > 1,
+            self.used[next_head],
+            self.has_aw[next_head],
+            self.has_w[next_head],
+            self.aw_delivered[next_head],
+            self.w_delivered[next_head],
+        )
+        b_consume = vtypes.Ands(self.bvalid, self.wresp.bready)
+
+        self.seq.If(b_consume)(
+            self.used[self.head](0),
+            self.has_aw[self.head](0),
+            self.has_w[self.head](0),
+            self.aw_delivered[self.head](0),
+            self.w_delivered[self.head](0),
+            self.head(next_head),
+            self.count(self.count - 1),
+            self.bvalid(next_complete),
+        )
+        self.seq.If(vtypes.Ands(vtypes.Not(b_consume), head_complete))(self.bvalid(1))
+
+        for index in range(self.depth):
+            self.seq.If(vtypes.Int(0))(
+                self.used[index](0),
+                self.has_aw[index](0),
+                self.has_w[index](0),
+                self.addr[index](0),
+                self.data[index](0),
+                self.strb[index](0),
+                self.aw_delivered[index](0),
+                self.w_delivered[index](0),
+            )
+
+    def pull_address(self, cond=None):
+        if self._addr_ready is not None:
+            return self._addr_ready
+
+        ready = make_condition(cond)
+        valid = self.m.TmpReg(initval=0, prefix=self.name + "_write_addr_valid")
+        index = self.m.TmpReg(
+            self.indexwidth, initval=0, prefix=self.name + "_write_addr_index"
+        )
+
+        candidates = []
+        for offset in range(self.depth):
+            entry = self._index(offset)
+            delivered = vtypes.Ors(
+                self.aw_delivered[entry],
+                vtypes.Ands(valid, index == entry),
+            )
+            candidates.append(
+                vtypes.Ands(
+                    self.used[entry],
+                    self.has_aw[entry],
+                    self.has_w[entry],
+                    vtypes.Not(delivered),
+                )
+            )
+
+        next_valid = vtypes.Ors(*candidates)
+        next_index = vtypes.PatternMux(
+            [(candidate, self._index(offset)) for offset, candidate in enumerate(candidates)]
+            + [(None, vtypes.Int(0, self.indexwidth))]
+        )
+
+        self.seq.If(valid)(self.aw_delivered[index](1))
+        self.seq(valid(0))
+        if ready is not None:
+            self.seq.If(ready, next_valid)(valid(1), index(next_index))
+        else:
+            self.seq.If(next_valid)(valid(1), index(next_index))
+
+        addr = self.m.TmpWireLike(
+            self.waddr.awaddr, prefix=self.name + "_write_addr_out"
+        )
+        addr.assign(self.addr[index])
+
+        self._addr_ready = (addr, valid)
+        return self._addr_ready
+
+    def pull_data(self, cond=None):
+        if self._data_ready is not None:
+            return self._data_ready
+
+        ready = make_condition(cond)
+        candidates = []
+        for offset in range(self.depth):
+            entry = self._index(offset)
+            candidates.append(
+                vtypes.Ands(
+                    self.used[entry],
+                    self.has_aw[entry],
+                    self.has_w[entry],
+                    vtypes.Not(self.w_delivered[entry]),
+                )
+            )
+
+        index = vtypes.PatternMux(
+            [(candidate, self._index(offset)) for offset, candidate in enumerate(candidates)]
+            + [(None, vtypes.Int(0, self.indexwidth))]
+        )
+        valid = vtypes.Ors(*candidates)
+        if ready is not None:
+            valid = vtypes.Ands(ready, valid)
+
+        self.seq.If(valid)(self.w_delivered[index](1))
+
+        data = self.m.TmpWireLike(self.wdata.wdata, prefix=self.name + "_write_data_out")
+        mask = self.m.TmpWireLike(self.wdata.wstrb, prefix=self.name + "_write_strb_out")
+        data.assign(self.data[index])
+        mask.assign(self.strb[index])
+
+        self._data_ready = (data, mask, valid)
+        return self._data_ready
+
+    def disable(self):
+        util.overwrite_assign(self.enable, 0)
+
+
 class AxiLiteSlave(AxiSlave):
-    def __init__(self, m, name, clk, rst, datawidth=32, addrwidth=32, noio=False):
+    def __init__(
+        self, m, name, clk, rst, datawidth=32, addrwidth=32, noio=False, write_queue_depth=4
+    ):
         self.m = m
         self.name = name
 
@@ -2697,16 +2955,15 @@ class AxiLiteSlave(AxiSlave):
 
         self.seq = Seq(m, name, clk, rst)
 
-        # write response
-        self.seq.If(self.wresp.bvalid, self.wresp.bready)(self.wresp.bvalid(0))
-        self.seq.If(self.wdata.wvalid, self.wdata.wready)(self.wresp.bvalid(1))
+        self.write_queue = AxiLiteSlaveWriteQueue(
+            m, name, clk, rst, self.waddr, self.wdata, self.wresp, write_queue_depth
+        )
 
         self._write_disabled = False
         self._read_disabled = False
 
     def disable_write(self):
-        self.waddr.disable_write()
-        self.wdata.disable_write()
+        self.write_queue.disable()
         self._write_disabled = True
 
     def disable_read(self):
@@ -2718,10 +2975,10 @@ class AxiLiteSlave(AxiSlave):
         """
         @return addr, readvalid, writevalid
         """
+        waddr, writevalid = self.write_queue.pull_address(cond)
 
-        addr = self.m.TmpReg(self.addrwidth, initval=0, prefix="addr")
-        writevalid = self.m.TmpReg(initval=0, prefix="writevalid")
         readvalid = self.m.TmpReg(initval=0, prefix="readvalid")
+        raddr_value = self.m.TmpReg(self.addrwidth, initval=0, prefix="readaddr")
 
         prev_awvalid = self.m.TmpReg(initval=0, prefix="prev_awvalid")
         self.seq(prev_awvalid(self.waddr.awvalid))
@@ -2729,19 +2986,7 @@ class AxiLiteSlave(AxiSlave):
         self.seq(prev_arvalid(self.raddr.arvalid))
 
         ready = make_condition(cond)
-        write_ack = vtypes.Ands(
-            self.waddr.awready, self.waddr.awvalid, vtypes.Not(self.wresp.bvalid)
-        )
         read_ack = vtypes.Ands(self.raddr.arready, self.raddr.arvalid)
-
-        writeval = vtypes.Ands(
-            vtypes.Not(writevalid),
-            vtypes.Not(readvalid),
-            vtypes.Not(self.wresp.bvalid),
-            prev_awvalid,
-        )
-        if ready is not None:
-            writeval = vtypes.Ands(ready, writeval)
 
         readval = vtypes.Ands(
             vtypes.Not(readvalid), vtypes.Not(writevalid), prev_arvalid, vtypes.Not(prev_awvalid)
@@ -2749,13 +2994,13 @@ class AxiLiteSlave(AxiSlave):
         if ready is not None:
             readval = vtypes.Ands(ready, readval)
 
-        _connect_ready(self.waddr.awready._get_module(), self.waddr.awready, writeval)
         _connect_ready(self.raddr.arready._get_module(), self.raddr.arready, readval)
 
-        self.seq(writevalid(0), readvalid(0))
-        self.seq.If(write_ack)(addr(self.waddr.awaddr), writevalid(1)).Elif(read_ack)(
-            addr(self.raddr.araddr), readvalid(1)
-        )
+        self.seq(readvalid(0))
+        self.seq.If(read_ack)(raddr_value(self.raddr.araddr), readvalid(1))
+
+        addr = self.m.TmpWireLike(self.waddr.awaddr, prefix="addr")
+        addr.assign(vtypes.Mux(writevalid, waddr, raddr_value))
 
         return addr, readvalid, writevalid
 
@@ -2766,26 +3011,7 @@ class AxiLiteSlave(AxiSlave):
         if self._write_disabled:
             raise TypeError("Write disabled.")
 
-        addr = self.m.TmpReg(self.addrwidth, initval=0, prefix="addr")
-        valid = self.m.TmpReg(initval=0, prefix="valid")
-
-        prev_awvalid = self.m.TmpReg(initval=0, prefix="prev_awvalid")
-        self.seq(prev_awvalid(self.waddr.awvalid))
-
-        ready = make_condition(cond)
-        ack = vtypes.Ands(self.waddr.awready, self.waddr.awvalid, vtypes.Not(self.wresp.bvalid))
-        val = (
-            vtypes.Ands(vtypes.Not(valid), vtypes.Not(self.wresp.bvalid), prev_awvalid)
-            if ready is None
-            else vtypes.Ands(ready, vtypes.Not(valid), vtypes.Not(self.wresp.bvalid), prev_awvalid)
-        )
-
-        _connect_ready(self.waddr.awready._get_module(), self.waddr.awready, val)
-
-        self.seq(valid(0))
-        self.seq.If(ack)(addr(self.waddr.awaddr), valid(1))
-
-        return addr, valid
+        return self.write_queue.pull_address(cond)
 
     def pull_read_request(self, cond=None):
         """
@@ -2822,8 +3048,7 @@ class AxiLiteSlave(AxiSlave):
         if self._write_disabled:
             raise TypeError("Write disabled.")
 
-        data, mask, valid = self.wdata.pull_write_data(cond)
-        return data, mask, valid
+        return self.write_queue.pull_data(cond)
 
     def push_read_data(self, data, cond=None):
         """

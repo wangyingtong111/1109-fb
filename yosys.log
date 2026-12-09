@@ -1,0 +1,258 @@
+<suppressed ~1 debug messages>
+
+-- Running command `read_verilog design.v; hierarchy -top main; proc; opt; select -assert-none t:$dlatch t:$adlatch; stat' --
+
+1. Executing Verilog-2005 frontend: design.v
+Parsing Verilog input from `design.v' to AST representation.
+Generating RTLIL representation for module `\main'.
+Successfully finished Verilog frontend.
+
+2. Executing HIERARCHY pass (managing design hierarchy).
+
+2.1. Analyzing design hierarchy..
+Top module:  \main
+
+2.2. Analyzing design hierarchy..
+Top module:  \main
+Removed 0 unused modules.
+
+3. Executing PROC pass (convert processes to netlists).
+
+3.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+3.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 1 switch rules as full_case in process $design.v:75$proc$14 in module main.
+Marked 1 switch rules as full_case in process $design.v:52$proc$8 in module main.
+Marked 1 switch rules as full_case in process $design.v:43$proc$7 in module main.
+Removed a total of 0 dead cases.
+
+3.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 3 redundant assignments.
+Promoted 0 assignments to connections.
+
+3.4. Executing PROC_INIT pass (extract init attributes).
+
+3.5. Executing PROC_ARST pass (detect async resets in processes).
+
+3.6. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+<suppressed ~9 debug messages>
+
+3.7. Executing PROC_MUX pass (convert decision trees to multiplexers).
+Creating decoders for process `\main.$design.v:75$proc$14'.
+     1/3: $0\saved_data[31:0]
+     2/3: $0\fsm[31:0]
+     3/3: $0\sum[31:0]
+Creating decoders for process `\main.$design.v:52$proc$8'.
+     1/4: $0\valid_1[0:0]
+     2/4: $0\prev_awvalid_2[0:0]
+     3/4: $0\addr_0[31:0]
+     4/4: $0\myaxi_bvalid[0:0]
+Creating decoders for process `\main.$design.v:43$proc$7'.
+     1/1: $0\myaxi_rvalid[0:0]
+
+3.8. Executing PROC_DLATCH pass (convert process syncs to latches).
+
+3.9. Executing PROC_DFF pass (convert process syncs to FFs).
+Creating register for signal `\main.\sum' using process `\main.$design.v:75$proc$14'.
+  created $dff cell `$procdff$55' with positive edge clock.
+Creating register for signal `\main.\fsm' using process `\main.$design.v:75$proc$14'.
+  created $dff cell `$procdff$56' with positive edge clock.
+Creating register for signal `\main.\saved_data' using process `\main.$design.v:75$proc$14'.
+  created $dff cell `$procdff$57' with positive edge clock.
+Creating register for signal `\main.\myaxi_bvalid' using process `\main.$design.v:52$proc$8'.
+  created $dff cell `$procdff$58' with positive edge clock.
+Creating register for signal `\main.\addr_0' using process `\main.$design.v:52$proc$8'.
+  created $dff cell `$procdff$59' with positive edge clock.
+Creating register for signal `\main.\valid_1' using process `\main.$design.v:52$proc$8'.
+  created $dff cell `$procdff$60' with positive edge clock.
+Creating register for signal `\main.\prev_awvalid_2' using process `\main.$design.v:52$proc$8'.
+  created $dff cell `$procdff$61' with positive edge clock.
+Creating register for signal `\main.\myaxi_rvalid' using process `\main.$design.v:43$proc$7'.
+  created $dff cell `$procdff$62' with positive edge clock.
+
+3.10. Executing PROC_MEMWR pass (convert process memory writes to cells).
+
+3.11. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Found and cleaned up 4 empty switches in `\main.$design.v:75$proc$14'.
+Removing empty process `main.$design.v:75$proc$14'.
+Found and cleaned up 4 empty switches in `\main.$design.v:52$proc$8'.
+Removing empty process `main.$design.v:52$proc$8'.
+Found and cleaned up 1 empty switch in `\main.$design.v:43$proc$7'.
+Removing empty process `main.$design.v:43$proc$7'.
+Cleaned up 9 empty switches.
+
+3.12. Executing OPT_EXPR pass (perform const folding).
+Optimizing module main.
+<suppressed ~4 debug messages>
+
+4. Executing OPT pass (performing simple optimizations).
+
+4.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module main.
+
+4.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\main'.
+Computing hashes of 36 cells of `\main'.
+Finding duplicate cells in `\main'.
+Computing hashes of 33 cells of `\main'.
+Finding duplicate cells in `\main'.
+<suppressed ~9 debug messages>
+Removed a total of 3 cells.
+
+4.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \main..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~22 debug messages>
+
+4.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \main.
+Performed a total of 0 changes.
+
+4.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\main'.
+Computing hashes of 33 cells of `\main'.
+Finding duplicate cells in `\main'.
+Removed a total of 0 cells.
+
+4.6. Executing OPT_DFF pass (perform DFF optimizations).
+Adding SRST signal on $procdff$59 ($dff) from module main (D = $procmux$41_Y, Q = \addr_0, rval = 0).
+Adding EN signal on $auto$ff.cc:337:slice$63 ($sdff) from module main (D = \myaxi_awaddr, Q = \addr_0).
+Adding SRST signal on $procdff$60 ($dff) from module main (D = $procmux$33_Y, Q = \valid_1, rval = 1'0).
+Adding SRST signal on $procdff$61 ($dff) from module main (D = \myaxi_awvalid, Q = \prev_awvalid_2, rval = 1'0).
+Adding SRST signal on $procdff$55 ($dff) from module main (D = $procmux$28_Y, Q = \sum, rval = 0).
+Adding EN signal on $auto$ff.cc:337:slice$67 ($sdff) from module main (D = $design.v:87$add$15_Y, Q = \sum).
+Adding SRST signal on $procdff$56 ($dff) from module main (D = $procmux$21_Y, Q = \fsm, rval = 0).
+Adding EN signal on $auto$ff.cc:337:slice$71 ($sdff) from module main (D = 0, Q = \fsm).
+Adding SRST signal on $procdff$57 ($dff) from module main (D = $procmux$16_Y, Q = \saved_data, rval = 0).
+Adding EN signal on $auto$ff.cc:337:slice$73 ($sdff) from module main (D = \myaxi_wdata, Q = \saved_data).
+Adding SRST signal on $procdff$58 ($dff) from module main (D = $procmux$48_Y, Q = \myaxi_bvalid, rval = 1'0).
+Adding EN signal on $auto$ff.cc:337:slice$75 ($sdff) from module main (D = $procmux$48_Y, Q = \myaxi_bvalid).
+Setting constant 0-bit at position 0 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 1 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 2 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 3 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 4 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 5 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 6 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 7 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 8 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 9 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 10 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 11 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 12 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 13 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 14 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 15 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 16 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 17 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 18 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 19 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 20 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 21 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 22 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 23 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 24 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 25 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 26 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 27 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 28 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 29 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 30 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 31 on $auto$ff.cc:337:slice$72 ($sdffe) from module main.
+Setting constant 0-bit at position 0 on $procdff$62 ($dff) from module main.
+
+4.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \main..
+Removed 13 unused cells and 39 unused wires.
+<suppressed ~15 debug messages>
+
+4.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module main.
+<suppressed ~4 debug messages>
+
+4.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+4.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \main..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~5 debug messages>
+
+4.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \main.
+Performed a total of 0 changes.
+
+4.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\main'.
+Computing hashes of 17 cells of `\main'.
+Finding duplicate cells in `\main'.
+Removed a total of 0 cells.
+
+4.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+4.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \main..
+Removed 0 unused cells and 3 unused wires.
+<suppressed ~1 debug messages>
+
+4.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module main.
+
+4.16. Rerunning OPT passes. (Maybe there is more to do..)
+
+4.17. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \main..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~5 debug messages>
+
+4.18. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \main.
+Performed a total of 0 changes.
+
+4.19. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\main'.
+Computing hashes of 17 cells of `\main'.
+Finding duplicate cells in `\main'.
+Removed a total of 0 cells.
+
+4.20. Executing OPT_DFF pass (perform DFF optimizations).
+
+4.21. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \main..
+
+4.22. Executing OPT_EXPR pass (perform const folding).
+Optimizing module main.
+
+4.23. Finished fast OPT passes. (There is nothing left to do.)
+
+5. Printing statistics.
+
+=== main ===
+
+        +----------Local Count, excluding submodules.
+        | 
+       39 wires
+      302 wire bits
+       28 public wires
+      260 public wire bits
+       24 ports
+      194 port bits
+       17 cells
+        1   $add
+        5   $logic_and
+        2   $logic_not
+        3   $mux
+        1   $reduce_bool
+        2   $sdff
+        3   $sdffe
+
