@@ -1,0 +1,37 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["3b204b919dbe5066.olean"],
+  "m": false,
+  "i": "1e59d091e3137381.ilean",
+  "c": "4b11f52a5eb6b584.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76163-codex-attempt-004\\scratch_lean\\.lake\\build\\lib\\lean f:\\GSB\\batches\\lowlevel-formal-20261209\\tools\\lean\\lean-4.33.1-windows\\bin\\lean.exe F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76163-codex-attempt-004\\scratch_lean\\ScratchLean\\Basic.lean -o F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76163-codex-attempt-004\\scratch_lean\\.lake\\build\\lib\\lean\\ScratchLean\\Basic.olean -i F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76163-codex-attempt-004\\scratch_lean\\.lake\\build\\lib\\lean\\ScratchLean\\Basic.ilean -c F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76163-codex-attempt-004\\scratch_lean\\.lake\\build\\ir\\ScratchLean\\Basic.c --setup F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76163-codex-attempt-004\\scratch_lean\\.lake\\build\\ir\\ScratchLean\\Basic.setup.json --json",
+   "level": "trace"},
+  {"message":
+   "ScratchLean/Basic.lean:11:26: This simp argument is unused:\n  List.append\n\nHint: Omit it from the simp argument list.\n  [apply] simp [ih]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"},
+  {"message":
+   "ScratchLean/Basic.lean:11:39: This simp argument is unused:\n  ih\n\nHint: Omit it from the simp argument list.\n  [apply] simp [List.append]\n\nNote: This linter can be disabled with `set_option linter.unusedSimpArgs false`",
+   "level": "warning"}],
+ "inputs":
+ [["deps",
+   [["ScratchLean/ScratchLean:extraDep",
+     [["@ScratchLean:extraDep", "00000000000006bb"]]],
+    ["imports", "00000000000006bb"]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.33.1, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6",
+   "0051240b7c23c453"],
+  ["F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76163-codex-attempt-004\\scratch_lean\\ScratchLean\\Basic.lean",
+   "e44ef2ad6f6c71bd"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: ScratchLean.Basic", "e5133652ddb517ae"],
+  ["Package.id?: (some ScratchLean)", "74ea32ffb098149c"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "5c9d6539a4f0259d"}
