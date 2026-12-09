@@ -1,10 +1,11 @@
 from collections import defaultdict
-from typing import Any
+from typing import Any, Sequence
 
 from leanclient.info_tree import parse_info_tree
 from leanclient.single_file_client import SingleFileClient
 
 from .base_client import BaseLeanLSPClient
+from .context_feasibility import ContextFeasibilityReport, check_context_feasibility
 from .file_manager import LSPFileManager
 from .utils import (
     SYMBOL_KIND_MAP,
@@ -1382,3 +1383,36 @@ class LeanLSPClient(LSPFileManager, BaseLeanLSPClient):
             line=line,
             character=character,
         )
+
+    def check_context_feasibility(
+        self,
+        premises: Sequence[Any],
+        *,
+        variables: Sequence[Any] | None = None,
+        **kwargs: Any,
+    ) -> ContextFeasibilityReport:
+        """Certify whether all local premises have one joint assignment.
+
+        This is a kernel-backed context audit rather than an LSP diagnostic
+        shortcut.  It generates a small Lean certificate, runs the native
+        kernel with ``lean --json``, and returns a JSON-serializable report
+        containing concrete witnesses or a conflict group with replayable
+        Lean source and receipts.  Individual premise checks are diagnostic
+        only and never determine the joint answer.
+
+        Args:
+            premises: ``Premise`` objects or Lean proposition strings.
+            variables: Optional ``VariableSpec`` objects or ``"x: Nat"`` strings.
+            **kwargs: Forwarded to
+                :func:`leanclient.context_feasibility.check_context_feasibility`.
+
+        Returns:
+            ContextFeasibilityReport: ``reachable``, ``infeasible``,
+            ``empty`` or ``unknown`` with kernel certificates.
+        """
+
+        return check_context_feasibility(premises, variables=variables, **kwargs)
+
+    certify_context_feasibility = check_context_feasibility
+    check_joint_feasibility = check_context_feasibility
+    certify_joint_feasibility = check_context_feasibility

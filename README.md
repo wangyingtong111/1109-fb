@@ -30,6 +30,7 @@ Check out the [documentation](https://leanclient.readthedocs.io) for more inform
 - **Thin wrapper**: Directly expose the [Lean Language Server](https://github.com/leanprover/lean4/tree/master/src/Lean/Server).
 - **Fast**: Typically more than 95% of time is spent waiting.
 - **Parallel**: Easy batch processing of files using all your cores.
+- **Certified context checks**: Distinguish a kernel-closed but vacuous exercise from a context with a concrete joint witness.
 
 ## Quickstart
 
@@ -94,6 +95,44 @@ print(f"Module {module['name']} has {len(imports)} direct imports")
 
 imported_by = client.get_module_imported_by(module)
 print(f"Module is imported by {len(imported_by)} other modules")
+```
+
+### Kernel-certified context feasibility
+
+A proof can close because its local assumptions are contradictory.  The kernel still accepts that proof, but the exercise has no legal input and the intended relation is never used.  `leanclient.context_feasibility` generates small Lean certificates, runs the native kernel with `lean --json`, and returns replayable witnesses or conflict groups.
+
+```python
+from leanclient import Premise, VariableSpec, check_context_feasibility
+
+conflicting = check_context_feasibility(
+    [
+        Premise("x + y < 5", key="sum_upper"),
+        Premise("x ≥ 3", key="x_lower"),
+        Premise("y ≥ 4", key="y_lower"),
+    ],
+    variables=[VariableSpec("x"), VariableSpec("y")],
+    check_individuals=True,
+)
+
+print(conflicting.status, conflicting.verified, conflicting.conflict.minimal)
+# infeasible True True
+print([(item.removed_key, item.witness.values) for item in conflicting.removals])
+# [('sum_upper', {'x': 3, 'y': 4}), ...]
+
+reachable = check_context_feasibility(
+    [Premise("x + y < 10"), Premise("x ≥ 3"), Premise("y ≥ 4")],
+    variables=[VariableSpec("x"), VariableSpec("y")],
+    witness={"x": 3, "y": 4},
+)
+print(reachable.status, reachable.witness.values)
+# reachable True {'x': 3, 'y': 4}
+```
+
+The conflict certificate uses `omega` over the unbounded `Nat` constraints, so variables may have only lower bounds and no enumerable upper range.  Individual premise checks are diagnostic only; the joint answer always comes from a separate kernel certificate.  The bundled exercise and certificates are in [examples/context_feasibility/NumberBounds.lean](examples/context_feasibility/NumberBounds.lean), and the canonical replay CLI is:
+
+```bash
+python -m leanclient.context_feasibility both
+lean examples/context_feasibility/NumberBounds.lean
 ```
 
 ### Implemented LSP Interactions

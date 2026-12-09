@@ -47,3 +47,12 @@ info_tree
 
 .. automodule:: leanclient.info_tree
    :members:
+
+
+context_feasibility
+-------------------
+
+.. automodule:: leanclient.context_feasibility
+   :members:
+   :undoc-members:
+   :show-inheritance:

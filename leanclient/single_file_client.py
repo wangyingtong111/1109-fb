@@ -178,6 +178,16 @@ class SingleFileClient:
             self.file_path, start_line, start_character, end_line, end_character
         )
 
+    def check_context_feasibility(self, premises, *, variables=None, **kwargs):
+        """See :meth:`leanclient.client.LeanLSPClient.check_context_feasibility`."""
+        return self.client.check_context_feasibility(
+            premises, variables=variables, **kwargs
+        )
+
+    certify_context_feasibility = check_context_feasibility
+    check_joint_feasibility = check_context_feasibility
+    certify_joint_feasibility = check_context_feasibility
+
     def get_code_action_resolve(self, code_action: dict) -> dict:
         """See :meth:`leanclient.client.LeanLSPClient.get_code_action_resolve`"""
         return self.client.get_code_action_resolve(code_action)
