@@ -23,6 +23,18 @@ API
 |
 |
 
+hints
+-----
+
+.. automodule:: leanclient.hints
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+|
+|
+|
+
 
 .. automodule:: leanclient.pool
    :members:

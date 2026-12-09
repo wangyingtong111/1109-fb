@@ -1,6 +1,20 @@
 from collections import defaultdict
-from typing import Any
+from dataclasses import replace
+import re
+from typing import Any, Iterable, Mapping, Sequence
 
+from leanclient.hints import (
+    HintCheck,
+    HintOptions,
+    HintResult,
+    bounded_minimal_search,
+    extract_current_namespace,
+    extract_goal_hypotheses,
+    extract_local_declarations_with_lines,
+    normalize_fact,
+    parse_simp_facts,
+    render_simp_hint,
+)
 from leanclient.info_tree import parse_info_tree
 from leanclient.single_file_client import SingleFileClient
 
@@ -787,7 +801,29 @@ class LeanLSPClient(LSPFileManager, BaseLeanLSPClient):
         end_character: int,
         max_retries: int = 3,
         retry_delay: float = 0.001,
-    ) -> list:
+        *,
+        minimal_hint: bool = False,
+        minimum_hint: bool = False,
+        hint: bool = False,
+        return_hint: bool = False,
+        hint_options: HintOptions | None = None,
+        allowed_facts: Sequence[str] | None = None,
+        excluded_facts: Sequence[str] | None = None,
+        forbidden_facts: Sequence[str] | None = None,
+        local_facts: Sequence[str] | None = None,
+        dependencies: Mapping[str, Iterable[str]] | None = None,
+        max_kernel_requests: int | None = None,
+        max_checks: int | None = None,
+        budget: int | None = None,
+        max_queries: int | None = None,
+        include_local_context: bool | None = None,
+        hint_timeout: float | None = None,
+        tactic: str | None = None,
+        namespace: str | None = None,
+        local_facts_always_allowed: bool = False,
+        include_empty: bool = False,
+        **kwargs: Any,
+    ) -> list | HintResult:
         """Get code actions for a text range.
 
         The :guilabel:`textDocument/codeAction` method in LSP returns a list of commands that can be executed to fix or improve the code.
@@ -864,10 +900,201 @@ class LeanLSPClient(LSPFileManager, BaseLeanLSPClient):
             end_character (int): End character.
             max_retries (int): Number of times to retry if no new results were found. Defaults to 3.
             retry_delay (float): Time to wait between retries. Defaults to 0.001.
+            minimal_hint (bool): Return a bounded minimum-hint result.
+            return_hint (bool): Alias for ``minimal_hint``.
+            hint_options (HintOptions | None): Policy and budget object.
+                Explicit keyword arguments override its fields.
+            allowed_facts (list[str] | None): Auxiliary names permitted in a
+                hint.  ``None`` permits the local declarations and the
+                original suggestion.
+            excluded_facts (list[str] | None): Names that may not enter a hint,
+                directly or through ``dependencies``.
+            forbidden_facts (list[str] | None): Alias combined into
+                ``excluded_facts``.
+            local_facts (list[str] | None): Additional facts known to be in
+                the target's local context.
+            dependencies (dict[str, list[str]] | None): Course dependency
+                graph.  A fact whose transitive closure contains an excluded
+                name is not legal.
+            max_kernel_requests (int | None): Maximum number of actual kernel
+                checks.  Defaults to the hint options value (32).
+            max_checks (int | None): Alias for ``max_kernel_requests``.
+            budget (int | None): Alias for ``max_kernel_requests``.
+            include_local_context (bool | None): Discover declarations and
+                hypotheses visible at the target.  Defaults to the option
+                value, normally True.
+            hint_timeout (float | None): Inactivity timeout for each
+                diagnostics wait.
+            tactic (str | None): Base tactic used to render the hint.
+            namespace (str | None): Current namespace used to resolve short
+                names.  It is discovered from the source when omitted.
+            local_facts_always_allowed (bool): Treat discovered hypotheses as
+                part of the local context even when ``allowed_facts`` is a
+                strict declaration whitelist.
+            include_empty (bool): Also test the zero-fact ``simp only []``
+                candidate.
 
         Returns:
-            list: Code actions.
+            list | HintResult: Code actions, or their minimum-hint wrapper.
         """
+        aliases = dict(kwargs)
+
+        def take_alias(*names: str):
+            for name in names:
+                if name in aliases:
+                    return aliases.pop(name)
+            return None
+
+        def as_hint_options(value):
+            if value is None or isinstance(value, HintOptions):
+                return value
+            if isinstance(value, Mapping):
+                return HintOptions(**dict(value))
+            return value
+
+        if initial_hint_options := take_alias("hint_policy", "policy"):
+            if hint_options is None:
+                hint_options = as_hint_options(initial_hint_options)
+        hint_options = as_hint_options(hint_options)
+        minimal_hint = minimal_hint or bool(
+            take_alias(
+                "minimal",
+                "shortest",
+                "hints",
+                "with_hint",
+                "with_hints",
+                "return_minimal_hint",
+                "return_minimum_hint",
+            )
+        )
+        if allowed_facts is None:
+            allowed_facts = take_alias("allowed", "visible_facts")
+        if excluded_facts is None:
+            excluded_facts = take_alias("excluded", "forbidden")
+        if local_facts is None:
+            local_facts = take_alias("local", "local_context")
+        if dependencies is None:
+            dependencies = take_alias(
+                "deps", "dependency_graph", "dependency_map", "visibility"
+            )
+        if max_kernel_requests is None:
+            max_kernel_requests = take_alias(
+                "max_requests", "kernel_budget", "max_kernel_checks", "query_budget"
+            )
+        if hint_timeout is None:
+            hint_timeout = take_alias("timeout", "diagnostics_timeout")
+        if tactic is None:
+            tactic = take_alias("hint_tactic")
+        if namespace is None:
+            namespace = take_alias("current_namespace")
+        include_empty = include_empty or bool(take_alias("check_empty"))
+
+        if aliases:
+            unknown = ", ".join(sorted(aliases))
+            raise TypeError(f"unexpected keyword argument(s): {unknown}")
+
+        actions = self._get_code_actions_raw(
+            path,
+            start_line,
+            start_character,
+            end_line,
+            end_character,
+            max_retries,
+            retry_delay,
+        )
+
+        explicit_excluded: list[str] = []
+        if excluded_facts is not None:
+            explicit_excluded.extend(excluded_facts)
+        if forbidden_facts is not None:
+            explicit_excluded.extend(forbidden_facts)
+
+        request_budget = next(
+            (
+                value
+                for value in (max_kernel_requests, max_checks, budget, max_queries)
+                if value is not None
+            ),
+            None,
+        )
+        hint_mode = bool(
+            minimal_hint
+            or minimum_hint
+            or hint
+            or return_hint
+            or hint_options is not None
+            or request_budget is not None
+            or allowed_facts is not None
+            or excluded_facts is not None
+            or forbidden_facts is not None
+            or local_facts is not None
+            or dependencies is not None
+            or tactic is not None
+            or namespace is not None
+            or include_empty
+            or local_facts_always_allowed
+        )
+        if not hint_mode:
+            return actions
+
+        options = hint_options or HintOptions()
+        options = replace(
+            options,
+            allowed_facts=(
+                tuple(allowed_facts)
+                if allowed_facts is not None
+                else options.allowed_facts
+            ),
+            excluded_facts=(
+                tuple(explicit_excluded)
+                if excluded_facts is not None or forbidden_facts is not None
+                else options.excluded_facts
+            ),
+            local_facts=(
+                tuple(local_facts) if local_facts is not None else options.local_facts
+            ),
+            dependencies=(
+                dependencies if dependencies is not None else options.dependencies
+            ),
+            max_kernel_requests=(
+                request_budget
+                if request_budget is not None
+                else options.max_kernel_requests
+            ),
+            include_local_context=(
+                include_local_context
+                if include_local_context is not None
+                else options.include_local_context
+            ),
+            tactic=tactic if tactic is not None else options.tactic,
+            timeout=hint_timeout if hint_timeout is not None else options.timeout,
+            namespace=namespace if namespace is not None else options.namespace,
+            local_facts_always_allowed=(
+                local_facts_always_allowed
+                or options.local_facts_always_allowed
+            ),
+            include_empty=include_empty or options.include_empty,
+        )
+        return self._get_minimal_hint(
+            path,
+            start_line,
+            start_character,
+            end_line,
+            end_character,
+            actions,
+            options,
+        )
+
+    def _get_code_actions_raw(
+        self,
+        path: str,
+        start_line: int,
+        start_character: int,
+        end_line: int,
+        end_character: int,
+        max_retries: int,
+        retry_delay: float,
+    ) -> list:
         return self._send_request_retry(
             path,
             "textDocument/codeAction",
@@ -886,6 +1113,319 @@ class LeanLSPClient(LSPFileManager, BaseLeanLSPClient):
             max_retries,
             retry_delay,
         )
+
+    @staticmethod
+    def _code_action_simp_facts(action: dict) -> list[str]:
+        if not isinstance(action, dict):
+            return []
+        for text in (action.get("newText"), action.get("title")):
+            if isinstance(text, str):
+                facts = parse_simp_facts(text)
+                if facts:
+                    return facts
+        edit = action.get("edit")
+        if isinstance(edit, dict):
+            for document_change in edit.get("documentChanges", []):
+                for text_edit in document_change.get("edits", []):
+                    text = text_edit.get("newText")
+                    if isinstance(text, str):
+                        facts = parse_simp_facts(text)
+                        if facts:
+                            return facts
+            for edits in (edit.get("changes") or {}).values():
+                for text_edit in edits:
+                    text = text_edit.get("newText")
+                    if isinstance(text, str):
+                        facts = parse_simp_facts(text)
+                        if facts:
+                            return facts
+        return []
+
+    @staticmethod
+    def _replace_document_range(
+        text: str,
+        start_line: int,
+        start_character: int,
+        end_line: int,
+        end_character: int,
+        replacement: str,
+    ) -> str:
+        lines = text.splitlines(keepends=True)
+        if start_line < 0 or end_line >= len(lines):
+            raise ValueError("hint target range is outside the document")
+        start_offset = sum(len(line) for line in lines[:start_line]) + start_character
+        end_offset = sum(len(line) for line in lines[:end_line]) + end_character
+        if end_offset < start_offset:
+            raise ValueError("hint target range is reversed")
+        return text[:start_offset] + replacement + text[end_offset:]
+
+    @classmethod
+    def _visible_declarations(
+        cls, source: str, start_line: int
+    ) -> tuple[list[str], str | None]:
+        entries = extract_local_declarations_with_lines(source, start_line)
+        if not entries:
+            return [], extract_current_namespace(source, start_line)
+
+        lines = source.splitlines()
+        _, last_line = entries[-1]
+        # A declaration whose proof contains the target must not be offered as
+        # its own hint.  If another command starts before the target, however,
+        # the last declaration belonged to an earlier example/theorem.
+        between = lines[last_line + 1 : start_line]
+        command = re.compile(
+            r"^\s*(?:@\[[^\]]*\]\s*)*"
+            r"(?:(?:private|protected|noncomputable|partial|unsafe|scoped)\s+)*"
+            r"(?:theorem|lemma|def|abbrev|axiom|instance|opaque|example)\b"
+        )
+        has_new_command = any(command.match(text) for text in between)
+        if start_line < len(lines) and command.match(lines[start_line]):
+            has_new_command = True
+        names = [name for name, _ in entries]
+        if not has_new_command:
+            names = names[:-1]
+        return names, extract_current_namespace(source, start_line)
+
+    @staticmethod
+    def _suggestion_target_range(
+        action: dict | None,
+        start_line: int,
+        start_character: int,
+        end_line: int,
+        end_character: int,
+    ) -> tuple[int, int, int, int]:
+        if isinstance(action, dict):
+            edit = action.get("edit")
+            if isinstance(edit, dict):
+                for document_change in edit.get("documentChanges", []):
+                    edits = document_change.get("edits", [])
+                    candidates = edits if len(edits) > 1 else edits[:1]
+                    for text_edit in candidates:
+                        edit_range = text_edit.get("range", {})
+                        start = edit_range.get("start", {})
+                        end = edit_range.get("end", {})
+                        if not (
+                            {"line", "character"} <= start.keys()
+                            and {"line", "character"} <= end.keys()
+                        ):
+                            continue
+                        new_text = text_edit.get("newText")
+                        if len(edits) > 1:
+                            if not isinstance(new_text, str) or not parse_simp_facts(
+                                new_text
+                            ):
+                                continue
+                        return (
+                            start["line"],
+                            start["character"],
+                            end["line"],
+                            end["character"],
+                        )
+                for edits in (edit.get("changes") or {}).values():
+                    if len(edits) != 1:
+                        continue
+                    text_edit = edits[0]
+                    edit_range = text_edit.get("range", {})
+                    start = edit_range.get("start", {})
+                    end = edit_range.get("end", {})
+                    if {"line", "character"} <= start.keys() and {
+                        "line",
+                        "character",
+                    } <= end.keys():
+                        return (
+                            start["line"],
+                            start["character"],
+                            end["line"],
+                            end["character"],
+                        )
+        return start_line, start_character, end_line, end_character
+
+    def _get_minimal_hint(
+        self,
+        path: str,
+        start_line: int,
+        start_character: int,
+        end_line: int,
+        end_character: int,
+        actions: list,
+        options: HintOptions,
+    ) -> HintResult:
+        actions = list(actions or ())
+        source = self.get_file_content(path)
+        goal_result = self.get_goal(path, start_line, start_character)
+        goal_text = ""
+        if isinstance(goal_result, dict):
+            goals = goal_result.get("goals") or []
+            if goals:
+                goal_text = str(goals[0])
+            elif isinstance(goal_result.get("goal"), str):
+                goal_text = goal_result["goal"]
+        elif isinstance(goal_result, str):
+            goal_text = goal_result
+        elif isinstance(goal_result, list) and goal_result:
+            goal_text = str(goal_result[0])
+
+        suggestion_facts: list[str] = []
+        suggestion_action: dict | None = None
+        seen_suggestions: set[tuple[str, ...]] = set()
+        for action in actions:
+            facts = self._code_action_simp_facts(action)
+            if not facts:
+                continue
+            key = tuple(facts)
+            if key not in seen_suggestions:
+                seen_suggestions.add(key)
+                if suggestion_action is None:
+                    suggestion_action = action
+                    suggestion_facts = facts
+
+        discovered_local: list[str] = []
+        namespace = options.namespace
+        if options.include_local_context:
+            declarations, discovered_namespace = self._visible_declarations(
+                source, start_line
+            )
+            discovered_local.extend(declarations)
+            discovered_local.extend(extract_goal_hypotheses(goal_text))
+            if namespace is None:
+                namespace = discovered_namespace
+        elif namespace is None:
+            namespace = extract_current_namespace(source, start_line)
+
+        local = list(
+            dict.fromkeys(
+                normalize_fact(name)
+                for name in (*options.local_facts, *discovered_local)
+                if normalize_fact(name)
+            )
+        )
+
+        universe = set(suggestion_facts)
+        if options.allowed_facts is not None:
+            universe.update(options.allowed_facts)
+        universe.update(local)
+
+        target_range = self._suggestion_target_range(
+            suggestion_action,
+            start_line,
+            start_character,
+            end_line,
+            end_character,
+        )
+        line_count = len(source.splitlines(keepends=True))
+        if (
+            target_range[0] < 0
+            or target_range[2] >= line_count
+            or target_range[0] > target_range[2]
+        ):
+            target_range = (start_line, start_character, end_line, end_character)
+        original_suggestion = suggestion_facts or None
+
+        def check(facts: list[str]) -> HintCheck:
+            tactic = render_simp_hint(facts, options.tactic)
+            updated = False
+            try:
+                trial = self._replace_document_range(source, *target_range, tactic)
+                self.update_file_content(path, trial)
+                updated = True
+                report = self.get_diagnostics(
+                    path,
+                    start_line=target_range[0],
+                    end_line=target_range[2],
+                    inactivity_timeout=options.timeout,
+                )
+                diagnostics = getattr(report, "diagnostics", report)
+                errors = [
+                    str(item.get("message", ""))
+                    for item in diagnostics
+                    if item.get("severity") == 1
+                ]
+                timed_out = bool(getattr(report, "timed_out", False))
+                success = getattr(report, "success", not errors)
+                if timed_out:
+                    errors.append("diagnostics timed out")
+                closed = bool(success) and not timed_out and not errors
+                if not closed and not errors:
+                    errors.append("kernel rejected the candidate")
+                return HintCheck(facts=facts, closed=closed, errors=errors)
+            except Exception as exc:  # A failed trial is a rejected candidate.
+                return HintCheck(facts=facts, closed=False, errors=[str(exc)])
+            finally:
+                if updated:
+                    try:
+                        self.update_file_content(path, source)
+                    except Exception:
+                        pass
+
+        outcome = bounded_minimal_search(
+            sorted(universe),
+            check=check,
+            budget=options.max_kernel_requests,
+            complete_candidate=original_suggestion,
+            dependencies=options.dependencies,
+            excluded_facts=options.excluded_facts,
+            allowed_facts=options.allowed_facts,
+            namespace=namespace,
+            local_facts=local,
+            local_facts_always_allowed=options.local_facts_always_allowed,
+            include_empty=options.include_empty,
+        )
+        hint = (
+            render_simp_hint(outcome.facts, options.tactic)
+            if outcome.facts is not None and outcome.closed
+            else None
+        )
+        selected_action = suggestion_action if outcome.closed else None
+        return HintResult(
+            actions,
+            status=outcome.status,
+            hint=hint,
+            facts=outcome.facts or [],
+            optimal=outcome.optimal,
+            kernel_requests=outcome.kernel_requests,
+            budget=outcome.budget,
+            exhausted=outcome.exhausted,
+            attempts=outcome.attempts,
+            reason=outcome.reason,
+            excluded_facts=options.excluded_facts,
+            allowed_facts=options.allowed_facts,
+            local_facts=local,
+            action=selected_action,
+            verified=outcome.verified,
+        )
+
+    def get_minimal_hint(
+        self,
+        path: str,
+        start_line: int,
+        start_character: int,
+        end_line: int,
+        end_character: int,
+        **kwargs,
+    ) -> HintResult:
+        """Return the shortest kernel-checked hint allowed by the caller."""
+
+        kwargs.pop("return_hint", None)
+        return self.get_code_actions(
+            path,
+            start_line,
+            start_character,
+            end_line,
+            end_character,
+            return_hint=True,
+            **kwargs,
+        )
+
+    get_minimum_hint = get_minimal_hint
+    find_minimal_hint = get_minimal_hint
+    find_minimum_hint = get_minimal_hint
+    find_min_hint = get_minimal_hint
+    find_hint = get_minimal_hint
+    minimum_hint = get_minimal_hint
+    minimal_hint = get_minimal_hint
+    shortest_hint = get_minimal_hint
+    get_shortest_hint = get_minimal_hint
+    get_hint = get_minimal_hint
 
     def get_code_action_resolve(self, code_action: dict) -> dict:
         """Resolve a code action.

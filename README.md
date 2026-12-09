@@ -96,6 +96,32 @@ imported_by = client.get_module_imported_by(module)
 print(f"Module is imported by {len(imported_by)} other modules")
 ```
 
+### Minimum hints
+
+For a `simp?` hole, `get_minimal_hint` treats the server's suggestion as a
+candidate and kernel-checks smaller allowed fact sets.  It reports the selected
+fact count, the rendered hint, and whether minimality was actually established:
+
+```python
+hint = sfc.get_minimal_hint(
+    start_line=3,
+    start_character=2,
+    end_line=3,
+    end_character=7,
+    allowed_facts=["measured", "List.nil_append"],
+    excluded_facts=["forbidden_helper"],
+    dependencies={"measured": ["forbidden_helper"]},
+    max_kernel_requests=16,
+)
+print(hint.hint, hint.fact_count, hint.optimality)
+```
+
+`status` is `optimal`, `candidate` (a complete hint was found but the remaining
+budget could not prove optimality), `no_hint`, or `budget_exhausted`.  The
+result remains list-compatible with the underlying code actions.  Names are
+resolved in the current namespace, and an excluded name in a fact's transitive
+dependency closure makes that fact illegal.
+
 ### Implemented LSP Interactions
 
 See the [documentation](https://leanclient.readthedocs.io) for more information on:
@@ -111,6 +137,8 @@ See the [documentation](https://leanclient.readthedocs.io) for more information 
 - Locations of declarations and references.
 - Completions, completion item resolve.
 - Getting code actions, resolving them, then applying the edits.
+- Bounded minimum `simp` hints: kernel-check the shortest allowed fact set and
+  report the fact count plus whether optimality was proven.
 - Get InfoTrees of theorems (includes rudimentary parsing).
 - Module hierarchy: Get module info, imports, and reverse dependencies.
 - Interactive diagnostics and widgets (experimental).

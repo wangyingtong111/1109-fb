@@ -171,12 +171,51 @@ class SingleFileClient:
         return self.client.get_term_goal(self.file_path, line, character)
 
     def get_code_actions(
-        self, start_line: int, start_character: int, end_line: int, end_character: int
+        self,
+        start_line: int,
+        start_character: int,
+        end_line: int,
+        end_character: int,
+        **kwargs,
     ) -> list:
         """See :meth:`leanclient.client.LeanLSPClient.get_code_actions`"""
         return self.client.get_code_actions(
-            self.file_path, start_line, start_character, end_line, end_character
+            self.file_path,
+            start_line,
+            start_character,
+            end_line,
+            end_character,
+            **kwargs,
         )
+
+    def get_minimal_hint(
+        self,
+        start_line: int,
+        start_character: int,
+        end_line: int,
+        end_character: int,
+        **kwargs,
+    ):
+        """See :meth:`leanclient.client.LeanLSPClient.get_minimal_hint`"""
+        return self.client.get_minimal_hint(
+            self.file_path,
+            start_line,
+            start_character,
+            end_line,
+            end_character,
+            **kwargs,
+        )
+
+    get_minimum_hint = get_minimal_hint
+    find_minimal_hint = get_minimal_hint
+    find_minimum_hint = get_minimal_hint
+    find_min_hint = get_minimal_hint
+    find_hint = get_minimal_hint
+    minimum_hint = get_minimal_hint
+    minimal_hint = get_minimal_hint
+    shortest_hint = get_minimal_hint
+    get_shortest_hint = get_minimal_hint
+    get_hint = get_minimal_hint
 
     def get_code_action_resolve(self, code_action: dict) -> dict:
         """See :meth:`leanclient.client.LeanLSPClient.get_code_action_resolve`"""
