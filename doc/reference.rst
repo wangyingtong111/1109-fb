@@ -29,6 +29,13 @@ API reference
         :members:
         :show-inheritance:
 
+:mod:`genlib.cdc` module
+------------------------
+
+.. automodule:: migen.genlib.cdc
+        :members:
+        :show-inheritance:
+
 :mod:`genlib.sort` module
 -------------------------
 

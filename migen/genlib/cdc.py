@@ -194,9 +194,71 @@ class GrayCounter(Module):
 
 
 class GrayDecoder(Module):
-    def __init__(self, width):
+    """Gray decoder with quadrature position tracking.
+
+    For ``width == 2``, ``i`` is a two-bit Gray-coded quadrature state.
+    A legal one-phase change moves ``position`` by one count in the
+    observed direction.  A repeated state holds the position.  A
+    two-phase jump has no observable direction: it holds the position,
+    lowers ``valid`` and expands ``uncertainty`` by two counts.
+
+    ``reference`` is an independent absolute position.  Asserting
+    ``reference_valid`` (or the ``ref_valid`` alias) loads it, clears the
+    uncertainty, and makes the phase sampled on the same cycle the new
+    tracking origin.  The reference takes precedence over any phase
+    movement on that cycle.
+
+    ``ce`` defaults high and ``stall`` defaults low.  Deasserting ``ce``
+    or asserting ``stall`` freezes the published state.  ``direction`` is
+    the last confirmed direction (one for increasing position), while
+    ``direction_valid`` says whether that direction is still trustworthy.
+    ``position_min`` and ``position_max`` delimit the trusted interval.
+    ``valid`` becomes set after the first sampled phase establishes the
+    relative origin and clears after an ambiguous jump.  ``referenced``
+    records that an absolute reference has been loaded, and
+    ``absolute_valid`` requires both a valid count and a reference.
+    Every ambiguous jump pulses ``ambiguous``, every legal step pulses
+    ``step_valid``, and every accepted reference pulses
+    ``reference_accepted``.
+
+    For other widths, ``i`` and ``o`` retain the original Gray-to-binary
+    behavior; the quadrature-only outputs stay in their neutral state.
+    """
+    def __init__(self, width, position_width=16):
         self.i = Signal(width)
         self.o = Signal(width, reset_less=True)
+
+        self.reference = Signal((position_width, True))
+        self.ref = Signal((position_width, True))
+        self.reference_valid = Signal()
+        self.ref_valid = Signal()
+        self.ce = Signal(reset=1)
+        self.enable = self.ce
+        self.stall = Signal()
+
+        self.position = Signal((position_width, True))
+        self.direction = Signal()
+        self.direction_valid = Signal()
+        self.valid = Signal()
+        self.known = self.valid
+        self.position_valid = self.valid
+        self.referenced = Signal()
+        self.has_reference = self.referenced
+        self.absolute_valid = Signal()
+        self.absolute_known = self.absolute_valid
+        self.unreferenced = Signal()
+        self.uncertainty = Signal(position_width)
+        self.position_min = Signal((position_width + 1, True))
+        self.position_max = Signal((position_width + 1, True))
+        self.position_low = self.position_min
+        self.position_high = self.position_max
+        self.uncertain = Signal()
+        self.invalid = self.uncertain
+        self.ambiguous = Signal()
+        self.gap = self.ambiguous
+        self.step_valid = Signal()
+        self.reference_accepted = Signal()
+        self.ref_accepted = self.reference_accepted
 
         # # #
 
@@ -204,7 +266,86 @@ class GrayDecoder(Module):
         self.comb += o_comb[-1].eq(self.i[-1])
         for i in reversed(range(width-1)):
             self.comb += o_comb[i].eq(o_comb[i+1] ^ self.i[i])
-        self.sync += self.o.eq(o_comb)
+        update = self.ce & ~self.stall
+        self.sync += If(update, self.o.eq(o_comb))
+
+        if width != 2:
+            self.comb += [
+                self.position.eq(0),
+                self.direction.eq(0),
+                self.direction_valid.eq(0),
+                self.valid.eq(0),
+                self.referenced.eq(0),
+                self.absolute_valid.eq(0),
+                self.unreferenced.eq(1),
+                self.uncertainty.eq(0),
+                self.position_min.eq(0),
+                self.position_max.eq(0),
+                self.uncertain.eq(0),
+                self.ambiguous.eq(0),
+                self.step_valid.eq(0),
+                self.reference_accepted.eq(0)
+            ]
+            return
+
+        prev_phase = Signal(2)
+        primed = Signal()
+        delta = Signal(2)
+        max_uncertainty = 2**position_width - 1
+        uncertainty_limit = max_uncertainty - 2
+
+        self.comb += [
+            delta.eq(o_comb - prev_phase),
+            self.position_min.eq(self.position - self.uncertainty),
+            self.position_max.eq(self.position + self.uncertainty),
+            self.uncertain.eq(~self.valid),
+            self.absolute_valid.eq(self.valid & self.referenced),
+            self.unreferenced.eq(~self.referenced)
+        ]
+
+        reference_load = self.reference_valid | self.ref_valid
+        reference_value = self.reference + self.ref
+        legal_step = (delta == 1) | (delta == 3)
+
+        self.sync += [
+            If(update,
+                If(reference_load,
+                    self.position.eq(reference_value),
+                    self.uncertainty.eq(0),
+                    self.valid.eq(1),
+                    self.referenced.eq(1),
+                    self.direction_valid.eq(0),
+                    prev_phase.eq(o_comb),
+                    primed.eq(1)
+                ).Elif(~primed,
+                    prev_phase.eq(o_comb),
+                    primed.eq(1),
+                    self.valid.eq(1)
+                ).Else(
+                    prev_phase.eq(o_comb),
+                    If(delta == 1,
+                        self.position.eq(self.position + 1),
+                        self.direction.eq(1),
+                        self.direction_valid.eq(1)
+                    ).Elif(delta == 3,
+                        self.position.eq(self.position - 1),
+                        self.direction.eq(0),
+                        self.direction_valid.eq(1)
+                    ).Elif(delta == 2,
+                        self.valid.eq(0),
+                        self.direction_valid.eq(0),
+                        If(self.uncertainty <= uncertainty_limit,
+                            self.uncertainty.eq(self.uncertainty + 2)
+                        ).Else(
+                            self.uncertainty.eq(max_uncertainty)
+                        )
+                    )
+                ),
+                self.ambiguous.eq(update & ~reference_load & primed & (delta == 2)),
+                self.step_valid.eq(update & ~reference_load & primed & legal_step),
+                self.reference_accepted.eq(reference_load)
+            )
+        ]
 
 
 class ElasticBuffer(Module):
