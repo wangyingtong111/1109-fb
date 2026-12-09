@@ -63,6 +63,14 @@ class DocState:
         self._lines = text.splitlines()
         self.barrier_version = None
         self.dependency_rebuild_attempted = False
+        # Diagnostics belong to the previous version.  Keep them only for the
+        # version they were published for: an incremental publish for the new
+        # text must start from an empty list, otherwise a clean trial can
+        # inherit an earlier trial's errors (or vice versa).
+        self.diagnostics = []
+        self.diagnostics_version = None
+        self.processing = []
+        self.fatal_error = False
 
     def touch(self) -> None:
         self.last_used = time.monotonic()

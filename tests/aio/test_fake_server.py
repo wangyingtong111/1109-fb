@@ -728,6 +728,29 @@ def test_docstate_appends_incremental_diagnostics_and_resets():
     assert doc.diagnostics == [replacement]
 
 
+def test_docstate_clears_incremental_diagnostics_for_new_text():
+    """A new document version must not inherit the previous version's
+    diagnostics when the server publishes incrementally."""
+    from leanclient.aio.document import DocState
+
+    doc = DocState(path="Foo.lean", uri="file:///Foo.lean", text="v1")
+    previous = {"message": "previous version error"}
+    doc.on_publish_diagnostics({"version": 1, "diagnostics": [previous]})
+    assert doc.diagnostics == [previous]
+
+    doc.replace_text("v2")
+    doc.version = 2
+    assert doc.diagnostics == []
+    assert doc.diagnostics_version is None
+    assert doc.barrier_version is None
+
+    current = {"message": "current version error"}
+    doc.on_publish_diagnostics(
+        {"version": 2, "isIncremental": True, "diagnostics": [current]}
+    )
+    assert doc.diagnostics == [current]
+
+
 def test_docstate_caches_lines_until_text_changes():
     from leanclient.aio.document import DocState
 
@@ -741,6 +764,70 @@ def test_docstate_caches_lines_until_text_changes():
     assert doc.lines() == ["three"]
     assert doc.lines() is not first
     assert doc.barrier_version is None
+
+
+def test_scratch_pool_indexes_results_and_accepts_per_trial_goals(tmp_path: Path):
+    """Batch trials keep their own index/body and arbitrary read position.
+
+    A shared goal position and a per-trial list are both valid; the returned
+    results are ordered and self-describing even when bodies repeat.
+    """
+    from leanclient.aio import ScratchPool
+
+    async def run():
+        client = AsyncLeanLSPClient(
+            str(_project(tmp_path)),
+            server_command=[sys.executable, FAKE, "happy"],
+        )
+        await client.start()
+        pool = ScratchPool(client, header="import Lean\n", size=2)
+        bodies = [
+            "def a := 0\n",
+            "def b := 0\n",
+            "def a := 0\n",
+            "def c := 0\n",
+        ]
+        results = await pool.run_many(
+            bodies, want_goal_at=[(0, 0), (1, 0), (0, 0), (1, 0)]
+        )
+        assert [result.index for result in results] == [0, 1, 2, 3]
+        assert [result.body for result in results] == bodies
+        assert all(result.slot is not None for result in results)
+
+        shared = await pool.run_many(bodies, want_goal_at=(0, 0))
+        assert [result.index for result in shared] == [0, 1, 2, 3]
+        assert [result.body for result in shared] == bodies
+        await pool.close()
+        await client.close()
+
+    asyncio.run(run())
+
+
+def test_scratch_pool_two_hundred_short_trials_keep_order(tmp_path: Path):
+    """The local batch path stays fast and preserves index/result pairing."""
+    import time
+
+    from leanclient.aio import ScratchPool
+
+    async def run():
+        client = AsyncLeanLSPClient(
+            str(_project(tmp_path)),
+            server_command=[sys.executable, FAKE, "happy"],
+        )
+        await client.start()
+        pool = ScratchPool(client, header="import Lean\n", size=4)
+        bodies = [f"def q{i} := {i}\n" for i in range(200)]
+        started = time.perf_counter()
+        results = await pool.run_many(bodies)
+        elapsed = time.perf_counter() - started
+
+        assert elapsed < 12.0
+        assert [result.index for result in results] == list(range(200))
+        assert [result.body for result in results] == bodies
+        await pool.close()
+        await client.close()
+
+    asyncio.run(run())
 
 
 def test_unsupported_toolchain_rejected(tmp_path: Path):

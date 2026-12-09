@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Optional, cast
 
 from .client import AsyncLeanLSPClient, DiagnosticsReport, GoalResult
 
@@ -26,6 +26,11 @@ class TrialResult:
     goal: Optional[GoalResult] = None
     # Diagnostics with lines re-based so line 0 = first line of `body`.
     body_diagnostics: list[dict] = field(default_factory=list)
+    # Position of this trial in the batch that produced it, so results remain
+    # traceable even when the same body/diagnostics occurs more than once.
+    index: int = 0
+    # Scratch slot (virtual document path) that ran the trial.
+    slot: Optional[str] = None
 
 
 class ScratchPool:
@@ -63,6 +68,7 @@ class ScratchPool:
         body: str,
         want_goal_at: Optional[tuple[int, int]] = None,
         timeout: Optional[float] = None,
+        index: int = 0,
     ) -> TrialResult:
         """Check ``header + body``; return diagnostics (and optionally a goal).
 
@@ -95,7 +101,12 @@ class ScratchPool:
                 shifted = _shift_diag(d, -self._header_lines)
                 body_diags.append(shifted)
             return TrialResult(
-                body=body, diagnostics=report, goal=goal, body_diagnostics=body_diags
+                body=body,
+                diagnostics=report,
+                goal=goal,
+                body_diagnostics=body_diags,
+                index=index,
+                slot=path,
             )
         finally:
             self._free.put_nowait(path)
@@ -105,6 +116,7 @@ class ScratchPool:
         text: str,
         want_goal_at: Optional[tuple[int, int]] = None,
         timeout: Optional[float] = None,
+        index: int = 0,
     ) -> TrialResult:
         """Check a complete document (its own imports included).
 
@@ -129,6 +141,8 @@ class ScratchPool:
                 diagnostics=report,
                 goal=goal,
                 body_diagnostics=list(report.items),
+                index=index,
+                slot=path,
             )
         finally:
             self._free.put_nowait(path)
@@ -136,15 +150,28 @@ class ScratchPool:
     async def run_many(
         self,
         bodies: list[str],
-        want_goal_at: Optional[tuple[int, int]] = None,
+        want_goal_at: Optional[
+            tuple[int, int] | list[Optional[tuple[int, int]]]
+        ] = None,
         timeout: Optional[float] = None,
     ) -> list[TrialResult]:
-        """Run several trials; parallelism = pool size."""
+        """Run several trials; parallelism = pool size.
+
+        ``want_goal_at`` may be one position applied to every body, or a
+        per-body list of positions.  Results are returned in input order and
+        carry their own ``index``/``slot`` so duplicates cannot be confused.
+        """
+        goals = _per_item_goals(want_goal_at, len(bodies))
         return list(
             await asyncio.gather(
                 *(
-                    self.run(b, want_goal_at=want_goal_at, timeout=timeout)
-                    for b in bodies
+                    self.run(
+                        body,
+                        want_goal_at=goal,
+                        timeout=timeout,
+                        index=index,
+                    )
+                    for index, (body, goal) in enumerate(zip(bodies, goals))
                 )
             )
         )
@@ -156,12 +183,17 @@ class ScratchPool:
         timeout: Optional[float] = None,
     ) -> list[TrialResult]:
         """Check several complete documents; parallelism = pool size."""
-        goals = want_goal_at or [None] * len(texts)
+        goals = _per_item_goals(want_goal_at, len(texts), per_item_only=True)
         return list(
             await asyncio.gather(
                 *(
-                    self.run_text(t, want_goal_at=g, timeout=timeout)
-                    for t, g in zip(texts, goals)
+                    self.run_text(
+                        text,
+                        want_goal_at=goal,
+                        timeout=timeout,
+                        index=index,
+                    )
+                    for index, (text, goal) in enumerate(zip(texts, goals))
                 )
             )
         )
@@ -190,3 +222,30 @@ def _shift_diag(diag: dict, delta_lines: int) -> dict:
                 },
             }
     return out
+
+
+def _per_item_goals(
+    want_goal_at: Optional[tuple[int, int] | list[Optional[tuple[int, int]]]],
+    count: int,
+    per_item_only: bool = False,
+) -> list[Optional[tuple[int, int]]]:
+    """Normalize a shared or per-item goal position list."""
+    if want_goal_at is None:
+        return [None] * count
+    if isinstance(want_goal_at, tuple) and len(want_goal_at) == 2:
+        if all(isinstance(value, int) for value in want_goal_at):
+            return [cast(tuple[int, int], want_goal_at)] * count
+    if (
+        not per_item_only
+        and isinstance(want_goal_at, list)
+        and len(want_goal_at) == 2
+        and all(isinstance(value, int) for value in want_goal_at)
+    ):
+        # Accept a plain [line, col] pair as well as a (line, col) tuple.
+        pair = cast(list[int], want_goal_at)
+        return [(pair[0], pair[1])] * count
+
+    goals = cast(list[Optional[tuple[int, int]]], list(want_goal_at))
+    if len(goals) != count:
+        raise ValueError(f"want_goal_at has {len(goals)} entries for {count} trials")
+    return goals

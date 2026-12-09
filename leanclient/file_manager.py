@@ -211,6 +211,8 @@ class LSPFileManager(BaseLeanLSPClient):
             uri = msg["params"]["uri"]
             diagnostics = msg["params"]["diagnostics"]
             diag_version = msg["params"].get("version", -2)
+            if diag_version is None:
+                diag_version = -2  # untagged notification
 
             path = self._uri_to_local(uri)
             needs_rebuild = False
@@ -218,6 +220,12 @@ class LSPFileManager(BaseLeanLSPClient):
             with self._close_condition:
                 state = self.opened_files.get(path)
                 if state is None:
+                    return
+
+                # Notifications for a version older than the text we sent
+                # describe a previous document state.  Accepting them would
+                # let a stale clean/error result overwrite the current one.
+                if diag_version >= 0 and diag_version < state.version:
                     return
 
                 # Only update if diagnostics version is current or newer
@@ -277,7 +285,9 @@ class LSPFileManager(BaseLeanLSPClient):
 
         def handle_file_progress(msg):
             """Handle $/lean/fileProgress notifications."""
-            uri = msg["params"]["textDocument"]["uri"]
+            text_document = msg["params"]["textDocument"]
+            uri = text_document["uri"]
+            progress_version = text_document.get("version")
             processing = msg["params"]["processing"]
 
             path = self._uri_to_local(uri)
@@ -286,6 +296,12 @@ class LSPFileManager(BaseLeanLSPClient):
                 # Only update if file is still open
                 state = self.opened_files.get(path)
                 if state is None:
+                    return
+                if (
+                    progress_version is not None
+                    and progress_version >= 0
+                    and progress_version < state.version
+                ):
                     return
 
                 # Store current processing ranges for line range completion
