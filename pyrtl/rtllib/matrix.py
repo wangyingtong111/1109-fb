@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+import math
 from functools import reduce
 
 from pyrtl import (
@@ -12,6 +13,7 @@ from pyrtl import (
     formatted_str_to_val,
     select,
 )
+from pyrtl.corecircuits import signed_add, signed_mult, signed_sub
 from pyrtl.rtllib.multipliers import fused_multiply_adder
 from pyrtl.wire import WireVectorLike
 
@@ -31,7 +33,7 @@ class Matrix:
         rows: int,
         columns: int,
         bits: int,
-        signed: bool = False,  # noqa: ARG002
+        signed: bool = False,
         value: WireVector | list[list[WireVectorLike]] = None,
         max_bits: int = 64,
     ):
@@ -41,7 +43,11 @@ class Matrix:
         :param columns: The number of columns in the matrix. Must be greater than 0.
         :param bits: The number of bits per :class:`.WireVector` matrix element. Must be
             greater than 0.
-        :param signed: Currently not supported (will be added in the future).
+        :param signed: Whether the matrix elements are interpreted as two's-complement
+            signed integers. The sign convention is a property of the ``Matrix``
+            itself, so views of the same data (such as :meth:`transpose`) keep it, and
+            arithmetic such as :meth:`__matmul__` produces the mathematically complete
+            signed result. Defaults to ``False`` (unsigned).
         :param value: The value you want to initialize the ``Matrix`` to. If a
             :class:`.WireVector`, must be of size ``rows * columns * bits``. If a
             :class:`list`, must have ``rows`` rows and ``columns`` columns, and every
@@ -84,6 +90,13 @@ class Matrix:
             raise PyrtlError(msg)
         if bits <= 0:
             msg = f'Bits cannot be negative or zero, instead "{bits}" was passed'
+            raise PyrtlError(msg)
+
+        if not isinstance(signed, bool):
+            msg = (
+                f'Signed must be of type bool, instead "{signed}" was passed of type '
+                f"{type(signed)}"
+            )
             raise PyrtlError(msg)
 
         if max_bits is not None and bits > max_bits:
@@ -132,7 +145,7 @@ class Matrix:
         self.columns = columns
         self._bits = bits
         self.bits = bits
-        self.signed = False
+        self.signed = signed
         self.max_bits = max_bits
 
     @property
@@ -193,7 +206,10 @@ class Matrix:
         """
         :return: A ``Matrix`` representing the transpose of ``self``.
         """
-        result = Matrix(self.columns, self.rows, self.bits, max_bits=self.max_bits)
+        result = Matrix(
+            self.columns, self.rows, self.bits, signed=self.signed,
+            max_bits=self.max_bits,
+        )
         for i in range(result.rows):
             for j in range(result.columns):
                 result[i, j] = self[j, i]
@@ -204,7 +220,10 @@ class Matrix:
 
         :return: A ``Matrix`` with all row and column indices reversed.
         """
-        result = Matrix(self.rows, self.columns, self.bits, max_bits=self.max_bits)
+        result = Matrix(
+            self.rows, self.columns, self.bits, signed=self.signed,
+            max_bits=self.max_bits,
+        )
         for i in range(self.rows):
             for j in range(self.columns):
                 result[i, j] = self[self.rows - 1 - i, self.columns - 1 - j]
@@ -544,6 +563,7 @@ class Matrix:
             self.rows,
             self.columns,
             self.bits,
+            signed=self.signed,
             value=self.to_wirevector(),
             max_bits=self.max_bits,
         )
@@ -588,11 +608,20 @@ class Matrix:
         if other.bits > new_bits:
             new_bits = other.bits
 
-        result = Matrix(self.rows, self.columns, new_bits + 1, max_bits=self.max_bits)
+        result = Matrix(
+            self.rows,
+            self.columns,
+            new_bits + 1,
+            signed=self.signed,
+            max_bits=self.max_bits,
+        )
 
         for i in range(result.rows):
             for j in range(result.columns):
-                result[i, j] = self[i, j] + other[i, j]
+                if self.signed:
+                    result[i, j] = signed_add(self[i, j], other[i, j])
+                else:
+                    result[i, j] = self[i, j] + other[i, j]
         return result
 
     def __isub__(self, other: Matrix) -> Matrix:
@@ -644,12 +673,20 @@ class Matrix:
         if other.bits > new_bits:
             new_bits = other.bits
 
-        result = Matrix(self.rows, self.columns, new_bits, max_bits=self.max_bits)
+        # A signed difference needs one more bit than the widest operand to represent
+        # every possible result (for example, max - min).
+        result = Matrix(
+            self.rows,
+            self.columns,
+            new_bits + 1 if self.signed else new_bits,
+            signed=self.signed,
+            max_bits=self.max_bits,
+        )
 
         for i in range(result.rows):
             for j in range(result.columns):
                 if self.signed:
-                    result[i, j] = self[i, j] - other[i, j]
+                    result[i, j] = signed_sub(self[i, j], other[i, j])
                 else:
                     result[i, j] = select(
                         self[i, j] > other[i, j], self[i, j] - other[i, j], Const(0)
@@ -702,11 +739,19 @@ class Matrix:
             msg = f"Expecting a Matrix or WireVector got {type(other)} instead"
             raise PyrtlError(msg)
 
-        result = Matrix(self.rows, self.columns, bits, max_bits=self.max_bits)
+        signed = self.signed or (isinstance(other, Matrix) and other.signed)
+
+        result = Matrix(
+            self.rows, self.columns, bits, signed=signed, max_bits=self.max_bits
+        )
 
         for i in range(self.rows):
             for j in range(self.columns):
-                if isinstance(other, Matrix):
+                if signed:
+                    result[i, j] = signed_mult(
+                        self[i, j], other[i, j] if isinstance(other, Matrix) else other
+                    )
+                elif isinstance(other, Matrix):
                     result[i, j] = self[i, j] * other[i, j]
                 else:
                     result[i, j] = self[i, j] * other
@@ -748,10 +793,17 @@ class Matrix:
             )
             raise PyrtlError(msg)
 
+        signed = self.signed or other.signed
+
+        # Each output element is the complete dot product of self.columns products of
+        # (self.bits + other.bits) bits each, so the accumulation needs exactly
+        # ceil(log2(self.columns)) additional bits, even when the inner dimension is
+        # not a power of two.
         result = Matrix(
             self.rows,
             other.columns,
-            self.columns * other.rows * (self.bits + other.bits),
+            self.bits + other.bits + math.ceil(math.log2(self.columns)),
+            signed=signed,
             max_bits=self.max_bits,
         )
 
@@ -759,7 +811,7 @@ class Matrix:
             for j in range(other.columns):
                 for k in range(self.columns):
                     result[i, j] = fused_multiply_adder(
-                        self[i, k], other[k, j], result[i, j], signed=self.signed
+                        self[i, k], other[k, j], result[i, j], signed=signed
                     )
 
         return result
@@ -1043,9 +1095,6 @@ def sum(
     :return: A :class:`.WireVector` or ``Matrix`` representing the sum.
     """
 
-    def sum_2(first, second):
-        return first + second
-
     if isinstance(matrix, WireVector):
         return matrix
 
@@ -1055,6 +1104,11 @@ def sum(
             "instead"
         )
         raise PyrtlError(msg)
+
+    def sum_2(first, second):
+        if matrix.signed:
+            return signed_add(first, second)
+        return first + second
 
     if not isinstance(bits, int) and bits is not None:
         msg = f"error: expecting an int/None for bits, got {type(bits)} instead"
@@ -1366,6 +1420,10 @@ def dot(first: Matrix, second: Matrix) -> Matrix:
     if (first.rows == 1 and first.columns == 1) or (
         second.rows == 1 and second.columns == 1
     ):
+        if first.signed or second.signed:
+            # first[:, :] on a 1x1 matrix is a plain WireVector, so the sign
+            # convention of the matrices must be applied explicitly here.
+            return signed_mult(first[0, 0], second[0, 0])
         return first[:, :] * second[:, :]
 
     # Second case when it is Inner Product
@@ -1437,7 +1495,8 @@ def hstack(*matrices: Matrix) -> Matrix:
     new_cols = builtins.sum(m.columns for m in matrices)
     new_bits = builtins.max(m.bits for m in matrices)
     new_max_bits = builtins.max(m.max_bits for m in matrices)
-    new = Matrix(new_rows, new_cols, new_bits, max_bits=new_max_bits)
+    new = Matrix(new_rows, new_cols, new_bits, signed=new_signed,
+                 max_bits=new_max_bits)
 
     new_c = 0
     for matrix in matrices:
@@ -1504,7 +1563,8 @@ def vstack(*matrices: Matrix) -> Matrix:
     new_rows = builtins.sum(m.rows for m in matrices)
     new_bits = builtins.max(m.bits for m in matrices)
     new_max_bits = builtins.max(m.max_bits for m in matrices)
-    new = Matrix(new_rows, new_cols, new_bits, max_bits=new_max_bits)
+    new = Matrix(new_rows, new_cols, new_bits, signed=new_signed,
+                 max_bits=new_max_bits)
 
     new_r = 0
     for matrix in matrices:

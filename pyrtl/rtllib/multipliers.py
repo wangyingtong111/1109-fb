@@ -338,9 +338,10 @@ def fused_multiply_adder(
     :param mult_A: Input wire for the multiplication.
     :param mult_B: Input wire for the multiplication.
     :param add: Input wire for the addition.
-    :param signed: Currently not supported (will be added in the future) The default
-        will likely be changed to ``True``, so if you want the smallest set of wires in
-        the future, specify this as ``False``.
+    :param signed: When ``True``, all inputs are interpreted as two's-complement
+        signed integers, and the result is the two's-complement representation of the
+        exact mathematical value of ``mult_A * mult_B + add``. When ``False``, all
+        inputs are treated as unsigned integers.
     :param reducer: (advanced) The tree reducer to use. See
         :func:`~.adders.dada_reducer` and :func:`~.adders.wallace_reducer`.
     :param adder_func: (advanced) The adder to use to add the two results at the end.
@@ -356,7 +357,7 @@ def fused_multiply_adder(
 def generalized_fma(
     mult_pairs: list[tuple[pyrtl.WireVector, pyrtl.WireVector]],
     add_wires: list[pyrtl.WireVector],
-    signed: bool = False,  # noqa: ARG001
+    signed: bool = False,
     reducer: Callable = adders.wallace_reducer,
     adder_func: Callable = adders.kogge_stone,
 ) -> pyrtl.WireVector:
@@ -393,15 +394,19 @@ def generalized_fma(
     :param add_wires: Either ``None`` (if there are no individual items to add other
         than the ``mult_pairs`` products), or a list of wires to add on top of the
         result of the pair multiplication.
-    :param signed: Currently not supported (will be added in the future) The default
-        will likely be changed to ``True``, so if you want the smallest set of wires in
-        the future, specify this as ``False``.
+    :param signed: When ``True``, all inputs are interpreted as two's-complement
+        signed integers, and the result is the two's-complement representation of the
+        exact mathematical sum of all products and addends. When ``False``, all inputs
+        are treated as unsigned integers.
     :param reducer: (advanced) The tree reducer to use. See
         :func:`~.adders.dada_reducer` and :func:`~.adders.wallace_reducer`.
     :param adder_func: (advanced) The adder to use to add the two results at the end.
 
     :return: The result :class:`.WireVector`.
     """
+    if signed:
+        return _signed_generalized_fma(mult_pairs, add_wires, reducer, adder_func)
+
     # first need to figure out the max length
     if mult_pairs:  # Need to deal with the case when it is empty
         mult_max = max(len(m[0]) + len(m[1]) - 1 for m in mult_pairs)
@@ -429,3 +434,84 @@ def generalized_fma(
         math.log2(len(add_wires) + len(mult_pairs))
     )
     return reducer(bits, result_bitwidth, adder_func)
+
+
+def _signed_generalized_fma(
+    mult_pairs: list[tuple[pyrtl.WireVector, pyrtl.WireVector]],
+    add_wires: list[pyrtl.WireVector],
+    reducer: Callable = adders.wallace_reducer,
+    adder_func: Callable = adders.kogge_stone,
+) -> pyrtl.WireVector:
+    """Signed counterpart of :func:`generalized_fma`.
+
+    Every product and addend is decomposed into positive and negative weighted bits
+    (Baugh-Wooley decomposition): a two's-complement number is the sum of its low bits
+    minus its sign bit's weight, so each product splits into one positive partial
+    product array and one negative partial product array. All positive bits are reduced
+    with a single shared reduction tree, all negative bits with a second one, and the
+    two totals are combined with a single subtraction. This keeps the number of
+    reduction trees at two, no matter how many multiplication pairs are in flight, and
+    bounds every intermediate by the actual accumulation width.
+    """
+    mult_pairs = mult_pairs or []
+    add_wires = add_wires or []
+
+    num_items = len(mult_pairs) + len(add_wires)
+    if num_items == 0:
+        msg = "generalized_fma needs at least one mult pair or add wire"
+        raise pyrtl.PyrtlError(msg)
+
+    # A signed product of an n-bit and an m-bit number fits in n + m bits, and a
+    # signed addend fits in its own bitwidth. Summing num_items such values needs at
+    # most ceil(log2(num_items)) additional bits.
+    item_bitwidth = 0
+    if mult_pairs:
+        item_bitwidth = max(len(mult_a) + len(mult_b) for mult_a, mult_b in mult_pairs)
+    if add_wires:
+        item_bitwidth = max(item_bitwidth, max(len(wire) for wire in add_wires))
+    result_bitwidth = item_bitwidth + math.ceil(math.log2(num_items))
+
+    pos_bits = [[] for _ in range(result_bitwidth)]
+    neg_bits = [[] for _ in range(result_bitwidth)]
+
+    for mult_a, mult_b in mult_pairs:
+        a_sign_loc = len(mult_a) - 1
+        b_sign_loc = len(mult_b) - 1
+        for i, bit_a in enumerate(mult_a):
+            for j, bit_b in enumerate(mult_b):
+                # The partial product bit is negative when exactly one of the two
+                # operand sign bits participates in it.
+                if (i == a_sign_loc) != (j == b_sign_loc):
+                    neg_bits[i + j].append(bit_a & bit_b)
+                else:
+                    pos_bits[i + j].append(bit_a & bit_b)
+
+    for wire in add_wires:
+        sign_loc = len(wire) - 1
+        for bit_loc, bit in enumerate(wire):
+            if bit_loc == sign_loc:
+                neg_bits[bit_loc].append(bit)
+            else:
+                pos_bits[bit_loc].append(bit)
+
+    def reduce_columns(bits):
+        if not any(bits):
+            return pyrtl.Const(0, result_bitwidth)
+        # The reducers cannot handle empty columns, so pad them with constant zero
+        # bits, which does not change the total.
+        for column in bits:
+            if not column:
+                column.append(pyrtl.Const(0, 1))
+        if all(len(column) <= 1 for column in bits):
+            # The reducers' final adder needs a column with two entries to work on.
+            bits[0].append(pyrtl.Const(0, 1))
+        return reducer(bits, result_bitwidth, adder_func).zero_extended(
+            result_bitwidth
+        )
+
+    pos_sum = reduce_columns(pos_bits)
+    neg_sum = reduce_columns(neg_bits)
+    # Both sums are exact (each is strictly less than 2**result_bitwidth), so their
+    # difference taken mod 2**result_bitwidth is the two's-complement encoding of the
+    # exact mathematical result.
+    return (pos_sum - neg_sum)[:result_bitwidth]

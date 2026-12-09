@@ -3166,5 +3166,205 @@ class TestHelpers(unittest.TestCase):
             Matrix.list_to_int([[3]], 0)
 
 
+class TestMatrixSigned(MatrixTestBase):
+    def setUp(self):
+        pyrtl.reset_working_block()
+
+    def check_signed_against_expected(self, result, expected_output):
+        output = pyrtl.Output(name="output")
+        if isinstance(result, pyrtl.WireVector):
+            output <<= result
+        else:
+            output <<= result.to_wirevector()
+
+        sim = pyrtl.Simulation()
+        sim.step()
+
+        if isinstance(result, pyrtl.WireVector):
+            self.assertEqual(
+                pyrtl.val_to_signed_integer(sim.inspect("output"), result.bitwidth),
+                expected_output,
+            )
+        else:
+            given_output = Matrix.matrix_wv_to_list(
+                sim.inspect("output"), result.rows, result.columns, result.bits
+            )
+            for r in range(result.rows):
+                for c in range(result.columns):
+                    self.assertEqual(
+                        pyrtl.val_to_signed_integer(given_output[r][c], result.bits),
+                        expected_output[r][c],
+                    )
+
+    def test_signed_init(self):
+        matrix = Matrix.Matrix(2, 2, 4, signed=True)
+        self.assertTrue(matrix.signed)
+        matrix = Matrix.Matrix(2, 2, 4)
+        self.assertFalse(matrix.signed)
+
+    def test_signed_init_fail_string(self):
+        with self.assertRaises(pyrtl.PyrtlError):
+            Matrix.Matrix(2, 2, 4, signed="true")
+
+    def test_signed_views_preserve_signed(self):
+        matrix = Matrix.Matrix(2, 3, 4, signed=True, value=[[-1, 2, -3], [4, -5, 6]])
+        self.assertTrue(matrix.transpose().signed)
+        self.assertTrue(reversed(matrix).signed)
+        self.assertTrue(matrix.copy().signed)
+        self.assertTrue(matrix[0:2, 0:2].signed)
+        self.assertTrue(matrix[1].signed)
+        self.assertTrue(matrix.reshape(3, 2).signed)
+        self.assertTrue(matrix.flatten().signed)
+
+    def test_unsigned_views_stay_unsigned(self):
+        matrix = Matrix.Matrix(2, 3, 4, value=[[1, 2, 3], [4, 5, 6]])
+        self.assertFalse(matrix.transpose().signed)
+        self.assertFalse(matrix.copy().signed)
+        self.assertFalse(matrix[0:2, 0:2].signed)
+
+    def test_signed_hstack_vstack(self):
+        m1 = Matrix.Matrix(1, 2, bits=4, signed=True, value=[[-1, 2]])
+        m2 = Matrix.Matrix(1, 2, bits=4, signed=True, value=[[3, -4]])
+        self.assertTrue(Matrix.hstack(m1, m2).signed)
+        self.assertTrue(Matrix.vstack(m1, m2).signed)
+        with self.assertRaises(pyrtl.PyrtlError):
+            Matrix.hstack(m1, Matrix.Matrix(1, 2, bits=4))
+        with self.assertRaises(pyrtl.PyrtlError):
+            Matrix.vstack(m1, Matrix.Matrix(1, 2, bits=4))
+
+    def test_signed_add(self):
+        m1 = Matrix.Matrix(1, 2, 4, signed=True, value=[[-8, 7]])
+        m2 = Matrix.Matrix(1, 2, 4, signed=True, value=[[-8, 7]])
+        result = m1 + m2
+        self.assertTrue(result.signed)
+        self.check_signed_against_expected(result, [[-16, 14]])
+
+    def test_signed_sub_no_floor(self):
+        m1 = Matrix.Matrix(1, 2, 4, signed=True, value=[[-8, 7]])
+        m2 = Matrix.Matrix(1, 2, 4, signed=True, value=[[7, -8]])
+        result = m1 - m2
+        self.assertTrue(result.signed)
+        self.check_signed_against_expected(result, [[-15, 15]])
+
+    def test_signed_elementwise_multiply(self):
+        m1 = Matrix.Matrix(1, 2, 4, signed=True, value=[[-2, 3]])
+        m2 = Matrix.Matrix(1, 2, 4, signed=True, value=[[3, -4]])
+        result = m1 * m2
+        self.assertTrue(result.signed)
+        self.check_signed_against_expected(result, [[-6, -12]])
+
+    def matmul_signed(self, first_vals, bits1, second_vals, bits2, expected=None):
+        rows1, columns1 = len(first_vals), len(first_vals[0])
+        rows2, columns2 = len(second_vals), len(second_vals[0])
+        first = Matrix.Matrix(rows1, columns1, bits1, signed=True, value=first_vals)
+        second = Matrix.Matrix(rows2, columns2, bits2, signed=True, value=second_vals)
+        result = first @ second
+        self.assertTrue(result.signed)
+        self.assertEqual(result.rows, rows1)
+        self.assertEqual(result.columns, columns2)
+        if expected is None:
+            expected = [
+                [
+                    sum(
+                        first_vals[i][k] * second_vals[k][j]
+                        for k in range(columns1)
+                    )
+                    for j in range(columns2)
+                ]
+                for i in range(rows1)
+            ]
+        self.check_signed_against_expected(result, expected)
+        return result
+
+    def test_signed_matmul_basic(self):
+        self.matmul_signed(
+            [[-1, 2], [3, -4]], 5, [[5, -6], [-7, 8]], 5,
+            [[-19, 22], [43, -50]],
+        )
+
+    def test_signed_matmul_non_square(self):
+        self.matmul_signed(
+            [[-1, 2, -3], [4, -5, 6]],
+            4,
+            [[7, -8, 9, -10], [-11, 12, -13, 14], [15, -16, 15, -14]],
+            5,
+        )
+
+    def test_signed_matmul_different_bits(self):
+        self.matmul_signed(
+            [[-8, 7], [-6, 5]], 4, [[-16, 15], [14, -13]], 6
+        )
+
+    def test_signed_matmul_tail_not_power_of_two(self):
+        # inner dimension of 5 exercises the non-power-of-two accumulation width
+        first = [[-8, 7, -6, 5, -4]]
+        second = [[3], [-2], [1], [-8], [7]]
+        self.matmul_signed(first, 4, second, 4)
+
+    def test_signed_matmul_max_magnitude(self):
+        # every product is min * min, the largest possible positive product
+        result = self.matmul_signed([[-8, -8, -8]], 4, [[-8], [-8], [-8]], 4)
+        self.assertEqual(result.bits, 4 + 4 + 2)
+
+    def test_signed_matmul_result_bits(self):
+        result = self.matmul_signed(
+            [[1, 2, 3, -4]], 3, [[1], [2], [3], [4]], 5
+        )
+        self.assertEqual(result.bits, 3 + 5 + 2)
+
+    def test_signed_matmul_one_by_one(self):
+        self.matmul_signed([[-8]], 4, [[-8]], 4, [[64]])
+
+    def test_signed_matmul_transpose_consistency(self):
+        first_vals = [[-1, 2, -3], [4, -5, 6]]
+        second_vals = [[7, -8], [-5, 6], [3, -4]]
+        first = Matrix.Matrix(2, 3, 4, signed=True, value=first_vals)
+        second = Matrix.Matrix(3, 2, 4, signed=True, value=second_vals)
+        forward = first @ second
+        backward = (second.transpose() @ first.transpose()).transpose()
+        out_f, out_b = pyrtl.Output(name="out_f"), pyrtl.Output(name="out_b")
+        out_f <<= forward.to_wirevector()
+        out_b <<= backward.to_wirevector()
+        sim = pyrtl.Simulation()
+        sim.step()
+        self.assertEqual(sim.inspect("out_f"), sim.inspect("out_b"))
+
+    def test_signed_dot_inner_product(self):
+        first = Matrix.Matrix(1, 3, 4, signed=True, value=[[-2, 3, -4]])
+        second = Matrix.Matrix(3, 1, 4, signed=True, value=[[5], [-6], [7]])
+        result = Matrix.dot(first, second)
+        self.check_signed_against_expected(result, -2 * 5 + 3 * -6 + -4 * 7)
+
+    def test_signed_dot_transpose_consistency(self):
+        first = Matrix.Matrix(1, 3, 4, signed=True, value=[[-2, 3, -4]])
+        second = Matrix.Matrix(1, 3, 4, signed=True, value=[[5, -6, 7]])
+        row_row = Matrix.dot(first, second)
+        row_col = Matrix.dot(first, second.transpose())
+        col_col = Matrix.dot(first.transpose(), second.transpose())
+        out_1, out_2, out_3 = (
+            pyrtl.Output(name="out_1"),
+            pyrtl.Output(name="out_2"),
+            pyrtl.Output(name="out_3"),
+        )
+        out_1 <<= row_row
+        out_2 <<= row_col
+        out_3 <<= col_col
+        sim = pyrtl.Simulation()
+        sim.step()
+        expected = -2 * 5 + 3 * -6 + -4 * 7
+        for name, result in (("out_1", row_row), ("out_2", row_col),
+                             ("out_3", col_col)):
+            self.assertEqual(
+                pyrtl.val_to_signed_integer(sim.inspect(name), result.bitwidth),
+                expected,
+            )
+
+    def test_signed_dot_scalar(self):
+        first = Matrix.Matrix(1, 1, 4, signed=True, value=[[-8]])
+        second = Matrix.Matrix(1, 1, 4, signed=True, value=[[-8]])
+        result = Matrix.dot(first, second)
+        self.check_signed_against_expected(result, 64)
+
+
 if __name__ == "__main__":
     unittest.main()
