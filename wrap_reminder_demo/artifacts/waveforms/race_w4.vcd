@@ -1,0 +1,256 @@
+$timescale 1ns $end
+$scope module logic $end
+$var wire 1 wr_race_w4_ack wr_race_w4_ack $end
+$var wire 1 wr_race_w4_ack_accepted wr_race_w4_ack_accepted $end
+$var wire 4 wr_race_w4_ack_event_id wr_race_w4_ack_event_id $end
+$var wire 1 wr_race_w4_armed wr_race_w4_armed $end
+$var wire 1 wr_race_w4_due wr_race_w4_due $end
+$var wire 4 wr_race_w4_event_id wr_race_w4_event_id $end
+$var wire 4 wr_race_w4_new_event_id wr_race_w4_new_event_id $end
+$var wire 1 wr_race_w4_notify wr_race_w4_notify $end
+$var wire 1 wr_race_w4_pending wr_race_w4_pending $end
+$var wire 1 wr_race_w4_schedule wr_race_w4_schedule $end
+$var wire 1 wr_race_w4_schedule_accepted wr_race_w4_schedule_accepted $end
+$var wire 4 wr_race_w4_schedule_distance wr_race_w4_schedule_distance $end
+$var wire 1 wr_race_w4_schedule_rejected wr_race_w4_schedule_rejected $end
+$var wire 3 wr_race_w4_schedule_status wr_race_w4_schedule_status $end
+$var wire 4 wr_race_w4_schedule_target wr_race_w4_schedule_target $end
+$var wire 2 wr_race_w4_state wr_race_w4_state $end
+$var wire 2 wr_race_w4_state_out wr_race_w4_state_out $end
+$var wire 4 wr_race_w4_target wr_race_w4_target $end
+$var wire 4 wr_race_w4_target_distance wr_race_w4_target_distance $end
+$var wire 4 wr_race_w4_target_out wr_race_w4_target_out $end
+$var wire 4 wr_race_w4_timestamp wr_race_w4_timestamp $end
+$upscope $end
+$enddefinitions $end
+$dumpvars
+b0 wr_race_w4_ack
+b0 wr_race_w4_ack_accepted
+b0 wr_race_w4_ack_event_id
+b0 wr_race_w4_armed
+b0 wr_race_w4_due
+b0 wr_race_w4_event_id
+b0 wr_race_w4_new_event_id
+b0 wr_race_w4_notify
+b0 wr_race_w4_pending
+b1 wr_race_w4_schedule
+b1 wr_race_w4_schedule_accepted
+b11 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b1 wr_race_w4_schedule_status
+b11 wr_race_w4_schedule_target
+b0 wr_race_w4_state
+b0 wr_race_w4_state_out
+b0 wr_race_w4_target
+b0 wr_race_w4_target_distance
+b0 wr_race_w4_target_out
+b0 wr_race_w4_timestamp
+$end
+#0
+b0 wr_race_w4_ack
+b0 wr_race_w4_ack_accepted
+b0 wr_race_w4_ack_event_id
+b0 wr_race_w4_armed
+b0 wr_race_w4_due
+b0 wr_race_w4_event_id
+b0 wr_race_w4_new_event_id
+b0 wr_race_w4_notify
+b0 wr_race_w4_pending
+b1 wr_race_w4_schedule
+b1 wr_race_w4_schedule_accepted
+b11 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b1 wr_race_w4_schedule_status
+b11 wr_race_w4_schedule_target
+b0 wr_race_w4_state
+b0 wr_race_w4_state_out
+b0 wr_race_w4_target
+b0 wr_race_w4_target_distance
+b0 wr_race_w4_target_out
+b0 wr_race_w4_timestamp
+
+#10
+b0 wr_race_w4_ack
+b0 wr_race_w4_ack_accepted
+b0 wr_race_w4_ack_event_id
+b1 wr_race_w4_armed
+b0 wr_race_w4_due
+b0 wr_race_w4_event_id
+b0 wr_race_w4_new_event_id
+b0 wr_race_w4_notify
+b1 wr_race_w4_pending
+b0 wr_race_w4_schedule
+b0 wr_race_w4_schedule_accepted
+b1111 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b0 wr_race_w4_schedule_status
+b0 wr_race_w4_schedule_target
+b1 wr_race_w4_state
+b1 wr_race_w4_state_out
+b11 wr_race_w4_target
+b10 wr_race_w4_target_distance
+b11 wr_race_w4_target_out
+b1 wr_race_w4_timestamp
+
+#20
+b0 wr_race_w4_ack
+b0 wr_race_w4_ack_accepted
+b0 wr_race_w4_ack_event_id
+b1 wr_race_w4_armed
+b0 wr_race_w4_due
+b0 wr_race_w4_event_id
+b0 wr_race_w4_new_event_id
+b0 wr_race_w4_notify
+b1 wr_race_w4_pending
+b0 wr_race_w4_schedule
+b0 wr_race_w4_schedule_accepted
+b1110 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b0 wr_race_w4_schedule_status
+b0 wr_race_w4_schedule_target
+b1 wr_race_w4_state
+b1 wr_race_w4_state_out
+b11 wr_race_w4_target
+b1 wr_race_w4_target_distance
+b11 wr_race_w4_target_out
+b10 wr_race_w4_timestamp
+
+#30
+b1 wr_race_w4_ack
+b0 wr_race_w4_ack_accepted
+b0 wr_race_w4_ack_event_id
+b1 wr_race_w4_armed
+b1 wr_race_w4_due
+b0 wr_race_w4_event_id
+b1 wr_race_w4_new_event_id
+b1 wr_race_w4_notify
+b1 wr_race_w4_pending
+b0 wr_race_w4_schedule
+b0 wr_race_w4_schedule_accepted
+b1101 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b0 wr_race_w4_schedule_status
+b0 wr_race_w4_schedule_target
+b1 wr_race_w4_state
+b1 wr_race_w4_state_out
+b11 wr_race_w4_target
+b0 wr_race_w4_target_distance
+b11 wr_race_w4_target_out
+b11 wr_race_w4_timestamp
+
+#40
+b0 wr_race_w4_ack
+b0 wr_race_w4_ack_accepted
+b0 wr_race_w4_ack_event_id
+b0 wr_race_w4_armed
+b0 wr_race_w4_due
+b1 wr_race_w4_event_id
+b0 wr_race_w4_new_event_id
+b1 wr_race_w4_notify
+b1 wr_race_w4_pending
+b0 wr_race_w4_schedule
+b0 wr_race_w4_schedule_accepted
+b1100 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b0 wr_race_w4_schedule_status
+b0 wr_race_w4_schedule_target
+b10 wr_race_w4_state
+b10 wr_race_w4_state_out
+b11 wr_race_w4_target
+b1111 wr_race_w4_target_distance
+b11 wr_race_w4_target_out
+b100 wr_race_w4_timestamp
+
+#50
+b1 wr_race_w4_ack
+b1 wr_race_w4_ack_accepted
+b1 wr_race_w4_ack_event_id
+b0 wr_race_w4_armed
+b1 wr_race_w4_due
+b1 wr_race_w4_event_id
+b10 wr_race_w4_new_event_id
+b1 wr_race_w4_notify
+b1 wr_race_w4_pending
+b1 wr_race_w4_schedule
+b1 wr_race_w4_schedule_accepted
+b0 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b10 wr_race_w4_schedule_status
+b101 wr_race_w4_schedule_target
+b10 wr_race_w4_state
+b10 wr_race_w4_state_out
+b11 wr_race_w4_target
+b1110 wr_race_w4_target_distance
+b11 wr_race_w4_target_out
+b101 wr_race_w4_timestamp
+
+#60
+b0 wr_race_w4_ack
+b0 wr_race_w4_ack_accepted
+b0 wr_race_w4_ack_event_id
+b0 wr_race_w4_armed
+b0 wr_race_w4_due
+b10 wr_race_w4_event_id
+b0 wr_race_w4_new_event_id
+b1 wr_race_w4_notify
+b1 wr_race_w4_pending
+b0 wr_race_w4_schedule
+b0 wr_race_w4_schedule_accepted
+b1010 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b0 wr_race_w4_schedule_status
+b0 wr_race_w4_schedule_target
+b10 wr_race_w4_state
+b10 wr_race_w4_state_out
+b101 wr_race_w4_target
+b1111 wr_race_w4_target_distance
+b101 wr_race_w4_target_out
+b110 wr_race_w4_timestamp
+
+#70
+b1 wr_race_w4_ack
+b1 wr_race_w4_ack_accepted
+b10 wr_race_w4_ack_event_id
+b0 wr_race_w4_armed
+b0 wr_race_w4_due
+b10 wr_race_w4_event_id
+b0 wr_race_w4_new_event_id
+b1 wr_race_w4_notify
+b1 wr_race_w4_pending
+b0 wr_race_w4_schedule
+b0 wr_race_w4_schedule_accepted
+b1001 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b0 wr_race_w4_schedule_status
+b0 wr_race_w4_schedule_target
+b10 wr_race_w4_state
+b10 wr_race_w4_state_out
+b101 wr_race_w4_target
+b1110 wr_race_w4_target_distance
+b101 wr_race_w4_target_out
+b111 wr_race_w4_timestamp
+
+#80
+b0 wr_race_w4_ack
+b0 wr_race_w4_ack_accepted
+b0 wr_race_w4_ack_event_id
+b0 wr_race_w4_armed
+b0 wr_race_w4_due
+b10 wr_race_w4_event_id
+b0 wr_race_w4_new_event_id
+b0 wr_race_w4_notify
+b0 wr_race_w4_pending
+b0 wr_race_w4_schedule
+b0 wr_race_w4_schedule_accepted
+b1000 wr_race_w4_schedule_distance
+b0 wr_race_w4_schedule_rejected
+b0 wr_race_w4_schedule_status
+b0 wr_race_w4_schedule_target
+b0 wr_race_w4_state
+b0 wr_race_w4_state_out
+b101 wr_race_w4_target
+b1101 wr_race_w4_target_distance
+b101 wr_race_w4_target_out
+b1000 wr_race_w4_timestamp
+
+#90

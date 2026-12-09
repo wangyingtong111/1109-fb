@@ -1,0 +1,27 @@
+                          |0|1|2|3|4|5|6|7|8
+                           
+      wr_race_w4_timestamp -|1|2|3|4|5|6|7|8
+                           _         _      
+       wr_race_w4_schedule  |_______| |_____
+                           
+wr_race_w4_schedule_target 3|-------|5|-----
+                                 _   _   _  
+            wr_race_w4_ack _____| |_| |_| |_
+                           
+      wr_race_w4_state_out -|1    |2      |-
+                           
+     wr_race_w4_target_out -|3        |5
+                           
+wr_race_w4_schedule_status 1|-------|2|-----
+                                 _________  
+         wr_race_w4_notify _____|         |_
+                                 _   _      
+            wr_race_w4_due _____| |_| |_____
+                                     _   _  
+   wr_race_w4_ack_accepted _________| |_| |_
+                           
+       wr_race_w4_event_id -------|1  |2
+                           
+   wr_race_w4_new_event_id -----|1|-|2|-----
+                           
+   wr_race_w4_ack_event_id ---------|1|-|2|-

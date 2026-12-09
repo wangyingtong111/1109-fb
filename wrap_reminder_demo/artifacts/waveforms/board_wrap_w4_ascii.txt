@@ -1,0 +1,27 @@
+                                |0 |1 |2 |3 |4 |5 |6 |7 |8 |9 |10|11|12|13
+                                 
+      wr_board_wrap_w4_timestamp 10|11|12|13|14|15|--|1 |2 |3 |4 |5 |6 |7
+                                 __                                       
+       wr_board_wrap_w4_schedule   |______________________________________
+                                 
+wr_board_wrap_w4_schedule_target 13|--------------------------------------
+                                                                          
+            wr_board_wrap_w4_ack _________________________________________
+                                 
+      wr_board_wrap_w4_state_out --|1       |2
+                                 
+     wr_board_wrap_w4_target_out --|13
+                                 
+wr_board_wrap_w4_schedule_status 1 |--------------------------------------
+                                          ________________________________
+         wr_board_wrap_w4_notify ________|
+                                          __                              
+            wr_board_wrap_w4_due ________|  |_____________________________
+                                                                          
+   wr_board_wrap_w4_ack_accepted _________________________________________
+                                 
+       wr_board_wrap_w4_event_id -----------|1
+                                 
+   wr_board_wrap_w4_new_event_id --------|1 |-----------------------------
+                                 
+   wr_board_wrap_w4_ack_event_id -----------------------------------------

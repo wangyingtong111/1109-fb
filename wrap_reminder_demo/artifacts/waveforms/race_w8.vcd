@@ -1,0 +1,256 @@
+$timescale 1ns $end
+$scope module logic $end
+$var wire 1 wr_race_w8_ack wr_race_w8_ack $end
+$var wire 1 wr_race_w8_ack_accepted wr_race_w8_ack_accepted $end
+$var wire 4 wr_race_w8_ack_event_id wr_race_w8_ack_event_id $end
+$var wire 1 wr_race_w8_armed wr_race_w8_armed $end
+$var wire 1 wr_race_w8_due wr_race_w8_due $end
+$var wire 4 wr_race_w8_event_id wr_race_w8_event_id $end
+$var wire 4 wr_race_w8_new_event_id wr_race_w8_new_event_id $end
+$var wire 1 wr_race_w8_notify wr_race_w8_notify $end
+$var wire 1 wr_race_w8_pending wr_race_w8_pending $end
+$var wire 1 wr_race_w8_schedule wr_race_w8_schedule $end
+$var wire 1 wr_race_w8_schedule_accepted wr_race_w8_schedule_accepted $end
+$var wire 8 wr_race_w8_schedule_distance wr_race_w8_schedule_distance $end
+$var wire 1 wr_race_w8_schedule_rejected wr_race_w8_schedule_rejected $end
+$var wire 3 wr_race_w8_schedule_status wr_race_w8_schedule_status $end
+$var wire 8 wr_race_w8_schedule_target wr_race_w8_schedule_target $end
+$var wire 2 wr_race_w8_state wr_race_w8_state $end
+$var wire 2 wr_race_w8_state_out wr_race_w8_state_out $end
+$var wire 8 wr_race_w8_target wr_race_w8_target $end
+$var wire 8 wr_race_w8_target_distance wr_race_w8_target_distance $end
+$var wire 8 wr_race_w8_target_out wr_race_w8_target_out $end
+$var wire 8 wr_race_w8_timestamp wr_race_w8_timestamp $end
+$upscope $end
+$enddefinitions $end
+$dumpvars
+b0 wr_race_w8_ack
+b0 wr_race_w8_ack_accepted
+b0 wr_race_w8_ack_event_id
+b0 wr_race_w8_armed
+b0 wr_race_w8_due
+b0 wr_race_w8_event_id
+b0 wr_race_w8_new_event_id
+b0 wr_race_w8_notify
+b0 wr_race_w8_pending
+b1 wr_race_w8_schedule
+b1 wr_race_w8_schedule_accepted
+b11 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b1 wr_race_w8_schedule_status
+b11 wr_race_w8_schedule_target
+b0 wr_race_w8_state
+b0 wr_race_w8_state_out
+b0 wr_race_w8_target
+b0 wr_race_w8_target_distance
+b0 wr_race_w8_target_out
+b0 wr_race_w8_timestamp
+$end
+#0
+b0 wr_race_w8_ack
+b0 wr_race_w8_ack_accepted
+b0 wr_race_w8_ack_event_id
+b0 wr_race_w8_armed
+b0 wr_race_w8_due
+b0 wr_race_w8_event_id
+b0 wr_race_w8_new_event_id
+b0 wr_race_w8_notify
+b0 wr_race_w8_pending
+b1 wr_race_w8_schedule
+b1 wr_race_w8_schedule_accepted
+b11 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b1 wr_race_w8_schedule_status
+b11 wr_race_w8_schedule_target
+b0 wr_race_w8_state
+b0 wr_race_w8_state_out
+b0 wr_race_w8_target
+b0 wr_race_w8_target_distance
+b0 wr_race_w8_target_out
+b0 wr_race_w8_timestamp
+
+#10
+b0 wr_race_w8_ack
+b0 wr_race_w8_ack_accepted
+b0 wr_race_w8_ack_event_id
+b1 wr_race_w8_armed
+b0 wr_race_w8_due
+b0 wr_race_w8_event_id
+b0 wr_race_w8_new_event_id
+b0 wr_race_w8_notify
+b1 wr_race_w8_pending
+b0 wr_race_w8_schedule
+b0 wr_race_w8_schedule_accepted
+b11111111 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b0 wr_race_w8_schedule_status
+b0 wr_race_w8_schedule_target
+b1 wr_race_w8_state
+b1 wr_race_w8_state_out
+b11 wr_race_w8_target
+b10 wr_race_w8_target_distance
+b11 wr_race_w8_target_out
+b1 wr_race_w8_timestamp
+
+#20
+b0 wr_race_w8_ack
+b0 wr_race_w8_ack_accepted
+b0 wr_race_w8_ack_event_id
+b1 wr_race_w8_armed
+b0 wr_race_w8_due
+b0 wr_race_w8_event_id
+b0 wr_race_w8_new_event_id
+b0 wr_race_w8_notify
+b1 wr_race_w8_pending
+b0 wr_race_w8_schedule
+b0 wr_race_w8_schedule_accepted
+b11111110 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b0 wr_race_w8_schedule_status
+b0 wr_race_w8_schedule_target
+b1 wr_race_w8_state
+b1 wr_race_w8_state_out
+b11 wr_race_w8_target
+b1 wr_race_w8_target_distance
+b11 wr_race_w8_target_out
+b10 wr_race_w8_timestamp
+
+#30
+b1 wr_race_w8_ack
+b0 wr_race_w8_ack_accepted
+b0 wr_race_w8_ack_event_id
+b1 wr_race_w8_armed
+b1 wr_race_w8_due
+b0 wr_race_w8_event_id
+b1 wr_race_w8_new_event_id
+b1 wr_race_w8_notify
+b1 wr_race_w8_pending
+b0 wr_race_w8_schedule
+b0 wr_race_w8_schedule_accepted
+b11111101 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b0 wr_race_w8_schedule_status
+b0 wr_race_w8_schedule_target
+b1 wr_race_w8_state
+b1 wr_race_w8_state_out
+b11 wr_race_w8_target
+b0 wr_race_w8_target_distance
+b11 wr_race_w8_target_out
+b11 wr_race_w8_timestamp
+
+#40
+b0 wr_race_w8_ack
+b0 wr_race_w8_ack_accepted
+b0 wr_race_w8_ack_event_id
+b0 wr_race_w8_armed
+b0 wr_race_w8_due
+b1 wr_race_w8_event_id
+b0 wr_race_w8_new_event_id
+b1 wr_race_w8_notify
+b1 wr_race_w8_pending
+b0 wr_race_w8_schedule
+b0 wr_race_w8_schedule_accepted
+b11111100 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b0 wr_race_w8_schedule_status
+b0 wr_race_w8_schedule_target
+b10 wr_race_w8_state
+b10 wr_race_w8_state_out
+b11 wr_race_w8_target
+b11111111 wr_race_w8_target_distance
+b11 wr_race_w8_target_out
+b100 wr_race_w8_timestamp
+
+#50
+b1 wr_race_w8_ack
+b1 wr_race_w8_ack_accepted
+b1 wr_race_w8_ack_event_id
+b0 wr_race_w8_armed
+b1 wr_race_w8_due
+b1 wr_race_w8_event_id
+b10 wr_race_w8_new_event_id
+b1 wr_race_w8_notify
+b1 wr_race_w8_pending
+b1 wr_race_w8_schedule
+b1 wr_race_w8_schedule_accepted
+b0 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b10 wr_race_w8_schedule_status
+b101 wr_race_w8_schedule_target
+b10 wr_race_w8_state
+b10 wr_race_w8_state_out
+b11 wr_race_w8_target
+b11111110 wr_race_w8_target_distance
+b11 wr_race_w8_target_out
+b101 wr_race_w8_timestamp
+
+#60
+b0 wr_race_w8_ack
+b0 wr_race_w8_ack_accepted
+b0 wr_race_w8_ack_event_id
+b0 wr_race_w8_armed
+b0 wr_race_w8_due
+b10 wr_race_w8_event_id
+b0 wr_race_w8_new_event_id
+b1 wr_race_w8_notify
+b1 wr_race_w8_pending
+b0 wr_race_w8_schedule
+b0 wr_race_w8_schedule_accepted
+b11111010 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b0 wr_race_w8_schedule_status
+b0 wr_race_w8_schedule_target
+b10 wr_race_w8_state
+b10 wr_race_w8_state_out
+b101 wr_race_w8_target
+b11111111 wr_race_w8_target_distance
+b101 wr_race_w8_target_out
+b110 wr_race_w8_timestamp
+
+#70
+b1 wr_race_w8_ack
+b1 wr_race_w8_ack_accepted
+b10 wr_race_w8_ack_event_id
+b0 wr_race_w8_armed
+b0 wr_race_w8_due
+b10 wr_race_w8_event_id
+b0 wr_race_w8_new_event_id
+b1 wr_race_w8_notify
+b1 wr_race_w8_pending
+b0 wr_race_w8_schedule
+b0 wr_race_w8_schedule_accepted
+b11111001 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b0 wr_race_w8_schedule_status
+b0 wr_race_w8_schedule_target
+b10 wr_race_w8_state
+b10 wr_race_w8_state_out
+b101 wr_race_w8_target
+b11111110 wr_race_w8_target_distance
+b101 wr_race_w8_target_out
+b111 wr_race_w8_timestamp
+
+#80
+b0 wr_race_w8_ack
+b0 wr_race_w8_ack_accepted
+b0 wr_race_w8_ack_event_id
+b0 wr_race_w8_armed
+b0 wr_race_w8_due
+b10 wr_race_w8_event_id
+b0 wr_race_w8_new_event_id
+b0 wr_race_w8_notify
+b0 wr_race_w8_pending
+b0 wr_race_w8_schedule
+b0 wr_race_w8_schedule_accepted
+b11111000 wr_race_w8_schedule_distance
+b0 wr_race_w8_schedule_rejected
+b0 wr_race_w8_schedule_status
+b0 wr_race_w8_schedule_target
+b0 wr_race_w8_state
+b0 wr_race_w8_state_out
+b101 wr_race_w8_target
+b11111101 wr_race_w8_target_distance
+b101 wr_race_w8_target_out
+b1000 wr_race_w8_timestamp
+
+#90

@@ -1,0 +1,27 @@
+                                       |0|1|2|3|4|5|6|7
+                                        
+      wr_critical_accepted_w4_timestamp -|1|2|3|4|5|6|7
+                                        _              
+       wr_critical_accepted_w4_schedule  |_____________
+                                        
+wr_critical_accepted_w4_schedule_target 7|-------------
+                                                       
+            wr_critical_accepted_w4_ack _______________
+                                        
+      wr_critical_accepted_w4_state_out -|1
+                                        
+     wr_critical_accepted_w4_target_out -|7
+                                        
+wr_critical_accepted_w4_schedule_status 1|-------------
+                                                      _
+         wr_critical_accepted_w4_notify _____________|
+                                                      _
+            wr_critical_accepted_w4_due _____________|
+                                                       
+   wr_critical_accepted_w4_ack_accepted _______________
+                                        
+       wr_critical_accepted_w4_event_id ---------------
+                                        
+   wr_critical_accepted_w4_new_event_id -------------|1
+                                        
+   wr_critical_accepted_w4_ack_event_id ---------------

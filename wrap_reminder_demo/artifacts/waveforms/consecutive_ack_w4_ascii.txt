@@ -1,0 +1,27 @@
+                                     |0 |1 |2 |3 |4 |5 |6 |7 |8 |9
+                                      
+      wr_consecutive_ack_w4_timestamp 2 |3 |4 |5 |6 |7 |8 |9 |10|11
+                                      __       __       __         
+       wr_consecutive_ack_w4_schedule   |_____|  |_____|  |________
+                                      
+wr_consecutive_ack_w4_schedule_target 4 |-----|7 |-----|9 |--------
+                                               __       __    __   
+            wr_consecutive_ack_w4_ack ________|  |_____|  |__|  |__
+                                      
+      wr_consecutive_ack_w4_state_out --|1    |2 |1    |2 |1 |2 |--
+                                      
+     wr_consecutive_ack_w4_target_out --|4       |7       |9
+                                      
+wr_consecutive_ack_w4_schedule_status 1 |-----|1 |-----|1 |--------
+                                            _____    ___________   
+         wr_consecutive_ack_w4_notify _____|     |__|           |__
+                                            __       __    __      
+            wr_consecutive_ack_w4_due _____|  |_____|  |__|  |_____
+                                               __       __    __   
+   wr_consecutive_ack_w4_ack_accepted ________|  |_____|  |__|  |__
+                                      
+       wr_consecutive_ack_w4_event_id --------|1       |2    |3
+                                      
+   wr_consecutive_ack_w4_new_event_id -----|1 |-----|2 |--|3 |-----
+                                      
+   wr_consecutive_ack_w4_ack_event_id --------|1 |-----|2 |--|3 |--

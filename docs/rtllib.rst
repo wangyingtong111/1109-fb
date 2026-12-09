@@ -37,6 +37,13 @@ Barrel Shifter
    :members:
    :undoc-members:
 
+Wrap-Safe Reminder
+------------------
+
+.. automodule:: pyrtl.rtllib.wrap_reminder
+   :members:
+   :undoc-members:
+
 Matrix
 ------
 

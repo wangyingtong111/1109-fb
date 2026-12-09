@@ -1,0 +1,50 @@
+[
+  {
+    "width": 4,
+    "verilog": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76986\\wrap_reminder_demo\\artifacts\\verilog\\wrap_reminder_w4.v",
+    "module": "wrap_reminder_4bit",
+    "yosys_available": true,
+    "yosys_returncode": 0,
+    "check_problems": 0,
+    "register_bits": 10,
+    "expected_register_bits": 10,
+    "forbidden_cells": [],
+    "cell_counts": {
+      "$_AND_": 23,
+      "$_DFFE_PP_": 8,
+      "$_MUX_": 19,
+      "$_NOT_": 17,
+      "$_OR_": 15,
+      "$_SDFFE_PP0P_": 1,
+      "$_SDFFE_PP1P_": 1,
+      "$_XOR_": 17
+    },
+    "static_division_operators": [],
+    "log": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76986\\wrap_reminder_demo\\artifacts\\synthesis\\yosys_synth_w4.log",
+    "ok": true
+  },
+  {
+    "width": 8,
+    "verilog": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76986\\wrap_reminder_demo\\artifacts\\verilog\\wrap_reminder_w8.v",
+    "module": "wrap_reminder_8bit",
+    "yosys_available": true,
+    "yosys_returncode": 0,
+    "check_problems": 0,
+    "register_bits": 14,
+    "expected_register_bits": 14,
+    "forbidden_cells": [],
+    "cell_counts": {
+      "$_AND_": 53,
+      "$_DFFE_PP_": 12,
+      "$_MUX_": 19,
+      "$_NOT_": 25,
+      "$_OR_": 31,
+      "$_SDFFE_PP0P_": 1,
+      "$_SDFFE_PP1P_": 1,
+      "$_XOR_": 33
+    },
+    "static_division_operators": [],
+    "log": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76986\\wrap_reminder_demo\\artifacts\\synthesis\\yosys_synth_w8.log",
+    "ok": true
+  }
+]
