@@ -33,6 +33,16 @@ To get [machine interface](https://sourceware.org/gdb/onlinedocs/gdb/GDB_002fMI.
 gdb --interpreter=mi2
 ```
 
+## Runtime view overlap forensics
+
+`pygdbmi.viewforensics` is a read-only toolkit for adjudicating whether two
+runtime measurement views inside a local ELF currently overlap in virtual
+address space. It distinguishes identical ranges, partial overlap (with the
+exact shared byte interval and owning mapping), disjoint byte-identical copies
+and rounds whose evidence is incomplete. Evidence is captured in bounded reads
+and saved to replayable, hash-chained bundles whose size does not grow with the
+whole address space. See [docs/view-forensics.md](docs/view-forensics.md).
+
 ## Installation
 
     pip install pygdbmi

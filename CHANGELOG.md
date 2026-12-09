@@ -2,7 +2,13 @@
 
 ## <0.11.0.1>.dev0
 
-- *Replace this line with new entries*
+- Added `pygdbmi.viewforensics`, a read-only runtime forensics package that
+  decides whether two measurement views overlap in virtual address space,
+  names the exact shared byte interval and owning mapping, distinguishes
+  disjoint byte-identical copies and incomplete rounds, and stores bounded,
+  hash-chained evidence bundles with deterministic replay
+- Added `tests/sample_c_app/viewforensics_demo.c`, which switches one view
+  from a shared range to an independent, byte-identical copy at runtime
 
 ## 0.11.0.0
 

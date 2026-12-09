@@ -8,6 +8,7 @@ repo_url: https://github.com/cs01/pygdbmi
 
 nav:
   - Home: "README.md"
+  - "View forensics": "view-forensics.md"
   - Api:
       - "gdbmiparser": "api/gdbmiparser.md"
       - "gdbcontroller": "api/gdbcontroller.md"

@@ -8,5 +8,11 @@ __pycache__
 __pycache__
 *.dSYM
 .mypy_cache/
+.pytest_cache/
+.tmp-clean/
+.pytest-tmp/
+tmp_test_dir/
+pytest-cache-files-*/
+tmpgo*/
 venv
 site
