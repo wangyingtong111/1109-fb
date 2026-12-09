@@ -269,6 +269,98 @@ class TestSharedBankMachines(unittest.TestCase):
         # run_length (8*cmd_buffer_depth = 64) requests of the stream at most, then the request.
         self.assertLess(res["cycles"], 2*8*8)
 
+    # Open rows -----------------------------------------------------------------------------------
+
+    def test_open_rows_kept_per_bank(self):
+        # Repeated hot accesses alternating between two banks of the same shared bank machine only
+        # activate each bank once: switching bank keeps the other bank's row open. A real row change
+        # still precharges/re-activates the bank, and a refresh invalidates every retained row.
+        for nbankmachines in [1, 2]:
+            with self.subTest(nbankmachines=nbankmachines):
+                dut  = SharedBankMachinesDUT(_DDR3, "1:4", 100e6, 1,
+                    ControllerSettings(nbankmachines=nbankmachines))
+                port = dut.ports[0]
+                nbanks = 2**dut.bankbits
+                counts = {"act": [0]*nbanks, "pre": [0]*nbanks, "cas": 0, "ref": 0}
+
+                def address(bank, row, col):
+                    return (row << (dut.bankbits + dut.colbits)) | (bank << dut.colbits) | col
+
+                @passive
+                def monitor():
+                    while True:
+                        yield
+                        for phase in dut.controller.dfi.phases:
+                            if (yield phase.cs_n):
+                                continue
+                            ras, cas, we = ((not (yield phase.ras_n)),
+                                            (not (yield phase.cas_n)),
+                                            (not (yield phase.we_n)))
+                            bank = yield phase.bank
+                            if ras and not cas and not we:      # ACTIVATE.
+                                counts["act"][bank] += 1
+                            elif ras and not cas and we:        # PRECHARGE.
+                                if ((yield phase.address) >> 10) & 1:  # Precharge All.
+                                    for b in range(nbanks):
+                                        counts["pre"][b] += 1
+                                else:
+                                    counts["pre"][bank] += 1
+                            elif not ras and cas:                # READ/WRITE.
+                                counts["cas"] += 1
+                            elif ras and cas and not we:         # REFRESH.
+                                counts["ref"] += 1
+
+                def traffic():
+                    yield port.rdata.ready.eq(1)
+                    yield port.wdata.valid.eq(1)
+                    yield port.wdata.we.eq(2**len(port.wdata.we) - 1)
+
+                    def access(bank, row, col):
+                        yield port.cmd.valid.eq(1)
+                        yield port.cmd.we.eq(0)
+                        yield port.cmd.addr.eq(address(bank, row, col))
+                        yield
+                        while not (yield port.cmd.ready):
+                            yield
+                        yield port.cmd.valid.eq(0)
+
+                    # Alternating hot accesses to the same row of bank 0 and bank 1.
+                    for _ in range(6):
+                        yield from access(0, 0, 0)
+                        yield from access(1, 0, 1)
+                    # The two banks were activated once each and never precharged.
+                    self.assertEqual(counts["act"][:2], [1, 1])
+                    self.assertEqual(counts["pre"][:2], [0, 0])
+                    # A real row change on bank 0: PRECHARGE then a new ACTIVATE of the same bank,
+                    # while bank 1's row stays open.
+                    yield from access(0, 1, 0)
+                    for _ in range(40):
+                        yield
+                    self.assertEqual(counts["act"][0], 2)
+                    self.assertEqual(counts["pre"][0], 1)
+                    self.assertEqual(counts["act"][1], 1)
+                    self.assertEqual(counts["pre"][1], 0)
+                    # Bank 1 still hits its open row after the row change on bank 0.
+                    yield from access(1, 0, 1)
+                    for _ in range(20):
+                        yield
+                    self.assertEqual(counts["act"][1], 1)
+                    # Wait for a refresh: every retained row is invalidated, the next accesses
+                    # re-activate both banks.
+                    for _ in range(600):
+                        yield
+                        if counts["ref"]:
+                            break
+                    self.assertGreater(counts["ref"], 0)
+                    yield from access(0, 0, 0)
+                    yield from access(1, 0, 1)
+                    for _ in range(60):
+                        yield
+                    self.assertEqual(counts["act"][0], 3)
+                    self.assertEqual(counts["act"][1], 2)
+
+                run_simulation(dut, [traffic(), monitor()])
+
     # Settings -------------------------------------------------------------------------------------
 
     def test_invalid_nbankmachines(self):

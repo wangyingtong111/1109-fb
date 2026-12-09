@@ -8,6 +8,8 @@
 """LiteDRAM BankMachine (Rows/Columns management)."""
 
 import math
+from functools import reduce
+from operator import and_
 
 from migen import *
 from migen.genlib import roundrobin
@@ -77,9 +79,12 @@ class BankMachine(Module):
 
     A BankMachine can also be shared between several consecutive banks (nbanks > 1, to reduce
     resource usage): requests of its banks are arbitrated (round-robin) into the command buffer and
-    only one row of one of its banks is kept open at a time: a request to another bank of the
-    machine closes the open row first (precharge or auto-precharge). The timings it enforces are
-    then shared by its banks (conservative).
+    each bank keeps its own open row (and its own tWTP/tRC/tRAS/tRTP timing controllers), as with a
+    bank machine per bank: switching to another bank keeps the rows of both banks open and a later
+    request to a bank hits its still open row. A row is closed only when a command needs another
+    row of the same bank (precharge or auto-precharge), or when a refresh precharges all the banks.
+    The shared command/datapath resources are the single command buffer and FSM, and the global
+    tRRD/tFAW/tCCD/tWTR timings stay enforced by the multiplexer.
 
     Parameters
     ----------
@@ -194,34 +199,57 @@ class BankMachine(Module):
 
         slicer = _AddressSlicer(settings.geom.colbits, address_align)
 
+        # Bank of the current command (constant 0 for a non-shared BankMachine).
+        if shared:
+            bank_index = Signal(bank_bits)
+            self.comb += bank_index.eq(cmd_bank)
+        else:
+            bank_index = 0
+
         # Row tracking -----------------------------------------------------------------------------
+        # A shared BankMachine keeps an open row per physical bank, as a bank machine per bank does:
+        # a command to another bank never closes the rows of the other banks.
         row        = Signal(settings.geom.rowbits, reset_less=True) # Only compared when row_opened.
         row_opened = Signal()
         row_hit    = Signal()
         row_open   = Signal()
         row_close  = Signal()
-        same_row   = (row == slicer.row(cmd_buffer.source.addr))
         if shared:
-            # Bank of the open row: a hit also needs the same bank.
-            row_bank = Signal(bank_bits, reset_less=True) # Only compared when row_opened.
-            same_row = same_row & (row_bank == cmd_bank)
-            self.sync += If(row_open, row_bank.eq(cmd_bank))
-        self.comb += row_hit.eq(same_row)
-        self.sync += \
-            If(row_close,
-                row_opened.eq(0)
-            ).Elif(row_open,
-                row_opened.eq(1),
-                row.eq(slicer.row(cmd_buffer.source.addr))
-            )
+            rows        = Array(Signal(settings.geom.rowbits, reset_less=True) for i in range(nbanks))
+            rows_opened = Array(Signal() for i in range(nbanks))
+            self.comb += [
+                row.eq(rows[bank_index]),
+                row_opened.eq(rows_opened[bank_index]),
+                row_hit.eq(rows_opened[bank_index] &
+                           (rows[bank_index] == slicer.row(cmd_buffer.source.addr))),
+            ]
+            # Refresh (Precharge All) invalidates every retained row; a row change only invalidates
+            # the row of the bank of the current command.
+            for i in range(nbanks):
+                self.sync += \
+                    If(refresh_req,
+                        rows_opened[i].eq(0)
+                    ).Elif(row_open & (bank_index == i),
+                        rows_opened[i].eq(1),
+                        rows[i].eq(slicer.row(cmd_buffer.source.addr))
+                    ).Elif(row_close & (bank_index == i),
+                        rows_opened[i].eq(0)
+                    )
+        else:
+            self.comb += row_hit.eq(row == slicer.row(cmd_buffer.source.addr))
+            self.sync += \
+                If(row_close,
+                    row_opened.eq(0)
+                ).Elif(row_open,
+                    row_opened.eq(1),
+                    row.eq(slicer.row(cmd_buffer.source.addr))
+                )
 
         # Address generation -----------------------------------------------------------------------
+        # ACTIVATE/CAS/PRECHARGE always target the physical bank of the current command (the open row
+        # when a row hit/precharge, the new row when an activate).
         row_col_n_addr_sel = Signal()
-        ba = n
-        if shared:
-            # ACTIVATE: bank of the command. CAS (row hit: same bank) and PRECHARGE: bank of the
-            # open row.
-            ba = n + Mux(row_col_n_addr_sel, cmd_bank, row_bank)
+        ba = n + bank_index if shared else n
         self.comb += [
             cmd.ba.eq(ba),
             If(row_col_n_addr_sel,
@@ -231,33 +259,61 @@ class BankMachine(Module):
             )
         ]
 
-        # tWTP (write-to-precharge) controller -----------------------------------------------------
-        write_latency = math.ceil(settings.phy.cwl / settings.phy.nphases)
+        # Per-bank timings (tWTP/tRC/tRAS/tRTP) ---------------------------------------------------
+        # A shared BankMachine instantiates them per physical bank: the earliest write-to-precharge
+        # time and the activate spacing of a bank are based on its own commands, not on the commands
+        # of the other banks sharing the machine (tRRD/tFAW/tCCD/tWTR stay global in the multiplexer).
+        write_latency  = math.ceil(settings.phy.cwl / settings.phy.nphases)
         precharge_time = write_latency + settings.timing.tWR + settings.timing.tCCD # AL=0
-        self.submodules.twtpcon = twtpcon = tXXDController(precharge_time)
-        self.comb += twtpcon.valid.eq(cmd.valid & cmd.ready & cmd.is_write)
-
-        # tRC (activate-activate) controller -------------------------------------------------------
-        self.submodules.trccon = trccon = tXXDController(settings.timing.tRC)
-        self.comb += trccon.valid.eq(cmd.valid & cmd.ready & row_open)
-
-        # tRAS (activate-precharge) controller -----------------------------------------------------
-        self.submodules.trascon = trascon = tXXDController(settings.timing.tRAS)
-        self.comb += trascon.valid.eq(cmd.valid & cmd.ready & row_open)
-
-        # tRTP (read-to-precharge) controller ------------------------------------------------------
-        # Also the delay of the internal precharge of an auto-precharged read (AL=0).
-        self.submodules.trtpcon = trtpcon = tXXDController(settings.timing.tRTP)
-        self.comb += trtpcon.valid.eq(cmd.valid & cmd.ready & cmd.is_read)
+        ntcons         = nbanks if shared else 1
+        twtpcons, trccons, trascons, trtpcons = [], [], [], []
+        for i in range(ntcons):
+            twtpcon = tXXDController(precharge_time)
+            trccon  = tXXDController(settings.timing.tRC)
+            trascon = tXXDController(settings.timing.tRAS)
+            trtpcon = tXXDController(settings.timing.tRTP)
+            # Keep the historical submodule names for a non-shared BankMachine.
+            suffix = str(i) if shared else ""
+            setattr(self.submodules, "twtpcon{}".format(suffix), twtpcon)
+            setattr(self.submodules, "trccon{}".format(suffix),  trccon)
+            setattr(self.submodules, "trascon{}".format(suffix), trascon)
+            setattr(self.submodules, "trtpcon{}".format(suffix), trtpcon)
+            twtpcons.append(twtpcon)
+            trccons.append(trccon)
+            trascons.append(trascon)
+            trtpcons.append(trtpcon)
+            cmd_accepted = cmd.valid & cmd.ready
+            if shared:
+                cmd_accepted = cmd_accepted & (bank_index == i)
+            self.comb += [
+                twtpcon.valid.eq(cmd_accepted & cmd.is_write),
+                trccon.valid.eq(cmd_accepted & row_open),
+                trascon.valid.eq(cmd_accepted & row_open),
+                # Also the delay of the internal precharge of an auto-precharged read (AL=0).
+                trtpcon.valid.eq(cmd_accepted & cmd.is_read),
+            ]
+        if shared:
+            twtp_ready = Array(c.ready for c in twtpcons)[bank_index]
+            trc_ready  = Array(c.ready for c in trccons)[bank_index]
+            tras_ready = Array(c.ready for c in trascons)[bank_index]
+            trtp_ready = Array(c.ready for c in trtpcons)[bank_index]
+        else:
+            twtp_ready, trc_ready = twtpcons[0].ready, trccons[0].ready
+            tras_ready, trtp_ready = trascons[0].ready, trtpcons[0].ready
+        # Refresh precharges all the banks: wait on the timings of every bank of the machine.
+        if shared:
+            refresh_ready = reduce(and_, [c.ready for c in twtpcons + trtpcons + trascons])
+        else:
+            refresh_ready = twtp_ready & trtp_ready & tras_ready
 
         # Auto Precharge generation ----------------------------------------------------------------
-        # generate auto precharge when current and next cmds are to different rows
+        # Auto-precharge when the next command opens another row of the same physical bank: a
+        # command to another bank of a shared BankMachine leaves the current bank's row open.
         if settings.with_auto_precharge:
             other_row = (slicer.row(cmd_buffer_lookahead.source.addr) !=
                          slicer.row(cmd_buffer.source.addr))
             if shared:
-                # Shared BankMachine: also close the row when the next command is to another bank.
-                other_row = other_row | (cmd_buffer_lookahead.source.bank != cmd_bank)
+                other_row = other_row & (cmd_buffer_lookahead.source.bank == cmd_bank)
             self.comb += \
                 If(cmd_buffer_lookahead.source.valid & cmd_buffer.source.valid,
                     If(other_row,
@@ -297,7 +353,7 @@ class BankMachine(Module):
         )
         fsm.act("PRECHARGE",
             # Note: we are presenting the column address, A10 is always low
-            If(twtpcon.ready & trtpcon.ready & trascon.ready,
+            If(twtp_ready & trtp_ready & tras_ready,
                 cmd.valid.eq(1),
                 If(cmd.ready,
                     NextState("TRP")
@@ -309,13 +365,13 @@ class BankMachine(Module):
             row_close.eq(1)
         )
         fsm.act("AUTOPRECHARGE",
-            If(twtpcon.ready & trtpcon.ready & trascon.ready,
+            If(twtp_ready & trtp_ready & tras_ready,
                 NextState("TRP")
             ),
             row_close.eq(1)
         )
         fsm.act("ACTIVATE",
-            If(trccon.ready,
+            If(trc_ready,
                 row_col_n_addr_sel.eq(1),
                 row_open.eq(1),
                 cmd.valid.eq(1),
@@ -327,9 +383,9 @@ class BankMachine(Module):
             )
         )
         fsm.act("REFRESH",
-            # The refresher precharges all banks: respect tRAS (and tWTP) from this bank's last
-            # ACTIVATE/write, as PRECHARGE/AUTOPRECHARGE do.
-            If(twtpcon.ready & trtpcon.ready & trascon.ready,
+            # The refresher precharges all banks: respect tRAS (and tWTP/tRTP) from each bank's
+            # last ACTIVATE/read/write, as PRECHARGE/AUTOPRECHARGE do.
+            If(refresh_ready,
                 refresh_gnt.eq(1),
             ),
             row_close.eq(1),

@@ -27,8 +27,9 @@ class ControllerSettings(Settings):
         nbankmachines       = None,           # Number of bank machines (None: one per bank). Fewer
                                               # bank machines share them between consecutive banks
                                               # (power of 2 dividing nbanks, nranks=1): less resources
-                                              # but one open row per bank machine, so less efficiency
-                                              # when accesses alternate between banks.
+                                              # but a shared command buffer/FSM per machine. Each
+                                              # physical bank still keeps its own open row and per-bank
+                                              # timings, so alternating banks keep their row hits.
 
         # Read/Write times (anti-starvation): maximum time (in cycles) the multiplexer keeps issuing
         # reads (resp. writes) while writes (resp. reads) are pending, before switching. Each switch

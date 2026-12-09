@@ -106,10 +106,11 @@ The repository records a few resource figures, all as comments next to the optio
 | WRAP burst support of an AXI port | about 180 LUTs | `litedram/gen.py` |
 | Per-line ECC counters, 72 bits at 1:4 | about 4000 flip-flops | `litedram/core/__init__.py` |
 
-Shared bank machines keep one open row per machine, so they cost efficiency when the accesses
-alternate between the banks that share one. No resource table of the PHYs is recorded; a build of
-the target gives them, and the `AGENTS.md` file asks for Vivado figures, not only Yosys ones, for
-resource claims on Xilinx.
+Shared bank machines keep one open row per physical bank, like a bank machine per bank, so accesses
+alternating between the banks that share one keep their row hits; the saving comes from the single
+shared command buffer and FSM, while the per-bank row and timing state follows the physical banks.
+No resource table of the PHYs is recorded; a build of the target gives them, and the `AGENTS.md`
+file asks for Vivado figures, not only Yosys ones, for resource claims on Xilinx.
 
 ## Measuring {#perf-measuring}
 

@@ -12,7 +12,7 @@ are explained in [DRAM in a nutshell](#dram-primer).
 | Top-level class | `LiteDRAMController` (`litedram/core/controller.py`) |
 | Parts | Bank machines, multiplexer, refresher, optional bandwidth monitor |
 | Bank machines | One per bank and rank, or fewer shared by consecutive banks |
-| Open rows | One per bank machine, closed by PRE or by auto-precharge |
+| Open rows | One per physical bank, closed by PRE, auto-precharge or refresh |
 | Commands per cycle | One RD or WR and one ACT or PRE per `sys` cycle on a multi-phase PHY |
 | Read and write windows | 64 and 32 cycles by default, before turning the bus around |
 | Refresh | REF every tREFI, up to 8 postponed, ZQCS once per second by default |
@@ -68,8 +68,11 @@ port](#fe-native-port)).
 
 `nbankmachines` builds fewer bank machines than banks, each shared by consecutive banks. It must be
 a power of 2 that divides the number of banks, and works with a single rank. A shared bank machine
-arbitrates between its banks and keeps one row open at a time, so traffic that alternates between
-its banks closes the row on each change.
+arbitrates the requests of its banks into one command buffer and FSM, but still keeps an open row
+per physical bank, with its own tWTP/tRC/tRAS/tRTP timing controllers: traffic that alternates
+between its banks keeps every row hit, and a row is only closed by a request to another row of the
+same bank (PRE or auto-precharge) or by a refresh, which precharges all the banks. The global
+tRRD/tFAW/tCCD/tWTR timings stay enforced by the multiplexer.
 
 The arbiter keeps the granted bank while it has requests, for at most 8 times `cmd_buffer_depth`
 requests, so that runs of row hits survive. The generator documentation (`doc/gen.md`) records the
