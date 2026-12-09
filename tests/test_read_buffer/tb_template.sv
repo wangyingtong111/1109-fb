@@ -143,4 +143,32 @@
         cpuif.assert_read('h18, rdata - 1); // swmod happens one cycle earlier, so count is -1
     end
 
+    // Two overlapping read leases for reg1.
+    begin
+        logic [7:0] lease_a_low;
+        logic [7:0] lease_b_low;
+        logic [2:0] lease_a_count;
+        logic [2:0] lease_b_count;
+        logic [31:0] lease_a_expected;
+        logic [31:0] lease_b_expected;
+
+        cb.hwif_in.incr_en <= '1;
+        cpuif.read('h0, lease_a_low);
+        repeat(4) @cb;
+        cpuif.read('h0, lease_b_low);
+        repeat(2) @cb;
+
+        lease_a_count = lease_a_low[2:0];
+        lease_a_expected = {10{lease_a_count}};
+        cpuif.assert_read('h1, lease_a_expected[15:8]);
+        cpuif.assert_read('h2, lease_a_expected[23:16]);
+        cpuif.assert_read('h3, lease_a_expected[31:24]);
+
+        lease_b_count = lease_b_low[2:0];
+        lease_b_expected = {10{lease_b_count}};
+        cpuif.assert_read('h1, lease_b_expected[15:8]);
+        cpuif.assert_read('h2, lease_b_expected[23:16]);
+        cpuif.assert_read('h3, lease_b_expected[31:24]);
+    end
+
 {% endblock %}

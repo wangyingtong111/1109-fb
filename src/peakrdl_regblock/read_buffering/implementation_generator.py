@@ -17,6 +17,9 @@ class RBufLogicGenerator(RDLForLoopGenerator):
         self.template = self.exp.jj_env.get_template(
             "read_buffering/template.sv"
         )
+        self.lease_template = self.exp.jj_env.get_template(
+            "read_buffering/lease_template.sv"
+        )
 
     def enter_AddressableComponent(self, node: AddressableNode) -> Optional[WalkerAction]:
         if node.external:
@@ -33,13 +36,48 @@ class RBufLogicGenerator(RDLForLoopGenerator):
             'node': node,
             'rbuf': self.rbuf,
             'get_assignments': self.get_assignments,
+            'get_always_ff_event': self.exp.dereferencer.get_always_ff_event,
+            'get_resetsignal': self.exp.dereferencer.get_resetsignal,
         }
+        if self.rbuf.supports_lease(node):
+            prefix = self.rbuf.lease_prefix(node)
+            regwidth = node.get_property('regwidth')
+            accesswidth = node.get_property('accesswidth')
+            subword_count = regwidth // accesswidth
+            upper_mask_literal = (
+                f"{subword_count}'b{'1' * (subword_count - 1)}0"
+            )
+            low_mask_literal = (
+                f"{subword_count}'b{'0' * (subword_count - 1)}1"
+            )
+            context.update({
+                'prefix': prefix,
+                'regwidth': regwidth,
+                'subword_count': subword_count,
+                'upper_mask_literal': upper_mask_literal,
+                'low_mask_literal': low_mask_literal,
+                'strobe_vector': self.exp.dereferencer.get_access_strobe(
+                    node, reduce_substrobes=False
+                ),
+                'low_trigger': self.rbuf.get_trigger(node),
+                'base_addr': self.rbuf.get_lease_base_addr(node),
+                'reset': self.exp.cpuif.reset,
+                'capture_assignments_slot0': self.get_assignments(
+                    node, f"{prefix}data[0]"
+                ),
+                'capture_assignments_slot1': self.get_assignments(
+                    node, f"{prefix}data[1]"
+                ),
+            })
+            self.add_content(self.lease_template.render(context))
+            return
         self.add_content(self.template.render(context))
 
 
 
-    def get_assignments(self, node: RegNode) -> str:
-        data = self.rbuf.get_rbuf_data(node)
+    def get_assignments(self, node: RegNode, data: Optional[str] = None) -> str:
+        if data is None:
+            data = self.rbuf.get_rbuf_data(node)
         bidx = 0
         s = []
         for field in node.fields():

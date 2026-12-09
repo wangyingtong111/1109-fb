@@ -26,6 +26,8 @@ module {{ds.module_name}}
     logic cpuif_wr_ack;
     logic cpuif_wr_err;
 
+    {{ read_buffering.get_stall_declarations()|indent }}
+
     {{cpuif.get_implementation()|indent}}
 
     logic cpuif_req_masked;
@@ -36,10 +38,10 @@ module {{ds.module_name}}
     // Read & write latencies are balanced. Stalls not required
     {%- if ds.has_external_addressable %}
     // except if external
-    assign cpuif_req_stall_rd = external_pending;
+    assign cpuif_req_stall_rd = {{ read_buffering.get_rd_stall_rhs("external_pending") }};
     assign cpuif_req_stall_wr = external_pending;
     {%- else %}
-    assign cpuif_req_stall_rd = '0;
+    assign cpuif_req_stall_rd = {{ read_buffering.get_rd_stall_rhs("'0") }};
     assign cpuif_req_stall_wr = '0;
     {%- endif %}
 {%- elif ds.min_read_latency > ds.min_write_latency %}
@@ -55,10 +57,10 @@ module {{ds.module_name}}
         end
     end
     {%- if ds.has_external_addressable %}
-    assign cpuif_req_stall_rd = external_pending;
+    assign cpuif_req_stall_rd = {{ read_buffering.get_rd_stall_rhs("external_pending") }};
     assign cpuif_req_stall_wr = cpuif_req_stall_sr[0] | external_pending;
     {%- else %}
-    assign cpuif_req_stall_rd = '0;
+    assign cpuif_req_stall_rd = {{ read_buffering.get_rd_stall_rhs("'0") }};
     assign cpuif_req_stall_wr = cpuif_req_stall_sr[0];
     {%- endif %}
 {%- else %}
@@ -74,10 +76,10 @@ module {{ds.module_name}}
         end
     end
     {%- if ds.has_external_addressable %}
-    assign cpuif_req_stall_rd = cpuif_req_stall_sr[0] | external_pending;
+    assign cpuif_req_stall_rd = {{ read_buffering.get_rd_stall_rhs("cpuif_req_stall_sr[0] | external_pending") }};
     assign cpuif_req_stall_wr = external_pending;
     {%- else %}
-    assign cpuif_req_stall_rd = cpuif_req_stall_sr[0];
+    assign cpuif_req_stall_rd = {{ read_buffering.get_rd_stall_rhs("cpuif_req_stall_sr[0]") }};
     assign cpuif_req_stall_wr = '0;
     {%- endif %}
 {%- endif %}

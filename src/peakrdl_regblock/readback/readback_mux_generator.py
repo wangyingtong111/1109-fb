@@ -213,8 +213,14 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
             bslice = f"[{(subword_idx + 1) * accesswidth - 1}:{subword_idx*accesswidth}]"
             conditional = self.get_addr_compare_conditional(addr)
             var = self.get_readback_data_var(addr)
+            if self.exp.read_buffering.supports_lease(node):
+                buffer_expr = self.exp.read_buffering.get_lease_read_expr(
+                    node, subword_idx
+                )
+            else:
+                buffer_expr = f"{rbuf}{bslice}"
             self.add_content(f"if({conditional}) begin")
-            self.add_content(f"    {var} = {rbuf}{bslice};")
+            self.add_content(f"    {var} = {buffer_expr};")
             self.add_content("end")
 
 

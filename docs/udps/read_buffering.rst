@@ -73,6 +73,14 @@ Other Rules
 *   If a read-buffered register is wide (accesswidth < regwidth) and is its own
     trigger, the first sub-word's buffer is bypassed to ensure the first read
     operation is atomically coherent with the rest of the sampled register.
+*   For that same wide self-triggered case, the generator keeps two bounded
+    read-lease snapshots. Each lowest-sub-word read opens one lease and captures
+    a complete register version; later sub-word reads use the oldest unfinished
+    lease. A lease is reclaimed after all sub-words for that version have been
+    observed. When both lease slots are occupied by opening low-word reads, a
+    further low-word request is stalled until a slot is released. Registers
+    triggered by another register or signal, and narrow buffered registers,
+    continue to use the original single-buffer path.
 
 
 Examples
