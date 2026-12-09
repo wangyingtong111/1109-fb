@@ -4,7 +4,7 @@ from systemrdl.node import AddrmapNode, RegNode, SignalNode
 
 from .storage_generator import RBufStorageStructGenerator
 from .implementation_generator import RBufLogicGenerator
-from ..utils import get_indexed_path
+from ..utils import get_indexed_path, is_bigendian
 from ..sv_int import SVInt
 
 if TYPE_CHECKING:
@@ -42,7 +42,9 @@ class ReadBuffering:
             strb_prefix = self.exp.dereferencer.get_access_strobe(trigger, reduce_substrobes=False)
 
             if accesswidth < regwidth:
-                return f"{strb_prefix}[0] && !decoded_req_is_wr"
+                n_subwords = regwidth // accesswidth
+                index = n_subwords - 1 if is_bigendian(trigger) else 0
+                return f"{strb_prefix}[{index}] && !decoded_req_is_wr"
             else:
                 return f"{strb_prefix} && !decoded_req_is_wr"
         elif isinstance(trigger, SignalNode):

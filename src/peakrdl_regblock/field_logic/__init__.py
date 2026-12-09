@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Union
+from typing import TYPE_CHECKING, Union, Tuple
 
 from systemrdl.rdltypes import PrecedenceType, InterruptType
 
@@ -11,7 +11,7 @@ from . import hw_set_clr
 from . import hw_interrupts
 from . import hw_interrupts_with_write
 
-from ..utils import get_indexed_path
+from ..utils import get_indexed_path, is_bigendian
 from ..sv_int import SVInt
 
 from .generators import CombinationalStructGenerator, FieldStorageStructGenerator, FieldLogicGenerator
@@ -298,6 +298,41 @@ class FieldLogic:
 
         return False
 
+    def _get_nonbuffered_wbus_range(self, field: 'FieldNode', subword_idx: int = 0) -> Tuple[int, int]:
+        accesswidth = field.parent.get_property('accesswidth')
+        high = field.high - (subword_idx * accesswidth)
+        low = field.low - (subword_idx * accesswidth)
+        high = max(min(high, accesswidth - 1), 0)
+        low = max(min(low, accesswidth - 1), 0)
+        return low, high
+
+    def _get_endian_wbus_expr(self, node: 'FieldNode', base: str, low: int, high: int, accesswidth: int) -> str:
+        """
+        Map an accessword's physical bit range onto the host-visible data lane
+        order selected by the enclosing addrmap.
+        """
+        if not is_bigendian(node) and low <= high:
+            if high == low:
+                return f"{base}[{low}]"
+            return f"{base}[{high}:{low}]"
+
+        n_bytes = accesswidth // 8
+        chunks = []
+        for byte_idx in range(high // 8, (low // 8) - 1, -1):
+            chunk_low = max(low, byte_idx * 8)
+            chunk_high = min(high, (byte_idx + 1) * 8 - 1)
+            host_lane = n_bytes - 1 - byte_idx
+            host_low = host_lane * 8 + (chunk_low % 8)
+            host_high = host_low + (chunk_high - chunk_low)
+            if host_low == host_high:
+                chunks.append(f"{base}[{host_low}]")
+            else:
+                chunks.append(f"{base}[{host_high}:{host_low}]")
+
+        if len(chunks) == 1:
+            return chunks[0]
+        return "{" + ", ".join(chunks) + "}"
+
     def get_wbus_bitslice(self, field: 'FieldNode', subword_idx: int = 0) -> str:
         """
         Get the bitslice range string of the internal cpuif's data/biten bus
@@ -323,13 +358,8 @@ class FieldLogic:
             # may be shifted down and clamped depending on which sub-word is being accessed
             accesswidth = field.parent.get_property('accesswidth')
 
-            # Shift based on subword
-            high = field.high - (subword_idx * accesswidth)
-            low = field.low - (subword_idx * accesswidth)
-
-            # clamp to accesswidth
-            high = max(min(high, accesswidth), 0)
-            low = max(min(low, accesswidth), 0)
+            # Shift based on subword and clamp to the selected accessword
+            low, high = self._get_nonbuffered_wbus_range(field, subword_idx)
 
             if field.msb < field.lsb:
                 # slice is for an msb0 field.
@@ -354,14 +384,14 @@ class FieldLogic:
             return wbuf_prefix + ".biten" + bslice
         else:
             # Regular non-buffered register
-            bslice = self.get_wbus_bitslice(field, subword_idx)
-
+            low, high = self._get_nonbuffered_wbus_range(field, subword_idx)
+            accesswidth = field.parent.get_property('accesswidth')
             if field.msb < field.lsb:
                 # Field gets bitswapped since it is in [low:high] orientation
-                value = "decoded_wr_biten_bswap" + bslice
+                base = "decoded_wr_biten_bswap"
             else:
-                value = "decoded_wr_biten" + bslice
-            return value
+                base = "decoded_wr_biten"
+            return self._get_endian_wbus_expr(field, base, low, high, accesswidth)
 
     def get_wr_data(self, field: 'FieldNode', subword_idx: int=0) -> str:
         """
@@ -376,14 +406,14 @@ class FieldLogic:
             return wbuf_prefix + ".data" + bslice
         else:
             # Regular non-buffered register
-            bslice = self.get_wbus_bitslice(field, subword_idx)
-
+            low, high = self._get_nonbuffered_wbus_range(field, subword_idx)
+            accesswidth = field.parent.get_property('accesswidth')
             if field.msb < field.lsb:
                 # Field gets bitswapped since it is in [low:high] orientation
-                value = "decoded_wr_data_bswap" + bslice
+                base = "decoded_wr_data_bswap"
             else:
-                value = "decoded_wr_data" + bslice
-            return value
+                base = "decoded_wr_data"
+            return self._get_endian_wbus_expr(field, base, low, high, accesswidth)
 
     #---------------------------------------------------------------------------
     # Field Logic Conditionals

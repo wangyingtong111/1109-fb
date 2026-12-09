@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Union, List, Optional
 from systemrdl.node import FieldNode, RegNode, MemNode
 from systemrdl.walker import WalkerAction
 
-from .utils import get_indexed_path
+from .utils import get_indexed_path, is_bigendian
 from .struct_generator import RDLStructGenerator
 from .forloop_generator import RDLForLoopGenerator
 from .identifier_filter import kw_filter as kwf
@@ -202,9 +202,18 @@ class DecodeLogicGenerator(RDLForLoopGenerator):
         subword_index: Union[int, None] = None,
         subword_stride: Union[int, None] = None) -> None:
         if subword_index is None or subword_stride is None:
+            subword_address_index = 0
+        else:
+            n_subwords = node.get_property('regwidth') // node.get_property('accesswidth')
+            if is_bigendian(node):
+                subword_address_index = n_subwords - 1 - subword_index
+            else:
+                subword_address_index = subword_index
+
+        if subword_index is None or subword_stride is None:
             addr_decoding_str = f"cpuif_req_masked & (cpuif_addr == {self._get_address_str(node)})"
         else:
-            addr_decoding_str = f"cpuif_req_masked & (cpuif_addr == {self._get_address_str(node, subword_offset=subword_index*subword_stride)})"
+            addr_decoding_str = f"cpuif_req_masked & (cpuif_addr == {self._get_address_str(node, subword_offset=subword_address_index*subword_stride)})"
         rhs_valid_addr = addr_decoding_str
         readable = node.has_sw_readable
         writable = node.has_sw_writable

@@ -4,7 +4,7 @@ from systemrdl.node import AddrmapNode, RegNode, FieldNode, SignalNode
 
 from .storage_generator import WBufStorageStructGenerator
 from .implementation_generator import WBufLogicGenerator
-from ..utils import get_indexed_path
+from ..utils import get_indexed_path, is_bigendian
 from ..sv_int import SVInt
 
 if TYPE_CHECKING:
@@ -39,6 +39,27 @@ class WriteBuffering:
         wbuf_prefix = "wbuf_storage." + get_indexed_path(self.top_node, node)
         return wbuf_prefix
 
+    def get_segment_data_expr(self, node: RegNode, name: str) -> str:
+        """
+        Return the host write data/biten lanes mapped into physical accessword
+        order for a buffered register.
+        """
+        accesswidth = node.get_property('accesswidth')
+        if node.is_msb0_order:
+            base = f"{name}_bswap"
+        else:
+            base = name
+
+        if not is_bigendian(node):
+            return f"decoded_{base}"
+
+        n_bytes = accesswidth // 8
+        byte_slices = [
+            f"decoded_{base}[{(i + 1) * 8 - 1}:{i * 8}]"
+            for i in range(n_bytes)
+        ]
+        return "{" + ", ".join(byte_slices) + "}"
+
     def get_write_strobe(self, node: Union[RegNode, FieldNode]) -> str:
         prefix = self.get_wbuf_prefix(node)
         return f"{prefix}.pending && {self.get_trigger(node)}"
@@ -55,7 +76,11 @@ class WriteBuffering:
 
             if accesswidth < regwidth:
                 n_subwords = regwidth // accesswidth
-                return f"{strb_prefix}[{n_subwords-1}] && decoded_req_is_wr"
+                if is_bigendian(trigger):
+                    index = 0
+                else:
+                    index = n_subwords-1
+                return f"{strb_prefix}[{index}] && decoded_req_is_wr"
             else:
                 return f"{strb_prefix} && decoded_req_is_wr"
         elif isinstance(trigger, SignalNode):

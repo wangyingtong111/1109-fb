@@ -102,3 +102,27 @@ def do_bitswap(value: Union[SVInt, str]) -> Union[SVInt, str]:
             vswap = (vswap << 1) + (v & 1)
             v >>= 1
         return SVInt(vswap, value.width)
+
+
+def is_bigendian(node: Node) -> bool:
+    """
+    Returns the effective byte order for the addressable node.
+
+    The SystemRDL bigendian/littleendian properties apply to the nearest
+    enclosing addrmap. If an addrmap does not explicitly select an order,
+    inherit the selection from its parent.
+    """
+    current = node
+    while current is not None:
+        if isinstance(current, AddrmapNode):
+            properties = current.inst.properties
+            if "bigendian" in properties:
+                value = current.get_property("bigendian")
+                if isinstance(value, bool):
+                    return value
+            if "littleendian" in properties:
+                value = current.get_property("littleendian")
+                if isinstance(value, bool):
+                    return not value
+        current = current.parent
+    return False

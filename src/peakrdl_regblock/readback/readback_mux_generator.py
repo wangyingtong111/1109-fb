@@ -4,7 +4,7 @@ from systemrdl.node import RegNode, AddressableNode, FieldNode
 from systemrdl.walker import WalkerAction
 
 from ..forloop_generator import RDLForLoopGenerator
-from ..utils import SVInt, do_bitswap, do_slice
+from ..utils import SVInt, do_bitswap, do_slice, is_bigendian
 
 if TYPE_CHECKING:
     from ..exporter import DesignState, RegblockExporter
@@ -97,6 +97,64 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
             a += f" + ({expr_width})'(i{i}) * {SVInt(stride, expr_width)}"
         return a
 
+    def _get_subword_address_offset(self, node: RegNode, subword_idx: int) -> int:
+        accesswidth = node.get_property('accesswidth')
+        n_subwords = node.get_property('regwidth') // accesswidth
+        if is_bigendian(node):
+            subword_idx = n_subwords - 1 - subword_idx
+        return subword_idx * (accesswidth // 8)
+
+    def _slice_value(self, value, high: int, low: int, value_width: int):
+        if high == value_width - 1 and low == 0:
+            return value
+        if not isinstance(value, str):
+            return do_slice(value, high, low)
+        if isinstance(value, str) and "[" not in value and not value.lstrip().startswith(("{", "(")):
+            return do_slice(value, high, low)
+        if high == low:
+            return f"({value})[{low}]"
+        return f"({value})[{high}:{low}]"
+
+    def _add_data_assignments(
+        self,
+        node: RegNode,
+        var: str,
+        data,
+        source_low: int,
+        low: int,
+        high: int,
+        accesswidth: int,
+    ) -> List[str]:
+        """
+        Assign a physical value range into the host-visible byte lanes.
+        """
+        if not is_bigendian(node):
+            value = self._slice_value(data, source_low + high - low, source_low, source_low + high - low + 1)
+            if high == low:
+                return [f"{var}[{low}] = {value};"]
+            return [f"{var}[{high}:{low}] = {value};"]
+
+        assignments = []
+        n_bytes = accesswidth // 8
+        for byte_idx in range(high // 8, (low // 8) - 1, -1):
+            chunk_low = max(low, byte_idx * 8)
+            chunk_high = min(high, (byte_idx + 1) * 8 - 1)
+            host_lane = n_bytes - 1 - byte_idx
+            host_low = host_lane * 8 + (chunk_low % 8)
+            host_high = host_low + (chunk_high - chunk_low)
+
+            value = self._slice_value(
+                data,
+                source_low + chunk_high - low,
+                source_low + chunk_low - low,
+                source_low + high - low + 1,
+            )
+            if host_low == host_high:
+                assignments.append(f"{var}[{host_low}] = {value};")
+            else:
+                assignments.append(f"{var}[{host_high}:{host_low}] = {value};")
+        return assignments
+
 
     def get_addr_compare_conditional(self, addr: str) -> str:
         return f"rd_mux_addr == {addr}"
@@ -114,23 +172,29 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
             # The retiming scheme requires singular address comparisons rather than
             # ranges. To support this, unroll the subwords
             n_subwords = regwidth // accesswidth
-            subword_stride = accesswidth // 8
             for subword_idx in range(n_subwords):
-                addr = self._get_address_str(node, subword_offset=subword_idx*subword_stride)
+                addr = self._get_address_str(
+                    node,
+                    subword_offset=self._get_subword_address_offset(node, subword_idx),
+                )
                 conditional = self.get_addr_compare_conditional(addr)
                 var = self.get_readback_data_var(addr)
                 self.add_content(f"if({conditional}) begin")
-                self.add_content(f"    {var} = {data};")
+                for assignment in self._add_data_assignments(
+                    node, var, data, 0, 0, accesswidth - 1, accesswidth
+                ):
+                    self.add_content("    " + assignment)
                 self.add_content("end")
         else:
             addr = self._get_address_str(node)
             conditional = self.get_addr_compare_conditional(addr)
             var = self.get_readback_data_var(addr)
             self.add_content(f"if({conditional}) begin")
-            if regwidth < self.exp.cpuif.data_width:
-                self.add_content(f"    {var}[{regwidth-1}:0] = {data};")
-            else:
-                self.add_content(f"    {var} = {data};")
+            width = min(regwidth, self.exp.cpuif.data_width)
+            for assignment in self._add_data_assignments(
+                node, var, data, 0, 0, width - 1, width
+            ):
+                self.add_content("    " + assignment)
             self.add_content("end")
 
 
@@ -149,10 +213,11 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
                 # Field gets bitswapped since it is in [low:high] orientation
                 value = do_bitswap(value)
 
-            if field.width == 1:
-                self.add_content(f"    {var}[{field.low}] = {value};")
-            else:
-                self.add_content(f"    {var}[{field.high}:{field.low}] = {value};")
+            accesswidth = node.get_property('accesswidth')
+            for assignment in self._add_data_assignments(
+                node, var, value, 0, field.low, field.high, accesswidth
+            ):
+                self.add_content("    " + assignment)
 
         self.add_content("end")
 
@@ -166,14 +231,19 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
         if accesswidth < regwidth:
             # Is wide reg
             n_subwords = regwidth // accesswidth
-            subword_stride = accesswidth // 8
             for subword_idx in range(n_subwords):
-                addr = self._get_address_str(node, subword_offset=subword_idx*subword_stride)
+                addr = self._get_address_str(
+                    node,
+                    subword_offset=self._get_subword_address_offset(node, subword_idx),
+                )
                 conditional = self.get_addr_compare_conditional(addr)
                 var = self.get_readback_data_var(addr)
-                bslice = f"[{(subword_idx + 1) * accesswidth - 1}:{subword_idx*accesswidth}]"
+                source_low = subword_idx * accesswidth
                 self.add_content(f"if({conditional}) begin")
-                self.add_content(f"    {var} = {rbuf}{bslice};")
+                for assignment in self._add_data_assignments(
+                    node, var, rbuf, source_low, 0, accesswidth - 1, accesswidth
+                ):
+                    self.add_content("    " + assignment)
                 self.add_content("end")
         else:
             # Is regular reg
@@ -181,7 +251,10 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
             conditional = self.get_addr_compare_conditional(addr)
             var = self.get_readback_data_var(addr)
             self.add_content(f"if({conditional}) begin")
-            self.add_content(f"    {var}[{regwidth-1}:0] = {rbuf};")
+            for assignment in self._add_data_assignments(
+                node, var, rbuf, 0, 0, regwidth - 1, regwidth
+            ):
+                self.add_content("    " + assignment)
             self.add_content("end")
 
 
@@ -196,25 +269,36 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
 
         # Generate assignments for first sub-word
         subword_assignments = self.get_wide_reg_subword_assignments(node, fields, regwidth, accesswidth)
-        if subword_assignments[0]:
-            addr = self._get_address_str(node, subword_offset=0)
+        n_subwords = regwidth // accesswidth
+        bypass_idx = n_subwords - 1 if is_bigendian(node) else 0
+        if subword_assignments[bypass_idx]:
+            addr = self._get_address_str(
+                node,
+                subword_offset=self._get_subword_address_offset(node, bypass_idx),
+            )
             conditional = self.get_addr_compare_conditional(addr)
             self.add_content(f"if({conditional}) begin")
-            for assignment in subword_assignments[0]:
+            for assignment in subword_assignments[bypass_idx]:
                 self.add_content("    " + assignment)
             self.add_content("end")
 
         # Assign remainder of subwords from read buffer
-        n_subwords = regwidth // accesswidth
-        subword_stride = accesswidth // 8
         rbuf = self.exp.read_buffering.get_rbuf_data(node)
-        for subword_idx in range(1, n_subwords):
-            addr = self._get_address_str(node, subword_offset=subword_idx*subword_stride)
-            bslice = f"[{(subword_idx + 1) * accesswidth - 1}:{subword_idx*accesswidth}]"
+        for subword_idx in range(n_subwords):
+            if subword_idx == bypass_idx:
+                continue
+            addr = self._get_address_str(
+                node,
+                subword_offset=self._get_subword_address_offset(node, subword_idx),
+            )
+            source_low = subword_idx * accesswidth
             conditional = self.get_addr_compare_conditional(addr)
             var = self.get_readback_data_var(addr)
             self.add_content(f"if({conditional}) begin")
-            self.add_content(f"    {var} = {rbuf}{bslice};")
+            for assignment in self._add_data_assignments(
+                node, var, rbuf, source_low, 0, accesswidth - 1, accesswidth
+            ):
+                self.add_content("    " + assignment)
             self.add_content("end")
 
 
@@ -226,7 +310,6 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
         The next dimension is the list of assignments
         """
         n_subwords = regwidth // accesswidth
-        subword_stride = accesswidth // 8
         subword_assignments: List[List[str]] = [[] for _ in range(n_subwords)]
 
         # Fields are sorted by ascending low bit
@@ -243,9 +326,16 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
                     # Field gets bitswapped since it is in [low:high] orientation
                     value = do_bitswap(value)
 
-                addr = self._get_address_str(node, subword_offset=subword_idx*subword_stride)
+                addr = self._get_address_str(
+                    node,
+                    subword_offset=self._get_subword_address_offset(node, subword_idx),
+                )
                 var = self.get_readback_data_var(addr)
-                subword_assignments[subword_idx].append(f"{var}[{high}:{low}] = {value};")
+                subword_assignments[subword_idx].extend(
+                    self._add_data_assignments(
+                        node, var, value, 0, low, high, accesswidth
+                    )
+                )
 
             else:
                 # Field spans multiple sub-words
@@ -275,12 +365,21 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
                         f_low, f_high = f_high, f_low
 
                         value = do_bitswap(do_slice(self.exp.dereferencer.get_value(field), f_high, f_low))
+                        source_low = 0
                     else:
-                        value = do_slice(self.exp.dereferencer.get_value(field), f_high, f_low)
+                        value = self.exp.dereferencer.get_value(field)
+                        source_low = f_low
 
-                    addr = self._get_address_str(node, subword_offset=subword_idx*subword_stride)
+                    addr = self._get_address_str(
+                        node,
+                        subword_offset=self._get_subword_address_offset(node, subword_idx),
+                    )
                     var = self.get_readback_data_var(addr)
-                    subword_assignments[subword_idx].append(f"{var}[{r_high}:{r_low}] = {value};")
+                    subword_assignments[subword_idx].extend(
+                        self._add_data_assignments(
+                            node, var, value, source_low, r_low, r_high, accesswidth
+                        )
+                    )
 
                     # advance to the next subword
                     subword_idx += 1
@@ -295,11 +394,13 @@ class ReadbackMuxGenerator(RDLForLoopGenerator):
         subword_assignments = self.get_wide_reg_subword_assignments(node, fields, regwidth, accesswidth)
 
         # Add generated content, wrapped in the address conditional
-        subword_stride = accesswidth // 8
         for subword_idx, assignments in enumerate(subword_assignments):
             if not assignments:
                 continue
-            addr = self._get_address_str(node, subword_offset=subword_idx*subword_stride)
+            addr = self._get_address_str(
+                node,
+                subword_offset=self._get_subword_address_offset(node, subword_idx),
+            )
             conditional = self.get_addr_compare_conditional(addr)
             self.add_content(f"if({conditional}) begin")
             for assignment in assignments:

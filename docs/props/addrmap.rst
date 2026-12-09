@@ -21,7 +21,12 @@ Addrmap Properties
 
 bigendian/littleendian
 ----------------------
-|NO|
+|YES|
+
+Controls the byte order used for software-accessible multi-byte registers.
+The selected order applies to the enclosing addrmap and is inherited by
+nested components unless a nested addrmap explicitly selects a different
+order. Little-endian is the default when neither property is specified.
 
 rsvdset
 -------
