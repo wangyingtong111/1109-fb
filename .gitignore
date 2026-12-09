@@ -22,3 +22,9 @@ TODO.md
 
 copilot-instructions.md
 not_relevant/
+
+# Lean build artifacts for the pairing formalization
+pairing/**/*.olean
+pairing/**/*.ilean
+pairing/**/*.c
+pairing/.lake/
