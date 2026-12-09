@@ -7,6 +7,7 @@ Functions
     - stencil_grid() : General stencil generation from 1D, 2D, and 3D
     - diffusion_stencil_2d() : 2D rotated anisotropic FE/FD stencil
     - diffusion_variable() : 2D Q1 bilinear FE diffusion with variable coefficients
+    - quasiperiodic_laplacian() : unit-cell Laplacian with Bloch seams
 """
 
 from . import elasticity
@@ -22,12 +23,37 @@ from .stencil import stencil_grid
 from .mesh import regular_triangle_mesh
 from .diffusion import diffusion_stencil_2d, diffusion_variable
 from .advection import advection_2d
+from .quasiperiodic import (
+    SeamFlux,
+    adjacent_cell,
+    adjacent_field,
+    bloch_laplacian,
+    cell_connection,
+    connection_factors,
+    normalize_phases,
+    periodic_stencil_grid,
+    phase_factor,
+    quasi_periodic_laplacian,
+    quasiperiodic_laplacian,
+    seam_flux,
+    seam_jump,
+    seam_pairs,
+    shift_operator,
+    shift_origin,
+    wrap_phase,
+)
 
 from .random_sparse import sprand  # note: could use scipy.sparse.random_array
 from .demo import demo
 
 __all__ = [
+    'SeamFlux',
+    'adjacent_cell',
+    'adjacent_field',
     'advection_2d',
+    'bloch_laplacian',
+    'cell_connection',
+    'connection_factors',
     'demo',
     'diffusion',
     'diffusion_stencil_2d',
@@ -39,9 +65,20 @@ __all__ = [
     'linear_elasticity',
     'linear_elasticity_p1',
     'load_example',
+    'normalize_phases',
+    'periodic_stencil_grid',
+    'phase_factor',
     'poisson',
+    'quasi_periodic_laplacian',
+    'quasiperiodic_laplacian',
     'regular_triangle_mesh',
+    'seam_flux',
+    'seam_jump',
+    'seam_pairs',
+    'shift_operator',
+    'shift_origin',
     'sprand',
     'stencil',
     'stencil_grid',
+    'wrap_phase',
 ]

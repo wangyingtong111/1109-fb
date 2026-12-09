@@ -2,6 +2,9 @@
 
 A summary of changes for PyAMG.
 
+## [Unreleased]
+- add quasi-periodic unit-cell operators, seam diagnostics, and AMG solves
+
 ## [5.4.1]
 - fix Windows source distribution
 

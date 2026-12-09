@@ -54,6 +54,16 @@ Krylov Methods
 
     krylov
 
+Quasi-Periodic Unit Cells
+-------------------------
+
+.. currentmodule:: pyamg
+
+.. autosummary::
+    :toctree: generated/
+
+    quasiperiodic
+
 Gallery Problems
 ----------------
 
@@ -63,6 +73,16 @@ Gallery Problems
     :toctree: generated/
 
     gallery
+
+.. currentmodule:: pyamg.gallery
+
+.. autosummary::
+    :toctree: generated/
+
+    quasiperiodic_laplacian
+    periodic_stencil_grid
+    seam_flux
+    shift_origin
 
 amg\_core
 ----------------

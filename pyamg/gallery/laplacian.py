@@ -4,15 +4,20 @@
 import numpy as np
 import scipy as sp
 
+from .quasiperiodic import quasiperiodic_laplacian
 from .stencil import stencil_grid
 
 
-def poisson(grid, dtype=float, format=None, type='FD'):
+def poisson(grid, dtype=float, format=None, type='FD', *,
+            periodic=None, phase=None, connection=None, mass=0.0,
+            twist=None, angle=None, origin=0, origin_axis=0):
     """Return a sparse matrix for the N-dimensional Poisson problem.
 
     The matrix represents a finite difference approximation to the
     Poisson problem on a regular n-dimensional grid with unit grid
-    spacing and Dirichlet boundary conditions.
+    spacing.  The default boundary condition is zero (Dirichlet); periodic
+    and quasi-periodic seams may be requested through ``periodic``,
+    ``phase``, or ``connection``.
 
     The last dimension is iterated over first: z, then y, then x.
     This should be used with :meth:`nupy.mgrid` or :meth:`numpy.ndenumerate`.
@@ -27,6 +32,25 @@ def poisson(grid, dtype=float, format=None, type='FD'):
         Sparse array format to return, e.g. "csr", "coo", etc.
     type : str
         Discretization type, either finite difference (FD) or finite element (FE).
+    periodic : bool, sequence, or mapping, optional
+        Axes that use a periodic seam instead of the historical zero
+        boundary convention.  A scalar applies to every axis.
+    phase : None, scalar, sequence, or mapping, optional
+        Quasi-periodic seam phase angle(s) in radians.  Supplying a phase
+        implies ``periodic=True``.  A complex angle changes the amplitude
+        of the connection factor.
+    connection : None, scalar, sequence, or mapping, optional
+        Direct complex seam connection factor(s).  Mutually exclusive with
+        ``phase``.
+    mass : float, complex, or array_like, optional
+        Diagonal compensation added to the operator.
+    twist, angle : optional
+        Aliases for ``phase``.
+    origin : int or sequence of int, optional
+        Move the unit-cell origin by this many nodes.  The returned operator
+        describes the same physical field in the shifted indexing.
+    origin_axis : int, optional
+        Axis used when ``origin`` is scalar.
 
     Returns
     -------
@@ -56,6 +80,9 @@ def poisson(grid, dtype=float, format=None, type='FD'):
            [ 0., -1.,  0., -1.,  4., -1.],
            [ 0.,  0., -1.,  0., -1.,  4.]])
 
+    >>> # quasi-periodic seam with connection exp(1j * phase)
+    >>> A = poisson((4,), dtype=complex, periodic=True, phase=0.25)
+
     """
     grid = tuple(grid)
 
@@ -63,6 +90,39 @@ def poisson(grid, dtype=float, format=None, type='FD'):
 
     if N < 1 or min(grid) < 1:
         raise ValueError(f'Invalid grid shape: {grid}')
+
+    if twist is not None:
+        if phase is not None:
+            raise ValueError('Specify phase or twist, not both')
+        phase = twist
+    if angle is not None:
+        if phase is not None:
+            raise ValueError('Specify phase or angle, not both')
+        phase = angle
+    if phase is not None and connection is not None:
+        raise ValueError('Specify phase or connection, not both')
+
+    if periodic is None:
+        periodic_requested = False
+    elif isinstance(periodic, dict):
+        periodic_requested = any(bool(item) for item in periodic.values())
+    elif np.ndim(periodic) == 0:
+        periodic_requested = bool(periodic)
+    else:
+        periodic_requested = bool(np.asarray(periodic, dtype=bool).any())
+
+    seam_requested = (
+        phase is not None or connection is not None or periodic_requested
+    )
+
+    if seam_requested:
+        if periodic is None:
+            periodic = True
+        return quasiperiodic_laplacian(
+            grid, phase=phase, connection=connection, dtype=dtype,
+            format=format, mass=mass, periodic=periodic, type=type,
+            origin=origin, origin_axis=origin_axis,
+        )
 
     # create N-dimension Laplacian stencil
     if type == 'FD':
@@ -76,7 +136,12 @@ def poisson(grid, dtype=float, format=None, type='FD'):
         stencil = -np.ones((3,) * N, dtype=dtype)
         stencil[(1,)*N] = 3**N - 1
 
-    return stencil_grid(stencil, grid, format=format)
+    matrix = stencil_grid(stencil, grid, format=format)
+    if mass is not None and np.asarray(mass).any():
+        from .quasiperiodic import _diagonal_shift  # noqa: PLC0415
+        shift = _diagonal_shift(mass, matrix.shape[0], matrix.dtype)
+        matrix = (matrix + shift).asformat(format)
+    return matrix
 
 
 def gauge_laplacian(npts, spacing=1.0, beta=0.1):
