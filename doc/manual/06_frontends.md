@@ -14,7 +14,7 @@ DMA engine, or to test the memory from gateware. The ports and their address map
 | Wishbone pipelined | `LiteDRAMWishbonePipelined2Native` | Several Wishbone transfers in flight |
 | AXI | `LiteDRAMAXI2Native` | CPU memory buses, AXI masters |
 | Avalon-MM | `LiteDRAMAvalonMM2Native` | Avalon masters |
-| DMA | `LiteDRAMDMAReader`, `LiteDRAMDMAWriter` | Streams to and from memory |
+| DMA | `LiteDRAMDMAReader`, `LiteDRAMImageDMAReader`, `LiteDRAMDMAWriter` | Streams and strided image frames to and from memory |
 | DRAM FIFO | `LiteDRAMFIFO` | Large FIFOs in DRAM |
 | BIST | `LiteDRAMBISTGenerator`, `LiteDRAMBISTChecker` | Memory tests from gateware |
 | Port ECC | `LiteDRAMNativePortECC` | SECDED on any memory width |
@@ -205,6 +205,49 @@ With `with_csr`, an engine drives the addresses from registers. The table below 
 | `loop` | Restart from `base` after the last address |
 | `offset` | Current offset, in words |
 
+### Strided image frames {#fe-dma-image}
+
+`LiteDRAMDMAReader(..., image=True)` adds a frame descriptor mode for images stored as rows with
+alignment padding. `LiteDRAMImageDMAReader` is the same reader with this mode enabled. The default
+mode remains the one-address-per-beat reader described above.
+
+The image `sink` accepts one frame descriptor with these fields. The address and geometry fields
+use controller-word units on a native port and word-index units on an AXI port; the reader applies
+the AXI byte shift.
+
+| Field | Meaning |
+|--------------------|------------------------------------------------------------|
+| `base` | First word of the first row |
+| `row_count` | Number of rows in the frame |
+| `row_width` | Number of words read from each complete row |
+| `row_stride` | Distance in words between consecutive row starts |
+| `last_width` | Number of words in the final row; zero means an empty final row |
+| `limit` | Exclusive permission boundary in word units |
+| `limit_enable` | Enable clamping at `limit` |
+| `tail_bytes` | Valid bytes in the final word; zero means the whole word is valid |
+
+The planner expands each row into consecutive reads at `base + row * row_stride + beat`. It never
+issues commands for the padding between `row_width` and `row_stride`. Row requests enter the same
+reservation and data FIFO path as ordinary reads, so the next row can be issued while earlier row
+responses are still in flight whenever `fifo_depth` has capacity. The module does not store a
+complete image row.
+
+Each result carries `row`, `beat`, `byte_offset`, `row_words`, `row_last`, `frame_last`, `empty`,
+`status` and `valid_bytes` together with `data`. An empty row produces a result with `empty=1`
+and no physical read. A row that reaches the permission boundary is shortened to the words inside
+the boundary and reports status `2`; a row whose start is at or beyond the boundary produces an
+empty marker with status `4`. Status `1` marks a final row shorter than `row_width`, and status `3`
+marks a configured empty row. Consumer backpressure stalls the paired metadata and data FIFOs and
+preserves frame order.
+
+With `with_csr=True`, the image controller uses byte-valued `base`, `row_width`, `row_stride`,
+`last_width` and `limit` registers together with `row_count` and `limit_enable`. A zero
+`last_width` CSR value means that the final row uses `row_width`; the direct stream field uses
+zero for an empty final row. In image mode, `offset` reports the current row index. The
+`enable`, `done` and `_offset` behavior follows the same start and completion handshake as the
+linear CSR controller. The simulation coverage is in
+`test/test_dma_strided_row.py`.
+
 ## DRAM FIFO {#fe-fifo}
 
 `LiteDRAMFIFO` stores a FIFO in DRAM, through one write port and one read port. It holds as many
@@ -283,7 +326,7 @@ read-modify-write.
 | `LiteDRAMWishbone2Native`, `LiteDRAMWishbonePipelined2Native` | `litedram/frontend/wishbone.py` |
 | `LiteDRAMAXI2Native` | `litedram/frontend/axi.py` |
 | `LiteDRAMAvalonMM2Native` | `litedram/frontend/avalon.py` |
-| `LiteDRAMDMAReader`, `LiteDRAMDMAWriter` | `litedram/frontend/dma.py` |
+| `LiteDRAMDMAReader`, `LiteDRAMImageDMAReader`, `LiteDRAMDMAWriter` | `litedram/frontend/dma.py` |
 | `LiteDRAMFIFO` | `litedram/frontend/fifo.py` |
 | `LiteDRAMBISTGenerator`, `LiteDRAMBISTChecker` | `litedram/frontend/bist.py` |
 | `LiteDRAMNativePortECC` | `litedram/frontend/ecc.py` |
