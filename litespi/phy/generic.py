@@ -42,6 +42,10 @@ class LiteSPIPHY(LiteXModule):
     rate : str
         Rate: 1:1 SDR, 1:2 DDR.
 
+    startup_cycles : int
+        Idle SCK edges with CS inactive required by the device after reset and after each
+        return from clock-stop mode (SDR PHY only, 0 disables the startup phase).
+
     extra_latency : int
         Compensate for additional Output/Input latency
 
@@ -57,11 +61,13 @@ class LiteSPIPHY(LiteXModule):
         Flash CS signal from ``LiteSPIPHYCore``.
     """
 
-    def __init__(self, pads, flash, device="xc7", clock_domain="sys", rate="1:1", **kwargs):
+    def __init__(self, pads, flash, device="xc7", clock_domain="sys", rate="1:1", startup_cycles=0, **kwargs):
         assert rate in ["1:1", "1:2"]
         if rate == "1:1":
-            phy = LiteSPISDRPHYCore(pads, flash, device, clock_domain, **kwargs)
+            phy = LiteSPISDRPHYCore(pads, flash, device, clock_domain, startup_cycles=startup_cycles, **kwargs)
         if rate == "1:2":
+            if startup_cycles != 0:
+                raise NotImplementedError("startup_cycles is only supported by the 1:1 (SDR) PHY")
             phy = LiteSPIDDRPHYCore(pads, flash, clock_domain=clock_domain, **kwargs)
 
         self.flash = flash

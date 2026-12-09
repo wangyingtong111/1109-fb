@@ -134,6 +134,8 @@ nutshell](#spi-primer)).
 |------------------------|-------|-------------------------|------------------------------|
 | `phy_clk_divisor` | 10 | `default_divisor` | SCK divisor |
 | `phy_mode` | 2 | 0 | SPI mode, 0 or 3 |
+| `phy_sleep` | 1 | 0 | Clock-stop mode request |
+| `phy_aborted` | 1 | - | Transfer aborted by clock-stop mode (read-only) |
 
 LiteX prefixes them with the name of the flash, `spiflash_` by default. Their addresses and field
 descriptions are in the [Register reference](#registers). Both cross into the PHY domain through
@@ -309,6 +311,31 @@ With `phy` given, `add_spi_flash` does not pass its divisor to the PHY, so the t
 `default_divisor` itself. The data width is always 4 lines; x1 modules read on DQ1 as with any
 pad set. The XCKU5P board target uses the same class with a 1-1-4 module.
 
+## Device startup and clock-stop mode {#phys-startup}
+
+Some serial devices must see a run of idle SCK edges with CS inactive after power-up before
+they accept a command, and again each time their clock comes back after the system stopped
+it. The SDR PHY covers both with its `startup_cycles` parameter and the `phy_sleep` register.
+
+`startup_cycles` (0 by default) is the number of idle SCK rising edges the device needs. After
+reset, the clock generator produces these edges on its own while the PHY keeps CS inactive; a
+request that is already waiting is accepted only once they have passed. Preparation and real
+command are easy to tell apart in a waveform: the preparation clocks run with CS inactive, the
+command clocks with CS active, and the first command bit is clocked out from the first SCK edge
+after CS asserts. Devices that need no preparation keep the default 0 and see no delay. When a
+clock backend also asks for startup cycles ([Vendor clock and I/O backends](#phys-backends)),
+the two requirements overlap and the largest is used.
+
+Clock-stop mode is the software handshake for systems that gate their clock: write 1 to
+`phy_sleep` before stopping the clock and 0 once it runs again. The PHY releases CS, stops SCK
+and, at the wake, replays the `startup_cycles` idle edges before accepting the next transfer. A
+transfer in flight when `phy_sleep` is written is aborted: it never reports a completion,
+`phy_aborted` is set until the PHY accepts the next transfer, and the request must be
+re-issued. Normal transfers never re-arm the startup phase: after the wake, consecutive reads
+do not consume the startup delay again.
+
+Device startup and clock-stop mode are only available on the SDR PHY.
+
 ## Per-family notes {#phys-families}
 
 The SDR PHY reaches every family through the LiteX lowering of `SDROutput`, `SDRInput` and
@@ -364,8 +391,9 @@ SoC](#integration)). On the CrossLink-NX EVN and Certus-NX Versa targets, the mo
 
 The PHY tests are `test/test_phy_sdr.py` (startup cycles, backend selection),
 `test/test_phy_ddr.py` (pin-level edges, extra latency, turnaround, elaboration) and
-`test/test_phy_xilinx.py` (STARTUPE2 and STARTUPE3 ports and phases). The divisor and the reported
-frequency are computed in LiteX (`add_spi_flash` in `litex/soc/integration/soc.py`).
+`test/test_phy_xilinx.py` (STARTUPE2 and STARTUPE3 ports and phases). The device startup phase and
+clock-stop mode are tested in `test/test_phy_startup.py`. The divisor and the reported frequency
+are computed in LiteX (`add_spi_flash` in `litex/soc/integration/soc.py`).
 
 Where to go next: [Memory-mapped reads and writes](#mmap) for the transfers the MMAP sends,
 [Debugging](#debugging) for sampling problems, [Performance](#performance) for the throughput of

@@ -29,10 +29,28 @@
    },
    {
     "access": "rw",
+    "description": "Clock-stop mode of the PHY: write 1 before the system clock is stopped. The PHY aborts any in-flight transfer (see `phy_aborted`), releases CS and stops SCK. Write 0 once the clock runs again: the PHY replays its `startup_cycles` idle SCK edges with CS inactive before accepting the next transfer.",
+    "fields": [],
+    "name": "phy_sleep",
+    "offset": 8,
+    "reset": 0,
+    "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "Set when clock-stop mode (`phy_sleep`) aborted an in-flight transfer: the transfer did not complete and its request must be re-issued. Cleared when the PHY accepts the next transfer.",
+    "fields": [],
+    "name": "phy_aborted",
+    "offset": 12,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "rw",
     "description": "Divisor of the MMAP commands, sent with each transfer. 0: use `phy_clk_divisor`.",
     "fields": [],
     "name": "mmap_clk_divisor",
-    "offset": 8,
+    "offset": 16,
     "reset": 0,
     "size": 10
    },
@@ -41,7 +59,7 @@
     "description": "Dummy phase of the MMAP read command, in bits at the address width (dummy cycles x address lines). The reset value is `dummy_cycles` x `addr_width` of the module for a fast read, else 0. Present with `with_csr=True` (default).",
     "fields": [],
     "name": "mmap_dummy_bits",
-    "offset": 12,
+    "offset": 20,
     "reset": 8,
     "size": 8
    },
@@ -59,7 +77,7 @@
      }
     ],
     "name": "mmap_write_config",
-    "offset": 16,
+    "offset": 24,
     "reset": 0,
     "size": 1
    },
@@ -68,7 +86,7 @@
     "description": "Chip select of the master, one bit per CS line: 1 selects the chip (CS low) and holds the PHY through the crossbar, 0 ends the command.",
     "fields": [],
     "name": "master_cs",
-    "offset": 20,
+    "offset": 28,
     "reset": 0,
     "size": 1
    },
@@ -102,7 +120,7 @@
      }
     ],
     "name": "master_phyconfig",
-    "offset": 24,
+    "offset": 32,
     "reset": 0,
     "size": 24
    },
@@ -111,7 +129,7 @@
     "description": "Write: push one transfer of `phyconfig.len` bits, right aligned, to the TX FIFO. Read: pop the 32-bit word shifted in during one transfer from the RX FIFO.",
     "fields": [],
     "name": "master_rxtx",
-    "offset": 28,
+    "offset": 36,
     "reset": null,
     "size": 32
    },
@@ -137,7 +155,7 @@
      }
     ],
     "name": "master_status",
-    "offset": 32,
+    "offset": 40,
     "reset": null,
     "size": 2
    },
@@ -146,7 +164,7 @@
     "description": "Divisor of the master transfers, sent with each transfer. 0: use `phy_clk_divisor`.",
     "fields": [],
     "name": "master_clk_divisor",
-    "offset": 36,
+    "offset": 44,
     "reset": 0,
     "size": 10
    },
@@ -164,7 +182,7 @@
      }
     ],
     "name": "master_ev_status",
-    "offset": 40,
+    "offset": 48,
     "reset": null,
     "size": 1
    },
@@ -182,7 +200,7 @@
      }
     ],
     "name": "master_ev_pending",
-    "offset": 44,
+    "offset": 52,
     "reset": null,
     "size": 1
    },
@@ -200,7 +218,7 @@
      }
     ],
     "name": "master_ev_enable",
-    "offset": 48,
+    "offset": 56,
     "reset": 0,
     "size": 1
    }

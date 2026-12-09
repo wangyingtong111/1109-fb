@@ -65,6 +65,7 @@ platform.
 | `extra_latency` | SDR, 1:2 | `0` | Extra sampling delay (SDR: `int()` of the value, in PHY clock cycles; 1:2: steps of 0.5, each one PHY clock cycle, other values raise a `ValueError`) |
 | `cs_delay` | SDR, 1:2 | `10` | System cycles with CS high between two commands to the same chip |
 | `with_sdr_cs` | SDR, 1:2 | `True` | Registers `cs_n` in an I/O register (`SDROutput`) |
+| `startup_cycles` | SDR | `0` | Idle SCK edges with CS inactive after reset and after each return from clock-stop mode ([Device startup and clock-stop mode](#phys-startup)) |
 | `io` | SDR | `None` | Full I/O backend (`LiteSPISTARTUPE3`); exclusive with `clk_io` |
 | `clk_io` | SDR | `None` | Clock-only backend, chosen from `device` when the pads have no `clk` |
 
@@ -113,6 +114,7 @@ non-LiteX design, in `build/gateware/` of the working directory.
 | `--mode` | `x1` | `x1` (READ_1_1_1) or `x4` (READ_1_1_4); the `_4B` read on a chip above 16 MiB when the module lists it |
 | `--rate` | `1:1` | `1:1` SDR PHY or `1:2` PHY |
 | `--divisor` | `2` at 1:1, `1` at 1:2 | Reset value of the divisor of the PHY; the SDR PHY rounds an odd divisor up (1 and 2 both give SCK = system clock / 2) |
+| `--startup-cycles` | `0` | Idle SCK edges with CS inactive after reset and after each return from clock-stop mode (1:1 PHY only) |
 | `--bus-standard` | `wishbone` | `wishbone` or `axi-lite` |
 | `--bus-endianness` | `big` | Byte order of the memory bus |
 | `--with-master` | off | Exposes a second bus to the master registers |

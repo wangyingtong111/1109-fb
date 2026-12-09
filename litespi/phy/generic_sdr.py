@@ -48,6 +48,13 @@ class LiteSPISDRPHYCore(LiteXModule):
     clk_io : LiteXModule or None
         Optional clock-only backend providing a virtual clock pad and startup-cycle requirements.
 
+    startup_cycles : int
+        Number of idle SCK rising edges the device needs with CS inactive before a transfer,
+        generated once after reset and again after each return from clock-stop mode (see the
+        ``sleep`` register). 0 (default) disables the startup phase: the first transfer is not
+        delayed. The requirement of a clock backend (``io``/``clk_io``) overlaps with this one,
+        the largest of the two is used.
+
     Attributes
     ----------
     source : Endpoint(spi_phy2core_layout), out
@@ -61,8 +68,15 @@ class LiteSPISDRPHYCore(LiteXModule):
 
     clk_divisor : CSRStorage
         Register which holds a clock divisor value applied to clkgen.
+
+    sleep : CSRStorage
+        Clock-stop mode request, to be set before the system clock is stopped and cleared once
+        it runs again.
+
+    aborted : CSRStatus
+        Reports that clock-stop mode aborted an in-flight transfer.
     """
-    def __init__(self, pads, flash, device, clock_domain, default_divisor=9, extra_latency=0, io=None, clk_io=None, **kwargs):
+    def __init__(self, pads, flash, device, clock_domain, default_divisor=9, extra_latency=0, io=None, clk_io=None, startup_cycles=0, **kwargs):
         self.source           = source = stream.Endpoint(spi_phy2core_layout)
         self.sink             = sink   = stream.Endpoint(spi_core2phy_layout)
         self.cs               = Signal().like(pads.cs_n)
@@ -74,7 +88,14 @@ class LiteSPISDRPHYCore(LiteXModule):
 
         self.mode = mode = CSRStorage(2, reset=0, description="SPI mode: write 0 (mode 0) or 3 (mode 3). Only bit 1 is used, as the SCK idle level (CPOL); bit 0 (CPHA) is ignored: the PHY always shifts out on the falling edge and samples on the rising edge of SCK.")
 
+        self.sleep = CSRStorage(1, reset=0, description="Clock-stop mode of the PHY: write 1 before the system clock is stopped. The PHY aborts any in-flight transfer (see `phy_aborted`), releases CS and stops SCK. Write 0 once the clock runs again: the PHY replays its `startup_cycles` idle SCK edges with CS inactive before accepting the next transfer.")
+
+        self.aborted = CSRStatus(1, description="Set when clock-stop mode (`phy_sleep`) aborted an in-flight transfer: the transfer did not complete and its request must be re-issued. Cleared when the PHY accepts the next transfer.")
+
         # # #
+
+        if not isinstance(startup_cycles, int) or startup_cycles < 0:
+            raise ValueError("SPI PHY startup_cycles must be a non-negative integer")
 
         if io is not None and clk_io is not None:
             raise ValueError("SPI full I/O and clock-only backends are mutually exclusive")
@@ -85,7 +106,7 @@ class LiteSPISDRPHYCore(LiteXModule):
             self.submodules.io = io
 
         if io is not None:
-            startup_cycles = io.startup_cycles
+            backend_startup_cycles = io.startup_cycles
         else:
             if clk_io is None and not hasattr(pads, "clk"):
                 if device is not None and device.startswith("xc7"):
@@ -99,12 +120,19 @@ class LiteSPISDRPHYCore(LiteXModule):
 
             if clk_io is not None:
                 self.submodules.clk_io = clk_io
-                startup_cycles         = clk_io.startup_cycles
+                backend_startup_cycles = clk_io.startup_cycles
             else:
-                startup_cycles = 0
+                backend_startup_cycles = 0
+
+        # The device and clock backend startup requirements overlap: keep the largest.
+        startup_cycles = max(startup_cycles, backend_startup_cycles)
 
         # Resynchronize CSR Clk Divisor to LiteSPI Clk Domain.
         self.submodules += ResyncReg(clk_divisor.storage, spi_clk_divisor, clock_domain)
+
+        # Resynchronize the clock-stop request to LiteSPI Clk Domain.
+        sleep_req = Signal()
+        self.submodules += ResyncReg(self.sleep.storage, sleep_req, clock_domain)
 
         # Determine SPI Bus width and DQs.
         if io is not None:
@@ -134,8 +162,9 @@ class LiteSPISDRPHYCore(LiteXModule):
 
         # CS control.
         cs = Signal().like(self.cs)
-        # Keep the flash deselected until vendor-specific clock startup is complete.
-        self.comb += cs.eq(self.cs & Replicate(clkgen.ready, len(self.cs)))
+        cs_holdoff = Signal()
+        # Keep the flash deselected until clock startup is complete and out of clock-stop mode.
+        self.comb += cs.eq(self.cs & Replicate(clkgen.ready & ~cs_holdoff, len(self.cs)))
         self.cs_control = cs_control = LiteSPICSControl(pads, cs, **kwargs)
 
         spi_clk_divisor_delayed = Signal(len(sink.clk_div))
@@ -229,16 +258,24 @@ class LiteSPISDRPHYCore(LiteXModule):
         )
 
         # FSM.
+        aborted = Signal()
+        self.comb += self.aborted.status.eq(aborted)
+
         self.fsm = fsm = FSM(reset_state="WAIT-CMD-DATA")
         fsm.act("WAIT-CMD-DATA",
             NextValue(spi_clk_divisor_delayed, spi_clk_divisor),
+            # Clock-stop mode requested: park the PHY until the system clock runs again.
+            If(sleep_req,
+                NextState("SLEEP"),
             # Wait for CS and a CMD from the Core.
-            If(cs_control.enable & sink.valid,
+            ).Elif(cs_control.enable & sink.valid,
                 self.clkgen.start.eq(1),
                 NextValue(dq_oe, sink.mask),
                 NextValue(last_sink_width, sink.width),
                 sr_out_load.eq(1),
                 sink.ready.eq(1),
+                # The next transfer starts from a known state: clear a previous abort.
+                NextValue(aborted, 0),
                 If(sink.clk_div > 0,
                     clkgen.div.eq(sink.clk_div),
                     NextValue(spi_clk_divisor_delayed, sink.clk_div),
@@ -248,41 +285,68 @@ class LiteSPISDRPHYCore(LiteXModule):
             ),
         )
         fsm.act("XFER",
-            # Generate Clk.
-            self.clkgen.en.eq(1),
+            If(sleep_req,
+                # Abort the transfer: stop SCK, release DQ and report the abort.
+                NextValue(dq_oe, 0),
+                NextValue(aborted, 1),
+                NextState("SLEEP"),
+            ).Else(
+                # Generate Clk.
+                self.clkgen.en.eq(1),
 
-            # Data In Shift.
-            If(clkgen.posedge_reg2, sr_in_shift.eq(1)),
+                # Data In Shift.
+                If(clkgen.posedge_reg2, sr_in_shift.eq(1)),
 
-            # Data Out Shift.
-            If(self.clkgen.negedge,
-                sr_out_shift.eq(1),
-                # End XFer.
-                If(sr_out_cnt == 0,
-                    self.clkgen.en.eq(0),
-                    NextState("XFER-END"),
-                    If(no_read | (sr_in_cnt == 0) | (clkgen.posedge_reg2 & (sr_in_cnt == last_sink_width)),
-                        NextState("SEND-STATUS-DATA"),
+                # Data Out Shift.
+                If(self.clkgen.negedge,
+                    sr_out_shift.eq(1),
+                    # End XFer.
+                    If(sr_out_cnt == 0,
+                        self.clkgen.en.eq(0),
+                        NextState("XFER-END"),
+                        If(no_read | (sr_in_cnt == 0) | (clkgen.posedge_reg2 & (sr_in_cnt == last_sink_width)),
+                            NextState("SEND-STATUS-DATA"),
+                        ),
                     ),
                 ),
             ),
-
         )
         fsm.act("XFER-END",
-            If(clkgen.posedge_reg2,
-                sr_in_shift.eq(1),
-                If(sr_in_cnt == last_sink_width,
-                    # Send Status/Data to Core.
-                    NextState("SEND-STATUS-DATA"),
+            If(sleep_req,
+                NextValue(dq_oe, 0),
+                NextValue(aborted, 1),
+                NextState("SLEEP"),
+            ).Else(
+                If(clkgen.posedge_reg2,
+                    sr_in_shift.eq(1),
+                    If(sr_in_cnt == last_sink_width,
+                        # Send Status/Data to Core.
+                        NextState("SEND-STATUS-DATA"),
+                    ),
                 ),
             ),
         )
         self.comb += source.data.eq(sr_in)
         fsm.act("SEND-STATUS-DATA",
-            # Send Data In to Core and return to WAIT when accepted.
-            source.valid.eq(1),
-            NextValue(dq_oe, 0),
-            If(source.ready,
-                NextState("WAIT-CMD-DATA"),
-            )
+            If(sleep_req,
+                NextValue(dq_oe, 0),
+                NextValue(aborted, 1),
+                NextState("SLEEP"),
+            ).Else(
+                # Send Data In to Core and return to WAIT when accepted.
+                source.valid.eq(1),
+                NextValue(dq_oe, 0),
+                If(source.ready,
+                    NextState("WAIT-CMD-DATA"),
+                ),
+            ),
         )
+        # Clock-stopped: CS is held inactive and SCK idle. On wake, re-arm the startup phase so
+        # the device sees its idle edges again before the next transfer.
+        fsm.act("SLEEP",
+            If(~sleep_req,
+                clkgen.restart.eq(1),
+                NextState("WAIT-CMD-DATA"),
+            ),
+        )
+        self.comb += cs_holdoff.eq(sleep_req | fsm.ongoing("SLEEP"))

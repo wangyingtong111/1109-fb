@@ -147,7 +147,8 @@ class LiteSPIClkGen(LiteXModule):
         Width of the ``div`` used for dividing the clock.
 
     startup_cycles : int
-        Number of clock rising edges required before a transfer can start.
+        Number of clock rising edges required before a transfer can start. Generated once after
+        reset and again after each ``restart`` pulse, with ``ready`` kept low in between.
 
     clk_io : LiteXModule or None
         Optional clock-only backend accepting an already registered clock signal.
@@ -167,6 +168,14 @@ class LiteSPIClkGen(LiteXModule):
     en : Signal(), in
         Clock enable input, output clock will be generated if set to 1, 0 resets the core.
 
+    start : Signal(), in
+        Start a transfer and realign the clock divider.
+
+    restart : Signal(), in
+        Re-arm the startup phase: the next ``startup_cycles`` rising edges are generated again
+        before ``ready`` is reported. Used when returning from a clock-stopped mode. Has no
+        effect with ``startup_cycles`` = 0.
+
     ready : Signal(), out
         Indicates that vendor-specific clock startup is complete and a transfer can start.
     """
@@ -182,6 +191,7 @@ class LiteSPIClkGen(LiteXModule):
         self.mode       = mode       = Signal(2)
         self.en         = en         = Signal()
         self.start      = start      = Signal()
+        self.restart    = restart    = Signal()
         self.ready      = ready      = Signal()
         cnt             = Signal(div_width)
         en_int          = Signal()
@@ -237,9 +247,20 @@ class LiteSPIClkGen(LiteXModule):
             cycles        = Signal(max=startup_cycles + 1)
             startup_ready = Signal()
             self.comb += en_int.eq(cycles < startup_cycles)
-            self.sync += If(en_int & posedge, cycles.eq(cycles + 1))
-            # Account for the register between the internal clock and its output.
-            self.sync += startup_ready.eq(~en_int)
+            self.sync += [
+                If(en_int & posedge,
+                    cycles.eq(cycles + 1),
+                ),
+                # A restart re-arms the startup phase and drops ready at once, so CS stays
+                # inactive until the startup edges have been generated again.
+                If(restart,
+                    cycles.eq(0),
+                    startup_ready.eq(0),
+                ).Else(
+                    # Account for the register between the internal clock and its output.
+                    startup_ready.eq(~en_int),
+                ),
+            ]
             self.comb += ready.eq(startup_ready)
         else:
             self.comb += [

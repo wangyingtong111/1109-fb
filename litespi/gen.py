@@ -38,6 +38,7 @@ from litex.soc.interconnect import axi
 from litex.soc.integration.soc import *
 from litex.soc.integration.builder import *
 from litex.soc.integration.soc import SoCRegion
+from litex.soc.integration.soc_core import SoCMini
 
 import litespi.modules
 from litespi.spi_nor_flash_module import SpiNorFlashModule
@@ -79,6 +80,7 @@ class LiteSPICore(SoCMini):
         bus_standard   = "wishbone",
         bus_endianness = "big",
         with_master    = False,
+        startup_cycles = 0,
         sim            = False
     ):
         # CRG --------------------------------------------------------------------------------------
@@ -144,7 +146,8 @@ class LiteSPICore(SoCMini):
                 flash           = spiflash_module,
                 device          = platform.device,
                 default_divisor = int(divisor),
-                rate            = rate
+                rate            = rate,
+                startup_cycles  = startup_cycles,
             )
 
         # SPI Flash Core / MMAP --------------------------------------------------------------------
@@ -197,6 +200,7 @@ def main():
     parser.add_argument("--mode",           default="x1",         help="SPI Mode (x1, x4).")
     parser.add_argument("--rate",           default="1:1",        help="SPI Flash Core rate (1:1, 1:2).")
     parser.add_argument("--divisor",        default=None,         help="SPI PHY Clk Divisor (default: 2 at 1:1, 1 at 1:2; the 1:1 PHY rounds odd divisors up).")
+    parser.add_argument("--startup-cycles", default=0, type=int,  help="Idle SCK edges with CS inactive after reset and after each return from clock-stop mode (1:1 PHY only, 0 disables).")
     parser.add_argument("--bus-standard",   default="wishbone",   help="Bus Standard (wishbone, axi-lite).")
     parser.add_argument("--bus-endianness", default="big",        help="Bus Endianness (big, little).")
     parser.add_argument("--with-master",    action='store_true',  help="Enable Master (For Control & Writes).")
@@ -220,6 +224,7 @@ def main():
         bus_standard   = args.bus_standard,
         bus_endianness = args.bus_endianness,
         with_master    = args.with_master,
+        startup_cycles = args.startup_cycles,
         sim            = args.sim,
     )
     builder  = Builder(core, output_dir="build")
