@@ -22,6 +22,13 @@ class _TargetLister(NodeVisitor):
         if self.target_context:
             self.output_list.add(node)
 
+    def visit_Part(self, node):
+        self.visit(node.value)
+        # the offset selects the position, it is not assigned to
+        target_context, self.target_context = self.target_context, False
+        self.visit(node.offset)
+        self.target_context = target_context
+
     def visit_Assign(self, node):
         self.target_context = True
         self.visit(node.l)
@@ -128,6 +135,8 @@ def list_clock_domains(f):
 def is_variable(node):
     if isinstance(node, Signal):
         return node.variable
+    elif isinstance(node, Constant):
+        return False
     elif isinstance(node, _Slice):
         return is_variable(node.value)
     elif isinstance(node, _Part):
@@ -247,13 +256,11 @@ class _ComplexPartLowerer(_Lowerer):
             else:
                 a = _Assign(value_proxy, node.value)
             self.comb.append(self.visit_Assign(a))
-        if not isinstance(node.offset, Signal):
+        if not isinstance(node.offset, (Signal, Constant)):
+            # the offset is always an input of the part-select, even when
+            # the part-select itself is the target of an assignment
             offset_proxy = Signal(value_bits_sign(node.offset))
-            if self.target_context:
-                a = _Assign(node.offset, offset_proxy)
-            else:
-                a = _Assign(offset_proxy, node.offset)
-            self.comb.append(self.visit_Assign(a))
+            self.comb.append(self.visit_Assign(_Assign(offset_proxy, node.offset)))
         node = _Part(value_proxy, offset_proxy, node.width)
         return NodeTransformer.visit_Part(self, node)
 

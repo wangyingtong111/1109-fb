@@ -346,6 +346,7 @@ def convert(fi, ios=None, name="top",
                 raise KeyError("Unresolved clock domain: \""+cd_name+"\"")
 
     f = lower_complex_slices(f)
+    f = lower_complex_parts(f)
     insert_resets(f)
     f = lower_basics(f)
     f, lowered_specials = lower_specials(special_overrides, f)

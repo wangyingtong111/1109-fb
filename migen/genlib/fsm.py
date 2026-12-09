@@ -43,7 +43,7 @@ def _target_eq(a, b):
                     and a.stop == b.stop)
     elif ty == _Part:
         return (_target_eq(a.value, b.value)
-                    and _target_eq(a.offset == b.offset)
+                    and _target_eq(a.offset, b.offset)
                     and a.width == b.width)
     elif ty == _ArrayProxy:
         return (all(_target_eq(x, y) for x, y in zip(a.choices, b.choices))
