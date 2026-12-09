@@ -85,7 +85,9 @@ class MemoryToArray(ModuleTransformer):
                     sync = f.sync[port.clock.cd] = []
 
                 # read
-                if port.async_read:
+                if port.dat_r is None:
+                    pass
+                elif port.async_read:
                     f.comb.append(port.dat_r.eq(storage[port.adr]))
                 else:
                     if port.mode == WRITE_FIRST:

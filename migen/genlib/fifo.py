@@ -90,9 +90,10 @@ class SyncFIFO(Module, _FIFOInterface):
     level : out
         Number of unread entries.
     replace : in
-        Replaces the last entry written into the FIFO with `din`. Does nothing
-        if that entry has already been read (i.e. the FIFO is empty).
-        Assert in conjunction with `we`.
+        Replaces the last entry written into the FIFO with `din`. Assert in
+        conjunction with `we`. Ignored when the FIFO is empty, or when its
+        only queued entry is also being read in the same cycle. Does not
+        change `level`, `writable` or the watermark outputs.
     """
     __doc__ = __doc__.format(interface=_FIFOInterface.__doc__)
 
@@ -109,22 +110,35 @@ class SyncFIFO(Module, _FIFOInterface):
         storage = Memory(self.width, depth)
         self.specials += storage
 
+        last = Signal(max=depth)
+        self.comb += If(produce == 0,
+            last.eq(depth-1)
+        ).Else(
+            last.eq(produce-1)
+        )
+
         wrport = storage.get_port(write_capable=True, read_capable=False, mode=READ_FIRST)
         self.specials += wrport
+
+        do_read = Signal()
+        self.comb += do_read.eq(self.readable & self.re)
+
+        replace_ok = Signal()
+        self.comb += replace_ok.eq((self.level > 1)
+            | ((self.level == 1) & ~do_read))
+
         self.comb += [
             If(self.replace,
-                wrport.adr.eq(produce-1)
+                wrport.adr.eq(last)
             ).Else(
                 wrport.adr.eq(produce)
             ),
             wrport.dat_w.eq(self.din),
-            wrport.we.eq(self.we & (self.writable | self.replace))
+            wrport.we.eq(self.we & (self.writable & ~self.replace
+                | self.replace & replace_ok))
         ]
         self.sync += If(self.we & self.writable & ~self.replace,
             _inc(produce, depth))
-
-        do_read = Signal()
-        self.comb += do_read.eq(self.readable & self.re)
 
         rdport = storage.get_port(async_read=fwft, has_re=not fwft, mode=READ_FIRST)
         self.specials += rdport
