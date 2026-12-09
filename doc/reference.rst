@@ -29,6 +29,13 @@ API reference
         :members:
         :show-inheritance:
 
+:mod:`genlib.quadrature` module
+-------------------------------
+
+.. automodule:: migen.genlib.quadrature
+        :members:
+        :show-inheritance:
+
 :mod:`genlib.sort` module
 -------------------------
 
