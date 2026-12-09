@@ -13,7 +13,7 @@ explained in [Inside a SPI NOR flash](#flash-primer).
 | Control | Five registers: `cs`, `phyconfig`, `rxtx`, `status`, `clk_divisor` |
 | Transfer | Up to 32 bits per write of `rxtx`, on 1, 2, 4 or 8 lines, with an output enable per DQ line |
 | Return | One 32-bit word per transfer: the bits shifted in during it |
-| Chip select | Held by software for the whole command, one bit per CS line |
+| Chip select | Sampled with each admitted `rxtx` transfer; one bit per CS line |
 | FIFOs | TX and RX, depth 1 by default (`master_tx_fifo_depth`, `master_rx_fifo_depth`) |
 | Interrupt | Optional, on RX data available (`master_with_irq`) |
 | Sharing | Round-robin crossbar with the MMAP |
@@ -27,6 +27,7 @@ master, `spiflash_master_`; offsets are in the [Register reference](#registers).
 | Register | Bits | Access | Role |
 |-----------------|------:|------------|----------------------------------------------|
 | `cs` | 1 per CS line | Read-write | 1 selects the chip (CS low) and claims the PHY, 0 ends the command |
+| `cs` snapshot | Per queued transfer | Captured on `rxtx` write | Stores the CS line that owns that transfer; later `cs` writes do not change an admitted entry |
 | `phyconfig` | 24 | Read-write | Settings of the next transfers: `len`, `width`, `mask` |
 | `rxtx` | 32 | Write, read | Write: push one transfer. Read: pop one returned word |
 | `status` | 2 | Read-only | Bit 0 `tx_ready` (TX FIFO not full), bit 1 `rx_ready` (RX FIFO not empty) |
@@ -200,6 +201,17 @@ wide modes need the `dq` pads (`spiflash4x` in LiteX) and a flash with quad mode
 The TX and RX FIFOs hold one transfer each by default. `master_tx_fifo_depth` and
 `master_rx_fifo_depth` of `LiteSPI` make them deeper, so that software can push several transfers
 before it reads the results; each transfer still returns one word to pop.
+
+Each `rxtx` write admits one immutable queue entry containing the data, length, width, output
+mask, clock divisor and the current `cs` value. Entries are delivered in admission order, so a
+deep queue can contain transfers for different chips while later CSR updates do not rewrite the
+settings of entries already accepted. Adjacent entries using the same CS keep the ordinary
+continuous selection. When the owner changes, the master keeps the previous CS for the active
+transfer until its response has entered the RX FIFO; the PHY CS control then applies the required
+inter-transfer timing. The RX FIFO preserves one response per transfer in the same order, so a
+slow reader cannot associate an older response with a later chip. The `cs` register remains the
+selection sampled by the next `rxtx` write and the idle selection when no queue or active segment
+remains; the usual `cs = 1` ... `cs = 0` command sequence is unchanged.
 
 With `master_with_irq=True`, the master raises an event when the RX FIFO becomes non-empty, with
 the usual LiteX event registers (`master_ev_status`, `master_ev_pending`, `master_ev_enable`).

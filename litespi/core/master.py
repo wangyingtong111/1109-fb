@@ -39,7 +39,9 @@ class LiteSPIMaster(LiteXModule):
         Control stream.
 
     cs : Signal(), out
-        Slave CS signal.
+        Chip-select request for the queued head or the transfer segment currently
+        owned by the PHY.  Each admitted ``rxtx`` write snapshots the ``cs`` CSR
+        together with its transfer configuration.
 
     """
     def __init__(self, cs_width=1, tx_fifo_depth=1, rx_fifo_depth=1, with_irq=False):
@@ -66,13 +68,34 @@ class LiteSPIMaster(LiteXModule):
         # # #
 
         # FIFOs.
-        self.tx_fifo = tx_fifo = stream.SyncFIFO(spi_core2phy_layout, depth=tx_fifo_depth)
+        tx_layout = spi_core2phy_layout + [("cs", cs_width)]
+        self.tx_fifo = tx_fifo = stream.SyncFIFO(tx_layout, depth=tx_fifo_depth)
         self.rx_fifo = rx_fifo = stream.SyncFIFO(spi_phy2core_layout, depth=rx_fifo_depth)
         self.comb += self.sink.connect(rx_fifo.sink)
-        self.comb += tx_fifo.source.connect(self.source)
+        self.comb += tx_fifo.source.connect(self.source, omit={"cs"})
 
-        # SPI CS.
-        self.comb += self.cs.eq(self._cs.storage)
+        active_cs        = Signal(cs_width)
+        cs_segment_hold  = Signal()
+        source_handshake = self.source.valid & self.source.ready
+        rx_accept        = rx_fifo.sink.valid & rx_fifo.sink.ready
+
+        self.sync += [
+            If(source_handshake, [
+                active_cs.eq(tx_fifo.source.cs),
+                cs_segment_hold.eq(1),
+            ]).Elif(rx_accept,
+                cs_segment_hold.eq(0),
+            ),
+        ]
+        self.comb += [
+            If(cs_segment_hold & ~self.source.ready,
+                self.cs.eq(active_cs),
+            ).Elif(tx_fifo.source.valid,
+                self.cs.eq(tx_fifo.source.cs),
+            ).Else(
+                self.cs.eq(self._cs.storage),
+            ),
+        ]
 
         # SPI TX (MOSI).
         self.comb += [
@@ -83,6 +106,7 @@ class LiteSPIMaster(LiteXModule):
             tx_fifo.sink.width.eq(self._phyconfig.fields.width),
             tx_fifo.sink.mask.eq(self._phyconfig.fields.mask),
             tx_fifo.sink.clk_div.eq(self._clk_divisor.storage),
+            tx_fifo.sink.cs.eq(self._cs.storage),
         ]
 
         # SPI RX (MISO).
