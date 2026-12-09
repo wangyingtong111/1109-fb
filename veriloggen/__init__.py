@@ -45,6 +45,7 @@ from .simulation import simulation
 from .seq.seq import Seq, TmpSeq, make_condition
 from .fsm.fsm import FSM, TmpFSM
 from .pipeline.pipeline import Pipeline
+from .pipeline.window_accumulator import VariableWindowAccumulator
 
 # Extension reset
 from .seq import reset as seq_reset
