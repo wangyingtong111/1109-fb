@@ -42,11 +42,43 @@ def anti_starvation(module, timeout):
 # FT245 Synchronous FIFO Mode ----------------------------------------------------------------------
 
 class FT245PHYSynchronous(LiteXModule):
-    # FIXME: Check/Improve sampling timings.
+    """FT245 synchronous FIFO PHY with explicit bus-turnaround semantics.
+
+    The FT245 data bus is bidirectional and read/write data can be pending at the same
+    time.  A direction change therefore goes through a registered turnaround state in
+    which neither side is allowed to drive or sample the bus:
+
+    - The FPGA output enable (``data_oe``) is only asserted in WRITE.  Since the output
+      enable is registered in the SDR tristate, it has been released before READ tries
+      to sample.
+    - The FTDI output enable (``oe_n``), the read strobe (``rd_n``) and the write strobe
+      (``wr_n``) are registered and are all inactive during a turnaround.
+    - A read is only committed while the FTDI side actually owns the pins
+      (``read_active``, OE#/RD# low and RXF# low), so a byte coincidentally left by the
+      previous write cannot be mistaken for a new read sample.
+
+    Read samples go through a small USB-domain skid FIFO.  The strobe is stopped one
+    entry before it would overflow, so CDC/FIFO back-pressure cannot drop the current
+    FTDI byte nor make it be sampled twice.  Write bytes stay in ``write_data`` until
+    WR# was actually asserted with TXE# low; a forced direction change or a read request
+    only holds that byte for a later acknowledgement instead of re-acking it.
+
+    Back-to-back transfers inside one direction keep their original one-byte-per-cycle
+    throughput; the dead turnaround cycle is only paid when the direction changes.  With
+    both directions continuously requesting, the anti-starvation timers bound one
+    direction's uninterrupted ownership to ``read_time``/``write_time`` cycles plus one
+    turnaround cycle before the other direction gets ownership.
+
+    ``read_strobe`` is the ownership-qualified RD# sample window, ``read_sample`` is its
+    registered edge, ``read_commit``/``write_commit`` expose acceptance into the PHY's
+    local buffer, and ``read_ack``/``write_ack`` expose acceptance by the downstream CDC
+    and by the FTDI respectively.
+    """
     def __init__(self, pads, clk_freq,
         fifo_depth = 64,
         read_time  = 128,
-        write_time = 128):
+        write_time = 128,
+        read_skid_depth = 4):
         self.dw     = dw = len(pads.data)
         self.pads   = pads
         self.sink   = stream.Endpoint(phy_description(dw))
@@ -74,6 +106,20 @@ class FT245PHYSynchronous(LiteXModule):
         read_fifo_almost_full_usb = Signal()
         self.specials += MultiReg(read_fifo_almost_full, read_fifo_almost_full_usb)
 
+        # Read Sampling Skid (FTDI --> CDC).
+        # ----------------------------------
+        # The data input is registered in the SDR tristate and the CDC may back-pressure
+        # for several cycles. Keep a small skid so every accepted RD# strobe is latched
+        # exactly once, independent of the CDC/sys-FIFO occupancy. Assert almost-full one
+        # entry before the FIFO is full: rd_n itself is registered, so this reserves the
+        # last slot for the strobe already in flight when reading is stopped.
+        assert read_skid_depth >= 2
+        self.read_skid = read_skid = ClockDomainsRenamer("usb")(
+            stream.SyncFIFO(phy_description(dw), read_skid_depth)
+        )
+        read_skid_almost_full = Signal()
+        self.comb += read_skid_almost_full.eq(read_skid.level >= (read_skid_depth - 1))
+
         # Write FIFO/CDC (SoC --> FTDI).
         # ------------------------------
         self.write_fifo = stream.SyncFIFO(phy_description(dw), fifo_depth)
@@ -99,7 +145,7 @@ class FT245PHYSynchronous(LiteXModule):
         self.wants_read  = wants_read  = Signal()
         self.comb += [
             wants_write.eq(~pads.txe_n & (write_valid | self.write_cdc.source.valid)),
-            wants_read.eq( ~pads.rxf_n & (self.read_cdc.sink.ready & ~read_fifo_almost_full_usb)),
+            wants_read.eq( ~pads.rxf_n & ~read_skid_almost_full & ~read_fifo_almost_full_usb),
         ]
 
         # Data Bus Tristate.
@@ -128,14 +174,36 @@ class FT245PHYSynchronous(LiteXModule):
         write_done       = write_valid & ~pads.wr_n & ~pads.txe_n
         write_load       = self.write_cdc.source.valid & (~write_valid | write_done)
         write_next_valid = (write_valid & ~write_done) | write_load
+        read_to_write    = wants_write & (~wants_read | max_read_time)
         write_to_read    = wants_read & (~wants_write | max_write_time)
+
+        # Direction Ownership / Sampling Strobes.
+        # ---------------------------------------
+        # These are kept as explicit observable signals for simulation/LiteScope.  At most
+        # one of read_active/write_active can be asserted; both are low in turnaround.
+        self.read_active  = read_active  = Signal()
+        self.write_active = write_active = Signal()
+        self.bus_turn     = bus_turn     = Signal()
+        self.write_data   = write_data
+        self.write_valid  = write_valid
+        self.read_strobe  = read_strobe  = Signal()
+        self.read_sample  = read_sample  = Signal()
+        self.read_commit  = Signal()
+        self.read_ack     = Signal()
+        self.write_sample = write_sample = Signal()
+        self.write_commit = Signal()
+        self.write_ack    = Signal()
 
         # Read / Write FSM.
         # -----------------
         fsm = FSM(reset_state="READ")
         fsm = ClockDomainsRenamer("usb")(fsm)
         self.fsm = fsm
+        self.comb += bus_turn.eq(
+            fsm.ongoing("READ-TO-WRITE") | fsm.ongoing("WRITE-TO-READ"))
         fsm.act("READ",
+            # Ownership.
+            read_active.eq(1),
             # Arbitration.
             read_time_en.eq(1),
             If(wants_write,
@@ -145,17 +213,54 @@ class FT245PHYSynchronous(LiteXModule):
             ),
             # Control/Data-Path.
             data_oe.eq(0),
-            NextValue(pads.oe_n, ~wants_read),
-            NextValue(pads.rd_n, pads.oe_n | ~wants_read),
+            # Do not leave a read strobe active over the next turnaround cycle: when the
+            # arbitration decision is to switch, release OE#/RD# at the same edge.
+            NextValue(pads.oe_n, ~wants_read | read_to_write),
+            NextValue(pads.rd_n, pads.oe_n | ~(wants_read & ~read_to_write)),
             NextValue(pads.wr_n, 1),
         )
-        self.comb += self.read_cdc.sink.data.eq(data_r)
-        self.sync.usb += self.read_cdc.sink.valid.eq(~pads.rd_n & ~pads.rxf_n)
+
+        # A pin strobe is legal only when the FPGA is in READ and the FTDI has actually
+        # taken the pins over: our output buffer is off, the FTDI output enable (OE# low)
+        # is on, RD# is low and RXF# says a byte is present.  The SDR input data is
+        # registered, so the strobe is registered into read_sample and the byte is
+        # committed on the following cycle together with data_r.  This gives one
+        # sample per RD# cycle while preserving back-to-back throughput.
+        self.comb += [
+            read_strobe.eq(read_active & ~data_oe & ~pads.oe_n &
+                ~pads.rd_n & ~pads.rxf_n),
+            read_skid.sink.valid.eq(read_sample),
+            read_skid.sink.data.eq(data_r),
+            read_skid.source.connect(self.read_cdc.sink),
+            self.read_ack.eq(self.read_cdc.sink.valid & self.read_cdc.sink.ready),
+        ]
+        self.sync.usb += [
+            read_sample.eq(read_strobe),
+            # Registered acceptance pulses (clean one-cycle strobes for probing).
+            self.read_commit.eq(read_sample & read_skid.sink.ready),
+            self.write_commit.eq(write_load),
+        ]
+
+        # Write acknowledgement: only a real WR# cycle with TXE# low retires the retained
+        # write word.  A write aborted by a direction change is still held in
+        # write_valid/write_data and is acknowledged at most once later.
+        self.comb += [
+            write_sample.eq(write_active & data_oe & write_valid &
+                ~pads.wr_n & ~pads.txe_n),
+            self.write_ack.eq(write_sample),
+        ]
 
         fsm.act("READ-TO-WRITE",
+            # Turnaround: host released the bus, FTDI is not driving yet.
+            data_oe.eq(0),
+            NextValue(pads.oe_n, 1),
+            NextValue(pads.rd_n, 1),
+            NextValue(pads.wr_n, 1),
             NextState("WRITE")
         )
         fsm.act("WRITE",
+            # Ownership.
+            write_active.eq(1),
             # Arbitration.
             write_time_en.eq(1),
             If(write_to_read,
@@ -178,6 +283,12 @@ class FT245PHYSynchronous(LiteXModule):
             NextValue(pads.wr_n, ~(write_next_valid & ~pads.txe_n & ~write_to_read)),
         )
         fsm.act("WRITE-TO-READ",
+            # Turnaround: our output buffer is off and the FTDI has one dead cycle to
+            # take the bus before OE#/RD# may be asserted again.
+            data_oe.eq(0),
+            NextValue(pads.oe_n, 1),
+            NextValue(pads.rd_n, 1),
+            NextValue(pads.wr_n, 1),
             NextState("READ")
         )
 
@@ -196,10 +307,23 @@ class FT245PHYSynchronous(LiteXModule):
             # Core.
             self.wants_write,
             self.wants_read,
+            self.read_active,
+            self.write_active,
+            self.bus_turn,
+            self.write_data,
+            self.write_valid,
+            self.read_strobe,
+            self.read_sample,
+            self.read_commit,
+            self.read_ack,
+            self.write_sample,
+            self.write_commit,
+            self.write_ack,
             self.fsm,
 
             # FIFOs.
             self.write_fifo.source,
+            self.read_skid.source,
             self.read_cdc.sink,
         ]
 
