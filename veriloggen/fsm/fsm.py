@@ -64,6 +64,29 @@ class FSM(vtypes.VeriloggenNode):
         self.delayed_cond = collections.OrderedDict()  # key:name
         self.tmp_count = 0
 
+        # round-aware, cancellable delayed actions.  Each action records the
+        # abort generation in force when it is admitted; the generation only
+        # advances when an independent cancel event is observed, so an action
+        # that has already been received by the sink is never retroactively
+        # undone by a later restart or a short clock pause.
+        self.cancel_cond = None
+        self.abort_gen = None
+        self._abort_cond = None
+        self.round_delay_amount = 0
+        # key:delay -> ordered list of per-action slot descriptors
+        self.round_delayed = collections.defaultdict(list)
+        self.round_regs = collections.OrderedDict()  # name -> Reg
+        # legacy delayed requests kept so they can be promoted to the
+        # round-aware pipeline if a cancel edge is declared later
+        self.legacy_requests = []
+        self.promoted = False
+        # names of legacy registers abandoned by promotion; excluded from the
+        # emitted reset list even though they stay declared in the module
+        self.inactive_round_regs = set()
+        # containers snapshot taken before the first legacy delayed action is
+        # built, used to roll its artifacts back when a cancel edge appears
+        self._delay_snapshot = None
+
         self.dst_var = collections.OrderedDict()
         self.dst_visitor = SubstDstVisitor()
         self.reset_visitor = ResetVisitor()
@@ -305,6 +328,37 @@ class FSM(vtypes.VeriloggenNode):
         self.next_kwargs['keep'] = keep
         return self
 
+    def CancelOn(self, cond):
+        """Register an independent control signal that cancels delayed actions.
+
+        The condition is sampled in the clock domain of this FSM and acts as an
+        abort event: every not-yet-committed delayed action that was admitted
+        before the event is suppressed, while already delivered updates keep
+        their value.  Restarting the FSM or pausing its clock does not alter
+        results that the receiver has already taken.
+        """
+        cond = make_condition(cond)
+        if cond is None:
+            return self
+        if self.cancel_cond is None:
+            self.cancel_cond = cond
+        else:
+            self.cancel_cond = vtypes.Ors(self.cancel_cond, cond)
+        return self
+
+    def RoundDelay(self, delay):
+        """Schedule a cancellable, value-capturing delayed action.
+
+        Unlike :meth:`Delay`, the right-hand-side value is captured on the
+        admission cycle and the action carries an abort-generation tag, so a
+        later change on the input cannot overwrite it and an abort suppresses
+        exactly the targeted in-flight instance without disturbing others.
+        """
+        self.next_kwargs['delay'] = delay
+        self.next_kwargs['round_delay'] = True
+        self.next_kwargs['eager_val'] = True
+        return self
+
     def LazyCond(self, value=True):
         self.next_kwargs['lazy_cond'] = value
         return self
@@ -514,7 +568,8 @@ class FSM(vtypes.VeriloggenNode):
             if src.name in state_names:
                 continue
 
-            if src.name in list(self.delayed_cond.keys()):
+            if (src.name in list(self.delayed_cond.keys()) or
+                    src.name in self.round_regs):
                 rep_width = (src_rename_visitor.visit(src.width)
                              if src.width is not None else None)
                 v = m.Reg(src.name, rep_width, initval=0)
@@ -619,7 +674,8 @@ class FSM(vtypes.VeriloggenNode):
                 ports[arg_name] = src
 
         for dst in dsts:
-            if dst.name in list(self.delayed_cond.keys()):
+            if (dst.name in list(self.delayed_cond.keys()) or
+                    dst.name in self.round_regs):
                 continue
 
             arg_name = dst.name
@@ -663,6 +719,23 @@ class FSM(vtypes.VeriloggenNode):
                         arg_params=arg_params, arg_ports=arg_ports)
 
     # -------------------------------------------------------------------------
+    def _get_abort_code(self):
+        abort_cond = self._ensure_abort()
+        if abort_cond is None:
+            return []
+        abort_gen = self._get_abort_gen()
+        return [vtypes.If(abort_cond)(
+            abort_gen(abort_gen + 1),
+        )]
+
+    def _get_round_code(self):
+        ret = self._get_abort_code()
+        for delay in sorted(self.round_delayed.keys(), reverse=True):
+            for action in self.round_delayed[delay]:
+                ret.extend(action['seq'])
+        return ret
+
+    # -------------------------------------------------------------------------
     def make_case(self):
         indexes = set(self.body.keys())
         indexes.update(set(self.jump.keys()))
@@ -673,6 +746,7 @@ class FSM(vtypes.VeriloggenNode):
         ret = []
         ret.extend(self.seq.make_code())
         ret.extend(self._get_delayed_substs())
+        ret.extend(self._get_round_code())
 
         for delay, dct in sorted(self.delayed_body.items(),
                                  key=lambda x: x[0], reverse=True):
@@ -700,6 +774,7 @@ class FSM(vtypes.VeriloggenNode):
         ret = []
         ret.extend(self.seq.make_code())
         ret.extend(self._get_delayed_substs())
+        ret.extend(self._get_round_code())
 
         for delay, dct in sorted(self.delayed_body.items(),
                                  key=lambda x: x[0], reverse=True):
@@ -728,6 +803,16 @@ class FSM(vtypes.VeriloggenNode):
             ret[key] = v
 
         for dst in self.delayed_state.values():
+            if dst.name in self.inactive_round_regs:
+                continue
+            v = self.reset_visitor.visit(dst)
+            if v is None:
+                continue
+            key = str(v.left)
+            if key not in ret:
+                ret[key] = v
+
+        for dst in self.round_regs.values():
             v = self.reset_visitor.visit(dst)
             if v is None:
                 continue
@@ -736,6 +821,8 @@ class FSM(vtypes.VeriloggenNode):
                 ret[key] = v
 
         for dst in self.dst_var.values():
+            if getattr(dst, 'name', None) in self.inactive_round_regs:
+                continue
             v = self.reset_visitor.visit(dst)
             if v is None:
                 continue
@@ -764,10 +851,79 @@ class FSM(vtypes.VeriloggenNode):
 
     def _add_jump(self, src, dst, cond=None, else_dst=None):
         self.jump[src].append((dst, cond, else_dst))
+        # Only an explicitly declared cancel edge (CancelOn) revokes delayed
+        # actions; an ordinary goto_init is a normal state transition and must
+        # not cancel actions that are still in flight.
+        if (self.cancel_cond is not None and not self.promoted and
+                self.legacy_requests):
+            self._promote_delayed()
+
+    def _promote_delayed(self):
+        if self.promoted:
+            return
+        self.promoted = True
+
+        requests = self.legacy_requests
+        self.legacy_requests = []
+
+        # Restore only FSM-local bookkeeping.  Registers already allocated in
+        # the parent module are left in place but marked inactive so they are
+        # neither emitted nor reset; this keeps shared module state intact.
+        inactive = self._rollback_delayed_bookkeeping()
+
+        for req in requests:
+            if req['lazy_cond']:
+                # LazyCond keeps the legacy time-shifted condition pipeline.
+                self._add_statement(
+                    req['statement'], index=req['index'],
+                    delay=req['delay'], cond=req['cond'],
+                    lazy_cond=True, eager_val=req['eager_val'])
+            else:
+                for s in req['statement']:
+                    self._add_round_delayed(s, req['index'],
+                                             req['delay'], req['cond'])
+                self._add_dst_var(req['statement'])
+
+        self.inactive_round_regs.update(inactive)
+
+    def _rollback_delayed_bookkeeping(self):
+        snap = self._delay_snapshot
+        inactive = set()
+        inactive.update(self.delayed_cond.keys())
+        inactive.update(reg.name for reg in self.delayed_state.values())
+
+        self.delay_amount = snap['delay_amount']
+        self.delayed_state = collections.OrderedDict(snap['delayed_state'])
+        self.delayed_body = collections.defaultdict(
+            functools.partial(collections.defaultdict, list),
+            {d: collections.defaultdict(list, dict(idx))
+             for d, idx in snap['delayed_body'].items()})
+        self.delayed_cond = collections.OrderedDict(snap['delayed_cond'])
+        self.dst_var = collections.OrderedDict(snap['dst_var'])
+        self.body = collections.defaultdict(list,
+                                            {k: list(v) for k, v
+                                             in snap['body'].items()})
+        return inactive
+
+    def _snapshot_delayed_local(self):
+        return {
+            'delay_amount': self.delay_amount,
+            'delayed_state': collections.OrderedDict(self.delayed_state),
+            'delayed_body': collections.defaultdict(
+                functools.partial(collections.defaultdict, list),
+                {d: collections.defaultdict(list, dict(idx))
+                 for d, idx in self.delayed_body.items()}),
+            'delayed_cond': collections.OrderedDict(self.delayed_cond),
+            'dst_var': collections.OrderedDict(self.dst_var),
+            'body': collections.defaultdict(list,
+                                            {k: list(v) for k, v
+                                             in self.body.items()}),
+        }
 
     # -------------------------------------------------------------------------
     def _add_statement(self, statement, index=None, keep=None, delay=None, cond=None,
-                       lazy_cond=False, eager_val=False, no_delay_cond=False):
+                       lazy_cond=False, eager_val=False, no_delay_cond=False,
+                       round_delay=False):
 
         cond = make_condition(cond)
         index = self._to_index(index) if index is not None else self.current
@@ -778,10 +934,29 @@ class FSM(vtypes.VeriloggenNode):
                 self._add_statement(statement, index=index,
                                     keep=None, delay=new_delay, cond=cond,
                                     lazy_cond=lazy_cond, eager_val=eager_val,
-                                    no_delay_cond=no_delay_cond)
+                                    no_delay_cond=no_delay_cond,
+                                    round_delay=round_delay)
             return self
 
         if delay is not None and delay > 0:
+            if round_delay:
+                for s in statement:
+                    self._add_round_delayed(s, index, delay, cond)
+                self._add_dst_var(statement)
+                return self
+
+            if not no_delay_cond:
+                self.legacy_requests.append({
+                    'statement': list(statement),
+                    'index': index,
+                    'delay': delay,
+                    'cond': cond,
+                    'lazy_cond': lazy_cond,
+                    'eager_val': eager_val,
+                })
+                if self._delay_snapshot is None:
+                    self._delay_snapshot = self._snapshot_delayed_local()
+
             self._add_delayed_state(delay)
 
             if eager_val:
@@ -865,6 +1040,122 @@ class FSM(vtypes.VeriloggenNode):
             self._add_statement([tmp(prev)], delay=i, no_delay_cond=True)
             prev = tmp
         return left(prev)
+
+    # -------------------------------------------------------------------------
+    def _round_reg(self, suffix, width=None, initval=0, signed=False):
+        name = '_'.join(['', self.name, 'round', suffix])
+        if name in self.round_regs:
+            return self.round_regs[name]
+        reg = self.m.Reg(name, width, initval=initval, signed=signed)
+        self.round_regs[name] = reg
+        return reg
+
+    def _get_abort_gen(self):
+        if self.abort_gen is None:
+            self.abort_gen = self._round_reg('abort_gen', self.width,
+                                              initval=0)
+        return self.abort_gen
+
+    def _derive_abort_cond(self):
+        # The abort generation advances only on the explicitly declared
+        # independent cancel signal.  Normal FSM jumps (including goto_init on
+        # completion) never revoke an in-flight action.
+        return self.cancel_cond
+
+    def _ensure_abort(self):
+        if self._abort_cond is not None:
+            return self._abort_cond
+        cond = self._derive_abort_cond()
+        if cond is None:
+            return None
+        self._abort_cond = cond
+        self._get_abort_gen()
+        return cond
+
+    def _admit_cond(self, index, cond):
+        cond = make_condition(cond)
+        if cond is None:
+            cond = 1
+        if index not in self.mark:
+            self._set_mark(index)
+        state_guard = (self.state == self._get_mark(index))
+        if isinstance(cond, int) and cond == 1:
+            return state_guard
+        return vtypes.Ands(state_guard, cond)
+
+    def _add_round_delayed(self, subst, index, delay, cond):
+        if not isinstance(subst, vtypes.Subst):
+            raise TypeError(
+                'RoundDelay supports assignment, not %s' % str(type(subst)))
+
+        if self._ensure_abort() is None:
+            raise ValueError(
+                'A cancellable delayed action requires an explicit cancel '
+                'condition declared via CancelOn().')
+
+        if delay > self.round_delay_amount:
+            self.round_delay_amount = delay
+
+        left = subst.left
+        right = subst.right
+        width = vtypes.get_width(left)
+        signed = vtypes.get_signed(left)
+
+        action_id = len(self.round_delayed[delay])
+        base = '_'.join([str(index), str(action_id), str(delay)])
+
+        # Per-instance slot: admission tag (abort generation), captured value,
+        # and a valid bit for every pipeline stage.  Storage scales with the
+        # configured in-flight depth, never with elapsed cycles.
+        tag_regs = []
+        val_regs = []
+        valid_regs = []
+        for stage in range(1, delay + 1):
+            tag_regs.append(
+                self._round_reg('tag_%s_%d' % (base, stage), self.width, 0))
+            val_regs.append(
+                self._round_reg('val_%s_%d' % (base, stage), width, 0,
+                                signed=signed))
+            valid_regs.append(
+                self._round_reg('vld_%s_%d' % (base, stage), None, 0))
+
+        admit = self._admit_cond(index, cond)
+        abort_gen = self._get_abort_gen()
+
+        seq = []
+
+        # Stage 1 loads the slot only when this action instance is admitted.
+        seq.append(vtypes.If(admit)(
+            tag_regs[0](abort_gen),
+            val_regs[0](right),
+            valid_regs[0](1),
+        ).Else(
+            valid_regs[0](0),
+        ))
+
+        # Later stages shift the slot forward while it is occupied.
+        for stage in range(1, delay):
+            seq.append(vtypes.If(valid_regs[stage - 1])(
+                tag_regs[stage](tag_regs[stage - 1]),
+                val_regs[stage](val_regs[stage - 1]),
+            ))
+            seq.append(valid_regs[stage](valid_regs[stage - 1]))
+
+        # Expiry: commit only when the slot is occupied and its admission
+        # generation still matches the current one (i.e. it was not aborted).
+        last_tag = tag_regs[-1]
+        last_valid = valid_regs[-1]
+        last_value = val_regs[-1]
+        live = vtypes.Ands(last_valid, vtypes.Eq(last_tag, abort_gen))
+        seq.append(vtypes.If(live)(
+            left(last_value),
+        ))
+
+        self.round_delayed[delay].append({
+            'index': index,
+            'seq': seq,
+            'valid_regs': valid_regs,
+        })
 
     # -------------------------------------------------------------------------
     def _clear_next_kwargs(self):
