@@ -22,6 +22,15 @@ _output/api.rst.out: api.rst | _output/
 	$(PYTHON) -m doctest -v -o NORMALIZE_WHITESPACE $< > $@
 recipes_targets += _output/api.rst.out
 
+# Coq+reST → HTML
+_output/binary_counting.html: binary_counting.v
+	$(alectryon) $<
+recipes_targets += _output/binary_counting.html
+# Coq → JSON recording
+_output/binary_counting.v.io.json: binary_counting.v
+	$(alectryon) --frontend coq --backend json $<
+recipes_targets += _output/binary_counting.v.io.json
+
 # Coq+reST → HTML, cached to _output/caching.v.cache
 _output/caching.html: caching.v
 	$(alectryon) --cache-directory _output/ --cache-compression=xz $<

@@ -1,0 +1,871 @@
+[
+    [
+        {
+            "_type": "text",
+            "contents": "(*|\n====================================\n\u8ba1\u6570\u7ec3\u4e60\uff1a\u4e8c\u8fdb\u5236\u8ba1\u6570\u4e0e\u81ea\u7136\u6570\u8bfb\u56de\n====================================\n\n\u673a\u5668\u4fa7\u7528\u4e00\u4efd\u4efb\u610f\u957f\u5ea6\u7684\u4e8c\u8fdb\u5236\u8bb0\u5f55\u6765\u8ba1\u6570\uff0c\u8bfe\u7a0b\u4fa7\u7528 Coq \u7684\u81ea\u7136\u6570 ``nat``\n\u89c2\u5bdf\u540c\u4e00\u4efd\u8ba1\u6570\u3002\u672c\u8282\u7684\u7ed3\u8bba\u662f\uff1a\u65e0\u8bba\u8bb0\u5f55\u591a\u957f\uff0c\u4e8c\u8fdb\u5236\u8ba1\u6570\u7684\u6bcf\u4e00\u6b65\u3001\u4ee5\u53ca\u4e24\u8def\n\u8ba1\u6570\u5408\u6210\u540e\u518d\u7ee7\u7eed\u8ba1\u91cf\u7684\u7ed3\u679c\uff0c\u90fd\u4e0e\u81ea\u7136\u6570\u4fa7\u7684\u8ba1\u91cf\u8bb0\u5f55\u4e00\u81f4\uff1b\u590d\u67e5\u5de5\u4f5c\u91cf\u53ea\u968f\n\u4e8c\u8fdb\u5236\u8bb0\u5f55\u7684\u957f\u5ea6\u589e\u957f\uff0c\u4e0d\u9700\u8981\u6309\u8bb0\u5f55\u80fd\u8868\u793a\u7684\u6700\u5927\u6570\u679a\u4e3e\u6837\u70b9\u3002\n\n\u672c\u9875\u7684\u6784\u5efa\u65b9\u5f0f::\n\n   alectryon binary_counting.v\n       # Coq+reST \u2192 HTML; produces \u2018binary_counting.html\u2019\n   alectryon --frontend coq --backend json binary_counting.v\n       # Coq \u2192 JSON recording; produces \u2018binary_counting.v.io.json\u2019\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "From Coq Require Import Lia.",
+            "messages": [
+                {
+                    "_type": "message",
+                    "contents": "[Loading ML file ring_plugin.cmxs (using legacy method) ... done]"
+                },
+                {
+                    "_type": "message",
+                    "contents": "[Loading ML file zify_plugin.cmxs (using legacy method) ... done]"
+                },
+                {
+                    "_type": "message",
+                    "contents": "[Loading ML file micromega_core_plugin.cmxs (using legacy method) ... done]"
+                },
+                {
+                    "_type": "message",
+                    "contents": "[Loading ML file micromega_plugin.cmxs (using legacy method) ... done]"
+                }
+            ],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u4efb\u610f\u957f\u5ea6\u7684\u4e8c\u8fdb\u5236\u8bb0\u5f55\n====================\n\n``BZ`` \u662f\u96f6\uff1b``B0 b`` \u5728\u8bb0\u5f55\u672b\u5c3e\u6dfb\u4e00\u4e2a ``0``\uff08\u503c\u7ffb\u500d\uff09\uff1b``B1 b`` \u6dfb\u4e00\u4e2a\n``1``\uff08\u503c\u7ffb\u500d\u518d\u52a0\u4e00\uff09\u3002``to_nat`` \u662f\u8bfe\u7a0b\u7684\u81ea\u7136\u6570\u8bfb\u56de\u53e3\u3002\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Inductive bin : Type :=\n| BZ : bin\n| B0 : bin -> bin\n| B1 : bin -> bin.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Fixpoint to_nat (b : bin) : nat :=\n  match b with\n  | BZ => 0\n  | B0 b' => 2 * to_nat b'\n  | B1 b' => S (2 * to_nat b')\n  end.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u5355\u8def\u5ef6\u7eed\u4e00\u6b21\u8ba1\u6570\u7531 ``incr`` \u5b8c\u6210\uff1a\u672b\u4f4d\u662f ``0`` \u5c31\u6539\u6210 ``1``\uff1b\u672b\u4f4d\u662f ``1``\n\u5c31\u628a\u8fd9\u4e00\u4f4d\u6539\u6210 ``0`` \u5e76\u5411\u524d\u8fdb\u4f4d\u3002``of_nat`` \u4ece\u96f6\u51fa\u53d1\u53cd\u590d ``incr``\uff0c\u628a\u81ea\u7136\u6570\n\u7f16\u6210\u4e8c\u8fdb\u5236\u8bb0\u5f55\uff0c\u65b9\u4fbf\u4e66\u5199\u6837\u4f8b\u3002\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Fixpoint incr (b : bin) : bin :=\n  match b with\n  | BZ => B1 BZ\n  | B0 b' => B1 b'\n  | B1 b' => B0 (incr b')\n  end.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Fixpoint of_nat (n : nat) : bin :=\n  match n with\n  | 0 => BZ\n  | S n' => incr (of_nat n')\n  end.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u65e7\u8bb2\u4e49\uff1a\u53ea\u9760\u76f4\u63a5\u6c42\u503c\n====================\n\n\u5728\u4e0d\u9700\u8981\u8fdb\u4f4d\u7684\u6837\u4f8b\u4e0a\uff0c\u4e24\u79cd\u6570\u91cf\u76f4\u63a5\u6c42\u503c\u5c31\u76f8\u540c\uff0c\u6240\u4ee5\u65e7\u8bb2\u4e49\u628a\u540c\u4e00\u79cd\u9a8c\u8bc1\n\uff08``reflexivity``\uff09\u7528\u5728\u6240\u6709\u8f93\u5165\u4e0a\uff1a\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example sample_no_carry_2 : to_nat (incr (of_nat 2)) = 3 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example sample_no_carry_4 : to_nat (incr (of_nat 4)) = 5 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u6362\u6210\u4e8c\u767e\u4e94\u5341\u4e94\u7ee7\u7eed\u6570\uff0c\u5177\u4f53\u8f93\u5165\u7684\u6c42\u503c\u4ecd\u7136\u7ed9\u51fa\u6b63\u786e\u7b54\u6848\uff1a\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Compute to_nat (incr (of_nat 255)).",
+            "messages": [
+                {
+                    "_type": "message",
+                    "contents": "     = 256\n     : nat"
+                }
+            ],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u4f46\u901a\u7528\u76ee\u6807\u91cc\u4e24\u79cd\u6570\u91cf\u7684\u5173\u7cfb\u5e76\u6ca1\u6709\u88ab\u8fd9\u4e9b\u6837\u4f8b\u8bc1\u5b9e\u3002\u4ec5\u5728\u67d0\u4e2a\u6307\u5b9a\u4f4d\u5bbd\u4e3e\u51fa\u4e00\u6b21\n\u6b63\u786e\u8fdb\u4f4d\uff08\u6bd4\u5982 8 \u4f4d\u4e0b\u7684 127 + 1\uff09\u4e5f\u4e0d\u591f\uff1a\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example one_carry_witness_8bit :\n  to_nat (incr (of_nat 127)) = 128 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u4e0b\u9762\u8fd9\u4e2a\u63a5\u53d7\u4efb\u610f\u957f\u5ea6\u4e8c\u8fdb\u5236\u8f93\u5165\u7684\u5019\u9009\u58f0\u660e\uff0c\u53ea\u9760\u6c42\u503c\u8fc7\u4e0d\u4e86\u5185\u6838\u2014\u2014``b`` \u662f\n\u4efb\u610f\u957f\u5ea6\u7684\u8bb0\u5f55\uff0c\u65e0\u6cd5\u679a\u4e3e\u7a77\u5c3d\u3002\u4fdd\u7559\u5b83\u672a\u5b8c\u6210\u7684\u72b6\u6001\uff0c\u4f9b\u8bfe\u5802\u67e5\u770b\uff1a\n\n.. coq:: unfold\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Lemma incr_ok_by_eval : forall b, to_nat (incr b) = S (to_nat b).",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall b : bin, to_nat (incr b) = S (to_nat b)",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Proof.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall b : bin, to_nat (incr b) = S (to_nat b)",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "intros b.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "to_nat (incr b) = S (to_nat b)",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["b"],
+                            "body": null,
+                            "type": "bin"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n  (* \u5361\u5728\u8fd9\u91cc\uff1a\u4efb\u610f\u957f\u5ea6\u7684 b \u4e0d\u80fd\u9760\u9010\u4e00\u679a\u4e3e\u8f93\u5165\u6765\u9a8c\u8bc1 *)\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Abort.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u901a\u7528\u7ed3\u8bba\uff1a\u6309\u8bb0\u5f55\u7ed3\u6784\u5f52\u7eb3\n========================\n\n\u5bf9\u8bb0\u5f55\u7684\u7ed3\u6784\uff08\u4e5f\u5c31\u662f\u8bb0\u5f55\u7684\u957f\u5ea6\uff09\u5f52\u7eb3\uff0c\u800c\u4e0d\u662f\u5bf9\u5b83\u80fd\u8868\u793a\u7684\u6700\u5927\u6570\u679a\u4e3e\uff0c\n\u5c31\u80fd\u5f97\u5230\u53ef\u590d\u7528\u7684\u901a\u7528\u7ed3\u8bba\u3002\u5355\u8def\u5ef6\u7eed\u4e00\u6b21\u8ba1\u6570\uff1a\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Lemma incr_ok : forall b, to_nat (incr b) = S (to_nat b).",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall b : bin, to_nat (incr b) = S (to_nat b)",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Proof.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall b : bin, to_nat (incr b) = S (to_nat b)",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "induction b as [| b IH | b IH]; cbn.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "1 = 1",
+                    "hypotheses": []
+                },
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "S (to_nat b + (to_nat b + 0)) =\nS (to_nat b + (to_nat b + 0))",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["b"],
+                            "body": null,
+                            "type": "bin"
+                        },
+                        {
+                            "_type": "hypothesis",
+                            "names": ["IH"],
+                            "body": null,
+                            "type": "to_nat (incr b) = S (to_nat b)"
+                        }
+                    ]
+                },
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "to_nat (incr b) + (to_nat (incr b) + 0) =\nS (S (to_nat b + (to_nat b + 0)))",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["b"],
+                            "body": null,
+                            "type": "bin"
+                        },
+                        {
+                            "_type": "hypothesis",
+                            "names": ["IH"],
+                            "body": null,
+                            "type": "to_nat (incr b) = S (to_nat b)"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "-",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "1 = 1",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": " "
+        },
+        {
+            "_type": "sentence",
+            "contents": "reflexivity.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "-",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "S (to_nat b + (to_nat b + 0)) =\nS (to_nat b + (to_nat b + 0))",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["b"],
+                            "body": null,
+                            "type": "bin"
+                        },
+                        {
+                            "_type": "hypothesis",
+                            "names": ["IH"],
+                            "body": null,
+                            "type": "to_nat (incr b) = S (to_nat b)"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": " "
+        },
+        {
+            "_type": "sentence",
+            "contents": "reflexivity.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "-",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "to_nat (incr b) + (to_nat (incr b) + 0) =\nS (S (to_nat b + (to_nat b + 0)))",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["b"],
+                            "body": null,
+                            "type": "bin"
+                        },
+                        {
+                            "_type": "hypothesis",
+                            "names": ["IH"],
+                            "body": null,
+                            "type": "to_nat (incr b) = S (to_nat b)"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": " "
+        },
+        {
+            "_type": "sentence",
+            "contents": "rewrite IH.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "S (to_nat b) + (S (to_nat b) + 0) =\nS (S (to_nat b + (to_nat b + 0)))",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["b"],
+                            "body": null,
+                            "type": "bin"
+                        },
+                        {
+                            "_type": "hypothesis",
+                            "names": ["IH"],
+                            "body": null,
+                            "type": "to_nat (incr b) = S (to_nat b)"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": " "
+        },
+        {
+            "_type": "sentence",
+            "contents": "lia.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Qed.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u4e24\u8def\u4ee5\u4e8c\u8fdb\u5236\u8ba1\u6570\u5408\u6210\uff08``add``\uff0c\u8fdb\u4f4d\u7528 ``incr`` \u8868\u793a\uff09\u540e\u7ee7\u7eed\u8ba1\u91cf\uff0c\u7ed3\u679c\u4e0e\n\u81ea\u7136\u6570\u4fa7\u7684\u8ba1\u91cf\u8bb0\u5f55\u4e00\u81f4\uff1a\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Fixpoint add (a b : bin) : bin :=\n  match a, b with\n  | BZ, _ => b\n  | _, BZ => a\n  | B0 a', B0 b' => B0 (add a' b')\n  | B0 a', B1 b' => B1 (add a' b')\n  | B1 a', B0 b' => B1 (add a' b')\n  | B1 a', B1 b' => B0 (incr (add a' b'))\n  end.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Lemma add_ok : forall a b, to_nat (add a b) = to_nat a + to_nat b.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall a b : bin,\nto_nat (add a b) = to_nat a + to_nat b",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Proof.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall a b : bin,\nto_nat (add a b) = to_nat a + to_nat b",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "intros a b; revert b.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall b : bin, to_nat (add a b) = to_nat a + to_nat b",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["a"],
+                            "body": null,
+                            "type": "bin"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "induction a as [| a IH | a IH]; intros [| b | b]; cbn;\n    repeat (rewrite incr_ok || rewrite IH); lia.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Qed.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Lemma count_merge_ok : forall a b,\n    to_nat (incr (add a b)) = S (to_nat a + to_nat b).",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall a b : bin,\nto_nat (incr (add a b)) = S (to_nat a + to_nat b)",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Proof.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall a b : bin,\nto_nat (incr (add a b)) = S (to_nat a + to_nat b)",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "intros a b.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "to_nat (incr (add a b)) = S (to_nat a + to_nat b)",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["a", "b"],
+                            "body": null,
+                            "type": "bin"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": " "
+        },
+        {
+            "_type": "sentence",
+            "contents": "rewrite incr_ok, add_ok.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "S (to_nat a + to_nat b) = S (to_nat a + to_nat b)",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["a", "b"],
+                            "body": null,
+                            "type": "bin"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": " "
+        },
+        {
+            "_type": "sentence",
+            "contents": "reflexivity.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Qed.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u81ea\u7136\u6570\u8bfb\u56de\u4e0e\u7f16\u7801\u4e92\u76f8\u5bf9\u5e94\uff0c\u540c\u4e00\u4efd\u7ed3\u8bba\u53ef\u4ee5\u5728\u8bfe\u7a0b\u91cc\u53cd\u590d\u5f15\u7528\uff1a\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Lemma of_nat_ok : forall n, to_nat (of_nat n) = n.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall n : nat, to_nat (of_nat n) = n",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Proof.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "forall n : nat, to_nat (of_nat n) = n",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "induction n as [| n IH]; cbn.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "0 = 0",
+                    "hypotheses": []
+                },
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "to_nat (incr (of_nat n)) = S n",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["n"],
+                            "body": null,
+                            "type": "nat"
+                        },
+                        {
+                            "_type": "hypothesis",
+                            "names": ["IH"],
+                            "body": null,
+                            "type": "to_nat (of_nat n) = n"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "-",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "0 = 0",
+                    "hypotheses": []
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": " "
+        },
+        {
+            "_type": "sentence",
+            "contents": "reflexivity.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n  "
+        },
+        {
+            "_type": "sentence",
+            "contents": "-",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "to_nat (incr (of_nat n)) = S n",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["n"],
+                            "body": null,
+                            "type": "nat"
+                        },
+                        {
+                            "_type": "hypothesis",
+                            "names": ["IH"],
+                            "body": null,
+                            "type": "to_nat (of_nat n) = n"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": " "
+        },
+        {
+            "_type": "sentence",
+            "contents": "rewrite incr_ok, IH.",
+            "messages": [],
+            "goals": [
+                {
+                    "_type": "goal",
+                    "name": null,
+                    "conclusion": "S n = S n",
+                    "hypotheses": [
+                        {
+                            "_type": "hypothesis",
+                            "names": ["n"],
+                            "body": null,
+                            "type": "nat"
+                        },
+                        {
+                            "_type": "hypothesis",
+                            "names": ["IH"],
+                            "body": null,
+                            "type": "to_nat (of_nat n) = n"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "_type": "text",
+            "contents": " "
+        },
+        {
+            "_type": "sentence",
+            "contents": "reflexivity.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Qed.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u96f6\u3001\u5f88\u957f\u7684\u8fde\u7eed\u8fdb\u4f4d\u3001\u6ca1\u6709\u8fdb\u4f4d\uff0c\u90fd\u843d\u5728\u8fd9\u4e9b\u901a\u7528\u7ed3\u8bba\u7684\u8303\u56f4\u5185\uff1a\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example count_from_zero : to_nat (incr (of_nat 0)) = 1 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example count_no_carry : to_nat (incr (of_nat 8)) = 9 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example count_long_carry : to_nat (incr (of_nat 255)) = 256 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example count_longer_carry :\n  to_nat (incr (of_nat 4095)) = 4096 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example merge_then_count :\n  to_nat (incr (add (of_nat 255) (of_nat 1))) = 257 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u56fa\u5b9a\u5bbd\u5ea6\u6f14\u793a\uff08\u4f1a\u56de\u5377\uff09\n======================\n\n\u4e0b\u9762\u8fd9\u6761\u8bb0\u5f55\u5c5e\u4e8e**\u56fa\u5b9a\u5bbd\u5ea6**\uff1a``incrw w`` \u53ea\u4fdd\u7559 ``w`` \u4f4d\uff0c\u8d85\u51fa\u5bbd\u5ea6\u7684\u8fdb\u4f4d\n\u88ab\u4e22\u5f03\uff0c\u8ba1\u6570\u56de\u5377\u5230\u96f6\u3002\u5b9e\u9645\u7528\u56fa\u5b9a\u5bbd\u5ea6\u6f14\u793a\u65f6\uff0c\u539f\u6709\u7684\u56de\u5377\u4ecd\u4f1a\u53d1\u751f\uff1b\u56de\u653e\u80fd\n\u770b\u51fa\u8fd9\u6761\u8bb0\u5f55\u5c5e\u4e8e\u56fa\u5b9a\u5bbd\u5ea6\uff0c\u4e0d\u80fd\u62ff\u5b83\u65ad\u8a00\u4efb\u610f\u957f\u5ea6\u7684\u8ba1\u6570\u7ed3\u679c\u3002\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Fixpoint incrw (w : nat) (b : bin) : bin :=\n  match w with\n  | 0 => BZ\n  | S w' =>\n    match b with\n    | BZ => B1 BZ\n    | B0 b' => B1 b'\n    | B1 b' => B0 (incrw w' b')\n    end\n  end.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example wraparound_8bit : to_nat (incrw 8 (of_nat 255)) = 0 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n\n(*|\n\u5bf9\u7167\u4efb\u610f\u957f\u5ea6\u7684\u540c\u4e00\u8f93\u5165\uff0c\u8bfb\u56de\u662f 256 \u800c\u4e0d\u662f 0\uff1a\n\n.. coq::\n|*)\n\n"
+        },
+        {
+            "_type": "sentence",
+            "contents": "Example no_wraparound_general :\n  to_nat (incr (of_nat 255)) = 256 := eq_refl.",
+            "messages": [],
+            "goals": []
+        },
+        {
+            "_type": "text",
+            "contents": "\n"
+        }
+    ]
+]
