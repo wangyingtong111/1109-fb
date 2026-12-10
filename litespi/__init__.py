@@ -60,6 +60,9 @@ class LiteSPI(LiteXModule):
         When using "csr" with a flash chip, make sure to erase the corresponding pages of the flash beforehand
         using the LiteSPI master. It is also recommended to disable mmap writing once it is not required anymore.
 
+    with_mmap_diagnostics : bool
+        Add the passive read timing diagnostics to the MMAP controller (see LiteSPIMMAPDiagnostics).
+
     Attributes
     ----------
     bus : Interface(), out
@@ -70,7 +73,7 @@ class LiteSPI(LiteXModule):
     def __init__(self, phy, clock_domain="sys",
         with_mmap=True, mmap_endianness="big",
         with_master=True, master_tx_fifo_depth=1, master_rx_fifo_depth=1, master_with_irq=False,
-        with_csr=True, with_mmap_write=False, mmap_cs_mask=1, **kwargs):
+        with_csr=True, with_mmap_write=False, mmap_cs_mask=1, with_mmap_diagnostics=False, **kwargs):
 
         cs_width=len(phy.cs)
 
@@ -86,6 +89,7 @@ class LiteSPI(LiteXModule):
                                                       endianness=mmap_endianness,
                                                       with_csr=with_csr,
                                                       with_write=with_mmap_write,
+                                                      with_diagnostics=with_mmap_diagnostics,
                                                       cs_width=cs_width,
                                                       cs_mask=mmap_cs_mask)
             port_mmap = crossbar.get_port(mmap.cs, mmap.request)

@@ -16,6 +16,7 @@ from litex.gen.common import reverse_bytes
 from litex.soc.interconnect.csr import *
 
 from litespi.common import *
+from litespi.core.diagnostics import LiteSPIMMAPDiagnostics
 from litespi.opcodes import SpiNorFlashOpCodes
 from migen.genlib.cdc import MultiReg
 
@@ -66,6 +67,10 @@ class LiteSPIMMAP(LiteXModule):
         and the status register is polled (RDSR, 0x05, until WIP reads 0) after it, before the next
         MMAP command and when the write burst ends. True (RAM) sends the program commands alone.
 
+    with_diagnostics : bool
+        Add a LiteSPIMMAPDiagnostics submodule observing the read path. The observer is passive:
+        with it enabled, the transfers keep the exact same timing as without it.
+
     Attributes
     ----------
     source : Endpoint(spi_core2phy_layout), out
@@ -85,8 +90,11 @@ class LiteSPIMMAP(LiteXModule):
 
     write_config : CSRStorage
         Optional register holding configuration bits for the write mode.
+
+    diagnostics : LiteSPIMMAPDiagnostics
+        Optional per-access read timing records (see its docstring).
     """
-    def __init__(self, flash, clock_domain="sys", endianness="big", with_csr=True, with_write=False, cs_width=1, cs_mask=1):
+    def __init__(self, flash, clock_domain="sys", endianness="big", with_csr=True, with_write=False, cs_width=1, cs_mask=1, with_diagnostics=False):
         self.source = source = stream.Endpoint(spi_core2phy_layout)
         self.sink   = sink   = stream.Endpoint(spi_phy2core_layout)
         self.bus    = bus    = wishbone.Interface(mode="rw" if with_write else "r")
@@ -497,4 +505,48 @@ class LiteSPIMMAP(LiteXModule):
                         NextState("IDLE"),
                     ),
                 )
+            )
+
+        # Diagnostics: passive taps of the read path. The taps only observe the FSM, the bus and
+        # the streams; they drive nothing of the transfer logic, so enabling the diagnostics does
+        # not change the timing of the transfers.
+        if with_diagnostics:
+            self.diag_start    = Signal() # Read request accepted by the MMAP (address on the bus).
+            self.diag_command  = Signal() # PHY accepted the command/request of the access.
+            self.diag_response = Signal() # Data response of the PHY arrived.
+            self.diag_complete = Signal() # Bus access completed (ack).
+            diag_continued     = Signal() # Access continues the current burst (no command phase).
+
+            diag_read = bus.cyc & bus.stb & ~bus.we
+            if flash_write:
+                # A pending WIP poll preempts the read: the request is accepted afterwards.
+                diag_read = diag_read & ~wip_poll
+            fsm.act("IDLE",
+                If(diag_read,
+                    self.diag_start.eq(1),
+                    NextValue(diag_continued, burst_cs & (bus.adr == burst_adr) & ~write),
+                )
+            )
+            fsm.act("BURST-CMD",
+                If(source.ready,
+                    self.diag_command.eq(1),
+                )
+            )
+            fsm.act("BURST-REQ",
+                If(source.ready & diag_continued,
+                    self.diag_command.eq(1),
+                )
+            )
+            fsm.act("BURST-DAT",
+                If(sink.valid,
+                    self.diag_response.eq(1),
+                    self.diag_complete.eq(1),
+                )
+            )
+            self.diagnostics = LiteSPIMMAPDiagnostics(
+                bus      = bus,
+                start    = self.diag_start,
+                command  = self.diag_command,
+                response = self.diag_response,
+                complete = self.diag_complete,
             )

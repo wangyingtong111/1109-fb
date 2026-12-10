@@ -150,6 +150,50 @@ reads as a sequence of transfers: the opcode, the address, the dummy bits with a
 data with a 0 mask. Compare the `len`, `width` and `mask` of each transfer with the phases of the
 opcode ([Architecture](#architecture)), and the data words with the image.
 
+## Timing the MMAP reads {#debug-mmap-diag}
+
+A slow read through the memory window has four distinct moments: the request appears on the bus,
+the PHY accepts the command, the data response comes back, and the bus access completes. A table
+of addresses and total times cannot tell them apart: the cycles before the PHY accepts the
+command look like device response time, and a response that is already back while the bus has not
+finished gets charged to the previous address. The MMAP diagnostics record the three intervals
+separately, for each bus access.
+
+Build the core with `with_mmap_diagnostics=True` on `LiteSPI` (`with_diagnostics=True` on
+`LiteSPIMMAP`, or `--with-mmap-diagnostics` on `litespi_gen`). The observer only reads the
+signals of the transfer logic: with it enabled, a read takes exactly the same cycles as without
+it. Each read access closes its own record — including each word of a continued burst, which
+reuses one serial transaction — with one of three statuses: done (the bus access completed),
+cancelled (the requester withdrew the access before completion), or lost (the record table was
+full and the record could not be kept). A response that arrives for one access can never close
+the record of another address: a record only opens when the MMAP accepts the request.
+
+The records wait in a table of eight entries. Bit 0 of `spiflash_mmap_diagnostics_control`
+enables the recording, bit 1 clears the table and the loss counters (write 1, then 0).
+`spiflash_mmap_diagnostics_count` gives the number of valid records; select one with
+`spiflash_mmap_diagnostics_index` and read `spiflash_mmap_diagnostics_entry_address`,
+`..._entry_wait`, `..._entry_response`, `..._entry_complete` and `..._entry_status`. The three
+times are in system clock cycles, counted from the start of the access — they do not grow with
+the uptime of the bus — and saturate instead of wrapping. When the table is full, new records are
+dropped without stalling the bus: `spiflash_mmap_diagnostics_lost` counts them (saturating as
+well), `spiflash_mmap_diagnostics_overflow` sticks until the next clear, and
+`spiflash_mmap_diagnostics_lost_address` keeps the address of the last dropped record.
+
+```sh
+litex_cli --write spiflash_mmap_diagnostics_control 1  # enable
+# ... run the workload ...
+litex_cli --read  spiflash_mmap_diagnostics_count
+litex_cli --write spiflash_mmap_diagnostics_index 0
+litex_cli --regs --filter spiflash_mmap_diagnostics_entry
+litex_cli --write spiflash_mmap_diagnostics_control 3  # clear, keep enabled
+litex_cli --write spiflash_mmap_diagnostics_control 1
+```
+
+A record dominated by `wait` points to the command phase: the PHY is still busy or the master
+holds the crossbar. A large `response` is the serial phase itself: lower `mmap_clk_divisor`,
+check the dummy bits, or switch to a faster read opcode. `complete` covers the time from the data
+response to the bus completion and is zero on the plain MMAP.
+
 ## Known issues {#debug-known}
 
 These behaviours of the code on this revision explain some symptoms. The status of each feature

@@ -79,6 +79,7 @@ class LiteSPICore(SoCMini):
         bus_standard   = "wishbone",
         bus_endianness = "big",
         with_master    = False,
+        with_mmap_diagnostics = False,
         sim            = False
     ):
         # CRG --------------------------------------------------------------------------------------
@@ -152,11 +153,12 @@ class LiteSPICore(SoCMini):
         assert bus_standard in ["wishbone", "axi-lite"]
 
         self.spiflash_core = spiflash_core = LiteSPI(
-            phy             = spiflash_phy,
-            mmap_endianness = bus_endianness,
-            with_master     = with_master,
-            with_mmap       = True,
-            with_csr        = False
+            phy                   = spiflash_phy,
+            mmap_endianness       = bus_endianness,
+            with_master           = with_master,
+            with_mmap             = True,
+            with_csr              = False,
+            with_mmap_diagnostics = with_mmap_diagnostics,
         )
 
         # Wishbone.
@@ -200,6 +202,7 @@ def main():
     parser.add_argument("--bus-standard",   default="wishbone",   help="Bus Standard (wishbone, axi-lite).")
     parser.add_argument("--bus-endianness", default="big",        help="Bus Endianness (big, little).")
     parser.add_argument("--with-master",    action='store_true',  help="Enable Master (For Control & Writes).")
+    parser.add_argument("--with-mmap-diagnostics", action='store_true', help="Enable the MMAP read timing diagnostics.")
     parser.add_argument("--sim",            action='store_true',  help="Integrate LiteSPIPHYModel in core for simulation.")
     args = parser.parse_args()
 
@@ -220,6 +223,7 @@ def main():
         bus_standard   = args.bus_standard,
         bus_endianness = args.bus_endianness,
         with_master    = args.with_master,
+        with_mmap_diagnostics = args.with_mmap_diagnostics,
         sim            = args.sim,
     )
     builder  = Builder(core, output_dir="build")
