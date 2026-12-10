@@ -165,6 +165,8 @@ class Pos(REPLBaseModel):
     """The column number of the position."""
 
     def __le__(self, other: "Pos") -> bool:
+        if not isinstance(other, Pos):
+            return NotImplemented
         if self.line < other.line:
             return True
         if self.line == other.line:
@@ -172,7 +174,25 @@ class Pos(REPLBaseModel):
         return False
 
     def __lt__(self, other: "Pos") -> bool:
-        return self <= other and not self == other
+        if not isinstance(other, Pos):
+            return NotImplemented
+        if self.line < other.line:
+            return True
+        if self.line > other.line:
+            return False
+        return self.column < other.column
+
+    def __gt__(self, other: "Pos") -> bool:
+        result = other.__lt__(self)
+        if result is NotImplemented:
+            return NotImplemented
+        return result
+
+    def __ge__(self, other: "Pos") -> bool:
+        result = other.__le__(self)
+        if result is NotImplemented:
+            return NotImplemented
+        return result
 
 
 class Message(REPLBaseModel):
@@ -230,12 +250,26 @@ class Tactic(REPLBaseModel):
 
 
 def message_intersects_code(msg: Message | Sorry, start_pos: Pos | None, end_pos: Pos | None) -> bool:
-    res = True
-    if start_pos is not None and msg.end_pos is not None:
-        res = res and msg.end_pos.line >= start_pos.line
-    if end_pos is not None and msg.start_pos is not None:
-        res = res and msg.start_pos.line <= end_pos.line
-    return res
+    # Normalize the boundaries so the result does not depend on the order in
+    # which the two sides are provided, while keeping missing sides distinct.
+    present_bounds = [bound for bound in (start_pos, end_pos) if bound is not None]
+    if not present_bounds:
+        return True
+    if msg.start_pos is None and msg.end_pos is None:
+        return True
+    lower, upper = min(present_bounds), max(present_bounds)
+    if len(present_bounds) == 1:
+        # A single present boundary is a one-sided limit: a lower bound keeps
+        # everything at or after it, an upper bound keeps everything at or before it.
+        bound = present_bounds[0]
+        if start_pos is not None:
+            return msg.end_pos is None or not (msg.end_pos < bound)
+        return msg.start_pos is None or not (bound < msg.start_pos)
+    if msg.end_pos is not None and msg.end_pos < lower:
+        return False
+    if msg.start_pos is not None and upper < msg.start_pos:
+        return False
+    return True
 
 
 class Range(REPLBaseModel):
@@ -250,8 +284,25 @@ class Range(REPLBaseModel):
     finish: Pos
     """The ending position of the syntax."""
 
-    def __eq__(self, other):
-        return self.start == other.start and self.finish == other.finish
+    @property
+    def endpoints(self) -> tuple[Pos, Pos]:
+        """The two boundaries as a canonical, order-independent pair.
+
+        The endpoints are returned sorted, so a range and its swapped version
+        expose the same pair. Each boundary still keeps its own identity, hence
+        two equal coordinates remain two separately accessible positions.
+        """
+        if self.finish < self.start:
+            return self.finish, self.start
+        return self.start, self.finish
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Range):
+            return NotImplemented
+        return self.endpoints == other.endpoints
+
+    def __hash__(self) -> int:
+        return hash(self.endpoints)
 
 
 class Syntax(REPLBaseModel):
