@@ -120,12 +120,44 @@ class HyperRAM(Module):
         # FSM (Sequencer) --------------------------------------------------------------------------
         cycles = Signal(8)
         first  = Signal()
+        # Bus-turnaround hold counter. While the FSM is idle the shared DQ/RWDS pads are released
+        # (CSn high, dq/rwds.oe low); `hold` counts the number of clk_phase==0 RAM-clock slots the
+        # pads have been released since the end of the previous transaction (the RAM clock is
+        # sys_clk/4, so one increment covers 4 sys_clk cycles). A request that changes the R/W
+        # direction is only accepted at a phase-0 command slot once `hold` has covered the device
+        # t_CSH/t_RWDS_H boundary of 2 RAM clocks (8 sys_clk cycles); because acceptance is
+        # phase-aligned the released interval never exceeds that boundary plus one additional
+        # RAM-clock period before the new command drives the pads, so the previous driver has
+        # provably handed the lines over before any new sampling is acknowledged. Same-direction
+        # requests ignore this counter (the phase-0 slot alone is sufficient), which keeps the
+        # no-turnaround path at full per-cycle throughput. The counter is reset to 0 when a
+        # transaction starts, only advances while the FSM is in IDLE, and keeps its value while a
+        # transaction is in progress: a single shared counter, not a per-transfer storage mirror.
+        hold = Signal(8)
+        # Direction of the previous accepted transaction, used to detect a R/W turnaround.
+        prev_we = Signal()
+        # Set once the first transaction has been accepted, so the very first access (which has
+        # no previous bus owner to turn around from) is not gated by the release counter and keeps
+        # the original start-up timing.
+        started = Signal()
+        # Device t_CSH/t_RWDS_H boundary: 2 RAM clocks (each RAM clock = 4 sys_clk cycles). The
+        # counter reaches this at the first phase-0 slot after release, guaranteeing at least the
+        # 8-sys_clk boundary; phase alignment bounds the additional wait to a single RAM period.
+        turnaround_ram_cycles = 2
         self.submodules.fsm = fsm = FSM(reset_state="IDLE")
         fsm.act("IDLE",
             NextValue(first, 1),
+            If(clk_phase == 0,
+                NextValue(hold, hold + 1)
+            ),
             If(bus.cyc & bus.stb,
-                If(clk_phase == 0,
+                If((clk_phase == 0) &
+                   (~started | (bus.we == prev_we) |
+                    (hold >= turnaround_ram_cycles)),
                     NextValue(sr, ca),
+                    NextValue(prev_we, bus.we),
+                    NextValue(hold, 0),
+                    NextValue(started, 1),
                     NextState("SEND-COMMAND-ADDRESS")
                 )
             )
