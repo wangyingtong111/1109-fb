@@ -1,0 +1,133 @@
+{
+  "lean_file": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76960-codex-attempt-004\\exercises\\remove-first\\RemoveFirst.lean",
+  "elapsed_seconds": 4.412,
+  "within_15_seconds": true,
+  "theorems": {
+    "names": [
+      "removeFirst_of_not_mem",
+      "length_removeFirst_of_mem",
+      "removeFirst_comm",
+      "mem_iff_length_removeFirst_lt",
+      "removeFirst_eq_erase"
+    ],
+    "accepted": true,
+    "errors": []
+  },
+  "evaluations": {
+    "accepted": true,
+    "records": [
+      {
+        "proposition": "removeFirst [1, 0, 0, 2] 0 = [1, 0, 2]",
+        "passed": true,
+        "found": true,
+        "before": [
+          1,
+          0,
+          0,
+          2
+        ],
+        "after": [
+          1,
+          0,
+          2
+        ]
+      },
+      {
+        "proposition": "removeFirst [5, 5, 5] 5 = [5, 5]",
+        "passed": true,
+        "found": true,
+        "before": [
+          5,
+          5,
+          5
+        ],
+        "after": [
+          5,
+          5
+        ]
+      },
+      {
+        "proposition": "removeFirst [1, 2, 3] 7 = [1, 2, 3]",
+        "passed": true,
+        "found": false,
+        "before": [
+          1,
+          2,
+          3
+        ],
+        "after": [
+          1,
+          2,
+          3
+        ]
+      },
+      {
+        "proposition": "removeFirst [] 0 = []",
+        "passed": true,
+        "found": false,
+        "before": [],
+        "after": []
+      },
+      {
+        "proposition": "removeFirst [0, 1, 0] 0 = [1, 0]",
+        "passed": true,
+        "found": true,
+        "before": [
+          0,
+          1,
+          0
+        ],
+        "after": [
+          1,
+          0
+        ]
+      },
+      {
+        "proposition": "removeFirst [2, 2, 1, 2] 2 = [2, 1, 2]",
+        "passed": true,
+        "found": true,
+        "before": [
+          2,
+          2,
+          1,
+          2
+        ],
+        "after": [
+          2,
+          1,
+          2
+        ]
+      },
+      {
+        "proposition": "removeFirst [3, 1, 4, 1, 5] 1 = [3, 4, 1, 5]",
+        "passed": true,
+        "found": true,
+        "before": [
+          3,
+          1,
+          4,
+          1,
+          5
+        ],
+        "after": [
+          3,
+          4,
+          1,
+          5
+        ]
+      }
+    ]
+  },
+  "batch": {
+    "total": 200,
+    "accepted": 200,
+    "rejected": [],
+    "all_accepted": true
+  },
+  "reference_model": {
+    "name": "reference_remove_first",
+    "removes_only_first_occurrence": true,
+    "missing_target_is_noop": true
+  },
+  "accepted": true
+}
