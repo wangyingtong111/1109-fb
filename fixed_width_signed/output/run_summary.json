@@ -1,0 +1,34 @@
+{
+  "status": "PASS",
+  "generated_at": "2026-12-10T14:14:10",
+  "lean_version": "Lean (version 4.33.1, x86_64-w64-windows-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)",
+  "budget": {
+    "max_candidate_checks": 20,
+    "per_check_timeout_seconds": 30,
+    "certificate_timeout_seconds": 180,
+    "global_timeout_seconds": 600,
+    "candidate_checks_used": 18,
+    "candidate_checks_remaining": 2,
+    "certificate_checks": 1,
+    "total_lean_invocations": 19,
+    "wall_ms": 14750
+  },
+  "candidate_expectations_all_met": true,
+  "chosen_step": {
+    "candidate_id": "C01_chosen_rw_general",
+    "tactic": "rw [BitVec.toInt_signExtend_of_le h]",
+    "probe_file": "output\\probes\\C01_chosen_rw_general.lean",
+    "certificate_theorem": "FixedWidthExercise.signed_widen_preserves",
+    "certificate_proof": "BitVec.toInt_signExtend_of_le h",
+    "delivered_snippet": "output\\effective_short_step.lean"
+  },
+  "certificate_verified": true,
+  "outputs": {
+    "candidate_report_json": "output\\candidate_report.json",
+    "candidate_report_md": "output\\candidate_report.md",
+    "bitmap_table_md": "output\\bitmap_table.md",
+    "certificate_log": "output\\certificate_check.log",
+    "effective_short_step": "output\\effective_short_step.lean",
+    "certificate": "Cert\\FixedWidthCertificate.lean"
+  }
+}

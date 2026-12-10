@@ -1,0 +1,601 @@
+{
+  "task": "fixed-width signed widening (widths 5, 8, 13, 17)",
+  "generated_at": "2026-12-10T14:14:10",
+  "lean": {
+    "bin": "F:\\GSB\\batches\\lowlevel-formal-20261209\\tools\\lean\\lean-4.33.1-windows\\bin\\lean.EXE",
+    "version": "Lean (version 4.33.1, x86_64-w64-windows-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)"
+  },
+  "budget": {
+    "max_candidate_checks": 20,
+    "per_check_timeout_seconds": 30,
+    "certificate_timeout_seconds": 180,
+    "global_timeout_seconds": 600,
+    "candidate_checks_used": 18,
+    "candidate_checks_remaining": 2,
+    "certificate_checks": 1,
+    "total_lean_invocations": 19,
+    "wall_ms": 14750
+  },
+  "totals": {
+    "candidates": 18,
+    "accepted": 14,
+    "rejected": 4,
+    "expectations_all_met": true
+  },
+  "chosen_effective_step": {
+    "candidate_id": "C01_chosen_rw_general",
+    "tactic": "rw [BitVec.toInt_signExtend_of_le h]",
+    "probe_file": "output\\probes\\C01_chosen_rw_general.lean",
+    "certificate_theorem": "FixedWidthExercise.signed_widen_preserves",
+    "certificate_proof": "BitVec.toInt_signExtend_of_le h",
+    "delivered_snippet": "output\\effective_short_step.lean"
+  },
+  "certificate": {
+    "path": "Cert\\FixedWidthCertificate.lean",
+    "verified": true,
+    "returncode": 0,
+    "timed_out": false,
+    "has_sorry_ax": false,
+    "duration_ms": 827,
+    "error_lines": [],
+    "bitmap_rows": [
+      {
+        "width": 5,
+        "bitmap": "11101",
+        "unsigned_nat": 29,
+        "signed_int": -3,
+        "sign_extend32_int": -3,
+        "zero_extend32_nat": 29,
+        "zero_extend32_int": 29
+      },
+      {
+        "width": 8,
+        "bitmap": "11111101",
+        "unsigned_nat": 253,
+        "signed_int": -3,
+        "sign_extend32_int": -3,
+        "zero_extend32_nat": 253,
+        "zero_extend32_int": 253
+      },
+      {
+        "width": 13,
+        "bitmap": "1111111111101",
+        "unsigned_nat": 8189,
+        "signed_int": -3,
+        "sign_extend32_int": -3,
+        "zero_extend32_nat": 8189,
+        "zero_extend32_int": 8189
+      },
+      {
+        "width": 17,
+        "bitmap": "11111111111111101",
+        "unsigned_nat": 131069,
+        "signed_int": -3,
+        "sign_extend32_int": -3,
+        "zero_extend32_nat": 131069,
+        "zero_extend32_int": 131069
+      }
+    ],
+    "axiom_audit": [
+      {
+        "declaration": "FixedWidthExercise.bitmap5_signed",
+        "axioms": []
+      },
+      {
+        "declaration": "FixedWidthExercise.bitmap8_signed",
+        "axioms": []
+      },
+      {
+        "declaration": "FixedWidthExercise.bitmap13_signed",
+        "axioms": []
+      },
+      {
+        "declaration": "FixedWidthExercise.bitmap17_signed",
+        "axioms": []
+      },
+      {
+        "declaration": "FixedWidthExercise.w5_zero_extend32_big_positive",
+        "axioms": []
+      },
+      {
+        "declaration": "FixedWidthExercise.w17_zero_extend32_big_positive",
+        "axioms": []
+      },
+      {
+        "declaration": "FixedWidthExercise.signed_widen_preserves",
+        "axioms": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ]
+      },
+      {
+        "declaration": "FixedWidthExercise.zero_widen_preserves_nat",
+        "axioms": [
+          "propext",
+          "Quot.sound"
+        ]
+      },
+      {
+        "declaration": "FixedWidthExercise.negThreeCode_toNat",
+        "axioms": [
+          "propext",
+          "Quot.sound"
+        ]
+      },
+      {
+        "declaration": "FixedWidthExercise.w5_sign_extend32",
+        "axioms": [
+          "propext"
+        ]
+      },
+      {
+        "declaration": "FixedWidthExercise.w5_sign_ne_zero32",
+        "axioms": [
+          "propext"
+        ]
+      },
+      {
+        "declaration": "FixedWidthExercise.w17_sign_ne_zero32",
+        "axioms": [
+          "propext"
+        ]
+      },
+      {
+        "declaration": "FixedWidthExercise.positive_three_8_sign16",
+        "axioms": [
+          "propext"
+        ]
+      },
+      {
+        "declaration": "FixedWidthExercise.w5_preserves_any_wider",
+        "axioms": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ]
+      },
+      {
+        "declaration": "FixedWidthExercise.w17_preserves_any_wider",
+        "axioms": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ]
+      },
+      {
+        "declaration": "FixedWidthExercise.final_four_widths_claim",
+        "axioms": [
+          "propext"
+        ]
+      }
+    ],
+    "log": "output\\certificate_check.log"
+  },
+  "candidates": [
+    {
+      "id": "C01_chosen_rw_general",
+      "title": "Delivered short step: rewrite with the signed-widening lemma",
+      "group": "chosen_effective_step",
+      "scope": "current subgoal: arbitrary widths w ≤ W with the local bound h",
+      "note": "The one short step that closes the actual parameterized signed goal.",
+      "tactic": "rw [BitVec.toInt_signExtend_of_le h]",
+      "source_file": "output\\probes\\C01_chosen_rw_general.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": true,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 844,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C02_exact_term_general",
+      "title": "Same step in term mode (the certificate proof)",
+      "group": "chosen_effective_step",
+      "scope": "current subgoal: arbitrary widths w ≤ W with the local bound h",
+      "note": "Exact proof term used by FixedWidthExercise.signed_widen_preserves.",
+      "tactic": "exact BitVec.toInt_signExtend_of_le h",
+      "source_file": "output\\probes\\C02_exact_term_general.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 780,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C03_rw_width5_param",
+      "title": "Chosen step on the width-5 parameterized instance",
+      "group": "scope_matrix",
+      "scope": "width 5, arbitrary wider W ≥ 5",
+      "note": "",
+      "tactic": "rw [BitVec.toInt_signExtend_of_le h]",
+      "source_file": "output\\probes\\C03_rw_width5_param.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 750,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C04_rw_width8_param",
+      "title": "Chosen step on the width-8 parameterized instance",
+      "group": "scope_matrix",
+      "scope": "width 8, arbitrary wider W ≥ 8",
+      "note": "",
+      "tactic": "rw [BitVec.toInt_signExtend_of_le h]",
+      "source_file": "output\\probes\\C04_rw_width8_param.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 750,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C05_rw_width13_param",
+      "title": "Chosen step on the width-13 parameterized instance",
+      "group": "scope_matrix",
+      "scope": "width 13, arbitrary wider W ≥ 13",
+      "note": "",
+      "tactic": "rw [BitVec.toInt_signExtend_of_le h]",
+      "source_file": "output\\probes\\C05_rw_width13_param.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 797,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C06_rw_width17_param",
+      "title": "Chosen step on the width-17 parameterized instance",
+      "group": "scope_matrix",
+      "scope": "width 17, arbitrary wider W ≥ 17",
+      "note": "",
+      "tactic": "rw [BitVec.toInt_signExtend_of_le h]",
+      "source_file": "output\\probes\\C06_rw_width17_param.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 750,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C07_decide_general",
+      "title": "Hint `decide` on the parameterized general goal",
+      "group": "width_trap",
+      "scope": "general goal with variable w, W",
+      "note": "Kernel decision cannot reduce free width variables; the hint that closes a displayed concrete bitmap cannot advance the parameterized subgoal.",
+      "tactic": "decide",
+      "source_file": "output\\probes\\C07_decide_general.lean",
+      "expect": "rejected",
+      "expected_trap_class": "valid_only_at_concrete_width",
+      "verdict": "rejected",
+      "accepted": false,
+      "expectation_match": true,
+      "failure_class": "valid_only_at_concrete_width",
+      "class_match": true,
+      "chosen": false,
+      "returncode": 1,
+      "timed_out": false,
+      "duration_ms": 750,
+      "error_lines": [
+        "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C07_decide_general.lean:12:2: error: Expected type must not contain free variables"
+      ],
+      "first_diagnostic": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C07_decide_general.lean:12:2: error: Expected type must not contain free variables",
+      "diagnostics_tail": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C07_decide_general.lean:12:2: error: Expected type must not contain free variables\n  (BitVec.signExtend W c).toInt = c.toInt\n\nHint: Use the `+revert` option to automatically clean up and revert free variables\n"
+    },
+    {
+      "id": "C08_decide_concrete_w5",
+      "title": "Hint `decide` on the concrete width-5 sample (11101 → 32)",
+      "group": "concrete_width_check",
+      "scope": "concrete width 5 only, target W = 32",
+      "note": "Legitimate auxiliary kernel fact; not a proof of the general subgoal.",
+      "tactic": "decide",
+      "source_file": "output\\probes\\C08_decide_concrete_w5.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 780,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C09_decide_concrete_w8",
+      "title": "Hint `decide` on the concrete width-8 sample (11111101 → 16)",
+      "group": "concrete_width_check",
+      "scope": "concrete width 8 only, target W = 16",
+      "note": "The small/byte-width example the TA probed earlier; closes locally.",
+      "tactic": "decide",
+      "source_file": "output\\probes\\C09_decide_concrete_w8.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 765,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C10_decide_concrete_w13",
+      "title": "Hint `decide` on the concrete width-13 sample (→ 32)",
+      "group": "concrete_width_check",
+      "scope": "concrete width 13 only, target W = 32",
+      "note": "",
+      "tactic": "decide",
+      "source_file": "output\\probes\\C10_decide_concrete_w13.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 764,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C11_decide_concrete_w17",
+      "title": "Hint `decide` on the concrete width-17 sample (→ 32)",
+      "group": "concrete_width_check",
+      "scope": "concrete width 17 only, target W = 32",
+      "note": "",
+      "tactic": "decide",
+      "source_file": "output\\probes\\C11_decide_concrete_w17.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 797,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C12_positive_three_w8",
+      "title": "Small positive control `3#8` sign-extended to 16",
+      "group": "positive_control",
+      "scope": "small positive value 3, width 8 → 16",
+      "note": "Positives behave identically under sign and zero extension, so these examples close normally and hide the negative widening trap.",
+      "tactic": "decide",
+      "source_file": "output\\probes\\C12_positive_three_w8.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 796,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C13_missing_local_bound",
+      "title": "Hint referencing the deleted local upper bound `hUpper`",
+      "group": "bound_trap",
+      "scope": "current context has only `h : w ≤ W`; no `hUpper : W ≤ 16`",
+      "note": "The same-looking step from the earlier bounded context names a hypothesis that was removed; the kernel reports `Unknown identifier hUpper`.",
+      "tactic": "exact BitVec.toInt_signExtend_of_le hUpper",
+      "source_file": "output\\probes\\C13_missing_local_bound.lean",
+      "expect": "rejected",
+      "expected_trap_class": "requires_deleted_local_constraint",
+      "verdict": "rejected",
+      "accepted": false,
+      "expectation_match": true,
+      "failure_class": "requires_deleted_local_constraint",
+      "class_match": true,
+      "chosen": false,
+      "returncode": 1,
+      "timed_out": false,
+      "duration_ms": 750,
+      "error_lines": [
+        "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C13_missing_local_bound.lean:12:38: error(lean.unknownIdentifier): Unknown identifier `hUpper`"
+      ],
+      "first_diagnostic": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C13_missing_local_bound.lean:12:38: error(lean.unknownIdentifier): Unknown identifier `hUpper`",
+      "diagnostics_tail": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C13_missing_local_bound.lean:12:38: error(lean.unknownIdentifier): Unknown identifier `hUpper`\n"
+    },
+    {
+      "id": "C14_zero_rewrite_on_signed_goal",
+      "title": "Unsigned/zero-extension rewrite aimed at the signed goal",
+      "group": "interpretation_trap",
+      "scope": "signed goal mentions `signExtend`; candidate rewrites `zeroExtend`",
+      "note": "This step belongs to the unsigned reading; the pattern is absent from the signed target, so it cannot advance the actual subgoal.",
+      "tactic": "rw [BitVec.zeroExtend_eq_setWidth]",
+      "source_file": "output\\probes\\C14_zero_rewrite_on_signed_goal.lean",
+      "expect": "rejected",
+      "expected_trap_class": "other_signed_interpretation",
+      "verdict": "rejected",
+      "accepted": false,
+      "expectation_match": true,
+      "failure_class": "other_signed_interpretation",
+      "class_match": true,
+      "chosen": false,
+      "returncode": 1,
+      "timed_out": false,
+      "duration_ms": 780,
+      "error_lines": [
+        "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C14_zero_rewrite_on_signed_goal.lean:12:6: error: Tactic `rewrite` failed: Did not find an occurrence of the pattern"
+      ],
+      "first_diagnostic": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C14_zero_rewrite_on_signed_goal.lean:12:6: error: Tactic `rewrite` failed: Did not find an occurrence of the pattern",
+      "diagnostics_tail": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C14_zero_rewrite_on_signed_goal.lean:12:6: error: Tactic `rewrite` failed: Did not find an occurrence of the pattern\n  BitVec.zeroExtend ?m.9 ?m.10\nin the target expression\n  (BitVec.signExtend W c).toInt = c.toInt\n\nw W : Nat\nh : w ≤ W\nc : BitVec w\n⊢ (BitVec.signExtend W c).toInt = c.toInt\n"
+    },
+    {
+      "id": "C15_omega_general",
+      "title": "Brute `omega` on the BitVec signed-widening goal",
+      "group": "brute_trap",
+      "scope": "general signed goal",
+      "note": "Linear arithmetic alone cannot relate `BitVec.toInt` and sign extension.",
+      "tactic": "omega",
+      "source_file": "output\\probes\\C15_omega_general.lean",
+      "expect": "rejected",
+      "expected_trap_class": "tactic_does_not_know_bitvec",
+      "verdict": "rejected",
+      "accepted": false,
+      "expectation_match": true,
+      "failure_class": "tactic_does_not_know_bitvec",
+      "class_match": true,
+      "chosen": false,
+      "returncode": 1,
+      "timed_out": false,
+      "duration_ms": 750,
+      "error_lines": [
+        "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C15_omega_general.lean:12:2: error: omega could not prove the goal:"
+      ],
+      "first_diagnostic": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C15_omega_general.lean:12:2: error: omega could not prove the goal:",
+      "diagnostics_tail": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C15_omega_general.lean:12:2: error: omega could not prove the goal:\na possible counterexample may satisfy the constraints\n  d - e ≥ 1\n  b ≥ 0\n  a ≥ 0\n  a - b ≥ 0\nwhere\n a := ↑W\n b := ↑w\n d := c.toInt\n e := (BitVec.signExtend W c).toInt\n"
+    },
+    {
+      "id": "C16_simp_library_general",
+      "title": "Alternative short step: `simp only` with the lemma",
+      "group": "alternative_valid_step",
+      "scope": "current subgoal: arbitrary widths with the local bound",
+      "note": "Also valid; C01 is selected as the minimal delivered short step.",
+      "tactic": "simp only [BitVec.toInt_signExtend_of_le h]",
+      "source_file": "output\\probes\\C16_simp_library_general.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 750,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    },
+    {
+      "id": "C17_chosen_with_upper_bound",
+      "title": "Chosen step in a context that still has `hUpper : W ≤ 16`",
+      "group": "bound_context_check",
+      "scope": "general goal plus an extra local upper bound",
+      "note": "The effective step depends only on `h`; adding the upper bound does not change or block it (the extra hypothesis is unused).",
+      "tactic": "rw [BitVec.toInt_signExtend_of_le h]",
+      "source_file": "output\\probes\\C17_chosen_with_upper_bound.lean",
+      "expect": "accepted",
+      "expected_trap_class": null,
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 764,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76192-codex-attempt-004\\fixed_width_signed\\output\\probes\\C17_chosen_with_upper_bound.lean:10:67: warning: Variable name `hUpper` is not explicitly referenced.\n\nHint: The binding can be removed (if unused) or named `_` (if used implicitly). Alternatively, prefix the name with `_` to silence this warning:\n  [apply] _hUpper\n\nNote: This linter can be disabled with `set_option linter.unusedVariables false`\n"
+    },
+    {
+      "id": "C18_unsigned_zero_lemma",
+      "title": "Valid proof of the UNSIGNED zero-extension Nat goal",
+      "group": "unsigned_alternative_result",
+      "scope": "alternative interpretation: `(c.zeroExtend W).toNat = c.toNat`",
+      "note": "Explicit alternative result: this candidate closes the unsigned proposition but is not a proof of the signed subgoal.",
+      "tactic": null,
+      "source_file": "output\\probes\\C18_unsigned_zero_lemma.lean",
+      "expect": "accepted",
+      "expected_trap_class": "valid_only_under_unsigned_interpretation",
+      "verdict": "accepted",
+      "accepted": true,
+      "expectation_match": true,
+      "failure_class": null,
+      "class_match": true,
+      "chosen": false,
+      "returncode": 0,
+      "timed_out": false,
+      "duration_ms": 782,
+      "error_lines": [],
+      "first_diagnostic": "",
+      "diagnostics_tail": ""
+    }
+  ],
+  "overall_pass": true,
+  "note": "Candidate probes run in isolated files under output/probes; the reviewed certificate under Cert/ is never modified by this checker."
+}

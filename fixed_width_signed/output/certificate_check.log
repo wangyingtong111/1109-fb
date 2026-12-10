@@ -1,0 +1,29 @@
+# FixedWidthCertificate.lean — independent kernel check
+# generated_at: 2026-12-10T14:14:10
+# lean_bin: F:\GSB\batches\lowlevel-formal-20261209\tools\lean\lean-4.33.1-windows\bin\lean.EXE
+# lean_version: Lean (version 4.33.1, x86_64-w64-windows-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)
+# command: lean Cert\FixedWidthCertificate.lean
+# exit_code: 0
+# verified: True
+# duration_ms: 827
+
+ROW 5 11101 29 -3 -3 29 29
+ROW 8 11111101 253 -3 -3 253 253
+ROW 13 1111111111101 8189 -3 -3 8189 8189
+ROW 17 11111111111111101 131069 -3 -3 131069 131069
+'FixedWidthExercise.signed_widen_preserves' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FixedWidthExercise.zero_widen_preserves_nat' depends on axioms: [propext, Quot.sound]
+'FixedWidthExercise.negThreeCode_toNat' depends on axioms: [propext, Quot.sound]
+'FixedWidthExercise.bitmap5_signed' does not depend on any axioms
+'FixedWidthExercise.bitmap8_signed' does not depend on any axioms
+'FixedWidthExercise.bitmap13_signed' does not depend on any axioms
+'FixedWidthExercise.bitmap17_signed' does not depend on any axioms
+'FixedWidthExercise.w5_sign_extend32' depends on axioms: [propext]
+'FixedWidthExercise.w5_zero_extend32_big_positive' does not depend on any axioms
+'FixedWidthExercise.w17_zero_extend32_big_positive' does not depend on any axioms
+'FixedWidthExercise.w5_sign_ne_zero32' depends on axioms: [propext]
+'FixedWidthExercise.w17_sign_ne_zero32' depends on axioms: [propext]
+'FixedWidthExercise.positive_three_8_sign16' depends on axioms: [propext]
+'FixedWidthExercise.w5_preserves_any_wider' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FixedWidthExercise.w17_preserves_any_wider' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FixedWidthExercise.final_four_widths_claim' depends on axioms: [propext]
