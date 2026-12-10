@@ -4,11 +4,29 @@ import platform
 import re
 import shutil
 import subprocess
+from dataclasses import dataclass
 from os import PathLike
 from pathlib import Path
 
 import psutil
 from rich.logging import RichHandler
+
+from lean_interact.ranges import (
+    ClampedRange,
+    ReadResult,
+    SampleBuffer,
+    Span,
+    adjacent_reads,
+    clamp_bounds,
+    clamp_range,
+    full_read,
+    read,
+    read_length,
+    read_range,
+    read_span,
+    read_window,
+    spans_compose,
+)
 
 logger = logging.getLogger("lean_interact")
 logger.setLevel("INFO")
@@ -240,47 +258,181 @@ def compress_newlines(lean_code: str):
     return lean_code
 
 
+@dataclass(frozen=True)
+class CommentSpan:
+    """A comment range together with its closure state."""
+
+    start: int
+    end: int
+    closed: bool
+    multiline: bool
+    requested_start: int | None = None
+    requested_end: int | None = None
+
+    def __iter__(self):
+        yield self.start
+        yield self.end
+
+    def __eq__(self, other):
+        if isinstance(other, CommentSpan):
+            return (
+                self.start == other.start
+                and self.end == other.end
+                and self.closed == other.closed
+                and self.multiline == other.multiline
+                and self.requested_start == other.requested_start
+                and self.requested_end == other.requested_end
+            )
+        if isinstance(other, (tuple, list)) and len(other) == 2:
+            return self.start == other[0] and self.end == other[1]
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash((self.start, self.end, self.closed, self.multiline, self.requested_start, self.requested_end))
+
+    @property
+    def actual_range(self) -> tuple[int, int]:
+        return (self.start, self.end)
+
+    @property
+    def requested_range(self) -> tuple[int | None, int | None]:
+        return (self.requested_start, self.requested_end)
+
+    @property
+    def range(self) -> tuple[int, int]:
+        return self.actual_range
+
+    @property
+    def length(self) -> int:
+        return max(0, self.end - self.start)
+
+    @property
+    def complete(self) -> bool:
+        return self.closed
+
+    @property
+    def pending(self) -> bool:
+        return not self.closed
+
+    @property
+    def open(self) -> bool:
+        return not self.closed
+
+    @property
+    def candidate(self) -> bool:
+        return not self.closed
+
+
+def lean_comment_spans(
+    lean_code: str, multiline_comment_suffix: str = "", remove_single_line_comments: bool = True
+) -> list[CommentSpan]:
+    """Extract comment ranges and retain closure metadata for each range."""
+    code_length = len(lean_code)
+    open_token = "/-" + multiline_comment_suffix
+    close_token = multiline_comment_suffix + "-/"
+
+    tokens: list[tuple[int, str, int]] = []
+    for match in re.finditer(re.escape(open_token), lean_code):
+        tokens.append((match.start(), "open", match.end()))
+    for match in re.finditer(re.escape(close_token), lean_code):
+        tokens.append((match.start(), "close", match.end()))
+    tokens.sort(key=lambda token: (token[0], 0 if token[1] == "open" else 1))
+
+    multiline_spans: list[CommentSpan] = []
+    stack: list[tuple[int, int]] = []
+    for start, kind, end in tokens:
+        if kind == "open":
+            stack.append((start, end))
+        elif stack:
+            request_start, _ = stack.pop()
+            multiline_spans.append(
+                CommentSpan(
+                    start=request_start,
+                    end=max(request_start, min(end, code_length)),
+                    closed=True,
+                    multiline=True,
+                    requested_start=request_start,
+                    requested_end=min(end, code_length),
+                )
+            )
+        else:
+            multiline_spans.append(
+                CommentSpan(
+                    start=0,
+                    end=min(end, code_length),
+                    closed=True,
+                    multiline=True,
+                    requested_start=0,
+                    requested_end=min(end, code_length),
+                )
+            )
+
+    for start, _ in stack:
+        multiline_spans.append(
+            CommentSpan(
+                start=start,
+                end=code_length,
+                closed=False,
+                multiline=True,
+                requested_start=start,
+                requested_end=None,
+            )
+        )
+
+    if remove_single_line_comments:
+        for match in re.finditer(r"--", lean_code):
+            newline = lean_code.find("\n", match.start())
+            end = code_length if newline < 0 else newline
+            multiline_spans.append(
+                CommentSpan(
+                    start=match.start(),
+                    end=max(match.start(), end),
+                    closed=True,
+                    multiline=False,
+                    requested_start=match.start(),
+                    requested_end=max(match.start(), end),
+                )
+            )
+
+    ordered = sorted(multiline_spans, key=lambda span: (span.start, span.end))
+    merged: list[CommentSpan] = []
+    for span in ordered:
+        if merged and span.start <= merged[-1].end:
+            previous = merged[-1]
+            requested_end = (
+                None
+                if previous.requested_end is None or span.requested_end is None
+                else max(previous.requested_end, span.requested_end)
+            )
+            merged[-1] = CommentSpan(
+                start=previous.start,
+                end=max(previous.end, span.end),
+                closed=previous.closed and span.closed,
+                multiline=previous.multiline or span.multiline,
+                requested_start=previous.requested_start,
+                requested_end=requested_end,
+            )
+        else:
+            merged.append(span)
+    return merged
+
+
+lean_comments_spans = lean_comment_spans
+LeanCommentRange = CommentSpan
+
+
 def lean_comments_ranges(
     lean_code: str, multiline_comment_suffix: str = "", remove_single_line_comments: bool = True
 ) -> list[tuple[int, int]]:
     """Extract the ranges of Lean comments from a Lean code snippet."""
-    # multiline comments
-    open_comment_indices = [m.start() for m in re.finditer(r"/-" + multiline_comment_suffix, lean_code)]
-    close_comment_indices = [
-        m.start() + len(multiline_comment_suffix) + 2 for m in re.finditer(multiline_comment_suffix + r"-/", lean_code)
+    return [
+        span.actual_range
+        for span in lean_comment_spans(
+            lean_code,
+            multiline_comment_suffix=multiline_comment_suffix,
+            remove_single_line_comments=remove_single_line_comments,
+        )
     ]
-
-    if len(open_comment_indices) == len(close_comment_indices) + 1:
-        # the last comment has probably not been closed due to partial code
-        close_comment_indices.append(len(lean_code))
-
-    elif len(open_comment_indices) + 1 == len(close_comment_indices):
-        # the first comment has probably been opened before the code snippet
-        open_comment_indices.insert(0, 0)
-
-    elif len(open_comment_indices) != len(close_comment_indices):
-        raise ValueError("Mismatched open and close comment indices.")
-
-    # trick to handle nested comments in a simple way
-    multiline_comment_ranges = list(zip(open_comment_indices, close_comment_indices))
-
-    if remove_single_line_comments:
-        # single line comments
-        single_line_comment_ranges = [
-            (m.start(), lean_code.find("\n", m.start())) for m in re.finditer(r"--", lean_code)
-        ]
-        multiline_comment_ranges += single_line_comment_ranges
-
-    # merge potential overlapping ranges
-    comment_ranges = sorted(multiline_comment_ranges, key=lambda x: x[0])
-    merged_comment_ranges: list[tuple[int, int]] = []
-    for start, end in comment_ranges:
-        if merged_comment_ranges and start <= merged_comment_ranges[-1][1]:
-            merged_comment_ranges[-1] = (merged_comment_ranges[-1][0], max(merged_comment_ranges[-1][1], end))
-        else:
-            merged_comment_ranges.append((start, end))
-
-    return merged_comment_ranges
 
 
 def remove_lean_comments(lean_code: str) -> str | None:

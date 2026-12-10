@@ -44,6 +44,14 @@ This page documents the utility functions and classes used in LeanInteract.
     options:
       heading_level: 3
 
+::: lean_interact.utils.lean_comment_spans
+    options:
+      heading_level: 3
+
+::: lean_interact.utils.CommentSpan
+    options:
+      heading_level: 3
+
 ::: lean_interact.utils.remove_lean_comments
     options:
       heading_level: 3

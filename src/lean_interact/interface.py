@@ -230,12 +230,22 @@ class Tactic(REPLBaseModel):
 
 
 def message_intersects_code(msg: Message | Sorry, start_pos: Pos | None, end_pos: Pos | None) -> bool:
-    res = True
-    if start_pos is not None and msg.end_pos is not None:
-        res = res and msg.end_pos.line >= start_pos.line
-    if end_pos is not None and msg.start_pos is not None:
-        res = res and msg.start_pos.line <= end_pos.line
-    return res
+    if start_pos is not None and end_pos is not None and end_pos <= start_pos:
+        return False
+
+    if msg.start_pos is None and msg.end_pos is None:
+        return True
+    msg_start = msg.start_pos if msg.start_pos is not None else msg.end_pos
+    msg_end = msg.end_pos if msg.end_pos is not None else msg.start_pos
+    assert msg_start is not None and msg_end is not None
+    if msg_end < msg_start:
+        msg_end = msg_start
+
+    if start_pos is not None and msg_end < start_pos:
+        return False
+    if end_pos is not None and end_pos < msg_start:
+        return False
+    return True
 
 
 class Range(REPLBaseModel):
@@ -252,6 +262,53 @@ class Range(REPLBaseModel):
 
     def __eq__(self, other):
         return self.start == other.start and self.finish == other.finish
+
+    def __hash__(self) -> int:
+        return hash((self.start.line, self.start.column, self.finish.line, self.finish.column))
+
+    @property
+    def empty(self) -> bool:
+        return self.finish <= self.start
+
+    @property
+    def is_empty(self) -> bool:
+        return self.empty
+
+    @property
+    def reversed(self) -> bool:
+        return self.start > self.finish
+
+    def contains(self, position: Pos) -> bool:
+        return self.start <= position < self.finish
+
+    def intersects(self, other: "Range") -> bool:
+        return not self.empty and not other.empty and self.start < other.finish and other.start < self.finish
+
+    def intersection(self, other: "Range") -> "Range":
+        start = self.start if other.start < self.start else other.start
+        finish = self.finish if other.finish < self.finish else other.finish
+        if finish <= start:
+            return Range(synthetic=self.synthetic, start=start, finish=start)
+        return Range(synthetic=self.synthetic, start=start, finish=finish)
+
+    def merge(self, other: "Range") -> "Range":
+        start = other.start if other.start < self.start else self.start
+        finish = self.finish if other.finish < self.finish else other.finish
+        return Range(synthetic=self.synthetic, start=start, finish=finish)
+
+    union = merge
+
+    def clamp(self, lower: Pos, upper: Pos) -> "Range":
+        start = lower if self.start < lower else self.start
+        finish = upper if upper < self.finish else self.finish
+        if self.finish <= self.start or finish <= start:
+            return Range(synthetic=self.synthetic, start=start, finish=start)
+        return Range(synthetic=self.synthetic, start=start, finish=finish)
+
+    clamp_to = clamp
+
+    def to_tuple(self) -> tuple[int, int, int, int]:
+        return (self.start.line, self.start.column, self.finish.line, self.finish.column)
 
 
 class Syntax(REPLBaseModel):
@@ -433,24 +490,69 @@ class InfoTree(REPLBaseModel):
                 continue
             yield tree
 
+    def _pp_extract(self, start_pos: Pos, end_pos: Pos) -> str:
+        if self.node is None:
+            raise ValueError("InfoTree node is None, cannot pretty-print!")
+        if self.node.stx.pp is None:
+            raise ValueError("InfoTree node has no pretty-printed string!")
+
+        node_start = self.node.stx.range.start
+        node_finish = self.node.stx.range.finish
+        if end_pos <= start_pos:
+            return ""
+        if end_pos < node_start or node_finish < start_pos:
+            return ""
+        if start_pos < node_start:
+            start_pos = node_start
+        if node_finish < end_pos:
+            end_pos = node_finish
+        if end_pos <= start_pos:
+            return ""
+
+        lines = self.node.stx.pp.splitlines(keepends=True)
+        first_line = start_pos.line - node_start.line
+        last_line = end_pos.line - node_start.line
+        if first_line < 0:
+            first_line = 0
+        if first_line >= len(lines):
+            return ""
+
+        def relative_column(position: Pos, line_index: int, line: str) -> int:
+            base = node_start.column if line_index == 0 and position.line == node_start.line else 0
+            return min(max(position.column - base, 0), len(line))
+
+        result: list[str] = []
+        final_line = min(last_line, len(lines) - 1)
+        for line_index in range(first_line, final_line + 1):
+            line = lines[line_index]
+            line_start = relative_column(start_pos, line_index, line) if line_index == first_line else 0
+            line_end = relative_column(end_pos, line_index, line) if line_index == last_line else len(line)
+            if line_start < line_end:
+                result.append(line[line_start:line_end])
+        return "".join(result)
+
+    def pp_between(self, start_pos: Pos | None = None, end_pos: Pos | None = None) -> str:
+        """Pretty-print the part of the syntax in a clamped source range."""
+        if self.node is None:
+            raise ValueError("InfoTree node is None, cannot pretty-print!")
+        node_range = self.node.stx.range
+        if start_pos is None:
+            start_pos = node_range.start
+        if end_pos is None:
+            end_pos = node_range.finish
+        return self._pp_extract(start_pos, end_pos)
+
+    pp_range = pp_between
+    pp_slice = pp_between
+    read_range = pp_between
+
     def pp_up_to(self, end_pos: Pos) -> str:
         """
         Get the pretty-printed string of the InfoTree up to a given position.
         """
         if self.node is None:
             raise ValueError("InfoTree node is None, cannot pretty-print!")
-        if end_pos > self.node.stx.range.finish or end_pos < self.node.stx.range.start:
-            raise ValueError("end_pos has to be in bounds!")
-        if self.node.stx.pp is None:
-            raise ValueError("InfoTree node has no pretty-printed string!")
-        lines = self.node.stx.pp.splitlines(keepends=True)
-        result = []
-        for line_idx in range(end_pos.line + 1 - self.node.stx.range.start.line):
-            line = lines[line_idx]
-            if line_idx == end_pos.line - self.node.stx.range.start.line:
-                line = line[: end_pos.column]
-            result.append(line)
-        return "".join(result)
+        return self._pp_extract(self.node.stx.range.start, end_pos)
 
     def theorem_for_sorry(self, sorry: Sorry) -> Self | None:
         """
@@ -549,6 +651,50 @@ class DeclarationInfo(REPLBaseModel):
     value: DeclValue | None = None
 
 
+class CodeRangeValidation(REPLBaseModel):
+    """Validation details for one requested range of a Lean response."""
+
+    requested_start: Pos | None
+    requested_end: Pos | None
+    actual_start: Pos | None
+    actual_end: Pos | None
+    messages: list[Message] = Field(default_factory=list)
+    sorries: list[Sorry] = Field(default_factory=list)
+    valid: bool = True
+    complete: bool = True
+
+    @property
+    def requested_range(self) -> tuple[Pos | None, Pos | None]:
+        return (self.requested_start, self.requested_end)
+
+    @property
+    def expected_range(self) -> tuple[Pos | None, Pos | None]:
+        return self.requested_range
+
+    @property
+    def actual_range(self) -> tuple[Pos | None, Pos | None]:
+        return (self.actual_start, self.actual_end)
+
+    @property
+    def returned_range(self) -> tuple[Pos | None, Pos | None]:
+        return self.actual_range
+
+    @property
+    def pending(self) -> bool:
+        return bool(self.sorries)
+
+    @property
+    def open(self) -> bool:
+        return self.pending
+
+    @property
+    def closed(self) -> bool:
+        return not self.pending
+
+
+RangeValidation = CodeRangeValidation
+
+
 # Response
 
 
@@ -573,6 +719,52 @@ class BaseREPLResponse(REPLBaseModel):
     def get_warnings(self) -> list[Message]:
         """Return all warning messages"""
         return [msg for msg in self.messages if msg.severity == "warning"]
+
+    def messages_in_range(
+        self, start_pos: Pos | None = None, end_pos: Pos | None = None
+    ) -> tuple[list[Message], list[Sorry]]:
+        """Return messages and sorries intersecting a clamped code range."""
+        messages = [msg for msg in self.messages if message_intersects_code(msg, start_pos, end_pos)]
+        sorries = [sorry for sorry in self.sorries if message_intersects_code(sorry, start_pos, end_pos)]
+        return messages, sorries
+
+    def range_report(
+        self,
+        start_pos: Pos | None = None,
+        end_pos: Pos | None = None,
+        allow_sorry: bool = True,
+    ) -> CodeRangeValidation:
+        """Return a structured report for a requested code range."""
+        messages, sorries = self.messages_in_range(start_pos, end_pos)
+        anchors: list[tuple[Pos, Pos]] = []
+        for item in [*messages, *sorries]:
+            if item.start_pos is None and item.end_pos is None:
+                continue
+            item_start = item.start_pos if item.start_pos is not None else item.end_pos
+            item_end = item.end_pos if item.end_pos is not None else item.start_pos
+            assert item_start is not None and item_end is not None
+            anchors.append((item_start, item_end))
+        actual_start: Pos | None = None
+        actual_end: Pos | None = None
+        for item_start, item_end in anchors:
+            actual_start = item_start if actual_start is None else _min_pos(actual_start, item_start)
+            actual_end = item_end if actual_end is None else _max_pos(actual_end, item_end)
+        has_errors = any(message.severity == "error" for message in messages)
+        valid = not has_errors and (allow_sorry or not sorries)
+        return CodeRangeValidation(
+            requested_start=start_pos,
+            requested_end=end_pos,
+            actual_start=actual_start,
+            actual_end=actual_end,
+            messages=messages,
+            sorries=sorries,
+            valid=valid,
+            complete=not sorries,
+        )
+
+    code_range_report = range_report
+    validate_range = range_report
+    lean_code_report = range_report
 
     def has_errors(self) -> bool:
         """Check if response contains any error messages"""
@@ -631,6 +823,14 @@ class ProofStepResponse(BaseREPLResponse):
 
     traces: list[str] = Field(default_factory=list)
     """List of traces in the proof step."""
+
+
+def _min_pos(first: Pos, second: Pos) -> Pos:
+    return first if first <= second else second
+
+
+def _max_pos(first: Pos, second: Pos) -> Pos:
+    return second if first <= second else first
 
 
 class LeanError(REPLBaseModel):

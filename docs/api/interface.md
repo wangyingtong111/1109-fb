@@ -15,6 +15,8 @@
         - UnpickleProofState
         - CommandResponse
         - ProofStepResponse
+        - CodeRangeValidation
+        - RangeValidation
         - LeanError
         - Message
         - Pos

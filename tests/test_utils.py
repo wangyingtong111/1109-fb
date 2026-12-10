@@ -1,10 +1,12 @@
 import unittest
 
 from lean_interact.utils import (
+    CommentSpan,
     clean_last_theorem_string,
     clean_theorem_string,
     extract_last_theorem,
     indent_code,
+    lean_comment_spans,
     lean_comments_ranges,
     remove_lean_comments,
     split_conclusion,
@@ -35,6 +37,47 @@ class TestLeanUtils(unittest.TestCase):
         code = " This is a comment -/\ntheorem my_theorem : True := by\n-- single line comment\n  sorry"
         expected = "\ntheorem my_theorem : True := by\n\n  sorry"
         self.assertEqual(remove_lean_comments(code), expected)
+
+    def test_single_line_comment_without_newline_keeps_its_range(self):
+        code = "theorem x : True := by\n  sorry -- trailing"
+        ranges = lean_comments_ranges(code)
+        self.assertEqual(len(ranges), 1)
+        start, end = ranges[0]
+        self.assertEqual(code[start:end], "-- trailing")
+        self.assertEqual(remove_lean_comments(code), "theorem x : True := by\n  sorry ")
+
+    def test_comment_spans_record_pending_multiline_comment(self):
+        code = "theorem x : True := by\n  sorry\n/- unfinished"
+        spans = lean_comment_spans(code)
+        self.assertEqual(len(spans), 1)
+        span = spans[0]
+        self.assertIsInstance(span, CommentSpan)
+        self.assertFalse(span.closed)
+        self.assertTrue(span.open)
+        self.assertEqual(span.actual_range, (code.index("/-"), len(code)))
+        self.assertIsNone(span.requested_end)
+
+    def test_comment_spans_record_complete_multiline_comment(self):
+        code = "theorem x : True := by /- done -/ sorry"
+        spans = lean_comment_spans(code)
+        self.assertEqual(len(spans), 1)
+        self.assertTrue(spans[0].closed)
+        self.assertTrue(spans[0].complete)
+        self.assertEqual(spans[0].multiline, True)
+
+    def test_duplicate_comment_markers_keep_positions(self):
+        code = "-- same\nfoo -- same\nbar -- same"
+        ranges = lean_comments_ranges(code, remove_single_line_comments=True)
+        self.assertEqual(len(ranges), 3)
+        self.assertEqual([code[start:end] for start, end in ranges], ["-- same", "-- same", "-- same"])
+        self.assertEqual(remove_lean_comments(code), "\nfoo \nbar ")
+
+    def test_adjacent_comment_ranges_do_not_lose_text(self):
+        code = "a/- first -/b/- second -/c"
+        ranges = lean_comments_ranges(code)
+        self.assertEqual(len(ranges), 2)
+        self.assertEqual(code[ranges[0][1] : ranges[1][0]], "b")
+        self.assertEqual(remove_lean_comments(code), "abc")
 
     def test_split_implementation(self):
         declaration = "theorem my_theorem : True := by\n  sorry"

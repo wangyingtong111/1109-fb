@@ -23,7 +23,6 @@ Examples:
     ```
 """
 
-import hashlib
 import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -335,9 +334,8 @@ class PickleSessionCache(BaseSessionCache):
             self._state_counter -= 1
             session_id = self._state_counter
         process_id = os.getpid()  # use process id to avoid conflicts in multiprocessing
-        hash_key = f"request_{type(request).__name__}_{id(request)}"
         pickle_file = (
-            self._working_dir / "session_cache" / f"{hashlib.sha256(hash_key.encode()).hexdigest()}_{process_id}.olean"
+            self._working_dir / "session_cache" / f"{session_id}_{uuid4().hex}_{process_id}.olean"
         )
         pickle_file.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(response, ProofStepResponse):
