@@ -6,6 +6,7 @@ from amaranth.sim import *
 from amaranth.lib.fifo import *
 from amaranth.lib.memory import *
 from amaranth.lib import stream
+from amaranth.utils import ceil_log2
 
 from .utils import *
 from amaranth._utils import _ignore_deprecated
@@ -295,6 +296,12 @@ class FIFOFormalCase(FHDLTestCase):
     def test_sync_npot(self):
         self.check_sync_fifo(SyncFIFO(width=8, depth=5))
 
+    def test_sync_diagnostic_pot(self):
+        self.check_sync_fifo(SyncFIFODiagnostic(width=8, depth=4, tag_width=3))
+
+    def test_sync_diagnostic_npot(self):
+        self.check_sync_fifo(SyncFIFODiagnostic(width=8, depth=5, tag_width=3))
+
     def test_sync_buffered_pot(self):
         self.check_sync_fifo(SyncFIFOBuffered(width=8, depth=4))
 
@@ -405,3 +412,194 @@ class AsyncFIFOSimCase(FHDLTestCase):
     def test_async_buffered_fifo_level_empty(self):
         fifo = AsyncFIFOBuffered(width=32, depth=9, r_domain="read", w_domain="write")
         self.check_async_fifo_level(fifo, fill_in=0, expected_level=0, read=True)
+
+
+class SyncFIFODiagnosticSimCase(FHDLTestCase):
+    def test_tag_width_wrong(self):
+        with self.assertRaisesRegex(TypeError,
+                r"^Diagnostic tag width must be a non-negative integer, not -1$"):
+            SyncFIFODiagnostic(width=8, depth=4, tag_width=-1)
+
+    def check_diagnostic(self, depth, tag_width):
+        fifo = SyncFIFODiagnostic(width=8, depth=depth, tag_width=tag_width)
+        tag_mask = (1 << tag_width) - 1
+        id_mod = 1 << (ceil_log2(depth) + 1)
+
+        async def write(ctx, value):
+            self.assertEqual(ctx.get(fifo.w_rdy), 1)
+            ctx.set(fifo.w_data, value)
+            ctx.set(fifo.w_en, 1)
+            await ctx.tick()
+            ctx.set(fifo.w_en, 0)
+
+        async def read(ctx):
+            self.assertEqual(ctx.get(fifo.r_rdy), 1)
+            value = ctx.get(fifo.r_data)
+            ctx.set(fifo.r_en, 1)
+            await ctx.tick()
+            ctx.set(fifo.r_en, 0)
+            return value
+
+        async def capture(ctx, tag):
+            ctx.set(fifo.diag_tag, tag)
+            ctx.set(fifo.diag_capture, 1)
+            await ctx.tick()
+            ctx.set(fifo.diag_capture, 0)
+            while not ctx.get(fifo.diag_valid):
+                # an empty-queue request stays pending and is still reported as unusable
+                self.assertEqual(ctx.get(fifo.diag_empty), 1)
+                await ctx.tick()
+
+        async def release(ctx):
+            ctx.set(fifo.diag_release, 1)
+            await ctx.tick()
+            ctx.set(fifo.diag_release, 0)
+
+        async def testbench(ctx):
+            self.assertEqual((ctx.get(fifo.r_rdy), ctx.get(fifo.w_rdy)), (0, 1))
+            self.assertEqual(ctx.get(fifo.diag_full), 0)
+            self.assertEqual((ctx.get(fifo.diag_valid), ctx.get(fifo.diag_ready),
+                              ctx.get(fifo.diag_empty)), (0, 1, 1))
+
+            # a request on an empty queue is latched; the "no usable result" case stays visible
+            ctx.set(fifo.diag_tag, 0xA)
+            ctx.set(fifo.diag_capture, 1)
+            await ctx.tick()
+            ctx.set(fifo.diag_capture, 0)
+            self.assertEqual((ctx.get(fifo.diag_ready), ctx.get(fifo.diag_valid),
+                              ctx.get(fifo.diag_empty)), (0, 0, 1))
+
+            await write(ctx, 0x11)
+            await ctx.tick()
+            self.assertEqual((ctx.get(fifo.diag_valid), ctx.get(fifo.diag_empty)), (1, 0))
+            self.assertEqual(ctx.get(fifo.diag_data), 0x11)
+            self.assertEqual(ctx.get(fifo.diag_tag_held), 0xA & tag_mask)
+            first_id = ctx.get(fifo.diag_id)
+
+            # fill the rest, including repeated display values
+            values = [0x11]
+            pattern = [0x22, 0x22, 0x33]
+            pi = 0
+            while True:
+                await ctx.tick()
+                if not ctx.get(fifo.w_rdy):
+                    break
+                await write(ctx, pattern[pi % len(pattern)])
+                values.append(pattern[pi % len(pattern)])
+                pi += 1
+            self.assertEqual(ctx.get(fifo.level), depth)
+            self.assertEqual(ctx.get(fifo.diag_full), 1)
+
+            # main drain at full throughput: the held observation survives every dequeue
+            drained = []
+            while ctx.get(fifo.r_rdy):
+                drained.append(await read(ctx))
+            self.assertEqual(drained, values)
+            self.assertEqual((ctx.get(fifo.diag_data), ctx.get(fifo.diag_id)),
+                             (0x11, first_id))
+
+            # holding the observation never cost an admission slot: refill to full
+            count = 0
+            while ctx.get(fifo.w_rdy):
+                await write(ctx, (count + 1) & 0xFF)
+                count += 1
+            self.assertEqual(ctx.get(fifo.level), depth)
+            self.assertEqual(ctx.get(fifo.diag_full), 1)
+
+            await release(ctx)
+            self.assertEqual((ctx.get(fifo.diag_valid), ctx.get(fifo.diag_ready)), (0, 1))
+
+            # simultaneous read+write during a capture is flagged on the observation
+            sim_id = first_id
+            if depth >= 2:
+                await read(ctx)
+                ctx.set(fifo.diag_tag, 0x5)
+                ctx.set(fifo.diag_capture, 1)
+                ctx.set(fifo.r_en, 1)
+                ctx.set(fifo.w_data, 0x77)
+                ctx.set(fifo.w_en, 1)
+                self.assertEqual((ctx.get(fifo.r_rdy), ctx.get(fifo.w_rdy)), (1, 1))
+                await ctx.tick()
+                ctx.set(fifo.diag_capture, 0)
+                ctx.set(fifo.r_en, 0)
+                ctx.set(fifo.w_en, 0)
+                self.assertEqual((ctx.get(fifo.diag_valid),
+                                  ctx.get(fifo.diag_simultaneous)), (1, 1))
+                self.assertEqual(ctx.get(fifo.diag_tag_held), 0x5 & tag_mask)
+                sim_id = ctx.get(fifo.diag_id)
+                await ctx.tick()
+                self.assertEqual(ctx.get(fifo.diag_simultaneous), 0)
+                await release(ctx)
+
+            # equal display values still carry strictly advancing identities
+            previous_id = sim_id
+            while ctx.get(fifo.r_rdy):
+                await capture(ctx, 0)
+                current_id = ctx.get(fifo.diag_id)
+                self.assertEqual((current_id - previous_id) % id_mod, 1)
+                previous_id = current_id
+                await read(ctx)
+                await release(ctx)
+
+            await ctx.tick()
+            self.assertEqual((ctx.get(fifo.diag_valid), ctx.get(fifo.diag_ready),
+                              ctx.get(fifo.diag_empty)), (0, 1, 1))
+
+        simulator = Simulator(fifo)
+        simulator.add_clock(Period(us=100))
+        simulator.add_testbench(testbench)
+        simulator.run()
+
+    def test_diagnostic_pot(self):
+        self.check_diagnostic(depth=8, tag_width=0)
+
+    def test_diagnostic_npot(self):
+        self.check_diagnostic(depth=5, tag_width=4)
+
+    def test_diagnostic_depth_two(self):
+        self.check_diagnostic(depth=2, tag_width=2)
+
+    def test_diagnostic_depth_one(self):
+        self.check_diagnostic(depth=1, tag_width=3)
+
+    def test_capture_while_held_is_ignored(self):
+        fifo = SyncFIFODiagnostic(width=8, depth=4, tag_width=2)
+
+        async def testbench(ctx):
+            ctx.set(fifo.w_data, 0x11)
+            ctx.set(fifo.w_en, 1)
+            await ctx.tick()
+            ctx.set(fifo.w_en, 0)
+            ctx.set(fifo.diag_capture, 1)
+            await ctx.tick()
+            ctx.set(fifo.diag_capture, 0)
+            self.assertEqual(ctx.get(fifo.diag_valid), 1)
+            held_id = ctx.get(fifo.diag_id)
+
+            ctx.set(fifo.diag_tag, 0x3)
+            ctx.set(fifo.diag_capture, 1)
+            await ctx.tick()
+            ctx.set(fifo.diag_capture, 0)
+            self.assertEqual(ctx.get(fifo.diag_id), held_id)
+            self.assertEqual(ctx.get(fifo.diag_ready), 0)
+
+        simulator = Simulator(fifo)
+        simulator.add_clock(Period(us=100))
+        simulator.add_testbench(testbench)
+        simulator.run()
+
+    def test_depth_zero(self):
+        zero = SyncFIFODiagnostic(width=8, depth=0)
+
+        async def testbench(ctx):
+            self.assertEqual((ctx.get(zero.w_rdy), ctx.get(zero.r_rdy)), (0, 0))
+            self.assertEqual((ctx.get(zero.diag_ready), ctx.get(zero.diag_empty)), (1, 1))
+            ctx.set(zero.diag_capture, 1)
+            await ctx.tick()
+            ctx.set(zero.diag_capture, 0)
+            self.assertEqual(ctx.get(zero.diag_valid), 0)
+
+        simulator = Simulator(zero)
+        simulator.add_clock(Period(us=100))
+        simulator.add_testbench(testbench)
+        simulator.run()

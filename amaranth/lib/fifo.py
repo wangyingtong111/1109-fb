@@ -9,7 +9,8 @@ from .memory import Memory
 from . import stream
 
 
-__all__ = ["FIFOInterface", "SyncFIFO", "SyncFIFOBuffered", "AsyncFIFO", "AsyncFIFOBuffered"]
+__all__ = ["FIFOInterface", "SyncFIFO", "SyncFIFOBuffered", "SyncFIFODiagnostic",
+           "AsyncFIFO", "AsyncFIFOBuffered"]
 
 
 def _gray_encode(val):
@@ -184,6 +185,202 @@ class SyncFIFO(Elaboratable, FIFOInterface):
             m.d.sync += self.level.eq(self.level + 1)
         with m.If(do_read & ~do_write):
             m.d.sync += self.level.eq(self.level - 1)
+
+        if platform == "formal":
+            # TODO: move this logic to SymbiYosys
+            with m.If(Initial()):
+                m.d.comb += [
+                    Assume(produce < self.depth),
+                    Assume(consume < self.depth),
+                ]
+                with m.If(produce == consume):
+                    m.d.comb += Assume((self.level == 0) | (self.level == self.depth))
+                with m.If(produce > consume):
+                    m.d.comb += Assume(self.level == (produce - consume))
+                with m.If(produce < consume):
+                    m.d.comb += Assume(self.level == (self.depth + produce - consume))
+            with m.Else():
+                m.d.comb += [
+                    Assert(produce < self.depth),
+                    Assert(consume < self.depth),
+                ]
+                with m.If(produce == consume):
+                    m.d.comb += Assert((self.level == 0) | (self.level == self.depth))
+                with m.If(produce > consume):
+                    m.d.comb += Assert(self.level == (produce - consume))
+                with m.If(produce < consume):
+                    m.d.comb += Assert(self.level == (self.depth + produce - consume))
+
+        return m
+
+
+class SyncFIFODiagnostic(Elaboratable, FIFOInterface):
+    __doc__ = FIFOInterface._doc_template.format(
+    description="""
+    Synchronous first in, first out queue with a non-destructive diagnostic peek port.
+
+    The read and write interfaces are identical to :class:`SyncFIFO` and keep their full
+    one-operation-per-cycle throughput: peeking never consumes an entry, and holding a captured
+    entry never blocks writes or reads.
+
+    The diagnostic port captures the entry currently at the queue head into a single holding
+    register together with an externally supplied tag and a hardware-generated entry identity.
+    The captured value stays available until it is explicitly released, regardless of how many
+    entries the main read interface drains in the meantime. Even when consecutive entries carry
+    identical data, each one has a distinct identity, so a held observation is never confused
+    with a later entry that happens to display the same value.
+    """.strip(),
+    parameters="""
+    tag_width : int
+        Bit width of the diagnostic tag supplied with a capture request.
+    """.strip(),
+    r_data_valid="Valid if ``r_rdy`` is asserted.",
+    attributes="""
+    level : Signal(range(depth + 1)), out
+        Number of unread entries. This level is the same between read and write for synchronous FIFOs.
+    diag_capture : Signal(1), in
+        Diagnostic capture strobe. Requests a non-destructive snapshot of the entry at the queue
+        head together with ``diag_tag``. A request made while the queue is empty is latched and
+        completes as soon as an entry becomes available; a request made while a previous
+        observation is still held (``diag_ready`` low) is ignored.
+    diag_release : Signal(1), in
+        Diagnostic release strobe. Discards the held observation, making the diagnostic port
+        ready to capture again.
+    diag_tag : Signal(tag_width), in
+        External label stored alongside the captured head entry.
+    diag_data : Signal(width), out
+        Data of the held observation. Valid while ``diag_valid`` is asserted.
+    diag_id : Signal, out
+        Identity of the held observation: the sequence number of the head entry at capture time.
+        It is unique per entry even when data values repeat. Valid while ``diag_valid`` is asserted.
+    diag_valid : Signal(1), out
+        Asserted while a captured observation is held on the diagnostic port.
+    diag_ready : Signal(1), out
+        Asserted when the diagnostic port is idle, i.e. a new capture request can be accepted.
+    diag_empty : Signal(1), out
+        Asserted while no usable observation is available, covering both the idle state and a
+        capture request that is still waiting for the queue to become non-empty.
+    diag_full : Signal(1), out
+        Asserted while the underlying queue is full, i.e. no entry can be admitted this cycle.
+    diag_simultaneous : Signal(1), out
+        Asserted for one cycle when the captured entry was observed during a cycle in which the
+        main read and write interfaces both performed an operation.
+    """.strip(),
+    w_attributes="",
+    r_attributes="")
+
+    def __init__(self, *, width, depth, tag_width=8):
+        super().__init__(width=width, depth=depth)
+        if not isinstance(tag_width, int) or tag_width < 0:
+            raise TypeError("Diagnostic tag width must be a non-negative integer, not {!r}"
+                            .format(tag_width))
+
+        self.tag_width = tag_width
+        self.level = Signal(range(depth + 1))
+
+        self.diag_capture      = Signal()
+        self.diag_release      = Signal()
+        self.diag_tag          = Signal(tag_width, reset_less=True)
+        self.diag_data         = Signal(width, reset_less=True)
+        self.diag_tag_held     = Signal(tag_width, reset_less=True)
+        # One extra bit on top of the pointer width so that wrap-around does not alias entries.
+        self.diag_id           = Signal(ceil_log2(depth) + 1, reset_less=True)
+        self.diag_valid        = Signal()
+        self.diag_ready        = Signal()
+        self.diag_empty        = Signal()
+        self.diag_full         = Signal()
+        self.diag_simultaneous = Signal()
+
+    def elaborate(self, platform):
+        m = Module()
+        if self.depth == 0:
+            m.d.comb += [
+                self.w_rdy.eq(0),
+                self.r_rdy.eq(0),
+                self.diag_ready.eq(~self.diag_valid),
+                self.diag_empty.eq(~self.diag_valid),
+                self.diag_full.eq(1),
+            ]
+            with m.If(self.diag_release):
+                m.d.sync += self.diag_valid.eq(0)
+            return m
+
+        m.d.comb += [
+            self.w_rdy.eq(self.level != self.depth),
+            self.r_rdy.eq(self.level != 0),
+            self.w_level.eq(self.level),
+            self.r_level.eq(self.level),
+            self.diag_full.eq(~self.w_rdy),
+        ]
+
+        do_read  = self.r_rdy & self.r_en
+        do_write = self.w_rdy & self.w_en
+
+        storage = m.submodules.storage = Memory(shape=self.width, depth=self.depth, init=[])
+        w_port  = storage.write_port()
+        r_port  = storage.read_port(domain="comb")
+        produce = Signal(range(self.depth))
+        consume = Signal(range(self.depth))
+
+        m.d.comb += [
+            w_port.addr.eq(produce),
+            w_port.data.eq(self.w_data),
+            w_port.en.eq(do_write),
+        ]
+        with m.If(do_write):
+            m.d.sync += produce.eq(_incr(produce, self.depth))
+
+        m.d.comb += [
+            r_port.addr.eq(consume),
+            self.r_data.eq(r_port.data),
+        ]
+        with m.If(do_read):
+            m.d.sync += consume.eq(_incr(consume, self.depth))
+
+        with m.If(do_write & ~do_read):
+            m.d.sync += self.level.eq(self.level + 1)
+        with m.If(do_read & ~do_write):
+            m.d.sync += self.level.eq(self.level - 1)
+
+        # Monotonic identity of the entry currently at the queue head. It advances whenever the
+        # head entry is drained, including the simultaneous read/write case, so two entries that
+        # carry identical data never share an identity.
+        head_seq = Signal(ceil_log2(self.depth) + 1)
+        with m.If(do_read):
+            m.d.sync += head_seq.eq(head_seq + 1)
+
+        # Diagnostic capture state. The diagnostic port owns exactly one holding register, so it
+        # never contends with the main interfaces for storage and never back-pressures them.
+        diag_pending = Signal()
+        diag_capture_pulse = self.diag_capture & self.diag_ready & ~self.diag_valid
+        do_capture = (diag_capture_pulse | diag_pending) & self.r_rdy
+
+        m.d.comb += [
+            self.diag_ready.eq(~self.diag_valid & ~diag_pending),
+            self.diag_empty.eq(~self.diag_valid & ~do_capture),
+        ]
+
+        with m.If(do_capture):
+            m.d.sync += [
+                self.diag_data.eq(r_port.data),
+                self.diag_tag_held.eq(self.diag_tag),
+                self.diag_id.eq(head_seq),
+                self.diag_valid.eq(1),
+                diag_pending.eq(0),
+                self.diag_simultaneous.eq(do_read & do_write),
+            ]
+        with m.Elif(self.diag_release):
+            m.d.sync += [
+                self.diag_valid.eq(0),
+                self.diag_simultaneous.eq(0),
+            ]
+        with m.Else():
+            m.d.sync += self.diag_simultaneous.eq(0)
+
+        with m.If(diag_capture_pulse & ~self.r_rdy):
+            m.d.sync += diag_pending.eq(1)
+        with m.Elif(do_capture | self.diag_release):
+            m.d.sync += diag_pending.eq(0)
 
         if platform == "formal":
             # TODO: move this logic to SymbiYosys
