@@ -267,7 +267,7 @@ open issue where a fix is discussed.
 | 204B frame size | The framer takes 1, 2 or 4 octets per frame only | Choose F = 1, 2 or 4 |
 | F not checked | The F of the transport settings goes into the ILAS only; the framing uses the F derived from M, S, N' and L | Check F = M x S x N' / (8 x L); issue #31 |
 | Nibbles that do not fill octets | Octets per frame truncated | Use N' = 8 or 16 |
-| Control bits | CS is advertised from the `cs` setting, but no control bit is sent | Keep `cs=0` |
+| Control words | Per-sample CS tail bits are supported, but CF control words are not | Use `CF=0` and put CS in `N' - N` tail bits |
 | HD always 0 | Modes with F = 1 that split a sample over two lanes need HD = 1 | Choose modes with F of 2 or more |
 | 204B unscrambled mode | Checked in simulation only, between a TX and an RX of this project | Keep scrambling on, the default, or check the link against the converter |
 | 204B: two scrambling switches | Core argument and ILAS SCR bit can disagree | Give both the same value; issue #31 |

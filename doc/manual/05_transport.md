@@ -9,15 +9,17 @@ standard are explained in [JESD204 in a nutshell](#jesd204-primer).
 
 | Item | Value |
 |-----------------------|----------------------------------------------------------------|
-| Classes | `LiteJESD204BTransportTX`, `LiteJESD204BTransportRX` |
+| Classes | `LiteJESD204BTransportTX`, `LiteJESD204BTransportRX`, `LiteJESD204BControlSampleRX` |
 | Test pattern classes | `LiteJESD204BSTPLGenerator`, `LiteJESD204BSTPLChecker` |
 | Standards | JESD204B and JESD204C: the same classes |
 | User side | One field per converter, `converter0` to `converter<M-1>` |
 | Lane side | One field per lane, `lane0` to `lane<L-1>` |
 | Lane width | 32 bits (JESD204B), 64 bits (JESD204C) |
-| Logic | Combinational: wiring only, no latency |
+| Base transport logic | Combinational: wiring only, no latency |
+| Optional report stage | One registered cycle, per-converter valid/ack holding slots |
 | Clock domain | `jesd` |
-| Not supported | Control bits (CS), CF, HD |
+| Supported tail | Per-sample CS fields when `CS <= N' - N`; legacy `CS=0` tail padding |
+| Not supported | CF control words, HD format |
 
 ## Converter and lane records {#tr-records}
 
@@ -69,16 +71,59 @@ and add no latency.
 
 ## Control bits and tail bits {#tr-tail-bits}
 
-The transport layer carries samples only. It inserts no control bits, so CS must be 0, and the
-CF and HD modes of the standard are not implemented.
+Each N'-bit word is ordered from MSB to LSB as the N conversion bits, the `CS` control bits and
+the remaining tail padding:
 
-When N is smaller than N', the N bits of the sample sit at the top of the N'-bit word and the
-N' - N bits below are tail bits, as in the standard. The TX side sends the tail bits as zeros; the
-RX side drops them, whatever their value.
+```text
+[ N conversion bits ][ CS control bits ][ tail padding ]
+```
 
-With N = 14 and N' = 16, for example, a sample occupies bits 15 to 2 of its word and bits 1 and 0
-are tail bits. On the user side, the sample stays an N-bit value in the converter field
-([Converter and lane records](#tr-records)).
+The base TX and RX layers preserve this order. When `CS` is non-zero and fits in the `N' - N`
+tail, the TX record `control.converter<i>` carries the control fields packed in the same sample
+order as `source.converter<i>`: sample `j` uses bits `j*CS` through `(j+1)*CS-1`. The RX record
+`control.converter<i>` presents the decoded fields with the same packing. The scalar
+`control_present` (and the alias `control_valid` on the base transport) is constant `1` for a
+real CS field.
+
+With `N = 14`, `N' = 16` and `CS = 2`, for example, a sample occupies word bits 15 to 2 and its
+two control bits occupy word bits 1 to 0. Control value `0` is still a real control state:
+`control.converter<i>` reads zero while `control_present` remains one. With the legacy
+`CS = 0` configuration, no `control` record is created and `control_present` is zero; the low
+`N' - N` bits are tail padding, the TX still places the N sample at the top and sends the padding
+as zero, and the RX returns the same N-bit sample as before. Existing `CS = 0` designs therefore
+keep their data mapping. Configurations that advertise more CS bits than fit in `N' - N` keep the
+historical sample-only mapping rather than overlapping the sample and control fields.
+
+The JESD204B/C cores expose the same `control` and `control_present` signals on their RX cores
+when a physical CS field is present. A TX core adds a user `control` record; in STPL mode its
+control input is tied to zero because the STPL generator carries samples only. CF control words
+grouped at frame ends and the HD sample-straddling format are still not implemented.
+
+### Paired reports and independent acknowledgement {#tr-control-report}
+
+`LiteJESD204BControlSampleRX` wraps the combinational RX decoder in an optional one-cycle
+holding stage. Its `source` and `control` records are the paired, registered reports for one link
+clock, with one field per converter and the same packed sample order as the base transport.
+
+For every converter it provides independent `valid`, `ready`, `ack` and `control_valid` state.
+A report stays in its converter slot until that converter's `ack` is asserted; a later beat cannot
+overwrite an unacknowledged report. Asserting `ack` for one converter changes only that
+converter's slot and never clears another converter's established report. When `ack` and
+`input_valid` are high every cycle, a new beat is accepted on every link clock with the same
+number of samples per beat and one registered cycle of steady-state latency.
+
+The `previous_control` and `previous_control_valid` records hold the control value and presence
+of the report immediately before the current held report. Thus, when the next sample is reported,
+an observer can still tell whether the preceding value came from a legacy `CS = 0` stream
+(`previous_control_valid = 0`) or from a real CS field whose value happened to be zero
+(`previous_control_valid = 1`, `previous_control = 0`). The module has a synchronous active-high
+`reset` that clears all report and history valid state.
+
+The Python model in `test/model/transport.py` has matching optional `word_bits`,
+`control_bits`, `controls` and `return_controls` arguments, and
+`test/test_tail_control_contract.py` checks bit order, converter attribution, legacy
+compatibility, zero control presence, independent acknowledgement, history and continuous
+throughput for 28- and 56-bit converter records.
 
 A design written for an earlier version of the core, which placed the sample in the low N bits of
 the word, may shift the samples in its own logic when N is smaller than N'. Remove that shift.
@@ -132,11 +177,13 @@ that nothing drives.
 |--------------------------------------|-----------------------------------------------------|
 | `LiteJESD204BTransportTX` | `litejesd204/transport.py`: samples to lane octets |
 | `LiteJESD204BTransportRX` | `litejesd204/transport.py`: lane octets to samples |
+| `LiteJESD204BControlSampleRX` | `litejesd204/transport.py`: paired control reports with per-converter ack slots |
 | `LiteJESD204BSTPLGenerator` | `litejesd204/transport.py`: test pattern generator |
 | `LiteJESD204BSTPLChecker` | `litejesd204/transport.py`: test pattern checker, `errors` |
 
-The tests `test/test_transport.py` and `test/test_model.py` check the mapping against a Python
-model of the standard ([Simulation and tests](#simulation)).
+The tests `test/test_transport.py`, `test/test_tail_control_contract.py` and `test/test_model.py` check
+the mapping and control reporting against a Python model of the standard
+([Simulation and tests](#simulation)).
 
 Where to go next: [JESD204B link layer](#link-204b) for what happens to the lane words,
 [TX and RX cores](#cores) for `stpl_enable` and the `stpl_errors` register.

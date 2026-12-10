@@ -39,7 +39,7 @@ def long_test_pattern(nconverters, nbits, samples_per_frame, frame_per_multifram
     - frame N: MSB bit set to 1
 
     limitations:
-    - control and tail bits no supported
+    - the long pattern carries samples only; control and tail fields are not generated
 
     cf section 5.1.6.3
     """
@@ -64,7 +64,8 @@ def long_test_pattern(nconverters, nbits, samples_per_frame, frame_per_multifram
     return samples
 
 
-def samples_to_lanes(samples_per_frame, nlanes, nconverters, nbits, samples):
+def samples_to_lanes(samples_per_frame, nlanes, nconverters, nbits, samples,
+                     word_bits=None, control_bits=0, controls=None):
     """
     inputs:
     - samples_per_frame: Number of samples per frame
@@ -77,11 +78,21 @@ def samples_to_lanes(samples_per_frame, nlanes, nconverters, nbits, samples):
     - lanes: Lanes' octets organized in frames
              lanes[i][j][k]: octet k of frame j of lane i
 
-    cf section 5.1.3
+    cf section 5.1.3.
+
+    ``word_bits`` is N' (defaults to N for the historical sample-only model). When
+    ``control_bits`` is non-zero, ``controls[converter][sample]`` carries the CS field placed
+    immediately below the N conversion bits; the remaining low bits are tail padding.
     """
     assert nconverters == len(samples)
+    word_bits = word_bits or nbits
+    tail_bits = word_bits - nbits
+    padding_bits = tail_bits - control_bits
+    assert 0 <= control_bits <= tail_bits, "CS control bits must fit in N' - N tail bits"
+    if control_bits:
+        assert controls is not None and len(controls) == nconverters
 
-    nibbles_per_word = ceil(nbits//4)
+    nibbles_per_word = ceil(word_bits//4)
     octets_per_frame = samples_per_frame*nibbles_per_word//2
     octets_per_lane = octets_per_frame*nconverters//nlanes
     assert octets_per_lane > 0
@@ -92,13 +103,21 @@ def samples_to_lanes(samples_per_frame, nlanes, nconverters, nbits, samples):
     while n < len(samples[0]):
         # frame's samples
         frame_samples = []
+        frame_controls = []
         for j in range(nconverters):
             for i in range(samples_per_frame):
-                frame_samples.append(samples[j][n+i])
+                frame_samples.append(samples[j][n+i] & ((2**nbits)-1))
+                if control_bits:
+                    frame_controls.append(controls[j][n+i] & ((2**control_bits)-1))
         n += samples_per_frame
 
         # frame's words
-        frame_words = frame_samples # no control bits
+        frame_words = []
+        for index, sample in enumerate(frame_samples):
+            word = sample << tail_bits
+            if control_bits:
+                word |= frame_controls[index] << padding_bits
+            frame_words.append(word)
 
         # frame's nibbles
         frame_nibbles = []
@@ -121,7 +140,8 @@ def samples_to_lanes(samples_per_frame, nlanes, nconverters, nbits, samples):
     return lanes
 
 
-def lanes_to_samples(samples_per_frame, nlanes, nconverters, nbits, lanes):
+def lanes_to_samples(samples_per_frame, nlanes, nconverters, nbits, lanes,
+                     word_bits=None, control_bits=0, return_controls=False):
     """
     inputs:
     - samples_per_frame: Number of samples per frame
@@ -138,12 +158,18 @@ def lanes_to_samples(samples_per_frame, nlanes, nconverters, nbits, lanes):
     """
     assert nlanes == len(lanes)
 
-    nibbles_per_word = ceil(nbits//4)
+    word_bits = word_bits or nbits
+    tail_bits = word_bits - nbits
+    padding_bits = tail_bits - control_bits
+    assert 0 <= control_bits <= tail_bits, "CS control bits must fit in N' - N tail bits"
+
+    nibbles_per_word = ceil(word_bits//4)
     octets_per_frame = samples_per_frame*nibbles_per_word//2
     octets_per_lane = octets_per_frame*nconverters//nlanes
     assert octets_per_lane > 0
 
-    samples = [[]]*nconverters
+    samples = [[] for _ in range(nconverters)]
+    controls = [[] for _ in range(nconverters)] if return_controls else None
     n = 0
 
     while n < len(lanes[0]):
@@ -166,15 +192,30 @@ def lanes_to_samples(samples_per_frame, nlanes, nconverters, nbits, lanes):
                 word |= (frame_nibbles[i*nibbles_per_word+j] << 4*(3-j))
             frame_words.append(word)
 
-        # frame's samples
-        frame_samples = frame_words # no control bits
+        # frame's samples and CS control fields
+        frame_samples = [
+            (word >> tail_bits) & ((2**nbits)-1)
+            for word in frame_words
+        ]
+        frame_controls = []
+        if return_controls:
+            frame_controls = [
+                (word >> padding_bits) & ((2**control_bits)-1)
+                for word in frame_words
+            ]
 
         # converters' samples for a frame
         for i in range(nconverters):
             converter_samples = frame_samples[i*samples_per_frame:
                                              (i+1)*samples_per_frame]
             samples[i] = samples[i] + converter_samples
+            if return_controls:
+                converter_controls = frame_controls[i*samples_per_frame:
+                                                   (i+1)*samples_per_frame]
+                controls[i] = controls[i] + converter_controls
 
+    if return_controls:
+        return samples, controls
     return samples
 
 

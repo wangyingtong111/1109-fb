@@ -36,7 +36,8 @@ two arguments.
 The physical settings fix the subclass to 1 and the JESD204 version to 204B.
 `JESD204CSettings` sets the version to 204C on its own copy of the physical settings, so the
 object it receives is left unchanged, and forces `framing` to `False`. The ILAS advertises CS, but the transport
-layer inserts no control bits; CF and HD are always 0.
+layer carries the per-sample CS field in the `N' - N` tail when `CS <= N' - N`; `cs=0` keeps the
+legacy sample-only path. CF control words and HD are always 0.
 
 The settings derive these values, used by the cores:
 

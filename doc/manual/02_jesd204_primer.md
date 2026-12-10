@@ -106,13 +106,14 @@ bits.
 converters 0 and 1, lane 1 converters 2 and 3.](primer_mapping.svg)
 
 The receiver does the opposite: it collects the F octets of each lane, rebuilds the words and
-drops the control and tail bits. With HD = 1, a sample may straddle two lanes; with CF > 0,
-control bits are grouped in control words at the end of the frame.
+returns the N sample bits together with the per-sample CS field; the remaining tail padding is
+dropped. With HD = 1, a sample may straddle two lanes; with CF > 0, control bits are grouped in
+control words at the end of the frame.
 
 In LiteJESD204, the transport layer (`LiteJESD204BTransportTX`, `LiteJESD204BTransportRX`) handles
-several frames per link clock and is shared by JESD204B and JESD204C. It has no control bits and
-no HD or CF format; when N is smaller than N', it sends the tail bits as zeros ([Control bits and
-tail bits](#tr-tail-bits)).
+several frames per link clock and is shared by JESD204B and JESD204C. It carries per-sample CS
+fields in the `N' - N` tail with fixed bit order and keeps the legacy `CS = 0` data mapping; it
+still has no HD or CF control-word format ([Control bits and tail bits](#tr-tail-bits)).
 
 ## 8b/10b and control characters {#primer-characters}
 
@@ -230,8 +231,10 @@ In LiteJESD204, `JESD204BSettings.get_configuration_data` builds the 14 octets f
 `debug=True` it also prints the fields. The lane index of the core is the LID. ADJCNT, ADJDIR,
 PHADJ, CF and HD are always 0, and SUBCLASSV is always 1.
 
-CS is copied from the `cs` setting, but the transport layer never inserts control bits: keep
-`cs=0` ([Known issues](#debug-known-issues)). The field table of `common.py`
+CS is copied from the `cs` setting and, when `CS <= N' - N`, the transport layer places that
+many control bits immediately below the N sample bits and exposes them on the control record.
+Legacy `cs=0` configurations have no control field and keep the original sample data path
+([Control bits and tail bits](#tr-tail-bits)). The field table of `common.py`
 (`configuration_data_fields`) gives the octet, bit offset and width of every field as in the
 figure, HD at bit 7 of octet 10.
 

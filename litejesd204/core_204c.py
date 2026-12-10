@@ -81,6 +81,7 @@ class LiteJESD204CCoreTX(Module):
 
         self.sink = Record([("converter"+str(i), converter_data_width)
             for i in range(jesd_settings.nconverters)])
+        self.control_present = Signal()
 
         # # #
 
@@ -90,6 +91,16 @@ class LiteJESD204CCoreTX(Module):
         self.submodules.transport = transport
         for lane in transport.source.flatten():
             assert len(lane) == 64, lane_data_width_error(jesd_settings, converter_data_width, len(lane), 64)
+        self.comb += self.control_present.eq(transport.control_present)
+        if hasattr(transport, "control"):
+            self.control = Record(transport.control.layout)
+            stpl_control = Record(transport.control.layout)
+            self.comb += stpl_control.raw_bits().eq(0)
+            self.comb += If(self.stpl_enable,
+                transport.control.eq(stpl_control)
+            ).Else(
+                transport.control.eq(self.control)
+            )
 
         # STPL
         stpl = LiteJESD204BSTPLGenerator(jesd_settings, converter_data_width, random=stpl_random)
@@ -160,6 +171,7 @@ class LiteJESD204CCoreRX(Module):
 
         self.source = Record([("converter"+str(i), converter_data_width)
             for i in range(jesd_settings.nconverters)])
+        self.control_present = Signal()
 
         # # #
 
@@ -169,6 +181,10 @@ class LiteJESD204CCoreRX(Module):
         self.submodules.transport = transport
         for lane in transport.sink.flatten():
             assert len(lane) == 64, lane_data_width_error(jesd_settings, converter_data_width, len(lane), 64)
+        self.comb += self.control_present.eq(transport.control_present)
+        if hasattr(transport, "control"):
+            self.control = Record(transport.control.layout)
+            self.comb += self.control.eq(transport.control)
 
         # STPL
         stpl = LiteJESD204BSTPLChecker(jesd_settings, converter_data_width, stpl_random)

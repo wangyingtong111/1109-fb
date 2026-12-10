@@ -16,7 +16,7 @@ points to the chapter that explains it. Parameters are written in capitals, as i
 | Configuration octets | The 14 octets of the second ILAS multiframe that describe the link (L, M, F, K and others). See [JESD204 in a nutshell](#jesd204-primer) |
 | Converter | One ADC or DAC channel, the source or sink of one stream of samples; M converters per link. See [Transport layer and test patterns](#transport) |
 | CRC-12 | Check of each JESD204C multiblock, carried in the sync word of the next one. See [JESD204C link layer](#link-204c) |
-| CS | Control bits per sample; LiteJESD204 inserts none. See [Transport layer and test patterns](#transport) |
+| CS | Control bits per sample, carried immediately below the N conversion bits in the N'-bit word. See [Transport layer and test patterns](#transport) |
 | DAC | Digital-to-analog converter: receives samples from the FPGA, through a TX core. See [JESD204 in a nutshell](#jesd204-primer) |
 | Deterministic latency | A link latency that is the same at every start, set by SYSREF and the LMFC. See [TX and RX cores](#cores) |
 | Device clock | Clock of the converter from the clock chip; the `jesd` domain of the FPGA runs from it. See [PHYs: LiteICLink transceivers](#phys) |

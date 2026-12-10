@@ -77,6 +77,7 @@ model or against a known data sequence.
 | `test_link.py` | 204B link | TX datapath against the model (scrambling, /A/ and /F/), TX to RX datapath loopback |
 | `test_link_alignment.py` | 204B link | Without scrambling: /A/ and /F/ inserted and restored for F=1, 2 and 4, constant data, repeated frames, full links through CGS and ILAS |
 | `test_transport.py` | Transport | TX and RX mapping against the model, loopback, STPL generator and checker |
+| `test_tail_control_contract.py` | Transport | CS tail bit order, converter attribution, `cs=0` compatibility, real zero control, independent ack slots, previous-control history and continuous throughput |
 | `test_stpl.py` | Transport, cores | STPL checker enable and clear, N < 16 with `stpl_random`, no count while the RX core is not ready |
 | `test_converter_data_width.py` | Cores | Invalid converter port widths rejected with a message |
 | `test_settings_204c.py` | Settings | `JESD204CSettings` leaves the physical settings it receives unchanged |

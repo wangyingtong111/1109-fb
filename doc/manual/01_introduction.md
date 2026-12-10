@@ -129,8 +129,9 @@ LiteJESD204 implements the transport and link layers and stops there. It does no
 
 - subclass 0 or subclass 2: the configuration octets always advertise subclass 1 (see
   [Subclasses](#primer-subclasses));
-- control bits and control words: CF and HD are always 0, and samples fill their N' bits without
-  control bits. CS is advertised from the `cs` setting but never inserted, so keep `cs=0`;
+- CF control words and HD format: CF and HD are always 0. Per-sample CS bits in the `N' - N`
+  tail are supported with a paired control record; legacy `cs=0` streams keep the original
+  sample-only behavior;
 - modes outside a subset of the standard: on JESD204B, frames of 1, 2 or 4 octets only, and the
   other limits of [Known issues](#debug-known-issues);
 - SYNC~ error reporting: the RX core never sends an error report, and the TX core restarts the

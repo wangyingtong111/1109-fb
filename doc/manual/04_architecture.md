@@ -94,8 +94,9 @@ LMFC period, the framer and the ILAS. The core does not check it against the F g
 which only goes into the configuration octets. `octets_per_frame` counts the octets of one
 converter in a frame, and equals F only when M equals L.
 
-The settings also fix the subclass to 1 and leave CF and HD at 0. Control bits are not
-supported, so CS must be 0 ([Control bits and tail bits](#tr-tail-bits)).
+The settings also fix the subclass to 1 and leave CF and HD at 0. Per-sample CS tail bits are
+supported in the transport layer when they fit in `N' - N`; legacy `CS = 0` streams use the
+sample-only path ([Control bits and tail bits](#tr-tail-bits)).
 
 ## Clock domains {#arch-clocks}
 

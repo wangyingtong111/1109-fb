@@ -50,7 +50,10 @@ Link layer JESD204C (`litejesd204.link_204c`):
 Transport layer (`litejesd204.transport`, shared):
  - Converters <--> lanes mapping.
  - Simple Transport Layer Pattern (STPL) generator/checker.
- - No control bits: CS is advertised in the ILAS but no control bits are inserted (use cs=0).
+ - Carries per-sample CS tail bits alongside the N-bit samples with fixed `[N][CS][tail]`
+   bit order; `control_present` distinguishes a legacy `cs=0` stream from a real zero CS field.
+   `LiteJESD204BControlSampleRX` provides independent per-converter valid/ack report slots with
+   one registered cycle of latency. CF control words and HD format remain unsupported.
 
 Cores (`litejesd204.core` for JESD204B, `litejesd204.core_204c` for JESD204C):
  - TX/RX cores with LMFC/LEMC counter (SYSREF/JREF), clock domain crossings to the PHYs.
