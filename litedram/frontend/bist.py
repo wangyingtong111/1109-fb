@@ -125,6 +125,116 @@ def get_ashift_awidth(dram_port):
         raise NotImplementedError
     return ashift, awidth
 
+# BISTAddressSequencer -----------------------------------------------------------------------------
+
+class BISTAddressSequencer(Module):
+    """Bounded word-offset address sequencer.
+
+    Produces word offsets that always stay inside ``[0, n_words)`` so that, once added to the
+    window base, no access ever leaves the authorized window, whatever the (non power-of-2) window
+    size, base offset or port data width.
+
+    In sequential mode the offsets are simply ``0, 1, ...`` and a valid offset is produced every
+    cycle, so the original full-window read/write rate is preserved.
+
+    In random mode the offsets follow a deterministic bounded linear-congruential sequence: an
+    LCG over the next power of two above ``n_words`` (an odd step makes it a permutation of the
+    whole power-of-2 span), re-sampling whenever a value falls outside ``n_words``. The sequence is
+    therefore fully repeatable with the same configuration, visits every in-window offset, and the
+    generator and checker replay the exact same offsets even when their command channels stall or
+    are paused independently.
+
+    Attributes
+    ----------
+    n_words : in
+        Window size in port words (the authorized range length).
+    random : in
+        Select the scattered (LCG) sequence instead of the incremental one.
+    offset : out
+        Current word offset, always in ``[0, n_words)``.
+    valid : out
+        ``offset`` is valid this cycle. Constantly high in sequential mode; pulses only after a
+        valid (in-window) sample in random mode.
+    advance : in
+        Consume the current offset and compute the next one. The sequencer only steps when the
+        downstream command is accepted, so backpressure never drops or reorders offsets.
+    """
+    # Fixed odd step: combined with the power-of-2 modulus it is coprime, guaranteeing the LCG
+    # cycles through the whole power-of-2 span without repeating (an odd step permutes 2**k).
+    LCG_STEP = 0x15555555
+
+    def __init__(self, awidth):
+        self.n_words = Signal(awidth)
+        self.random  = Signal()
+        self.offset  = Signal(awidth)
+        self.valid   = Signal()
+        self.advance = Signal()
+
+        # # #
+
+        # Next power of two above n_words, expressed as a bit mask (modulus - 1). Computed
+        # combinationally from the runtime window size, so no power-of-2 restriction remains.
+        span = self.n_words - 1
+        for shift in [1, 2, 4, 8, 16]:
+            if shift < awidth:
+                span = span | (span >> shift)
+        mod_mask = span
+
+        # LCG state over the power-of-2 span; odd step => permutation of the whole span. It starts
+        # at the value following 0; the walk 0, step, 2*step, ... covers the whole power-of-2 span
+        # exactly once before wrapping, and 0 is reached again only at the end of the permutation.
+        lcg      = Signal(awidth, reset=(self.LCG_STEP & ((1 << awidth) - 1)))
+        lcg_next = Signal(awidth)
+        self.comb += lcg_next.eq((lcg + self.LCG_STEP) & mod_mask)
+
+        # Sequential offset register, wrapped inside the (possibly non power-of-2) window.
+        seq_offset = Signal(awidth)
+        seq_next = Signal(awidth)
+        self.comb += [
+            If(seq_offset == (self.n_words - 1),
+                seq_next.eq(0)
+            ).Else(
+                seq_next.eq(seq_offset + 1)
+            )
+        ]
+
+        fsm = FSM(reset_state="SEQ")
+        self.submodules += fsm
+        fsm.act("SEQ",
+            If(self.random,
+                NextValue(seq_offset, 0),
+                NextState("RAND")
+            ).Elif(self.advance,
+                NextValue(seq_offset, seq_next)
+            )
+        )
+        fsm.act("RAND",
+            If(~self.random,
+                # The engine always restarts a run at offset 0; leaving random mode reloads it.
+                NextValue(seq_offset, 0),
+                NextValue(lcg, self.LCG_STEP & ((1 << awidth) - 1)),
+                NextState("SEQ")
+            ).Elif((lcg >= self.n_words) | self.advance,
+                # Step the walk only when (a) the current point is out of the window and must be
+                # re-sampled, or (b) an in-window point was just accepted. A valid point is held
+                # stable while the downstream command is stalled, so independent backpressure never
+                # drops or reorders an offset.
+                NextValue(lcg, lcg_next)
+            )
+        )
+
+        # Presented offset/valid are purely combinational selections of the current state, so the
+        # sequential counter and the LCG are never driven both combinationally and sequentially.
+        self.comb += [
+            If(fsm.ongoing("RAND"),
+                self.offset.eq(lcg),
+                self.valid.eq(lcg < self.n_words),
+            ).Else(
+                self.offset.eq(seq_offset),
+                self.valid.eq(~self.random),
+            )
+        ]
+
 # _LiteDRAMBISTGenerator ---------------------------------------------------------------------------
 
 @ResetInserter()
@@ -145,17 +255,19 @@ class _LiteDRAMBISTGenerator(Module):
 
         # # #
 
-        # Data / Address generators ----------------------------------------------------------------
+        # Data generator / bounded address sequencer ----------------------------------------------
         data_gen = Generator(31, n_state=31, taps=[27, 30]) # PRBS31
-        addr_gen = Generator(31, n_state=31, taps=[27, 30])
-        self.submodules += data_gen, addr_gen
+        addr_seq = BISTAddressSequencer(awidth)
+        self.submodules += data_gen, addr_seq
         self.comb += data_gen.random_enable.eq(self.random_data)
-        self.comb += addr_gen.random_enable.eq(self.random_addr)
-
-        # mask random address to the range <base, end), range size must be power of 2. base/end are
-        # in bytes and the random address is a port word offset: mask with the range size in words.
-        addr_mask = Signal(awidth)
-        self.comb += addr_mask.eq(((self.end - self.base) >> ashift) - 1)
+        # Authorized window size, in port words. Any (non power-of-2) size is supported and every
+        # produced offset stays inside it, so no access can ever reach an unauthorized neighbor.
+        n_words = Signal(awidth)
+        self.comb += [
+            n_words.eq((self.end - self.base) >> ashift),
+            addr_seq.n_words.eq(n_words),
+            addr_seq.random.eq(self.random_addr),
+        ]
 
         # DMA --------------------------------------------------------------------------------------
         dma = LiteDRAMDMAWriter(dram_port)
@@ -179,11 +291,11 @@ class _LiteDRAMBISTGenerator(Module):
             )
         )
         fsm.act("RUN",
-            dma.sink.valid.eq(1),
-            If(dma.sink.ready,
+            dma.sink.valid.eq(addr_seq.valid),
+            addr_seq.advance.eq(dma.sink.ready),
+            If(dma.sink.ready & addr_seq.valid,
                 self.run_cascade_out.eq(1),
                 data_gen.ce.eq(1),
-                addr_gen.ce.eq(1),
                 NextValue(cmd_counter, cmd_counter + 1),
                 If(cmd_counter == (self.length[ashift:] - 1),
                     NextState("AWAIT_FIFO_EMPTY")
@@ -210,7 +322,7 @@ class _LiteDRAMBISTGenerator(Module):
         else:
             raise NotImplementedError
 
-        self.comb += dma_sink_addr.eq(self.base[ashift:] + (addr_gen.o & addr_mask))
+        self.comb += dma_sink_addr.eq(self.base[ashift:] + addr_seq.offset)
         self.comb += dma.sink.data.eq(
             Replicate(
                 data_gen.o,
@@ -328,7 +440,9 @@ class LiteDRAMBISTGenerator(Module, AutoCSR):
         Enable random data (LFSR)
 
     random_addr : in
-        Enable random address (LFSR). Wrapped to (end - base), so may not be unique.
+        Enable scattered (bounded LCG) address. Always stays within [base, end); a
+        window-length run visits every authorized word exactly once and is reproducible with
+        the same settings.
 
     ticks : out
         Duration of the generation.
@@ -449,17 +563,19 @@ class _LiteDRAMBISTChecker(Module, AutoCSR):
 
         # # #
 
-        # Data / Address generators ----------------------------------------------------------------
+        # Data generator / bounded address sequencer ----------------------------------------------
         data_gen = Generator(31, n_state=31, taps=[27, 30]) # PRBS31
-        addr_gen = Generator(31, n_state=31, taps=[27, 30])
-        self.submodules += data_gen, addr_gen
+        addr_seq = BISTAddressSequencer(awidth)
+        self.submodules += data_gen, addr_seq
         self.comb += data_gen.random_enable.eq(self.random_data)
-        self.comb += addr_gen.random_enable.eq(self.random_addr)
-
-        # mask random address to the range <base, end), range size must be power of 2. base/end are
-        # in bytes and the random address is a port word offset: mask with the range size in words.
-        addr_mask = Signal(awidth)
-        self.comb += addr_mask.eq(((self.end - self.base) >> ashift) - 1)
+        # Authorized window size, in port words. Any (non power-of-2) size is supported and every
+        # produced offset stays inside it, so no access can ever reach an unauthorized neighbor.
+        n_words = Signal(awidth)
+        self.comb += [
+            n_words.eq((self.end - self.base) >> ashift),
+            addr_seq.n_words.eq(n_words),
+            addr_seq.random.eq(self.random_addr),
+        ]
 
         # DMA --------------------------------------------------------------------------------------
         dma = LiteDRAMDMAReader(dram_port, fifo_depth=fifo_depth)
@@ -482,10 +598,10 @@ class _LiteDRAMBISTChecker(Module, AutoCSR):
             )
         )
         cmd_fsm.act("RUN",
-            dma.sink.valid.eq(1),
-            If(dma.sink.ready,
+            dma.sink.valid.eq(addr_seq.valid),
+            addr_seq.advance.eq(dma.sink.ready),
+            If(dma.sink.ready & addr_seq.valid,
                 self.run_cascade_out.eq(1),
-                addr_gen.ce.eq(1),
                 NextValue(cmd_counter, cmd_counter + 1),
                 If(cmd_counter == (self.length[ashift:] - 1),
                     NextState("DONE")
@@ -503,7 +619,7 @@ class _LiteDRAMBISTChecker(Module, AutoCSR):
         else:
             raise NotImplementedError
 
-        self.comb += dma_sink_addr.eq(self.base[ashift:] + (addr_gen.o & addr_mask))
+        self.comb += dma_sink_addr.eq(self.base[ashift:] + addr_seq.offset)
 
         # Data FSM ---------------------------------------------------------------------------------
         data_counter = Signal(dram_port.address_width, reset_less=True)
@@ -689,7 +805,9 @@ class LiteDRAMBISTChecker(Module, AutoCSR):
     random_data : in
         Enable random data (LFSR)
     random_addr : in
-        Enable random address (LFSR). Wrapped to (end - base), so may not be unique.
+        Enable scattered (bounded LCG) address. Always stays within [base, end); a
+        window-length run visits every authorized word exactly once and is reproducible with
+        the same settings.
 
     ticks: out
         Duration of the check.

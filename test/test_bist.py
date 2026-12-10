@@ -160,17 +160,16 @@ class TestBIST(MemoryTestDataMixin, unittest.TestCase):
         data = self.bist_test_data["8bit"]
         self.generator_test(data.pop("expected"), data_width=8, config_args=data)
 
-    def test_bist_generator_range_must_be_pow2(self):
-        # NOTE:
-        # in the current implementation (end - start) must be a power of 2,
-        # but it would be better if this restriction didn't hold, this test
-        # is here just to notice the change if it happens unintentionally
-        # and may be removed if we start supporting arbitrary ranges
+    def test_bist_generator_arbitrary_range(self):
+        # A non power-of-2 window must be supported: the generator fills exactly the authorized
+        # words and never wraps onto a power-of-2 boundary, so neighbors are left untouched.
         data = self.bist_test_data["8bit"]
-        data["end"] += 1
+        data["end"] += 1  # window is now 9 words (base=2), no longer a power of 2.
         reference = data.pop("expected")
         dut = self.generator_test(reference, data_width=8, config_args=data, check_mem=False)
-        self.assertNotEqual(dut.mem.mem, reference)
+        # base=2, length=5 bytes => words 2..6 hold the sequence, the rest of the window and the
+        # neighbors stay zero (the old pow2 masking aliased word 7 into the window).
+        self.assertEqual(dut.mem.mem, [0, 0, 0, 1, 2, 3, 4, 0])
 
     def test_bist_generator_32bit(self):
         # Verify BISTGenerator with a 32-bit datapath.
@@ -204,16 +203,36 @@ class TestBIST(MemoryTestDataMixin, unittest.TestCase):
         self.assertNotEqual(mem, list(range(len(mem))), msg="Values are a sequence")
 
     def test_bist_generator_random_addr(self):
-        # Verify BISTGenerator with a 32-bit datapath and random address.
+        # Verify BISTGenerator with a 32-bit datapath and random address over a bounded window.
         data = self.bist_test_data["32bit"]
+        base, end, nbytes = data["base"], data["end"], 4
+        length = data["length"]
         data["random_addr"] = True
-        dut = self.generator_test(data.pop("expected"), data_width=32, config_args=data,
-                                  check_mem=False)
-        # With random address and address wrapping (generator.end) we _can_ have duplicates
-        # we can at least check that the values written are not an ordered sequence
-        mem = [val for val in dut.mem.mem if val != 0]
-        self.assertNotEqual(mem, list(range(len(mem))), msg="Values are a sequence")
-        self.assertLess(max(mem), data["length"], msg="Too big value found")
+        class DUT(Module):
+            def __init__(self):
+                self.write_port = LiteDRAMNativeWritePort(address_width=32, data_width=32)
+                self.submodules.generator = _LiteDRAMBISTGenerator(self.write_port)
+                self.mem = DRAMMemory(32, 1024)
+        dut = DUT()
+        addrs = []
+        def main(driver):
+            yield from driver.reset()
+            yield from driver.configure(base=base, end=end, length=length, random_addr=1)
+            yield from driver.run()
+        @passive
+        def monitor():
+            while True:
+                if (yield dut.write_port.cmd.valid) and (yield dut.write_port.cmd.ready):
+                    addrs.append((yield dut.write_port.cmd.addr))
+                yield
+        run_simulation(dut, [main(GenCheckDriver(dut.generator)),
+                             dut.mem.write_handler(dut.write_port), monitor()])
+        # Every random write stays inside [base, end); the order is scattered, not sequential.
+        self.assertEqual(len(addrs), length // nbytes)
+        self.assertTrue(all(base <= a*nbytes < end for a in addrs),
+                        msg="random write escaped the authorized window")
+        self.assertNotEqual(addrs, list(range(addrs[0], addrs[0] + len(addrs))),
+                            msg="random addresses are a plain sequence")
 
     # _LiteDRAMPatternGenerator --------------------------------------------------------------------
 
@@ -320,6 +339,215 @@ class TestBIST(MemoryTestDataMixin, unittest.TestCase):
                     self.assertGreater(len(set(addrs)), 1)
             with self.subTest(data_width=data_width):
                 self.assertEqual(accesses["generator"], accesses["checker"])
+
+    def _run_bist_collect(self, bist_cls, port_cls, data_width, base, span, length,
+                          random_addr, mem_init=None, stall=0, max_cycles=20000):
+        nbytes = data_width // 8
+
+        class DUT(Module):
+            def __init__(self):
+                self.port = port_cls(address_width=32, data_width=data_width)
+                self.submodules.bist = bist_cls(self.port)
+                self.mem = DRAMMemory(data_width, 1024, init=mem_init or [])
+        dut = DUT()
+        addrs = []
+
+        def main(driver):
+            yield from driver.reset()
+            yield from driver.configure(base=base, end=base + span, length=length,
+                                        random_addr=random_addr)
+            yield from driver.run()
+
+        @passive
+        def monitor():
+            while True:
+                if (yield dut.port.cmd.valid) and (yield dut.port.cmd.ready):
+                    addrs.append((yield dut.port.cmd.addr))
+                yield
+
+        handler = dut.mem.write_handler(dut.port, wdata_ready_random=stall) \
+            if issubclass(bist_cls, _LiteDRAMBISTGenerator) \
+            else dut.mem.read_handler(dut.port, rdata_valid_random=stall)
+        run_simulation(dut, [main(GenCheckDriver(dut.bist)), handler, monitor()])
+        return dut, addrs
+
+    def test_bist_irregular_window_full_coverage(self):
+        # 11-word and 13-word (non power-of-2) windows, with a non-zero base: one run of exactly
+        # window length must cover every authorized word once, from a real scan range, with zero
+        # accesses outside the window, for several data port widths.
+        for data_width in (8, 32, 64, 128):
+            nbytes = data_width // 8
+            for n_words in (11, 13):
+                base   = 7 * nbytes          # non-zero, word-aligned offset.
+                span   = n_words * nbytes
+                length = n_words * nbytes
+                for random_addr in (0, 1):
+                    with self.subTest(data_width=data_width, n_words=n_words,
+                                      random_addr=random_addr):
+                        for bist_cls, port_cls in (
+                            (_LiteDRAMBISTGenerator, LiteDRAMNativeWritePort),
+                            (_LiteDRAMBISTChecker,   LiteDRAMNativeReadPort)):
+                            _, addrs = self._run_bist_collect(
+                                bist_cls, port_cls, data_width, base, span, length, random_addr)
+                            word_addrs = sorted(addrs)
+                            self.assertEqual(len(addrs), n_words)
+                            self.assertEqual(len(set(addrs)), n_words,
+                                msg="window was not covered exactly once")
+                            self.assertEqual(word_addrs,
+                                             list(range(base // nbytes,
+                                                        base // nbytes + n_words)))
+
+    def test_bist_neighbor_sentinels_untouched(self):
+        # Sensitive samples immediately next to the window, even holding the same value as a word
+        # under test, must never be read or written: a full-coverage run leaves them exactly as is.
+        data_width = 32
+        nbytes     = data_width // 8
+        n_words    = 11
+        base_word  = 9
+        base       = base_word * nbytes
+        sentinel   = 0x00000003  # same numeric value the generator writes into some window words.
+
+        init = [0] * 1024
+        init[base_word - 1] = sentinel
+        init[base_word + n_words] = sentinel
+
+        for random_addr in (0, 1):
+            with self.subTest(random_addr=random_addr):
+                mem_before = list(init)
+                dut, addrs = self._run_bist_collect(
+                    _LiteDRAMBISTGenerator, LiteDRAMNativeWritePort, data_width,
+                    base, n_words * nbytes, n_words * nbytes, random_addr, mem_init=list(init))
+                # No command ever targeted the neighbors.
+                self.assertNotIn(base_word - 1, addrs)
+                self.assertNotIn(base_word + n_words, addrs)
+                # The neighbor contents survive the run unchanged.
+                self.assertEqual(dut.mem.mem[base_word - 1], mem_before[base_word - 1])
+                self.assertEqual(dut.mem.mem[base_word + n_words],
+                                 mem_before[base_word + n_words])
+                # The authorized window itself was fully written.
+                self.assertEqual(
+                    sorted(addrs),
+                    list(range(base_word, base_word + n_words)))
+
+    def test_bist_interrupted_run_attribution(self):
+        # Interrupting an accepted run and starting a different window must attribute the new start
+        # and its completion to the new window only; the old window's neighbors are not revisited.
+        data_width = 32
+        nbytes     = data_width // 8
+
+        class DUT(Module):
+            def __init__(self):
+                self.write_port = LiteDRAMNativeWritePort(address_width=32, data_width=data_width)
+                self.submodules.generator = _LiteDRAMBISTGenerator(self.write_port)
+                self.mem = DRAMMemory(data_width, 1024)
+
+        dut = DUT()
+        gen = GenCheckDriver(dut.generator)
+        first_run  = []
+        second_run = []
+
+        def main():
+            # First accepted run: window of 13 words at base word 4.
+            yield from gen.reset()
+            yield from gen.configure(base=4 * nbytes, end=(4 + 13) * nbytes,
+                                     length=13 * nbytes, random_addr=1)
+            yield gen.module.start.eq(1)
+            yield
+            yield gen.module.start.eq(0)
+            # Let a handful of commands go, then interrupt by resetting before completion.
+            while len(first_run) < 5:
+                if (yield dut.write_port.cmd.valid) and (yield dut.write_port.cmd.ready):
+                    first_run.append((yield dut.write_port.cmd.addr))
+                yield
+            yield from gen.reset()
+            self.assertEqual(len(first_run), 5)
+            self.assertTrue(all(4 <= a < 4 + 13 for a in first_run))
+
+            # Second, different window: 11 words at base word 32, run to completion.
+            yield from gen.configure(base=32 * nbytes, end=(32 + 11) * nbytes,
+                                     length=11 * nbytes, random_addr=1)
+            yield from gen.run()
+            self.assertEqual((yield dut.generator.done), 1)
+
+        @passive
+        def monitor():
+            while True:
+                if (yield dut.write_port.cmd.valid) and (yield dut.write_port.cmd.ready):
+                    addr = yield dut.write_port.cmd.addr
+                    # The first window only accepts a few commands before the reset; afterwards only
+                    # the second window is ever addressed.
+                    if 32 <= addr < 32 + 11:
+                        second_run.append(addr)
+                yield
+
+        run_simulation(dut, [main(), dut.mem.write_handler(dut.write_port), monitor()])
+
+        # The completed second run covers its window exactly once and never strays outside it.
+        self.assertEqual(sorted(second_run), list(range(32, 32 + 11)),
+                         msg="completed run did not cover the new window exactly once")
+
+    def test_bist_sequential_full_window_rate(self):
+        # The sequential (non random) path keeps the original rate: once commands are accepted, a
+        # valid address is presented every single cycle with no throughput bubbles.
+        data_width = 32
+        n_words    = 64
+
+        class DUT(Module):
+            def __init__(self):
+                self.write_port = LiteDRAMNativeWritePort(address_width=32, data_width=data_width)
+                self.submodules.generator = _LiteDRAMBISTGenerator(self.write_port)
+                self.mem = DRAMMemory(data_width, 1024)
+
+        dut = DUT()
+
+        def main():
+            driver = GenCheckDriver(dut.generator)
+            yield from driver.reset()
+            yield from driver.configure(base=0, end=n_words * 4, length=n_words * 4,
+                                        random_addr=0)
+            yield dut.generator.start.eq(1)
+            yield
+            yield dut.generator.start.eq(0)
+            accepted = 0
+            bubbles  = 0
+            # With cmd/wdata always ready the FSM should stream back-to-back in RUN.
+            while accepted < n_words:
+                yield dut.write_port.cmd.ready.eq(1)
+                yield dut.write_port.wdata.ready.eq(1)
+                valid = yield dut.write_port.cmd.valid
+                if valid:
+                    accepted += 1
+                elif accepted > 0:
+                    bubbles += 1
+                yield
+            self.assertEqual(accepted, n_words)
+            self.assertEqual(bubbles, 0, msg="sequential path introduced throughput bubbles")
+
+        run_simulation(dut, [main(), dut.mem.write_handler(dut.write_port)])
+
+    def test_bist_independent_backpressure_same_addresses(self):
+        # The writer and the reader can stall on independent, different backpressure. Over an
+        # irregular (non power-of-2) window they must still replay the exact same address sequence
+        # (and cover the whole window), so a run's completion maps to a real, attributable coverage.
+        data_width = 32
+        nbytes     = data_width // 8
+        n_words    = 13
+        base       = 5 * nbytes
+        span       = n_words * nbytes
+        length     = n_words * nbytes
+        results = {}
+        for name, bist_cls, port_cls, stall in (
+            ("generator", _LiteDRAMBISTGenerator, LiteDRAMNativeWritePort, 30),
+            ("checker",   _LiteDRAMBISTChecker,   LiteDRAMNativeReadPort,  60)):
+            _, addrs = self._run_bist_collect(
+                bist_cls, port_cls, data_width, base, span, length,
+                random_addr=1, stall=stall)
+            results[name] = addrs
+            with self.subTest(module=name):
+                self.assertEqual(sorted(addrs),
+                                 list(range(base // nbytes, base // nbytes + n_words)))
+        self.assertEqual(results["generator"], results["checker"],
+                         msg="writer and checker diverged under independent backpressure")
 
     def test_bist_checker_read_fifo_depth(self):
         for depth, options in ((16, {}), (64, {"fifo_depth": 64})):

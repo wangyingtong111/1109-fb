@@ -229,10 +229,15 @@ differ. The figure below shows them.
 ![BIST. Follow the cyan paths: the generator writes through the crossbar, the checker reads the
 same area back, and both report to registers.](fe_bist.svg)
 
-The data is a counter or a pseudo-random sequence from an LFSR; the address is incremental or
-pseudo-random. Both modes wrap inside the area from `base` to `end`, so `end` must be set in both
-modes, with a power-of-2 size. Both engines run in the clock domain of their port; their
-registers cross to `sys`. The table below lists the registers.
+The data is a counter or a pseudo-random sequence from an LFSR; the address is incremental or a
+deterministic scattered sequence. Both modes stay strictly inside the area from `base` to `end`:
+every issued offset is a word offset within `end - base`, which can have any (non power-of-2) size
+and any word-aligned `base`, so neighboring, unauthorized words are never read or written. The
+scattered mode is a bounded LCG over the next power-of-two span, re-sampling the few values that
+fall outside the window, so one run of window length visits every authorized word exactly once and
+is reproducible with the same settings; incremental mode still produces a valid address every
+cycle. Both engines run in the clock domain of their port; their registers cross to `sys`. The
+table below lists the registers.
 
 | Register | Content |
 |------------|------------------------------------------------------------------|
@@ -240,7 +245,7 @@ registers cross to `sys`. The table below lists the registers.
 | `start` | A write starts a run |
 | `done` | The run is complete |
 | `base` | Start byte address, aligned to the port width |
-| `end` | End byte address, excluded; `end` - `base` a power of 2 |
+| `end` | End byte address, excluded; any word-aligned, arbitrary size window |
 | `length` | Bytes to write or check, a multiple of the port width |
 | `random` | `data` and `addr` fields: pseudo-random data or addresses |
 | `ticks` | Cycles of the last run |
