@@ -1,0 +1,16 @@
+========================================================================
+MEASUREMENT REPORT - variant: none
+========================================================================
+QEMU clean exit: True (exit code 0)
+Normal tail sampling observed: True
+Total local-exception records: 0
+
+Static entry points (from ELF symbols via pyelftools):
+  entry 1 test_exc_1 range=80000098-800000c0 illegal=800000a8 resume=800000ac
+  entry 2 test_exc_2 range=800000c0-800000e8 illegal=800000d0 resume=800000d4
+
+Runtime correlation:
+  entry 1: status=not-observed observed_count=0
+    evidence: run completed cleanly and the shared normal tail ran without any record attributed to this entry
+  entry 2: status=not-observed observed_count=0
+    evidence: run completed cleanly and the shared normal tail ran without any record attributed to this entry

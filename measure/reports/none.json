@@ -1,0 +1,186 @@
+{
+  "variant": "none",
+  "qemu_exit_code": 0,
+  "run_completed_cleanly": true,
+  "static": {
+    "elf_entry": 2147483648,
+    "symbols": {
+      "_start": {
+        "addr": 2147483648,
+        "size": 68,
+        "type": "STT_FUNC"
+      },
+      "test_exc_1": {
+        "addr": 2147483800,
+        "size": 16,
+        "type": "STT_FUNC"
+      },
+      "exc1_illegal": {
+        "addr": 2147483816,
+        "size": 4,
+        "type": "STT_FUNC"
+      },
+      "exc1_resume": {
+        "addr": 2147483820,
+        "size": 20,
+        "type": "STT_FUNC"
+      },
+      "test_exc_2": {
+        "addr": 2147483840,
+        "size": 16,
+        "type": "STT_FUNC"
+      },
+      "exc2_illegal": {
+        "addr": 2147483856,
+        "size": 4,
+        "type": "STT_FUNC"
+      },
+      "exc2_resume": {
+        "addr": 2147483860,
+        "size": 20,
+        "type": "STT_FUNC"
+      },
+      "shared_tail": {
+        "addr": 2147483880,
+        "size": 16,
+        "type": "STT_FUNC"
+      },
+      "trap_entry": {
+        "addr": 2147483896,
+        "size": 292,
+        "type": "STT_FUNC"
+      },
+      "puts": {
+        "addr": 2147484212,
+        "size": 16,
+        "type": "STT_FUNC"
+      },
+      "putc": {
+        "addr": 2147484260,
+        "size": 16,
+        "type": "STT_FUNC"
+      },
+      "puthex": {
+        "addr": 2147484276,
+        "size": 28,
+        "type": "STT_FUNC"
+      },
+      "poweroff": {
+        "addr": 2147484368,
+        "size": 20,
+        "type": "STT_FUNC"
+      },
+      "MODE_MAGIC": {
+        "addr": 2147487744,
+        "size": 4,
+        "type": "STT_OBJECT"
+      },
+      "trap_frame": {
+        "addr": 2147487744,
+        "size": 64,
+        "type": "STT_OBJECT"
+      },
+      "event_log": {
+        "addr": 2147487808,
+        "size": 960,
+        "type": "STT_OBJECT"
+      },
+      "msg_tail": {
+        "addr": 2147500032,
+        "size": 16,
+        "type": "STT_OBJECT"
+      },
+      "msg_exc": {
+        "addr": 2147500048,
+        "size": 5,
+        "type": "STT_OBJECT"
+      },
+      "msg_epid": {
+        "addr": 2147500053,
+        "size": 7,
+        "type": "STT_OBJECT"
+      },
+      "msg_epc": {
+        "addr": 2147500060,
+        "size": 6,
+        "type": "STT_OBJECT"
+      },
+      "msg_ret": {
+        "addr": 2147500066,
+        "size": 6,
+        "type": "STT_OBJECT"
+      },
+      "msg_cause": {
+        "addr": 2147500072,
+        "size": 8,
+        "type": "STT_OBJECT"
+      },
+      "msg_mtval": {
+        "addr": 2147500080,
+        "size": 8,
+        "type": "STT_OBJECT"
+      },
+      "msg_diag": {
+        "addr": 2147500088,
+        "size": 9,
+        "type": "STT_OBJECT"
+      }
+    },
+    "static_entries": {
+      "1": {
+        "function": "test_exc_1",
+        "illegal": 2147483816,
+        "resume": 2147483820,
+        "range": [
+          2147483800,
+          2147483840
+        ]
+      },
+      "2": {
+        "function": "test_exc_2",
+        "illegal": 2147483856,
+        "resume": 2147483860,
+        "range": [
+          2147483840,
+          2147483880
+        ]
+      }
+    }
+  },
+  "runtime": {
+    "record_count": 0,
+    "normal_tail_observed": true,
+    "events": []
+  },
+  "correlation": {
+    "total_records": 0,
+    "normal_tail_observed": true,
+    "per_entry": {
+      "1": {
+        "static_function": "test_exc_1",
+        "static_range_hex": [
+          "0x80000098",
+          "0x800000c0"
+        ],
+        "static_illegal_hex": "0x800000a8",
+        "static_resume_hex": "0x800000ac",
+        "observed_count": 0,
+        "status": "not-observed",
+        "events": []
+      },
+      "2": {
+        "static_function": "test_exc_2",
+        "static_range_hex": [
+          "0x800000c0",
+          "0x800000e8"
+        ],
+        "static_illegal_hex": "0x800000d0",
+        "static_resume_hex": "0x800000d4",
+        "observed_count": 0,
+        "status": "not-observed",
+        "events": []
+      }
+    },
+    "unmatched_events": []
+  }
+}
