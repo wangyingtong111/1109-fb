@@ -70,6 +70,7 @@ you are familiar with Verilog and Python, then you are mostly familiar with this
   - [RenderOptions Configuration](#renderoptions-configuration)
   - [Compilation example](#compilation-example)
 - [Verilator integration](#verilator-integration)
+- [Contact Event Sampler](#contact-event-sampler)
 - [High-level helpers](#high-level-helpers)
   - [Typing](#typing)
   - [Nets construction by annotations](#nets-construction-by-annotations)
@@ -748,6 +749,69 @@ class TestBasic(TestBase):
         self.assertEqual(self.ports.out1, 0)
 ```
 Use `.OpenVcd()` and `.DumpVcd()` methods if waveform dump is needed.
+
+
+## Contact Event Sampler
+
+`gateforge.sampling.ContactEventSamplerModule` provides a small, fully synchronous
+contact/touch sampling interface with a configurable minimum event interval.
+The design is described with GateForge and compiles to synthesizable Verilog.
+
+A registered rising-edge detector means that a contact held high produces one
+event instead of repeated level observations. Every physical edge, including
+the falling edge between two close rises, gets a monotonically increasing
+`TRACE_EDGE_ID`. The trace outputs provide a one-cycle replay record that can
+distinguish an accepted rise, an interval-merged rise, and a rise rejected by
+a full notification FIFO.
+
+`min_interval` is the minimum distance, in clock samples, between two accepted
+rising edges. The interval logic uses one countdown register whose width grows
+with `min_interval`; it does not store one sample per interval cycle. A value
+of `0` or `1` does not add a guard cycle and preserves the ordinary edge
+sampling phase.
+
+```python
+from gateforge.compiler import CompileModuleToString
+from gateforge.sampling import ContactEventSamplerModule
+
+verilog = CompileModuleToString(
+    ContactEventSamplerModule,
+    moduleKwargs={
+        "min_interval": 4,
+        "event_id_width": 8,
+        "edge_id_width": 8,
+        "fifo_depth": 2,
+        "status_count_width": 8,
+    },
+)
+```
+
+Important ports and state:
+
+| Signal | Meaning |
+|--------|---------|
+| `CONTACT` | Active-high contact input, sampled at `CLK` rising edges. |
+| `ACK` | Software acknowledgement; pops the oldest FIFO event. |
+| `CLEAR_STATUS` | Clears sticky `INTERVAL_MERGE` and `OVERFLOW` flags. |
+| `EVENT_VALID`, `EVENT_ID`, `EVENT_EDGE_ID` | Head notification and its event/physical-edge identifiers. |
+| `EVENT_COUNT`, `FIFO_FULL` | Number of stored notifications and bounded-FIFO full status. |
+| `INTERVAL_TIMER` | Remaining interval guard value using `min_interval - 1` reload. |
+| `INTERVAL_MERGE`, `INTERVAL_MERGE_STROBE`, `INTERVAL_MERGE_COUNT` | A close rise suppressed by the minimum interval. |
+| `OVERFLOW`, `OVERFLOW_STROBE`, `OVERFLOW_COUNT` | An interval-qualified event lost because the bounded FIFO was full. |
+| `TRACE_VALID`, `TRACE_EDGE_ID`, `TRACE_DIRECTION`, `TRACE_DECISION` | One-beat physical-edge replay record. |
+
+`TRACE_DECISION` uses `0` for a falling edge, `1` for an accepted event, `2`
+for an interval-merged rise, and `3` for FIFO overflow. A same-cycle `ACK`
+and newly eligible rising edge perform one atomic FIFO pop/push update, so
+acknowledging the old event cannot clear or replace the new event. The FIFO is
+bounded by `fifo_depth`; it never attempts to store an unbounded event stream.
+Interval merging and reader-induced buffer overflow have separate sticky
+flags, pulses, and counters.
+
+The cycle-accurate tests in `test/test_sampling.py` compare the generated
+Verilator model with a Python reference model for close transitions, delayed
+acknowledgement, same-cycle acknowledgement, interval suppression, and FIFO
+overflow.
 
 
 ## High-level helpers
