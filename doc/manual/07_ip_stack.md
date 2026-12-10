@@ -47,16 +47,23 @@ of resolved addresses. The figure below shows its state machine.
 PRESENT_RESPONSE, or a miss through SEND_REQUEST. Requests repeat every 100 ms until a reply or the
 eighth request.](stack_arp.svg)
 
-A lookup searches the cache one entry per cycle. On a hit, the table answers at once. On a miss, it
-sends an ARP request and remembers the IP address it is waiting for.
+The cache compares a lookup against all valid entries in parallel and registers the result one
+cycle after an accepted request, so stable hits can be accepted back-to-back. On a hit, the table
+answers at once. On a miss, it sends an ARP request and remembers the IP address it is waiting for.
 
 While that request is pending, a timer resends it every 100 ms; after 8 requests without a reply,
 the table answers with a failure. A reply updates the cache only when it is for the pending address.
 
 The cache has `arp_entries` entries, at least 2 (the core default of 1 gives 2). New entries
-replace old ones in turn. A timer clears the whole cache after one second without any lookup or
-update; `clear_enable` stops it. Every lookup restarts the timer, so with steady traffic the
-entries never expire, even if a host changes its MAC address.
+replace old ones in turn. Each slot has a valid marker and a generation counter; the
+`invalidate` endpoint clears one slot by entry number and advances its generation.
+`response_entry` and `response_identity` report the selected slot and generation, while
+`entry_valid`, `entry_ip_addresses`, `entry_mac_addresses` and `entry_generation` expose the
+storage readback. A refresh or invalidation presented in the same beat as a lookup is resolved at
+that boundary: a revoked slot cannot return its previous MAC address, and a different valid entry
+still matches. A timer clears the whole cache after one second without accepted lookup, update or
+invalidation activity; `clear_enable` stops it. Every accepted activity restarts the timer, so
+with steady traffic the entries never expire automatically.
 
 While the table is busy, an incoming ARP packet is lost; the peer's retries recover it.
 
@@ -64,6 +71,8 @@ While the table is busy, an incoming ARP packet is lost; the peer's retries reco
 |----------------------|-------------------------------|-----------------------------------|
 | Entries | `arp_entries`, at least 2 | `LiteEthIPCore`, `LiteEthUDPIPCore` |
 | Cache clear | After 1 s without lookup, while `clear_enable` | `LiteEthARPCache` |
+| Entry invalidation | One entry by `invalidate.entry` | `LiteEthARPCache`, `LiteEthARPTable` |
+| Hit identity | `response_entry`, `response_identity` | `LiteEthARPCache` |
 | Request interval | 100 ms | `LiteEthARPTable` |
 | Requests before failure | 8 (the `max_requests` argument) | `LiteEthARPTable` |
 

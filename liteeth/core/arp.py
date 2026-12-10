@@ -4,6 +4,9 @@
 # Copyright (c) 2015-2023 Florent Kermarrec <florent@enjoy-digital.fr>
 # SPDX-License-Identifier: BSD-2-Clause
 
+from functools import reduce
+from operator import or_
+
 from litex.gen import *
 from litex.gen.genlib.misc import WaitTimer
 
@@ -158,7 +161,7 @@ class LiteEthARPRX(LiteXModule):
 # ARP Cache ----------------------------------------------------------------------------------------
 
 class LiteEthARPCache(LiteXModule):
-    def __init__(self, entries, clk_freq):
+    def __init__(self, entries, clk_freq, identity_width=8):
         # Update interface.
         self.update = stream.Endpoint([("ip_address", 32), ("mac_address", 48)])
 
@@ -170,106 +173,140 @@ class LiteEthARPCache(LiteXModule):
         self.enable       = Signal(reset=1)
         self.clear_enable = Signal(reset=1)
 
-        # # #
-
-        # Parameters.
-        entries = max(entries, 2) # Minimal number of entries is 2.
-
-        # Signals.
-        update_count = Signal(max=entries)
-        search_count = Signal(max=entries)
-        error        = Signal()
-
-        # Memory
-        mem_width   = 32 + 48 + 1 # IP + MAC + Valid.
-        mem         = Memory(mem_width, entries)
-        mem_wr_port = mem.get_port(write_capable=True)
-        mem_rd_port = mem.get_port(async_read=True) # FIXME: Avoid async_read.
-        self.specials += mem, mem_wr_port, mem_rd_port
-
-        # Memory wr_port aliases.
-        mem_wr_port_valid       = Signal()
-        mem_wr_port_ip_address  = Signal(32)
-        mem_wr_port_mac_address = Signal(48)
-        self.comb += [
-            mem_wr_port.dat_w[80].eq(mem_wr_port_valid),
-            mem_wr_port.dat_w[0:32].eq(mem_wr_port_ip_address),
-            mem_wr_port.dat_w[32:80].eq(mem_wr_port_mac_address),
-        ]
-
-        # Memory rd_port aliases.
-        mem_rd_port_valid       = Signal()
-        mem_rd_port_ip_address  = Signal(32)
-        mem_rd_port_mac_address = Signal(48)
-        self.comb += [
-            mem_rd_port_valid.eq(mem_rd_port.dat_r[80]),
-            mem_rd_port_ip_address.eq(mem_rd_port.dat_r[0:32]),
-            mem_rd_port_mac_address.eq(mem_rd_port.dat_r[32:80]),
-        ]
+        # Explicit entry maintenance and independently observable identity.
+        entries = max(entries, 2)
+        entry_bits = max(log2_int(entries, need_pow2=False), 1)
+        identity_width = max(identity_width, entry_bits + 1)
+        self.invalidate = stream.Endpoint([("entry", entry_bits)])
+        self.entry_valid       = Signal(entries)
+        self.entry_generation  = Signal(entries * identity_width)
+        self.entry_ip_addresses  = Signal(entries * 32)
+        self.entry_mac_addresses = Signal(entries * 48)
+        self.response_entry    = Signal(entry_bits)
+        self.response_identity = Signal(identity_width)
+        self.update_accepted     = Signal()
+        self.request_accepted    = Signal()
+        self.invalidate_accepted = Signal()
 
         # Clear Timer: clears the table after 1s in IDLE (each lookup/update restarts it).
         self.clear_timer = WaitTimer(1e-0*clk_freq)
 
-        # FSM.
-        self.fsm = fsm = FSM(reset_state="CLEAR")
-        fsm.act("CLEAR",
-            mem_wr_port.we.eq(1),
-            mem_wr_port.adr.eq(update_count),
-            mem_wr_port_valid.eq(0),
-            NextValue(update_count, update_count + 1),
-            If(update_count == (entries - 1),
-                NextValue(update_count, 0),
-                NextState("IDLE")
-            )
-        )
-        fsm.act("IDLE",
-            If(self.enable & self.update.valid,
-                NextState("MEM_UPDATE")
-            ),
-            If(self.enable & self.request.valid,
-                NextValue(search_count, 0),
-                NextState("MEM_SEARCH")
-            ),
-            self.clear_timer.wait.eq(self.clear_enable),
-            If(self.clear_timer.done,
-                NextValue(update_count, 0),
+        # # #
+
+        valid         = [Signal(reset=0) for _ in range(entries)]
+        ip_addresses  = [Signal(32) for _ in range(entries)]
+        mac_addresses = [Signal(48) for _ in range(entries)]
+        generations   = [Signal(identity_width, reset=0) for _ in range(entries)]
+        update_count  = Signal(max=entries)
+        self.update_count = update_count
+
+        update_accept     = self.update.valid & self.update.ready
+        request_accept    = self.request.valid & self.request.ready
+        invalidate_accept = self.invalidate.valid & self.invalidate.ready
+
+        clear_fsm = FSM(reset_state="IDLE")
+        self.clear_fsm = clear_fsm
+        clear_busy = clear_fsm.ongoing("CLEAR")
+        self.clear_busy = clear_busy
+        clear_fsm.act("IDLE",
+            If(self.clear_timer.done &
+               ~(update_accept | request_accept | invalidate_accept),
                 NextState("CLEAR")
             )
         )
-        fsm.act("MEM_UPDATE",
-            mem_wr_port.we.eq(1),
-            mem_wr_port.adr.eq(update_count),
-            mem_wr_port_valid.eq(1),
-            mem_wr_port_ip_address.eq( self.update.ip_address),
-            mem_wr_port_mac_address.eq(self.update.mac_address),
-            self.update.ready.eq(1),
-            If(update_count == (entries - 1),
-                NextValue(update_count, 0)
-            ).Else(
-                NextValue(update_count, update_count + 1)
+        clear_fsm.act("CLEAR", NextState("IDLE"))
+
+        self.comb += [
+            self.update.ready.eq(self.enable & ~clear_busy),
+            self.request.ready.eq(self.enable),
+            self.invalidate.ready.eq(self.enable & ~clear_busy),
+            self.update_accepted.eq(update_accept),
+            self.request_accepted.eq(request_accept),
+            self.invalidate_accepted.eq(invalidate_accept),
+            self.clear_timer.wait.eq(
+                self.clear_enable & clear_fsm.ongoing("IDLE") &
+                ~(update_accept | request_accept | invalidate_accept)
             ),
-            NextState("IDLE")
+            self.entry_valid.eq(Cat(*valid)),
+            self.entry_generation.eq(Cat(*generations)),
+            self.entry_ip_addresses.eq(Cat(*ip_addresses)),
+            self.entry_mac_addresses.eq(Cat(*mac_addresses)),
+        ]
+
+        matches = []
+        effective_mac_addresses = []
+        effective_generations = []
+        for index in range(entries):
+            update_here = update_accept & (update_count == index)
+            invalidate_here = (invalidate_accept &
+                               (self.invalidate.entry == index) &
+                               (self.invalidate.entry < entries))
+
+            effective_valid = Mux(update_here, 1, Mux(invalidate_here, 0, valid[index]))
+            effective_ip = Mux(update_here, self.update.ip_address, ip_addresses[index])
+            effective_mac = Mux(update_here, self.update.mac_address, mac_addresses[index])
+            effective_generation = Mux(
+                update_here, generations[index] + 1,
+                Mux(invalidate_here, generations[index] + 1, generations[index])
+            )
+
+            matches.append(effective_valid & (effective_ip == self.request.ip_address))
+            effective_mac_addresses.append(effective_mac)
+            effective_generations.append(effective_generation)
+
+        def priority_value(values, default):
+            result = default
+            for index in reversed(range(entries)):
+                result = Mux(matches[index], values[index], result)
+            return result
+
+        lookup_hit = Signal()
+        lookup_entry = Signal(entry_bits)
+        lookup_mac_address = Signal(48)
+        lookup_identity = Signal(identity_width)
+        self.comb += [
+            lookup_hit.eq(reduce(or_, matches)),
+            lookup_entry.eq(priority_value(list(range(entries)), 0)),
+            lookup_mac_address.eq(priority_value(effective_mac_addresses, 0)),
+            lookup_identity.eq(priority_value(effective_generations, 0)),
+        ]
+
+        self.sync += If(update_accept,
+            If(update_count == (entries - 1),
+                update_count.eq(0)
+            ).Else(
+                update_count.eq(update_count + 1)
+            )
         )
-        fsm.act("MEM_SEARCH",
-           mem_rd_port.adr.eq(search_count),
-           If(mem_rd_port_valid & (mem_rd_port_ip_address == self.request.ip_address),
-               NextValue(error, 0),
-               NextState("RESPONSE")
-           ).Elif(search_count == (entries - 1),
-               NextValue(error, 1),
-               NextState("RESPONSE")
-           ).Else(
-               NextValue(search_count, search_count + 1)
-           )
-        )
-        fsm.act("RESPONSE",
-           mem_rd_port.adr.eq(search_count), # Keep matching entry selected for MAC Address.
-           self.request.ready.eq(1),
-           self.response.valid.eq(1),
-           self.response.error.eq(error),
-           self.response.mac_address.eq(mem_rd_port_mac_address),
-           NextState("IDLE")
-       )
+
+        for index in range(entries):
+            update_here = update_accept & (update_count == index)
+            invalidate_here = (invalidate_accept &
+                               (self.invalidate.entry == index) &
+                               (self.invalidate.entry < entries))
+            self.sync += If(update_here,
+                valid[index].eq(1),
+                ip_addresses[index].eq(self.update.ip_address),
+                mac_addresses[index].eq(self.update.mac_address),
+                generations[index].eq(generations[index] + 1)
+            ).Elif(invalidate_here,
+                valid[index].eq(0),
+                generations[index].eq(generations[index] + 1)
+            )
+            self.sync += If(clear_busy,
+                valid[index].eq(0),
+                generations[index].eq(0)
+            )
+
+        self.sync += [
+            self.response.valid.eq(request_accept),
+            If(request_accept,
+                self.response.mac_address.eq(lookup_mac_address),
+                self.response.error.eq(~lookup_hit),
+                self.response_entry.eq(lookup_entry),
+                self.response_identity.eq(lookup_identity),
+            )
+        ]
 
 # ARP Table ----------------------------------------------------------------------------------------
 
@@ -292,6 +329,7 @@ class LiteEthARPTable(LiteXModule):
         self.comb += self.request_timer.wait.eq(request_pending & ~self.request_timer.done)
 
         self.cache = cache = LiteEthARPCache(entries=entries, clk_freq=clk_freq)
+        self.invalidate = cache.invalidate
 
         self.fsm = fsm = FSM(reset_state="IDLE")
         fsm.act("IDLE",
@@ -381,6 +419,7 @@ class LiteEthARP(LiteXModule):
         self.tx    = tx    = LiteEthARPTX(mac_address, ip_address, dw)
         self.rx    = rx    = LiteEthARPRX(mac_address, ip_address, dw)
         self.table = table = LiteEthARPTable(clk_freq, entries=entries)
+        self.invalidate = table.invalidate
         self.comb += [
             rx.source.connect(table.sink),
             table.source.connect(tx.sink)
