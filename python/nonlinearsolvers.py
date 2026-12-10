@@ -28,9 +28,9 @@ class NewtonSolver:
               printenergy=False, print_wrong_direction=False):
         numit = 0
         err = 1.
+        err0 = None
         a, u, w, r,uh = self.a, self.u, self.w, self.r, self.uh
         for it in range(maxit):
-            numit += 1
             if printing:
                 print("Newton iteration ", it)
                 if printenergy:
@@ -39,11 +39,21 @@ class NewtonSolver:
             a.AssembleLinearization(u.vec)
             a.Apply(u.vec, r)
 
-            self._UpdateInverse()
             if self.rhs is not None:
                 r.data -= self.rhs.vec
             if a.condense:
                 r.data += a.harmonic_extension_trans * r
+
+            if Norm(r) == 0:
+                # residual is exactly zero, the current state is already in
+                # equilibrium: no inverse update and no linear solve needed
+                if printing:
+                    print("Newton residual is zero, no iteration needed")
+                return (0, numit)
+
+            numit += 1
+            self._UpdateInverse()
+            if a.condense:
                 w.data = self.inv * r
                 w.data += a.harmonic_extension * w
                 w.data += a.inner_solve * r
@@ -55,6 +65,10 @@ class NewtonSolver:
                 if err2 < 0:
                     print("wrong direction")
             err = sqrt(abs(err2))
+            if err0 is None:
+                # first error of this solve: the stopping criterion is
+                # relative to the current, effective right-hand side
+                err0 = err
             if printing:
                 print("err = ", err)
 
@@ -75,7 +89,7 @@ class NewtonSolver:
                 u.vec.data -= tau * w
             if callback is not None:
                 callback(it, err)
-            if abs(err) < maxerr: break
+            if err <= maxerr * err0: break
         else:
             print("Warning: Newton might not converge! Error = ", err)
             return (-1,numit)
@@ -133,7 +147,7 @@ def Newton(a, u, freedofs=None, maxit=100, maxerr=1e-11, inverse="", \
       Number of maximal iteration for Newton. If the maximal number is reached before the maximal error Newton might no converge and a warning is displayed.
 
     maxerr : float
-      The maximal error which Newton should reach before it stops. The error is computed by the square root of the inner product of the residuum and the correction.
+      The maximal error which Newton should reach before it stops. The error is computed by the square root of the inner product of the residuum and the correction. Newton stops if the error is reduced by maxerr relative to the error of the first iteration.
 
     inverse : string
       A string of the sparse direct solver which should be solved for inverting the assembled Newton matrix.
@@ -181,7 +195,7 @@ def NewtonMinimization(a, u, freedofs=None, maxit=100, maxerr=1e-11, inverse="",
       Number of maximal iteration for Newton. If the maximal number is reached before the maximal error Newton might no converge and a warning is displayed.
 
     maxerr : float
-      The maximal error which Newton should reach before it stops. The error is computed by the square root of the inner product of the residuum and the correction.
+      The maximal error which Newton should reach before it stops. The error is computed by the square root of the inner product of the residuum and the correction. Newton stops if the error is reduced by maxerr relative to the error of the first iteration.
 
     inverse : string
       A string of the sparse direct solver which should be solved for inverting the assembled Newton matrix.

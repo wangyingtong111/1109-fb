@@ -76,7 +76,7 @@ class NonLinearApplication(Application):
             else:
                 dirichlet_gf.Set(dirichlet, BND)
             solver.SetDirichlet(dirichlet_gf.vec)
-        solver.Solve(printing=printing, **kwargs)
+        return solver.Solve(printing=printing, **kwargs)
 
 
 class LinearApplication(Application):
