@@ -1,0 +1,7 @@
+# Latch-free, synthesizable netlist check for pulse_width_decoder.
+read_verilog -sv pulse_width_decoder/pulse_width_decoder.v
+prep -top pulse_width_decoder
+proc
+opt
+check -assert
+stat

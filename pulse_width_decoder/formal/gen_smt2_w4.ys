@@ -1,0 +1,10 @@
+read_verilog -sv -DFORMAL pulse_width_decoder/pulse_width_decoder.v pulse_width_decoder/formal/pwd_formal.v
+chparam -set WIDTH 4 pwd_formal
+prep -top pwd_formal -flatten
+proc
+memory
+memory_map
+opt
+clk2fflogic
+dffunmap
+write_smt2 -wires pulse_width_decoder/formal/pwd_formal_w4.smt2

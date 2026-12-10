@@ -1,0 +1,21 @@
+[options]
+mode bmc
+depth 25
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -sv -DFORMAL pulse_width_decoder.v pwd_formal.v
+chparam -set WIDTH 4 -set FIFO_DEPTH 2 pwd_formal
+prep -top pwd_formal -flatten
+proc
+memory
+memory_map
+opt
+clk2fflogic
+dffunmap
+
+[files]
+pwd_formal.v
+../pulse_width_decoder.v
