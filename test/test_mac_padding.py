@@ -8,9 +8,10 @@ import unittest
 import random
 
 from migen import *
+from litex.gen.fhdl import verilog
 
 from liteeth.common import *
-from liteeth.mac.padding import LiteEthMACPaddingInserter
+from liteeth.mac.padding import LiteEthMACPaddingInserter, LiteEthMACPaddingChecker
 
 from test.test_stream import StreamPacket, stream_inserter, stream_collector
 
@@ -59,3 +60,115 @@ class TestMACPaddingInserter(unittest.TestCase):
                 for _ in range(40)]
             with self.subTest(dw=dw):
                 self.run_inserter(dw, lengths, seed=dw)
+
+    def test_payload_and_padding_lengths(self):
+        # A genuine 60-byte frame can end in zero, and a padded 59-byte frame looks the same on
+        # the last beat. The inserter reports both values from their own accepted byte counts.
+        for dw in [8, 32]:
+            for length in [60, 59, 58, 57, 1, 42, 61, 100]:
+                with self.subTest(dw=dw, length=length):
+                    packet = StreamPacket([0x5a]*length)
+                    packet.data[-1] = 0
+                    dut    = LiteEthMACPaddingInserter(dw, self.padding)
+                    result = {}
+                    def collect():
+                        for _ in range(1000):
+                            yield dut.source.ready.eq(1)
+                            yield
+                            if (yield dut.source.valid) and (yield dut.source.last):
+                                result["length"]         = (yield dut.source.payload_length)
+                                result["padding_length"] = (yield dut.source.padding_length)
+                                result["frame_length"]   = (yield dut.source.frame_length)
+                                return
+                    run_simulation(dut, [
+                        stream_inserter(dut.sink, src=[packet], seed=1),
+                        collect(),
+                    ])
+                    expected_padding = max(0, self.padding - length)
+                    self.assertEqual(result["length"], length)
+                    self.assertEqual(result["padding_length"], expected_padding)
+                    self.assertEqual(result["frame_length"], max(length, self.padding))
+
+    def test_length_rows_are_independent(self):
+        # A 30-byte payload needs 30 padding bytes: both rows happen to hold the same value.
+        # Acknowledging one row must leave the other valid with its own value.
+        dut = LiteEthMACPaddingInserter(8, self.padding)
+        def bench():
+            yield dut.source.ready.eq(1)
+            for n in range(30):
+                yield dut.sink.valid.eq(1)
+                yield dut.sink.data.eq(n)
+                yield dut.sink.be.eq(1)
+                yield dut.sink.last.eq(n == 29)
+                yield
+                while not (yield dut.sink.ready):
+                    yield
+                yield dut.sink.valid.eq(0)
+            for _ in range(100):
+                yield
+                if (yield dut.source.valid) and (yield dut.source.ready) and (yield dut.source.last):
+                    break
+            for _ in range(2):
+                yield
+            self.assertEqual((yield dut.payload_length_value), 30)
+            self.assertEqual((yield dut.padding_length_value), 30)
+            self.assertEqual((yield dut.payload_length_valid), 1)
+            self.assertEqual((yield dut.padding_length_valid), 1)
+            yield dut.payload_length_ready.eq(1)
+            yield
+            yield dut.payload_length_ready.eq(0)
+            yield
+            self.assertEqual((yield dut.payload_length_valid), 0)
+            self.assertEqual((yield dut.padding_length_valid), 1)
+            self.assertEqual((yield dut.padding_length_value), 30)
+            yield dut.padding_length_ready.eq(1)
+            yield
+            yield dut.padding_length_ready.eq(0)
+            yield
+            self.assertEqual((yield dut.padding_length_valid), 0)
+        run_simulation(dut, bench())
+
+    def test_synthesis_is_latch_free(self):
+        for dw in [8, 32]:
+            with self.subTest(dw=dw):
+                dut = LiteEthMACPaddingInserter(dw, self.padding)
+                dut.clock_domains.cd_sys = ClockDomain("sys")
+                verilog.convert(dut,
+                    ios       = {dut.cd_sys.clk, dut.cd_sys.rst},
+                    name      = "dut",
+                    comb_cycle_policy = "error",
+                )
+
+
+class TestMACPaddingChecker(unittest.TestCase):
+    def run_checker(self, dw, length):
+        dut = LiteEthMACPaddingChecker(dw, 60)
+        result = {}
+        def bench():
+            yield dut.source.ready.eq(1)
+            lanes = dw//8
+            for offset in range(0, length, lanes):
+                nbytes = min(lanes, length - offset)
+                yield dut.sink.valid.eq(1)
+                yield dut.sink.data.eq(0)
+                yield dut.sink.be.eq((1 << nbytes) - 1)
+                yield dut.sink.last.eq(offset + lanes >= length)
+                yield
+                while not (yield dut.sink.ready):
+                    yield
+                if (yield dut.source.valid) and (yield dut.source.last):
+                    result["error"]  = (yield dut.source.error)
+                yield dut.sink.valid.eq(0)
+            for _ in range(4):
+                yield
+            result["length"] = (yield dut.length_value)
+        run_simulation(dut, bench())
+        return result
+
+    def test_short_and_long_frames(self):
+        for dw in [8, 32, 128, 512]:
+            for length in [1, 59, 60, 61, 2060]:
+                with self.subTest(dw=dw, length=length):
+                    result = self.run_checker(dw, length)
+                    self.assertEqual(result["length"], length)
+                    self.assertEqual(result["error"], (1 << (dw//8)) - 1 if length < 60 else 0)

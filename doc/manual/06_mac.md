@@ -50,6 +50,9 @@ The stages, in order:
   [Clock domains](#arch-clocks).
 - **Padding.** A frame shorter than 60 bytes is padded with zero bytes up to 60, so that it reaches
   the 64-byte minimum with its FCS (`LiteEthMACPaddingInserter`).
+  The inserter also reports the accepted payload length, the added padding length and the resulting
+  frame length. Payload and padding results have separate valid/ack handshakes, so reading one does
+  not consume the other and a zero byte is never classified as padding by its value alone.
 - **CRC.** The CRC32 of IEEE 802.3, polynomial `0x04C11DB7`, is computed over the frame and
   appended as the 4-byte FCS (`LiteEthMACCRC32Inserter`).
 - **Preamble.** Seven `0x55` bytes and the SFD byte `0xd5` are sent before the frame
@@ -84,6 +87,8 @@ The stages, in order:
   (`LiteEthMACCRC32Checker`).
 - **Padding check.** A frame shorter than 60 bytes without FCS gets `error` on its last beat. The
   padding of a short frame is not removed; the IP layer passes it on and UDP or ICMP trims it.
+  The checker counts with an oversized-frame-safe width, so a long frame is not flagged as a runt
+  when its byte counter would previously have wrapped.
 - **Drop FIFO.** With store-and-forward, frames are stored whole and dropped when the FIFO cannot
   hold them; each drop is counted.
 - **Clock crossing and width conversion** to the core width in `sys`.
