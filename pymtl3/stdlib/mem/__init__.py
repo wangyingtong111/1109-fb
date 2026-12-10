@@ -9,4 +9,17 @@ from .mem_ifcs import (
     MemMinionIfcRTL,
 )
 from .MemMsg import MemMsgType, mk_mem_msg, mk_mem_req_msg, mk_mem_resp_msg
+from .ReadCoalescer import (
+    CoalescerRTL,
+    MemReadCoalescer,
+    MemReadCoalescerRTL,
+    MemReadMergerRTL,
+    NarrowReadCoalescerRTL,
+    NarrowReadMergerRTL,
+    ReadCoalescer,
+    ReadCoalescerRTL,
+    ReadMergeRTL,
+    ReadMergerRTL,
+    SmallReadCoalescerRTL,
+)
 from .ROMRTL import CombinationalROMRTL, SequentialROMRTL
