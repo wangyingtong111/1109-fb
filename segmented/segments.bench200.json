@@ -1,0 +1,2006 @@
+{
+  "lesson_id": "benchmark-200",
+  "description": "200 short local segments for timing/size budgeting.",
+  "segments": [
+    {
+      "name": 1,
+      "label": "internal-cancel-1",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0
+      ]
+    },
+    {
+      "name": 2,
+      "label": "residual-2",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 3,
+      "label": "duplicates-3",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        4,
+        -8
+      ]
+    },
+    {
+      "name": 4,
+      "label": "inactive-4",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        4,
+        4
+      ]
+    },
+    {
+      "name": 5,
+      "label": "mutual-pos-5",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        6,
+        2
+      ]
+    },
+    {
+      "name": 6,
+      "label": "mutual-neg-6",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -9
+      ]
+    },
+    {
+      "name": 7,
+      "label": "failing-7",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 8,
+      "label": "empty-8",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 9,
+      "label": "internal-cancel-9",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2
+      ]
+    },
+    {
+      "name": 10,
+      "label": "residual-10",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 11,
+      "label": "duplicates-11",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        2,
+        -4
+      ]
+    },
+    {
+      "name": 12,
+      "label": "inactive-12",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        1,
+        2
+      ]
+    },
+    {
+      "name": 13,
+      "label": "mutual-pos-13",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        2
+      ]
+    },
+    {
+      "name": 14,
+      "label": "mutual-neg-14",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -8
+      ]
+    },
+    {
+      "name": 15,
+      "label": "failing-15",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 16,
+      "label": "empty-16",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 17,
+      "label": "internal-cancel-17",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0,
+        0
+      ]
+    },
+    {
+      "name": 18,
+      "label": "residual-18",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 19,
+      "label": "duplicates-19",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        5,
+        -10
+      ]
+    },
+    {
+      "name": 20,
+      "label": "inactive-20",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        9,
+        0
+      ]
+    },
+    {
+      "name": 21,
+      "label": "mutual-pos-21",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        2
+      ]
+    },
+    {
+      "name": 22,
+      "label": "mutual-neg-22",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -7
+      ]
+    },
+    {
+      "name": 23,
+      "label": "failing-23",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 24,
+      "label": "empty-24",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 25,
+      "label": "internal-cancel-25",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0
+      ]
+    },
+    {
+      "name": 26,
+      "label": "residual-26",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 27,
+      "label": "duplicates-27",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        -6
+      ]
+    },
+    {
+      "name": 28,
+      "label": "inactive-28",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        6,
+        3
+      ]
+    },
+    {
+      "name": 29,
+      "label": "mutual-pos-29",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        2
+      ]
+    },
+    {
+      "name": 30,
+      "label": "mutual-neg-30",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -6
+      ]
+    },
+    {
+      "name": 31,
+      "label": "failing-31",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 32,
+      "label": "empty-32",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 33,
+      "label": "internal-cancel-33",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2
+      ]
+    },
+    {
+      "name": 34,
+      "label": "residual-34",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        6,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 35,
+      "label": "duplicates-35",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        1,
+        -2
+      ]
+    },
+    {
+      "name": 36,
+      "label": "inactive-36",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        3,
+        1
+      ]
+    },
+    {
+      "name": 37,
+      "label": "mutual-pos-37",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        2
+      ]
+    },
+    {
+      "name": 38,
+      "label": "mutual-neg-38",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -5
+      ]
+    },
+    {
+      "name": 39,
+      "label": "failing-39",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 40,
+      "label": "empty-40",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 41,
+      "label": "internal-cancel-41",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0,
+        0
+      ]
+    },
+    {
+      "name": 42,
+      "label": "residual-42",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        0,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 43,
+      "label": "duplicates-43",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        4,
+        -8
+      ]
+    },
+    {
+      "name": 44,
+      "label": "inactive-44",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        0,
+        4
+      ]
+    },
+    {
+      "name": 45,
+      "label": "mutual-pos-45",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        2
+      ]
+    },
+    {
+      "name": 46,
+      "label": "mutual-neg-46",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -4
+      ]
+    },
+    {
+      "name": 47,
+      "label": "failing-47",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 48,
+      "label": "empty-48",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 49,
+      "label": "internal-cancel-49",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0
+      ]
+    },
+    {
+      "name": 50,
+      "label": "residual-50",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 51,
+      "label": "duplicates-51",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        2,
+        -4
+      ]
+    },
+    {
+      "name": 52,
+      "label": "inactive-52",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        8,
+        2
+      ]
+    },
+    {
+      "name": 53,
+      "label": "mutual-pos-53",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        9,
+        2
+      ]
+    },
+    {
+      "name": 54,
+      "label": "mutual-neg-54",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -3
+      ]
+    },
+    {
+      "name": 55,
+      "label": "failing-55",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 56,
+      "label": "empty-56",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 57,
+      "label": "internal-cancel-57",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2
+      ]
+    },
+    {
+      "name": 58,
+      "label": "residual-58",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 59,
+      "label": "duplicates-59",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        5,
+        -10
+      ]
+    },
+    {
+      "name": 60,
+      "label": "inactive-60",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        5,
+        0
+      ]
+    },
+    {
+      "name": 61,
+      "label": "mutual-pos-61",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        8,
+        2
+      ]
+    },
+    {
+      "name": 62,
+      "label": "mutual-neg-62",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -11
+      ]
+    },
+    {
+      "name": 63,
+      "label": "failing-63",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 64,
+      "label": "empty-64",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 65,
+      "label": "internal-cancel-65",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0,
+        0
+      ]
+    },
+    {
+      "name": 66,
+      "label": "residual-66",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 67,
+      "label": "duplicates-67",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        -6
+      ]
+    },
+    {
+      "name": 68,
+      "label": "inactive-68",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        2,
+        3
+      ]
+    },
+    {
+      "name": 69,
+      "label": "mutual-pos-69",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        7,
+        2
+      ]
+    },
+    {
+      "name": 70,
+      "label": "mutual-neg-70",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -10
+      ]
+    },
+    {
+      "name": 71,
+      "label": "failing-71",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 72,
+      "label": "empty-72",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 73,
+      "label": "internal-cancel-73",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0
+      ]
+    },
+    {
+      "name": 74,
+      "label": "residual-74",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 75,
+      "label": "duplicates-75",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        1,
+        -2
+      ]
+    },
+    {
+      "name": 76,
+      "label": "inactive-76",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        10,
+        1
+      ]
+    },
+    {
+      "name": 77,
+      "label": "mutual-pos-77",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        6,
+        2
+      ]
+    },
+    {
+      "name": 78,
+      "label": "mutual-neg-78",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -9
+      ]
+    },
+    {
+      "name": 79,
+      "label": "failing-79",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 80,
+      "label": "empty-80",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 81,
+      "label": "internal-cancel-81",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2
+      ]
+    },
+    {
+      "name": 82,
+      "label": "residual-82",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 83,
+      "label": "duplicates-83",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        4,
+        -8
+      ]
+    },
+    {
+      "name": 84,
+      "label": "inactive-84",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        7,
+        4
+      ]
+    },
+    {
+      "name": 85,
+      "label": "mutual-pos-85",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        2
+      ]
+    },
+    {
+      "name": 86,
+      "label": "mutual-neg-86",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -8
+      ]
+    },
+    {
+      "name": 87,
+      "label": "failing-87",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 88,
+      "label": "empty-88",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 89,
+      "label": "internal-cancel-89",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0,
+        0
+      ]
+    },
+    {
+      "name": 90,
+      "label": "residual-90",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        6,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 91,
+      "label": "duplicates-91",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        2,
+        -4
+      ]
+    },
+    {
+      "name": 92,
+      "label": "inactive-92",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        4,
+        2
+      ]
+    },
+    {
+      "name": 93,
+      "label": "mutual-pos-93",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        2
+      ]
+    },
+    {
+      "name": 94,
+      "label": "mutual-neg-94",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -7
+      ]
+    },
+    {
+      "name": 95,
+      "label": "failing-95",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 96,
+      "label": "empty-96",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 97,
+      "label": "internal-cancel-97",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0
+      ]
+    },
+    {
+      "name": 98,
+      "label": "residual-98",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        0,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 99,
+      "label": "duplicates-99",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        5,
+        -10
+      ]
+    },
+    {
+      "name": 100,
+      "label": "inactive-100",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        1,
+        0
+      ]
+    },
+    {
+      "name": 101,
+      "label": "mutual-pos-101",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        2
+      ]
+    },
+    {
+      "name": 102,
+      "label": "mutual-neg-102",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -6
+      ]
+    },
+    {
+      "name": 103,
+      "label": "failing-103",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 104,
+      "label": "empty-104",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 105,
+      "label": "internal-cancel-105",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2
+      ]
+    },
+    {
+      "name": 106,
+      "label": "residual-106",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 107,
+      "label": "duplicates-107",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        -6
+      ]
+    },
+    {
+      "name": 108,
+      "label": "inactive-108",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        9,
+        3
+      ]
+    },
+    {
+      "name": 109,
+      "label": "mutual-pos-109",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        2
+      ]
+    },
+    {
+      "name": 110,
+      "label": "mutual-neg-110",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -5
+      ]
+    },
+    {
+      "name": 111,
+      "label": "failing-111",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 112,
+      "label": "empty-112",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 113,
+      "label": "internal-cancel-113",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0,
+        0
+      ]
+    },
+    {
+      "name": 114,
+      "label": "residual-114",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 115,
+      "label": "duplicates-115",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        1,
+        -2
+      ]
+    },
+    {
+      "name": 116,
+      "label": "inactive-116",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        6,
+        1
+      ]
+    },
+    {
+      "name": 117,
+      "label": "mutual-pos-117",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        2
+      ]
+    },
+    {
+      "name": 118,
+      "label": "mutual-neg-118",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -4
+      ]
+    },
+    {
+      "name": 119,
+      "label": "failing-119",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 120,
+      "label": "empty-120",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 121,
+      "label": "internal-cancel-121",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0
+      ]
+    },
+    {
+      "name": 122,
+      "label": "residual-122",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 123,
+      "label": "duplicates-123",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        4,
+        -8
+      ]
+    },
+    {
+      "name": 124,
+      "label": "inactive-124",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        3,
+        4
+      ]
+    },
+    {
+      "name": 125,
+      "label": "mutual-pos-125",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        9,
+        2
+      ]
+    },
+    {
+      "name": 126,
+      "label": "mutual-neg-126",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -3
+      ]
+    },
+    {
+      "name": 127,
+      "label": "failing-127",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 128,
+      "label": "empty-128",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 129,
+      "label": "internal-cancel-129",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2
+      ]
+    },
+    {
+      "name": 130,
+      "label": "residual-130",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 131,
+      "label": "duplicates-131",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        2,
+        -4
+      ]
+    },
+    {
+      "name": 132,
+      "label": "inactive-132",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        0,
+        2
+      ]
+    },
+    {
+      "name": 133,
+      "label": "mutual-pos-133",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        8,
+        2
+      ]
+    },
+    {
+      "name": 134,
+      "label": "mutual-neg-134",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -11
+      ]
+    },
+    {
+      "name": 135,
+      "label": "failing-135",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 136,
+      "label": "empty-136",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 137,
+      "label": "internal-cancel-137",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0,
+        0
+      ]
+    },
+    {
+      "name": 138,
+      "label": "residual-138",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 139,
+      "label": "duplicates-139",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        5,
+        -10
+      ]
+    },
+    {
+      "name": 140,
+      "label": "inactive-140",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        8,
+        0
+      ]
+    },
+    {
+      "name": 141,
+      "label": "mutual-pos-141",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        7,
+        2
+      ]
+    },
+    {
+      "name": 142,
+      "label": "mutual-neg-142",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -10
+      ]
+    },
+    {
+      "name": 143,
+      "label": "failing-143",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 144,
+      "label": "empty-144",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 145,
+      "label": "internal-cancel-145",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0
+      ]
+    },
+    {
+      "name": 146,
+      "label": "residual-146",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        6,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 147,
+      "label": "duplicates-147",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        -6
+      ]
+    },
+    {
+      "name": 148,
+      "label": "inactive-148",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        5,
+        3
+      ]
+    },
+    {
+      "name": 149,
+      "label": "mutual-pos-149",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        6,
+        2
+      ]
+    },
+    {
+      "name": 150,
+      "label": "mutual-neg-150",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -9
+      ]
+    },
+    {
+      "name": 151,
+      "label": "failing-151",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 152,
+      "label": "empty-152",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 153,
+      "label": "internal-cancel-153",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2
+      ]
+    },
+    {
+      "name": 154,
+      "label": "residual-154",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        0,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 155,
+      "label": "duplicates-155",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        1,
+        -2
+      ]
+    },
+    {
+      "name": 156,
+      "label": "inactive-156",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        2,
+        1
+      ]
+    },
+    {
+      "name": 157,
+      "label": "mutual-pos-157",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        2
+      ]
+    },
+    {
+      "name": 158,
+      "label": "mutual-neg-158",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -8
+      ]
+    },
+    {
+      "name": 159,
+      "label": "failing-159",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 160,
+      "label": "empty-160",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 161,
+      "label": "internal-cancel-161",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0,
+        0
+      ]
+    },
+    {
+      "name": 162,
+      "label": "residual-162",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 163,
+      "label": "duplicates-163",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        4,
+        -8
+      ]
+    },
+    {
+      "name": 164,
+      "label": "inactive-164",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        10,
+        4
+      ]
+    },
+    {
+      "name": 165,
+      "label": "mutual-pos-165",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        2
+      ]
+    },
+    {
+      "name": 166,
+      "label": "mutual-neg-166",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -7
+      ]
+    },
+    {
+      "name": 167,
+      "label": "failing-167",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 168,
+      "label": "empty-168",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 169,
+      "label": "internal-cancel-169",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0
+      ]
+    },
+    {
+      "name": 170,
+      "label": "residual-170",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 171,
+      "label": "duplicates-171",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        2,
+        -4
+      ]
+    },
+    {
+      "name": 172,
+      "label": "inactive-172",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        7,
+        2
+      ]
+    },
+    {
+      "name": 173,
+      "label": "mutual-pos-173",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        2
+      ]
+    },
+    {
+      "name": 174,
+      "label": "mutual-neg-174",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -6
+      ]
+    },
+    {
+      "name": 175,
+      "label": "failing-175",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 176,
+      "label": "empty-176",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 177,
+      "label": "internal-cancel-177",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2
+      ]
+    },
+    {
+      "name": 178,
+      "label": "residual-178",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 179,
+      "label": "duplicates-179",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        5,
+        -10
+      ]
+    },
+    {
+      "name": 180,
+      "label": "inactive-180",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        4,
+        0
+      ]
+    },
+    {
+      "name": 181,
+      "label": "mutual-pos-181",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        2
+      ]
+    },
+    {
+      "name": 182,
+      "label": "mutual-neg-182",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -5
+      ]
+    },
+    {
+      "name": 183,
+      "label": "failing-183",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 184,
+      "label": "empty-184",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 185,
+      "label": "internal-cancel-185",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0,
+        0
+      ]
+    },
+    {
+      "name": 186,
+      "label": "residual-186",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        4,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 187,
+      "label": "duplicates-187",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        -6
+      ]
+    },
+    {
+      "name": 188,
+      "label": "inactive-188",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        1,
+        3
+      ]
+    },
+    {
+      "name": 189,
+      "label": "mutual-pos-189",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        2
+      ]
+    },
+    {
+      "name": 190,
+      "label": "mutual-neg-190",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -4
+      ]
+    },
+    {
+      "name": 191,
+      "label": "failing-191",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 192,
+      "label": "empty-192",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    },
+    {
+      "name": 193,
+      "label": "internal-cancel-193",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        2,
+        -2,
+        0
+      ]
+    },
+    {
+      "name": 194,
+      "label": "residual-194",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        5,
+        -1,
+        -2
+      ]
+    },
+    {
+      "name": 195,
+      "label": "duplicates-195",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        1,
+        1,
+        -2
+      ]
+    },
+    {
+      "name": 196,
+      "label": "inactive-196",
+      "active": false,
+      "condition": "upstream gate closed; inactive segment is vacuous",
+      "inputs": [
+        9,
+        1
+      ]
+    },
+    {
+      "name": 197,
+      "label": "mutual-pos-197",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        9,
+        2
+      ]
+    },
+    {
+      "name": 198,
+      "label": "mutual-neg-198",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        -3
+      ]
+    },
+    {
+      "name": 199,
+      "label": "failing-199",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": [
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "name": 200,
+      "label": "empty-200",
+      "active": true,
+      "condition": "upstream gate open; segment must self-balance",
+      "inputs": []
+    }
+  ]
+}

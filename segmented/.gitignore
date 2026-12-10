@@ -1,0 +1,13 @@
+# Coq build products
+*.vo
+*.vos
+*.vok
+*.glob
+.*.aux
+
+# Generated lesson outputs
+build/
+bench200/
+out_json/
+*.io.json
+whole-*.json

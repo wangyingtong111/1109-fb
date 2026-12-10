@@ -1,0 +1,62 @@
+{
+  "lesson_id": "signed-corrections-demo",
+  "description": "Signed correction segments exercising every verdict shape.",
+  "segments": [
+    {
+      "name": 1,
+      "label": "internally-cancelling",
+      "active": true,
+      "condition": "corrections within the segment balance on their own",
+      "inputs": [5, -3, -2]
+    },
+    {
+      "name": 2,
+      "label": "small-residual",
+      "active": true,
+      "condition": "corrections within the segment balance on their own",
+      "inputs": [4, -1, -2]
+    },
+    {
+      "name": 3,
+      "label": "empty-no-inputs",
+      "active": true,
+      "condition": "corrections within the segment balance on their own",
+      "inputs": []
+    },
+    {
+      "name": 4,
+      "label": "duplicated-corrections",
+      "active": true,
+      "condition": "corrections within the segment balance on their own",
+      "inputs": [7, 7, -14]
+    },
+    {
+      "name": 5,
+      "label": "inactive-disabled",
+      "active": false,
+      "condition": "segment disabled by upstream gate (inactive => vacuous)",
+      "inputs": [9, 9]
+    },
+    {
+      "name": 6,
+      "label": "mutual-cancel-positive",
+      "active": true,
+      "condition": "corrections within the segment balance on their own",
+      "inputs": [6, 2]
+    },
+    {
+      "name": 7,
+      "label": "mutual-cancel-negative",
+      "active": true,
+      "condition": "corrections within the segment balance on their own",
+      "inputs": [-8]
+    },
+    {
+      "name": 8,
+      "label": "failing-segment",
+      "active": true,
+      "condition": "corrections within the segment balance on their own",
+      "inputs": [3, 3]
+    }
+  ]
+}
