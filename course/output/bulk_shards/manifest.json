@@ -1,0 +1,54 @@
+{
+  "intervals": 200,
+  "workers": 6,
+  "wall_seconds": 11.363,
+  "budget_seconds": 15,
+  "within_budget": true,
+  "total_html_bytes": 214126,
+  "size_budget_bytes": 8388608,
+  "within_size_budget": true,
+  "shards": [
+    {
+      "shard": "shard_00",
+      "source": "course\\output\\bulk_shards\\shard_00.rst",
+      "html": "course\\output\\bulk_shards\\shard_00.html",
+      "html_bytes": 37657,
+      "seconds": 10.61
+    },
+    {
+      "shard": "shard_01",
+      "source": "course\\output\\bulk_shards\\shard_01.rst",
+      "html": "course\\output\\bulk_shards\\shard_01.html",
+      "html_bytes": 37679,
+      "seconds": 10.825
+    },
+    {
+      "shard": "shard_02",
+      "source": "course\\output\\bulk_shards\\shard_02.rst",
+      "html": "course\\output\\bulk_shards\\shard_02.html",
+      "html_bytes": 34687,
+      "seconds": 10.541
+    },
+    {
+      "shard": "shard_03",
+      "source": "course\\output\\bulk_shards\\shard_03.rst",
+      "html": "course\\output\\bulk_shards\\shard_03.html",
+      "html_bytes": 34687,
+      "seconds": 10.573
+    },
+    {
+      "shard": "shard_04",
+      "source": "course\\output\\bulk_shards\\shard_04.rst",
+      "html": "course\\output\\bulk_shards\\shard_04.html",
+      "html_bytes": 34708,
+      "seconds": 10.273
+    },
+    {
+      "shard": "shard_05",
+      "source": "course\\output\\bulk_shards\\shard_05.rst",
+      "html": "course\\output\\bulk_shards\\shard_05.html",
+      "html_bytes": 34708,
+      "seconds": 10.535
+    }
+  ]
+}
