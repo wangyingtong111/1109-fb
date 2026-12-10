@@ -1,0 +1,30 @@
+{
+  "available": true,
+  "confirmed": true,
+  "kernel": "lean",
+  "lean_executable": "F:\\GSB\\batches\\lowlevel-formal-20261209\\tools\\lean\\lean-4.33.1-windows\\bin\\lean.EXE",
+  "lean_version": "Lean (version 4.33.1, x86_64-w64-windows-gnu, commit 819816b2e0a3bf405af45ae5c7af2491d8f5bee6, Release)",
+  "lean_file": "F:\\GSB\\workspaces\\midnight-personal-130-20261210\\76958-codex-attempt-002\\formal\\WindowReplay.lean",
+  "returncode": 0,
+  "marker_found": true,
+  "axiom_reports": [
+    {
+      "theorem": "WindowReplay.adjacent_windows_continuous",
+      "axioms": "propext, Classical.choice, Quot.sound"
+    },
+    {
+      "theorem": "WindowReplay.runWidths_chain_continuous",
+      "axioms": "propext, Classical.choice, Quot.sound"
+    },
+    {
+      "theorem": "WindowReplay.switch_to_smaller_window_continuous",
+      "axioms": "propext, Classical.choice, Quot.sound"
+    },
+    {
+      "theorem": "WindowReplay.runWidths_complete_eq",
+      "axioms": "propext, Classical.choice, Quot.sound"
+    }
+  ],
+  "output_excerpt": "[{ requestedStart := 0,\n   requestedWidth := 3,\n   requestedStop := 3,\n   actualStart := 0,\n   actualStop := 3,\n   actualCount := 3,\n   reason := WindowReplay.StopReason.windowFilled },\n { requestedStart := 3,\n   requestedWidth := 1,\n   requestedStop := 4,\n   actualStart := 3,\n   actualStop := 4,\n   actualCount := 1,\n   reason := WindowReplay.StopReason.exactTail },\n { requestedStart := 4,\n   requestedWidth := 2,\n   requestedStop := 6,\n   actualStart := 4,\n   actualStop := 4,\n   actualCount := 0,\n   reason := WindowReplay.StopReason.atTail }]\n[1, 2, 2, 3]\ntrue\n[WindowReplay.StopReason.zeroWidth,\n WindowReplay.StopReason.exactTail,\n WindowReplay.StopReason.atTail,\n WindowReplay.StopReason.beyondTail]\n[1, 2, 2, 2]\n(2, 3)\nfalse\n'WindowReplay.adjacent_windows_continuous' depends on axioms: [propext, Classical.choice, Quot.sound]\n'WindowReplay.runWidths_chain_continuous' depends on axioms: [propext, Classical.choice, Quot.sound]\n'WindowReplay.switch_to_smaller_window_continuous' depends on axioms: [propext, Classical.choice, Quot.sound]\n'WindowReplay.runWidths_complete_eq' depends on axioms: [propext, Classical.choice, Quot.sound]\nWINDOW_REPLAY_KERNEL_CONFIRMED\n\n",
+  "error": null
+}

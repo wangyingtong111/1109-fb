@@ -1,0 +1,35 @@
+[{ requestedStart := 0,
+   requestedWidth := 3,
+   requestedStop := 3,
+   actualStart := 0,
+   actualStop := 3,
+   actualCount := 3,
+   reason := WindowReplay.StopReason.windowFilled },
+ { requestedStart := 3,
+   requestedWidth := 1,
+   requestedStop := 4,
+   actualStart := 3,
+   actualStop := 4,
+   actualCount := 1,
+   reason := WindowReplay.StopReason.exactTail },
+ { requestedStart := 4,
+   requestedWidth := 2,
+   requestedStop := 6,
+   actualStart := 4,
+   actualStop := 4,
+   actualCount := 0,
+   reason := WindowReplay.StopReason.atTail }]
+[1, 2, 2, 3]
+true
+[WindowReplay.StopReason.zeroWidth,
+ WindowReplay.StopReason.exactTail,
+ WindowReplay.StopReason.atTail,
+ WindowReplay.StopReason.beyondTail]
+[1, 2, 2, 2]
+(2, 3)
+false
+'WindowReplay.adjacent_windows_continuous' depends on axioms: [propext, Classical.choice, Quot.sound]
+'WindowReplay.runWidths_chain_continuous' depends on axioms: [propext, Classical.choice, Quot.sound]
+'WindowReplay.switch_to_smaller_window_continuous' depends on axioms: [propext, Classical.choice, Quot.sound]
+'WindowReplay.runWidths_complete_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+WINDOW_REPLAY_KERNEL_CONFIRMED

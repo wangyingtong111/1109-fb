@@ -24,6 +24,13 @@ It enables interaction with a Lean 4 language server instance running in a subpr
 
 Check out the [documentation](https://leanclient.readthedocs.io) for more information.
 
+## Window Replay Verification
+
+This checkout also contains a self-contained Lean proof and Python client for
+position-aware list-window replay, including the four-sample adjacent-duplicate
+demonstration and 10,000 compact evidence records. See
+[`WINDOW_REPLAY.md`](WINDOW_REPLAY.md) for commands and artifact layout.
+
 ## Key Features
 
 - **Interact**: Query and change lean files via the [LSP](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/).
