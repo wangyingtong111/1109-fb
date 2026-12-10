@@ -27,6 +27,11 @@ property wbuffer_trigger {
     type = ref;
 };
 
+property wbuffer_gate {
+    component = reg;
+    type = ref;
+};
+
 property rd_swacc {
     component = field;
     type = boolean;

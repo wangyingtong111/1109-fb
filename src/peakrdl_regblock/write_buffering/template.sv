@@ -6,8 +6,15 @@ always_ff {{get_always_ff_event(cpuif.reset)}} begin
         {%- if is_own_trigger %}
         {{wbuf_prefix}}.trigger_q <= '0;
         {%- endif %}
+        {%- if is_own_trigger and aligned_gate %}
+        {{wbuf_prefix}}.gate_q <= '0;
+        {%- endif %}
     end else begin
+        {%- if aligned_gate %}
+        if({{wbuf.get_trigger(node)}} && {{aligned_gate}}) begin
+        {%- else %}
         if({{wbuf.get_trigger(node)}}) begin
+        {%- endif %}
             {{wbuf_prefix}}.pending <= '0;
             {{wbuf_prefix}}.data <= '0;
             {{wbuf_prefix}}.biten <= '0;
@@ -26,6 +33,9 @@ always_ff {{get_always_ff_event(cpuif.reset)}} begin
         {%- endfor %}
         {%- if is_own_trigger %}
         {{wbuf_prefix}}.trigger_q <= {{wbuf.get_raw_trigger(node)}};
+        {%- endif %}
+        {%- if is_own_trigger and aligned_gate %}
+        {{wbuf_prefix}}.gate_q <= {{wbuf.get_gate(node)}};
         {%- endif %}
     end
 end

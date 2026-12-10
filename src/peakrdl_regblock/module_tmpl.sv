@@ -91,6 +91,9 @@ module {{ds.module_name}}
     {{address_decode.get_strobe_struct()|indent}}
     decoded_reg_strb_t decoded_reg_strb;
     logic decoded_err;
+{%- if ds.has_wbuffer_gate %}
+    logic decoded_commit_reject;
+{%- endif %}
 {%- if ds.has_external_addressable %}
     logic decoded_req_is_external;
 {% endif %}
@@ -170,17 +173,33 @@ module {{ds.module_name}}
     //--------------------------------------------------------------------------
     // Write double-buffers
     //--------------------------------------------------------------------------
+    // Field storage is declared first since buffered commit logic may reference it
+    {{field_logic.get_combo_struct()|indent}}
+
+    {{field_logic.get_storage_struct()|indent}}
+
     {{write_buffering.get_storage_struct()|indent}}
 
     {{write_buffering.get_implementation()|indent}}
+{%- if ds.has_wbuffer_gate %}
+
+    // Report commits to gated write buffers that were rejected
+    {{write_buffering.get_commit_reject_logic()|indent}}
 {%- endif %}
+{%- endif %}
+{%- if not ds.has_buffered_write_regs %}
+
     //--------------------------------------------------------------------------
     // Field logic
     //--------------------------------------------------------------------------
     {{field_logic.get_combo_struct()|indent}}
 
     {{field_logic.get_storage_struct()|indent}}
+{%- endif %}
 
+    //--------------------------------------------------------------------------
+    // Field logic
+    //--------------------------------------------------------------------------
     {{field_logic.get_implementation()|indent}}
 
 {%- if ds.has_paritycheck %}
@@ -224,10 +243,14 @@ module {{ds.module_name}}
 {%- else %}
     assign cpuif_wr_ack = decoded_req & decoded_req_is_wr;
 {%- endif %}
-    // Writes are always granted with no error response
+    // Writes are always granted
     {%- if ds.err_if_bad_addr or ds.err_if_bad_rw %}
-    assign cpuif_wr_err = decoded_err;
+    assign cpuif_wr_err = decoded_err{% if ds.has_wbuffer_gate %} | decoded_commit_reject{% endif %};
+    {%- elif ds.has_wbuffer_gate %}
+    // Rejected commits to gated write buffers are reported with an error response
+    assign cpuif_wr_err = decoded_commit_reject;
     {%- else %}
+    // No error response
     assign cpuif_wr_err = '0;
     {%- endif %}
 

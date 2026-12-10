@@ -1,9 +1,10 @@
-from typing import TYPE_CHECKING, Union
+from typing import TYPE_CHECKING, Optional, Union
+import textwrap
 
 from systemrdl.node import AddrmapNode, RegNode, FieldNode, SignalNode
 
 from .storage_generator import WBufStorageStructGenerator
-from .implementation_generator import WBufLogicGenerator
+from .implementation_generator import WBufLogicGenerator, WBufCommitRejectGenerator
 from ..utils import get_indexed_path
 from ..sv_int import SVInt
 
@@ -33,6 +34,20 @@ class WriteBuffering:
         assert s is not None
         return s
 
+    def get_commit_reject_logic(self) -> str:
+        gen = WBufCommitRejectGenerator(self)
+        s = gen.get_content(self.top_node)
+        if s is None:
+            # No software-writable triggers on gated buffers.
+            # Rejection can never be reported via the cpu interface
+            return "assign decoded_commit_reject = '0;"
+        return (
+            "always_comb begin\n"
+            "    decoded_commit_reject = '0;\n"
+            + textwrap.indent(s, "    ") +
+            "\nend"
+        )
+
     def get_wbuf_prefix(self, node: Union[RegNode, FieldNode]) -> str:
         if isinstance(node, FieldNode):
             node = node.parent
@@ -41,7 +56,53 @@ class WriteBuffering:
 
     def get_write_strobe(self, node: Union[RegNode, FieldNode]) -> str:
         prefix = self.get_wbuf_prefix(node)
-        return f"{prefix}.pending && {self.get_trigger(node)}"
+        strobe = f"{prefix}.pending && {self.get_trigger(node)}"
+        gate = self.get_aligned_gate(node)
+        if gate is not None:
+            # Commit is qualified by the gate
+            strobe += f" && {gate}"
+        return strobe
+
+    def get_gate(self, node: Union[RegNode, FieldNode]) -> Optional[Union[SVInt, str]]:
+        """
+        Returns the Verilog expression for the register's commit gate, aligned
+        to the current cycle.
+        If the register is not gated, returns None.
+        """
+        if isinstance(node, FieldNode):
+            node = node.parent
+        gate = node.get_property('wbuffer_gate')
+        if gate is None:
+            return None
+
+        if isinstance(gate, SignalNode):
+            s = self.exp.dereferencer.get_value(gate)
+            if gate.get_property('activehigh'):
+                return s
+            else:
+                return f"~{s}"
+        else:
+            # Gate is a field or propref bit
+            return self.exp.dereferencer.get_value(gate)
+
+    def get_aligned_gate(self, node: Union[RegNode, FieldNode]) -> Optional[Union[SVInt, str]]:
+        """
+        Returns the Verilog expression for the register's commit gate, aligned
+        to the commit trigger's timing.
+        If the register is not gated, returns None.
+        """
+        if isinstance(node, FieldNode):
+            node = node.parent
+        if node.get_property('wbuffer_gate') is None:
+            return None
+
+        trigger = node.get_property('wbuffer_trigger')
+        if isinstance(trigger, RegNode) and trigger == node:
+            # register is its own trigger
+            # use the delayed gate signal, aligned with the delayed trigger
+            return self.get_wbuf_prefix(node) + ".gate_q"
+        else:
+            return self.get_gate(node)
 
     def get_raw_trigger(self, node: 'RegNode') -> Union[SVInt, str]:
         trigger = node.get_property('wbuffer_trigger')

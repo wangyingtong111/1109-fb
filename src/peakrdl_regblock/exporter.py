@@ -290,6 +290,7 @@ class DesignState:
 
         self.has_writable_msb0_fields = False
         self.has_buffered_write_regs = False
+        self.has_wbuffer_gate = False
         self.has_buffered_read_regs = False
 
         self.has_external_block = False

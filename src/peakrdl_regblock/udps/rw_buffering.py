@@ -102,6 +102,80 @@ class WBufferTrigger(xBufferTrigger):
                 )
 
 
+class WBufferGate(UDPDefinition):
+    name = "wbuffer_gate"
+    valid_components = {Reg}
+    valid_type = RefType
+
+    def get_unassigned_default(self, node: 'Node') -> Any:
+        # Ungated unless explicitly assigned
+        return None
+
+    def validate(self, node: Node, value: Any) -> None:
+        # TODO: Reference shall not cross an internal/external boundary
+
+        if value is NoValue:
+            self.msg.error(
+                "Write buffer commit gate property is missing a value assignment",
+                self.get_src_ref(node)
+            )
+        elif isinstance(value, RegNode):
+            self.msg.error(
+                "Reference to a reg component is incompatible with the '%s' property."
+                % (self.name,),
+                self.get_src_ref(node)
+            )
+        elif isinstance(value, VectorNode):
+            # Gate can reference a vector, but only if it is a single-bit
+            if value.width != 1:
+                self.msg.error(
+                    "%s '%s' references %s '%s' but its width is not 1"
+                    % (
+                        node.component_type_name, node.inst_name,
+                        value.component_type_name, value.inst_name
+                    ),
+                    self.get_src_ref(node)
+                )
+
+            if isinstance(value, SignalNode):
+                if not value.get_property('activehigh') and not value.get_property('activelow'):
+                    self.msg.error(
+                        "Commit gate was assigned a signal, but it does not specify whether it is activehigh/activelow",
+                        self.get_src_ref(node)
+                    )
+
+            if isinstance(value, FieldNode):
+                if value.parent == node:
+                    self.msg.error(
+                        "Commit gate for a write-buffered register cannot be a field "
+                        "within the same register since the buffering makes it impossible to gate."
+                    )
+        elif isinstance(value, PropertyReference) and value.width is not None:
+            # Gate can reference a property, but only if it is a single-bit
+            if value.width != 1:
+                self.msg.error(
+                    "%s '%s' references property '%s->%s' but its width is not 1"
+                    % (
+                        node.component_type_name, node.inst_name,
+                        value.node.inst_name, value.name,
+                    ),
+                    self.get_src_ref(node)
+                )
+        else:
+            # All other reference types are invalid
+            self.msg.error(
+                "Reference to a %s component is incompatible with the '%s' property."
+                % (node.component_type_name, self.name),
+                self.get_src_ref(node)
+            )
+
+        if not node.get_property('buffer_writes'):
+            self.msg.error(
+                "'wbuffer_gate' is set, but 'buffer_writes' is not enabled for this register.",
+                self.get_src_ref(node)
+            )
+
+
 class BufferReads(UDPDefinition):
     name = "buffer_reads"
     valid_components = {Reg}

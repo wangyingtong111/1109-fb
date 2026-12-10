@@ -27,11 +27,11 @@ If a register is not write buffered, this buffer stage is bypassed.
 
 Properties
 ----------
-The behavior of write-buffered registers is defined using the following two
+The behavior of write-buffered registers is defined using the following
 properties:
 
 .. literalinclude:: ../../hdl-src/regblock_udps.rdl
-    :lines: 20-28
+    :lines: 20-33
 
 These UDP definitions, along with others supported by PeakRDL-regblock can be
 enabled by compiling the following file along with your design:
@@ -61,6 +61,23 @@ enabled by compiling the following file along with your design:
     *   If the reference is a reg, then buffer is evicted when the register's
         highest address is written.
 
+.. describe:: wbuffer_gate
+
+    *   Assigned value is a reference to a single-bit field, signal, or
+        single-bit property.
+    *   Qualifies whether a pending buffered write is allowed to commit when
+        the buffer's trigger event occurs.
+    *   If the gate is asserted at the trigger event, the buffered write is
+        committed to the register's fields as usual.
+    *   If the gate is deasserted at the trigger event, the commit is rejected:
+        the register's fields are left unmodified, and the buffered data is
+        retained so that the commit can be retried later.
+    *   If the trigger event was caused by a software write, the rejection is
+        reported back to the software with an error response on the cpu
+        interface.
+    *   Signal references shall have either activehigh/activelow property set to
+        define the polarity.
+
 
 Other Rules
 ^^^^^^^^^^^
@@ -68,11 +85,15 @@ Other Rules
     writable fields
 *   If ``buffer_writes`` is false, then anything assigned to ``wbuffer_trigger``
     is ignored.
+*   It is an error to set ``wbuffer_gate`` if ``buffer_writes`` is not enabled
+    for the register.
 *   The buffered register and the trigger reference shall both be within the
     same internal device. ie: one cannot be in an external scope with respect to
     the other.
 *   Unless it is a register, the reference assigned to ``wbuffer_trigger`` shall
     represent a single bit.
+*   The reference assigned to ``wbuffer_gate`` shall represent a single bit,
+    and shall not be a field within the buffered register itself.
 *   If a buffered register was not written, any trigger events are ignored.
 *   It is valid for a buffered register to be partially written (either via
     write strobes, or partial addressing).
@@ -80,6 +101,9 @@ Other Rules
     buffer is evicted by the trigger. This influences the behavior of properties
     like ``swmod`` and ``swacc`` - they are not asserted until the register's
     fields are actually written by the buffer.
+*   If a commit is rejected by ``wbuffer_gate``, the software write operation
+    does not take place. Properties like ``swmod`` and ``swacc`` are not
+    asserted, and the register's fields retain their previous values.
 
 
 
@@ -181,3 +205,54 @@ trigger is asserted.
 
 After software writes to ``reg1`` & ``reg2``, the written data is held back in
 the write buffer until ``hwif_in..trigger_signal`` is asserted by the hardware.
+
+
+Qualified Commit of a Register Group
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Some register groups only make sense when updated as a consistent set, and the
+validity of the new set may depend on conditions that only hardware knows
+about. For example, a pair of registers describes the start and end of a
+region, and the region is only legal if it fits within limits enforced by the
+hardware.
+
+In this example, software stages new values into ``range_lo`` and ``range_hi``
+and commits them by writing to ``commit_reg``. The commit only takes effect if
+hardware asserts ``commit_ok``. If the commit is rejected, the register group
+keeps its previous values, the staged data is retained so software can retry,
+and the triggering write is answered with an error response.
+
+.. code-block:: systemrdl
+    :emphasize-lines: 2, 15-16
+
+    reg my_range_reg {
+        buffer_writes = true;
+        field {
+            sw=rw; hw=r;
+        } start_addr[15:0] = 0;
+        field {
+            sw=rw; hw=r;
+        } end_addr[31:16] = 0;
+    };
+
+    my_range_reg range_lo;
+    my_range_reg range_hi;
+
+    reg {
+        field {
+            sw=rw; hw=r;
+        } go[0:0] = 0;
+    } commit_reg;
+
+    signal {
+        activehigh;
+    } commit_ok;
+
+    range_lo->wbuffer_trigger = commit_reg;
+    range_hi->wbuffer_trigger = commit_reg;
+    range_lo->wbuffer_gate = commit_ok;
+    range_hi->wbuffer_gate = commit_ok;
+
+Since the gate is evaluated when the trigger fires, the group's fields always
+hold a combination that was committed as a whole. Software can detect a
+rejected commit via the error response, and hardware can observe the exact
+cycle the group is updated using ``swmod`` on the group's fields.

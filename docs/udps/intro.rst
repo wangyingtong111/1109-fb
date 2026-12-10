@@ -47,6 +47,13 @@ To enable these UDPs, compile this RDL file prior to the rest of your design:
 
           See: :ref:`write_buffering`.
 
+    *   - wbuffer_gate
+        - reg
+        - reference
+        - Defines a qualifier that can reject a buffered write commit.
+
+          See: :ref:`write_buffering`.
+
     *   - rd_swacc
         - field
         - boolean

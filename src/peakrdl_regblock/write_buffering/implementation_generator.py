@@ -59,5 +59,46 @@ class WBufLogicGenerator(RDLForLoopGenerator):
             'get_resetsignal': self.exp.dereferencer.get_resetsignal,
             'get_always_ff_event': self.exp.dereferencer.get_always_ff_event,
             'is_own_trigger': is_own_trigger,
+            'aligned_gate': self.wbuf.get_aligned_gate(node),
         }
         self.add_content(self.template.render(context))
+
+
+class WBufCommitRejectGenerator(RDLForLoopGenerator):
+    """
+    Generates logic that reports when a software write attempts to commit a
+    gated write buffer while its commit gate is deasserted.
+    """
+    def __init__(self, wbuf: 'WriteBuffering') -> None:
+        super().__init__()
+        self.wbuf = wbuf
+        self.exp = wbuf.exp
+
+    def enter_AddressableComponent(self, node: AddressableNode) -> Optional[WalkerAction]:
+        if node.external:
+            return WalkerAction.SkipDescendants
+        return super().enter_AddressableComponent(node)
+
+    def enter_Reg(self, node: 'RegNode') -> None:
+        super().enter_Reg(node)
+
+        if not node.get_property('buffer_writes') or node.external:
+            return
+
+        if node.get_property('wbuffer_gate') is None:
+            return
+
+        trigger = node.get_property('wbuffer_trigger')
+        gate = self.wbuf.get_gate(node)
+        raw_trigger = self.wbuf.get_raw_trigger(node)
+        if isinstance(trigger, RegNode) and trigger == node:
+            # Register is its own trigger: the triggering write is itself the
+            # commit attempt. Report the rejection to that write.
+            self.add_content(f"decoded_commit_reject |= {raw_trigger} && !({gate});")
+        elif isinstance(trigger, RegNode):
+            # Commit is attempted when a different register is written.
+            # Report the rejection to the triggering write.
+            prefix = self.wbuf.get_wbuf_prefix(node)
+            self.add_content(f"decoded_commit_reject |= {prefix}.pending && {raw_trigger} && !({gate});")
+        # Otherwise the trigger is not a software write, so a rejection cannot
+        # be reported via the cpu interface

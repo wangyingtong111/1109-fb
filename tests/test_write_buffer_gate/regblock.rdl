@@ -1,0 +1,79 @@
+addrmap top {
+    default regwidth = 16;
+    default accesswidth = 16;
+    default sw = rw;
+    default hw = r;
+
+    // Commit gate qualifier signals
+    signal {
+        activehigh;
+    } commit_ok;
+    signal {
+        activelow;
+    } commit_block_n;
+
+    //--------------------------------------------------------------------------
+    // Gated group of registers, committed via a shared trigger register
+    //--------------------------------------------------------------------------
+    reg {
+        buffer_writes = true;
+        field {} start_addr[7:0] = 0;
+        field {} end_addr[15:8] = 0;
+    } range_lo;
+    reg {
+        buffer_writes = true;
+        field {} start_addr[7:0] = 0;
+        field {} end_addr[15:8] = 0;
+    } range_hi;
+    reg {
+        field {} go[0:0] = 0;
+    } commit_reg;
+    range_lo->wbuffer_trigger = commit_reg;
+    range_hi->wbuffer_trigger = commit_reg;
+    range_lo->wbuffer_gate = commit_ok;
+    range_hi->wbuffer_gate = commit_ok;
+
+    //--------------------------------------------------------------------------
+    // Self-triggered wide register with an active-low gate
+    //--------------------------------------------------------------------------
+    reg {
+        regwidth = 64;
+        buffer_writes = true;
+        field {} f[63:0] = 0;
+    } wide_reg;
+    wide_reg->wbuffer_gate = commit_block_n;
+
+    //--------------------------------------------------------------------------
+    // Gate driven by a field in another register
+    //--------------------------------------------------------------------------
+    reg {
+        field {} allow[0:0] = 0;
+    } gate_ctl;
+    reg {
+        buffer_writes = true;
+        field {} f[15:0] = 0;
+    } gated_by_field;
+    gated_by_field->wbuffer_trigger = commit_reg;
+    gated_by_field->wbuffer_gate = gate_ctl.allow;
+
+    //--------------------------------------------------------------------------
+    // Ungated buffered register. Behavior shall be unchanged
+    //--------------------------------------------------------------------------
+    reg {
+        buffer_writes = true;
+        field {} f[15:0] = 0;
+    } plain_buffered;
+    plain_buffered->wbuffer_trigger = commit_reg;
+
+    //--------------------------------------------------------------------------
+    // Normal and read-only registers
+    //--------------------------------------------------------------------------
+    reg {
+        field {} f[15:0] = 0;
+    } normal_reg;
+    reg {
+        field {
+            sw=r; hw=na;
+        } f[15:0] = 16'h5A5A;
+    } ro_reg;
+};

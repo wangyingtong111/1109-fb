@@ -36,3 +36,5 @@ class WBufStorageStructGenerator(RDLStructGenerator):
         trigger = node.get_property('wbuffer_trigger')
         if isinstance(trigger, RegNode) and trigger == node:
             self.add_member("trigger_q")
+            if node.get_property('wbuffer_gate') is not None:
+                self.add_member("gate_q")

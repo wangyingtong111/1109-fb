@@ -93,6 +93,8 @@ class DesignScanner(RDLListener):
 
         if node.get_property('buffer_writes') and not node.external:
             self.ds.has_buffered_write_regs = True
+            if node.get_property('wbuffer_gate') is not None:
+                self.ds.has_wbuffer_gate = True
         if node.get_property('buffer_reads') and not node.external:
             self.ds.has_buffered_read_regs = True
 
