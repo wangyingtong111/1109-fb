@@ -38,8 +38,8 @@ Bank `i2cmaster`.
 |----------------------------|-------------|--------|---------|----------------------------------------|
 | `phy_speed_mode` | `0x0000` | 2 | rw | I2C speed mode (0: 100 kHz Standard-mode, 1: 400 kHz Fast-mode, 2: 1 MHz Fast-mode Plus, 3: reserved, 100 kHz), applied while ``active`` is 0. Reset `0x0`. |
 | `master_active` | `0x0004` | 1 | rw | 1: request the bus for the register master (its crossbar port) and enable the PHY. Keep it at 1 for the whole transaction, chunks included. Reset `0x0`. |
-| `master_settings` | `0x0008` | 17 | rw | I2C transfer settings Reset `0x0`. |
-| `master_addr` | `0x000c` | 7 | rw | 7-bit address of the target, sent with the next element written to `master_rxtx`. Reset `0x0`. |
+| `master_settings` | `0x0008` | 18 | rw | I2C transfer settings Reset `0x0`. |
+| `master_addr` | `0x000c` | 10 | rw | Address of the target, sent with the next element written to `master_rxtx`: 7-bit, or 10-bit when `master_settings.addr10` is 1. Reset `0x0`. |
 | `master_rxtx` | `0x0010` | 32 | rw | Read/write register (a read has a side effect: it pops the RX FIFO). Write: push one element into the TX FIFO, with up to 4 data bytes (the first byte on the bus in the most significant byte used) and the current `master_settings` and `master_addr`; check `tx_ready` first. Read: pop one status element from the RX FIFO; the last byte received is in bits 7:0. |
 | `master_status` | `0x0014` | 18 | ro | See the fields below. |
 | `master_ev_` `status` | `0x0018` | 1 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
@@ -53,6 +53,7 @@ Fields of `master_settings`:
 | `len_tx` | 2:0 | I2C tx Xfer length (in bytes). Set to a value greater than 4 to announce more data has to be transmitted. |
 | `len_rx` | 10:8 | I2C rx Xfer length (in bytes). Set to a value greater than 4 to announce more data has to be received. |
 | `recover` | 16 | I2C recover bus. If set, the I2C bus will be recovered. |
+| `addr10` | 17 | I2C 10-bit addressing. If set, addr holds a 10-bit target address, sent as the 0b11110 header, the 2 address MSBs and the low address byte. |
 
 Fields of `master_status`:
 

@@ -61,19 +61,26 @@ def measure_timings(target, sys_clk_freq):
 class TestLiteI2CTiming(unittest.TestCase):
     sys_clk_freq = 16e6
 
-    def check_timings(self, speed_mode, stretch=0):
+    def check_timings(self, speed_mode, stretch=0, addr10=False):
         pads     = I2CPads()
         dut      = LiteI2CPHYCore(pads, clock_domain="sys", sys_clk_freq=self.sys_clk_freq)
-        target   = I2CTarget(pads, stretch=stretch)
+        target   = I2CTarget(pads, addr=0x150 if addr10 else 0x50, addr10=addr10, stretch=stretch)
         statuses = []
+        addr     = 0x150 if addr10 else 0x50
         elements = [
-            dict(addr=0x50, data=0x02, len_tx=1, len_rx=2), # Write, repeated START, read.
-            dict(addr=0x50),                                # Address probe (bus free time).
+            dict(addr=addr, addr10=addr10, data=0x02, len_tx=1, len_rx=2), # Write, repeated START, read.
+            dict(addr=addr, addr10=addr10),                                # Address probe (bus free time).
         ]
         run_simulation(dut, [phy_transfer(dut, elements, statuses, speed_mode=speed_mode), target.generator()])
-        self.assertEqual(target.event_names(), [
-            "START", "ADDR 0x50 W", "WR 0x02", "START", "ADDR 0x50 R", "RD 0xc3 ACK", "RD 0xd4 NACK", "STOP",
-            "START", "ADDR 0x50 W", "STOP"])
+        if addr10:
+            self.assertEqual(target.event_names(), [
+                "START", "ADDR 0x79 W", "ADDR2 0x50", "WR 0x02",
+                "START", "ADDR 0x79 R", "RD 0xc3 ACK", "RD 0xd4 NACK", "STOP",
+                "START", "ADDR 0x79 W", "ADDR2 0x50", "STOP"])
+        else:
+            self.assertEqual(target.event_names(), [
+                "START", "ADDR 0x50 W", "WR 0x02", "START", "ADDR 0x50 R", "RD 0xc3 ACK", "RD 0xd4 NACK", "STOP",
+                "START", "ADDR 0x50 W", "STOP"])
         self.assertEqual(statuses[0]["data"], 0xc3d4)
         f_scl, t_hd_sta, t_su_sta, t_su_sto, t_low, t_high, t_buf, t_su_dat = um10204[speed_mode]
         t = measure_timings(target, self.sys_clk_freq)
@@ -106,6 +113,15 @@ class TestLiteI2CTiming(unittest.TestCase):
 
     def test_fast_mode_timings_with_clock_stretching(self):
         self.check_timings(speed_mode=1, stretch=50)
+
+    def test_standard_mode_timings_10bit(self):
+        self.check_timings(speed_mode=0, addr10=True)
+
+    def test_fast_mode_timings_10bit(self):
+        self.check_timings(speed_mode=1, addr10=True)
+
+    def test_fast_mode_plus_timings_10bit(self):
+        self.check_timings(speed_mode=2, addr10=True)
 
 
 if __name__ == "__main__":

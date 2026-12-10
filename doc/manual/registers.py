@@ -31,7 +31,7 @@ BANKS = [
 DESCRIPTIONS = {
     ("i2cmaster", "phy_speed_mode") : "Speed mode of the SCL generator: 0 Standard-mode (100 kHz), 1 Fast-mode (400 kHz), 2 Fast-mode Plus (1 MHz). Applied only while `master_active` is 0. 3 is reserved and decoded as Standard-mode.",
     ("i2cmaster", "master_active")  : "1: request the bus for the register master (its crossbar port) and enable the PHY. Keep it at 1 for the whole transaction, chunks included.",
-    ("i2cmaster", "master_addr")    : "7-bit address of the target, sent with the next element written to `master_rxtx`.",
+    ("i2cmaster", "master_addr")    : "Address of the target, sent with the next element written to `master_rxtx`: 7-bit, or 10-bit when `master_settings.addr10` is 1.",
     ("i2cmaster", "master_rxtx")    : "Read/write register (a read has a side effect: it pops the RX FIFO). Write: push one element into the TX FIFO, with up to 4 data bytes (the first byte on the bus in the most significant byte used) and the current `master_settings` and `master_addr`; check `tx_ready` first. Read: pop one status element from the RX FIFO; the last byte received is in bits 7:0.",
 }
 

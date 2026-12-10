@@ -29,8 +29,8 @@ core, then `master_` or `phy_`: `i2c_master_rxtx` for a core named `i2c`. The of
 |-------------------------|-----:|-------------|----------------------------------------------|
 | `phy_speed_mode` | 2 | Read-write | Speed: 0 = 100 kHz, 1 = 400 kHz, 2 = 1 MHz, 3 = 100 kHz (reserved) |
 | `master_active` | 1 | Read-write | 1 requests the bus and holds it, 0 releases it |
-| `master_settings` | 17 | Read-write | Lengths and recover bit of the next elements |
-| `master_addr` | 7 | Read-write | 7-bit target address of the next elements |
+| `master_settings` | 18 | Read-write | Lengths, recover and 10-bit addressing bits of the next elements |
+| `master_addr` | 10 | Read-write | Target address of the next elements (7-bit, or 10-bit with `addr10`) |
 | `master_rxtx` | 32 | Write, read | Write: push one element. Read: pop one status element |
 | `master_status` | 18 | Read-only | FIFO flags and fields of the oldest status element |
 
@@ -42,6 +42,7 @@ the status element of [Architecture](#arch-element).
 | `settings` | `len_tx` | 2:0 | Bytes to write, 5 to 7: 4 bytes and more to come |
 | | `len_rx` | 10:8 | Bytes to read, 5 to 7: 4 bytes and more to come |
 | | `recover` | 16 | Run a bus recovery |
+| | `addr10` | 17 | 10-bit addressing: `addr` holds the 10-bit target address |
 | `status` | `tx_ready` | 0 | The TX FIFO accepts an element |
 | | `rx_ready` | 1 | A status element waits in the RX FIFO |
 | | `nack` | 8 | Transaction failed: NACK or bus error |
@@ -56,7 +57,8 @@ A write of `rxtx` builds an element from the written data and the values that `a
 affect the elements already pushed. Software runs a transaction in the following order:
 
 1. Write `phy_speed_mode`, while `active` is 0, then write 1 to `active`.
-2. Write `addr` with the 7-bit address and `settings` with the lengths.
+2. Write `addr` with the target address and `settings` with the lengths (and `addr10` for a
+   10-bit address).
 3. Wait for `status.tx_ready`, then write the bytes to send to `rxtx`. Without bytes to send
    (a read or a probe), write any value: the write is what starts the transaction.
 4. Wait for `status.rx_ready`. The other fields of `status` now describe the transaction.

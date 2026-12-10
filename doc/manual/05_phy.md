@@ -112,7 +112,7 @@ and the speed, or enable the pull-ups of the FPGA pins in the platform file for 
 
 ## State machine {#phy-fsm}
 
-The PHY is one state machine of 35 states. The figure below groups them by role; the
+The PHY is one state machine of 38 states. The figure below groups them by role; the
 table after it maps the groups to the states of the code.
 
 ![PHY state machine by group. Follow a write-then-read: START, the address with W, the written
@@ -124,6 +124,7 @@ return of the status element to idle.](phy_fsm.svg)
 | Idle | `WAIT-DATA` | Wait for `active` and an element, check the bus is free |
 | START | `START`, `START-HOLD` | SDA low while SCL is high, then the START hold time |
 | Address | `ADDR`, `ADDR-RW`, `ADDR-ACK` | 7 address bits, R/W, target ACK |
+| 10-bit address | `PRE-ADDR2`, `ADDR2`, `ADDR2-ACK` | Low address byte after the `0b11110` header, target ACK |
 | Write | `PRE-TX`, `TX`, `TX-ACK`, `TX-BEFORE-NEXT` | Bytes out, target ACK per byte |
 | Write chunk | `TX-PRE-WAIT`, `TX-WAIT-SEND-STATUS`, `TX-WAIT` | Status, SCL held low |
 | Repeated START | `REPEATED-START-1`, `REPEATED-START-2`, `REPEATED-START-SETUP` | Release SDA, setup time, then a new START |

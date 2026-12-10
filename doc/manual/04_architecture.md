@@ -19,7 +19,7 @@ you connect your own gateware to the core. The I2C bus itself is explained in
 |-------------------|----------------------------------------------------------------------------|
 | Top-level class | `LiteI2C` (`litei2c/__init__.py`) |
 | Parts | PHY, crossbar, optional register master |
-| Role on the bus | Controller only, 7-bit addresses, one controller per bus |
+| Role on the bus | Controller only, 7-bit and 10-bit addresses, one controller per bus |
 | Unit of work | One element: a whole transaction, or a chunk of up to 4 bytes of it |
 | Answer | One status element per element: returned bytes and error flags |
 | Speeds | 100 kHz, 400 kHz, 1 MHz, chosen by a register |
@@ -69,7 +69,8 @@ element.](arch_element.svg)
 | Field | Bits | Meaning |
 |-------------------|-----:|---------------------------------------------------------------|
 | `data` | 32 | Bytes to write, in the low `len_tx` bytes |
-| `addr` | 7 | 7-bit target address, without the R/W bit |
+| `addr` | 10 | Target address, without the R/W bit: 7-bit, or 10-bit with `addr10` |
+| `addr10` | 1 | 10-bit addressing: header, low address byte, read header after a repeated START |
 | `len_tx` | 3 | Bytes to write: 0 to 4; 5 to 7 means 4 bytes now and more to come |
 | `len_rx` | 3 | Bytes to read: 0 to 4; 5 to 7 means 4 bytes now and more to come |
 | `recover` | 1 | Run a bus recovery instead of a transaction |
@@ -97,6 +98,12 @@ PHY chooses the R/W bit of the address byte from them.
 The write-then-read is the usual way to read a register of a sensor or an EEPROM. The written
 bytes set the register pointer, and the read returns the content without releasing the bus in
 between ([I2C in a nutshell](#i2c-primer)).
+
+With `addr10` the four shapes keep their lengths and add the 10-bit addressing of the
+specification: the address phase sends the `0b11110` header with the two high address bits and
+then the low address byte, and a read phase repeats the header with R/W = 1 after its repeated
+START. A 10-bit transfer takes exactly one extra byte on the bus per address phase over its
+7-bit equivalent.
 
 ## Byte order {#arch-byte-order}
 

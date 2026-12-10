@@ -53,6 +53,7 @@ class LiteI2CMaster(LiteXModule):
             CSRField("len_tx",   size=3, offset=0,  description="I2C tx Xfer length (in bytes). Set to a value greater than 4 to announce more data has to be transmitted."),
             CSRField("len_rx",   size=3, offset=8,  description="I2C rx Xfer length (in bytes). Set to a value greater than 4 to announce more data has to be received."),
             CSRField("recover",  size=1, offset=16, description="I2C recover bus. If set, the I2C bus will be recovered."),
+            CSRField("addr10",   size=1, offset=17, description="I2C 10-bit addressing. If set, addr holds a 10-bit target address, sent as the 0b11110 header, the 2 address MSBs and the low address byte."),
         ], description="I2C transfer settings")
         self._addr = CSRStorage(self.source.addr.nbits)
         self._rxtx = CSR(self.source.data.nbits)
@@ -80,6 +81,7 @@ class LiteI2CMaster(LiteXModule):
             self._status.fields.tx_ready.eq(tx_fifo.sink.ready),
             tx_fifo.sink.data.eq(self._rxtx.wr_data),
             tx_fifo.sink.addr.eq(self._addr.storage),
+            tx_fifo.sink.addr10.eq(self._settings.fields.addr10),
             tx_fifo.sink.len_tx.eq(self._settings.fields.len_tx),
             tx_fifo.sink.len_rx.eq(self._settings.fields.len_rx),
             tx_fifo.sink.recover.eq(self._settings.fields.recover),

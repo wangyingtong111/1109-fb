@@ -113,6 +113,8 @@ class LiteI2CPHYCore(LiteXModule):
         # Data Shift Registers.
 
         sr_addr = Signal(7)
+        sr_addr2 = Signal(8)
+        hdr_only = Signal() # 10-bit read header: no second address byte after a repeated START.
 
         sr_cnt       = Signal(8)
         sr_out_load  = Signal()
@@ -155,6 +157,7 @@ class LiteI2CPHYCore(LiteXModule):
             NextValue(nack, 0),
             NextValue(bus_error, 0),
             NextValue(tx_done, 0),
+            NextValue(hdr_only, 0),
             # Wait for CS and a CMD from the Core.
             If(active & sink.valid,
                 # Start XFER.
@@ -176,7 +179,13 @@ class LiteI2CPHYCore(LiteXModule):
             clkgen.suppress.eq(1),
             sda_oe.eq(1),
             sda_o.eq(0),
-            NextValue(sr_addr, sink.addr),
+            If(sink.addr10,
+                # 10-bit addressing: first byte is 0b11110 followed by the 2 address MSBs.
+                NextValue(sr_addr, Cat(sink.addr[8:10], C(0b11110, 5))),
+                NextValue(sr_addr2, sink.addr[0:8]),
+            ).Else(
+                NextValue(sr_addr, sink.addr[0:7]),
+            ),
             NextValue(sr_cnt, 0),
             If(clkgen.rx,
                 NextState("START-HOLD"),
@@ -224,12 +233,18 @@ class LiteI2CPHYCore(LiteXModule):
             sda_oe.eq(1),
             arbitration_check.eq(1),
 
-            If((sink.len_tx > 0) & ~tx_done,
-                sda_o.eq(0),
-            ).Elif(sink.len_rx > 0,
-                sda_o.eq(1),
+            # 10-bit addressing: the header goes out with R/W = 0 (write preamble); the read
+            # header (R/W = 1) is only sent after the repeated START of a read phase.
+            If(sink.addr10,
+                sda_o.eq(hdr_only),
             ).Else(
-                sda_o.eq(0),
+                If((sink.len_tx > 0) & ~tx_done,
+                    sda_o.eq(0),
+                ).Elif(sink.len_rx > 0,
+                    sda_o.eq(1),
+                ).Else(
+                    sda_o.eq(0),
+                ),
             ),
 
             If(clkgen.tx,
@@ -250,10 +265,63 @@ class LiteI2CPHYCore(LiteXModule):
                If(sda_i,
                      NextState("NACK-ERROR"),
                 ).Else(
-                    If((sink.len_tx > 0) & ~tx_done,
+                    If(sink.addr10 & ~hdr_only,
+                        # 10-bit addressing: send the low address byte.
+                        NextState("PRE-ADDR2"),
+                    ).Elif((sink.len_tx > 0) & ~tx_done,
                         NextState("PRE-TX"),
                     ).Elif(sink.len_rx > 0,
                         NextState("PRE-RX"),
+                    ).Else(
+                        NextState("STOP-PRE"),
+                    )
+                ),
+            )
+        )
+
+        fsm.act("PRE-ADDR2",
+            clkgen.en.eq(1),
+            NextValue(sr_cnt, 0),
+            If(clkgen.tx,
+                NextState("ADDR2"),
+            ),
+        )
+
+        fsm.act("ADDR2",
+            # Generate Clk.
+            clkgen.en.eq(1),
+            sda_oe.eq(1),
+            sda_o.eq(sr_addr2[-1]),
+            arbitration_check.eq(1),
+
+            If(clkgen.tx,
+               If(sr_cnt == 7,
+                     NextState("ADDR2-ACK"),
+                ).Else(
+                     NextValue(sr_addr2, sr_addr2 << 1),
+                     NextValue(sr_cnt, sr_cnt + 1),
+                ),
+            ),
+            If(arbitration_lost,
+                NextState("ARBITRATION-LOST"),
+            ),
+        )
+
+        fsm.act("ADDR2-ACK",
+            # Generate Clk.
+            clkgen.en.eq(1),
+            sda_oe.eq(0),
+
+            If(clkgen.rx,
+               If(sda_i,
+                     NextState("NACK-ERROR"),
+                ).Else(
+                    If((sink.len_tx > 0) & ~tx_done,
+                        NextState("PRE-TX"),
+                    ).Elif(sink.len_rx > 0,
+                        # 10-bit read: repeated START, then the header with R/W = 1.
+                        NextValue(hdr_only, 1),
+                        NextState("REPEATED-START-1"),
                     ).Else(
                         NextState("STOP-PRE"),
                     )
@@ -311,6 +379,8 @@ class LiteI2CPHYCore(LiteXModule):
                     ).Else(
                         NextValue(tx_done, 1),
                         If(sink.len_rx > 0,
+                            # 10-bit read: repeated START, then the header with R/W = 1.
+                            NextValue(hdr_only, sink.addr10),
                             NextState("REPEATED-START-1"),
                         ).Else(
                             NextState("STOP-PRE"),

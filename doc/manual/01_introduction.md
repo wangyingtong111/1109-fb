@@ -61,7 +61,7 @@ board.](intro_soc.svg)
 |--------------------|------------------------------------------------------------------------|
 | Bus | One I2C bus per instance, LiteI2C as the only controller; open-drain SCL and SDA through `SDRTristate`, or split pads |
 | Speed | Standard-mode (100 kHz), Fast-mode (400 kHz) and Fast-mode Plus (1 MHz), selected at run time by a register; SCL derived from the PHY clock (`sys` by default) |
-| Transactions | 7-bit addresses; address probe, write, read and write-then-read with a repeated START; up to 4 bytes per element, longer transfers in chunks |
+| Transactions | 7-bit and 10-bit addresses; address probe, write, read and write-then-read with a repeated START; up to 4 bytes per element, longer transfers in chunks |
 | Robustness | Bus free check before START, clock stretching with a 25 ms timeout, arbitration loss detection with release of the bus, bus release check after STOP, bus recovery with ten clock pulses |
 | Status | One status element per element: NACK, bus error, chunk flags, received bytes |
 | Master | Registers for software, TX and RX FIFOs of configurable depth, optional interrupt on received status |
@@ -118,7 +118,6 @@ LiteI2C is a controller for one bus where it is the only controller. It leaves o
 the I2C specification:
 
 - No target mode: LiteI2C cannot answer to an address.
-- No 10-bit addressing: the address field has 7 bits ([Addressing](#primer-address)).
 - No High-speed mode and no Ultra Fast-mode; no SCL frequency other than the three nominal ones,
   at or below which the PHY runs ([Clock generator](#phy-clkgen)).
 - No SMBus features: no packet error checking, no alert line, no bus timeout other than the

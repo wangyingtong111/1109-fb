@@ -12,13 +12,15 @@ from migen.genlib.cdc import MultiReg
 """
 Stream layout for LiteI2CCore->PHY connection:
 data - data to be transmitted
-addr - slave address
+addr - slave address (7 or 10 bits)
+addr10 - 10-bit addressing (addr holds the 10-bit address)
 len_tx - number of bytes to transmit
 len_rx - number of bytes to receive
 """
 i2c_core2phy_layout = [
     ("data",     32),
-    ("addr",     7),
+    ("addr",     10),
+    ("addr10",   1),
     ("len_tx",   3),
     ("len_rx",   3),
     ("recover",  1)

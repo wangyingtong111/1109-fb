@@ -115,8 +115,10 @@ A 10-bit address extends the space to 1024 targets. Its first byte starts with t
 prefix 11110, which 7-bit targets ignore, and a second byte carries the rest of the address.
 Few devices use it.
 
-In LiteI2C, the address is the 7-bit address, written in the `addr` register; the PHY adds the
-R/W bit. There is no 10-bit addressing, and the PHY does not filter the reserved addresses.
+In LiteI2C, the address is written in the `addr` register and the PHY adds the R/W bit. With
+`addr10` set, `addr` holds a 10-bit address: the PHY sends the reserved prefix header with the
+two high address bits, then the low address byte, and a read repeats the header with R/W = 1
+after a repeated START. The PHY does not filter the reserved addresses.
 
 ## Transactions {#primer-transactions}
 

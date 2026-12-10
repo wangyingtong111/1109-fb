@@ -16,7 +16,8 @@ def build():
     d.add(Text(x0, 25, "Element, core to PHY (sink of the PHY)", size=15, anchor="start"))
     cells(d, x0, 65, [
         (300, "data\n32 bits", COLOR_ACCENT),
-        (110, "addr\n7 bits",  COLOR_ACCENT_LIGHT),
+        (110, "addr\n10 bits", COLOR_ACCENT_LIGHT),
+        (85,  "addr10\n1 bit", COLOR_FILL),
         (95,  "len_tx\n3 bits", COLOR_ACCENT_LIGHT),
         (95,  "len_rx\n3 bits", COLOR_ACCENT_LIGHT),
         (95,  "recover\n1 bit", COLOR_FILL),

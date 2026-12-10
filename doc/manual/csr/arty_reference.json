@@ -51,21 +51,29 @@
       "reset": 0,
       "size": 1,
       "values": []
+     },
+     {
+      "description": "I2C 10-bit addressing. If set, addr holds a 10-bit target address, sent as the 0b11110 header, the 2 address MSBs and the low address byte.",
+      "name": "addr10",
+      "offset": 17,
+      "reset": 0,
+      "size": 1,
+      "values": []
      }
     ],
     "name": "master_settings",
     "offset": 8,
     "reset": 0,
-    "size": 17
+    "size": 18
    },
    {
     "access": "rw",
-    "description": "7-bit address of the target, sent with the next element written to `master_rxtx`.",
+    "description": "Address of the target, sent with the next element written to `master_rxtx`: 7-bit, or 10-bit when `master_settings.addr10` is 1.",
     "fields": [],
     "name": "master_addr",
     "offset": 12,
     "reset": 0,
-    "size": 7
+    "size": 10
    },
    {
     "access": "rw",
