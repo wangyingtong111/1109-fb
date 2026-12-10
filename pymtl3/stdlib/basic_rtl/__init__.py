@@ -17,3 +17,9 @@ from .crossbars import Crossbar
 from .encoders import Encoder
 from .register_files import RegisterFile, RegisterFileRst
 from .registers import Reg, RegEn, RegEnRst, RegRst
+from .resource_board import (
+    Allocator,
+    AllocatorRTL,
+    ResourceAllocator,
+    ResourceBoard,
+)
