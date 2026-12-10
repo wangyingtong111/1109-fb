@@ -290,8 +290,8 @@ class StencilMachine(Component):
                     m.d.sync += state.eq(StencilState.COMPUTE)
 
             with m.State("COMPUTE"):  # noqa: SIM117
-                # Process windows until end of row
-                with m.If(window_former.out_valid & self.out_ready):
+                # A window completes after every input channel has been summed.
+                with m.If(mac_array.out_valid & self.out_ready):
                     with m.If(col_counter >= (out_width - 1)):
                         # End of row
                         m.d.sync += col_counter.eq(0)
@@ -351,6 +351,8 @@ class StencilMachine(Component):
             mac_array.in_window_valid.eq(window_former.out_valid),
             mac_array.in_window.eq(window_former.out_window),
             mac_array.in_last_channel.eq(in_channel_counter >= (self.cfg_in_channels - 1)),
+            window_former.out_ready.eq(mac_array.in_window_ready),
+            mac_array.out_ready.eq(self.out_ready),
         ]
 
         # Filter loading
@@ -361,10 +363,18 @@ class StencilMachine(Component):
             mac_array.filter_bank.eq(self.filter_bank),
         ]
 
-        # Clear accumulator at start of each output position
-        clear_accum = Signal(name="clear_accum")
-        m.d.comb += clear_accum.eq(in_channel_counter == 0)
-        m.d.comb += mac_array.clear_accum.eq(clear_accum & window_former.out_valid)
+        # One window is one input channel. The channel index only advances when the
+        # MAC actually takes the window: a paused input neither clears the partial
+        # sum nor consumes a channel slot. The first accepted window after a clear
+        # is included in the new sum by MACBank.
+        window_xfer = Signal(name="window_xfer")
+        m.d.comb += window_xfer.eq(window_former.out_valid & mac_array.in_window_ready)
+        with m.If(window_xfer):
+            with m.If(in_channel_counter >= (self.cfg_in_channels - 1)):
+                m.d.sync += in_channel_counter.eq(0)
+            with m.Else():
+                m.d.sync += in_channel_counter.eq(in_channel_counter + 1)
+        m.d.comb += mac_array.clear_accum.eq(window_xfer & (in_channel_counter == 0))
 
         # =====================================================================
         # Output Processing

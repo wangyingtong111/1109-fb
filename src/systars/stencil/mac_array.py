@@ -53,7 +53,7 @@ Architecture:
 
 import math
 
-from amaranth import Module, Signal, signed, unsigned
+from amaranth import Cat, Module, Signal, signed, unsigned
 from amaranth.lib.wiring import Component, In, Out
 
 from .config import StencilConfig
@@ -217,18 +217,27 @@ class MACBank(Component):
 
         accumulator = Signal(signed(cfg.acc_bits), name="accumulator")
 
+        # A valid, enabled window is the only thing that consumes a product. A pause
+        # (``in_valid`` low, or ``accum_en`` low) therefore holds the partial sum, and
+        # an explicit clear is a separate operation: when both happen together the new
+        # product starts the cleared accumulator instead of being discarded.
+        add_product = Signal(name="add_product")
+        m.d.comb += add_product.eq(self.accum_en & self.in_valid)
         with m.If(self.clear_accum):
-            m.d.sync += accumulator.eq(0)
-        with m.Elif(self.accum_en & self.in_valid):
+            with m.If(add_product):
+                m.d.sync += accumulator.eq(tree_sum)
+            with m.Else():
+                m.d.sync += accumulator.eq(0)
+        with m.Elif(add_product):
             # Add tree sum to accumulator
             m.d.sync += accumulator.eq(accumulator + tree_sum)
 
         # Output
         m.d.comb += self.out_sum.eq(accumulator)
 
-        # Valid output (pipeline delay would go here for timing)
-        # For now, combinational output
-        m.d.sync += self.out_valid.eq(self.in_valid & self.accum_en)
+        # One output beat per real product. A pause or a clear on its own never
+        # produces a completion, so a consumer cannot mistake either for a success.
+        m.d.sync += self.out_valid.eq(add_product)
 
         return m
 
@@ -283,6 +292,7 @@ class ChannelParallelMAC(Component):
 
         # Bank index width
         self.bank_bits = max(1, (config.parallel_channels - 1).bit_length())
+        self.banks = [MACBank(config, i) for i in range(config.parallel_channels)]
 
         super().__init__(
             {
@@ -298,6 +308,7 @@ class ChannelParallelMAC(Component):
                 "out_valid": Out(1),
                 "out_ready": In(1),
                 "out_data": Out(signed(self.out_width)),
+                "in_window_ready": Out(1),
                 # Control
                 "clear_accum": In(1),
                 "cfg_kernel_h": In(4),
@@ -314,7 +325,7 @@ class ChannelParallelMAC(Component):
         # Instantiate P_c MAC Banks
         # =====================================================================
 
-        banks = [MACBank(cfg, i) for i in range(cfg.parallel_channels)]
+        banks = self.banks
         for i, bank in enumerate(banks):
             m.submodules[f"mac_bank_{i}"] = bank
 
@@ -348,13 +359,18 @@ class ChannelParallelMAC(Component):
                 bank.accum_en.eq(self.in_window_valid),
             ]
 
+        # Every bank can accept a window on every clock; a paused input keeps its
+        # own partial sum and does not hold up the other banks.
+        m.d.comb += self.in_window_ready.eq(1)
+
         # =====================================================================
         # Output Collection
         # =====================================================================
 
-        # All banks output valid together (they process in lockstep)
+        # Banks never hide one another's completion: a result is complete only when
+        # every bank has a real product for it.
         all_valid = Signal(name="all_valid")
-        m.d.comb += all_valid.eq(banks[0].out_valid)
+        m.d.comb += all_valid.eq(Cat(*[bank.out_valid for bank in banks]).all())
 
         # Pack outputs from all banks
         for i, bank in enumerate(banks):

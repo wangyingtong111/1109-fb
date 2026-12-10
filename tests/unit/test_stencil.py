@@ -28,6 +28,8 @@ from systars.stencil import (
     WindowFormer,
 )
 
+from ._sim import run_sim
+
 # =============================================================================
 # StencilConfig Tests
 # =============================================================================
@@ -598,6 +600,94 @@ class TestMACBank:
         sim.add_testbench(testbench)
         sim.run()
 
+    def test_a_pause_holds_the_partial_sum_and_resume_accumulates(self, config):
+        """A paused bank does not change its retained sum; its next real product adds
+        to that sum rather than replacing it."""
+        bank = MACBank(config, bank_id=0)
+
+        async def tb(ctx):
+            ctx.set(bank.filter_data, int.from_bytes(b"\x01" * 9, "little"))
+            ctx.set(bank.filter_load, 1)
+            await ctx.tick()
+            ctx.set(bank.filter_load, 0)
+
+            ctx.set(bank.clear_accum, 1)
+            await ctx.tick()
+            ctx.set(bank.clear_accum, 0)
+
+            ctx.set(bank.in_window, int.from_bytes(b"\x02" * 9, "little"))
+            ctx.set(bank.in_valid, 1)
+            ctx.set(bank.accum_en, 1)
+            await ctx.tick()
+            assert (ctx.get(bank.out_sum), ctx.get(bank.out_valid)) == (18, 1)
+
+            # The data bus may move while the bank is paused. The retained sum and
+            # its valid indication must not.
+            ctx.set(bank.in_window, int.from_bytes(b"\x07" * 9, "little"))
+            ctx.set(bank.in_valid, 0)
+            for _ in range(3):
+                await ctx.tick()
+                assert (ctx.get(bank.out_sum), ctx.get(bank.out_valid)) == (18, 0)
+
+            ctx.set(bank.in_window, int.from_bytes(b"\x03" * 9, "little"))
+            ctx.set(bank.in_valid, 1)
+            await ctx.tick()
+            assert (ctx.get(bank.out_sum), ctx.get(bank.out_valid)) == (45, 1)
+
+        run_sim(bank, tb)
+
+    def test_clear_and_a_real_product_are_separate_operations(self, config):
+        """An explicit clear discards the old sum, but a product in that same beat is
+        the first product of the new sum and is not dropped."""
+        bank = MACBank(config, bank_id=0)
+
+        async def tb(ctx):
+            ctx.set(bank.filter_data, int.from_bytes(b"\x01" * 9, "little"))
+            ctx.set(bank.filter_load, 1)
+            await ctx.tick()
+            ctx.set(bank.filter_load, 0)
+
+            ctx.set(bank.in_window, int.from_bytes(b"\x02" * 9, "little"))
+            ctx.set(bank.in_valid, 1)
+            ctx.set(bank.accum_en, 1)
+            await ctx.tick()
+            assert ctx.get(bank.out_sum) == 18
+
+            ctx.set(bank.clear_accum, 1)
+            ctx.set(bank.in_window, int.from_bytes(b"\x03" * 9, "little"))
+            await ctx.tick()
+            assert (ctx.get(bank.out_sum), ctx.get(bank.out_valid)) == (27, 1)
+            ctx.set(bank.clear_accum, 0)
+
+            # No valid state means no completion; the previous 27 is not replayed.
+            ctx.set(bank.in_valid, 0)
+            await ctx.tick()
+            assert (ctx.get(bank.out_sum), ctx.get(bank.out_valid)) == (27, 0)
+
+        run_sim(bank, tb)
+
+    def test_continuous_input_keeps_one_product_per_clock(self, config):
+        """Ready-to-use input is never delayed by a pause that has already ended."""
+        bank = MACBank(config, bank_id=0)
+
+        async def tb(ctx):
+            ctx.set(bank.filter_data, int.from_bytes(b"\x01" * 9, "little"))
+            ctx.set(bank.filter_load, 1)
+            await ctx.tick()
+            ctx.set(bank.filter_load, 0)
+            ctx.set(bank.clear_accum, 1)
+            await ctx.tick()
+            ctx.set(bank.clear_accum, 0)
+
+            ctx.set(bank.in_window, int.from_bytes(b"\x01" * 9, "little"))
+            ctx.set(bank.in_valid, 1)
+            ctx.set(bank.accum_en, 1)
+            for n in range(1, 6):
+                await ctx.tick()
+                assert (ctx.get(bank.out_sum), ctx.get(bank.out_valid)) == (9 * n, 1)
+
+        run_sim(bank, tb)
+
 
 # =============================================================================
 # ChannelParallelMAC Tests
@@ -692,6 +782,46 @@ class TestChannelParallelMAC:
         sim.add_clock(1e-6)
         sim.add_testbench(testbench)
         sim.run()
+
+    def test_multi_channel_sum_completes_once_and_does_not_replay(self, config):
+        """All banks sum every input channel and report one result after the last
+        channel; an idle beat afterwards does not repeat that completion."""
+        mac = ChannelParallelMAC(config)
+        lane_bits = config.acc_bits
+        n = config.window_size
+
+        async def tb(ctx):
+            ctx.set(mac.out_ready, 1)
+            for bank, coeff in ((0, 1), (1, 2)):
+                ctx.set(mac.filter_bank, bank)
+                ctx.set(mac.filter_data, int.from_bytes(bytes([coeff] * n), "little"))
+                ctx.set(mac.filter_load, 1)
+                await ctx.tick()
+            ctx.set(mac.filter_load, 0)
+
+            ctx.set(mac.clear_accum, 1)
+            await ctx.tick()
+            ctx.set(mac.clear_accum, 0)
+
+            ctx.set(mac.in_window, int.from_bytes(b"\x01" * n, "little"))
+            ctx.set(mac.in_window_valid, 1)
+            ctx.set(mac.in_last_channel, 0)
+            await ctx.tick()
+            ctx.set(mac.in_last_channel, 1)
+            await ctx.tick()
+
+            data = ctx.get(mac.out_data)
+            assert ctx.get(mac.out_valid) == 1
+            lanes = [(data >> (i * lane_bits)) & ((1 << lane_bits) - 1) for i in range(2)]
+            lanes = [v - (1 << lane_bits) if v >> (lane_bits - 1) else v for v in lanes]
+            assert lanes == [18, 36]
+
+            ctx.set(mac.in_window_valid, 0)
+            ctx.set(mac.in_last_channel, 0)
+            await ctx.tick()
+            assert ctx.get(mac.out_valid) == 0
+
+        run_sim(mac, tb)
 
 
 # =============================================================================
