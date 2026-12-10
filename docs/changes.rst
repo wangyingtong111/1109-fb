@@ -67,6 +67,7 @@ Standard library changes
 .. currentmodule:: amaranth.lib
 
 * Added: :py:`payload_init=` argument in :class:`amaranth.lib.stream.Signature`.
+* Added: :class:`fifo.LossyFIFO` for bounded buffering of producers that cannot be stalled.
 * Added: :meth:`enum.EnumView.matches`. (`RFC 71`_)
 * Added: :class:`data.Field`, :class:`data.Layout` and :class:`data.Const` are hashable.
 * Changed: (deprecated in 0.5.1) providing :meth:`io.PortLike.__add__` is now mandatory. (`RFC 69`_)

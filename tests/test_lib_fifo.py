@@ -6,6 +6,7 @@ from amaranth.sim import *
 from amaranth.lib.fifo import *
 from amaranth.lib.memory import *
 from amaranth.lib import stream
+from amaranth.back import rtlil
 
 from .utils import *
 from amaranth._utils import _ignore_deprecated
@@ -76,6 +77,224 @@ class FIFOTestCase(FHDLTestCase):
         self.assertIs(fifo.r_stream.payload, fifo.r_data)
         self.assertIs(fifo.r_stream.valid, fifo.r_rdy)
         self.assertIs(fifo.r_stream.ready, fifo.r_en)
+
+
+class LossyFIFOCase(FHDLTestCase):
+    def test_depth_and_aliases(self):
+        fifo = LossyFIFO(width=8, depth=4)
+        self.assertEqual(fifo.depth, 4)
+        self.assertIs(fifo.w_valid, fifo.w_en)
+        self.assertIs(fifo.w_ready, fifo.w_rdy)
+        self.assertIs(fifo.r_valid, fifo.r_rdy)
+        self.assertIs(fifo.r_ready, fifo.r_en)
+        self.assertIs(fifo.w_count, fifo.w_sample_count)
+        self.assertIs(fifo.r_count, fifo.r_accept_count)
+        self.assertIs(fifo.lost_count, fifo.w_drop_count)
+        self.assertEqual(fifo.w_stream.signature,
+                         stream.Signature(8, always_ready=True).flip())
+        self.assertEqual(fifo.source_stream.signature, fifo.w_stream.signature)
+        self.assertIs(fifo.w_stream.payload, fifo.w_data)
+        self.assertIs(fifo.w_stream.valid, fifo.w_en)
+        self.assertIsInstance(fifo.w_stream.ready, Const)
+        self.assertEqual(fifo.w_stream.ready.value, 1)
+
+    def test_counter_width_wrong(self):
+        with self.assertRaisesRegex(TypeError,
+                r"^LossyFIFO counter width must be a non-negative integer, not -1$"):
+            LossyFIFO(width=8, depth=4, counter_width=-1)
+
+    def test_continuous_stream(self):
+        fifo = LossyFIFO(width=8, depth=4)
+        inputs = [3, 3, 4, 5, 5, 6, 7, 8]
+        accepted = []
+
+        async def testbench(ctx):
+            ctx.set(fifo.r_en, 1)
+            for index, value in enumerate(inputs):
+                ctx.set(fifo.w_data, value)
+                ctx.set(fifo.w_en, 1)
+                _, _, r_rdy, r_data, r_en = await ctx.tick().sample(
+                    fifo.r_rdy, fifo.r_data, fifo.r_en)
+                if r_rdy and r_en:
+                    accepted.append(r_data)
+
+            ctx.set(fifo.w_en, 0)
+            for _ in range(2):
+                _, _, r_rdy, r_data, r_en = await ctx.tick().sample(
+                    fifo.r_rdy, fifo.r_data, fifo.r_en)
+                if r_rdy and r_en:
+                    accepted.append(r_data)
+
+            self.assertEqual(accepted, inputs)
+            self.assertEqual(ctx.get(fifo.w_sample_count), len(inputs))
+            self.assertEqual(ctx.get(fifo.w_accept_count), len(inputs))
+            self.assertEqual(ctx.get(fifo.w_drop_count), 0)
+            self.assertEqual(ctx.get(fifo.r_accept_count), len(inputs))
+            self.assertEqual(ctx.get(fifo.level), 0)
+
+        simulator = Simulator(fifo)
+        simulator.add_clock(Period(MHz=1))
+        simulator.add_testbench(testbench)
+        simulator.run()
+
+    def test_stall_and_duplicate_values(self):
+        fifo = LossyFIFO(width=8, depth=4)
+        accepted = []
+
+        async def testbench(ctx):
+            ctx.set(fifo.r_en, 0)
+            for value in [7, 7, 8]:
+                ctx.set(fifo.w_data, value)
+                ctx.set(fifo.w_en, 1)
+                _, _, r_rdy, r_data, r_en = await ctx.tick().sample(
+                    fifo.r_rdy, fifo.r_data, fifo.r_en)
+                if r_rdy and r_en:
+                    accepted.append(r_data)
+
+            ctx.set(fifo.w_en, 0)
+            ctx.set(fifo.r_en, 1)
+            for _ in range(4):
+                _, _, r_rdy, r_data, r_en = await ctx.tick().sample(
+                    fifo.r_rdy, fifo.r_data, fifo.r_en)
+                if r_rdy and r_en:
+                    accepted.append(r_data)
+
+            self.assertEqual(accepted, [7, 7, 8])
+            self.assertEqual(ctx.get(fifo.r_accept_count), 3)
+            self.assertEqual(ctx.get(fifo.w_drop_count), 0)
+            self.assertEqual(ctx.get(fifo.level), 0)
+
+        simulator = Simulator(fifo)
+        simulator.add_clock(Period(MHz=1))
+        simulator.add_testbench(testbench)
+        simulator.run()
+
+    def test_drop_boundary_and_zero_value(self):
+        fifo = LossyFIFO(width=8, depth=2)
+        accepted = []
+        drops = []
+
+        async def testbench(ctx):
+            ctx.set(fifo.r_en, 0)
+            for value in range(5):
+                ctx.set(fifo.w_data, value)
+                ctx.set(fifo.w_en, 1)
+                _, _, w_drop = await ctx.tick().sample(fifo.w_drop)
+                if w_drop:
+                    drops.append(value)
+
+            ctx.set(fifo.w_en, 0)
+            ctx.set(fifo.r_en, 1)
+            for _ in range(4):
+                _, _, r_rdy, r_data = await ctx.tick().sample(
+                    fifo.r_rdy, fifo.r_data)
+                if r_rdy:
+                    accepted.append(r_data)
+
+            self.assertEqual(accepted, [0, 1])
+            self.assertEqual(drops, [2, 3, 4])
+            self.assertEqual(ctx.get(fifo.w_sample_count), 5)
+            self.assertEqual(ctx.get(fifo.w_accept_count), 2)
+            self.assertEqual(ctx.get(fifo.w_drop_count), 3)
+            self.assertEqual(ctx.get(fifo.r_accept_count), 2)
+            self.assertEqual(ctx.get(fifo.overflow), 1)
+            self.assertEqual(ctx.get(fifo.level), 0)
+            self.assertFalse(ctx.get(fifo.r_rdy))
+
+            # The empty queue is distinguishable from a queued sample whose value is zero.
+            ctx.set(fifo.r_en, 0)
+            ctx.set(fifo.w_data, 0)
+            ctx.set(fifo.w_en, 1)
+            await ctx.tick()
+            ctx.set(fifo.w_en, 0)
+            self.assertTrue(ctx.get(fifo.r_rdy))
+            self.assertEqual(ctx.get(fifo.r_data), 0)
+
+        simulator = Simulator(fifo)
+        simulator.add_clock(Period(MHz=1))
+        simulator.add_testbench(testbench)
+        simulator.run()
+
+    def test_simultaneous_full_read_and_write(self):
+        fifo = LossyFIFO(width=8, depth=2)
+        accepted = []
+
+        async def testbench(ctx):
+            ctx.set(fifo.r_en, 0)
+            for value in [0, 1]:
+                ctx.set(fifo.w_data, value)
+                ctx.set(fifo.w_en, 1)
+                await ctx.tick()
+            self.assertTrue(ctx.get(fifo.r_rdy))
+            self.assertEqual(ctx.get(fifo.level), 2)
+
+            # Reading while full frees a slot for the sample offered in the same cycle.
+            ctx.set(fifo.r_en, 1)
+            ctx.set(fifo.w_data, 2)
+            ctx.set(fifo.w_en, 1)
+            _, _, r_rdy, r_data, r_en, w_drop = await ctx.tick().sample(
+                fifo.r_rdy, fifo.r_data, fifo.r_en, fifo.w_drop)
+            if r_rdy and r_en:
+                accepted.append(r_data)
+            self.assertFalse(w_drop)
+
+            ctx.set(fifo.w_en, 0)
+            for _ in range(2):
+                _, _, r_rdy, r_data = await ctx.tick().sample(
+                    fifo.r_rdy, fifo.r_data)
+                if r_rdy:
+                    accepted.append(r_data)
+
+            self.assertEqual(accepted, [0, 1, 2])
+            self.assertEqual(ctx.get(fifo.w_accept_count), 3)
+            self.assertEqual(ctx.get(fifo.w_drop_count), 0)
+            self.assertEqual(ctx.get(fifo.level), 0)
+
+        simulator = Simulator(fifo)
+        simulator.add_clock(Period(MHz=1))
+        simulator.add_testbench(testbench)
+        simulator.run()
+
+    def test_stall_duration_does_not_change_item_mapping(self):
+        for stall_cycles in range(5):
+            fifo = LossyFIFO(width=8, depth=4)
+            accepted = []
+
+            async def testbench(ctx, stall_cycles=stall_cycles):
+                ctx.set(fifo.r_en, 0)
+                for value in [5, 5, 6]:
+                    ctx.set(fifo.w_data, value)
+                    ctx.set(fifo.w_en, 1)
+                    await ctx.tick()
+
+                ctx.set(fifo.w_en, 0)
+                for _ in range(stall_cycles):
+                    await ctx.tick()
+
+                ctx.set(fifo.r_en, 1)
+                for _ in range(4):
+                    _, _, r_rdy, r_data = await ctx.tick().sample(
+                        fifo.r_rdy, fifo.r_data)
+                    if r_rdy:
+                        accepted.append(r_data)
+
+                self.assertEqual(accepted, [5, 5, 6])
+                self.assertEqual(ctx.get(fifo.level), 0)
+
+            simulator = Simulator(fifo)
+            simulator.add_clock(Period(MHz=1))
+            simulator.add_testbench(testbench)
+            simulator.run()
+
+    def test_no_latch(self):
+        fifo = LossyFIFO(width=8, depth=4)
+        text = rtlil.convert(fifo, ports=[
+            fifo.w_data, fifo.w_en, fifo.w_rdy, fifo.w_level,
+            fifo.r_data, fifo.r_rdy, fifo.r_en,
+            fifo.w_sample_count, fifo.w_accept_count, fifo.w_drop_count,
+            fifo.w_drop, fifo.overflow, fifo.r_accept_count, fifo.r_accept,
+        ])
+        self.assertNotIn("dlatch", text)
 
 
 class FIFOModel(Elaboratable, FIFOInterface):

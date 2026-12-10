@@ -9,7 +9,8 @@ from .memory import Memory
 from . import stream
 
 
-__all__ = ["FIFOInterface", "SyncFIFO", "SyncFIFOBuffered", "AsyncFIFO", "AsyncFIFOBuffered"]
+__all__ = ["FIFOInterface", "SyncFIFO", "LossyFIFO", "SyncFIFOLossy", "SyncFIFOBuffered",
+           "AsyncFIFO", "AsyncFIFOBuffered"]
 
 
 def _gray_encode(val):
@@ -211,6 +212,162 @@ class SyncFIFO(Elaboratable, FIFOInterface):
                     m.d.comb += Assert(self.level == (self.depth + produce - consume))
 
         return m
+
+
+class LossyFIFO(Elaboratable, FIFOInterface):
+    __doc__ = FIFOInterface._doc_template.format(
+    description="""
+    Synchronous first in, first out queue for a producer that cannot be stalled.
+
+    Unlike :class:`SyncFIFO`, the producer must not use ``w_rdy`` to decide when to assert
+    ``w_en``. Every assertion of ``w_en`` is an offered sample. Samples are stored while there
+    is room (including a slot made available by a simultaneous read); otherwise they are dropped
+    and accounted for by ``w_drop`` and ``w_drop_count``. The producer is therefore never paused
+    by the reader.
+
+    The read interface is a conventional ready/valid interface. Duplicate payload values are
+    stored and consumed as distinct entries; occupancy, rather than a comparison of payload
+    values, determines whether data is available.
+
+    The ``w_stream`` input has its ``ready`` member tied to :py:`Const(1)`, and is therefore
+    compatible with a producer whose stream signature is :py:`always_ready=True`. The ``w_rdy``
+    signal still indicates whether a sample can actually be stored, but it must not be fed back
+    to the producer to pace it.
+    """.strip(),
+    parameters="""
+    counter_width : int
+        Width of the sample, acceptance, and drop counters. The counters wrap around.
+    """.strip(),
+    attributes="""
+    level : Signal(range(depth + 1)), out
+        Number of queued, unconsumed entries.
+    w_sample_count : Signal(counter_width), out
+        Number of offered samples, i.e. cycles on which ``w_en`` was asserted.
+    w_accept_count : Signal(counter_width), out
+        Number of samples stored in the queue.
+    w_drop_count : Signal(counter_width), out
+        Number of samples dropped because the queue was full.
+    w_drop : Signal(1), out
+        Asserted for one cycle when an offered sample is dropped.
+    overflow : Signal(1), out
+        Sticky flag that is asserted after the first dropped sample.
+    r_accept_count : Signal(counter_width), out
+        Number of entries accepted by the reader.
+    """.strip(),
+    r_data_valid="Valid if ``r_rdy`` is asserted.",
+    r_attributes="",
+    w_attributes="")
+
+    def __init__(self, *, width, depth, counter_width=32):
+        super().__init__(width=width, depth=depth)
+        if not isinstance(counter_width, int) or counter_width < 0:
+            raise TypeError("LossyFIFO counter width must be a non-negative integer, not {!r}"
+                            .format(counter_width))
+
+        self.counter_width = counter_width
+        self.level = Signal(range(depth + 1))
+        self.w_sample_count = Signal(counter_width)
+        self.w_accept_count = Signal(counter_width)
+        self.w_drop_count = Signal(counter_width)
+        self.r_accept_count = Signal(counter_width)
+        self.w_drop = Signal()
+        self.overflow = Signal()
+        self.r_accept = Signal()
+
+        # Conventional stream spellings for callers that do not use the historical FIFO names.
+        self.w_valid = self.w_en
+        self.w_ready = self.w_rdy
+        self.r_valid = self.r_rdy
+        self.r_ready = self.r_en
+
+        # Short aliases for the aggregate event counts.
+        self.w_count = self.w_sample_count
+        self.r_count = self.r_accept_count
+        self.lost_count = self.w_drop_count
+        self.overflow_count = self.w_drop_count
+
+    @property
+    def w_stream(self):
+        # A non-stalling producer sees an always-ready sink. It cannot use the queue's admission
+        # credit to pace itself; samples that do not fit are reported through ``w_drop``.
+        w_stream = stream.Signature(self.width, always_ready=True).flip().create()
+        w_stream.payload = self.w_data
+        w_stream.valid = self.w_en
+        w_stream.ready = Const(1)
+        return w_stream
+
+    @property
+    def source_stream(self):
+        return self.w_stream
+
+    def elaborate(self, platform):
+        m = Module()
+
+        m.d.comb += [
+            self.w_level.eq(self.level),
+            self.r_level.eq(self.level),
+            self.r_rdy.eq(self.level != 0),
+            self.r_accept.eq(self.r_rdy & self.r_en),
+        ]
+
+        if self.depth == 0:
+            m.d.comb += [
+                self.w_rdy.eq(0),
+                self.w_drop.eq(self.w_en),
+            ]
+            with m.If(self.w_en):
+                m.d.sync += self.w_sample_count.eq(self.w_sample_count + 1)
+                m.d.sync += self.w_drop_count.eq(self.w_drop_count + 1)
+                m.d.sync += self.overflow.eq(1)
+            return m
+
+        do_read = self.r_rdy & self.r_en
+
+        # A read frees a slot in the same cycle, so a producer offering a sample in that cycle
+        # can be accepted even when the queue is otherwise full.
+        m.d.comb += self.w_rdy.eq((self.level != self.depth) | do_read)
+        do_write = self.w_rdy & self.w_en
+        m.d.comb += self.w_drop.eq(self.w_en & ~self.w_rdy)
+
+        storage = m.submodules.storage = Memory(shape=self.width, depth=self.depth, init=[])
+        w_port = storage.write_port()
+        r_port = storage.read_port(domain="comb")
+        produce = Signal(range(self.depth))
+        consume = Signal(range(self.depth))
+
+        m.d.comb += [
+            w_port.addr.eq(produce),
+            w_port.data.eq(self.w_data),
+            w_port.en.eq(do_write),
+            r_port.addr.eq(consume),
+            self.r_data.eq(r_port.data),
+        ]
+
+        with m.If(do_write):
+            m.d.sync += produce.eq(_incr(produce, self.depth))
+        with m.If(do_read):
+            m.d.sync += consume.eq(_incr(consume, self.depth))
+
+        with m.If(do_write & ~do_read):
+            m.d.sync += self.level.eq(self.level + 1)
+        with m.Elif(do_read & ~do_write):
+            m.d.sync += self.level.eq(self.level - 1)
+
+        with m.If(self.w_en):
+            m.d.sync += self.w_sample_count.eq(self.w_sample_count + 1)
+        with m.If(do_write):
+            m.d.sync += self.w_accept_count.eq(self.w_accept_count + 1)
+        with m.If(self.w_drop):
+            m.d.sync += self.w_drop_count.eq(self.w_drop_count + 1)
+            m.d.sync += self.overflow.eq(1)
+        with m.If(do_read):
+            m.d.sync += self.r_accept_count.eq(self.r_accept_count + 1)
+
+        return m
+
+
+# Alternative spelling matching the naming of the other synchronous FIFOs.
+SyncFIFOLossy = LossyFIFO
 
 
 class SyncFIFOBuffered(Elaboratable, FIFOInterface):
