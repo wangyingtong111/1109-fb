@@ -12,6 +12,7 @@ from migen import *
 from litex.gen import *
 from migen.genlib.roundrobin import RoundRobin
 from litei2c.common import *
+from litei2c.cdc import LiteI2CAsyncFIFO
 
 from litex.soc.interconnect import stream
 
@@ -34,8 +35,9 @@ class LiteI2CCrossbar(LiteXModule):
         self.users  = []
         self.master = LiteI2CMasterPort()
         if cd != "sys":
-            rx_cdc = stream.AsyncFIFO(i2c_phy2core_layout, 32, buffered=True)
-            tx_cdc = stream.AsyncFIFO(i2c_core2phy_layout, 32, buffered=True)
+            # Register-based, latch-free CDC: works in simulation and synthesizes to real ports.
+            rx_cdc = LiteI2CAsyncFIFO(i2c_phy2core_layout)
+            tx_cdc = LiteI2CAsyncFIFO(i2c_core2phy_layout)
             self.rx_cdc = ClockDomainsRenamer({"write": cd, "read": "sys"})(rx_cdc)
             self.tx_cdc = ClockDomainsRenamer({"write": "sys", "read": cd})(tx_cdc)
             self.comb += [
