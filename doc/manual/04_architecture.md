@@ -156,6 +156,7 @@ a design without LiteX SoC instantiates it directly. The table lists its paramet
 | `mmap_endianness` | `"big"` | `"little"` reverses the bytes of each word |
 | `with_mmap_write` | False | True (SPI RAM) or `"csr"` (flash, enable register) |
 | `mmap_cs_mask` | 1 | Chip selects driven by the MMAP |
+| `mmap_read_timeout` | `MMAP_READ_TIMEOUT` | Final read-response deadline in `sys` cycles; expiry reports `bus.err` and isolates the late word |
 | `with_csr` | True | Add the MMAP dummy bits register |
 | `with_master` | True | Add the master |
 | `master_tx_fifo_depth` | 1 | Transfers queued in the master |

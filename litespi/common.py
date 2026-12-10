@@ -33,6 +33,10 @@ spi_phy2core_layout = [
 
 MMAP_DEFAULT_TIMEOUT = 256
 
+# Maximum number of sys cycles a final read response may stay absent before the MMAP ends the
+# Wishbone read with an error and marks the outstanding PHY word as stale.
+MMAP_READ_TIMEOUT = 4096
+
 
 # Helpers ------------------------------------------------------------------------------------------
 

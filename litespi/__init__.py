@@ -60,6 +60,10 @@ class LiteSPI(LiteXModule):
         When using "csr" with a flash chip, make sure to erase the corresponding pages of the flash beforehand
         using the LiteSPI master. It is also recommended to disable mmap writing once it is not required anymore.
 
+    mmap_read_timeout : int
+        Maximum number of ``sys`` cycles the MMAP waits for a final read word before returning a
+        bus error and isolating the late response.
+
     Attributes
     ----------
     bus : Interface(), out
@@ -70,7 +74,8 @@ class LiteSPI(LiteXModule):
     def __init__(self, phy, clock_domain="sys",
         with_mmap=True, mmap_endianness="big",
         with_master=True, master_tx_fifo_depth=1, master_rx_fifo_depth=1, master_with_irq=False,
-        with_csr=True, with_mmap_write=False, mmap_cs_mask=1, **kwargs):
+        with_csr=True, with_mmap_write=False, mmap_cs_mask=1, mmap_read_timeout=MMAP_READ_TIMEOUT,
+        **kwargs):
 
         cs_width=len(phy.cs)
 
@@ -87,7 +92,8 @@ class LiteSPI(LiteXModule):
                                                       with_csr=with_csr,
                                                       with_write=with_mmap_write,
                                                       cs_width=cs_width,
-                                                      cs_mask=mmap_cs_mask)
+                                                      cs_mask=mmap_cs_mask,
+                                                      read_timeout=mmap_read_timeout)
             port_mmap = crossbar.get_port(mmap.cs, mmap.request)
             self.bus = mmap.bus
             self.comb += [

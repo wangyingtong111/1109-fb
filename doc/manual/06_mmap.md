@@ -19,6 +19,7 @@ Its commands are explained in [SPI memories in a nutshell](#spi-primer).
 | Byte order | `mmap_endianness`, set to the CPU endianness by `add_spi_flash` |
 | Writes | `with_mmap_write`: `False` (default), `True` (SPI RAM), `"csr"` (flash, under software control) |
 | Registers | `mmap_clk_divisor`, `mmap_dummy_bits`, `mmap_write_config` |
+| Read timeout | `read_timeout` constructor parameter, default `MMAP_READ_TIMEOUT` = 4096 `sys` cycles; expiry returns a Wishbone error and isolates the late word |
 | Status | Reads and XIP validated, writes in development: see [status](#intro-status) |
 
 ## From a bus read to a SPI command {#mmap-read}
@@ -101,6 +102,35 @@ The rows use 8 dummy cycles, the value of most modules, except the 1-4-4 row (6 
 A wide data path pays off on sequential reads, where the next word costs 8 SCK cycles at x4
 against 32 at x1. On scattered reads, the command dominates. Cycle counts simulated with the PHY
 are in [Performance](#performance).
+
+## Read response timeout and ownership {#mmap-read-timeout}
+
+A read waits in `BURST-DAT` for the 32-bit word returned by the final data transfer. The MMAP
+counts `read_timeout` cycles while that wait is active; the limit is fixed at elaboration and the
+counter restarts for each data wait. If the word does not arrive before the deadline, the FSM
+enters `READ-TIMEOUT`, asserts `bus.err` until the master withdraws `cyc` and `stb`, clears the
+remembered burst address and CS state, and marks the one outstanding return word as stale. The
+error is externally visible no later than two cycles after the timer reaches zero.
+
+A host can cancel a read by deasserting `cyc` and `stb` while the data wait is active. The FSM
+takes the separate `READ-CANCEL` state and applies the same stale-word ownership rule. A small
+response filter between the PHY stream and the read FSM consumes the next PHY word after
+termination and masks it from `BURST-DAT`. A late old-address word therefore cannot become the
+result of the next read, even when its value equals the next expected word. The filter stores one
+discard bit; repeated faults do not add transaction counters, FIFOs or state that grows with the
+number of failures.
+
+Successful reads keep the original handshake and cycle count: the timer only watches the existing
+data wait, and the filter is transparent when no termination is pending. After termination, the
+next legal access starts a new command at a new CS boundary. If the old word is still in flight,
+the filter drains that actual response before it can enter the new read; recovery does not wait for
+another full timeout period.
+
+`read_timeout` is measured in `sys` cycles and must exceed the normal final-transfer latency at the
+selected SPI divisor. `LiteSPI` exposes it as `mmap_read_timeout`; `MMAP_READ_TIMEOUT` in
+`litespi/common.py` is a conservative default for the usual flash divisors. The older
+`MMAP_DEFAULT_TIMEOUT` remains the 256-cycle idle burst/CS-hold timeout and is not the response
+deadline.
 
 ## Dummy cycles {#mmap-dummy}
 
@@ -250,8 +280,9 @@ descriptions are in the [Register reference](#registers).
 |----------------|------------------------------|--------------------------------|
 | Read and write frontend | `litespi/core/mmap.py` | `LiteSPIMMAP` |
 | Burst timeout | `litespi/common.py` | `MMAP_DEFAULT_TIMEOUT` |
-| Instantiation | `litespi/__init__.py` | `LiteSPI`: `with_mmap`, `mmap_endianness`, `with_csr`, `with_mmap_write`, `mmap_cs_mask` |
-| Tests | `test/test_spi_mmap.py` | Reads, dummy cycles, 4-byte addresses, writes, byte selects, page boundaries |
+| Read response timeout | `litespi/core/mmap.py` | `read_timeout`, `_StaleReadResponseFilter`, `READ-TIMEOUT`, `READ-CANCEL`; default `MMAP_READ_TIMEOUT` in `litespi/common.py` |
+| Instantiation | `litespi/__init__.py` | `LiteSPI`: `with_mmap`, `mmap_endianness`, `with_csr`, `with_mmap_write`, `mmap_cs_mask`, `mmap_read_timeout` |
+| Tests | `test/test_spi_mmap.py`, `test/test_spi_mmap_read_timeout.py` | Reads, dummy cycles, 4-byte addresses, writes, byte selects, page boundaries; timeout, cancellation and stale-word ownership |
 
 Where to go next: [The register master](#master) for the other frontend, [Integration in a LiteX
 SoC](#integration) to map the flash in a SoC, [Performance](#performance) for simulated cycle

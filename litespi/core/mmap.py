@@ -38,6 +38,29 @@ def get_opcode_widths(opcode):
         32 if "4B" in cfg.name else 24,
     )
 
+
+class _StaleReadResponseFilter(Module):
+    def __init__(self):
+        self.sink = stream.Endpoint(spi_phy2core_layout)
+        self.source = stream.Endpoint(spi_phy2core_layout)
+        self.discard       = Signal()
+        self.discard_set   = Signal()
+        self.stale_accept  = Signal()
+
+        self.comb += [
+            self.source.valid.eq(self.sink.valid & ~self.discard),
+            self.source.data.eq(self.sink.data),
+            self.sink.ready.eq(self.source.ready | self.discard),
+            self.stale_accept.eq(self.discard & self.sink.valid),
+        ]
+        self.sync += [
+            If(self.discard_set,
+                self.discard.eq(1),
+            ).Elif(self.stale_accept,
+                self.discard.eq(0),
+            ),
+        ]
+
 class LiteSPIMMAP(LiteXModule):
     """Memory-mapped SPI Flash controller.
 
@@ -66,6 +89,11 @@ class LiteSPIMMAP(LiteXModule):
         and the status register is polled (RDSR, 0x05, until WIP reads 0) after it, before the next
         MMAP command and when the write burst ends. True (RAM) sends the program commands alone.
 
+    read_timeout : int
+        Maximum number of ``sys`` cycles to wait for the final word of a read before reporting a
+        Wishbone error and discarding the late PHY response. The value must be larger than the
+        normal data-phase latency at the configured SPI divisor.
+
     Attributes
     ----------
     source : Endpoint(spi_core2phy_layout), out
@@ -86,9 +114,15 @@ class LiteSPIMMAP(LiteXModule):
     write_config : CSRStorage
         Optional register holding configuration bits for the write mode.
     """
-    def __init__(self, flash, clock_domain="sys", endianness="big", with_csr=True, with_write=False, cs_width=1, cs_mask=1):
+    def __init__(self, flash, clock_domain="sys", endianness="big", with_csr=True, with_write=False,
+                 cs_width=1, cs_mask=1, read_timeout=MMAP_READ_TIMEOUT):
+        if not isinstance(read_timeout, int) or isinstance(read_timeout, bool) or read_timeout <= 0:
+            raise ValueError("read_timeout must be a positive integer number of sys cycles")
+
         self.source = source = stream.Endpoint(spi_core2phy_layout)
-        self.sink   = sink   = stream.Endpoint(spi_phy2core_layout)
+        self.response_filter = response_filter = _StaleReadResponseFilter()
+        self.sink = response_filter.sink
+        sink      = response_filter.source
         self.bus    = bus    = wishbone.Interface(mode="rw" if with_write else "r")
         self.cs              = Signal(cs_width)
         self.request = cs    = Signal()
@@ -97,6 +131,9 @@ class LiteSPIMMAP(LiteXModule):
         burst_cs      = Signal()
         burst_adr     = Signal(len(bus.adr), reset_less=True)
         self.burst_timeout = burst_timeout = WaitTimer(MMAP_DEFAULT_TIMEOUT)
+        self.read_timeout_timer = read_timeout_timer = WaitTimer(read_timeout)
+        self.read_timeout_event = read_timeout_event = Signal()
+        self.read_cancel_event  = read_cancel_event  = Signal()
 
         write_mask = Signal(len(bus.sel))
 
@@ -377,12 +414,38 @@ class LiteSPIMMAP(LiteXModule):
         fsm.act("BURST-DAT",
             cs.eq(1),
             sink.ready.eq(1),
+            read_timeout_timer.wait.eq(1),
             bus.dat_r.eq({"big": sink.data, "little": reverse_bytes(sink.data)}[endianness]),
             If(sink.valid,
                 bus.ack.eq(1),
                 NextValue(burst_adr, burst_adr + 1),
                 NextState("IDLE"),
+            ).Elif(read_timeout_timer.done,
+                response_filter.discard_set.eq(1),
+                NextValue(burst_cs, 0),
+                NextState("READ-TIMEOUT"),
+            ).Elif(~(bus.cyc & bus.stb),
+                response_filter.discard_set.eq(1),
+                NextValue(burst_cs, 0),
+                NextState("READ-CANCEL"),
             )
+        )
+
+        fsm.act("READ-TIMEOUT",
+            cs.eq(0),
+            bus.err.eq(1),
+            read_timeout_event.eq(1),
+            NextValue(burst_cs, 0),
+            If(~(bus.cyc & bus.stb),
+                NextState("IDLE"),
+            )
+        )
+
+        fsm.act("READ-CANCEL",
+            cs.eq(0),
+            read_cancel_event.eq(1),
+            NextValue(burst_cs, 0),
+            NextState("IDLE"),
         )
 
         if with_write:
