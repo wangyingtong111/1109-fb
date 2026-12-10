@@ -578,19 +578,28 @@ class SDPHYDATAR(LiteXModule):
         self.stop     = Signal()
         self.abort    = Signal() # Return to IDLE (Cmd of the armed read failed).
 
+        # CRC16 check result of the last block, valid once the block has been received:
+        # - crc_errors:    one bit per data line, set for each enabled line whose complete CRC16
+        #                  check failed (lines not enabled by the current data width never set).
+        # - crc_incomplete: set when the block ended (last beat or timeout) before all 16 CRC16
+        #                  check beats were sampled, ie the check is missing samples rather than
+        #                  having a determined difference.
+        self.crc_errors     = Signal(len(pads_in.data.i))
+        self.crc_incomplete = Signal()
+
         self.timeout  = CSRStorage(32, reset=int(data_timeout*sys_clk_freq))
 
         # # #
 
-        timeout     = Signal(32)
-        count       = Signal(max=2**len(sink.block_length) + 16) # 1 block + CRC (up to 16 bytes).
-        crc_count   = Signal(max=17)
-        crc_len     = Signal(max=17)
-        crc_correct = Signal()
-        crc_error   = Signal()
-        data_done   = Signal()
-        data_len    = Signal(max=9)
-        data_count  = Signal(16)
+        timeout        = Signal(32)
+        count          = Signal(max=2**len(sink.block_length) + 16) # 1 block + CRC (up to 16 bytes).
+        crc_count      = Signal(max=17)
+        crc_len        = Signal(max=17)
+        crc_error      = Signal()
+        crc_lane_error = Signal(len(pads_in.data.i))
+        data_done      = Signal()
+        data_len       = Signal(max=9)
+        data_count     = Signal(16)
 
         datar_source  = stream.Endpoint([("data", 8)])
         datar_reset   = Signal()
@@ -602,6 +611,8 @@ class SDPHYDATAR(LiteXModule):
             crc16.reset.eq(datar_reset),
             data_done.eq(data_count == 0),
             crc16.enable.eq(datar_valid & ~data_done),
+            # Aggregate status: any enabled line with a failed CRC16 check.
+            crc_error.eq(self.crc_errors != 0),
         ]
 
         self.sync += [
@@ -625,7 +636,8 @@ class SDPHYDATAR(LiteXModule):
             crc_len.eq(2),
             data_len.eq(1),
             datar_valid.eq(datar_1x.converter.sink.valid),
-            crc_correct.eq(crc16.data_pads_out[0] == pads_in.data.i[0]),
+            # Only line 0 is enabled: other lines can not introduce differences.
+            crc_lane_error.eq(crc16.data_pads_out[:1] ^ pads_in.data.i[:1]),
         ]
 
         # SD_PHY_SPEED_4X.
@@ -640,7 +652,7 @@ class SDPHYDATAR(LiteXModule):
                 crc_len.eq(8),
                 data_len.eq(4),
                 datar_valid.eq(datar_4x.converter.sink.valid),
-                crc_correct.eq(crc16.data_pads_out[:4] == pads_in.data.i[:4]),
+                crc_lane_error.eq(crc16.data_pads_out[:4] ^ pads_in.data.i[:4]),
             ]
 
         # SD_PHY_SPEED_8X.
@@ -655,7 +667,7 @@ class SDPHYDATAR(LiteXModule):
                 crc_len.eq(16),
                 data_len.eq(8),
                 datar_valid.eq(datar_8x.converter.sink.valid),
-                crc_correct.eq(crc16.data_pads_out[:8] == pads_in.data.i[:8]),
+                crc_lane_error.eq(crc16.data_pads_out[:8] ^ pads_in.data.i[:8]),
             ]
 
         self.comb += Case(data_width, datar_cases)
@@ -668,7 +680,8 @@ class SDPHYDATAR(LiteXModule):
             If(sink.valid & pads_out.ready,
                 pads_out.clk.eq(1),
                 NextValue(timeout, self.timeout.storage),
-                NextValue(crc_error, 0),
+                NextValue(self.crc_errors, 0),
+                NextValue(self.crc_incomplete, 0),
                 NextValue(datar_reset, 1),
                 NextState("WAIT")
             )
@@ -699,6 +712,11 @@ class SDPHYDATAR(LiteXModule):
                     NextValue(count, count + 1),
                     If(source.last,
                         sink.ready.eq(1),
+                        # All 16 CRC16 check beats must have been sampled for the check to
+                        # be complete; report a missing sample, not a difference.
+                        If(crc_count < 16,
+                            NextValue(self.crc_incomplete, 1),
+                        ),
                         If(sink.last,
                             NextValue(count, 0),
                             NextState("CLK8")
@@ -712,9 +730,7 @@ class SDPHYDATAR(LiteXModule):
             ),
             If(pads_in.valid & data_done & (crc_count < 16),
                 NextValue(crc_count, crc_count + 1),
-                If(~crc_correct,
-                    NextValue(crc_error, 1),
-                )
+                NextValue(self.crc_errors, self.crc_errors | crc_lane_error),
             ),
             # Timeout (frozen while the SD clock is stopped by back-pressure).
             If(~self.stop,
@@ -722,6 +738,9 @@ class SDPHYDATAR(LiteXModule):
             ),
             If(timeout == 0,
                 sink.ready.eq(1),
+                If(crc_count < 16,
+                    NextValue(self.crc_incomplete, 1),
+                ),
                 NextState("TIMEOUT")
             )
         )

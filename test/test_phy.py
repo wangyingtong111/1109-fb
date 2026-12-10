@@ -266,7 +266,185 @@ class TestPHY(unittest.TestCase):
         run_simulation(dut, [stim_gen(dut), check_gen(dut)])
 
     def test_phycrc(self):
-        pass
+        # 4-bit read of one block with valid CRC16s on all lines: no error, complete check.
+        block            = [0x5a, 0xa5, 0x12, 0x34]
+        stream           = self._datar_crc_stream(4, block)
+        statuses, result = self._run_phydatar_crc(4, stream, len(block))
+        self.assertNotIn(SDCARD_STREAM_STATUS_CRCERROR, statuses)
+        self.assertNotIn(SDCARD_STREAM_STATUS_TIMEOUT,  statuses)
+        self.assertEqual(len(statuses), len(block) + 8) # Data + CRC16.
+        self.assertEqual(result["crc_errors"],     0)
+        self.assertEqual(result["crc_incomplete"], 0)
+
+    @staticmethod
+    def _crc16_model(symbols, nlines):
+        # Software model of the gateware CRC16s (polynom 0x1021, MSB first): one CRC per data
+        # line, fed with the pads symbols of the data phase (one symbol per clock).
+        crcs = [0]*nlines
+        for symbol in symbols:
+            for n in range(nlines):
+                inv = ((symbol >> n) & 1) ^ (crcs[n] >> 15)
+                crc = inv
+                for j in range(15):
+                    bit = (crcs[n] >> j) & 1
+                    if (0x1021 >> (j + 1)) & 1:
+                        bit ^= inv
+                    crc |= bit << (j + 1)
+                crcs[n] = crc
+        return crcs
+
+    def _datar_crc_stream(self, width, block, crc_xor=None, crc_beats=16, crc_idle=0b111,
+                          tail=16):
+        # Pads data.i symbols of one block read: idle/start, data, then the CRC16 of each line
+        # (MSB first, optionally truncated to crc_beats and/or corrupted with crc_xor =
+        # {line: mask}), then idle. crc_idle: value of lines 1-3 during the CRC phase in
+        # 1-bit mode.
+        crc_xor = crc_xor or {}
+        if width == 1:
+            data_symbols = [0b1110 | ((byte >> (7 - i)) & 1) for byte in block for i in range(8)]
+            line_symbols = [symbol & 1 for symbol in data_symbols]
+        else:
+            data_symbols = [nibble for byte in block for nibble in (byte >> 4, byte & 0xf)]
+            line_symbols = data_symbols
+        crcs = self._crc16_model(line_symbols, width)
+        for line, mask in crc_xor.items():
+            crcs[line] ^= mask
+        if width == 1:
+            crc_symbols = [(crc_idle << 1) | ((crcs[0] >> (15 - i)) & 1) for i in range(crc_beats)]
+        else:
+            crc_symbols = [sum(((crcs[n] >> (15 - i)) & 1) << n for n in range(width))
+                           for i in range(crc_beats)]
+        start = 0b1110 if width == 1 else 0b0000
+        return [0xf]*4 + [start] + data_symbols + crc_symbols + [0xf]*tail
+
+    def _run_phydatar_crc(self, width, stream, block_length, data_timeout=200e-6,
+                          stop_valid=False):
+        # Read of one block, returns (source statuses, check result). The result is sampled 2
+        # sys clocks after the block's end (sink.ready): it must already be final.
+        data_width = Signal(2, reset={1: SD_PHY_SPEED_1X, 4: SD_PHY_SPEED_4X}[width])
+        dut        = SDPHYDATAR(_sdpads_layout(4), data_width, 1e6, data_timeout)
+        statuses   = []
+        result     = {}
+
+        def sink_gen():
+            yield dut.pads_out.ready.eq(1)
+            yield dut.sink.block_length.eq(block_length)
+            yield dut.sink.last.eq(1)
+            yield dut.sink.valid.eq(1)
+            for _ in range(4096):
+                if (yield dut.sink.ready):
+                    break
+                yield
+            yield dut.sink.valid.eq(0)
+            yield
+            yield
+            result["crc_errors"]     = (yield dut.crc_errors)
+            result["crc_incomplete"] = (yield dut.crc_incomplete)
+
+        def card_gen():
+            yield dut.pads_in.data.i.eq(0b1111)
+            for _ in range(8):
+                yield
+            yield dut.pads_in.valid.eq(1)
+            for symbol in stream:
+                yield dut.pads_in.data.i.eq(symbol)
+                yield
+            if stop_valid:
+                yield dut.pads_in.valid.eq(0)
+
+        def source_gen():
+            yield dut.source.ready.eq(1)
+            for _ in range(4096):
+                if (yield dut.source.valid):
+                    statuses.append((yield dut.source.status))
+                yield
+
+        run_simulation(dut, [sink_gen(), card_gen(), source_gen()])
+        return statuses, result
+
+    def test_phydatar_crc_per_line_errors(self):
+        # Same number of CRC16 bit errors landing on one vs two lines: the aggregate status
+        # reports a block (CRC) error in both cases while crc_errors identifies exactly the
+        # lines whose complete check failed.
+        block = [0x5a, 0xa5, 0x12, 0x34]
+        for crc_xor, crc_errors in [
+            ({0: 0x0840},           0b0001), # 2 errors on line 0.
+            ({0: 0x0800, 2: 0x0040}, 0b0101), # 1 error on line 0, 1 on line 2.
+        ]:
+            stream           = self._datar_crc_stream(4, block, crc_xor=crc_xor)
+            statuses, result = self._run_phydatar_crc(4, stream, len(block))
+            self.assertIn(SDCARD_STREAM_STATUS_CRCERROR, statuses)
+            self.assertEqual(result["crc_errors"],     crc_errors)
+            self.assertEqual(result["crc_incomplete"], 0)
+
+    def test_phydatar_crc_incomplete(self):
+        # Block whose CRC16 is cut one check beat short (card stops after 15 of the 16 check
+        # beats): the read times out with an incomplete check, distinct from a complete check
+        # with a determined difference (crc_errors stays 0, no CRCERROR status).
+        block            = [0x5a, 0xa5, 0x12, 0x34]
+        stream           = self._datar_crc_stream(4, block, crc_beats=15, tail=0)
+        statuses, result = self._run_phydatar_crc(4, stream, len(block), stop_valid=True)
+        self.assertIn(SDCARD_STREAM_STATUS_TIMEOUT, statuses)
+        self.assertNotIn(SDCARD_STREAM_STATUS_CRCERROR, statuses)
+        self.assertEqual(result["crc_errors"],     0)
+        self.assertEqual(result["crc_incomplete"], 1)
+
+    def test_phydatar_crc_disabled_lines(self):
+        # 1-bit read with lines 1-3 driven low during the CRC phase: lines not enabled by the
+        # current data width must not introduce differences.
+        block            = [0x5a, 0xa5, 0x12, 0x34]
+        stream           = self._datar_crc_stream(1, block, crc_idle=0b000)
+        statuses, result = self._run_phydatar_crc(1, stream, len(block))
+        self.assertNotIn(SDCARD_STREAM_STATUS_CRCERROR, statuses)
+        self.assertNotIn(SDCARD_STREAM_STATUS_TIMEOUT,  statuses)
+        self.assertEqual(result["crc_errors"],     0)
+        self.assertEqual(result["crc_incomplete"], 0)
+
+    def test_phydatar_crc_no_residue(self):
+        # 2-block read with a CRC16 error on the first block only: the second block's complete
+        # success must not be padded by the previous block's result.
+        data_width = Signal(2, reset=SD_PHY_SPEED_4X)
+        dut        = SDPHYDATAR(_sdpads_layout(4), data_width, 1e6, 200e-6)
+        blocks     = [
+            self._datar_crc_stream(4, [0x5a]*4, crc_xor={1: 0xffff}),
+            self._datar_crc_stream(4, [0xa5]*4),
+        ]
+        results    = []
+
+        def sink_gen():
+            yield dut.pads_out.ready.eq(1)
+            yield dut.sink.block_length.eq(4)
+            yield dut.sink.valid.eq(1)
+            for last in [0, 1]:
+                yield dut.sink.last.eq(last)
+                for _ in range(4096):
+                    if (yield dut.sink.ready):
+                        # Sample the block's result before the re-arm of the next block
+                        # clears it (crc_incomplete is registered on this edge).
+                        crc_errors = (yield dut.crc_errors)
+                        yield
+                        results.append((crc_errors, (yield dut.crc_incomplete)))
+                        break
+                    yield
+            yield dut.sink.valid.eq(0)
+
+        def card_gen():
+            yield dut.pads_in.data.i.eq(0b1111)
+            for _ in range(8):
+                yield
+            yield dut.pads_in.valid.eq(1)
+            for block in blocks:
+                for symbol in block:
+                    yield dut.pads_in.data.i.eq(symbol)
+                    yield
+
+        def source_gen():
+            yield dut.source.ready.eq(1)
+            for _ in range(4096):
+                yield
+
+        run_simulation(dut, [sink_gen(), card_gen(), source_gen()])
+        self.assertEqual(results, [(0b0010, 0), (0, 0)])
 
     def _run_phydataw(self, busy_cycles):
         # Write one 1-byte block; the card answers with an accepted CRC status token then holds

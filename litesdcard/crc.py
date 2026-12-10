@@ -75,5 +75,10 @@ class CRC16(LiteXModule):
             cases[i] = [
                 data_pads_out[n].eq(crcs[n].crc[16-1-i]) for n in range(len(data_pads_out))
             ]
+        # Keep the module latch-free when count points past the last CRC bit (ex: receive
+        # checker saturating its count at 16 once all the check beats have been sampled).
+        cases["default"] = [
+            data_pads_out[n].eq(0) for n in range(len(data_pads_out))
+        ]
 
         self.comb += Case(count, cases)
