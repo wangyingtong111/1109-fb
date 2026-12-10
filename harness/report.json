@@ -1,0 +1,72 @@
+{
+  "checks": [
+    {
+      "label": "collision_two_zero_sources:status",
+      "ok": true
+    },
+    {
+      "label": "collision_two_zero_sources:kernel",
+      "ok": true
+    },
+    {
+      "label": "valid_then_target_overflow:status",
+      "ok": true
+    },
+    {
+      "label": "valid_then_target_overflow:kernel",
+      "ok": true
+    },
+    {
+      "label": "status:fan_out_same_source",
+      "ok": true
+    },
+    {
+      "label": "status:collision",
+      "ok": true
+    },
+    {
+      "label": "status:bad_source",
+      "ok": true
+    },
+    {
+      "label": "status:bad_target",
+      "ok": true
+    },
+    {
+      "label": "status:valid",
+      "ok": true
+    },
+    {
+      "label": "batch:0:status",
+      "ok": true
+    },
+    {
+      "label": "batch:1:status",
+      "ok": true
+    },
+    {
+      "label": "batch:7:status",
+      "ok": true
+    },
+    {
+      "label": "batch:42:status",
+      "ok": true
+    },
+    {
+      "label": "batch:199:status",
+      "ok": true
+    },
+    {
+      "label": "batch:reorder_invariance",
+      "ok": true
+    }
+  ],
+  "passed": 15,
+  "failed": 0,
+  "elapsed_seconds": 4.712439599999925,
+  "within_time_budget": true,
+  "batch_size": 200,
+  "total_evidence_bytes": 3524,
+  "evidence_within_limit": true,
+  "per_application_evidence_independent_of_untouched": true
+}

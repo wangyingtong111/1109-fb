@@ -1,0 +1,6 @@
+name = "calibration"
+
+defaultTargets = ["Calibration"]
+
+[[lean_lib]]
+name = "Calibration"
