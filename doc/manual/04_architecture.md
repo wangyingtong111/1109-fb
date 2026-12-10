@@ -83,6 +83,12 @@ The status element answers with the fields below.
 | `bus_error` | 1 | The bus misbehaved: not free, stretch timeout, arbitration lost |
 | `unfinished_tx` | 1 | 4 bytes written, the PHY waits for the next element |
 | `unfinished_rx` | 1 | 4 bytes read, the PHY waits for the next element |
+| `stage` | 4 | Furthest phase reached: address, write/read data, STOP or bus failure |
+| `error` | 3 | Classified result: address/data NACK, bus error, arbitration, timeout |
+| `addr` | 7 | Target address used by this status element |
+| `seq` | 4 | Rolling sequence in status-FIFO order |
+| `tx_acked` | 3 | Write data bytes ACKed in this chunk (0-4) |
+| `rx_count` | 3 | Read data bytes received in this chunk (0-4) |
 
 The two lengths decide the shape of the transaction. The table below lists the four shapes; the
 PHY chooses the R/W bit of the address byte from them.

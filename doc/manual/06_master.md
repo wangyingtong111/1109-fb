@@ -10,10 +10,10 @@ FIFO depths and the interrupt. Each write of the data register sends one element
 | Item | Value |
 |-------------------|-------------------------------------------------------------------------------|
 | Class | `LiteI2CMaster` (`litei2c/core/master.py`), built by `LiteI2C` with `with_master=True` |
-| Registers | `active`, `settings`, `addr`, `rxtx`, `status`; `speed_mode` in the PHY |
+| Registers | `active`, `settings`, `addr`, `rxtx`, `status`, `result`; `speed_mode` in the PHY |
 | Element | `rxtx` write: data, with the `addr` and `settings` values of that moment |
 | Status element | `status` fields and `rxtx` read, which pops it |
-| FIFOs | TX and RX, depth 1 by default (`i2c_master_tx_fifo_depth`, `i2c_master_rx_fifo_depth`) |
+| FIFOs | TX and RX, depth 1 by default; `i2c_master_rx_fifo_depth=4` retains four results |
 | Interrupt | Optional, when a status element arrives (`with_irq`) |
 | Bus ownership | `active` requests the bus from the crossbar and holds it |
 | Status | See [status](#intro-status) |
@@ -33,9 +33,11 @@ core, then `master_` or `phy_`: `i2c_master_rxtx` for a core named `i2c`. The of
 | `master_addr` | 7 | Read-write | 7-bit target address of the next elements |
 | `master_rxtx` | 32 | Write, read | Write: push one element. Read: pop one status element |
 | `master_status` | 18 | Read-only | FIFO flags and fields of the oldest status element |
+| `master_result` | 29 | Read-only | Packed stage, classification, address, sequence and byte counts of the oldest result |
 
 The fields of `settings` and `status` are listed below. They map one to one onto the element and
-the status element of [Architecture](#arch-element).
+the status element of [Architecture](#arch-element). `master_result` presents the same head
+record as compact fields; reading it does not pop the RX FIFO.
 
 | Register | Field | Bits | Meaning |
 |-------------|---------------------|------:|-------------------------------------------------|
@@ -44,10 +46,15 @@ the status element of [Architecture](#arch-element).
 | | `recover` | 16 | Run a bus recovery |
 | `status` | `tx_ready` | 0 | The TX FIFO accepts an element |
 | | `rx_ready` | 1 | A status element waits in the RX FIFO |
+| | `seq` | 5:2 | Rolling sequence of the head result |
 | | `nack` | 8 | Transaction failed: NACK or bus error |
 | | `bus_error` | 9 | The bus misbehaved |
+| | `stage` | 12:10 | Phase reached: 2 address, 3 write data, 4 read data, 6 STOP, 7 bus |
+| | `error` | 15:13 | Failure class: 1 address NACK, 2 write-data NACK, 4 bus error, 5 arbitration, 6 timeout |
 | | `tx_unfinished` | 16 | 4 bytes written, the next element is expected |
 | | `rx_unfinished` | 17 | 4 bytes read, the next element is expected |
+| | `tx_acked` | 20:18 | Transmit data bytes ACKed in this chunk (0-4) |
+| | `rx_count` | 23:21 | Receive data bytes returned in this chunk (0-4) |
 
 ## One transaction step by step {#master-transaction}
 
@@ -59,8 +66,10 @@ affect the elements already pushed. Software runs a transaction in the following
 2. Write `addr` with the 7-bit address and `settings` with the lengths.
 3. Wait for `status.tx_ready`, then write the bytes to send to `rxtx`. Without bytes to send
    (a read or a probe), write any value: the write is what starts the transaction.
-4. Wait for `status.rx_ready`. The other fields of `status` now describe the transaction.
-5. Read `rxtx`: it returns the bytes read and pops the status element.
+4. Wait for `status.rx_ready`. The other fields of `status`, or the compact `result` register,
+   now describe the reached phase, failure class and confirmed byte range.
+5. Read `rxtx`: it returns the bytes read and pops the status element. Reading `result` first
+   is useful after a failure and does not change the FIFO head.
 6. Repeat from step 2 for the next transaction, or write 0 to `active` to release the bus.
 
 The figure below shows the register read of a target: one byte to set the register pointer, then
@@ -72,6 +81,36 @@ write-then-read, and the PHY answers with one status element.](master_seq.svg)
 The status fields other than `tx_ready` and `rx_ready` show the head of the RX FIFO. They are
 valid only while `rx_ready` is 1, and they change when software reads `rxtx`. Read `status` first,
 then `rxtx`.
+
+## Result records and byte ranges {#master-results}
+
+Every status element is a result record. In addition to the existing `nack`, `bus_error` and
+unfinished flags, it carries:
+
+| Field | Meaning |
+|-------------------|---------------------------------------------------------------|
+| `stage` | Furthest protocol phase reached by this chunk (`0` idle, `1` START, `2` address, `3` write data, `4` read data, `5` repeated START, `6` STOP, `7` bus failure) |
+| `error` | Classification (`0` ok, `1` address NACK, `2` write-data NACK, `3` read-data NACK, `4` bus error, `5` arbitration loss, `6` timeout, `7` other NACK) |
+| `addr` | Seven-bit address used by the record |
+| `seq` | Rolling sequence of the status element in FIFO order |
+| `tx_acked` | Number of transmit data bytes for which the target returned ACK in this chunk; the address ACK is not counted |
+| `rx_count` | Number of receive data bytes shifted into this chunk (0 to 4) |
+
+The range is sequential and zero-based. An address NACK has `stage=address`,
+`error=address_nack` and both byte counts zero: the transfer never reached a data phase. If the
+target ACKs the first write byte and NACKs the second, the record has `stage=write_data`,
+`error=write_data_nack` and `tx_acked=1`; byte 0 is confirmed and byte 1 is the rejected byte. A
+bus failure after a completed data phase keeps the previously confirmed count and reports
+`stage=bus` with `error=bus_error`.
+
+`master_status` exposes the same head fields while preserving the existing bit offsets;
+`master_result` packs the full four-bit `stage`, seven-bit `addr` and all counters in one read.
+Neither read pops the FIFO. The records stay stable while software stops reading for several
+system cycles. With `i2c_master_rx_fifo_depth=4`, four completed records are retained in order;
+when the RX FIFO is full, its sink `ready` is low and the PHY status handshake applies backpressure
+instead of overwriting an old record. A long pause does not increase the fixed FIFO storage. Each
+chunk of a transfer longer than four bytes is a separate record with its own byte count and the
+corresponding unfinished flag.
 
 ## The FIFO contract {#master-fifo}
 

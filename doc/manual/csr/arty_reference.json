@@ -97,6 +97,14 @@
       "values": []
      },
      {
+      "description": "Rolling sequence of the head result.",
+      "name": "seq",
+      "offset": 2,
+      "reset": 0,
+      "size": 4,
+      "values": []
+     },
+     {
       "description": "Transfer not acknowledged (address or data NACK), also set with bus_error.",
       "name": "nack",
       "offset": 8,
@@ -113,6 +121,88 @@
       "values": []
      },
      {
+      "description": "Protocol phase reached by the head result.",
+      "name": "stage",
+      "offset": 10,
+      "reset": 0,
+      "size": 3,
+      "values": [
+       [
+        "0",
+        "idle"
+       ],
+       [
+        "1",
+        "start"
+       ],
+       [
+        "2",
+        "address"
+       ],
+       [
+        "3",
+        "write_data"
+       ],
+       [
+        "4",
+        "read_data"
+       ],
+       [
+        "5",
+        "repeated_start"
+       ],
+       [
+        "6",
+        "stop"
+       ],
+       [
+        "7",
+        "bus"
+       ]
+      ]
+     },
+     {
+      "description": "Classified failure of the head result.",
+      "name": "error",
+      "offset": 13,
+      "reset": 0,
+      "size": 3,
+      "values": [
+       [
+        "0",
+        "none"
+       ],
+       [
+        "1",
+        "address_nack"
+       ],
+       [
+        "2",
+        "write_data_nack"
+       ],
+       [
+        "3",
+        "read_data_nack"
+       ],
+       [
+        "4",
+        "bus_error"
+       ],
+       [
+        "5",
+        "arbitration_lost"
+       ],
+       [
+        "6",
+        "timeout"
+       ],
+       [
+        "7",
+        "nack"
+       ]
+      ]
+     },
+     {
       "description": "Another tx transfer is expected.",
       "name": "tx_unfinished",
       "offset": 16,
@@ -127,12 +217,28 @@
       "reset": 0,
       "size": 1,
       "values": []
+     },
+     {
+      "description": "Transmit data bytes acknowledged in the head chunk (0-4).",
+      "name": "tx_acked",
+      "offset": 18,
+      "reset": 0,
+      "size": 3,
+      "values": []
+     },
+     {
+      "description": "Receive data bytes returned in the head chunk (0-4).",
+      "name": "rx_count",
+      "offset": 21,
+      "reset": 0,
+      "size": 3,
+      "values": []
      }
     ],
     "name": "master_status",
     "offset": 20,
     "reset": null,
-    "size": 18
+    "size": 24
    },
    {
     "access": "ro",
@@ -187,6 +293,104 @@
     "offset": 32,
     "reset": 0,
     "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "Compact transaction result record at the RX FIFO head.",
+    "fields": [
+     {
+      "description": "Protocol phase reached by the result.",
+      "name": "stage",
+      "offset": 0,
+      "reset": 0,
+      "size": 4,
+      "values": []
+     },
+     {
+      "description": "Classified transfer result.",
+      "name": "error",
+      "offset": 4,
+      "reset": 0,
+      "size": 3,
+      "values": []
+     },
+     {
+      "description": "Acknowledged transmit bytes in this chunk.",
+      "name": "tx_acked",
+      "offset": 7,
+      "reset": 0,
+      "size": 3,
+      "values": []
+     },
+     {
+      "description": "Received bytes in this chunk.",
+      "name": "rx_count",
+      "offset": 10,
+      "reset": 0,
+      "size": 3,
+      "values": []
+     },
+     {
+      "description": "Target address of the result.",
+      "name": "addr",
+      "offset": 13,
+      "reset": 0,
+      "size": 7,
+      "values": []
+     },
+     {
+      "description": "Rolling result sequence.",
+      "name": "seq",
+      "offset": 20,
+      "reset": 0,
+      "size": 4,
+      "values": []
+     },
+     {
+      "description": "Transfer not acknowledged.",
+      "name": "nack",
+      "offset": 24,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "Bus error.",
+      "name": "bus_error",
+      "offset": 25,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "Another transmit chunk is expected.",
+      "name": "tx_unfinished",
+      "offset": 26,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "Another receive chunk is expected.",
+      "name": "rx_unfinished",
+      "offset": 27,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "A result is available at the RX FIFO head.",
+      "name": "valid",
+      "offset": 28,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     }
+    ],
+    "name": "master_result",
+    "offset": 36,
+    "reset": null,
+    "size": 29
    }
   ]
  },

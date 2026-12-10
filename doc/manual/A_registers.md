@@ -41,10 +41,11 @@ Bank `i2cmaster`.
 | `master_settings` | `0x0008` | 17 | rw | I2C transfer settings Reset `0x0`. |
 | `master_addr` | `0x000c` | 7 | rw | 7-bit address of the target, sent with the next element written to `master_rxtx`. Reset `0x0`. |
 | `master_rxtx` | `0x0010` | 32 | rw | Read/write register (a read has a side effect: it pops the RX FIFO). Write: push one element into the TX FIFO, with up to 4 data bytes (the first byte on the bus in the most significant byte used) and the current `master_settings` and `master_addr`; check `tx_ready` first. Read: pop one status element from the RX FIFO; the last byte received is in bits 7:0. |
-| `master_status` | `0x0014` | 18 | ro | See the fields below. |
+| `master_status` | `0x0014` | 24 | ro | See the fields below. |
 | `master_ev_` `status` | `0x0018` | 1 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
 | `master_ev_` `pending` | `0x001c` | 1 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
 | `master_ev_` `enable` | `0x0020` | 1 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
+| `master_result` | `0x0024` | 29 | ro | Compact transaction result record at the RX FIFO head. |
 
 Fields of `master_settings`:
 
@@ -60,7 +61,28 @@ Fields of `master_status`:
 |------------------------|---------|------------------------------------------------------|
 | `tx_ready` | 0 | TX FIFO is not full. |
 | `rx_ready` | 1 | RX FIFO is not empty. |
+| `seq` | 5:2 | Rolling sequence of the head result. |
 | `nack` | 8 | Transfer not acknowledged (address or data NACK), also set with bus_error. |
 | `bus_error` | 9 | I2C bus error on transfer. |
+| `stage` | 12:10 | Protocol phase reached by the head result. |
+| `error` | 15:13 | Classified failure of the head result. |
 | `tx_unfinished` | 16 | Another tx transfer is expected. |
 | `rx_unfinished` | 17 | Another rx transfer is expected. |
+| `tx_acked` | 20:18 | Transmit data bytes acknowledged in the head chunk (0-4). |
+| `rx_count` | 23:21 | Receive data bytes returned in the head chunk (0-4). |
+
+Fields of `master_result`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `stage` | 3:0 | Protocol phase reached by the result. |
+| `error` | 6:4 | Classified transfer result. |
+| `tx_acked` | 9:7 | Acknowledged transmit bytes in this chunk. |
+| `rx_count` | 12:10 | Received bytes in this chunk. |
+| `addr` | 19:13 | Target address of the result. |
+| `seq` | 23:20 | Rolling result sequence. |
+| `nack` | 24 | Transfer not acknowledged. |
+| `bus_error` | 25 | Bus error. |
+| `tx_unfinished` | 26 | Another transmit chunk is expected. |
+| `rx_unfinished` | 27 | Another receive chunk is expected. |
+| `valid` | 28 | A result is available at the RX FIFO head. |

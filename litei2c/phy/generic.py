@@ -110,6 +110,12 @@ class LiteI2CPHYCore(LiteXModule):
 
         tx_done = Signal()
 
+        result_stage = Signal(4, reset=I2CStage.IDLE)
+        result_error = Signal(3)
+        result_addr  = Signal(7)
+        result_seq   = Signal(4)
+        tx_acked     = Signal(3)
+
         # Data Shift Registers.
 
         sr_addr = Signal(7)
@@ -141,6 +147,24 @@ class LiteI2CPHYCore(LiteXModule):
         arbitration_lost  = Signal()
         self.comb += arbitration_lost.eq(clkgen.rx & arbitration_check & sda_oe & sda_o & ~sda_i)
 
+        self.comb += If(arbitration_error,
+                result_error.eq(I2CResultError.ARBITRATION_LOST),
+            ).Elif(timeout_error,
+                result_error.eq(I2CResultError.TIMEOUT),
+            ).Elif(bus_error,
+                result_error.eq(I2CResultError.BUS_ERROR),
+            ).Elif(nack & (result_stage == I2CStage.ADDRESS),
+                result_error.eq(I2CResultError.ADDRESS_NACK),
+            ).Elif(nack & (result_stage == I2CStage.WRITE_DATA),
+                result_error.eq(I2CResultError.WRITE_DATA_NACK),
+            ).Elif(nack & (result_stage == I2CStage.READ_DATA),
+                result_error.eq(I2CResultError.READ_DATA_NACK),
+            ).Elif(nack,
+                result_error.eq(I2CResultError.NACK),
+            ).Else(
+                result_error.eq(I2CResultError.NONE),
+            )
+
         sync += If(sr_out_load,
             sr_out.eq(sink.data << (len(sink.data) - len_tx_capped * 8)),
         )
@@ -155,6 +179,9 @@ class LiteI2CPHYCore(LiteXModule):
             NextValue(nack, 0),
             NextValue(bus_error, 0),
             NextValue(tx_done, 0),
+            NextValue(result_stage, I2CStage.IDLE),
+            NextValue(tx_acked, 0),
+            NextValue(bytes_recv, 0),
             # Wait for CS and a CMD from the Core.
             If(active & sink.valid,
                 # Start XFER.
@@ -163,6 +190,8 @@ class LiteI2CPHYCore(LiteXModule):
                 ).Else(
                     NextValue(nack, 1),
                     NextValue(bus_error, 1),
+                    NextValue(result_stage, I2CStage.BUS),
+                    NextValue(result_addr, sink.addr),
                     NextState("XFER-END"),
                 )
             ),
@@ -178,6 +207,8 @@ class LiteI2CPHYCore(LiteXModule):
             sda_o.eq(0),
             NextValue(sr_addr, sink.addr),
             NextValue(sr_cnt, 0),
+            NextValue(result_addr, sink.addr),
+            NextValue(result_stage, I2CStage.START),
             If(clkgen.rx,
                 NextState("START-HOLD"),
             ),
@@ -204,6 +235,7 @@ class LiteI2CPHYCore(LiteXModule):
             sda_oe.eq(1),
             sda_o.eq(sr_addr[-1]),
             arbitration_check.eq(1),
+            NextValue(result_stage, I2CStage.ADDRESS),
 
             If(clkgen.tx,
                If(sr_cnt == 6,
@@ -214,6 +246,7 @@ class LiteI2CPHYCore(LiteXModule):
                 ),
             ),
             If(arbitration_lost,
+                NextValue(result_stage, I2CStage.ADDRESS),
                 NextState("ARBITRATION-LOST"),
             ),
         )
@@ -236,6 +269,7 @@ class LiteI2CPHYCore(LiteXModule):
                 NextState("ADDR-ACK"),
             ),
             If(arbitration_lost,
+                NextValue(result_stage, I2CStage.ADDRESS),
                 NextState("ARBITRATION-LOST"),
             ),
         )
@@ -244,6 +278,7 @@ class LiteI2CPHYCore(LiteXModule):
             # Generate Clk.
             clkgen.en.eq(1),
             sda_oe.eq(0),
+            NextValue(result_stage, I2CStage.ADDRESS),
             
 
             If(clkgen.rx,
@@ -265,6 +300,8 @@ class LiteI2CPHYCore(LiteXModule):
             clkgen.en.eq(1),
             NextValue(sr_cnt, 0),
             NextValue(bytes_send, 0),
+            NextValue(tx_acked, 0),
+            NextValue(result_stage, I2CStage.WRITE_DATA),
             sr_out_load.eq(1),
             If(clkgen.tx,
                 NextState("TX"),
@@ -276,6 +313,7 @@ class LiteI2CPHYCore(LiteXModule):
             clkgen.en.eq(1),
             sr_out_en.eq(1),
             arbitration_check.eq(1),
+            NextValue(result_stage, I2CStage.WRITE_DATA),
 
             # Data Out Shift.
             If(clkgen.tx,
@@ -289,6 +327,7 @@ class LiteI2CPHYCore(LiteXModule):
                 ),
             ),
             If(arbitration_lost,
+                NextValue(result_stage, I2CStage.WRITE_DATA),
                 NextState("ARBITRATION-LOST"),
             ),
         )
@@ -298,12 +337,14 @@ class LiteI2CPHYCore(LiteXModule):
             clkgen.en.eq(1),
             sr_out_en.eq(0),
             sda_oe.eq(0),
+            NextValue(result_stage, I2CStage.WRITE_DATA),
             
 
             If(clkgen.rx,
                If(sda_i,
                      NextState("NACK-ERROR"),
                 ).Else(
+                    NextValue(tx_acked, bytes_send),
                     If((bytes_send == 4) & (sink.len_tx > 4),
                         NextState("TX-PRE-WAIT"),
                     ).Elif(bytes_send < sink.len_tx,
@@ -356,6 +397,11 @@ class LiteI2CPHYCore(LiteXModule):
             clkgen.keep_low.eq(1),
             NextValue(tx_done, 0),
             If(active & sink.valid,
+                If(result_seq == 15,
+                    NextValue(result_seq, 0),
+                ).Else(
+                    NextValue(result_seq, result_seq + 1),
+                ),
                NextState("PRE-TX"),
             ),
         )
@@ -378,6 +424,7 @@ class LiteI2CPHYCore(LiteXModule):
         fsm.act("REPEATED-START-1",
             # Generate Clk.
             clkgen.en.eq(1),
+            NextValue(result_stage, I2CStage.REPEATED_START),
             
             If(clkgen.tx,
                 NextState("REPEATED-START-2"),
@@ -390,10 +437,12 @@ class LiteI2CPHYCore(LiteXModule):
             sda_oe.eq(1),
             sda_o.eq(1),
             arbitration_check.eq(1),
+            NextValue(result_stage, I2CStage.REPEATED_START),
             If(clkgen.rx,
                 NextState("REPEATED-START-SETUP"),
             ),
             If(arbitration_lost,
+                NextValue(result_stage, I2CStage.REPEATED_START),
                 NextState("ARBITRATION-LOST"),
             ),
         )
@@ -416,6 +465,7 @@ class LiteI2CPHYCore(LiteXModule):
             NextValue(sr_cnt, 0),
             NextValue(bytes_recv, 0),
             NextValue(sr_in, 0),
+            NextValue(result_stage, I2CStage.READ_DATA),
             If(clkgen.tx,
                 NextState("RX"),
             ),
@@ -424,6 +474,7 @@ class LiteI2CPHYCore(LiteXModule):
         fsm.act("RX",
             # Generate Clk.
             clkgen.en.eq(1),
+            NextValue(result_stage, I2CStage.READ_DATA),
 
             If(clkgen.rx,
                 NextValue(sr_cnt, sr_cnt + 1),
@@ -440,6 +491,7 @@ class LiteI2CPHYCore(LiteXModule):
         fsm.act("RX-PRE-ACK",
             # Generate Clk.
             clkgen.en.eq(1),
+            NextValue(result_stage, I2CStage.READ_DATA),
 
             If(clkgen.tx,
                 If(bytes_recv < sink.len_rx,
@@ -455,6 +507,7 @@ class LiteI2CPHYCore(LiteXModule):
             clkgen.en.eq(1),
             sda_oe.eq(1),
             sda_o.eq(0),
+            NextValue(result_stage, I2CStage.READ_DATA),
             
 
             If(clkgen.tx,
@@ -474,12 +527,14 @@ class LiteI2CPHYCore(LiteXModule):
             sda_oe.eq(1),
             sda_o.eq(1),
             arbitration_check.eq(1),
+            NextValue(result_stage, I2CStage.READ_DATA),
             
 
             If(clkgen.tx,
                 NextState("STOP"),
             ),
             If(arbitration_lost,
+                NextValue(result_stage, I2CStage.READ_DATA),
                 NextState("ARBITRATION-LOST"),
             ),
         )
@@ -502,6 +557,11 @@ class LiteI2CPHYCore(LiteXModule):
             clkgen.en.eq(0),
             clkgen.keep_low.eq(1),
             If(active & sink.valid,
+                If(result_seq == 15,
+                    NextValue(result_seq, 0),
+                ).Else(
+                    NextValue(result_seq, result_seq + 1),
+                ),
                 NextState("PRE-RX"),
             ),
         )
@@ -522,6 +582,9 @@ class LiteI2CPHYCore(LiteXModule):
             clkgen.en.eq(1),
             sda_oe.eq(1),
             sda_o.eq(0),
+            If(~nack,
+                NextValue(result_stage, I2CStage.STOP),
+            ),
             If(clkgen.rx,
                 NextState("STOP-SETUP"),
             )
@@ -569,6 +632,9 @@ class LiteI2CPHYCore(LiteXModule):
             sda_o.eq(1),
             NextValue(bus_error, xfer_bus_error),
             NextValue(nack, nack | xfer_bus_error),
+            If(xfer_bus_error & (result_stage == I2CStage.STOP),
+                NextValue(result_stage, I2CStage.BUS),
+            ),
             # Send Status/Data to Core.
             NextState("SEND-STATUS-DATA"),
         )
@@ -624,6 +690,11 @@ class LiteI2CPHYCore(LiteXModule):
         sync += If(transfer_starting,
             timeout_error.eq(0),
             arbitration_error.eq(0),
+            If(result_seq == 15,
+                result_seq.eq(0),
+            ).Else(
+                result_seq.eq(result_seq + 1),
+            ),
         ).Else(
             If(clkgen.timeout,
                 timeout_error.eq(1),
@@ -632,3 +703,14 @@ class LiteI2CPHYCore(LiteXModule):
                 arbitration_error.eq(1),
             ),
         )
+
+        # Diagnostic result fields are sampled with the existing status beat. They are
+        # observation-only: they do not add FSM states or handshake cycles.
+        self.comb += [
+            source.stage.eq(result_stage),
+            source.error.eq(result_error),
+            source.addr.eq(result_addr),
+            source.seq.eq(result_seq),
+            source.tx_acked.eq(tx_acked),
+            source.rx_count.eq(bytes_recv),
+        ]

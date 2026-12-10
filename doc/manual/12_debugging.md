@@ -13,7 +13,8 @@ up in the status of the first element, so the registers come before a logic anal
    core in the `csr.csv` (`<name>_phy_speed_mode`, `<name>_master_*`; `i2cmaster_` by default,
    `i2c_` on the GMM-7550).
 2. Read `master_status` with nothing in flight: `tx_ready` set and `rx_ready` clear is the idle
-   state; the other fields mean something only while `rx_ready` is 1.
+   state; the other fields mean something only while `rx_ready` is 1. For a failed sequence,
+   read `master_result` for the phase, classification and confirmed byte range without popping.
 3. Probe one address from the host and read the status of that element
    ([Talking to the bus from the host](#debug-host)).
 4. Change one thing at a time: the address, the speed, the length of the element.
@@ -79,6 +80,23 @@ with `nack`, and `0x303` with `nack` and `bus_error`. A status of `0x1` means th
 arrived: the element is in progress, or `master_active` is 0. A register read of a target is
 the same sequence with `master_settings` set to `0x101` (`len_tx=1`, `len_rx=1`) and the register
 number written to `master_rxtx`; the value is in bits 7:0 of the second read.
+
+For several close accesses, read `master_result` while `rx_ready` is set. It is a non-destructive
+view of the oldest queued record; repeated reads return the same record until `master_rxtx` is read
+to pop it. A four-deep RX FIFO (`i2c_master_rx_fifo_depth=4`) keeps four records in order, and a
+full FIFO applies backpressure to the PHY instead of replacing an old report. The three typical failure
+shapes decode as follows:
+
+| Bus observation | `stage` | `error` | `tx_acked` | Flags |
+|----------------|--------:|--------:|-----------:|-------|
+| Address `0x51` has no target (`ADDR 0x51 W` then STOP) | `2` address | `1` address NACK | `0` | `nack=1`, `bus_error=0` |
+| `0x50` ACKs byte 0 and NACKs byte 1 of a two-byte write | `3` write data | `2` write-data NACK | `1` | `nack=1`, `bus_error=0` |
+| One byte is ACKed, then SDA remains low after STOP release | `7` bus | `4` bus error | `1` | `nack=1`, `bus_error=1` |
+
+The byte range is `0..tx_acked-1` for a write chunk and `0..rx_count-1` for a read chunk. Thus an
+address failure has an empty data range, and a data NACK after one ACK preserves the confirmed byte
+instead of reporting the whole transfer as unconfirmed. Pop each record with `master_rxtx` to walk
+a queued sequence; the same read also returns the received data word.
 
 ## Probing with LiteScope {#debug-litescope}
 

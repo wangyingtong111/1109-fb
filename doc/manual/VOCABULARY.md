@@ -17,7 +17,7 @@ Project-specific writing rules, completing the generic `STYLE.md` of the manual 
 - *an element* is one element of the core-to-PHY stream (`data`, `addr`, `len_tx`, `len_rx`,
   `recover`): one transaction, or one *chunk* of up to 4 bytes of a longer one. *a status
   element* is the element the PHY returns for each element (`data`, `nack`, `bus_error`,
-  `unfinished_tx`, `unfinished_rx`).
+  `unfinished_tx`, `unfinished_rx`, `stage`, `error`, `addr`, `seq`, `tx_acked`, `rx_count`).
 - *register* in prose, never "CSR", except for the bus name "CSR bus". The registers inside an
   I2C device (an EEPROM, a sensor) are *device registers*.
 - *the bit-banged core* is `I2CMaster` of `litex/soc/cores/bitbang.py`; *the Wishbone core* is

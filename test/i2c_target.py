@@ -46,14 +46,18 @@ class I2CTarget:
     stretch : int
         Clock cycles the target holds SCL low after each ACK/NACK bit (0: no clock stretching).
     """
-    def __init__(self, pads, addr=0x50, mem=None, stretch=0):
+    def __init__(self, pads, addr=0x50, mem=None, stretch=0,
+                 write_nack_after=None, stuck_after_writes=None):
         self.pads    = pads
         self.addr    = addr
         self.mem     = list(mem) if mem is not None else [(0xa1 + 0x11*i) & 0xff for i in range(256)]
         self.stretch = stretch
+        self.write_nack_after        = write_nack_after
+        self.stuck_after_writes      = stuck_after_writes
         self.ptr     = 0
         self.events  = [] # (cycle, event).
         self.trace   = [] # (cycle, scl, sda) on each bus change.
+        self.sda_stuck  = False
 
     def event_names(self):
         return [e for _, e in self.events]
@@ -72,10 +76,14 @@ class I2CTarget:
         out       = 0      # Byte being read by the controller.
         sda_drive = False  # Target pulls SDA low.
         scl_hold  = 0      # Cycles the target still holds SCL low.
+        write_bytes = 0
+        write_events = 0
         while True:
             # Wired-AND bus (the PHY only drives low: pads.*_oe = 1 drives 0).
             scl = int(not (yield self.pads.scl_oe) and not scl_hold)
             sda = int(not (yield self.pads.sda_oe) and not sda_drive)
+            if self.sda_stuck:
+                sda = 0
             yield self.pads.scl_i.eq(scl)
             yield self.pads.sda_i.eq(sda)
             if not self.trace or self.trace[-1][1:] != (scl, sda):
@@ -87,6 +95,7 @@ class I2CTarget:
             if prev_scl and scl and prev_sda and not sda:
                 self.events.append((cycle, "START"))
                 state, bit, byte, sda_drive = "addr", 0, 0, False
+                write_bytes = 0
             elif prev_scl and scl and not prev_sda and sda:
                 self.events.append((cycle, "STOP"))
                 state, sda_drive = "idle", False
@@ -113,13 +122,22 @@ class I2CTarget:
                             state = "wait"
                     elif state == "write":
                         self.events.append((cycle, "WR 0x%02x" % byte))
+                        write_events += 1
+                        if (self.stuck_after_writes is not None and
+                                write_events >= self.stuck_after_writes):
+                            self.sda_stuck = True
                         if first:
                             self.ptr = byte
                             first    = False
                         else:
                             self.mem[self.ptr] = byte
                             self.ptr = (self.ptr + 1) % len(self.mem)
-                        sda_drive = True
+                        write_bytes += 1
+                        if (self.write_nack_after is not None and
+                                write_bytes > self.write_nack_after):
+                            sda_drive = False
+                        else:
+                            sda_drive = True
                     else:
                         sda_drive = False # Release SDA for the controller ACK/NACK.
                 elif bit == 9:

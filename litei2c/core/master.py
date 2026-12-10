@@ -59,10 +59,22 @@ class LiteI2CMaster(LiteXModule):
         self._status = CSRStatus(fields=[
             CSRField("tx_ready", size=1, offset=0, description="TX FIFO is not full."),
             CSRField("rx_ready", size=1, offset=1, description="RX FIFO is not empty."),
+            CSRField("seq",      size=4, offset=2, description="Rolling sequence of the head result."),
             CSRField("nack", size=1, offset=8, description="Transfer not acknowledged (address or data NACK), also set with bus_error."),
             CSRField("bus_error", size=1, offset=9, description="I2C bus error on transfer."),
+            CSRField("stage",    size=3, offset=10, values=[
+                ("0", "idle"), ("1", "start"), ("2", "address"), ("3", "write_data"),
+                ("4", "read_data"), ("5", "repeated_start"), ("6", "stop"), ("7", "bus"),
+            ], description="Protocol phase reached by the head result."),
+            CSRField("error",    size=3, offset=13, values=[
+                ("0", "none"), ("1", "address_nack"), ("2", "write_data_nack"),
+                ("3", "read_data_nack"), ("4", "bus_error"), ("5", "arbitration_lost"),
+                ("6", "timeout"), ("7", "nack"),
+            ], description="Classified failure of the head result."),
             CSRField("tx_unfinished", size=1, offset=16, description="Another tx transfer is expected."),
-            CSRField("rx_unfinished", size=1, offset=17, description="Another rx transfer is expected.")
+            CSRField("rx_unfinished", size=1, offset=17, description="Another rx transfer is expected."),
+            CSRField("tx_acked", size=3, offset=18, description="Transmit data bytes acknowledged in the head chunk (0-4)."),
+            CSRField("rx_count", size=3, offset=21, description="Receive data bytes returned in the head chunk (0-4).")
         ])
 
         # FIFOs.
@@ -95,6 +107,11 @@ class LiteI2CMaster(LiteXModule):
             self._status.fields.tx_unfinished.eq(rx_fifo.source.unfinished_tx),
             self._status.fields.rx_unfinished.eq(rx_fifo.source.unfinished_rx),
             self._rxtx.rd_data.eq(rx_fifo.source.data),
+            self._status.fields.seq.eq(rx_fifo.source.seq),
+            self._status.fields.stage.eq(rx_fifo.source.stage[0:3]),
+            self._status.fields.error.eq(rx_fifo.source.error),
+            self._status.fields.tx_acked.eq(rx_fifo.source.tx_acked),
+            self._status.fields.rx_count.eq(rx_fifo.source.rx_count),
         ]
 
         if with_irq:
@@ -105,3 +122,32 @@ class LiteI2CMaster(LiteXModule):
             self.comb += [
                 self.ev.rx_ready.trigger.eq(rx_fifo.source.valid),
             ]
+
+        # Compact, non-destructive view of the head result. Reading this register does not pop
+        # the RX FIFO; reading master_rxtx advances the FIFO as in the established contract.
+        self._result = CSRStatus(fields=[
+            CSRField("stage",           size=4, offset=0, description="Protocol phase reached by the result."),
+            CSRField("error",           size=3, offset=4, description="Classified transfer result."),
+            CSRField("tx_acked",       size=3, offset=7, description="Acknowledged transmit bytes in this chunk."),
+            CSRField("rx_count",        size=3, offset=10, description="Received bytes in this chunk."),
+            CSRField("addr",            size=7, offset=13, description="Target address of the result."),
+            CSRField("seq",             size=4, offset=20, description="Rolling result sequence."),
+            CSRField("nack",            size=1, offset=24, description="Transfer not acknowledged."),
+            CSRField("bus_error",       size=1, offset=25, description="Bus error."),
+            CSRField("tx_unfinished",   size=1, offset=26, description="Another transmit chunk is expected."),
+            CSRField("rx_unfinished",   size=1, offset=27, description="Another receive chunk is expected."),
+            CSRField("valid",           size=1, offset=28, description="A result is available at the RX FIFO head."),
+        ], description="Compact transaction result record at the RX FIFO head.")
+        self.comb += [
+            self._result.fields.stage.eq(rx_fifo.source.stage),
+            self._result.fields.error.eq(rx_fifo.source.error),
+            self._result.fields.tx_acked.eq(rx_fifo.source.tx_acked),
+            self._result.fields.rx_count.eq(rx_fifo.source.rx_count),
+            self._result.fields.addr.eq(rx_fifo.source.addr),
+            self._result.fields.seq.eq(rx_fifo.source.seq),
+            self._result.fields.nack.eq(rx_fifo.source.nack),
+            self._result.fields.bus_error.eq(rx_fifo.source.bus_error),
+            self._result.fields.tx_unfinished.eq(rx_fifo.source.unfinished_tx),
+            self._result.fields.rx_unfinished.eq(rx_fifo.source.unfinished_rx),
+            self._result.fields.valid.eq(rx_fifo.source.valid),
+        ]
