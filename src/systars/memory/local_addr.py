@@ -21,6 +21,19 @@ from amaranth import Signal
 
 from ..config import SystolicConfig
 
+from .local_addr_map import (
+    AddressMap,
+    BlockAddrMap,
+    BlockAddressMap,
+    LocalAddrMap,
+    LocalAddrMapModel,
+    LocalAddressMap,
+    LocalMap,
+    TileAddrMap,
+    TileAddressMap,
+    TileMap,
+)
+
 
 class LocalAddr:
     """
@@ -197,3 +210,49 @@ class LocalAddr:
             | (1 << LocalAddr.ACCUMULATE_BIT)
             | (1 << LocalAddr.READ_FULL_ROW_BIT)
         )
+
+    @staticmethod
+    def block_index(row: int, col: int, cols: int) -> int:
+        """Linear word offset of ``(row, col)`` in a ``rows x cols`` block."""
+        if isinstance(row, int) and isinstance(col, int) and isinstance(cols, int):
+            if row < 0 or col < 0 or cols < 1 or col >= cols:
+                raise ValueError(f"coordinate ({row}, {col}) is outside a {cols}-column block")
+        return row * cols + col
+
+    @classmethod
+    def block_in_bounds(cls, row: int, col: int, rows: int, cols: int) -> bool:
+        """Whether ``(row, col)`` is a real position of a ``rows x cols`` block."""
+        if all(isinstance(value, int) for value in (row, col, rows, cols)):
+            return 0 <= row < rows and 0 <= col < cols
+        # Hardware coordinates are unsigned; only the upper bounds can fail.
+        return (row < rows) & (col < cols)
+
+    def make_block_addr(self, base: int, row: int, col: int, rows: int, cols: int) -> int:
+        """Map a block coordinate to its physical local address.
+
+        The block's physical footprint is ``base + row * cols + col``.  The
+        coordinate must be inside the block; positions past the last row are holes,
+        not addresses, and must be reported as such by the caller.
+        """
+        if all(isinstance(value, int) for value in (row, col, rows, cols)) and not (
+            self.block_in_bounds(row, col, rows, cols)
+        ):
+            raise ValueError(f"coordinate ({row}, {col}) is outside a {rows}x{cols} block")
+        return base + self.block_index(row, col, cols)
+
+
+# Re-export the block-shaped map from this module: it extends the same local
+# address vocabulary while leaving the 32-bit flag encoding above unchanged.
+__all__ = [
+    "LocalAddr",
+    "LocalAddrMap",
+    "LocalAddressMap",
+    "BlockAddressMap",
+    "TileAddressMap",
+    "BlockAddrMap",
+    "TileAddrMap",
+    "LocalMap",
+    "TileMap",
+    "AddressMap",
+    "LocalAddrMapModel",
+]
