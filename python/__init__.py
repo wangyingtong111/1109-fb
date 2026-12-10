@@ -94,6 +94,7 @@ from . import solvers
 from . import preconditioners
 from . import timestepping
 from .solve_implementation import Solve
+from .helmholtz import HCurlHelmholtzModel, HelmholtzDecomposition, helmholtz_decomposition
 
 try:
     from netgen.occ import unit_square, unit_cube
