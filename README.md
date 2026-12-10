@@ -37,6 +37,7 @@ provided).
   - Data storage in Block RAM.
   - Configurable triggers.
   - Optional run-length encoding (RLE) for repeated samples.
+- Grouped state monitor with group identity per published slot and independent per-slot acknowledgement.
 - Bridges:
   - UART <--> Wishbone (provided by LiteX)
   - Ethernet <--> Wishbone ("Etherbone") (provided by LiteEth)
@@ -116,6 +117,43 @@ are:
   If omitted, the driver uses the full analyzer depth. With RLE enabled,
   `--length` is the encoded storage-word count, not the final decoded logical
   sample count.
+
+[> Grouped state monitor
+------------------------
+`LiteScopeGroupMonitor` provides small live-state slots for groups that may
+contain signals with the same name. Each accepted slot keeps the group that was
+selected when the sample was admitted, together with a sequence identifier and
+the packed group value. Changing `mux_value` therefore affects only later
+admissions; an already published slot keeps its group and value until it is
+acknowledged.
+
+The fixed-size slot bank accepts one sample per cycle while a slot is free.
+The group select and enables cross through two synchronization stages, and no
+additional buffer is allocated when slots are busy. Reading the result/status
+registers is side-effect free; writing `ack` with a slot index clears only that
+slot.
+
+```python
+monitor = LiteScopeGroupMonitor(
+    {0: [left_state], 1: [right_state]},
+    slots=8,
+    id_width=32,
+    csr_csv="group_monitor.csv",
+)
+
+driver = LiteScopeGroupMonitorDriver(bus.regs, "monitor",
+                                     config_csv="group_monitor.csv")
+driver.configure_group(0)
+driver.enable_sampling(True)
+
+result = driver.read_slot(0)   # None until slot 0 is valid
+driver.acknowledge_slot(0)     # clears only slot 0
+```
+
+The main CSRs are `mux_value`, `enable`, `group_enable`, `slot_index`,
+`slot_status`, `slot_count`, `result_valid`, `result_group`, `result_id`,
+`result_data` and `ack`. `group_enable` is a one-bit-per-group mask; a
+disabled group does not admit observations.
 
 [> Proven
 ---------

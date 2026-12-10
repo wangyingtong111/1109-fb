@@ -40,6 +40,32 @@ class LiteScopeIO(LiteXModule):
 def core_layout(data_width):
     return [("data", data_width), ("hit", 1)]
 
+def format_signal_groups(groups, expression_to_signal=None):
+    if not isinstance(groups, dict):
+        groups = {0: groups}
+
+    formatted_groups = {}
+    for group_number, signals in groups.items():
+        if not isinstance(signals, list):
+            signals = [signals]
+
+        split_signals = []
+        for signal in signals:
+            if isinstance(signal, Record):
+                split_signals.extend(signal.flatten())
+            elif isinstance(signal, FSM):
+                signal.do_finalize()
+                signal.finalized = True
+                split_signals.append(signal.state)
+            elif isinstance(signal, Signal):
+                split_signals.append(signal)
+            elif expression_to_signal is not None:
+                split_signals.append(expression_to_signal(signal))
+            else:
+                raise TypeError(f"Unsupported group signal: {type(signal)!r}")
+        formatted_groups[group_number] = list(dict.fromkeys(split_signals))
+    return formatted_groups
+
 # LiteScope Analyzer Trigger -----------------------------------------------------------------------
 
 class _Trigger(LiteXModule):
@@ -270,7 +296,7 @@ class _RLE(LiteXModule):
 # LiteScope Analyzer Mux ---------------------------------------------------------------------------
 
 class _Mux(LiteXModule):
-    def __init__(self, data_width, n):
+    def __init__(self, data_width, n, clock_domain="scope"):
         self.sinks  = sinks  = [stream.Endpoint(core_layout(data_width)) for i in range(n)]
         self.source = source = stream.Endpoint(core_layout(data_width))
 
@@ -279,7 +305,13 @@ class _Mux(LiteXModule):
         # # #
 
         value = Signal(bits_for(n))
-        self.specials += MultiReg(self.value.storage, value, "scope")
+        self.selected = value
+        self.specials += MultiReg(self.value.storage, value, clock_domain)
+
+        self.active_group = active_group = Signal(bits_for(n))
+        group_cases = {i: active_group.eq(i) for i in range(n)}
+        group_cases["default"] = active_group.eq(0)
+        self.comb += Case(value, group_cases)
 
         cases = {}
         for i in range(n):
@@ -287,7 +319,7 @@ class _Mux(LiteXModule):
         # A value that is not a group (raw register write) selects group 0: with no stream
         # selected, the capture would never complete.
         cases["default"] = sinks[0].connect(source)
-        self.comb += Case(value, cases)
+        self.comb += Case(active_group, cases)
 
 # LiteScope Analyzer Storage -----------------------------------------------------------------------
 
@@ -525,28 +557,7 @@ class LiteScopeAnalyzer(LiteXModule):
         self.pipeline = stream.Pipeline(*pipeline)
 
     def format_groups(self, groups):
-        if not isinstance(groups, dict):
-            groups = {0 : groups}
-        new_groups = {}
-        for n, signals in groups.items():
-            if not isinstance(signals, list):
-                signals = [signals]
-
-            split_signals = []
-            for s in signals:
-                if isinstance(s, Record):
-                    split_signals.extend(s.flatten())
-                elif isinstance(s, FSM):
-                    s.do_finalize()
-                    s.finalized = True
-                    split_signals.append(s.state)
-                elif isinstance(s, Signal):
-                    split_signals.append(s)
-                else:
-                    split_signals.append(self.expression_to_signal(s))
-            split_signals = list(dict.fromkeys(split_signals)) # Remove duplicates.
-            new_groups[n] = split_signals
-        return new_groups
+        return format_signal_groups(groups, self.expression_to_signal)
 
     def expression_to_signal(self, e):
         # Expressions (slices, Cat, operators, constants...) are neither hashable nor nameable:
@@ -584,3 +595,13 @@ class LiteScopeAnalyzer(LiteXModule):
     def do_exit(self, vns):
         if self.csr_csv is not None:
             self.export_csv(vns, self.csr_csv)
+
+
+from litescope.monitor import (  # noqa: E402
+    LiteScopeGroupMonitor,
+    GroupedStateMonitor,
+    GroupStateMonitor,
+    GroupMonitor,
+    GroupedSignalMonitor,
+    GroupedResultMonitor,
+)
