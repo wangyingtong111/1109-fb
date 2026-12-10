@@ -326,37 +326,103 @@ class Memory(Special):
             if isinstance(e, Memory):
                 return ns.get_name(e)
             else:
-                return verilog_printexpr(ns, e)[0]
-        adrbits = bits_for(memory.depth-1)
+                try:
+                    return verilog_printexpr(ns, e)[0]
+                except TypeError:
+                    # ClockSignal instances that were not lowered to their
+                    # domain clock are resolved here through the namespace.
+                    if isinstance(e, ClockSignal):
+                        return ns.get_name(ns.clock_domains[e.cd].clk)
+                    raise
 
         r += "reg [" + str(memory.width-1) + ":0] " \
             + gn(memory) \
             + "[0:" + str(memory.depth-1) + "];\n"
 
-        adr_regs = {}
+        # Every synchronous read port gets a read-data register. Write-first
+        # forwarding is built into the same register, so no second storage
+        # array and no extra pipeline stage (address register) is introduced.
         data_regs = {}
         for port in memory.ports:
             if port.dat_r is not None and not port.async_read:
-                if port.mode == WRITE_FIRST:
-                    adr_reg = Signal(name_override="memadr")
-                    r += "reg [" + str(adrbits-1) + ":0] " \
-                        + gn(adr_reg) + ";\n"
-                    adr_regs[id(port)] = adr_reg
+                data_reg = Signal(name_override="memdat")
+                r += "reg [" + str(memory.width-1) + ":0] " \
+                    + gn(data_reg) + ";\n"
+                data_regs[id(port)] = data_reg
+
+        def same_clock(port_a, port_b):
+            # ClockSignal instances are resolved to their domain's clock
+            # before emission; compare the resolved clock names instead.
+            return gn(port_a.clock) == gn(port_b.clock)
+
+        # Precompute a loop index per granular write the block has to reason
+        # about, so every integer used below is declared exactly once.
+        block_integers = {}
+        for wr_port in memory.ports:
+            if wr_port.we is None or not wr_port.we_granularity:
+                continue
+            # Index used by the write port's own store loop.
+            block_integers[(id(wr_port), id(wr_port))] = \
+                Signal(name_override="we_index")
+            # One index per write-first read port that forwards this write.
+            for rd_port in memory.ports:
+                if rd_port is wr_port:
+                    continue
+                if rd_port.dat_r is not None and not rd_port.async_read \
+                        and rd_port.mode == WRITE_FIRST \
+                        and same_clock(rd_port, wr_port):
+                    block_integers[(id(rd_port), id(wr_port))] = \
+                        Signal(name_override="we_index")
+
+        def emit_read(rd_port):
+            data_reg = data_regs[id(rd_port)]
+            default = gn(data_reg) + " <= " + gn(memory) \
+                + "[" + gn(rd_port.adr) + "];\n"
+            if rd_port.mode != WRITE_FIRST:
+                if rd_port.mode == NO_CHANGE and rd_port.we is not None:
+                    return "\tif (!" + gn(rd_port.we) + ")\n\t\t" + default
+                return "\t" + default
+            lines = "\t" + default
+            for wr_port in memory.ports:
+                if wr_port.we is None or not same_clock(rd_port, wr_port):
+                    continue
+                self_port = wr_port is rd_port
+                if wr_port.we_granularity:
+                    we_index = block_integers[(id(rd_port), id(wr_port))]
+                    n = memory.width//wr_port.we_granularity
+                    sl = "[" + gn(we_index) + " * " \
+                        + str(wr_port.we_granularity) + " +: " \
+                        + str(wr_port.we_granularity) + "]"
+                    lines += "\t\tfor (" + gn(we_index) + " = 0; " \
+                        + gn(we_index) + " < " + str(n) + "; " \
+                        + gn(we_index) + " = " + gn(we_index) + " + 1)\n"
+                    guard = gn(wr_port.we) + "[" + gn(we_index) + "]"
+                    if not self_port:
+                        guard += " && " + gn(rd_port.adr) + " == " \
+                            + gn(wr_port.adr)
+                    lines += "\t\t\tif (" + guard + ")\n"
+                    lines += "\t\t\t\t" + gn(data_reg) + sl + " <= " \
+                        + gn(wr_port.dat_w) + sl + ";\n"
                 else:
-                    data_reg = Signal(name_override="memdat")
-                    r += "reg [" + str(memory.width-1) + ":0] " \
-                        + gn(data_reg) + ";\n"
-                    data_regs[id(port)] = data_reg
+                    guard = gn(wr_port.we)
+                    if not self_port:
+                        guard += " && " + gn(rd_port.adr) + " == " \
+                            + gn(wr_port.adr)
+                    lines += "\t\tif (" + guard + ")\n"
+                    lines += "\t\t\t" + gn(data_reg) + " <= " \
+                        + gn(wr_port.dat_w) + ";\n"
+            return lines
 
         for port in memory.ports:
             write_block = Signal(name_override="mem_write_block")
             r += "always @(posedge " + gn(port.clock) + ") begin : " + gn(write_block) + "\n"
+            for (rd_id, wr_id), we_index in block_integers.items():
+                if rd_id == id(port):
+                    r += "\tinteger " + gn(we_index) + ";\n"
             if port.we is not None:
                 if port.we_granularity:
+                    we_index = block_integers[(id(port), id(port))]
                     n = memory.width//port.we_granularity
-                    we_index = Signal(name_override="we_index")
-
-                    r += "\tinteger " + gn(we_index) + ";\n"
                     sl = "[" + gn(we_index) + " * " + str(port.we_granularity) + " +: " + str(port.we_granularity) + "]"
                     r += "\tfor (" + gn(we_index) + " = 0; " + gn(we_index) + " < " + str(n) + "; " + gn(we_index) + " = " + gn(we_index) + " + 1)\n"
                     r += "\t\tif (" + gn(port.we) + "[" + gn(we_index) + "])\n"
@@ -365,20 +431,12 @@ class Memory(Special):
                     r += "\tif (" + gn(port.we) + ")\n"
                     r += "\t\t" + gn(memory) + "[" + gn(port.adr) + "] <= " + gn(port.dat_w) + ";\n"
             if port.dat_r is not None and not port.async_read:
-                if port.mode == WRITE_FIRST:
-                    rd = "\t" + gn(adr_regs[id(port)]) + " <= " + gn(port.adr) + ";\n"
-                else:
-                    bassign = gn(data_regs[id(port)]) + " <= " + gn(memory) + "[" + gn(port.adr) + "];\n"
-                    if port.mode == READ_FIRST:
-                        rd = "\t" + bassign
-                    elif port.mode == NO_CHANGE:
-                        rd = "\tif (!" + gn(port.we) + ")\n" \
-                          + "\t\t" + bassign
-                if port.re is None:
-                    r += rd
-                else:
+                rd = emit_read(port)
+                if port.re is not None:
                     r += "\tif (" + gn(port.re) + ")\n"
-                    r += "\t" + rd.replace("\n\t", "\n\t\t")
+                    r += rd.replace("\n", "\n\t").rstrip("\t")
+                else:
+                    r += rd
             r += "end\n\n"
 
         for port in memory.ports:
@@ -388,10 +446,7 @@ class Memory(Special):
             if port.async_read:
                 r += "assign " + gn(port.dat_r) + " = " + gn(memory) + "[" + gn(port.adr) + "];\n"
             else:
-                if port.mode == WRITE_FIRST:
-                    r += "assign " + gn(port.dat_r) + " = " + gn(memory) + "[" + gn(adr_regs[id(port)]) + "];\n"
-                else:
-                    r += "assign " + gn(port.dat_r) + " = " + gn(data_regs[id(port)]) + ";\n"
+                r += "assign " + gn(port.dat_r) + " = " + gn(data_regs[id(port)]) + ";\n"
         r += "\n"
 
         if memory.init is not None:

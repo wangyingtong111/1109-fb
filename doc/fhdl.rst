@@ -214,7 +214,12 @@ Options to ``get_port`` are:
 * ``mode`` (default: ``WRITE_FIRST``, ignored for aynchronous ports).  It can be:
 
   * ``READ_FIRST``: during a write, the previous value is read.
-  * ``WRITE_FIRST``: the written value is returned.
+  * ``WRITE_FIRST``: the written value is returned. With a non-zero
+    ``we_granularity``, when a read and a write target the same word in the
+    same cycle only the sub-words whose write strobe is asserted are taken
+    from the write data; every other sub-word keeps the stored value. Reads
+    of a different address are unaffected and keep returning that word.
+    Forwarding only happens between ports in the same clock domain.
   * ``NO_CHANGE``: the data read signal keeps its previous value on a write.
 
 * ``clock_domain`` (default: ``"sys"``): the clock domain used for reading and writing from this port.

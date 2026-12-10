@@ -85,21 +85,52 @@ class MemoryToArray(ModuleTransformer):
                     sync = f.sync[port.clock.cd] = []
 
                 # read
-                if port.async_read:
+                if port.dat_r is None:
+                    rd_stmt = None
+                elif port.async_read:
                     f.comb.append(port.dat_r.eq(storage[port.adr]))
+                    rd_stmt = None
                 else:
                     if port.mode == WRITE_FIRST:
-                        adr_reg = Signal.like(port.adr)
-                        rd_stmt = adr_reg.eq(port.adr)
-                        f.comb.append(port.dat_r.eq(storage[adr_reg]))
+                        # Registered read data. The stored word is loaded
+                        # first; writes to the same word in the same cycle
+                        # then override the bytes they actually enable, so a
+                        # partial write reads back merged data without adding
+                        # a pipeline stage or touching neighbouring words.
+                        rd_stmt = [port.dat_r.eq(storage[port.adr])]
+                        for wr_port in mem.ports:
+                            if wr_port.we is None \
+                                    or wr_port.clock.cd != port.clock.cd:
+                                continue
+                            if wr_port.we_granularity:
+                                n = mem.width//wr_port.we_granularity
+                                for i in range(n):
+                                    m = i*wr_port.we_granularity
+                                    M = (i+1)*wr_port.we_granularity
+                                    if wr_port is port:
+                                        collision = wr_port.we[i]
+                                    else:
+                                        collision = wr_port.we[i] \
+                                            & (wr_port.adr == port.adr)
+                                    rd_stmt.append(If(collision,
+                                        port.dat_r[m:M].eq(wr_port.dat_w[m:M])))
+                            else:
+                                if wr_port is port:
+                                    collision = wr_port.we
+                                else:
+                                    collision = wr_port.we \
+                                        & (wr_port.adr == port.adr)
+                                rd_stmt.append(If(collision,
+                                    port.dat_r.eq(wr_port.dat_w)))
                     elif port.mode == NO_CHANGE and port.we is not None:
                         rd_stmt = If(~port.we, port.dat_r.eq(storage[port.adr]))
                     else: # NO_CHANGE without write capability reduces to READ_FIRST
                         rd_stmt = port.dat_r.eq(storage[port.adr])
-                    if port.re is None:
-                        sync.append(rd_stmt)
-                    else:
-                        sync.append(If(port.re, rd_stmt))
+                    if rd_stmt is not None:
+                        if port.re is None:
+                            sync.append(rd_stmt)
+                        else:
+                            sync.append(If(port.re, rd_stmt))
 
                 # write
                 if port.we is not None:
