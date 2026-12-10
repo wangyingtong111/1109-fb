@@ -24,6 +24,15 @@ class Watchdog(LiteXModule):
     software must then feed or disable it in time. The BIOS does neither: the timeout has to cover
     the BIOS boot (memtest, serial/network boot, time at the console) and the firmware startup,
     or the SoC resets in a loop.
+
+    Timeout handling is split into three observable states:
+
+    - ``execute``/``warning`` is the timeout prompt. It is set when the cycle counter reaches zero
+      and is cleared by an accepted feed, so the old timeout cannot reappear on the next cycle.
+    - ``cancelable`` is active while the optional reset delay is counting. A feed in this window
+      reloads the counter and cancels the pending reset.
+    - ``reset``/``reset_request`` is asserted after the reset delay and remains latched until the
+      watchdog itself is reset. A late feed cannot withdraw an already completed reset.
     """
 
     def __init__(self, width=32, crg_rst=None, reset_delay=0, halted=None, initial_cycles=0):
@@ -35,6 +44,13 @@ class Watchdog(LiteXModule):
         self.halted = Signal()
 
         self.execute = Signal()
+        self.warning = self.execute
+        self.cancelable = Signal()
+        self.reset_pending = self.cancelable
+        self.cancellable = self.cancelable
+        self.reset_latched = Signal()
+        self.reset = Signal()
+        self.reset_request = self.reset
 
         enabled_on_startup = bool(initial_cycles)
 
@@ -63,24 +79,55 @@ class Watchdog(LiteXModule):
         self._remaining = remaining = CSRStatus(
             description="Watchdog cycles remaining until timeout.", size=width, reset=initial_cycles)
 
+        self._state = CSRStatus(description="Watchdog state.", fields=[
+            CSRField("warning",    size=1, offset=0,
+                     description="Timeout warning is active."),
+            CSRField("cancelable", size=1, offset=1,
+                     description="Reset delay is active; a feed can cancel the pending reset."),
+            CSRField("reset",      size=1, offset=2,
+                     description="Reset has reached its boundary and is latched."),
+            CSRField("running",    size=1, offset=3,
+                     description="Watchdog counter is enabled and the CPU is not halted."),
+        ])
+
         self.ev      = EventManager()
         self.ev.wdt  = EventSourceProcess(edge="rising")
         self.ev.finalize()
 
-        self.sync += [
-            If(self.feed, 
-                remaining.status.eq(cycles.storage)
-            ).Elif(self.enable,
-                If(remaining.status != 0,
-                    remaining.status.eq(remaining.status - 1)
-                ),
-                self.execute.eq(remaining.status == 0),
-            )
+        self.reset_timer = WaitTimer(reset_delay)
+        self.comb += [
+            self.reset_timer.wait.eq(self.enable & self.cancelable),
+            self.reset.eq(
+                self.reset_latched |
+                (self.enable & self.cancelable & self.reset_timer.done & ~self.feed)
+            ),
+            self.ev.wdt.trigger.eq(self.execute),
+            self._state.fields.warning.eq(self.execute),
+            self._state.fields.cancelable.eq(self.cancelable),
+            self._state.fields.reset.eq(self.reset),
+            self._state.fields.running.eq(self.enable),
         ]
-
-        self.comb += If(self.enable, self.ev.wdt.trigger.eq(self.execute))
-
         if isinstance(crg_rst, Signal):
-            self.reset_timer = WaitTimer(reset_delay)
-            self.comb += self.reset_timer.wait.eq(self.enable & self.execute & self.reset_mode)
-            self.comb += If(self.reset_timer.done, crg_rst.eq(1))
+            self.comb += crg_rst.eq(self.reset)
+
+        self.sync += [
+            If(self.reset_latched,
+            ).Elif(self.feed,
+                remaining.status.eq(cycles.storage),
+                self.execute.eq(0),
+                self.cancelable.eq(0),
+            ).Else(
+                If(self.enable,
+                    If(remaining.status != 0,
+                        remaining.status.eq(remaining.status - 1)
+                    ),
+                    self.execute.eq(remaining.status == 0),
+                    If(self.cancelable & self.reset_timer.done,
+                        self.reset_latched.eq(1),
+                        self.cancelable.eq(0),
+                    ).Else(
+                        self.cancelable.eq(self.reset_mode & (remaining.status == 0)),
+                    ),
+                ),
+            ),
+        ]
