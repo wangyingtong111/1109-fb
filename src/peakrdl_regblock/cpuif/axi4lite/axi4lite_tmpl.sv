@@ -80,6 +80,13 @@ end
 
 // Request dispatch
 always_comb begin
+    automatic logic rd_pending;
+    automatic logic wr_pending;
+    automatic logic rd_eligible;
+    automatic logic wr_eligible;
+    automatic logic select_rd;
+    automatic logic select_wr;
+
     cpuif_wr_data = axil_wdata;
     for(int i=0; i<{{cpuif.data_width_bytes}}; i++) begin
         cpuif_wr_biten[i*8 +: 8] = {8{axil_wstrb[i]}};
@@ -91,8 +98,34 @@ always_comb begin
     axil_aw_accept = '0;
 
     if(axil_n_in_flight < {{clog2(cpuif.max_outstanding+1)}}'d{{cpuif.max_outstanding}}) begin
+        rd_pending = axil_arvalid;
+        wr_pending = axil_awvalid && axil_wvalid;
+        rd_eligible = rd_pending && !cpuif_req_stall_rd;
+        wr_eligible = wr_pending && !cpuif_req_stall_wr;
+
+        select_rd = '0;
+        select_wr = '0;
+        if(rd_eligible && wr_eligible) begin
+            // Alternate priority so neither channel can starve the other
+            if(!axil_prev_was_rd) select_rd = '1;
+            else select_wr = '1;
+        end else if(rd_eligible) begin
+            select_rd = '1;
+        end else if(wr_eligible) begin
+            select_wr = '1;
+        end else if(rd_pending && wr_pending) begin
+            // Both channels must wait. Keep the selected request asserted so
+            // its parameters remain stable, but do not accept it yet.
+            if(!axil_prev_was_rd) select_rd = '1;
+            else select_wr = '1;
+        end else if(rd_pending) begin
+            select_rd = '1;
+        end else if(wr_pending) begin
+            select_wr = '1;
+        end
+
         // Can safely issue more transactions without overwhelming response buffer
-        if(axil_arvalid && !axil_prev_was_rd) begin
+        if(select_rd) begin
             cpuif_req = '1;
             cpuif_req_is_wr = '0;
             {%- if cpuif.data_width_bytes == 1 %}
@@ -100,8 +133,8 @@ always_comb begin
             {%- else %}
             cpuif_addr = {axil_araddr[{{cpuif.addr_width-1}}:{{clog2(cpuif.data_width_bytes)}}], {{clog2(cpuif.data_width_bytes)}}'b0};
             {%- endif %}
-            if(!cpuif_req_stall_rd) axil_ar_accept = '1;
-        end else if(axil_awvalid && axil_wvalid) begin
+            if(rd_eligible) axil_ar_accept = '1;
+        end else if(select_wr) begin
             cpuif_req = '1;
             cpuif_req_is_wr = '1;
             {%- if cpuif.data_width_bytes == 1 %}
@@ -109,16 +142,7 @@ always_comb begin
             {%- else %}
             cpuif_addr = {axil_awaddr[{{cpuif.addr_width-1}}:{{clog2(cpuif.data_width_bytes)}}], {{clog2(cpuif.data_width_bytes)}}'b0};
             {%- endif %}
-            if(!cpuif_req_stall_wr) axil_aw_accept = '1;
-        end else if(axil_arvalid) begin
-            cpuif_req = '1;
-            cpuif_req_is_wr = '0;
-            {%- if cpuif.data_width_bytes == 1 %}
-            cpuif_addr = axil_araddr;
-            {%- else %}
-            cpuif_addr = {axil_araddr[{{cpuif.addr_width-1}}:{{clog2(cpuif.data_width_bytes)}}], {{clog2(cpuif.data_width_bytes)}}'b0};
-            {%- endif %}
-            if(!cpuif_req_stall_rd) axil_ar_accept = '1;
+            if(wr_eligible) axil_aw_accept = '1;
         end
     end
 end

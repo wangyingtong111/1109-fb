@@ -57,6 +57,16 @@ class _OnWrite(NextStateConditional):
     def get_onwrite_rhs(self, reg: str, data: str, strb: str) -> str:
         raise NotImplementedError
 
+    def get_swmod_predicate(self, field: 'FieldNode') -> str:
+        accesswidth = field.parent.get_property("accesswidth")
+        sidx = field.low // accesswidth
+
+        R = self.exp.field_logic.get_storage_identifier(field)
+        D = self.exp.field_logic.get_wr_data(field, sidx)
+        S = self.exp.field_logic.get_wr_biten(field, sidx)
+        next_value = self.get_onwrite_rhs(R, D, S)
+        return f"(({next_value}) != {R})"
+
 
 #-------------------------------------------------------------------------------
 class WriteOneSet(_OnWrite):
@@ -105,6 +115,9 @@ class WriteClear(_OnWrite):
     comment = "SW write clear"
     onwritetype = OnWriteType.wclr
 
+    def get_onwrite_rhs(self, reg: str, data: str, strb: str) -> str:
+        return "'0"
+
     def get_assignments(self, field: 'FieldNode') -> List[str]:
         return [
             "next_c = '0;",
@@ -114,6 +127,9 @@ class WriteClear(_OnWrite):
 class WriteSet(_OnWrite):
     comment = "SW write set"
     onwritetype = OnWriteType.wset
+
+    def get_onwrite_rhs(self, reg: str, data: str, strb: str) -> str:
+        return "'1"
 
     def get_assignments(self, field: 'FieldNode') -> List[str]:
         return [

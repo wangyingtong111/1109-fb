@@ -183,21 +183,29 @@ class FieldLogic:
         """
         buffer_reads = field.parent.get_property('buffer_reads')
         buffer_writes = field.parent.get_property('buffer_writes')
-        if buffer_reads and buffer_writes:
-            rstrb = self.exp.read_buffering.get_trigger(field.parent)
-            wstrb = self.exp.write_buffering.get_write_strobe(field)
-            return f"{rstrb} || {wstrb}"
-        elif buffer_reads and not buffer_writes:
-            strb = self.exp.dereferencer.get_access_strobe(field)
-            rstrb = self.exp.read_buffering.get_trigger(field.parent)
-            return f"{rstrb} || ({strb} && decoded_req_is_wr)"
-        elif not buffer_reads and buffer_writes:
-            strb = self.exp.dereferencer.get_access_strobe(field)
-            wstrb = self.exp.write_buffering.get_write_strobe(field)
-            return f"{wstrb} || ({strb} && !decoded_req_is_wr)"
-        else:
-            strb = self.exp.dereferencer.get_access_strobe(field)
+        accesswidth = field.parent.get_property("accesswidth")
+        strb = self.exp.dereferencer.get_access_strobe(field)
+
+        conditions = []
+        if field.is_sw_readable:
+            if buffer_reads:
+                conditions.append(str(self.exp.read_buffering.get_trigger(field.parent)))
+            else:
+                conditions.append(f"{strb} && !decoded_req_is_wr")
+
+        if field.is_sw_writable:
+            if buffer_writes:
+                wstrb = str(self.exp.write_buffering.get_write_strobe(field))
+            else:
+                wstrb = f"{strb} && decoded_req_is_wr"
+
+            sidx = field.low // accesswidth
+            biten = self.get_wr_biten(field, sidx)
+            conditions.append(f"{wstrb} && |({biten})")
+
+        if not conditions:
             return strb
+        return " || ".join(conditions)
 
     def get_rd_swacc_identifier(self, field: 'FieldNode') -> str:
         """
@@ -216,12 +224,15 @@ class FieldLogic:
         Asserted when field is software accessed (write)
         """
         buffer_writes = field.parent.get_property('buffer_writes')
+        accesswidth = field.parent.get_property("accesswidth")
+        sidx = field.low // accesswidth
+        biten = self.get_wr_biten(field, sidx)
         if buffer_writes:
-            wstrb = self.exp.write_buffering.get_write_strobe(field)
-            return wstrb
+            wstrb = str(self.exp.write_buffering.get_write_strobe(field))
         else:
             strb = self.exp.dereferencer.get_access_strobe(field)
-            return f"{strb} && decoded_req_is_wr"
+            wstrb = f"{strb} && decoded_req_is_wr"
+        return f"{wstrb} && |({biten})"
 
     def get_swmod_identifier(self, field: 'FieldNode') -> str:
         """
@@ -247,17 +258,32 @@ class FieldLogic:
 
         if w_modifiable:
             if buffer_writes:
-                wstrb = self.exp.write_buffering.get_write_strobe(field)
+                wstrb = str(self.exp.write_buffering.get_write_strobe(field))
             else:
                 wstrb = f"{astrb} && decoded_req_is_wr"
 
-            # Due to 10.6.1-f, it is impossible for a field that is sw-writable to
-            # be split across subwords.
-            # Therefore it is ok to get the subword idx from only one of the bit offsets
-            # in order to compute the biten range
-            sidx = field.low // accesswidth
-            biten = self.get_wr_biten(field, sidx)
-            wstrb += f" && |({biten})"
+            if field.get_property('swwe') or field.get_property('swwel'):
+                # dereferencer will wrap swwel complement if necessary
+                qualifier = self.exp.dereferencer.get_field_propref_value(field, 'swwe')
+                wstrb += f" && {qualifier}"
+
+            # Only count writes that actually change the value. This also
+            # naturally filters out writes with no enabled bits.
+            modify_predicate = ""
+            for conditional in self.get_conditionals(field):
+                modify_predicate = conditional.get_swmod_predicate(field)
+                if modify_predicate:
+                    break
+
+            if modify_predicate:
+                wstrb += f" && {modify_predicate}"
+            else:
+                # Fall back to the access bit-enables if no write action matched.
+                # Due to 10.6.1-f, a writable field cannot span subwords, so
+                # using the field's low offset is sufficient.
+                sidx = field.low // accesswidth
+                biten = self.get_wr_biten(field, sidx)
+                wstrb += f" && |({biten})"
 
             conditions.append(wstrb)
 

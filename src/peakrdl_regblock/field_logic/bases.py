@@ -104,6 +104,16 @@ class NextStateConditional:
         """
         return []
 
+    def get_swmod_predicate(self, field: 'FieldNode') -> str:
+        """
+        Return an expression that is true when this conditional is accepted by
+        software and actually changes the field's stored value.
+
+        Conditional actions that do not change the field (or that are not
+        software write actions) return an empty string.
+        """
+        return ""
+
 class NextStateUnconditional(NextStateConditional):
     """
     Use this class if predicate can never evaluate to false.

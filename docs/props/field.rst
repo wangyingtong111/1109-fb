@@ -39,7 +39,8 @@ swacc
 
 If true, infers an output signal ``hwif_out..swacc`` that is asserted when
 accessed by software. Specifically, on the same clock cycle that the field is
-being sampled during a software read operation, or as it is being written.
+being sampled during a software read operation, or as it is being written and
+selected by at least one write bit-enable.
 
 .. wavedrom::
 
@@ -56,6 +57,8 @@ swmod
 If true, infers an output signal ``hwif_out..swmod`` that is asserted as the
 field is being modified by software. This can be due to a software write
 operation, or a software read operation that has clear/set side-effects.
+Software writes that write back the current value, or that have no enabled
+bits, are not considered modifications and do not assert ``swmod``.
 
 
 .. wavedrom::

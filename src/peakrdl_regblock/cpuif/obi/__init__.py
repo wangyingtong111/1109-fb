@@ -21,9 +21,13 @@ class OBI_Cpuif(CpuifBase):
     def max_outstanding(self) -> int:
         """
         OBI supports multiple outstanding transactions.
-        Best performance when max outstanding is design latency + 1.
+        Best performance when max outstanding is design latency + 2.
+
+        Two extra entries are needed to keep the request and response channels
+        moving independently: one for the transaction currently being
+        dispatched and one for a completed response waiting to be accepted.
         """
-        return self.regblock_latency + 1
+        return self.regblock_latency + 2
 
 
 class OBI_Cpuif_flattened(OBI_Cpuif):

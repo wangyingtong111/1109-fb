@@ -10,74 +10,175 @@
 
 {% endif -%}
 
-// State & holding regs
-logic is_active; // A request is being served (not yet fully responded)
-logic gnt_q; // one-cycle grant for A-channel
-logic rsp_pending; // response ready but not yet accepted by manager
-logic [{{cpuif.data_width-1}}:0] rsp_rdata_q;
-logic rsp_err_q;
-logic [$bits({{cpuif.signal("rid")}})-1:0] rid_q;
+// Outstanding transaction tracking
+localparam int OBI_MAX_OUTSTANDING = {{cpuif.max_outstanding}};
 
-// Latch AID on accept to echo back the response
-always_ff {{get_always_ff_event(cpuif.reset)}} begin
-    if ({{get_resetsignal(cpuif.reset)}}) begin
-        is_active <= 1'b0;
-        gnt_q <= 1'b0;
-        rsp_pending <= 1'b0;
-        rsp_rdata_q <= '0;
-        rsp_err_q <= 1'b0;
-        rid_q <= '0;
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] n_req;
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] n_in_flight;
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] n_resp;
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] n_outstanding;
 
-        cpuif_req <= '0;
-        cpuif_req_is_wr <= '0;
-        cpuif_addr <= '0;
-        cpuif_wr_data <= '0;
-        cpuif_wr_biten <= '0;
-    end else begin
-        // defaults
-        cpuif_req <= 1'b0;
-        gnt_q <= {{cpuif.signal("req")}} & ~is_active;
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] req_wptr;
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] req_rptr;
+logic [{{cpuif.addr_width-1}}:0] req_addr_q[OBI_MAX_OUTSTANDING];
+logic req_we_q[OBI_MAX_OUTSTANDING];
+logic [{{cpuif.data_width_bytes-1}}:0] req_be_q[OBI_MAX_OUTSTANDING];
+logic [{{cpuif.data_width-1}}:0] req_wdata_q[OBI_MAX_OUTSTANDING];
+logic [$bits({{cpuif.signal("aid")}})-1:0] req_aid_q[OBI_MAX_OUTSTANDING];
 
-        // Accept new request when idle
-        if (~is_active) begin
-            if ({{cpuif.signal("req")}}) begin
-                is_active <= 1'b1;
-                cpuif_req <= 1'b1;
-                cpuif_req_is_wr <= {{cpuif.signal("we")}};
-                {%- if cpuif.data_width_bytes == 1 %}
-                cpuif_addr <= {{cpuif.signal("addr")}}[{{cpuif.addr_width-1}}:0];
-                {%- else %}
-                cpuif_addr <= { {{-cpuif.signal("addr")}}[{{cpuif.addr_width-1}}:{{clog2(cpuif.data_width_bytes)}}], {{clog2(cpuif.data_width_bytes)}}'b0};
-                {%- endif %}
-                cpuif_wr_data <= {{cpuif.signal("wdata")}};
-                rid_q <= {{cpuif.signal("aid")}};
-                for (int i = 0; i < {{cpuif.data_width_bytes}}; i++) begin
-                    cpuif_wr_biten[i*8 +: 8] <= {8{ {{cpuif.signal("be")}}[i] }};
-                end
-            end
-        end
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] inflight_wptr;
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] inflight_rptr;
+logic [$bits({{cpuif.signal("aid")}})-1:0] inflight_aid_q[OBI_MAX_OUTSTANDING];
 
-        // Capture response
-        if (is_active && (cpuif_rd_ack || cpuif_wr_ack)) begin
-            rsp_pending <= 1'b1;
-            rsp_rdata_q <= cpuif_rd_data;
-            rsp_err_q <= cpuif_rd_err | cpuif_wr_err;
-            // NOTE: Keep 'is_active' asserted until the external R handshake completes
-        end
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] resp_wptr;
+logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] resp_rptr;
+logic [{{cpuif.data_width-1}}:0] resp_data_q[OBI_MAX_OUTSTANDING];
+logic resp_err_q[OBI_MAX_OUTSTANDING];
+logic [$bits({{cpuif.signal("rid")}})-1:0] resp_id_q[OBI_MAX_OUTSTANDING];
 
-        // Complete external R-channel handshake only if manager ready
-        if (rsp_pending && {{cpuif.signal("rvalid")}} && {{cpuif.signal("rready")}}) begin
-            rsp_pending <= 1'b0;
-            is_active <= 1'b0; // free to accept the next request
+logic req_empty;
+assign req_empty = (n_req == '0);
+
+// Dispatch the head of the request queue to the internal register block.
+// The request is held stable while the internal interface is stalled.
+always_comb begin
+    cpuif_req = '0;
+    cpuif_req_is_wr = '0;
+    cpuif_addr = '0;
+    cpuif_wr_data = '0;
+    cpuif_wr_biten = '0;
+    if(!req_empty) begin
+        cpuif_req = '1;
+        cpuif_req_is_wr = req_we_q[req_rptr];
+        cpuif_addr = req_addr_q[req_rptr];
+        cpuif_wr_data = req_wdata_q[req_rptr];
+        for(int i=0; i<{{cpuif.data_width_bytes}}; i++) begin
+            cpuif_wr_biten[i*8 +: 8] = {8{req_be_q[req_rptr][i]}};
         end
     end
 end
 
-// R-channel outputs (held stable while rsp_pending=1)
-assign {{cpuif.signal("rvalid")}} = rsp_pending;
-assign {{cpuif.signal("rdata")}} = rsp_rdata_q;
-assign {{cpuif.signal("err")}} = rsp_err_q;
-assign {{cpuif.signal("rid")}} = rid_q;
+logic req_stalled;
+assign req_stalled = cpuif_req_is_wr ? cpuif_req_stall_wr : cpuif_req_stall_rd;
 
-// A-channel grant (registered one-cycle pulse when we accept a request)
-assign {{cpuif.signal("gnt")}} = gnt_q;
+logic req_accept;
+assign req_accept = cpuif_req && !req_stalled;
+
+logic ack;
+assign ack = cpuif_rd_ack | cpuif_wr_ack;
+
+logic same_cycle_resp;
+assign same_cycle_resp = req_accept && ack && (n_in_flight == '0);
+
+logic push_inflight;
+assign push_inflight = req_accept && !same_cycle_resp;
+
+logic pop_inflight;
+assign pop_inflight = ack && (n_in_flight != '0);
+
+logic resp_accept;
+assign resp_accept = (n_resp != '0) && {{cpuif.signal("rready")}};
+
+// Accept a new command whenever there is room in the outstanding pool.
+// A completed response that is being accepted this cycle frees a slot.
+assign {{cpuif.signal("gnt")}} = {{cpuif.signal("req")}}
+    && ((n_outstanding < OBI_MAX_OUTSTANDING) || resp_accept);
+
+always_ff {{get_always_ff_event(cpuif.reset)}} begin
+    if({{get_resetsignal(cpuif.reset)}}) begin
+        n_req <= '0;
+        n_in_flight <= '0;
+        n_resp <= '0;
+        n_outstanding <= '0;
+        req_wptr <= '0;
+        req_rptr <= '0;
+        inflight_wptr <= '0;
+        inflight_rptr <= '0;
+        resp_wptr <= '0;
+        resp_rptr <= '0;
+        for(int i=0; i<OBI_MAX_OUTSTANDING; i++) begin
+            req_addr_q[i] <= '0;
+            req_we_q[i] <= '0;
+            req_be_q[i] <= '0;
+            req_wdata_q[i] <= '0;
+            req_aid_q[i] <= '0;
+            inflight_aid_q[i] <= '0;
+            resp_data_q[i] <= '0;
+            resp_err_q[i] <= '0;
+            resp_id_q[i] <= '0;
+        end
+    end else begin
+        // Capture newly accepted commands
+        if({{cpuif.signal("gnt")}}) begin
+            req_addr_q[req_wptr] <= {{cpuif.signal("addr")}}[{{cpuif.addr_width-1}}:0];
+            req_we_q[req_wptr] <= {{cpuif.signal("we")}};
+            req_be_q[req_wptr] <= {{cpuif.signal("be")}};
+            req_wdata_q[req_wptr] <= {{cpuif.signal("wdata")}};
+            req_aid_q[req_wptr] <= {{cpuif.signal("aid")}};
+            if(req_wptr == OBI_MAX_OUTSTANDING-1) req_wptr <= '0;
+            else req_wptr <= req_wptr + 1'b1;
+        end
+
+        // Dispatch the queue head to the internal interface
+        if(req_accept) begin
+            if(req_rptr == OBI_MAX_OUTSTANDING-1) req_rptr <= '0;
+            else req_rptr <= req_rptr + 1'b1;
+        end
+
+        // Track requests that have been dispatched, but have not responded yet
+        if(push_inflight) begin
+            inflight_aid_q[inflight_wptr] <= req_aid_q[req_rptr];
+            if(inflight_wptr == OBI_MAX_OUTSTANDING-1) inflight_wptr <= '0;
+            else inflight_wptr <= inflight_wptr + 1'b1;
+        end
+        if(pop_inflight) begin
+            if(inflight_rptr == OBI_MAX_OUTSTANDING-1) inflight_rptr <= '0;
+            else inflight_rptr <= inflight_rptr + 1'b1;
+        end
+
+        // Capture completed responses. Responses are guaranteed by the
+        // internal protocol to arrive in dispatch order.
+        if(ack) begin
+            resp_data_q[resp_wptr] <= cpuif_rd_data;
+            resp_err_q[resp_wptr] <= cpuif_rd_err | cpuif_wr_err;
+            if(same_cycle_resp) begin
+                resp_id_q[resp_wptr] <= req_aid_q[req_rptr];
+            end else begin
+                resp_id_q[resp_wptr] <= inflight_aid_q[inflight_rptr];
+            end
+            if(resp_wptr == OBI_MAX_OUTSTANDING-1) resp_wptr <= '0;
+            else resp_wptr <= resp_wptr + 1'b1;
+        end
+        if(resp_accept) begin
+            if(resp_rptr == OBI_MAX_OUTSTANDING-1) resp_rptr <= '0;
+            else resp_rptr <= resp_rptr + 1'b1;
+        end
+
+        // Queue occupancy
+        if({{cpuif.signal("gnt")}} && !req_accept) n_req <= n_req + 1'b1;
+        else if(!{{cpuif.signal("gnt")}} && req_accept) n_req <= n_req - 1'b1;
+
+        if(push_inflight && !pop_inflight) n_in_flight <= n_in_flight + 1'b1;
+        else if(!push_inflight && pop_inflight) n_in_flight <= n_in_flight - 1'b1;
+
+        if(ack && !resp_accept) n_resp <= n_resp + 1'b1;
+        else if(!ack && resp_accept) n_resp <= n_resp - 1'b1;
+
+        if({{cpuif.signal("gnt")}} && !resp_accept) n_outstanding <= n_outstanding + 1'b1;
+        else if(!{{cpuif.signal("gnt")}} && resp_accept) n_outstanding <= n_outstanding - 1'b1;
+    end
+end
+
+// Response channel. Sideband values are explicit even when no response is
+// pending so that no latches are inferred.
+always_comb begin
+    {{cpuif.signal("rdata")}} = '0;
+    {{cpuif.signal("err")}} = '0;
+    {{cpuif.signal("rid")}} = '0;
+    if(n_resp != '0) begin
+        {{cpuif.signal("rdata")}} = resp_data_q[resp_rptr];
+        {{cpuif.signal("err")}} = resp_err_q[resp_rptr];
+        {{cpuif.signal("rid")}} = resp_id_q[resp_rptr];
+    end
+end
+assign {{cpuif.signal("rvalid")}} = (n_resp != '0);
