@@ -220,6 +220,15 @@ directly. Once the post-FIFO is full and the pre-FIFO holds a whole word, the da
 path. It returns to bypass when the DRAM path is empty. Without bypass, the stream width must
 equal the port width.
 
+The ring controller tracks four ordered milestones for every DRAM word: input allocation, native
+write-data completion, read-command acceptance, and native read-data return. A slot keeps its
+generation until the read data for that generation has been received, so a small ring can wrap
+without mixing the old and new contents of one physical address. The next ordered read is issued
+as soon as its own write-data handshake has completed and the DMA reader has room for another
+request; delayed later writes do not force completed earlier slots to wait for the whole queue.
+The ring credits are bounded by `depth`, while the DMA reader FIFOs bound the outstanding native
+requests and returned data.
+
 ## BIST {#fe-bist}
 
 The BIST tests the memory from gateware, without a CPU in the data path. The generator writes a

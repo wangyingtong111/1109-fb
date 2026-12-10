@@ -27,10 +27,11 @@ def _inc(signal, modulo):
 # LiteDRAMFIFOCtrl ---------------------------------------------------------------------------------
 
 class _LiteDRAMFIFOCtrl(Module):
-    def __init__(self, base, depth):
+    def __init__(self, base, depth, track_completion=False):
         self.base  = base
         self.depth = depth
         self.level = Signal(max=depth+1)
+        self.track_completion = track_completion
 
         # # #
 
@@ -48,6 +49,19 @@ class _LiteDRAMFIFOCtrl(Module):
         # From read buffer
         self.read = Signal()
 
+        # Actual native data-transfer progress. The legacy `write`/`read` strobes mark the
+        # input and address-issue handshakes. In completion-tracked mode, a ring slot may be
+        # reused only after its write data has been transferred and its read data has returned.
+        self.write_complete = Signal()
+        self.read_complete  = Signal()
+        self.write_done     = self.write_complete
+        self.read_done      = self.read_complete
+
+        # Bounded credits for ring slots and ordered data pipelines.
+        self.slot_level     = Signal(max=depth+1)
+        self.write_ready    = Signal(max=depth+1)
+        self.read_in_flight = Signal(max=depth+1)
+
         # # #
 
         produce = self.write_address
@@ -63,10 +77,25 @@ class _LiteDRAMFIFOCtrl(Module):
             self.level.eq(self.level + self.write - self.read),
         ]
 
-        self.comb += [
-            self.writable.eq(self.level < depth),
-            self.readable.eq(self.level > 0)
-        ]
+        if track_completion:
+            self.sync += [
+                self.slot_level.eq(self.slot_level + self.write - self.read_complete),
+                self.write_ready.eq(self.write_ready + self.write_complete - self.read),
+                self.read_in_flight.eq(self.read_in_flight + self.read - self.read_complete),
+            ]
+            self.comb += [
+                # A slot belongs to a generation until its previous read data is received.
+                self.writable.eq(self.slot_level < depth),
+
+                # The next ordered read starts only after that slot's write data completes;
+                # the DMA reader applies the remaining read-channel credit/ready backpressure.
+                self.readable.eq(self.write_ready > 0),
+            ]
+        else:
+            self.comb += [
+                self.writable.eq(self.level < depth),
+                self.readable.eq(self.level > 0)
+            ]
 
 # LiteDRAMFIFOWriter -------------------------------------------------------------------------------
 
@@ -85,6 +114,11 @@ class _LiteDRAMFIFOWriter(Module):
                 sink.ready.eq(1),
                 ctrl.write.eq(1)
             ),
+            ctrl.write_complete.eq(
+                (port.wdata.valid & port.wdata.ready)
+                if isinstance(port, LiteDRAMNativePort) else
+                (port.w.valid & port.w.ready)
+            ),
         ]
 
 # LiteDRAMFIFOReader -------------------------------------------------------------------------------
@@ -101,7 +135,12 @@ class _LiteDRAMFIFOReader(Module):
             reader.sink.address.eq(ctrl.base + ctrl.read_address),
             If(reader.sink.valid & reader.sink.ready,
                 ctrl.read.eq(1)
-            )
+            ),
+            ctrl.read_complete.eq(
+                (port.rdata.valid & port.rdata.ready)
+                if isinstance(port, LiteDRAMNativePort) else
+                (port.r.valid & port.r.ready)
+            ),
         ]
         self.comb += reader.source.connect(source)
 
@@ -119,7 +158,7 @@ class _LiteDRAMFIFO(Module):
 
         # # #
 
-        self.submodules.ctrl   = _LiteDRAMFIFOCtrl(base, depth)
+        self.submodules.ctrl   = _LiteDRAMFIFOCtrl(base, depth, track_completion=True)
         self.submodules.writer = _LiteDRAMFIFOWriter(data_width, write_port, self.ctrl, writer_fifo_depth)
         self.submodules.reader = _LiteDRAMFIFOReader(data_width, read_port,  self.ctrl, reader_fifo_depth)
         self.comb += [
