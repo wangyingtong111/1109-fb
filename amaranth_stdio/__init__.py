@@ -8,3 +8,6 @@ except importlib.metadata.PackageNotFoundError:
     # prefer not installing packages via pip at all. Although not recommended we still support it.
     __version__ = "unknown" # :nocov:
 del importlib
+
+from .serial import *  # noqa: F401,F403
+from . import serial  # noqa: F401
