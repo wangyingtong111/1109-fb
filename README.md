@@ -79,7 +79,7 @@ class FPAddPipeline(Elaboratable):
 | Category | Count | Examples |
 |----------|-------|---------|
 | **Core Arithmetic** | 12 | FPAdd, FPSub, FPMul, FPDiv, FPSqrt, FPFMA |
-| **Transcendentals** | 5 | FPExp, FPLog, FPPow, FixSinCos, FixAtan2 |
+| **Transcendentals** | 6 | FPExp, FPLog, FPPow, FixSinCos, FixAtan2, AngleLocator |
 | **Math Functions** | 18 | FPExp2, FPLog2, FPAsin, FPAtan, FPTanh, FPErf, FPCbrt, FPReciprocal, FPRsqrt |
 | **ML Activations** | 6 | FPSigmoid, FPGELU, FPSoftplus, FPSwish, FPMish, FPSinc |
 | **Constant Mult** | 6 | FPConstMult, FixRealKCM, IntConstMult |

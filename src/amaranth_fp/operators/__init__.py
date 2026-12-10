@@ -72,6 +72,25 @@ from .fix_2d_norm import Fix2DNorm
 from .fix_3d_norm import Fix3DNorm
 from .sort_wrapper import SortWrapper
 from .fix_constant import FixConstant
+from .angle_locator import (
+    ANGLE_STATUS_GENERAL,
+    ANGLE_STATUS_AXIS_X_POS,
+    ANGLE_STATUS_AXIS_Y_POS,
+    ANGLE_STATUS_AXIS_X_NEG,
+    ANGLE_STATUS_AXIS_Y_NEG,
+    ANGLE_STATUS_UNDEFINED,
+    ANGLE_STATUS_WIDTH,
+    ObservationRecorder,
+    RobustAngleLocator,
+    AngleLocator,
+    AngleResolver,
+    SafeAngleLocator,
+    AngleTracker,
+    AngleMonitor,
+    RobustAtan2Locator,
+    ObservationLog,
+    ObservationFIFO,
+)
 
 __all__ = [
     "FPAdd", "FPSub", "FPMul", "FPDiv", "FPSqrt", "FPComparator",
@@ -92,4 +111,11 @@ __all__ = [
     "FixResize", "ShiftReg", "FixAtan2ByBivariateApprox", "FixAtan2ByCORDIC",
     "FixSinCosCORDIC", "ConstDiv3ForSinPoly", "Exp", "IEEEFloatFormat",
     "LogSinCos", "Fix2DNorm", "Fix3DNorm", "SortWrapper", "FixConstant",
+    "ANGLE_STATUS_GENERAL", "ANGLE_STATUS_AXIS_X_POS",
+    "ANGLE_STATUS_AXIS_Y_POS", "ANGLE_STATUS_AXIS_X_NEG",
+    "ANGLE_STATUS_AXIS_Y_NEG", "ANGLE_STATUS_UNDEFINED",
+    "ANGLE_STATUS_WIDTH", "ObservationRecorder", "RobustAngleLocator",
+    "AngleLocator", "AngleResolver", "SafeAngleLocator", "AngleTracker",
+    "AngleMonitor", "RobustAtan2Locator", "ObservationLog",
+    "ObservationFIFO",
 ]

@@ -237,6 +237,8 @@ All operators use internal FloPoCo format. Port widths are `fmt.width` bits.
 | `FixAtan2ByBivariateApprox` | [`fix_atan2_bivariate.py`](../src/amaranth_fp/operators/fix_atan2_bivariate.py) | Bivariate approximation atan2 | varies |
 | `FixAtan2ByRecipMultAtan` | [`fix_atan2_by_recip_mult_atan.py`](../src/amaranth_fp/operators/fix_atan2_by_recip_mult_atan.py) | Reciprocal-multiply atan2 | varies |
 | `Atan2Table` | [`atan2_table.py`](../src/amaranth_fp/operators/atan2_table.py) | Table-based atan2 lookup | 1 |
+| `AngleLocator` | [`angle_locator.py`](../src/amaranth_fp/operators/angle_locator.py) | Seam-safe modular atan2 with aligned status/tag and bounded observation FIFO | width+2 |
+| `ObservationRecorder` | [`angle_locator.py`](../src/amaranth_fp/operators/angle_locator.py) | Fixed-depth observation FIFO with duplicate-safe counting and overflow indication | streaming |
 
 ---
 
