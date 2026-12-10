@@ -85,6 +85,11 @@ class _InterfaceBase:
     setattr(self, name, ivalue)
     self._fields[name] = iname
 
+  @staticmethod
+  def _is_empty_field(value):
+    return (isinstance(value, Value) and value.dtype.has_bits and
+            value.dtype.nbits == 0)
+
 
 class InterfaceView(_InterfaceBase):
 
@@ -95,6 +100,10 @@ class InterfaceView(_InterfaceBase):
   def add_field(self, name, value, mode):
     if not isinstance(value, Value):
       fatal(f'Wrong field value type (should be Value): {value}')
+
+    if value.is_none():
+      self._set_field(name, name, value)
+      return
 
     xname = subname(self.name, name)
 
@@ -146,9 +155,13 @@ class Interface(_InterfaceBase):
     xname = subname(self._uname, name)
 
     if isinstance(value, (Value, Interface)):
+      if self._is_empty_field(value):
+        return
       fvalue = value
     else:
       xvalue = self._mkvalue(xname, value, init=init)
+      if self._is_empty_field(xvalue):
+        return
 
       self._xlib.assign(xname, xvalue)
       fvalue = self._xlib.load(xname)
@@ -183,7 +196,10 @@ class Interface(_InterfaceBase):
 
     view = InterfaceView(self, name)
     for pin in ports:
-      value = getattr(self, pin.name)
+      value = getattr(self, pin.name, None)
+      if value is None or self._is_empty_field(value):
+        continue
+
       if isinstance(value, Interface):
         view.add_view(pin.name, pin.ifc_view(value))
       else:
@@ -196,7 +212,10 @@ class Interface(_InterfaceBase):
 
     expanded = []
     for pin in ports:
-      value = getattr(self, pin.name)
+      value = getattr(self, pin.name, None)
+      if value is None or self._is_empty_field(value):
+        continue
+
       if isinstance(value, Interface):
         expanded.extend(pin.ifc_expand(value))
       else:

@@ -20,6 +20,7 @@ class UartData:
     self.baud_rate = inputs.get('baud_rate', 115200)
     self.bit_time = 1.0 / self.baud_rate
     self.num_tests = inputs.get('num_tests', 20)
+    self.word_size = inputs.get('word_size', 8)
     self.env = dict()
 
   def emit(self, wait=None, **kwargs):
@@ -43,7 +44,7 @@ class UartData:
     yield self.emit(UIN=0)
 
     cvalue = value
-    for i in range(8):
+    for i in range(self.word_size):
       yield self.emit(UIN=cvalue & 1)
       cvalue = cvalue >> 1
 
@@ -54,7 +55,7 @@ class UartData:
     yield self.emit(wait=self.bit_time / 2, UOUT=0)
 
     cvalue = value
-    for i in range(8):
+    for i in range(self.word_size):
       yield self.emit(UOUT=cvalue & 1)
       cvalue = cvalue >> 1
 
@@ -65,9 +66,9 @@ class UartData:
     yield self.emit(RST_N=1, UIN=1)
 
     for i in range(self.num_tests):
-      value = random.randint(0, 255)
+      value = random.randint(0, (1 << self.word_size) - 1)
 
-      XL.write(f'{{NOW}} [{i}] value={value:08b} ({value})')
+      XL.write(f'{{NOW}} [{i}] value={value:0{self.word_size}b} ({value})')
 
       yield from self._gen_byte(value)
       yield from self._match_byte(value)

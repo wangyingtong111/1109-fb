@@ -15,7 +15,8 @@ class UartIfc(X.Interface):
     super().__init__('UART',
                      clk_freq=clk_freq,
                      baud_rate=baud_rate,
-                     clks_per_bit=clk_freq // baud_rate)
+                     clks_per_bit=clk_freq // baud_rate,
+                     word_size=word_size)
     self.mkfield('CLK', clk)
     self.mkfield('RST_N', reset)
     self.mkfield('UIN', uin)
@@ -42,7 +43,7 @@ class UartTX(X.Entity):
   def run(self):
     state = X.mkreg(X.UINT8)
     clk_counter = X.mkreg(X.Uint(IFC.clks_per_bit.bit_length()))
-    bit_counter = X.mkreg(X.UINT8)
+    bit_counter = X.mkreg(X.Uint(max(IFC.TX_DATA.dtype.nbits.bit_length(), 1)))
     tx_data = X.mkreg(IFC.TX_DATA.dtype)
 
     if IFC.RST_N != 1:
@@ -97,7 +98,7 @@ class UartRX(X.Entity):
   def run(self):
     state = X.mkreg(X.UINT8)
     clk_counter = X.mkreg(X.Uint(IFC.clks_per_bit.bit_length()))
-    bit_counter = X.mkreg(X.UINT8)
+    bit_counter = X.mkreg(X.Uint(max(IFC.RX_DATA.dtype.nbits.bit_length(), 1)))
     rx_data = X.mkreg(IFC.RX_DATA.dtype)
 
     if IFC.RST_N != 1:

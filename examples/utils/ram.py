@@ -62,14 +62,16 @@ class Ram(X.Entity):
   def root(self):
     mem = X.mkreg(X.mkarray(IFC.RDATA.dtype, IFC.size),
                   attributes=XU.common_attributes(ram_style=ram_style))
-    rddata = X.mkreg(X.Bits(2 * IFC.width))
-    wrdata = X.mkreg(X.Bits(2 * IFC.width))
-    wr_state = X.mkreg(X.Uint(self.WR_STATE._last.bit_length()))
+    buf_width = 2 * IFC.width if IFC.word_units > 1 else IFC.width
+    rddata = X.mkreg(X.Bits(buf_width))
+    wrdata = X.mkreg(X.Bits(buf_width))
+    state_nbits = self.WR_STATE._last.bit_length() if IFC.word_units > 1 else 1
+    wr_state = X.mkreg(X.Uint(state_nbits))
     waddr = X.mkwire(IFC.ADDR.dtype)
     baddr = X.mkwire(IFC.ADDR.dtype)
     ovfl = X.mkwire(X.BIT)
 
-    ovfl = 1 if (IFC.ADDR % IFC.word_units) + IFC.WRCOUNT >= IFC.word_units else 0
+    ovfl = 1 if (IFC.ADDR % IFC.word_units) + IFC.WRCOUNT > IFC.word_units else 0
     waddr = IFC.ADDR / IFC.word_units
     baddr = (IFC.ADDR % IFC.word_units) * IFC.unit_size
     IFC.RDATA = rddata[baddr:: IFC.width]
@@ -82,7 +84,8 @@ class Ram(X.Entity):
       wr_state = self.WR_STATE.IDLE
     elif IFC.RDEN == 1:
       rddata[0: IFC.width] = mem[waddr]
-      rddata[IFC.width: ] = mem[waddr + 1]
+      if IFC.word_units > 1:
+        rddata[IFC.width: ] = mem[waddr + 1]
 
       IFC.READY = 1
     elif IFC.WREN == 1:
@@ -91,14 +94,16 @@ class Ram(X.Entity):
       match wr_state:
         case self.WR_STATE.IDLE:
           wrdata[0: IFC.width] = mem[waddr]
-          wrdata[IFC.width: ] = mem[waddr + 1]
+          if IFC.word_units > 1:
+            wrdata[IFC.width: ] = mem[waddr + 1]
           IFC.READY = 0
           wr_state = self.WR_STATE.WR_LOW
 
         case self.WR_STATE.WR_LOW:
           mem[waddr] = out_data[0: IFC.width]
           if IFC.tdp_ram:
-            mem[waddr + 1] = out_data[IFC.width: ]
+            if IFC.word_units > 1 and ovfl:
+              mem[waddr + 1] = out_data[IFC.width: ]
             wr_state = self.WR_STATE.IDLE
             IFC.READY = 1
           else:
@@ -109,7 +114,8 @@ class Ram(X.Entity):
               IFC.READY = 1
 
         case self.WR_STATE.WR_HIGH:
-          mem[waddr + 1] = out_data[IFC.width: ]
+          if IFC.word_units > 1:
+            mem[waddr + 1] = out_data[IFC.width: ]
           wr_state = self.WR_STATE.IDLE
           IFC.READY = 1
 

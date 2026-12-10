@@ -47,7 +47,8 @@ class Test(X.Entity):
     import py_misc_utils.utils as pyu
 
     DATA = X.mkreg(X.Bits(width))
-    BITIDX = X.mkreg(X.Sint(width.bit_length()))
+    bitidx_nbits = max((width - 1).bit_length() + 1, 1)
+    BITIDX = X.mkreg(X.Sint(bitidx_nbits))
 
     FirstBitSet(DATA=DATA,
                 BITIDX=BITIDX,

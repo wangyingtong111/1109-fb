@@ -8,7 +8,7 @@ class UartEcho(X.Entity):
 
   PORTS = 'CLK=bit, RST_N=bit, UIN=bit, =UOUT=bit, CTS=bit, =RTS=bit'
 
-  ARGS = dict(clk_freq=50000000, baud_rate=115200)
+  ARGS = dict(clk_freq=50000000, baud_rate=115200, word_size=8)
 
   IDLE = 0
   TX_START = 1

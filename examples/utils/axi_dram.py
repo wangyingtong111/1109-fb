@@ -4,6 +4,7 @@ import py_misc_utils.num_utils as pynu
 
 import pyxhdl as X
 from pyxhdl import xlib as XL
+from pyxhdl import xutils as XU
 
 from . import axi
 
@@ -11,13 +12,23 @@ from . import axi
 class AxiDRAM(X.Entity):
 
   PORTS = f'*IFC:{__name__}.axi.AxiIfc.SLAVE'
+  ARGS = dict(size=None)
 
   WSTATE = pyen.make_enum('WSTATE', 'IDLE, DATA, RESP')
   RSTATE = pyen.make_enum('RSTATE', 'IDLE, DATA')
 
   @X.hdl_process(kind=X.ROOT_PROCESS)
   def root(self):
-    ram = X.mkreg(X.mkarray(X.Bits(IFC.data_width), 2**IFC.addr_width))
+    data_bytes = max((IFC.data_width + 7) // 8, 1)
+    addr_lsb = (data_bytes - 1).bit_length()
+
+    if size is not None:
+      word_count = max((size + data_bytes - 1) // data_bytes, 1)
+    else:
+      word_count = max(2**max(IFC.addr_width - addr_lsb, 0), 1)
+
+    ram = X.mkreg(X.mkarray(X.Bits(IFC.data_width), word_count))
+    word_bits = max(IFC.addr_width - addr_lsb, 1)
 
     wstate = X.mkreg(X.Uint(self.WSTATE._last.bit_length()))
     rstate = X.mkreg(X.Uint(self.RSTATE._last.bit_length()))
@@ -33,8 +44,11 @@ class AxiDRAM(X.Entity):
     bram_din = X.mkwire(IFC.WDATA.dtype)
     bram_dout = X.mkwire(IFC.RDATA.dtype)
 
-    bram_addr = X.mkwire(X.Uint(IFC.addr_width))
-    bram_we = X.mkwire(IFC.WSTRB.dtype)
+    bram_addr = X.mkwire(X.Uint(word_bits))
+    if IFC.strb_width > 0:
+      bram_we = X.mkwire(IFC.WSTRB.dtype)
+    else:
+      bram_we = X.mkwire(X.Bits(data_bytes))
     bram_en = X.mkwire(X.BIT)
 
     IFC.AWREADY = (wstate == self.WSTATE.IDLE)
@@ -50,15 +64,19 @@ class AxiDRAM(X.Entity):
     bram_din = IFC.WDATA
     IFC.RDATA = bram_dout
 
-    addr_lsb = pynu.address_bits(IFC.data_width // 8)
-
-    bram_addr = (w_addr_reg[addr_lsb: -1] if wstate == self.WSTATE.DATA else
-                 r_addr_reg[addr_lsb: -1])
+    if word_bits > 0 and IFC.addr_width > addr_lsb:
+      bram_addr = (w_addr_reg[addr_lsb:] if wstate == self.WSTATE.DATA else
+                   r_addr_reg[addr_lsb:])
+    else:
+      bram_addr = 0
 
     bram_en = ((wstate == self.WSTATE.DATA and IFC.WVALID) or
                (rstate == self.RSTATE.DATA and IFC.RREADY))
 
-    bram_we = IFC.WSTRB if wstate == self.WSTATE.DATA else 0
+    if IFC.strb_width > 0:
+      bram_we = IFC.WSTRB if wstate == self.WSTATE.DATA else 0
+    else:
+      bram_we = XU.bitfill(1, data_bytes) if wstate == self.WSTATE.DATA else 0
 
   @X.hdl_process(sens='+IFC.CLK')
   def wr_fsm(self):
@@ -67,7 +85,8 @@ class AxiDRAM(X.Entity):
       w_addr_reg = 0
       w_len_reg = 0
       IFC.BVALID = 0
-      IFC.BID = 0
+      if IFC.id_width > 0:
+        IFC.BID = 0
       IFC.BRESP = 0
     else:
       match wstate:
@@ -75,7 +94,8 @@ class AxiDRAM(X.Entity):
           if IFC.AWVALID:
             w_addr_reg = IFC.AWADDR
             w_len_reg = IFC.AWLEN
-            IFC.BID = IFC.AWID
+            if IFC.id_width > 0:
+              IFC.BID = IFC.AWID
             wstate = self.WSTATE.DATA
 
         case self.WSTATE.DATA:
@@ -100,7 +120,8 @@ class AxiDRAM(X.Entity):
       r_addr_reg = 0
       r_len_reg = 0
       IFC.RVALID = 0
-      IFC.RID = 0
+      if IFC.id_width > 0:
+        IFC.RID = 0
       IFC.RRESP = 0
     else:
       match rstate:
@@ -108,7 +129,8 @@ class AxiDRAM(X.Entity):
           if IFC.ARVALID:
             r_addr_reg = IFC.ARADDR
             r_len_reg = IFC.ARLEN
-            IFC.RID = IFC.ARID
+            if IFC.id_width > 0:
+              IFC.RID = IFC.ARID
             IFC.RVALID = 1
             rstate = self.RSTATE.DATA
 
@@ -127,7 +149,13 @@ class AxiDRAM(X.Entity):
   @X.hdl_process(sens='+IFC.CLK')
   def ram_access(self):
     if bram_en:
-      for i in range(IFC.data_width // 8):
+      data_bytes = max((IFC.data_width + 7) // 8, 1)
+      if IFC.strb_width > 0:
+        strobe_bytes = min(IFC.strb_width, data_bytes)
+      else:
+        strobe_bytes = data_bytes
+
+      for i in range(strobe_bytes):
         if bram_we[i]:
           ram[bram_addr][i * 8 : (i + 1) * 8] = bram_din[i * 8 : (i + 1) * 8]
 
@@ -168,8 +196,10 @@ class AxiBurstIO(X.Entity):
       IFC.AWLEN = 0
       IFC.AWSIZE = 0
       IFC.AWBURST = 0
-      IFC.AWID = 0
-      IFC.WSTRB = 0
+      if IFC.id_width > 0:
+        IFC.AWID = 0
+      if IFC.strb_width > 0:
+        IFC.WSTRB = 0
 
       # Read signals.
       IFC.ARVALID = 0
@@ -177,7 +207,8 @@ class AxiBurstIO(X.Entity):
       IFC.ARLEN = 0
       IFC.ARSIZE = 0
       IFC.ARBURST = 0
-      IFC.ARID = 0
+      if IFC.id_width > 0:
+        IFC.ARID = 0
 
       DONE = 0
     else:
@@ -190,7 +221,8 @@ class AxiBurstIO(X.Entity):
             IFC.ARLEN = BURST_LEN
             IFC.ARSIZE = (IFC.data_width // 8 - 1).bit_length()
             IFC.ARBURST = 1
-            IFC.ARID = 1
+            if IFC.id_width > 0:
+              IFC.ARID = 1
             IFC.ARVALID = 1
             state = self.STATE.RADDR_PHASE
           elif IOMODE == self.MODE.WR:
@@ -198,7 +230,8 @@ class AxiBurstIO(X.Entity):
             IFC.AWLEN = BURST_LEN
             IFC.AWSIZE = (IFC.data_width // 8 - 1).bit_length()
             IFC.AWBURST = 1
-            IFC.AWID = 1
+            if IFC.id_width > 0:
+              IFC.AWID = 1
             IFC.AWVALID = 1
             state = self.STATE.WADDR_PHASE
 
@@ -206,7 +239,9 @@ class AxiBurstIO(X.Entity):
           if IFC.AWREADY:
             IFC.AWVALID = 0
             IFC.WVALID = 1
-            IFC.WSTRB = (1 << (IFC.data_width // 8)) - 1
+            if IFC.strb_width > 0:
+              data_bytes = max((IFC.data_width + 7) // 8, 1)
+              IFC.WSTRB = (1 << min(IFC.strb_width, data_bytes)) - 1
             beat_count = 0
             state = self.STATE.WDATA_PHASE
 
@@ -246,10 +281,12 @@ class AxiBurstIO(X.Entity):
 
 class Test(X.Entity):
 
-  ARGS = dict(clock_frequency=100e6,
-              num_tests=10,
-              data_width=32,
-              size=4096) | AxiDRAM.ARGS
+  ARGS = AxiDRAM.ARGS | dict(clock_frequency=100e6,
+                             num_tests=10,
+                             data_width=32,
+                             id_width=0,
+                             strb_width=None,
+                             size=4096)
 
   @X.hdl_process(kind=X.ROOT_PROCESS)
   def root(self):
@@ -259,8 +296,6 @@ class Test(X.Entity):
     from . import clock
 
     tas.check_eq(data_width % 8, 0)
-
-    data_words = (size * 8) // data_width
 
     CLK = X.mkreg(X.BIT)
 
@@ -272,8 +307,10 @@ class Test(X.Entity):
     self.ifc = axi.AxiIfc(CLK=CLK,
                           RST_N=RST_N,
                           data_width=data_width,
-                          addr_width=pynu.address_bits(data_words),
-                          strb_width=data_width // 8)
+                          addr_width=pynu.address_bits(size),
+                          id_width=id_width,
+                          strb_width=(strb_width if strb_width is not None else
+                                      data_width // 8))
 
     AxiDRAM(IFC=self.ifc,
             **pyu.mget(locals(), *AxiDRAM.ARGS.keys(), as_dict=True))
@@ -308,7 +345,8 @@ class Test(X.Entity):
     for i in range(num_tests):
       count = random.randint(1, 16)
       data = [random.randint(0, 2**self.ifc.data_width - 1) for _ in range(count)]
-      addr = random.randint(0, 2**self.ifc.addr_width - 1) * (self.ifc.data_width // 8)
+      data_bytes = self.ifc.data_width // 8
+      addr = random.randint(0, max(size // data_bytes - count, 0)) * data_bytes
 
       IOMODE = AxiBurstIO.MODE.WR
       BURST_LEN = count
