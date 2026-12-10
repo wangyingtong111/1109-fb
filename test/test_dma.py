@@ -32,6 +32,102 @@ def _words(data):
 
 
 class TestDMA(unittest.TestCase):
+    def test_mem2block_resume_at_confirmed_block(self):
+        data = list(range(16))
+        dut  = _DUTMem2Block(_words(data))
+        out  = []
+
+        def consume(count):
+            got = 0
+            yield dut.dma.source.ready.eq(1)
+            for _ in range(64):
+                if (yield dut.dma.source.valid) and (yield dut.dma.source.ready):
+                    out.append((yield dut.dma.source.data))
+                    got += 1
+                yield
+                if got == count:
+                    break
+            yield dut.dma.source.ready.eq(0)
+            yield
+            self.assertEqual(got, count)
+
+        def gen():
+            dma = dut.dma.dma
+            yield dma._base.storage.eq(0)
+            yield dma._length.storage.eq(16)
+            yield dma._enable.storage.eq(1)
+            for _ in range(64):
+                yield
+            yield from consume(8)
+            self.assertEqual((yield dut.dma.accepted), 16)
+            self.assertEqual((yield dut.dma.confirmed), 8)
+            yield dma._enable.storage.eq(0)
+            for _ in range(8):
+                yield
+            # The result of the stopped run keeps both ranges.
+            self.assertEqual((yield dut.dma.accepted), 16)
+            self.assertEqual((yield dut.dma.confirmed), 8)
+            # Same range: continue at the confirmed block, do not replay it.
+            yield dma._enable.storage.eq(1)
+            for _ in range(64):
+                yield
+            self.assertEqual((yield dma._resumed.status), 1)
+            yield from consume(8)
+
+        run_simulation(dut, gen())
+        # The first run delivered 0-7; the resumed run continues with 8-15.
+        self.assertEqual(out, data)
+
+    def test_block2mem_resume_keeps_confirmed_words(self):
+        dut = _DUTBlock2Mem()
+        first  = list(range(8))
+        second = list(range(0x40, 0x50))
+
+        def send(data):
+            for i, d in enumerate(data):
+                yield dut.dma.sink.valid.eq(1)
+                yield dut.dma.sink.first.eq(i == 0)
+                yield dut.dma.sink.data.eq(d)
+                yield
+                for _ in range(64):
+                    if (yield dut.dma.sink.ready):
+                        break
+                    yield
+            yield dut.dma.sink.valid.eq(0)
+            yield
+
+        def gen():
+            dma = dut.dma.dma
+            yield dma._base.storage.eq(0)
+            yield dma._length.storage.eq(16)
+            yield dma._enable.storage.eq(1)
+            yield
+            yield from send(first)
+            for _ in range(16):
+                yield
+            self.assertEqual((yield dut.dma.accepted), 8)
+            self.assertEqual((yield dut.dma.confirmed), 8)
+            yield dma._enable.storage.eq(0)
+            for _ in range(8):
+                yield
+            # Same range: replay the prefix but do not write its words again.
+            yield dma._enable.storage.eq(1)
+            yield
+            yield from send(second)
+            for _ in range(64):
+                if (yield dma._done.status):
+                    break
+                yield
+            self.assertEqual((yield dma._resumed.status), 1)
+            mem = []
+            for i in range(4):
+                mem.append((yield dut.sram.mem[i]))
+            # The first run wrote the first two words; the resumed run replaced
+            # the last two only, so the confirmed prefix is untouched.
+            self.assertEqual(mem, _words(first + second[8:]))
+
+        run_simulation(dut, gen())
+
     def test_mem2block_disable_flushes(self):
         data = list(range(16)) + list(range(0x80, 0x90))
         dut  = _DUTMem2Block(_words(data))

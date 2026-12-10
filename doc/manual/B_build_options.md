@@ -23,8 +23,10 @@ to a SoC](#integration)).
 | `SDBlock2MemDMA` | `bus` | required | Wishbone master interface, written by the DMA |
 | | `endianness` | required | `"little"` or `"big"`, as the CPU |
 | | `fifo_depth` | `512` | Bytes of the FIFO between the core and the DMA |
+| | `block_length` | `0` | Power-of-two confirmation block in bytes; 0 uses 512-byte blocks for transfers of at least 512 bytes, else the bus width |
 | `SDMem2BlockDMA` | `bus`, `endianness` | required | As for block2mem; the DMA reads |
 | | `fifo_depth` | `512` | Bytes of the FIFO between the DMA and the core |
+| | `block_length` | `0` | Power-of-two confirmation block in bytes; 0 uses 512-byte blocks for transfers of at least 512 bytes, else the bus width |
 | `SDEmulator` | `platform` | required | Platform that receives the emulator Verilog sources |
 | | `size` | `None` | Bytes of a block-addressed store, a multiple of 512 KiB; `None` with no `image`: one 512-byte buffer for every address |
 | | `image` | `None` | Raw disk image that initializes the store; without `size`, the store is the image rounded up to 512 KiB |

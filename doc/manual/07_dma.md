@@ -16,6 +16,7 @@ of your own.
 | Width converter | 8 bits to bus width | Bus width to 8 bits |
 | Start | First byte of a block while enabled | As soon as enabled |
 | Interrupt | `irq`, pulse when done rises | `irq`, pulse when done rises |
+| Progress | `accepted`, `confirmed` | `accepted`, `confirmed` |
 | Created by | `add_sdcard`, mode `read` or `read+write` | `add_sdcard`, mode `write` or `read+write` |
 
 ## Overview {#dma-overview}
@@ -48,6 +49,13 @@ stops accepting words once done; the FIFO fills, the core stops, and the PHY sto
 until the DMA is disabled. Disabling the DMA resets the FIFO and the converter: the bytes left in
 them, a partial bus word included, are dropped.
 
+`accepted` counts the bytes admitted from the card side during the run, `confirmed` the whole bus
+words written to memory. Disabling freezes both values, so software can tell valid bytes whose
+write was still in flight from words already committed. Enabling again with the same `base` and
+`length` resumes at the confirmed word: the confirmed prefix of the replayed block is consumed and
+dropped, and its memory words are not written a second time. A different `base` or `length` starts
+from the beginning, as before.
+
 ## Mem2block {#dma-mem2block}
 
 Mem2block starts reading memory as soon as its DMA is enabled, before the write command is sent.
@@ -60,10 +68,17 @@ waiting for data in DATA-WRITE, with the card clock stopped. With a longer lengt
 stay in the FIFO when the write ends. Disabling the DMA resets the FIFOs (of the DMA reader and of
 mem2block) and the converter, so they do not lead the next write.
 
+`accepted` counts the bytes read from memory during the run, `confirmed` the bytes delivered to the
+card side and rounded down to whole bus words. Bytes prefetched but not confirmed when the DMA is
+disabled are dropped with the FIFOs; that loss is bounded by the FIFO depths. Enabling again with
+the same `base` and `length` starts reading at the confirmed word and drops the leading bytes of
+that word, so the card does not receive the confirmed prefix again. A different range keeps the
+original start-at-base behavior.
+
 ## Registers {#dma-registers}
 
-Each DMA engine brings seven registers. With `add_sdcard`, their names start with
-`sdcard_block2mem_dma_` and `sdcard_mem2block_dma_`.
+Each DMA brings the seven LiteX control/status registers plus the progress registers. With
+`add_sdcard`, their names start with `sdcard_block2mem_dma_` and `sdcard_mem2block_dma_`.
 
 | Register | Bits | Access | Content |
 |------------|------|--------|------------------------------------------------------------------|
@@ -74,10 +89,26 @@ Each DMA engine brings seven registers. With `add_sdcard`, their names start wit
 | `loop` | 1 | rw | 1 restarts at `base` after `length` bytes instead of completing |
 | `offset` | 32 | ro | Bus words transferred since the start |
 | `error` | 1 | ro | `base` or `length` not aligned to a bus word |
+| `accepted` | 32 | ro | Bytes accepted in the last run (from the card side, or from memory) |
+| `confirmed` | 32 | ro | Bytes confirmed in whole bus words in the last run |
+| `accepted_round` | 32 | ro | Bytes accepted since the last enable |
+| `confirmed_round` | 32 | ro | Bytes confirmed since the last enable |
+| `in_flight` | 32 | ro | Accepted bytes not yet confirmed |
+| `resumed` | 1 | ro | The current run continued an interrupted transfer |
 
 A transfer runs while `enable` is 1, so software writes 0 first, then `base` and `length`, then
 1. A misaligned `base` or `length` completes at once with `done` and `error` set. A `length` of 0
 completes at once without bus activity. `base` takes two 32-bit words on a 32-bit CSR bus.
+
+Writing 0 to `enable` clears `done` and `error`, but leaves `accepted` and `confirmed` on their
+last values. They are separate: `accepted` also counts data that was still in flight and is
+dropped, while `confirmed` only counts data the other side really took. Re-enabling with the same
+`base` and `length` uses the confirmed value as the resume point; changing either value starts a
+new transfer at `base`.
+
+The `block_length` constructor argument rounds `confirmed` down to whole blocks and aligns the
+resume point the same way; it must be a power of two. With the default 0, a transfer of at least
+512 bytes uses 512-byte blocks, and a shorter one uses the bus width as the confirmation granule.
 
 ## Byte order {#dma-endianness}
 

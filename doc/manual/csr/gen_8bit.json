@@ -69,6 +69,69 @@
     "offset": 104,
     "reset": null,
     "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "DMA Writer bytes admitted from the card side in the last transfer.",
+    "fields": [],
+    "name": "dma_accepted",
+    "offset": 108,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Writer bytes committed to memory in the last transfer.",
+    "fields": [],
+    "name": "dma_confirmed",
+    "offset": 112,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Writer bytes committed to memory in the last transfer.",
+    "fields": [],
+    "name": "dma_confirmed_bytes",
+    "offset": 116,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Writer bytes admitted from the card side in this run.",
+    "fields": [],
+    "name": "dma_accepted_round",
+    "offset": 120,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Writer bytes committed to memory in this run.",
+    "fields": [],
+    "name": "dma_confirmed_round",
+    "offset": 124,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Writer admitted bytes not yet committed to memory.",
+    "fields": [],
+    "name": "dma_in_flight",
+    "offset": 128,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Writer resumed an interrupted transfer.",
+    "fields": [],
+    "name": "dma_resumed",
+    "offset": 132,
+    "reset": null,
+    "size": 1
    }
   ],
   "sdcard_core": [
@@ -291,7 +354,7 @@
      }
     ],
     "name": "status",
-    "offset": 140,
+    "offset": 196,
     "reset": null,
     "size": 5
    },
@@ -341,7 +404,7 @@
      }
     ],
     "name": "pending",
-    "offset": 144,
+    "offset": 200,
     "reset": null,
     "size": 5
    },
@@ -391,7 +454,7 @@
      }
     ],
     "name": "enable",
-    "offset": 148,
+    "offset": 204,
     "reset": 0,
     "size": 5
    }
@@ -402,7 +465,7 @@
     "description": "DMA Reader base address.",
     "fields": [],
     "name": "dma_base",
-    "offset": 108,
+    "offset": 136,
     "reset": 0,
     "size": 64
    },
@@ -411,7 +474,7 @@
     "description": "DMA Reader transfer length in bytes.",
     "fields": [],
     "name": "dma_length",
-    "offset": 116,
+    "offset": 144,
     "reset": 0,
     "size": 32
    },
@@ -420,7 +483,7 @@
     "description": "DMA Reader enable.",
     "fields": [],
     "name": "dma_enable",
-    "offset": 120,
+    "offset": 148,
     "reset": 0,
     "size": 1
    },
@@ -429,7 +492,7 @@
     "description": "DMA Reader transfer done.",
     "fields": [],
     "name": "dma_done",
-    "offset": 124,
+    "offset": 152,
     "reset": null,
     "size": 1
    },
@@ -438,7 +501,7 @@
     "description": "DMA Reader loop enable.",
     "fields": [],
     "name": "dma_loop",
-    "offset": 128,
+    "offset": 156,
     "reset": 0,
     "size": 1
    },
@@ -447,7 +510,7 @@
     "description": "DMA Reader current transfer offset.",
     "fields": [],
     "name": "dma_offset",
-    "offset": 132,
+    "offset": 160,
     "reset": null,
     "size": 32
    },
@@ -456,7 +519,70 @@
     "description": "DMA Reader rejected a non-word-aligned base or length. Cleared when disabled.",
     "fields": [],
     "name": "dma_error",
-    "offset": 136,
+    "offset": 164,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "DMA Reader bytes accepted from memory in the last transfer.",
+    "fields": [],
+    "name": "dma_accepted",
+    "offset": 168,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Reader bytes confirmed by the card side in the last transfer.",
+    "fields": [],
+    "name": "dma_confirmed",
+    "offset": 172,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Reader bytes delivered to the card side, without the partial-word rounding of confirmed.",
+    "fields": [],
+    "name": "dma_confirmed_bytes",
+    "offset": 176,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Reader bytes accepted from memory in this run.",
+    "fields": [],
+    "name": "dma_accepted_round",
+    "offset": 180,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Reader bytes confirmed by the card side in this run.",
+    "fields": [],
+    "name": "dma_confirmed_round",
+    "offset": 184,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Reader accepted bytes not yet confirmed by the card side.",
+    "fields": [],
+    "name": "dma_in_flight",
+    "offset": 188,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "DMA Reader resumed an interrupted transfer.",
+    "fields": [],
+    "name": "dma_resumed",
+    "offset": 192,
     "reset": null,
     "size": 1
    }

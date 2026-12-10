@@ -84,6 +84,7 @@ system clock cycle, and compare the outputs the same way. The table lists what e
 | `test_zero_block_count_` `data_cmd` | A read or write command with `block_count` 0 returns to idle with `data_event.done` |
 | `test_read_cmd_` `timeout_aborts_datar`, `_crc_error_aborts_datar` | A read command that fails after arming the data reader aborts it |
 | `test_mem2block_` `disable_flushes`, `test_block2mem_` `disable_flushes` | Bytes of a transfer stopped by a disable do not lead the next transfer |
+| `test_mem2block_` `resume_at_confirmed_block`, `test_block2mem_` `resume_keeps_confirmed_words` | Disabling a transfer freezes `accepted`/`confirmed`; re-enabling the same range resumes at the confirmed word and does not replay or rewrite it |
 | `test_default_single_` `block_buffer`, `test_block_store_*` | The emulator store: one 512-byte buffer by default; with `size` or `image`, one block per address, the image words and the capacity given to the card model, and an invalid size rejected |
 
 `test_phycrc` of `test_phy.py` contains only `pass`: it always passes and checks nothing. The
@@ -91,8 +92,7 @@ gaps are therefore:
 
 - the data reader of the PHY: no test of its CRC16 check or of its timeout;
 - the write token "write error", and the 4-bit and 8-bit widths of the data writer;
-- the DMA transfers beyond the flush on disable, the Verilog card model of the emulator and the
-  BIST frontend.
+- the Verilog card model of the emulator and the BIST frontend.
 
 The data path between the card and the DMAs and the BIOS driver are exercised only by the SoC
 simulation below and by hardware.

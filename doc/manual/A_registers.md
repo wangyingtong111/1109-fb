@@ -131,7 +131,7 @@ Fields of `data_event`:
 
 Defined by `SDBlock2MemDMA` (`litesdcard/frontend/dma.py`).
 
-The registers come from the LiteX `WishboneDMAWriter`, which the descriptions call the DMA
+The block2mem frontend extends the LiteX `WishboneDMAWriter`, which the descriptions call the DMA
 Writer: it writes the blocks read from the card into memory. `base` and `length` are in
 bytes and must be multiples of the bus width in bytes, else the DMA stops at once with
 `error`; `offset` counts bus words.
@@ -139,6 +139,11 @@ bytes and must be multiples of the bus width in bytes, else the DMA stops at onc
 Writing 0 to `enable` resets the DMA, `done` and `error`
 included. The DMA takes the data of a read only when `enable` is 1 before the first byte
 arrives: set it before the command ([DMAs](#dma)).
+
+`accepted` counts the bytes admitted from the card side in the last run and `confirmed`
+the whole bus words written to memory. Disabling freezes both values. Enabling again with
+the same `base` and `length` resumes at the confirmed word and does not write that prefix
+again.
 
 Bank `sdcard_block2mem`.
 
@@ -151,26 +156,46 @@ Bank `sdcard_block2mem`.
 | `dma_loop` | `0x0060` | 1 | rw | DMA Writer loop enable. Reset `0x0`. |
 | `dma_offset` | `0x0064` | 32 | ro | DMA Writer current transfer offset. |
 | `dma_error` | `0x0068` | 1 | ro | DMA Writer rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_accepted` | `0x006c` | 32 | ro | DMA Writer bytes admitted from the card side in the last transfer. |
+| `dma_confirmed` | `0x0070` | 32 | ro | DMA Writer bytes committed to memory in the last transfer. |
+| `dma_confirmed_` `bytes` | `0x0074` | 32 | ro | DMA Writer bytes committed to memory in the last transfer. |
+| `dma_accepted_` `round` | `0x0078` | 32 | ro | DMA Writer bytes admitted from the card side in this run. |
+| `dma_confirmed_` `round` | `0x007c` | 32 | ro | DMA Writer bytes committed to memory in this run. |
+| `dma_in_flight` | `0x0080` | 32 | ro | DMA Writer admitted bytes not yet committed to memory. |
+| `dma_resumed` | `0x0084` | 1 | ro | DMA Writer resumed an interrupted transfer. |
 
 ## Mem2block DMA {#reg-sdcard-mem2block}
 
 Defined by `SDMem2BlockDMA` (`litesdcard/frontend/dma.py`).
 
-The registers come from the LiteX `WishboneDMAReader`, which the descriptions call the DMA
+The mem2block frontend extends the LiteX `WishboneDMAReader`, which the descriptions call the DMA
 Reader: it reads from memory the blocks to write to the card. `base`, `length`, `offset` and
 `enable` behave as in block2mem ([DMAs](#dma)).
+
+`accepted` counts the bytes read from memory in the last run and `confirmed` the bytes
+delivered to the card side, rounded down to whole bus words. Bytes prefetched but not
+confirmed at a disable are dropped with the FIFOs; the DMA keeps the frozen values.
+Enabling again with the same `base` and `length` starts at the confirmed word and does not
+send that prefix to the card again.
 
 Bank `sdcard_mem2block`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `dma_base` | `0x006c` | 64 | rw | DMA Reader base address. Reset `0x0`. |
-| `dma_length` | `0x0074` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
-| `dma_enable` | `0x0078` | 1 | rw | DMA Reader enable. Reset `0x0`. |
-| `dma_done` | `0x007c` | 1 | ro | DMA Reader transfer done. |
-| `dma_loop` | `0x0080` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
-| `dma_offset` | `0x0084` | 32 | ro | DMA Reader current transfer offset. |
-| `dma_error` | `0x0088` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_base` | `0x0088` | 64 | rw | DMA Reader base address. Reset `0x0`. |
+| `dma_length` | `0x0090` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
+| `dma_enable` | `0x0094` | 1 | rw | DMA Reader enable. Reset `0x0`. |
+| `dma_done` | `0x0098` | 1 | ro | DMA Reader transfer done. |
+| `dma_loop` | `0x009c` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
+| `dma_offset` | `0x00a0` | 32 | ro | DMA Reader current transfer offset. |
+| `dma_error` | `0x00a4` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_accepted` | `0x00a8` | 32 | ro | DMA Reader bytes accepted from memory in the last transfer. |
+| `dma_confirmed` | `0x00ac` | 32 | ro | DMA Reader bytes confirmed by the card side in the last transfer. |
+| `dma_confirmed_` `bytes` | `0x00b0` | 32 | ro | DMA Reader bytes delivered to the card side, without the partial-word rounding of confirmed. |
+| `dma_accepted_` `round` | `0x00b4` | 32 | ro | DMA Reader bytes accepted from memory in this run. |
+| `dma_confirmed_` `round` | `0x00b8` | 32 | ro | DMA Reader bytes confirmed by the card side in this run. |
+| `dma_in_flight` | `0x00bc` | 32 | ro | DMA Reader accepted bytes not yet confirmed by the card side. |
+| `dma_resumed` | `0x00c0` | 1 | ro | DMA Reader resumed an interrupted transfer. |
 
 ## Events and interrupt {#reg-sdcard-ev}
 
@@ -191,9 +216,9 @@ Bank `sdcard_ev`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `status` | `0x008c` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
-| `pending` | `0x0090` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
-| `enable` | `0x0094` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
+| `status` | `0x00c4` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
+| `pending` | `0x00c8` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
+| `enable` | `0x00cc` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
 
 Fields of `status`:
 
