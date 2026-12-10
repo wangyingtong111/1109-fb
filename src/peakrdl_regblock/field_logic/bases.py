@@ -67,6 +67,10 @@ class NextStateConditional:
     # Optional comment to emit next to the conditional
     comment = ""
 
+    # Set by software-clear actions so that concurrent hardware events can
+    # be preserved across the clear boundary.
+    is_clear_action = False
+
     def __init__(self, exp:'RegblockExporter'):
         self.exp = exp
 
@@ -103,6 +107,12 @@ class NextStateConditional:
         will assign if present.
         """
         return []
+
+    def get_clear_mask(self, field: 'FieldNode') -> str:
+        """
+        Return the active-high mask of bits removed by this software clear.
+        """
+        raise NotImplementedError()
 
 class NextStateUnconditional(NextStateConditional):
     """

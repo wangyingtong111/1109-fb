@@ -22,12 +22,22 @@ class Sticky(NextStateConditional):
     def get_predicate(self, field: 'FieldNode') -> str:
         I = self.exp.hwif.get_input_identifier(field)
         R = self.exp.field_logic.get_storage_identifier(field)
-        return f"({R} == '0) && ({I} != '0)"
+        predicate = f"({R} == '0) && ({I} != '0)"
+        clear_info = self.exp.field_logic.get_sw_clear_info(field)
+        if clear_info:
+            predicate = f"({clear_info[0]}) || ({predicate})"
+        return predicate
 
     def get_assignments(self, field: 'FieldNode') -> List[str]:
         I = self.exp.hwif.get_input_identifier(field)
+        R = self.exp.field_logic.get_storage_identifier(field)
+        clear_info = self.exp.field_logic.get_sw_clear_info(field)
+        if clear_info:
+            next_val = f"({R} & ~({clear_info[1]})) | ({I})"
+        else:
+            next_val = str(I)
         return [
-            f"next_c = {I};",
+            f"next_c = {next_val};",
             "load_next_c = '1;",
         ]
 
@@ -52,14 +62,21 @@ class Stickybit(NextStateConditional):
             return f"{F} != '0"
 
     def get_assignments(self, field: 'FieldNode') -> List[str]:
+        I = self.exp.hwif.get_input_identifier(field)
+        R = self.exp.field_logic.get_storage_identifier(field)
+        clear_info = self.exp.field_logic.get_sw_clear_info(field)
+        if clear_info:
+            return [
+                f"next_c = ({R} & ~({clear_info[1]})) | ({I});",
+                "load_next_c = '1;",
+            ]
+
         if field.width == 1:
             return [
                 "next_c = '1;",
                 "load_next_c = '1;",
             ]
         else:
-            I = self.exp.hwif.get_input_identifier(field)
-            R = self.exp.field_logic.get_storage_identifier(field)
             return [
                 f"next_c = {R} | {I};",
                 "load_next_c = '1;",
@@ -83,15 +100,23 @@ class PosedgeStickybit(NextStateConditional):
         return f"(~{Iq} & {I}) != '0"
 
     def get_assignments(self, field: 'FieldNode') -> List[str]:
+        I = self.exp.hwif.get_input_identifier(field)
+        Iq = self.exp.field_logic.get_next_q_identifier(field)
+        R = self.exp.field_logic.get_storage_identifier(field)
+        clear_info = self.exp.field_logic.get_sw_clear_info(field)
+        event = f"(~{Iq} & {I})"
+        if clear_info:
+            return [
+                f"next_c = ({R} & ~({clear_info[1]})) | ({event});",
+                "load_next_c = '1;",
+            ]
+
         if field.width == 1:
             return [
                 "next_c = '1;",
                 "load_next_c = '1;",
             ]
         else:
-            I = self.exp.hwif.get_input_identifier(field)
-            Iq = self.exp.field_logic.get_next_q_identifier(field)
-            R = self.exp.field_logic.get_storage_identifier(field)
             return [
                 f"next_c = {R} | (~{Iq} & {I});",
                 "load_next_c = '1;",
@@ -115,15 +140,23 @@ class NegedgeStickybit(NextStateConditional):
         return f"({Iq} & ~{I}) != '0"
 
     def get_assignments(self, field: 'FieldNode') -> List[str]:
+        I = self.exp.hwif.get_input_identifier(field)
+        Iq = self.exp.field_logic.get_next_q_identifier(field)
+        R = self.exp.field_logic.get_storage_identifier(field)
+        clear_info = self.exp.field_logic.get_sw_clear_info(field)
+        event = f"({Iq} & ~{I})"
+        if clear_info:
+            return [
+                f"next_c = ({R} & ~({clear_info[1]})) | ({event});",
+                "load_next_c = '1;",
+            ]
+
         if field.width == 1:
             return [
                 "next_c = '1;",
                 "load_next_c = '1;",
             ]
         else:
-            I = self.exp.hwif.get_input_identifier(field)
-            Iq = self.exp.field_logic.get_next_q_identifier(field)
-            R = self.exp.field_logic.get_storage_identifier(field)
             return [
                 f"next_c = {R} | ({Iq} & ~{I});",
                 "load_next_c = '1;",
@@ -147,15 +180,23 @@ class BothedgeStickybit(NextStateConditional):
         return f"{Iq} != {I}"
 
     def get_assignments(self, field: 'FieldNode') -> List[str]:
+        I = self.exp.hwif.get_input_identifier(field)
+        Iq = self.exp.field_logic.get_next_q_identifier(field)
+        R = self.exp.field_logic.get_storage_identifier(field)
+        clear_info = self.exp.field_logic.get_sw_clear_info(field)
+        event = f"({Iq} ^ {I})"
+        if clear_info:
+            return [
+                f"next_c = ({R} & ~({clear_info[1]})) | ({event});",
+                "load_next_c = '1;",
+            ]
+
         if field.width == 1:
             return [
                 "next_c = '1;",
                 "load_next_c = '1;",
             ]
         else:
-            I = self.exp.hwif.get_input_identifier(field)
-            Iq = self.exp.field_logic.get_next_q_identifier(field)
-            R = self.exp.field_logic.get_storage_identifier(field)
             return [
                 f"next_c = {R} | ({Iq} ^ {I});",
                 "load_next_c = '1;",

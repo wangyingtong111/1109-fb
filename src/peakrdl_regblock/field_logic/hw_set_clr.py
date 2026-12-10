@@ -26,12 +26,18 @@ class HWSet(NextStateConditional):
         R = self.exp.field_logic.get_storage_identifier(field)
         if hwmask is not None:
             M = self.exp.dereferencer.get_value(hwmask)
-            next_val = f"{R} | ~{M}"
+            set_val = f"~{M}"
         elif hwenable is not None:
             E = self.exp.dereferencer.get_value(hwenable)
-            next_val = f"{R} | {E}"
+            set_val = str(E)
         else:
-            next_val = "'1"
+            set_val = "'1"
+
+        clear_info = self.exp.field_logic.get_sw_clear_info(field)
+        if clear_info:
+            next_val = f"({R} & ~({clear_info[1]})) | ({set_val})"
+        else:
+            next_val = f"{R} | {set_val}"
 
         return [
             f"next_c = {next_val};",

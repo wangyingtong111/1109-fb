@@ -1,0 +1,27 @@
+addrmap top {
+    default regwidth = 32;
+    default accesswidth = 32;
+    default sw = rw;
+    default hw = w;
+
+    reg {
+        field { sticky; rclr; } f[7:0] = 0;
+    } sticky_rclr @ 0x0;
+
+    reg {
+        field { sticky; rclr; precedence = sw; } f[7:0] = 0;
+    } sticky_rclr_sw @ 0x4;
+
+    reg {
+        field { stickybit; rclr; } f[7:0] = 0;
+    } stickybit_rclr @ 0x8;
+
+    reg {
+        field { stickybit; woclr; } f[7:0] = 0;
+    } stickybit_woclr @ 0xC;
+
+    reg {
+        field { hwset; } f[7:0] = 0;
+    } hwset_rclr @ 0x10;
+    hwset_rclr.f->rclr;
+};

@@ -14,7 +14,7 @@ class _OnWrite(NextStateConditional):
     def is_match(self, field: 'FieldNode') -> bool:
         return field.is_sw_writable and field.get_property('onwrite') == self.onwritetype
 
-    def get_predicate(self, field: 'FieldNode') -> str:
+    def _get_base_predicate(self, field: 'FieldNode') -> str:
         if field.parent.get_property('buffer_writes'):
             # Is buffered write. Use alternate strobe
             wstrb = self.exp.write_buffering.get_write_strobe(field)
@@ -35,6 +35,9 @@ class _OnWrite(NextStateConditional):
                 return f"{strb} && decoded_req_is_wr && {qualifier}"
 
             return f"{strb} && decoded_req_is_wr"
+
+    def get_predicate(self, field: 'FieldNode') -> str:
+        return self._get_base_predicate(field)
 
     def get_assignments(self, field: 'FieldNode') -> List[str]:
         accesswidth = field.parent.get_property("accesswidth")
@@ -58,6 +61,25 @@ class _OnWrite(NextStateConditional):
         raise NotImplementedError
 
 
+class _ClearOnWrite(_OnWrite):
+    is_clear_action = True
+
+    def get_predicate(self, field: 'FieldNode') -> str:
+        predicate = self._get_base_predicate(field)
+        hw_event = self.exp.field_logic.get_hw_event_strobe(field)
+        if hw_event:
+            # When hardware supplies a new event in the same cycle, let the
+            # hardware conditional combine it with the clear.
+            predicate = f"({predicate}) && !({hw_event})"
+        return predicate
+
+    def get_clear_mask(self, field: 'FieldNode') -> str:
+        raise NotImplementedError()
+
+    def get_clear_predicate(self, field: 'FieldNode') -> str:
+        return self._get_base_predicate(field)
+
+
 #-------------------------------------------------------------------------------
 class WriteOneSet(_OnWrite):
     comment = "SW write 1 set"
@@ -66,12 +88,19 @@ class WriteOneSet(_OnWrite):
     def get_onwrite_rhs(self, reg: str, data: str, strb: str) -> str:
         return f"{reg} | ({data} & {strb})"
 
-class WriteOneClear(_OnWrite):
+class WriteOneClear(_ClearOnWrite):
     comment = "SW write 1 clear"
     onwritetype = OnWriteType.woclr
 
     def get_onwrite_rhs(self, reg: str, data: str, strb: str) -> str:
         return f"{reg} & ~({data} & {strb})"
+
+    def get_clear_mask(self, field: 'FieldNode') -> str:
+        accesswidth = field.parent.get_property("accesswidth")
+        sidx = field.low // accesswidth
+        D = self.exp.field_logic.get_wr_data(field, sidx)
+        S = self.exp.field_logic.get_wr_biten(field, sidx)
+        return f"({D}) & ({S})"
 
 class WriteOneToggle(_OnWrite):
     comment = "SW write 1 toggle"
@@ -87,12 +116,19 @@ class WriteZeroSet(_OnWrite):
     def get_onwrite_rhs(self, reg: str, data: str, strb: str) -> str:
         return f"{reg} | (~{data} & {strb})"
 
-class WriteZeroClear(_OnWrite):
+class WriteZeroClear(_ClearOnWrite):
     comment = "SW write 0 clear"
     onwritetype = OnWriteType.wzc
 
     def get_onwrite_rhs(self, reg: str, data: str, strb: str) -> str:
         return f"{reg} & ({data} | ~{strb})"
+
+    def get_clear_mask(self, field: 'FieldNode') -> str:
+        accesswidth = field.parent.get_property("accesswidth")
+        sidx = field.low // accesswidth
+        D = self.exp.field_logic.get_wr_data(field, sidx)
+        S = self.exp.field_logic.get_wr_biten(field, sidx)
+        return f"~({D}) & ({S})"
 
 class WriteZeroToggle(_OnWrite):
     comment = "SW write 0 toggle"
@@ -101,7 +137,7 @@ class WriteZeroToggle(_OnWrite):
     def get_onwrite_rhs(self, reg: str, data: str, strb: str) -> str:
         return f"{reg} ^ (~{data} & {strb})"
 
-class WriteClear(_OnWrite):
+class WriteClear(_ClearOnWrite):
     comment = "SW write clear"
     onwritetype = OnWriteType.wclr
 
@@ -110,6 +146,9 @@ class WriteClear(_OnWrite):
             "next_c = '0;",
             "load_next_c = '1;",
         ]
+
+    def get_clear_mask(self, field: 'FieldNode') -> str:
+        return "'1"
 
 class WriteSet(_OnWrite):
     comment = "SW write set"

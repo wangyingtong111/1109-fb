@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Union
+from typing import TYPE_CHECKING, Optional, Tuple, Union
 
 from systemrdl.rdltypes import PrecedenceType, InterruptType
 
@@ -266,6 +266,71 @@ class FieldLogic:
             return "1'b0"
         else:
             return " || ".join(conditions)
+
+    def get_sw_clear_info(self, field: 'FieldNode') -> Optional[Tuple[str, str]]:
+        """
+        Return the strobe and per-bit mask for software clear actions that
+        apply to this field.
+
+        The returned mask is qualified by its corresponding strobe, so it
+        evaluates to zero whenever the clear action is not active.
+        """
+        clear_actions = []
+        for conditionals in self._sw_conditionals.values():
+            for conditional in conditionals:
+                if conditional.is_clear_action and conditional.is_match(field):
+                    clear_actions.append(conditional)
+                    break
+
+        if not clear_actions:
+            return None
+
+        strobes = [conditional.get_clear_predicate(field) for conditional in clear_actions]
+        masks = [conditional.get_clear_mask(field) for conditional in clear_actions]
+
+        strobe = " || ".join(f"({s})" for s in strobes)
+        if len(clear_actions) == 1:
+            mask = f"(({strobe}) ? ({masks[0]}) : '0)"
+        else:
+            mask = " | ".join(
+                f"(({s}) ? ({m}) : '0)"
+                for s, m in zip(strobes, masks)
+            )
+        return strobe, mask
+
+    def get_hw_event_strobe(self, field: 'FieldNode') -> Optional[str]:
+        """
+        Return a predicate describing hardware events that can arrive at the
+        same time as a software clear. These are the events that must survive
+        the clear boundary.
+        """
+        events = []
+
+        if field.get_property('sticky') or field.get_property('stickybit'):
+            I = self.exp.hwif.get_input_identifier(field)
+            intr_type = field.get_property('intr type')
+            if intr_type == InterruptType.posedge:
+                Iq = self.get_next_q_identifier(field)
+                events.append(f"((~{Iq}) & {I}) != '0")
+            elif intr_type == InterruptType.negedge:
+                Iq = self.get_next_q_identifier(field)
+                events.append(f"({Iq} & ~{I}) != '0")
+            elif intr_type == InterruptType.bothedge:
+                Iq = self.get_next_q_identifier(field)
+                events.append(f"({Iq} ^ {I}) != '0")
+            else:
+                events.append(f"{I} != '0")
+
+        if field.get_property('hwset'):
+            prop = field.get_property('hwset')
+            if isinstance(prop, bool):
+                events.append(self.exp.hwif.get_implied_prop_input_identifier(field, "hwset"))
+            else:
+                events.append(str(self.exp.dereferencer.get_value(prop)))
+
+        if not events:
+            return None
+        return " || ".join(f"({event})" for event in events)
 
 
     def get_parity_identifier(self, field: 'FieldNode') -> str:
