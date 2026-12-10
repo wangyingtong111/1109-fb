@@ -76,6 +76,9 @@ def make_regs(name="analyzer", mem_level=0, mem_data=None, with_rle=False):
         "storage_length":        FakeReg(),
         "storage_enable":        FakeReg(),
         "storage_done":          FakeReg(1),
+        "storage_generation":    FakeReg(),
+        "storage_pending":       FakeReg(),
+        "storage_cancelled":     FakeReg(),
         "storage_mem_level":     FakeReg(mem_level),
         "storage_mem_data":      FakeReg(data=mem_data, addr=0x1234),
     }
@@ -583,6 +586,33 @@ class TestAnalyzerDriver(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             driver.upload(max_samples=-1)
+
+    def test_upload_detects_capture_superseded_mid_read(self):
+        # The generation of the completion record identifies the capture: a change during
+        # the upload means the storage was re-armed while reading and the words no longer
+        # belong to one capture.
+        mem_data = list(range(8))
+        driver, regs = self.make_driver(data_width=8, mem_level=8, mem_data=mem_data)
+        driver.run(offset=0, length=8)
+
+        reads = []
+        def read_generation():
+            reads.append(1)
+            return 0 if len(reads) == 1 else 1
+        regs.d["analyzer_storage_generation"].read = read_generation
+
+        with self.assertRaisesRegex(ValueError, "superseded"):
+            driver.upload()
+
+    def test_upload_without_generation_register(self):
+        # Older gateware has no storage_generation: upload works without the check.
+        mem_data = list(range(4))
+        driver, regs = self.make_driver(data_width=8, mem_level=4, mem_data=mem_data)
+        del driver.storage_generation
+
+        data = driver.upload()
+
+        self.assertEqual(list(data), mem_data)
 
     def test_upload_strips_rle_storage_padding_when_disabled(self):
         mem_data = [

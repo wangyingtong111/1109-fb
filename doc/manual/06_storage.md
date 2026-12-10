@@ -16,6 +16,7 @@ size the memory, to choose the pre-trigger window and the capture length, and to
 | Capture length | `storage_length` words, up to `depth` |
 | Read path | Clock-crossing FIFO of 4 words, then 32-bit words when wider |
 | Read-out | `length` words, read from `storage_mem_data` |
+| Completion record | Generation, pending and cancelled status of the last capture |
 
 ## Sample memory {#stor-memory}
 
@@ -106,12 +107,31 @@ samples.
 `storage_mem_level` reports the number of words in the sample memory. It crosses to `sys` through
 a `MultiReg` and is only meaningful once `storage_done` is 1.
 
+## Completion record {#stor-record}
+
+Each completed capture is a record, tagged with the generation that `storage_generation`
+reads. The record is *pending* (`storage_pending` is 1) until all its words have left the
+read path, read by the host or discarded. `storage_done` and `storage_pending` together
+show where a capture stands: running (`done` 0), completed and waiting to be uploaded
+(`done` 1, `pending` 1), or the storage ready for the next capture (`done` 1, `pending`
+0). The empty detection waits two extra `sys` cycles once the read path has drained, so a
+word in flight in the clock crossing is never missed.
+
+Arming the next capture, or clearing `storage_enable`, with a record pending discards the
+words not read yet and sets `storage_cancelled`: preparing the next capture never passes
+as having retrieved the previous one. `storage_cancelled` is sticky and cleared by writing
+1. The generation increments on each completed capture: read it with `storage_done` and
+again after the upload — a change means the storage was re-armed in between and the words
+read do not belong to one capture (what `upload()` checks).
+
 ## Upload {#stor-upload}
 
 `upload()` reads the capture length given to `run()` in words from `storage_mem_data`. It does not
 use `storage_mem_level`: once the capture is done, the last words have already moved into the
 clock-crossing FIFO, and the level does not count them. Without a `run()` on the same driver, the
 length is unknown and `upload()` falls back to `storage_mem_level`, which misses those words.
+With the generation register of the gateware, `upload()` also reads it before and after the
+transfer and raises `ValueError` when it changed: the storage was re-armed during the read.
 
 The reads use fixed-address bursts of up to 192 sub-word reads, and the driver assembles the
 sub-words into words. With the RLE enabled, it then decodes the words ([Decoding](#rle-decoding)).
@@ -132,9 +152,12 @@ The Verilator test reads a 16-word capture and checks 16 consecutive samples (`t
 ## Registers {#stor-registers}
 
 | Register | Access | Meaning |
-|---------------------------|--------|-------------------------------------------------------|
+|-----------------------------|--------|-------------------------------------------------------|
 | `storage_enable` | rw | Rising edge arms a capture; keep 1 while uploading |
 | `storage_done` | ro | Storage in IDLE: no capture running; 0 from the arming on |
+| `storage_generation` | ro | Capture generation, incremented on each completed capture |
+| `storage_pending` | ro | 1 while a completed capture still has words to read |
+| `storage_cancelled` | rw | 1: the previous capture was discarded unread; write 1 to clear |
 | `storage_length` | rw | Capture length in words, `bits_for(depth)` bits |
 | `storage_offset` | rw | Pre-trigger window in words, `bits_for(depth)` bits |
 | `storage_mem_level` | ro | Words left in the sample memory, `bits_for(depth)` bits |

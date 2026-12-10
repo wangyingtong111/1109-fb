@@ -52,10 +52,13 @@ Bank `analyzer`.
 | `rle_enable` | `0x0028` | 1 | rw | 1: run-length encode the samples from the trigger on. Only with `with_rle=True`. Reset `0x0`. |
 | `storage_enable` | `0x002c` | 1 | rw | Rising edge: flush the storage and start a capture. Keep at 1 while reading `storage_mem_data`. Reset `0x0`. |
 | `storage_done` | `0x0030` | 1 | ro | 1: storage idle, capture complete or never started. Reads 0 from the rising edge of `storage_enable` on. |
-| `storage_length` | `0x0034` | 11 | rw | Words of the capture, pre-trigger window included, `bits_for(depth)` bits; at most `depth`. Reset `0x0`. |
-| `storage_offset` | `0x0038` | 11 | rw | Pre-trigger window in words, `bits_for(depth)` bits; below `storage_length`. The trigger sample is at index `offset` of the capture. Reset `0x0`. |
-| `storage_mem_` `level` | `0x003c` | 11 | ro | Words still in the storage memory, `bits_for(depth)` bits; read it once `storage_done` is 1. The last words of a capture, up to four, have then moved to the read path and are not counted. |
-| `storage_mem_` `data` | `0x0040` | 32 | ro | Read port: next 32-bit sub-word of the capture, least significant first; each read pops it. |
+| `storage_` `generation` | `0x0034` | 8 | ro | Capture generation, incremented on each completed capture. Read it with `storage_done` and again after the upload: a change means the storage was re-armed in between. |
+| `storage_pending` | `0x0038` | 1 | ro | 1: a completed capture still has words to read in the storage or the read path. 0: the storage takes the next capture. |
+| `storage_` `cancelled` | `0x003c` | 1 | rw | 1: the previous capture was discarded before being fully read (storage re-armed or disabled with a capture pending). Sticky, write 1 to clear. |
+| `storage_length` | `0x0040` | 11 | rw | Words of the capture, pre-trigger window included, `bits_for(depth)` bits; at most `depth`. Reset `0x0`. |
+| `storage_offset` | `0x0044` | 11 | rw | Pre-trigger window in words, `bits_for(depth)` bits; below `storage_length`. The trigger sample is at index `offset` of the capture. Reset `0x0`. |
+| `storage_mem_` `level` | `0x0048` | 11 | ro | Words still in the storage memory, `bits_for(depth)` bits; read it once `storage_done` is 1. The last words of a capture, up to four, have then moved to the read path and are not counted. |
+| `storage_mem_` `data` | `0x004c` | 32 | ro | Read port: next 32-bit sub-word of the capture, least significant first; each read pops it. |
 
 ## IO probe {#reg-io}
 

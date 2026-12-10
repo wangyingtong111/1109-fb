@@ -268,7 +268,7 @@ agents](#host-cli-json) is printed on the standard error when the driver is crea
 | `run(offset, length)` | Load the terms, arm storage and trigger |
 | `done()` | Read `storage_done` once |
 | `wait_done(delay)` | Poll `done()` every `delay` s, no timeout |
-| `upload(max_samples)` | Read the words, decode RLE, return samples |
+| `upload(max_samples)` | Read the words, decode RLE, return samples; error if re-armed mid-read |
 | `save(filename, ...)` | Write a dump; the extension picks the format |
 | `get_instant_value(group, name)` | One-sample capture of one signal |
 | `clear()` | Drop terms and samples, disarm |
@@ -344,6 +344,10 @@ samples = list(analyzer.upload())
 ```
 
 ### Reading samples in Python {#host-driver-samples}
+
+`upload()` raises `ValueError` when the storage was re-armed during the read: the
+generation of the [Completion record](#stor-record) changed and the words no longer
+belong to one capture. Gateware without the generation register uploads as before.
 
 `upload()` returns a `DumpData`, a Python list with one integer per sample and the first probe
 of the group in the least significant bits. Indexing it with an integer does not return a

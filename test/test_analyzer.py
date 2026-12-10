@@ -589,6 +589,150 @@ class TestAnalyzer(unittest.TestCase):
                 self.assertEqual(reads[-1], 1, msg=msg)
                 self.assertEqual(data, [(data[0] + i) & 0xff for i in range(8)], msg=msg)
 
+    def test_analyzer_completion_record(self):
+        # Each completed capture is a record tagged with a generation: pending tracks the
+        # words still to read, and re-arming or disabling the storage before the record is
+        # fully read raises cancelled (sticky, cleared by writing 1). Preparing the next
+        # capture thus never passes as having retrieved the previous one.
+        def generator(dut):
+            s = dut.analyzer.storage
+            dut.data1 = []
+            dut.data2 = []
+
+            # First capture.
+            yield from dut.analyzer.trigger.mem_value.write(0)
+            yield from dut.analyzer.trigger.mem_mask.write(0)
+            yield from dut.analyzer.trigger.mem_write.write(1)
+            yield from dut.analyzer.subsampler.value.write(0)
+            yield from s.length.write(8)
+            yield from s.offset.write(0)
+            yield from s.enable.write(1)
+            yield from dut.analyzer.trigger.enable.write(1)
+            while not (yield from s.done.read()):
+                yield
+            dut.gen1      = (yield from s.generation.read())
+            dut.pending1  = (yield from s.pending.read())
+            # Read only half of the record, then prepare the next capture.
+            for i in range(4):
+                dut.data1.append((yield from s.mem_data.read()))
+                yield
+            yield from dut.analyzer.trigger.enable.write(0)
+            yield from dut.analyzer.trigger.mem_write.write(1)
+            yield from s.enable.write(0)
+            yield from s.enable.write(1)
+            yield from dut.analyzer.trigger.enable.write(1)
+            for i in range(24): # Let the flush discard the rest of the first record.
+                yield
+            dut.cancelled1 = (yield from s.cancelled.read())
+            # Cancelled is sticky and cleared by writing 1.
+            yield s.cancelled.wr_data.eq(1)
+            yield s.cancelled.wr_stb.eq(1)
+            yield
+            yield s.cancelled.wr_stb.eq(0)
+            yield
+            dut.cancelled_cleared = (yield from s.cancelled.read())
+
+            # Second capture, read in full.
+            while not (yield from s.done.read()):
+                yield
+            dut.gen2     = (yield from s.generation.read())
+            dut.pending2 = (yield from s.pending.read())
+            for i in range(8):
+                dut.data2.append((yield from s.mem_data.read()))
+                yield
+            for i in range(8): # Let the read path drain and the empty detection settle.
+                yield
+            dut.pending3   = (yield from s.pending.read())
+            dut.cancelled2 = (yield from s.cancelled.read())
+
+            # A control write that changes nothing (enable already 1) keeps the record.
+            yield from s.enable.write(1)
+            for i in range(4):
+                yield
+            dut.done_noop = (yield from s.done.read())
+            dut.gen_noop  = (yield from s.generation.read())
+
+        class DUT(Module):
+            def __init__(self):
+                counter = Signal(8)
+                self.sync.scope += counter.eq(counter + 1)
+                self.submodules.analyzer = LiteScopeAnalyzer(counter, 16, csr_csv=None)
+
+        dut = DUT()
+        run_simulation(dut, {"sys": [generator(dut)]}, {"sys": 10, "scope": 10})
+        # The generation tags the completion record and increments on each capture.
+        self.assertEqual(dut.gen1, 1)
+        self.assertEqual(dut.gen2, 2)
+        # Done but not fully read: pending; fully read: pending drops.
+        self.assertEqual(dut.pending1, 1)
+        self.assertEqual(dut.pending2, 1)
+        self.assertEqual(dut.pending3, 0)
+        # Re-arming with the first record half read cancelled it; the flag is sticky,
+        # cleared by writing 1, and a fully retrieved record does not raise it again.
+        self.assertEqual(dut.cancelled1, 1)
+        self.assertEqual(dut.cancelled_cleared, 0)
+        self.assertEqual(dut.cancelled2, 0)
+        # Both captures hold their own consecutive samples.
+        self.assertEqual(dut.data1, [(dut.data1[0] + i) & 0xff for i in range(4)])
+        self.assertEqual(dut.data2, [(dut.data2[0] + i) & 0xff for i in range(8)])
+        # The no-op write did not re-arm: done stays, the generation is unchanged.
+        self.assertEqual(dut.done_noop, 1)
+        self.assertEqual(dut.gen_noop, 2)
+
+    def test_analyzer_completion_record_cancelled_on_disable(self):
+        # Clearing storage_enable with a record pending discards it and raises cancelled;
+        # a capture that completes with the storage disabled drains unread, same flag.
+        def generator(dut):
+            s = dut.analyzer.storage
+            yield from dut.analyzer.trigger.mem_value.write(0)
+            yield from dut.analyzer.trigger.mem_mask.write(0)
+            yield from dut.analyzer.trigger.mem_write.write(1)
+            yield from dut.analyzer.subsampler.value.write(0)
+            yield from s.length.write(8)
+            yield from s.offset.write(0)
+            yield from s.enable.write(1)
+            yield from dut.analyzer.trigger.enable.write(1)
+            while not (yield from s.done.read()):
+                yield
+            dut.pending1 = (yield from s.pending.read())
+            # Discard the pending record by disabling the storage.
+            yield from s.enable.write(0)
+            for i in range(16):
+                yield
+            dut.cancelled1     = (yield from s.cancelled.read())
+            dut.pending_after1 = (yield from s.pending.read())
+            # Clear the flag.
+            yield s.cancelled.wr_data.eq(1)
+            yield s.cancelled.wr_stb.eq(1)
+            yield
+            yield s.cancelled.wr_stb.eq(0)
+            yield
+            # Re-arm, then disable before the capture completes: it completes with the
+            # storage disabled and its words drain unread.
+            yield from dut.analyzer.trigger.enable.write(0)
+            yield from dut.analyzer.trigger.mem_write.write(1)
+            yield from s.enable.write(1)
+            yield from dut.analyzer.trigger.enable.write(1)
+            yield from s.enable.write(0)
+            for i in range(64):
+                yield
+            dut.cancelled2     = (yield from s.cancelled.read())
+            dut.pending_after2 = (yield from s.pending.read())
+
+        class DUT(Module):
+            def __init__(self):
+                counter = Signal(8)
+                self.sync.scope += counter.eq(counter + 1)
+                self.submodules.analyzer = LiteScopeAnalyzer(counter, 16, csr_csv=None)
+
+        dut = DUT()
+        run_simulation(dut, {"sys": [generator(dut)]}, {"sys": 10, "scope": 10})
+        self.assertEqual(dut.pending1, 1)
+        self.assertEqual(dut.cancelled1, 1)
+        self.assertEqual(dut.pending_after1, 0)
+        self.assertEqual(dut.cancelled2, 1)
+        self.assertEqual(dut.pending_after2, 0)
+
     def test_format_groups_splits_records_and_deduplicates(self):
         signal = Signal(1)
         record = Record([("field0", 3), ("field1", 5)])

@@ -107,11 +107,38 @@
     "size": 1
    },
    {
+    "access": "ro",
+    "description": "Capture generation, incremented on each completed capture. Read it with `storage_done` and again after the upload: a change means the storage was re-armed in between.",
+    "fields": [],
+    "name": "storage_generation",
+    "offset": 52,
+    "reset": null,
+    "size": 8
+   },
+   {
+    "access": "ro",
+    "description": "1: a completed capture still has words to read in the storage or the read path. 0: the storage takes the next capture.",
+    "fields": [],
+    "name": "storage_pending",
+    "offset": 56,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "rw",
+    "description": "1: the previous capture was discarded before being fully read (storage re-armed or disabled with a capture pending). Sticky, write 1 to clear.",
+    "fields": [],
+    "name": "storage_cancelled",
+    "offset": 60,
+    "reset": null,
+    "size": 1
+   },
+   {
     "access": "rw",
     "description": "Words of the capture, pre-trigger window included, `bits_for(depth)` bits; at most `depth`.",
     "fields": [],
     "name": "storage_length",
-    "offset": 52,
+    "offset": 64,
     "reset": 0,
     "size": 11
    },
@@ -120,7 +147,7 @@
     "description": "Pre-trigger window in words, `bits_for(depth)` bits; below `storage_length`. The trigger sample is at index `offset` of the capture.",
     "fields": [],
     "name": "storage_offset",
-    "offset": 56,
+    "offset": 68,
     "reset": 0,
     "size": 11
    },
@@ -129,7 +156,7 @@
     "description": "Words still in the storage memory, `bits_for(depth)` bits; read it once `storage_done` is 1. The last words of a capture, up to four, have then moved to the read path and are not counted.",
     "fields": [],
     "name": "storage_mem_level",
-    "offset": 60,
+    "offset": 72,
     "reset": null,
     "size": 11
    },
@@ -138,7 +165,7 @@
     "description": "Read port: next 32-bit sub-word of the capture, least significant first; each read pops it.",
     "fields": [],
     "name": "storage_mem_data",
-    "offset": 64,
+    "offset": 76,
     "reset": null,
     "size": 32
    }

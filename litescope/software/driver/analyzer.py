@@ -296,6 +296,13 @@ class LiteScopeAnalyzerDriver:
         if self.debug:
             self._log(f"upload (words={length})")
 
+        # The generation of the completion record identifies the capture: a change during
+        # the upload means the storage was re-armed in between and the words read no
+        # longer belong to one capture. Absent on older gateware: no check then.
+        generation = getattr(self, "storage_generation", None)
+        if generation is not None:
+            generation_before = generation.read()
+
         remaining = length
         swpw = (self.storage_width + 31) // 32 # Sub-Words per word
         mwbl = 192 // swpw                     # Max Burst len (in # of words)
@@ -322,6 +329,9 @@ class LiteScopeAnalyzerDriver:
             self._progress(cur, length)
 
         self._progress_end()
+        if generation is not None and generation.read() != generation_before:
+            raise ValueError("Capture superseded during upload: the storage was re-armed "
+                             "while reading, the words do not belong to one capture")
         if self.with_rle:
             if self.rle_enabled:
                 self.data = storage_data.decode_rle(data_width=self.data_width)

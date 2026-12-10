@@ -301,6 +301,13 @@ class _Storage(LiteXModule):
         self.enable    = CSRStorage()
         self.done      = CSRStatus()
 
+        # Completion record: each completed capture is tagged with a generation and stays
+        # pending until its words have left the read path. Re-arming or disabling the
+        # storage with a record pending discards it and raises Cancelled (sticky).
+        self.generation = CSRStatus(8)
+        self.pending    = CSRStatus()
+        self.cancelled  = CSRStatus(read_only=False)
+
         self.length    = CSRStorage(bits_for(depth))
         self.offset    = CSRStorage(bits_for(depth))
 
@@ -378,6 +385,7 @@ class _Storage(LiteXModule):
         fsm = FSM(reset_state="IDLE")
         fsm = ClockDomainsRenamer("scope")(fsm)
         self.submodules += fsm
+        complete = Signal()
         fsm.act("IDLE",
             done.eq(1),
             If(arm,
@@ -419,10 +427,19 @@ class _Storage(LiteXModule):
             If(mem.level < length,
                 sink.connect(mem.sink, omit={"hit"})
             ),
+            complete.eq(mem.level >= length),
             If(mem.level >= length,
                 NextState("IDLE"),
             )
         )
+
+        # Generation of the completion record: incremented on each completed capture, in
+        # the scope domain so that it crosses to sys together with Done. The host reads it
+        # with Done and again after an upload: a change means the storage was re-armed in
+        # between and the words read do not belong to one capture.
+        generation = Signal(8)
+        self.sync.scope += If(complete, generation.eq(generation + 1))
+        self.specials += MultiReg(generation, self.generation.status)
 
         # Memory read.
         read_source = stream.Endpoint([("data", data_width)])
@@ -438,6 +455,52 @@ class _Storage(LiteXModule):
         self.comb += [
             read_source.ready.eq(self.mem_data.rd_stb | ~self.enable.storage | flush_read_sys),
             self.mem_data.status.eq(read_source.data)
+        ]
+
+        # Completion record tracking (sys domain). A record is active from the completion
+        # of its capture until the read path has drained (words read by the host or
+        # discarded). The empty condition is held for two extra sys cycles: the level and
+        # the CDC valid cross clock domains and a word in flight in the synchronizers must
+        # not be missed. Words popped without a host read (storage disabled, read-path
+        # flush of a re-arming) mark the record cancelled: preparing the next capture
+        # never passes as having retrieved the previous one. Cancelled is sticky and
+        # cleared by writing 1; a new cancellation takes priority over the clear.
+        done_sys_d  = Signal()
+        rec_active  = Signal()
+        rec_empty   = Signal()
+        rec_empty_d = Signal(2)
+        pop         = Signal()
+        pop_drop    = Signal()
+        cancelled   = Signal()
+
+        self.comb += [
+            rec_empty.eq((level == 0) & ~cdc.source.valid & ~read_source.valid),
+            pop.eq(read_source.valid & read_source.ready),
+            pop_drop.eq(pop & ~self.mem_data.rd_stb),
+            self.pending.status.eq(rec_active),
+            self.cancelled.status.eq(cancelled),
+        ]
+        self.sync += [
+            done_sys_d.eq(done_sys),
+            rec_empty_d.eq(Cat(rec_empty, rec_empty_d[0])),
+            If(done_sys & ~done_sys_d & (self.length.storage != 0),
+                rec_active.eq(1)
+            ).Elif(rec_empty & rec_empty_d[0] & rec_empty_d[1],
+                rec_active.eq(0)
+            ),
+            If(self.cancelled.wr_stb & self.cancelled.wr_data[0],
+                cancelled.eq(0)
+            ),
+            If(rec_active & (
+                pop_drop |                                 # Record discarded from the read path.
+                (self.enable.storage & ~enable_sys_d) |    # Re-armed before retrieval.
+                (~self.enable.storage & enable_sys_d)),    # Disabled before retrieval.
+                cancelled.eq(1)
+            ),
+            # Capture completed with the storage disabled: its words drain unread.
+            If(done_sys & ~done_sys_d & (self.length.storage != 0) & ~self.enable.storage,
+                cancelled.eq(1)
+            ),
         ]
 
 # LiteScope Analyzer -------------------------------------------------------------------------------
