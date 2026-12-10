@@ -114,8 +114,8 @@ boots Linux: use `i2c`, or a descriptive name.
 ## Timing constraints {#integ-timing}
 
 By default the core runs in `sys` and needs no constraint beyond the `sys` clock. SCL and SDA
-change at most once per quarter phase, many clock cycles apart, so the I/O paths of the pins need
-no input or output delay constraint.
+change at most once per phase, many clock cycles apart, so the I/O paths of the pins need no
+input or output delay constraint.
 
 With `clock_domain`, the PHY and the pins run in that domain: constrain its clock as well. The
 crossing to the registers goes through the asynchronous FIFOs of the crossbar and a `MultiReg`,

@@ -104,7 +104,7 @@ A line that the PHY releases while the pin stays low is driven by a target, or h
 error appears tells which phase failed.
 
 The bus is slow compared with the system clock, so a capture needs subsampling. At a 100 MHz
-system clock in Standard-mode, a quarter of an SCL period lasts 250 cycles. With
+system clock in Standard-mode, an SCL period lasts 1000 cycles, with a 470-cycle low phase. With
 `litescope_cli --subsampling 16`, a capture of 4096 samples covers 655 µs, about 65 SCL periods,
 enough for a register read (computed, [Performance and resources](#performance)). Trigger on the
 FSM leaving its idle state or on the first rising edge of `sda_oe`; `litescope_cli --list` gives
@@ -117,7 +117,7 @@ the code; the [status table](#intro-status) gives the validation of each feature
 
 | Behaviour | Effect | Where |
 |--------------------------------|------------------------------------------------------|---------------------------|
-| Fast-mode SCL below 400 kHz | 384.6 kHz at most, for the 1.3 µs minimum of the SCL low time; lower with a slow SCL rise | `clkgen.py` |
+| Fast-mode SCL below 400 kHz | The average stays at 400 kHz; a target stretch or a slow SCL rise can lengthen an individual period | `clkgen.py` |
 | Several controllers on one bus | An arbitration loss releases the bus and returns a bus error; not run on hardware | `phy/generic.py` |
 | No TX FIFO overflow protection | A write of `master_rxtx` while `tx_ready` is 0 is lost | `core/master.py` |
 | Data of a write status not cleared | It repeats the last bytes received | `phy/generic.py` |

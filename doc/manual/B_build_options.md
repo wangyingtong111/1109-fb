@@ -46,13 +46,14 @@ When the CPU has interrupts and an interrupt location named `name`, the method s
 | `LiteI2CPHYCore` | `pads`, `clock_domain`, `sys_clk_freq` | The PHY, in `phy/generic.py`; it runs in `clock_domain`, and `sys_clk_freq` is the frequency of that clock |
 | `LiteI2CClkGen` | `pads`, `i2c_speed_mode`, `sys_clk_freq` | SCL generator and SCL I/O, in `clkgen.py`, built by the PHY |
 
-The speed register of the PHY selects one of three dividers, computed at build time from
-`sys_clk_freq` ([The PHY](#phy)):
+The speed register of the PHY selects one of three timing plans, computed at build time from
+`sys_clk_freq` ([The PHY](#phy)). Each plan has independent low/high cycle minimums and a
+fractional period accumulator:
 
 | `phy_speed_mode` | Mode | Nominal SCL |
 |------------------|---------------------|-------------|
 | 0 (reset) | Standard-mode | 100 kHz |
-| 1 | Fast-mode | 400 kHz (384.6 kHz at most, for tLOW) |
+| 1 | Fast-mode | 400 kHz |
 | 2 | Fast-mode Plus | 1 MHz |
 | 3 | Reserved, decoded as Standard-mode | 100 kHz |
 

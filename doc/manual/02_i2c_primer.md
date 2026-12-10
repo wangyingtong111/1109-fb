@@ -194,10 +194,11 @@ times run from a rising SCL edge to the SDA edge of the condition. tLOW is large
 400 kHz clock with a 50 % duty cycle has a low phase of 1.25 µs, under the Fast-mode tLOW.
 
 In LiteI2C, the `speed_mode` register selects Standard-mode, Fast-mode or Fast-mode Plus. The
-PHY divides the system clock (or the clock of the PHY domain) into equal low and high times that
-also cover tLOW and tHIGH, which caps the Fast-mode SCL at 384.6 kHz. The START hold, repeated
-START setup and STOP setup times are three quarters of the SCL period. [Bus timing](#phy-timing)
-compares the resulting timing with this table.
+PHY divides the system clock (or the clock of the PHY domain) into separate low and high times.
+Each time covers its own minimum, and the unused part of the nominal period goes to the high
+phase, so a 50 % duty cycle does not make tLOW illegal. When the system-to-SCL ratio is not an
+integer, the period alternates between the two nearest cycle counts; its long-term average stays
+the selected frequency. [Bus timing](#phy-timing) compares the resulting timing with this table.
 
 ## Arbitration and clock synchronisation {#primer-arbitration}
 

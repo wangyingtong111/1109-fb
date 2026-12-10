@@ -13,7 +13,7 @@ check the bus timing of a design. START, STOP, ACK and clock stretching are expl
 | Input | Elements: address, up to 4 bytes out, up to 4 bytes in, recover bit |
 | Output | One status element per element |
 | Speed register | `speed_mode`: 0 = 100 kHz, 1 = 400 kHz, 2 = 1 MHz, 3 = 100 kHz (reserved) |
-| SCL low and high | Two quarter phases each, at least tLOW and tHIGH; the high time counts from the SCL rise |
+| SCL low and high | Independent counters, at least tLOW and tHIGH; fractional periods keep the average rate |
 | Clock stretching | Followed while SCL reads low after its release, 25 ms timeout per stretch |
 | Pins | Open drain, through `SDRTristate` or split `_o`/`_oe`/`_i` pads |
 | Pull-ups | External, on the board or in the FPGA pin settings |
@@ -24,56 +24,60 @@ check the bus timing of a design. START, STOP, ACK and clock stretching are expl
 ## Clock generator {#phy-clkgen}
 
 The clock generator divides the PHY clock, `sys` unless `clock_domain` names another one, into
-SCL periods of four quarter phases. SCL is low during phases 1 and 2 and released during phases 3
-and 0.
+SCL periods with separate low and high counters. SCL is low during phases 1 and 2 and released
+during phases 3 and 0.
 
-The generator also pulses two strobes: `tx` at the end of phase 1, in the middle of the low time,
-and `rx` at the end of phase 3, in the middle of the high time. Phase 3 only counts while SCL
-reads high ([Clock stretching](#phy-stretch)).
+The generator also pulses two strobes: `tx` at the end of phase 1, inside the low time, and `rx`
+at the end of phase 3, inside the high time. Phase 3 only counts while SCL reads high
+([Clock stretching](#phy-stretch)).
 
 The PHY changes SDA on `tx` and samples it on `rx`, so that SDA is stable while SCL is high, as
-I2C requires. The figure below shows a quarter phase of three cycles of the PHY clock.
+I2C requires. The figure below shows one phase of three cycles of the PHY clock.
 
 ![Clock generator. Follow the dotted lines: SDA changes on the tx strobe, in the middle of the
 low time, and is sampled on the rx strobe, in the middle of the high time.](phy_clkgen.svg)
 
-A quarter phase lasts `div + 1` cycles of the PHY clock. It covers a quarter of the nominal
-period of the speed mode and half of its tLOW and tHIGH minimums, whichever is longest
-(`freq_to_div`). In Fast-mode the 1.3 µs of tLOW decide: a quarter phase is at least 650 ns and
-SCL runs at 384.6 kHz at most.
-
-The SCL period is 4 x (`div` + 1) cycles, plus the cycles SCL takes to read high after the PHY
-releases it: the input register and the rise time of the line. SCL therefore never runs faster
-than the table below, which gives the divisor and the frequency for common PHY clock frequencies,
-computed from the code for a line that reads high at once.
+The nominal SCL period in PHY cycles is `sys_clk_freq / fSCL`, kept as an integer fraction. The
+low counter uses `ceil(sys_clk_freq x tLOW)` cycles or the nominal period left by the high
+minimum, whichever count is larger. The high counter receives the rest of the period, so each
+single pin low and high phase meets its own minimum. If the ratio is not an integer, a fractional
+accumulator alternates between the two nearest period lengths; the average period remains
+`sys_clk_freq / fSCL`, within one percent.
 
 | PHY clock | Standard-mode | Fast-mode | Fast-mode Plus |
 |-----------:|---------------------:|---------------------:|---------------------:|
-| 25 MHz | 62: 99.2 kHz | 16: 367.6 kHz | 6: 892.9 kHz |
-| 50 MHz | 124: 100.0 kHz | 32: 378.8 kHz | 12: 961.5 kHz |
-| 100 MHz | 249: 100.0 kHz | 64: 384.6 kHz | 24: 1000.0 kHz |
-| 125 MHz | 312: 99.8 kHz | 81: 381.1 kHz | 31: 976.6 kHz |
+| 25 MHz | 100.0 kHz | 400.0 kHz | 1.000 MHz |
+| 48 MHz | 100.0 kHz | 400.0 kHz | 1.000 MHz |
+| 50 MHz | 100.0 kHz | 400.0 kHz | 1.000 MHz |
+| 100 MHz | 100.0 kHz | 400.0 kHz | 1.000 MHz |
+| 125 MHz | 100.0 kHz | 400.0 kHz | 1.000 MHz |
 
-On a board with a 50 MHz PHY clock, SCL was measured at 98 kHz in Standard-mode and about
-363 kHz in Fast-mode ([Hardware records](#boards-records)).
+The hardware records list the earlier, equal-phase implementation at a 50 MHz PHY clock. The
+current timing plans keep the selected average frequency while respecting the separate tLOW and
+tHIGH minimums ([Hardware records](#boards-records)).
 
-The divisors are constants computed at build time, and the speed register picks one of them.
-Speed code 3 is reserved and selects the 100 kHz divisor, the slowest one. The counter is sized
-for the 100 kHz divisor, the largest one.
+The timing plans are constants computed at build time, and the speed register picks one of them.
+Speed code 3 is reserved and selects the 100 kHz plan, the slowest one. The counter is sized
+for the longest plan, the Standard-mode one.
 
-The PHY applies a new speed only while its `active` input is 0. Write the speed register before
-software sets `active` ([The register master](#master)); a speed written while `active` is 1
-takes effect at the next release of the bus.
+The clock generator captures the selected plan when a transfer starts and holds it until the
+transfer ends: a speed change between two transfers cannot mix two plans in one SCL period, and
+an accepted transfer keeps its original timing. The PHY also applies a new speed only while its
+`active` input is 0. Write the speed register before software sets `active` ([The register
+master](#master)); a speed written while `active` is 1 takes effect at the next release of the
+bus.
 
 ## Clock stretching {#phy-stretch}
 
 A target slows the bus down by holding SCL low after the controller releases it. The clock
 generator releases SCL at the start of phase 3 and reads it during the whole phase. While SCL
-reads low, the counter of phase 3 restarts, so the phase ends one quarter phase after SCL reads
+reads low, the counter of phase 3 restarts, so the high phase counters finish after SCL reads
 high. The `rx` strobe then fires and the bit is sampled.
 
-The SCL high time is thus two quarter phases counted from the rise that the PHY reads, after a
-stretch as after the plain rise time of the line ([Bus timing](#phy-timing)).
+The SCL high time is counted from the rise that the PHY reads, after a stretch as after the plain
+rise time of the line ([Bus timing](#phy-timing)). The first cycle in which the input still reads
+low is the input-register/line delay; it is consumed from the high count, so that delay does not
+stretch every SCL period by one clock when no target is stretching.
 
 A stretch lasts at most 25 ms, counted from the release of SCL: `ceil(sys_clk_freq / 40)` cycles
 of the PHY clock. After that, the generator goes on as if SCL were high, the PHY completes the
@@ -191,32 +195,35 @@ stretch timeout, and the status reports a bus error.
 
 ## Bus timing {#phy-timing}
 
-All the bus timings of the PHY are whole quarter phases. With `q` = (`div` + 1) / `sys_clk_freq`,
-the code gives the values below, computed for a 100 MHz PHY clock and checked in simulation
-(`test/test_timing.py`).
+The low phase is `tLOW` cycles, the high phase is the rest of the nominal period and at least
+`tHIGH` cycles. The condition setup/hold phases keep SCL high or low for the corresponding part
+of a period around the SDA edge. The code gives the values below, computed for a 100 MHz PHY
+clock and checked in simulation (`test/test_timing.py`).
 
-| Timing (UM10204 name) | Value | Standard-mode, `q` = 2.5 µs | Fast-mode, `q` = 650 ns | Fast-mode Plus, `q` = 250 ns |
+| Timing (UM10204 name) | Value | Standard-mode | Fast-mode | Fast-mode Plus |
 |------------------------|--------------------|---------------------:|-----------------:|-----------------:|
-| SCL low, tLOW | 2 `q` | 5 µs | 1.3 µs | 500 ns |
-| SCL high, tHIGH | 2 `q`, from the rise read by the PHY | 5 µs | 1.3 µs | 500 ns |
-| START hold, tHD;STA | 3 `q`, 5 `q` for the first START | 7.5 µs | 1.95 µs | 750 ns |
-| Repeated START setup, tSU;STA | 3 `q` | 7.5 µs | 1.95 µs | 750 ns |
-| STOP setup, tSU;STO | 3 `q` | 7.5 µs | 1.95 µs | 750 ns |
-| Data setup, tSU;DAT | `q` | 2.5 µs | 650 ns | 250 ns |
-| Bus free, tBUF | At least 4 `q` | 10 µs | 2.6 µs | 1 µs |
+| SCL low, tLOW | at least tLOW | 4.7 µs | 1.3 µs | 500 ns |
+| SCL high, tHIGH | rest of the period, at least tHIGH | 5.3 µs | 1.2 µs | 500 ns |
+| START hold, tHD;STA | phase around SDA edge | 7.65 µs | 1.85 µs | 750 ns |
+| Repeated START setup, tSU;STA | phase around SDA edge | 7.65 µs | 1.85 µs | 750 ns |
+| STOP setup, tSU;STO | phase around SDA edge | 7.64 µs | 1.84 µs | 740 ns |
+| Data setup, tSU;DAT | first low segment | 2.35 µs | 650 ns | 250 ns |
+| Bus free, tBUF | at least one period | 10.07 µs | 2.57 µs | 1.07 µs |
 
 Every value meets the minimum of the I2C-bus specification for its mode (NXP UM10204,
-characteristics of the SDA and SCL bus lines; [Speeds and timing](#primer-timing)). The divisor
-is rounded up, so this holds for any PHY clock frequency.
+characteristics of the SDA and SCL bus lines; [Speeds and timing](#primer-timing)). The low and
+high counters are rounded up independently, and their fractional periods alternate between two
+integer lengths, so this holds for non-integer PHY clock ratios too.
 
-Around a START, a repeated START and a STOP, the PHY keeps SCL released for three quarter
-phases next to the SDA edge. The setup times count from the SCL rise that the PHY reads, as the
+Around a START, a repeated START and a STOP, the PHY keeps SCL released for the configured high
+parts next to the SDA edge. The setup times count from the SCL rise that the PHY reads, as the
 high time does, so a clock stretch or a slow rise does not shorten them.
 
 The first START of a transaction holds longer: SDA falls as the PHY leaves idle, and SCL falls
-five quarter phases later. The SCL rise that the PHY reads comes later than the rise on the
-line, by the input register and the threshold of the pin: on a real bus the high time and the
-setup times are longer than the table by that delay, and the SCL period too.
+one high tail plus a full SCL period later. The SCL rise that the PHY reads comes later than the
+rise on the line, by the input register and the threshold of the pin. The clock generator
+consumes one delayed cycle from the high count, so that delay does not add to every period;
+target-driven stretching remains additive.
 
 The [Hardware records](#boards-records) give the timings measured on a board in Standard-mode
 and Fast-mode. When a target misbehaves at one speed, try the next lower speed mode
@@ -227,8 +234,9 @@ and Fast-mode. When a target misbehaves at one speed, try the next lower speed m
 | Class or function | File and role |
 |--------------------|-----------------------------------------------------------------------|
 | `LiteI2CPHYCore` | `litei2c/phy/generic.py`: speed register, SDA pin, state machine, errors |
-| `LiteI2CClkGen` | `litei2c/clkgen.py`: quarter phases, strobes, stretching, SCL pin |
-| `freq_to_div` | `litei2c/clkgen.py`: divisor of a speed mode |
+| `LiteI2CClkGen` | `litei2c/clkgen.py`: low/high phases, fractional periods, strobes, stretching, SCL pin |
+| `_period_config` | `litei2c/clkgen.py`: low/high minimums and period dither of a speed mode |
+| `freq_to_div` | `litei2c/clkgen.py`: coarse quarter divisor kept for `div` |
 | `ResyncReg` | `litei2c/common.py`: brings the speed register into the PHY domain |
 
 Next: [The register master](#master) to drive the PHY from software.

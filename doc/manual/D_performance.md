@@ -8,28 +8,28 @@ estimate* from Yosys. One measurement on hardware is recorded
 
 ## SCL frequency {#perf-scl}
 
-The clock generator divides the system clock into quarter phases of `div + 1` cycles, four per
-SCL period. A quarter phase covers a quarter of the nominal period of the mode and half of its
-tLOW and tHIGH minimums ([The PHY](#phy)). SCL is therefore at most the frequency of the table,
-`sys / (4 x (div + 1))`. With `clock_domain`, read the clock of that domain for the system clock
-in this appendix.
+The clock generator has independent low and high counters. The low counter covers `tLOW`, the
+high counter gets the rest of the nominal period and covers `tHIGH` ([The PHY](#phy)). When the
+system-to-SCL ratio is fractional, the period alternates between the two nearest cycle counts;
+the average is the selected frequency. With `clock_domain`, read the clock of that domain for
+the system clock in this appendix.
 
-| System clock | Standard-mode (div) | Fast-mode (div) | Fast-mode Plus (div) |
+| System clock | Standard-mode | Fast-mode | Fast-mode Plus |
 |--------------|---------------------|---------------------|----------------------|
-| 25 MHz | 99.2 kHz (62) | 367.6 kHz (16) | 892.9 kHz (6) |
-| 48 MHz | 100.0 kHz (119) | 375.0 kHz (31) | 1000.0 kHz (11) |
-| 50 MHz | 100.0 kHz (124) | 378.8 kHz (32) | 961.5 kHz (12) |
-| 100 MHz | 100.0 kHz (249) | 384.6 kHz (64) | 1000.0 kHz (24) |
-| 125 MHz | 99.8 kHz (312) | 381.1 kHz (81) | 976.6 kHz (31) |
+| 25 MHz | 100.0 kHz | 400.0 kHz | 1000.0 kHz |
+| 48 MHz | 100.0 kHz | 400.0 kHz | 1000.0 kHz |
+| 50 MHz | 100.0 kHz | 400.0 kHz | 1000.0 kHz |
+| 100 MHz | 100.0 kHz | 400.0 kHz | 1000.0 kHz |
+| 125 MHz | 100.0 kHz | 400.0 kHz | 1000.0 kHz |
 
-Computed. Fast-mode stays under 400 kHz: its 1.3 µs SCL low time is more than half of a 2.5 µs
-period. On a bus, each period also lasts the few system cycles SCL takes to read high after its
-release, through the input register and the rise time: 98 kHz and about 363 kHz were measured
-at a 50 MHz system clock ([Hardware records](#boards-records)).
+Computed. Fast-mode stays at or below 400 kHz and its low phase remains at least the 1.3 µs
+tLOW. On a bus, the input register and the rise time delay the SCL level read by the PHY; the
+clock generator consumes the first delayed cycle from the high count, so continuous transfers
+keep the selected average rate. A target-driven stretch remains fully additive.
 
 The stretch timeout is `ceil(sys / 40)` system cycles, 25 ms at any system clock. The system
-clock must be at least four times the SCL of the fastest mode used: below that, the divider is 0
-and SCL runs at a quarter of the system clock.
+clock must be high enough for the low/high minimums to fit in a period; below that, the generator
+uses the smallest legal period and SCL runs slower than the selected maximum.
 
 ## Duration of a transaction {#perf-duration}
 
@@ -40,17 +40,17 @@ acknowledges every byte.
 
 | Transaction | SCL periods | Standard-mode | Fast-mode | Fast-mode Plus |
 |-----------------------------|-------------|------------------|-------------|-------------|
-| Address probe | 12.5 | 125 µs | 32.5 µs | 12.5 µs |
-| Write of 1 byte | 21.5 | 215 µs | 55.9 µs | 21.5 µs |
-| Write of 2 bytes (one register) | 30.5 | 305 µs | 79.3 µs | 30.5 µs |
-| Write of 4 bytes | 48.5 | 485 µs | 126.1 µs | 48.5 µs |
-| Write of 8 bytes, two elements | 85.1 | 851 µs | 221.1 µs | 85.1 µs |
-| Read of 1 byte | 21.5 | 215 µs | 55.9 µs | 21.5 µs |
-| Read of 4 bytes | 48.5 | 485 µs | 126.1 µs | 48.5 µs |
-| Write of 1 byte, read of 1 (register read) | 41.5 | 415 µs | 107.9 µs | 41.5 µs |
+| Address probe | 12.5 | 125 µs | 31.25 µs | 12.5 µs |
+| Write of 1 byte | 21.5 | 215 µs | 53.75 µs | 21.5 µs |
+| Write of 2 bytes (one register) | 30.5 | 305 µs | 76.25 µs | 30.5 µs |
+| Write of 4 bytes | 48.5 | 485 µs | 121.25 µs | 48.5 µs |
+| Write of 8 bytes, two elements | 85.1 | 851 µs | 212.75 µs | 85.1 µs |
+| Read of 1 byte | 21.5 | 215 µs | 53.75 µs | 21.5 µs |
+| Read of 4 bytes | 48.5 | 485 µs | 121.25 µs | 48.5 µs |
+| Write of 1 byte, read of 1 (register read) | 41.5 | 415 µs | 103.75 µs | 41.5 µs |
 
 Computed in simulation, at a 16 MHz system clock in Standard-mode, where an SCL period is 160
-system cycles. The times assume the SCL periods of a 100 MHz system clock: 10 µs, 2.6 µs and
+system cycles. The times assume the SCL periods of a 100 MHz system clock: 10 µs, 2.5 µs and
 1 µs. A transaction of `n` bytes takes `12.5 + 9 x n` periods; the repeated START of a register
 read adds 11 periods, for the second address byte and the repeated START. Between two elements
 of one transaction, the PHY waits with SCL low: half a period here, where the next element is
@@ -136,13 +136,13 @@ write 1, read 1   6646 cycles  41.54 SCL periods
 
 A long transfer moves one byte every nine SCL periods once its address is sent. Short
 transactions pay the address, the START and the STOP every time. The table gives both bounds in
-kB/s (10^3 bytes per second) at the SCL of a 100 MHz system clock: 100 kHz, 384.6 kHz and 1 MHz.
+kB/s (10^3 bytes per second) at the SCL of a 100 MHz system clock: 100 kHz, 400 kHz and 1 MHz.
 
 | Transfer | Standard-mode | Fast-mode | Fast-mode Plus |
 |---------------------------------------------|-----------------|-----------|----------------|
-| Long transfer, bytes after the address | 11.1 kB/s | 42.7 kB/s | 111 kB/s |
-| Transactions of 4 bytes, back to back | 8.2 kB/s | 31.7 kB/s | 82.5 kB/s |
-| One register write per transaction (1 data byte) | 3.3 kB/s | 12.6 kB/s | 32.8 kB/s |
+| Long transfer, bytes after the address | 11.1 kB/s | 44.4 kB/s | 111 kB/s |
+| Transactions of 4 bytes, back to back | 8.2 kB/s | 33.0 kB/s | 82.5 kB/s |
+| One register write per transaction (1 data byte) | 3.3 kB/s | 13.1 kB/s | 32.8 kB/s |
 
 Computed from the durations above. Software lowers these figures: each element costs a few
 register accesses, and with FIFOs of depth 1 the master holds one element at a time. Deeper FIFOs

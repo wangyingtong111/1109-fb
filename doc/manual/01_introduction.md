@@ -82,7 +82,7 @@ part in simulation.
 | Reads | Reads and write-then-read, up to 4 bytes | Validated on hardware | Yes |
 | Long reads | Reads over 4 bytes, in chunks | In development | Yes |
 | Standard-mode | Speed codes 0 and 3 (reserved), 100 kHz | Validated on hardware | Yes |
-| Fast-mode | Speed code 1, 384.6 kHz at most | Validated on hardware | Yes |
+| Fast-mode | Speed code 1, 400 kHz | Validated on hardware | Yes |
 | Fast-mode Plus | Speed code 2, 1 MHz | In development | Yes |
 | Bus timing | START, STOP, SCL low and high times of the I2C specification | Validated on hardware (Standard-mode, Fast-mode) | Yes |
 | Master | Registers, FIFOs, status polling | Validated on hardware | Yes |
@@ -131,8 +131,8 @@ the I2C specification:
   ([Examples](#examples)).
 
 The bus timing of the PHY meets the minimums of the I2C specification in the three speed modes.
-The price is a Fast-mode SCL of 384.6 kHz at most, for its 1.3 µs low time.
-[Bus timing](#phy-timing) gives the values.
+Low and high minimums have separate counters, and fractional system-clock ratios keep the
+selected average SCL rate. [Bus timing](#phy-timing) gives the values.
 
 ## Repository layout {#intro-layout}
 
@@ -146,7 +146,7 @@ The price is a Fast-mode SCL of 384.6 kHz at most, for its 1.3 µs low time.
 | `litei2c/common.py` | Stream layouts between the core and the PHY |
 | `test/test_phy.py` | PHY errors, recovery, stretching, master status bits |
 | `test/test_target.py`, `test/i2c_target.py` | Transfers with a simulated I2C target, through the PHY and the master |
-| `test/test_clkgen.py` | Divisors of the speed codes |
+| `test/test_clkgen.py` | Speed codes, fractional periods and low/high phase minimums |
 | `test/test_clock_domain.py` | PHY in its own clock domain |
 | `doc/` | This manual (`doc/manual/`) and its figures (`doc/diagrams/`) |
 

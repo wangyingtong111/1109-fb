@@ -15,7 +15,7 @@ therefore runs the real PHY and plays the bus around it, cycle by cycle, from Py
 |----------------|-------------------------------------------------------|---------------------------------|
 | PHY, faults | `LiteI2CPHYCore` with split pads (`test_phy.py`) | Pads generator per test |
 | PHY and core, transactions | `LiteI2CPHYCore`, or `LiteI2C` with its register master (`test_target.py`, `test_clock_domain.py`) | `I2CTarget`, a register-pointer target on a wired-AND bus |
-| Clock generator | `LiteI2CClkGen` divider per speed mode (`test_clkgen.py`) | None |
+| Clock generator | `LiteI2CClkGen` low/high phases and fractional periods (`test_clkgen.py`) | None |
 | Elaboration | A LiteX-Boards target with LiteI2C, no toolchain | None |
 | Hardware | A board, not in CI | Real devices and pull-ups |
 
@@ -37,7 +37,7 @@ python3 -m pytest -v
 python3 -m pytest -v test/test_phy.py -k recovery
 ```
 
-The suite has 35 tests and runs in under a minute. [Getting started](#getting-started) shows a run.
+The suite has 39 tests and runs in under a minute. [Getting started](#getting-started) shows a run.
 
 ## The test benches {#sim-bench}
 

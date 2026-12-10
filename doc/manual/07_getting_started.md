@@ -272,11 +272,11 @@ target answered, and `bus_error` (bit 9) is clear because the bus itself is fine
 
 The 6-byte write shows the chunks of [Long transfers in chunks](#arch-chunks). After `0xcc`, the
 first status element has `tx_unfinished` (bit 16) set, and the transaction goes on with `0xdd`
-without a new START. Bytes follow each other every 92.25 µs, nine SCL periods of 41 cycles of the
-4 MHz clock: 40 from the divisor and one for the SCL level that the PHY reads back
-([Clock generator](#phy-clkgen)). Between `0xcc` and `0xdd`, the few extra microseconds are the
-time the software takes to read the status element and push the next element, while the PHY
-holds SCL low.
+without a new START. Bytes follow each other every 90 µs, nine SCL periods of 40 cycles of the
+4 MHz clock. The timing plan keeps the average at 40 cycles and consumes the one cycle that the
+SCL input takes to read high ([Clock generator](#phy-clkgen)). Between `0xcc` and `0xdd`, the few
+extra microseconds are the time the software takes to read the status element and push the next
+element, while the PHY holds SCL low.
 
 The write-then-read sends the pointer `0x10`, then a repeated START and the address with R. The
 first status element returns 4 bytes, `0xaabbccdd`, with `rx_unfinished` (bit 17) set; the second

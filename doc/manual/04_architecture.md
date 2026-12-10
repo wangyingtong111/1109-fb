@@ -23,7 +23,7 @@ you connect your own gateware to the core. The I2C bus itself is explained in
 | Unit of work | One element: a whole transaction, or a chunk of up to 4 bytes of it |
 | Answer | One status element per element: returned bytes and error flags |
 | Speeds | 100 kHz, 400 kHz, 1 MHz, chosen by a register |
-| Clock | Registers in `sys`; PHY in `clock_domain` (`sys` by default), SCL divisors from `sys_clk_freq` |
+| Clock | Registers in `sys`; PHY in `clock_domain` (`sys` by default), SCL timing plans from `sys_clk_freq` |
 | Software access | Master registers (`with_master=True`, default) |
 | Gateware access | Crossbar ports (`add_i2c_device`) |
 | Status | See [status](#intro-status) |
@@ -33,7 +33,7 @@ described in [The register master](#master).
 
 | Parameter | Role, default |
 |----------------------------------------|-----------------------------------------------------|
-| `sys_clk_freq` | Frequency in Hz of the PHY clock (`sys`, or `clock_domain`), used for the SCL divisors |
+| `sys_clk_freq` | Frequency in Hz of the PHY clock (`sys`, or `clock_domain`), used for the SCL timing plans |
 | `pads` | I2C pads; required when `phy` is not given (default `None`) |
 | `phy` | An existing PHY; `None` builds `LiteI2CPHYCore` (default `None`) |
 | `clock_domain` | Clock domain of the PHY (default `"sys"`, see [Clock domain](#arch-clock-domain)) |
@@ -159,7 +159,7 @@ The PHY runs in the clock domain named by `clock_domain`, `sys` by default. The 
 in `sys`: the crossbar crosses the elements and status elements with two asynchronous FIFOs of 32
 entries, and the speed register and the `active` signal are resynchronised into the PHY domain.
 
-`sys_clk_freq` is then the frequency of that domain, since it sets the SCL divisors.
+`sys_clk_freq` is then the frequency of that domain, since it sets the SCL timing plans.
 
 With another domain, give its frequency to `add_i2c_master` with `clk_freq` (LiteX #2797; the
 method refuses a `clock_domain` other than `sys` without it), or build `LiteI2C` directly with that
