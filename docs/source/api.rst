@@ -47,3 +47,15 @@ info_tree
 
 .. automodule:: leanclient.info_tree
    :members:
+
+
+Practice Measurement Kernel
+---------------------------
+
+.. automodule:: leanclient.practice
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+The ``leanclient.measurement_kernel`` and ``leanclient.measurement`` modules
+provide compatibility aliases for the same exact signed-range evaluation API.
