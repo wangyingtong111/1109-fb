@@ -124,27 +124,50 @@ class LiteJESD204BRXCDC(Module):
 # Local Multiframe Clock ---------------------------------------------------------------------------
 
 class LMFC(Module):
-    def __init__(self, lmfc_cycles, load=0):
+    def __init__(self, lmfc_cycles, load=0, guard_cycles=None):
         load = (lmfc_cycles + load)%lmfc_cycles
         assert load >= 0
         self.load  = Signal(max=lmfc_cycles, reset=load)
         self.jref  = Signal()
         self.count = Signal(max=lmfc_cycles, reset_less=True)
         self.zero  = Signal(reset_less=True)
+        self.frame_start = self.zero
+
+        self.ref_accepted = Signal(reset_less=True)
+        self.phase_valid   = Signal(reset=0)
+
+        if guard_cycles is None:
+            guard_cycles = lmfc_cycles
+        self.guard_cycles = max(2, int(guard_cycles))
+        self.ref_lockout  = Signal(max=self.guard_cycles, reset_less=True)
 
         # # #
 
         _jref   = Signal(reset_less=True)
         _jref_d = Signal(reset_less=True)
+        ref_rise = _jref & ~_jref_d
+        qualified_ref = ref_rise & (self.ref_lockout == 0)
+        coalesce_boundary = qualified_ref & (self.count == 0) & (self.load == 0)
         self.sync += [
             _jref.eq(self.jref),
             _jref_d.eq(_jref),
-            If(_jref & ~_jref_d,
-                self.count.eq(self.load)
+            self.ref_accepted.eq(0),
+            If(qualified_ref,
+                self.ref_accepted.eq(1),
+                self.phase_valid.eq(1),
+                self.ref_lockout.eq(self.guard_cycles - 1),
+                If(coalesce_boundary,
+                    self.count.eq(self.count + 1)
+                ).Else(
+                    self.count.eq(self.load)
+                )
             ).Elif(self.count == (lmfc_cycles - 1),
                 self.count.eq(0)
             ).Else(
                 self.count.eq(self.count + 1)
+            ),
+            If(~qualified_ref & (self.ref_lockout != 0),
+                self.ref_lockout.eq(self.ref_lockout - 1)
             )
         ]
         self.comb += self.zero.eq(self.count == 0)

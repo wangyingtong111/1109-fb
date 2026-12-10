@@ -53,7 +53,7 @@ class TestLMFC(unittest.TestCase):
         # Periodic SYSREF (period a multiple of the LMFC period, 1-cycle pulse): the LMFC keeps
         # running with zero every lmfc_cycles, also when lmfc_cycles is not a power of two.
         for lmfc_cycles in [10, 24, 96]:
-            for load in [0, 5]:
+            for load in [0, 5, -1]:
                 with self.subTest(lmfc_cycles=lmfc_cycles, load=load):
                     dut   = LMFC(lmfc_cycles, load)
                     zeros = []
@@ -73,6 +73,75 @@ class TestLMFC(unittest.TestCase):
                     # ...and at the SYSREF phase: count reloaded with load 3 cycles after each edge.
                     phase = 3 + (lmfc_cycles - load) % lmfc_cycles
                     self.assertEqual({(z - phase) % lmfc_cycles for z in zeros}, {0})
+
+    def pulse_lmfc(self, lmfc_cycles, load, edges, cycles):
+        dut = LMFC(lmfc_cycles, load)
+        zeros = []
+        accepted = []
+        phase_valid = []
+        edges = set(edges)
+
+        def generator(dut):
+            for cycle in range(cycles):
+                yield dut.jref.eq(int(cycle in edges))
+                if (yield dut.zero):
+                    zeros.append(cycle)
+                if (yield dut.ref_accepted):
+                    accepted.append(cycle)
+                if (yield dut.phase_valid):
+                    phase_valid.append(cycle)
+                yield
+
+        run_simulation(dut, generator(dut))
+        return zeros, accepted, phase_valid
+
+    @staticmethod
+    def assert_no_adjacent_markers(zeros):
+        adjacent = [(previous, current) for previous, current in zip(zeros, zeros[1:])
+                    if current == previous + 1]
+        assert not adjacent, adjacent
+
+    def test_lmfc_reference_next_to_boundary_has_one_marker(self):
+        for lmfc_cycles in [8, 10, 16, 24]:
+            with self.subTest(lmfc_cycles=lmfc_cycles):
+                edge = 3*lmfc_cycles - 2
+                zeros, accepted, phase_valid = self.pulse_lmfc(
+                    lmfc_cycles, 0, [edge], 8*lmfc_cycles)
+
+                self.assertEqual([z for z in zeros if z < edge],
+                                 [0, lmfc_cycles, 2*lmfc_cycles])
+                self.assert_no_adjacent_markers(zeros)
+                self.assertEqual(len(accepted), 1)
+                self.assertTrue(phase_valid)
+                self.assertLessEqual(phase_valid[0], edge + 4)
+
+                tail = [z for z in zeros if z > edge]
+                self.assertGreaterEqual(len(tail), 4)
+                self.assertEqual({b - a for a, b in zip(tail, tail[1:])},
+                                 {lmfc_cycles})
+
+    def test_lmfc_close_references_count_one_boundary(self):
+        for lmfc_cycles in [8, 10, 16]:
+            with self.subTest(lmfc_cycles=lmfc_cycles):
+                edge = 3*lmfc_cycles - 2
+                zeros, accepted, _ = self.pulse_lmfc(
+                    lmfc_cycles, 0, [edge, edge + 2], 8*lmfc_cycles)
+
+                self.assert_no_adjacent_markers(zeros)
+                self.assertEqual(len(accepted), 1)
+
+    def test_lmfc_phase_remains_without_new_reference(self):
+        lmfc_cycles = 10
+        edges = [k*4*lmfc_cycles for k in range(4)]
+        zeros, accepted, phase_valid = self.pulse_lmfc(
+            lmfc_cycles, 0, edges, 14*lmfc_cycles)
+
+        self.assertEqual(len(accepted), len(edges))
+        self.assertTrue(phase_valid)
+        tail = [z for z in zeros if z > edges[-1]]
+        self.assertGreaterEqual(len(tail), 2)
+        self.assertEqual({b - a for a, b in zip(tail, tail[1:])},
+                         {lmfc_cycles})
 
 if __name__ == "__main__":
     unittest.main()
