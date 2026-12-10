@@ -16,6 +16,37 @@ def c2bool(c):
     return {"-": 1, "_": 0}[c]
 
 
+class DynamicTXXDDUT(Module):
+    """tXXDController with a runtime-reconfigurable txxd Signal, driven as in the multiplexer:
+    a command is only accepted while ready is high (valid = ready & want)."""
+    def __init__(self, txxd_init, width=5, want_init=1):
+        self.txxd = Signal(width, reset=txxd_init)
+        self.want = Signal(reset=want_init)
+        self.submodules.txxdcon = tXXDController(self.txxd)
+        self.comb += self.txxdcon.valid.eq(self.txxdcon.ready & self.want)
+
+
+def run_dynamic(dut, ncycles, txxd_values=None, want_values=None):
+    accepted = []
+
+    def generator(dut):
+        for cycle in range(ncycles):
+            if txxd_values is not None:
+                yield dut.txxd.eq(txxd_values(cycle))
+            if want_values is not None:
+                yield dut.want.eq(want_values(cycle))
+            yield
+            if (yield dut.txxdcon.valid):
+                accepted.append(cycle)
+
+    run_simulation(dut, generator(dut))
+    return accepted
+
+
+def gaps(accepted):
+    return [b - a for a, b in zip(accepted, accepted[1:])]
+
+
 class TestTiming(unittest.TestCase):
     def txxd_controller_test(self, txxd, valids, readys):
         def generator(dut):
@@ -147,3 +178,118 @@ class TestTiming(unittest.TestCase):
                 run_simulation(dut, generator(dut))
                 for i in range(len(accepted) - 4):
                     self.assertEqual(accepted[i + 4] - accepted[i], max(tfaw, 4))
+
+
+class TestDynamicTXXDController(unittest.TestCase):
+    def test_constant_signal_matches_integer(self):
+        # A dynamic txxd held constant gives the exact same cadence as the integer configuration,
+        # including the original per-cycle throughput for txxd=1.
+        for txxd in [1, 2, 3, 5, 8]:
+            with self.subTest(txxd=txxd):
+                accepted = run_dynamic(DynamicTXXDDUT(txxd), 80)
+                self.assertTrue(accepted)
+                self.assertTrue(all(g == txxd for g in gaps(accepted)))
+
+    def test_txxd_zero_is_back_to_back(self):
+        # txxd driven to 0 (or 1) means one command per cycle at most and must never wrap.
+        for txxd in (0, 1):
+            with self.subTest(txxd=txxd):
+                accepted = run_dynamic(
+                    DynamicTXXDDUT(txxd), 32, txxd_values=lambda c: txxd)
+                self.assertEqual(gaps(accepted), [1] * (len(accepted) - 1))
+
+    def test_slowdown_extends_spacing(self):
+        # Reconfigure 1 -> 4 at cycle 4: the accept at the reconfiguring edge runs under t=4, all
+        # later accepts are spaced by exactly 4.
+        accepted = run_dynamic(
+            DynamicTXXDDUT(1), 40, txxd_values=lambda c: 4 if c >= 4 else 1)
+        for a, b in zip(accepted, accepted[1:]):
+            self.assertEqual(b - a, 4 if a >= 4 else 1)
+
+    def test_speedup_first_access_wait(self):
+        # Reconfigure 4 -> 1 at cycle 5: the command accepted before the change finishes its t=4
+        # wait; the first command under the new setting adds no more than 2 cycles, after which the
+        # commands are back-to-back.
+        accepted = run_dynamic(
+            DynamicTXXDDUT(4), 30, txxd_values=lambda c: 1 if c >= 5 else 4)
+        g = gaps(accepted)
+        self.assertEqual(g[0], 4)
+        self.assertLessEqual(g[1], 2)
+        self.assertTrue(all(x == 1 for x in g[1:]))
+
+    def test_accepted_command_keeps_latched_setting(self):
+        # A command accepted before a txxd shrink completes with the setting it was accepted with,
+        # even though the txxd Signal changes during its wait; only later commands use the new value.
+        accepted = run_dynamic(
+            DynamicTXXDDUT(5), 30, txxd_values=lambda c: 1 if c >= 5 else 5)
+        # First accept is at cycle 4 (t=5 countdown), the shrink is presented at cycle 5: the next
+        # accept must still be exactly 5 cycles after the first, then back-to-back.
+        self.assertEqual(accepted[1] - accepted[0], 5)
+        self.assertTrue(all(g == 1 for g in gaps(accepted)[1:]))
+
+    def test_single_write_is_enough(self):
+        # Writing the new value once (held) reconfigures the controller; no second write of the same
+        # value is needed to make it effective.
+        accepted = run_dynamic(
+            DynamicTXXDDUT(1), 40, txxd_values=lambda c: 3 if c >= 2 else 1)
+        for a, b in zip(accepted, accepted[1:]):
+            self.assertEqual(b - a, 3 if a >= 2 else 1)
+
+    def test_instances_are_independent(self):
+        # Two controllers with similar initial settings: reconfiguring/stalling one must not change
+        # the cadence or the responses of the other.
+        class TwoDUT(Module):
+            def __init__(self):
+                self.t1 = Signal(5, reset=1)
+                self.t2 = Signal(5, reset=3)
+                self.want1 = Signal(reset=1)
+                self.submodules.a = tXXDController(self.t1)
+                self.submodules.b = tXXDController(self.t2)
+                self.comb += [
+                    self.a.valid.eq(self.a.ready & self.want1),
+                    self.b.valid.eq(self.b.ready),
+                ]
+
+        dut = TwoDUT()
+        a_accepted, b_accepted = [], []
+
+        def generator(dut):
+            for cycle in range(24):
+                # Pause A's requests for a window; B keeps requesting with its own t=3 setting.
+                yield dut.want1.eq(0 if 6 <= cycle <= 12 else 1)
+                yield
+                if (yield dut.a.valid):
+                    a_accepted.append(cycle)
+                if (yield dut.b.valid):
+                    b_accepted.append(cycle)
+
+        run_simulation(dut, generator(dut))
+        self.assertTrue(all(g == 3 for g in gaps(b_accepted)))
+        # A resumes with its own t=1 cadence; its gap across the pause is only its own stall.
+        self.assertTrue(all(g == 1 for g in gaps(a_accepted) if g < 4))
+
+    def test_integer_and_none_unchanged(self):
+        # The static elaboration-time configurations (integer txxd, and None for always-ready) keep
+        # their original behavior, including ready out of reset for None.
+        none_dut = tXXDController(None)
+        self.assertEqual(none_dut.ready.reset.value, 1)
+
+        int_dut = tXXDController(3)
+        self.assertEqual(int_dut.ready.reset.value, 0)
+        for txxd in [1, 2, 3, 4]:
+            with self.subTest(txxd=txxd):
+                class StaticDUT(Module):
+                    def __init__(self, t):
+                        self.submodules.con = tXXDController(t)
+                        self.comb += self.con.valid.eq(self.con.ready)
+                static_dut = StaticDUT(txxd)
+                accepted = []
+
+                def generator(dut):
+                    for cycle in range(40):
+                        yield
+                        if (yield dut.con.valid):
+                            accepted.append(cycle)
+
+                run_simulation(static_dut, generator(static_dut))
+                self.assertTrue(all(g == txxd for g in gaps(accepted)))

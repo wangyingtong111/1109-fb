@@ -403,19 +403,64 @@ class LiteDRAMNativeReadPort(LiteDRAMNativePort):
 # Timing Controllers -------------------------------------------------------------------------------
 
 class tXXDController(Module):
+    """Enforces a minimum distance of `txxd` cycles between accepted commands.
+
+    `valid` is asserted on the cycle a command is accepted (same-cycle handshake with `ready`);
+    `ready` goes low for `txxd - 1` cycles after each accepted command, so two consecutive accepted
+    commands are exactly `txxd` cycles apart.
+
+    `txxd` is either a static, elaboration-time integer (including `None` for an always-ready
+    controller) or a `Signal` that can be reconfigured at runtime. On each accepted command the
+    current `txxd` is latched into the controller's own active-limit register, so the new value
+    only applies to the next accepted command: a command accepted before the reconfiguration always
+    completes the wait it was accepted with, and instances are fully independent (no shared state,
+    so reconfiguring one never stalls or speeds up another).
+    """
     def __init__(self, txxd):
+        dynamic = isinstance(txxd, Signal)
         self.valid = valid = Signal()
-        self.ready = ready = Signal(reset=txxd is None)
+        # Ready out of reset: nothing has been accepted yet. A dynamic txxd starts ready too, the
+        # first accepted command starts the first countdown.
+        self.ready = ready = Signal(reset=int(txxd is None or dynamic))
         ready.attr.add("no_retiming")
 
         # # #
 
-        if txxd is not None:
-            count = Signal(max=max(txxd, 2))
+        if txxd is None and not dynamic:
+            return
+
+        if dynamic:
+            # On each accepted command the current txxd is latched into `count`, which then counts
+            # down on its own: later changes of the txxd Signal cannot alter an in-progress wait, so
+            # every accepted command completes with the setting that was active when it was accepted.
+            # The extra guard bit keeps the unsigned decrement from wrapping when txxd is 0 or 1.
+            # txxd <= 1 means back-to-back commands (one per cycle at most): ready stays high.
+            count = Signal(len(txxd) + 1)
+            # Saturate the loaded limit to 0 for txxd <= 1 so an unsigned txxd - 1 cannot wrap to
+            # its maximum (txxd of 0 would otherwise give 2**n - 1).
+            limit = Signal(len(txxd) + 1)
+            self.comb += limit.eq(Mux(txxd <= 1, 0, txxd - 1))
             self.sync += \
                 If(valid,
-                    count.eq(txxd - 1),
-                    If((txxd - 1) == 0,
+                    count.eq(limit),
+                    # limit == 0 (txxd of 0 or 1): keep ready high for the next command.
+                    ready.eq(limit == 0)
+                ).Elif(~ready,
+                    # Only decrement while a step remains (no unsigned wrap on the guard width).
+                    If(count > 1,
+                        count.eq(count - 1)
+                    ),
+                    If(count <= 1,
+                        ready.eq(1)
+                    )
+                )
+        else:
+            count = Signal(max=max(txxd, 2))
+            limit = txxd - 1
+            self.sync += \
+                If(valid,
+                    count.eq(limit),
+                    If(limit == 0,
                         ready.eq(1)
                     ).Else(
                         ready.eq(0)
