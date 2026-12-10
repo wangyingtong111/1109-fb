@@ -147,6 +147,22 @@ class SERWBCore(LiteXModule):
         else:
             self.depacketizer = depacketizer = ResetInserter()(Depacketizer(clk_freq, timeout=depacketizer_timeout))
 
+        # Depacketizer wait diagnostics.
+        # ------------------------------
+        # Sticky saturating cycle counters separating the two waits of a reception:
+        # - input waits: no word available on the line (the timeout timer runs on them).
+        # - output waits: a received word held at the output, not taken by the downstream
+        #   (backpressure; the timeout timer does not run on them).
+        # Reads do not clear them and do not affect the data path; they reset with the link.
+        self.depacketizer_input_waits  = CSRStatus(32,
+            description="Cycles waiting for input on the line (input starvation).")
+        self.depacketizer_output_waits = CSRStatus(32,
+            description="Cycles waiting for the downstream to take a received word (backpressure).")
+        self.comb += [
+            self.depacketizer_input_waits.status.eq(depacketizer.wait_counters.waiting_input),
+            self.depacketizer_output_waits.status.eq(depacketizer.wait_counters.waiting_output),
+        ]
+
         # Buffering.
         # ----------
         self.tx_fifo = tx_fifo = ResetInserter()(stream.SyncFIFO([("data", 32)], tx_buffer_depth, buffered=True))

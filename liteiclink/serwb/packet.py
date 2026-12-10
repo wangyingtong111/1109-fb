@@ -144,6 +144,35 @@ class Packetizer(LiteXModule):
 
 # Depacketizer -------------------------------------------------------------------------------------
 
+class _WaitCounters(LiteXModule):
+    """Sticky saturating cycle counters for the two distinct wait conditions of a reception.
+
+    ``waiting_input`` counts cycles without a word available on the sink (the source has not
+    arrived): the timeout timer keeps running on them. ``waiting_output`` counts cycles with a
+    received word held at the source that the downstream is not taking (backpressure): the timeout
+    timer does not run on them, so a stalled packet is never taken for a line interruption.
+
+    The counters are pure registers (no latch): counts are only updated once a wait actually
+    occurs, saturate at their maximum width so their size stays fixed whatever the traffic, and
+    reads have no effect on them.
+    """
+    def __init__(self, width=32):
+        self.input  = Signal() # Input: cycle without a word available on the sink.
+        self.output = Signal() # Input: cycle with a received word not taken by the downstream.
+        self.waiting_input  = Signal(width)
+        self.waiting_output = Signal(width)
+
+        # # #
+
+        self.sync += [
+            If(self.input & (self.waiting_input != (2**width - 1)),
+                self.waiting_input.eq(self.waiting_input + 1)
+            ),
+            If(self.output & (self.waiting_output != (2**width - 1)),
+                self.waiting_output.eq(self.waiting_output + 1)
+            ),
+        ]
+
 class Depacketizer(LiteXModule):
     def __init__(self, clk_freq, timeout=1e-3):
         self.sink   = sink   = stream.Endpoint(phy_description(32))
@@ -169,6 +198,23 @@ class Depacketizer(LiteXModule):
         # run while the packet is only stalled by downstream).
         self.timer = timer = WaitTimer(int(clk_freq*timeout))
 
+        # Wait diagnostics.
+        # -----------------
+        # Separate the two waits that a single wait duration cannot distinguish: cycles with no
+        # word available on the line (input starvation) and cycles with a received word not taken
+        # by the downstream (backpressure). Only asserted while receiving a packet (PORT-LENGTH
+        # and DATA states), so idle time between packets is not part of the diagnosis.
+        self.wait_counters = wait_counters = _WaitCounters()
+        receiving          = Signal()
+        waiting_input      = Signal()
+        waiting_output     = Signal()
+        self.comb += [
+            waiting_input.eq(receiving & ~sink.valid),
+            waiting_output.eq(receiving & sink.valid & source.valid & ~source.ready),
+            wait_counters.input.eq(waiting_input),
+            wait_counters.output.eq(waiting_output),
+        ]
+
         # FSM.
         # ----
         self.fsm = fsm = FSM(reset_state="PREAMBLE")
@@ -192,7 +238,8 @@ class Depacketizer(LiteXModule):
                     NextState("PREAMBLE")
                 )
             ),
-            timer.wait.eq(~sink.valid)
+            timer.wait.eq(~sink.valid),
+            receiving.eq(1),
         )
         fsm.act("DATA",
             source.valid.eq(sink.valid),
@@ -214,7 +261,8 @@ class Depacketizer(LiteXModule):
                     NextState("PREAMBLE")
                 )
             ),
-            timer.wait.eq(~sink.valid)
+            timer.wait.eq(~sink.valid),
+            receiving.eq(1),
         )
 
 # CRC Depacketizer ---------------------------------------------------------------------------------
@@ -255,6 +303,20 @@ class CRCDepacketizer(LiteXModule):
         # Drop incomplete packets after timeout (in seconds) without incoming data.
         self.timer = timer = WaitTimer(int(clk_freq*timeout))
 
+        # Wait diagnostics.
+        # -----------------
+        # Same two waits as the Depacketizer: input waits are cycles without a word on the line
+        # while receiving a packet (PORT-LENGTH/STORE/CHECK, where the timeout timer runs); output
+        # waits are cycles where a validated packet is held at the output by downstream
+        # backpressure (FORWARD, where no timeout timer runs).
+        self.wait_counters = wait_counters = _WaitCounters()
+        receiving          = Signal()
+        forwarding         = Signal()
+        self.comb += [
+            wait_counters.input.eq(receiving & ~sink.valid),
+            wait_counters.output.eq(forwarding & fifo.source.valid & source.valid & ~source.ready),
+        ]
+
         # FSM.
         # ----
         self.fsm = fsm = FSM(reset_state="PREAMBLE")
@@ -282,7 +344,8 @@ class CRCDepacketizer(LiteXModule):
                     NextState("PREAMBLE")
                 )
             ),
-            timer.wait.eq(~sink.valid)
+            timer.wait.eq(~sink.valid),
+            receiving.eq(1),
         )
         fsm.act("STORE",
             fifo.sink.valid.eq(sink.valid),
@@ -299,7 +362,8 @@ class CRCDepacketizer(LiteXModule):
                     NextState("CHECK")
                 )
             ),
-            timer.wait.eq(~sink.valid)
+            timer.wait.eq(~sink.valid),
+            receiving.eq(1),
         )
         fsm.act("CHECK",
             sink.ready.eq(1),
@@ -316,7 +380,8 @@ class CRCDepacketizer(LiteXModule):
                     NextState("FLUSH")
                 )
             ),
-            timer.wait.eq(~sink.valid)
+            timer.wait.eq(~sink.valid),
+            receiving.eq(1),
         )
         fsm.act("FORWARD",
             source.valid.eq(fifo.source.valid),
@@ -330,7 +395,8 @@ class CRCDepacketizer(LiteXModule):
                 If(source.last,
                     NextState("PREAMBLE")
                 )
-            )
+            ),
+            forwarding.eq(1),
         )
         fsm.act("FLUSH",
             fifo.source.ready.eq(1),
