@@ -111,6 +111,39 @@ same clock cycle. The register is updated atomically.
     };
 
 
+Transaction status and notification
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a wide register that enables ``buffer_writes``, the generated
+``hwif_out`` structure also exposes per-register transaction monitoring
+signals:
+
+* ``<reg>.txn_state`` is a two-bit state code:
+
+  * ``2'd0`` (``IDLE``): no partial transaction is active.
+  * ``2'd1`` (``PARTIAL``): at least one segment has been accepted, but the
+    commit condition has not completed.
+  * ``2'd2`` (``COMMITTING``): the commit strobe is active in the cycle before
+    the field storage updates.
+  * ``2'd3`` (``COMPLETE``): the committed value and one-cycle notification
+    are visible together.
+
+* ``<reg>.txn_notify`` is a one-cycle pulse produced once per completed
+  transaction. It is aligned with the updated register value and the
+  ``COMPLETE`` state.
+* ``<reg>.txn_segment_mask`` has one bit per software-accessible segment. Bit
+  ``i`` corresponds to segment ``i`` in increasing byte-address order. The
+  mask records accepted segment strobes, not data changes, so writing a
+  segment with the same value as the current visible value still counts as an
+  accepted access.
+
+Each buffered register has independent state and notification logic. Waiting
+for one register's remaining segments does not stall or change the state of
+another register, and the state machine uses only the current phase and
+segment mask; it does not use a timer whose value grows while a transaction
+is paused.
+
+
 Atomic Group of Registers
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 Perhaps you have a group of registers that need their state to be updated

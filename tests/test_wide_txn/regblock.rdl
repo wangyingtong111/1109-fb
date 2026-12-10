@@ -1,0 +1,25 @@
+addrmap top {
+    default regwidth = 16;
+    default accesswidth = 16;
+    default sw = rw;
+    default hw = r;
+
+    reg {
+        regwidth = 64;
+        accesswidth = 16;
+        buffer_writes = true;
+        field {} value[63:0] = 64'h0000_0000_0000_0000;
+    } txn_a;
+
+    reg {
+        regwidth = 64;
+        accesswidth = 16;
+        buffer_writes = true;
+        field {} value[63:0] = 64'h0000_0000_0000_0000;
+    } txn_b;
+
+    reg {
+        regwidth = 16;
+        field {} value[15:0] = 16'h0000;
+    } scalar_reg;
+};

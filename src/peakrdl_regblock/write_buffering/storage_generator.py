@@ -33,6 +33,12 @@ class WBufStorageStructGenerator(RDLStructGenerator):
         self.add_member("biten", regwidth)
         self.add_member("pending")
 
+        if self.wbuf.is_wide_transaction(node):
+            n_segments = self.wbuf.get_n_segments(node)
+            self.add_member("txn_mask", n_segments)
+            self.add_member("txn_state_q", 2)
+            self.add_member("txn_notify")
+
         trigger = node.get_property('wbuffer_trigger')
         if isinstance(trigger, RegNode) and trigger == node:
             self.add_member("trigger_q")

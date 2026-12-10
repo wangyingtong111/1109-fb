@@ -238,7 +238,17 @@ class OutputStructGenerator_Hier(HWIFStructGenerator):
                 self.add_external_reg_wr_data("wr_biten", node, width, n_subwords)
             return WalkerAction.SkipDescendants
 
+        self._add_transaction_status(node)
         return WalkerAction.Continue
+
+    def _add_transaction_status(self, node: 'RegNode') -> None:
+        write_buffering = self.hwif.exp.write_buffering
+        if not write_buffering.is_wide_transaction(node):
+            return
+
+        self.add_member("txn_state", 2)
+        self.add_member("txn_notify")
+        self.add_member("txn_segment_mask", write_buffering.get_n_segments(node))
 
     def add_external_reg_wr_data(self, name: str, node: 'RegNode', width: int, n_subwords: int) -> None:
         if n_subwords == 1:

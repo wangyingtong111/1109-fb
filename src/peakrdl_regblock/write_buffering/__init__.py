@@ -39,6 +39,19 @@ class WriteBuffering:
         wbuf_prefix = "wbuf_storage." + get_indexed_path(self.top_node, node)
         return wbuf_prefix
 
+    def is_wide_transaction(self, node: RegNode) -> bool:
+        return (
+            not node.external
+            and bool(node.get_property('buffer_writes'))
+            and node.get_property('regwidth') > node.get_property('accesswidth')
+        )
+
+    def get_n_segments(self, node: RegNode) -> int:
+        return node.get_property('regwidth') // node.get_property('accesswidth')
+
+    def get_txn_output_path(self, node: RegNode, member: str) -> str:
+        return f"hwif_out.{get_indexed_path(self.top_node, node)}.{member}"
+
     def get_write_strobe(self, node: Union[RegNode, FieldNode]) -> str:
         prefix = self.get_wbuf_prefix(node)
         return f"{prefix}.pending && {self.get_trigger(node)}"

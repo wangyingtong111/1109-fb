@@ -49,6 +49,7 @@ class WBufLogicGenerator(RDLForLoopGenerator):
 
         trigger = node.get_property('wbuffer_trigger')
         is_own_trigger = (isinstance(trigger, RegNode) and trigger == node)
+        monitor_txn = self.wbuf.is_wide_transaction(node)
 
         context = {
             'wbuf': self.wbuf,
@@ -59,5 +60,7 @@ class WBufLogicGenerator(RDLForLoopGenerator):
             'get_resetsignal': self.exp.dereferencer.get_resetsignal,
             'get_always_ff_event': self.exp.dereferencer.get_always_ff_event,
             'is_own_trigger': is_own_trigger,
+            'monitor_txn': monitor_txn,
+            'n_segments': len(segments),
         }
         self.add_content(self.template.render(context))
