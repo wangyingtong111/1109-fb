@@ -34,6 +34,9 @@ always present.
 
 The widths follow the parameters of the analyzer: `data_width` for the term registers,
 `bits_for(depth)` for the storage counters and at most 32 bits for `storage_mem_data`.
+The numeric trigger registers are always present. In this reference design `data_width` is
+41, so the field mask/threshold/event-data registers take two 32-bit words each; the event
+group register is two bits because there are two groups. The event FIFO has eight records.
 The bank takes the name of the analyzer attribute of the SoC, and the driver must be
 given the same name ([Analyzer architecture](#analyzer-architecture)).
 
@@ -48,14 +51,32 @@ Bank `analyzer`.
 | `trigger_mem_` `mask` | `0x0010` | 41 | rw | Mask of the next term, `data_width` bits: 1 for each bit the term compares. Reset `0x0`. |
 | `trigger_mem_` `value` | `0x0018` | 41 | rw | Value of the next term, `data_width` bits, compared on the bits set in the mask. Reset `0x0`. |
 | `trigger_mem_` `full` | `0x0020` | 1 | ro | 1: term memory full (`trigger_depth + 1` terms, `trigger_depth` a power of two of at least 4); a write is lost. |
-| `subsampler_` `value` | `0x0024` | 16 | rw | Subsampling factor minus one: one sample is kept every `value + 1` cycles, `subsampler_width` bits. Reset `0x0`. |
-| `rle_enable` | `0x0028` | 1 | rw | 1: run-length encode the samples from the trigger on. Only with `with_rle=True`. Reset `0x0`. |
-| `storage_enable` | `0x002c` | 1 | rw | Rising edge: flush the storage and start a capture. Keep at 1 while reading `storage_mem_data`. Reset `0x0`. |
-| `storage_done` | `0x0030` | 1 | ro | 1: storage idle, capture complete or never started. Reads 0 from the rising edge of `storage_enable` on. |
-| `storage_length` | `0x0034` | 11 | rw | Words of the capture, pre-trigger window included, `bits_for(depth)` bits; at most `depth`. Reset `0x0`. |
-| `storage_offset` | `0x0038` | 11 | rw | Pre-trigger window in words, `bits_for(depth)` bits; below `storage_length`. The trigger sample is at index `offset` of the capture. Reset `0x0`. |
-| `storage_mem_` `level` | `0x003c` | 11 | ro | Words still in the storage memory, `bits_for(depth)` bits; read it once `storage_done` is 1. The last words of a capture, up to four, have then moved to the read path and are not counted. |
-| `storage_mem_` `data` | `0x0040` | 32 | ro | Read port: next 32-bit sub-word of the capture, least significant first; each read pops it. |
+| `trigger_` `numeric_enable` | `0x0024` | 1 | rw | 1: use the numeric comparator and record matching events. Reset `0x0`. |
+| `trigger_` `numeric_signed` | `0x0028` | 1 | rw | 1: interpret the selected field as two's complement; 0: unsigned. Reset `0x0`. |
+| `trigger_` `numeric_mode` | `0x002c` | 2 | rw | 0: equal, 1: at/above lower, 2: at/below upper, 3: inclusive range. Reset `0x0`. |
+| `trigger_` `numeric_field_` `mask` | `0x0030` | 41 | rw | Mask of the observed field in the packed sample word. Reset `0x1ffffffffff`. |
+| `trigger_` `numeric_field_` `shift` | `0x0038` | 6 | rw | Bit shift of the observed field before comparison. Reset `0x0`. |
+| `trigger_` `numeric_` `threshold` | `0x003c` | 41 | rw | Equality threshold in the field's numeric contract. Reset `0x0`. |
+| `trigger_` `numeric_lower` | `0x0044` | 41 | rw | Lower bound in the field's numeric contract. Reset `0x0`. |
+| `trigger_` `numeric_upper` | `0x004c` | 41 | rw | Upper bound in the field's numeric contract. Reset `0x0`. |
+| `trigger_` `numeric_status` | `0x0054` | 8 | ro | Numeric trigger status: pending, overflow, invalid and configuration. |
+| `trigger_` `numeric_event_` `count` | `0x0058` | 16 | ro | Number of numeric matches observed since the last counter reset. |
+| `trigger_` `numeric_event_` `lost` | `0x005c` | 16 | ro | Events dropped because the bounded event FIFO was not read in time. |
+| `trigger_` `numeric_event_` `sample` | `0x0060` | 32 | ro | Zero-based sample position of the oldest queued event. |
+| `trigger_` `numeric_event_` `group` | `0x0064` | 2 | ro | Observation group selected when the oldest queued event matched. |
+| `trigger_` `numeric_event_` `info` | `0x0068` | 8 | ro | Oldest event code: result state, signedness and mode. |
+| `trigger_` `numeric_event_` `data` | `0x006c` | 41 | ro | Full packed sample bitmap of the oldest queued event. |
+| `trigger_` `numeric_event_` `value` | `0x0074` | 41 | ro | Field value of the oldest queued event, extended to data_width. |
+| `trigger_` `numeric_event_` `pop` | `0x007c` | 1 | wo | Write: pop the oldest queued numeric event. |
+| `trigger_` `numeric_event_` `clear` | `0x0080` | 1 | wo | Write: clear numeric sample/accounting counters and the overflow sticky state. |
+| `subsampler_` `value` | `0x0084` | 16 | rw | Subsampling factor minus one: one sample is kept every `value + 1` cycles, `subsampler_width` bits. Reset `0x0`. |
+| `rle_enable` | `0x0088` | 1 | rw | 1: run-length encode the samples from the trigger on. Only with `with_rle=True`. Reset `0x0`. |
+| `storage_enable` | `0x008c` | 1 | rw | Rising edge: flush the storage and start a capture. Keep at 1 while reading `storage_mem_data`. Reset `0x0`. |
+| `storage_done` | `0x0090` | 1 | ro | 1: storage idle, capture complete or never started. Reads 0 from the rising edge of `storage_enable` on. |
+| `storage_length` | `0x0094` | 11 | rw | Words of the capture, pre-trigger window included, `bits_for(depth)` bits; at most `depth`. Reset `0x0`. |
+| `storage_offset` | `0x0098` | 11 | rw | Pre-trigger window in words, `bits_for(depth)` bits; below `storage_length`. The trigger sample is at index `offset` of the capture. Reset `0x0`. |
+| `storage_mem_` `level` | `0x009c` | 11 | ro | Words still in the storage memory, `bits_for(depth)` bits; read it once `storage_done` is 1. The last words of a capture, up to four, have then moved to the read path and are not counted. |
+| `storage_mem_` `data` | `0x00a0` | 32 | ro | Read port: next 32-bit sub-word of the capture, least significant first; each read pops it. |
 
 ## IO probe {#reg-io}
 

@@ -159,6 +159,34 @@ follows.
 The driver cuts the mask and the value of a term to the bits of the signal: the bits of a value
 wider than the signal are ignored. A plain integer value compares every bit of the signal.
 
+### Numeric triggers {#host-cli-numeric}
+
+Use the numeric options when a probe should be interpreted as a signed or unsigned number rather
+than as a masked bitmap. `--numeric-signal` resolves one signal in `--group`; omit it to compare the
+whole packed group word.
+
+| Option | Meaning |
+|---------------------------------------------|---------------------------------------------------------------|
+| `--numeric-signal NAME` | Signal whose field is compared |
+| `--numeric-signed` | Use two's-complement signed order (default: unsigned) |
+| `--numeric-mode {equal,lower,upper,range}` | Equality, `sample >= lower`, `sample <= upper`, or inclusive range |
+| `--numeric-equal VALUE` | Equality threshold |
+| `--numeric-lower VALUE` | Lower bound; negative values are accepted only with `--numeric-signed` and the signal width |
+| `--numeric-upper VALUE` | Upper bound |
+
+For example, an 8-bit signed slope can trigger at `-2` one sample before it reaches zero:
+
+```console
+$ litescope_cli --csv analyzer.csv --csr-csv csr.csv --group 0 \
+    --numeric-signal slope --numeric-signed --numeric-mode lower --numeric-lower -2 \
+    --offset 8 --json
+```
+
+With `--json`, a numeric run adds `numeric_trigger` (the resolved contract and encoded thresholds)
+and `numeric_events` (decoded records with `sample`, `group`, `bitmap`, `value`, `signed`,
+`mode_name` and `state_name`). The event queue is read after the capture upload; overflow and
+invalid-configuration status are exposed by the driver's `numeric_status()` method.
+
 ### What the CLI prints {#host-cli-output}
 
 Without `--json`, the driver logs each step with the analyzer name as a prefix, after the trigger

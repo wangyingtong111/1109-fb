@@ -19,6 +19,36 @@ from litescope.software.dump import *
 import csv
 
 
+# Numeric trigger modes and event state codes (mirror litescope.core).
+NUMERIC_MODE_EQUAL = 0
+NUMERIC_MODE_LOWER = 1
+NUMERIC_MODE_UPPER = 2
+NUMERIC_MODE_RANGE = 3
+
+NUMERIC_STATE_NAMES = {
+    0: "below_lower",
+    1: "at_lower",
+    2: "in_range",
+    3: "at_upper",
+    4: "above_upper",
+    5: "equal",
+    6: "above_bound",
+    7: "invalid",
+}
+
+NUMERIC_MODE_NAMES = {
+    0: "equal",
+    1: "lower",
+    2: "upper",
+    3: "range",
+}
+
+NUMERIC_STATUS_PENDING  = 1 << 0
+NUMERIC_STATUS_OVERFLOW = 1 << 1
+NUMERIC_STATUS_INVALID  = 1 << 2
+NUMERIC_STATUS_ENABLED  = 1 << 3
+
+
 class LiteScopeAnalyzerDriver:
     # Logging / UI helpers -------------------------------------------------------------------------
     def _log(self, msg):
@@ -75,6 +105,8 @@ class LiteScopeAnalyzerDriver:
         # Configured trigger terms (mask, value); loaded into the gateware on each run() since
         # the trigger memory consumes its terms on every capture.
         self.trigger_terms = []
+        self.numeric_config = None
+        self.numeric_events = []
 
         # Disable trigger. Leave the storage enable as is: with it cleared, the storage drains its
         # memory through the read path and a capture still waiting to be uploaded (taken by
@@ -200,6 +232,243 @@ class LiteScopeAnalyzerDriver:
         self.add_trigger(self._signal_offset(name)*1, self._signal_mask(name))
         self.add_trigger(self._signal_offset(name)*0, self._signal_mask(name))
 
+    # Numeric (signed/unsigned) trigger -------------------------------------------------------
+    def _numeric_mode_code(self, mode):
+        if mode is None:
+            return None
+        if isinstance(mode, int):
+            if mode not in NUMERIC_MODE_NAMES:
+                raise ValueError(f"Unknown numeric trigger mode: {mode}")
+            return mode
+        aliases = {
+            "equal": NUMERIC_MODE_EQUAL, "eq": NUMERIC_MODE_EQUAL, "==": NUMERIC_MODE_EQUAL,
+            "lower": NUMERIC_MODE_LOWER, "ge": NUMERIC_MODE_LOWER, ">=": NUMERIC_MODE_LOWER,
+            "upper": NUMERIC_MODE_UPPER, "le": NUMERIC_MODE_UPPER, "<=": NUMERIC_MODE_UPPER,
+            "range": NUMERIC_MODE_RANGE, "between": NUMERIC_MODE_RANGE,
+        }
+        key = str(mode).strip().lower()
+        if key not in aliases:
+            raise ValueError(f"Unknown numeric trigger mode: {mode}")
+        return aliases[key]
+
+    def _encode_numeric_value(self, value, width, signed, what):
+        if value is None:
+            return 0
+        if isinstance(value, str):
+            value = int(value, 0)
+        if not isinstance(value, int):
+            raise TypeError(f"{what} must be an integer or integer string")
+        if signed:
+            minimum = -(1 << (width - 1))
+            maximum = (1 << (width - 1)) - 1
+        else:
+            minimum = 0
+            maximum = (1 << width) - 1
+        if not minimum <= value <= maximum:
+            contract = "signed two's complement" if signed else "unsigned"
+            raise ValueError(
+                f"{what} {value} is not representable in a {width}-bit {contract} field "
+                f"[{minimum}, {maximum}]"
+            )
+        return value & ((1 << width) - 1)
+
+    def _numeric_field(self, name, field_width, field_shift):
+        if name is None:
+            width = self.data_width if field_width is None else field_width
+            shift = 0 if field_shift is None else field_shift
+            mask = ((1 << width) - 1) << shift
+            return width, shift, mask
+
+        self._check_signal(name)
+        signals = dict(self.layouts[self.group])
+        if name not in signals:
+            raise ValueError(f"Signal {name} not in group {self.group}")
+        width = signals[name] if field_width is None else field_width
+        if field_shift is None:
+            # signal_offsets stores 2**bit_position (the existing packing multiplier).
+            shift = log2_int(self.signal_offsets[(self.group, name)])
+        else:
+            shift = field_shift
+        mask = self.signal_masks[(self.group, name)]
+        if shift + width > self.data_width:
+            raise ValueError(f"Numeric field {name} exceeds the {self.data_width}-bit sample word")
+        return width, shift, mask
+
+    def add_numeric_trigger(self, name=None, *, signed=False, mode=None,
+                                  equal=None, lower=None, upper=None,
+                                  field_width=None, field_shift=None,
+                                  enable=True, load=True):
+        """Configure the gateware numeric comparator and event log.
+
+        ``name`` selects a signal in the current group; ``None`` compares the
+        whole packed group word. Values use the selected numeric contract:
+        signed values may be negative, unsigned values must be non-negative.
+        Mode ``lower`` matches ``sample >= lower``, ``upper`` matches
+        ``sample <= upper`` and ``range`` matches inclusive ``[lower, upper]``.
+        """
+        width, shift, mask = self._numeric_field(name, field_width, field_shift)
+        mode_code = self._numeric_mode_code(mode)
+        if mode_code is None:
+            if equal is not None:
+                mode_code = NUMERIC_MODE_EQUAL
+            elif lower is not None and upper is not None:
+                mode_code = NUMERIC_MODE_RANGE
+            elif lower is not None:
+                mode_code = NUMERIC_MODE_LOWER
+            elif upper is not None:
+                mode_code = NUMERIC_MODE_UPPER
+            else:
+                mode_code = NUMERIC_MODE_EQUAL
+                equal = 0
+
+        signed = bool(signed)
+        threshold_raw = self._encode_numeric_value(equal, width, signed, "equal threshold")
+        lower_raw = self._encode_numeric_value(lower, width, signed, "lower bound")
+        upper_raw = self._encode_numeric_value(upper, width, signed, "upper bound")
+
+        if mode_code == NUMERIC_MODE_EQUAL and equal is None:
+            threshold_raw = 0
+        if mode_code == NUMERIC_MODE_LOWER and lower is None:
+            raise ValueError("A lower numeric trigger requires lower=")
+        if mode_code == NUMERIC_MODE_UPPER and upper is None:
+            raise ValueError("An upper numeric trigger requires upper=")
+        if mode_code == NUMERIC_MODE_RANGE:
+            if lower is None or upper is None:
+                raise ValueError("A numeric range trigger requires both lower= and upper=")
+            if signed:
+                lower_value = lower if isinstance(lower, int) else int(lower, 0)
+                upper_value = upper if isinstance(upper, int) else int(upper, 0)
+            else:
+                lower_value = lower_raw
+                upper_value = upper_raw
+            if lower_value > upper_value:
+                raise ValueError(f"Numeric range is impossible: lower {lower} > upper {upper}")
+
+        config = {
+            "name": name,
+            "group": self.group,
+            "signed": signed,
+            "mode": mode_code,
+            "mode_name": NUMERIC_MODE_NAMES[mode_code],
+            "width": width,
+            "shift": shift,
+            "mask": mask,
+            "equal": threshold_raw,
+            "lower": lower_raw,
+            "upper": upper_raw,
+        }
+        self.numeric_config = config
+        if load:
+            self._load_numeric_config(config, enable=enable)
+        return config
+
+    # Compatibility/descriptive alias for the configuration-style name.
+    configure_numeric_trigger = add_numeric_trigger
+
+    def _load_numeric_config(self, config=None, enable=None):
+        config = config or self.numeric_config
+        if config is None:
+            return
+        self.trigger_numeric_enable.write(0)
+        self.trigger_numeric_field_mask.write(config["mask"])
+        self.trigger_numeric_field_shift.write(config["shift"])
+        self.trigger_numeric_signed.write(int(config["signed"]))
+        self.trigger_numeric_mode.write(config["mode"])
+        self.trigger_numeric_threshold.write(config["equal"])
+        self.trigger_numeric_lower.write(config["lower"])
+        self.trigger_numeric_upper.write(config["upper"])
+        self.trigger_numeric_event_clear.write(1)
+        self.clear_numeric_events()
+        if enable is not None:
+            self.trigger_numeric_enable.write(int(bool(enable)))
+
+    def numeric_status(self):
+        status = self.trigger_numeric_status.read()
+        return {
+            "raw": status,
+            "pending": bool(status & NUMERIC_STATUS_PENDING),
+            "overflow": bool(status & NUMERIC_STATUS_OVERFLOW),
+            "invalid": bool(status & NUMERIC_STATUS_INVALID),
+            "enabled": bool(status & NUMERIC_STATUS_ENABLED),
+            "mode": (status >> 4) & 0x3,
+            "signed": bool(status & 0x40),
+            "lost_nonzero": bool(status & 0x80),
+            "event_count": self.trigger_numeric_event_count.read(),
+            "lost_count": self.trigger_numeric_event_lost.read(),
+        }
+
+    def clear_numeric_events(self):
+        # Drain the bounded event FIFO through its pop register. The hardware
+        # keeps the oldest records and reports dropped events via lost_count.
+        for _ in range(1 << 16):
+            status = self.trigger_numeric_status.read()
+            if not (status & NUMERIC_STATUS_PENDING):
+                return 0
+            self.trigger_numeric_event_pop.write(1)
+        raise TimeoutError("Numeric event FIFO drain did not complete")
+
+    def read_numeric_events(self, max_events=None, pop=True):
+        events = []
+        config = self.numeric_config or {}
+        width = config.get("width", self.data_width)
+        signed = bool(config.get("signed", False))
+        field_mask = config.get("mask", (1 << self.data_width) - 1)
+        field_shift = config.get("shift", 0)
+
+        while max_events is None or len(events) < max_events:
+            status = self.trigger_numeric_status.read()
+            if not (status & NUMERIC_STATUS_PENDING):
+                break
+            info = self.trigger_numeric_event_info.read()
+            sample = self.trigger_numeric_event_sample.read()
+            group = self.trigger_numeric_event_group.read()
+            raw = self.trigger_numeric_event_data.read()
+            extended = self.trigger_numeric_event_value.read()
+
+            event_signed = bool(info & 0x10)
+            mode = (info >> 5) & 0x3
+            state = info & 0x0F
+            field_raw = (raw & field_mask) >> field_shift
+            value = self._decode_numeric_value(extended, self.data_width, event_signed)
+            field_value = self._decode_numeric_value(field_raw, width, event_signed)
+            event = {
+                "sample": sample,
+                "sample_index": sample,
+                "position": sample,
+                "group": group,
+                "group_id": group,
+                "bitmap": raw,
+                "raw": raw,
+                "data": raw,
+                "field_raw": field_raw,
+                "value": value,
+                "numeric_value": value,
+                "field_value": field_value,
+                "signed": event_signed,
+                "mode": mode,
+                "mode_name": NUMERIC_MODE_NAMES.get(mode, f"unknown_{mode}"),
+                "state": state,
+                "state_name": NUMERIC_STATE_NAMES.get(state, f"unknown_{state}"),
+                "info": info,
+            }
+            events.append(event)
+            self.numeric_events.append(event)
+            if pop:
+                self.trigger_numeric_event_pop.write(1)
+        return events
+
+    @staticmethod
+    def _decode_numeric_value(raw, width, signed):
+        mask = (1 << width) - 1
+        value = int(raw) & mask
+        if signed and value & (1 << (width - 1)):
+            return value - (1 << width)
+        return value
+
+    read_trigger_events = read_numeric_events
+    get_numeric_status = numeric_status
+    clear_trigger_events = clear_numeric_events
+
     def _load_trigger_terms(self, timeout=1.0):
         # Disarm the trigger; the gateware flushes any leftover terms (previous capture,
         # aborted sequence) on the falling edge of enable.
@@ -272,8 +541,12 @@ class LiteScopeAnalyzerDriver:
         self.length = None
         self.rle_enabled = False
         self.trigger_terms = []
+        self.numeric_config = None
+        self.numeric_events = []
         self.trigger_enable.write(0)
         self.storage_enable.write(0)
+        if hasattr(self, "trigger_numeric_enable"):
+            self.trigger_numeric_enable.write(0)
         if hasattr(self, "rle_enable"):
             self.rle_enable.write(0)
 

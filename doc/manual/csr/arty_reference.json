@@ -72,10 +72,172 @@
    },
    {
     "access": "rw",
+    "description": "1: use the numeric comparator and record matching events.",
+    "fields": [],
+    "name": "trigger_numeric_enable",
+    "offset": 36,
+    "reset": 0,
+    "size": 1
+   },
+   {
+    "access": "rw",
+    "description": "1: interpret the selected field as two's complement; 0: unsigned.",
+    "fields": [],
+    "name": "trigger_numeric_signed",
+    "offset": 40,
+    "reset": 0,
+    "size": 1
+   },
+   {
+    "access": "rw",
+    "description": "0: equal, 1: at/above lower, 2: at/below upper, 3: inclusive range.",
+    "fields": [],
+    "name": "trigger_numeric_mode",
+    "offset": 44,
+    "reset": 0,
+    "size": 2
+   },
+   {
+    "access": "rw",
+    "description": "Mask of the observed field in the packed sample word.",
+    "fields": [],
+    "name": "trigger_numeric_field_mask",
+    "offset": 48,
+    "reset": 2199023255551,
+    "size": 41
+   },
+   {
+    "access": "rw",
+    "description": "Bit shift of the observed field before comparison.",
+    "fields": [],
+    "name": "trigger_numeric_field_shift",
+    "offset": 56,
+    "reset": 0,
+    "size": 6
+   },
+   {
+    "access": "rw",
+    "description": "Equality threshold in the field's numeric contract.",
+    "fields": [],
+    "name": "trigger_numeric_threshold",
+    "offset": 60,
+    "reset": 0,
+    "size": 41
+   },
+   {
+    "access": "rw",
+    "description": "Lower bound in the field's numeric contract.",
+    "fields": [],
+    "name": "trigger_numeric_lower",
+    "offset": 68,
+    "reset": 0,
+    "size": 41
+   },
+   {
+    "access": "rw",
+    "description": "Upper bound in the field's numeric contract.",
+    "fields": [],
+    "name": "trigger_numeric_upper",
+    "offset": 76,
+    "reset": 0,
+    "size": 41
+   },
+   {
+    "access": "ro",
+    "description": "Numeric trigger status: pending, overflow, invalid and configuration.",
+    "fields": [],
+    "name": "trigger_numeric_status",
+    "offset": 84,
+    "reset": null,
+    "size": 8
+   },
+   {
+    "access": "ro",
+    "description": "Number of numeric matches observed since the last counter reset.",
+    "fields": [],
+    "name": "trigger_numeric_event_count",
+    "offset": 88,
+    "reset": null,
+    "size": 16
+   },
+   {
+    "access": "ro",
+    "description": "Events dropped because the bounded event FIFO was not read in time.",
+    "fields": [],
+    "name": "trigger_numeric_event_lost",
+    "offset": 92,
+    "reset": null,
+    "size": 16
+   },
+   {
+    "access": "ro",
+    "description": "Zero-based sample position of the oldest queued event.",
+    "fields": [],
+    "name": "trigger_numeric_event_sample",
+    "offset": 96,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Observation group selected when the oldest queued event matched.",
+    "fields": [],
+    "name": "trigger_numeric_event_group",
+    "offset": 100,
+    "reset": null,
+    "size": 2
+   },
+   {
+    "access": "ro",
+    "description": "Oldest event code: result state, signedness and mode.",
+    "fields": [],
+    "name": "trigger_numeric_event_info",
+    "offset": 104,
+    "reset": null,
+    "size": 8
+   },
+   {
+    "access": "ro",
+    "description": "Full packed sample bitmap of the oldest queued event.",
+    "fields": [],
+    "name": "trigger_numeric_event_data",
+    "offset": 108,
+    "reset": null,
+    "size": 41
+   },
+   {
+    "access": "ro",
+    "description": "Field value of the oldest queued event, extended to data_width.",
+    "fields": [],
+    "name": "trigger_numeric_event_value",
+    "offset": 116,
+    "reset": null,
+    "size": 41
+   },
+   {
+    "access": "wo",
+    "description": "Write: pop the oldest queued numeric event.",
+    "fields": [],
+    "name": "trigger_numeric_event_pop",
+    "offset": 124,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "wo",
+    "description": "Write: clear numeric sample/accounting counters and the overflow sticky state.",
+    "fields": [],
+    "name": "trigger_numeric_event_clear",
+    "offset": 128,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "rw",
     "description": "Subsampling factor minus one: one sample is kept every `value + 1` cycles, `subsampler_width` bits.",
     "fields": [],
     "name": "subsampler_value",
-    "offset": 36,
+    "offset": 132,
     "reset": 0,
     "size": 16
    },
@@ -84,7 +246,7 @@
     "description": "1: run-length encode the samples from the trigger on. Only with `with_rle=True`.",
     "fields": [],
     "name": "rle_enable",
-    "offset": 40,
+    "offset": 136,
     "reset": 0,
     "size": 1
    },
@@ -93,7 +255,7 @@
     "description": "Rising edge: flush the storage and start a capture. Keep at 1 while reading `storage_mem_data`.",
     "fields": [],
     "name": "storage_enable",
-    "offset": 44,
+    "offset": 140,
     "reset": 0,
     "size": 1
    },
@@ -102,7 +264,7 @@
     "description": "1: storage idle, capture complete or never started. Reads 0 from the rising edge of `storage_enable` on.",
     "fields": [],
     "name": "storage_done",
-    "offset": 48,
+    "offset": 144,
     "reset": null,
     "size": 1
    },
@@ -111,7 +273,7 @@
     "description": "Words of the capture, pre-trigger window included, `bits_for(depth)` bits; at most `depth`.",
     "fields": [],
     "name": "storage_length",
-    "offset": 52,
+    "offset": 148,
     "reset": 0,
     "size": 11
    },
@@ -120,7 +282,7 @@
     "description": "Pre-trigger window in words, `bits_for(depth)` bits; below `storage_length`. The trigger sample is at index `offset` of the capture.",
     "fields": [],
     "name": "storage_offset",
-    "offset": 56,
+    "offset": 152,
     "reset": 0,
     "size": 11
    },
@@ -129,7 +291,7 @@
     "description": "Words still in the storage memory, `bits_for(depth)` bits; read it once `storage_done` is 1. The last words of a capture, up to four, have then moved to the read path and are not counted.",
     "fields": [],
     "name": "storage_mem_level",
-    "offset": 60,
+    "offset": 156,
     "reset": null,
     "size": 11
    },
@@ -138,7 +300,7 @@
     "description": "Read port: next 32-bit sub-word of the capture, least significant first; each read pops it.",
     "fields": [],
     "name": "storage_mem_data",
-    "offset": 64,
+    "offset": 160,
     "reset": null,
     "size": 32
    }

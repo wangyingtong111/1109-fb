@@ -40,10 +40,46 @@ class LiteScopeIO(LiteXModule):
 def core_layout(data_width):
     return [("data", data_width), ("hit", 1)]
 
+# Numeric trigger contracts / result codes ---------------------------------------------------------
+
+NUMERIC_MODE_EQUAL = 0
+NUMERIC_MODE_LOWER = 1   # value >= lower bound
+NUMERIC_MODE_UPPER = 2   # value <= upper bound
+NUMERIC_MODE_RANGE = 3   # lower bound <= value <= upper bound
+
+NUMERIC_STATE_BELOW_LOWER = 0
+NUMERIC_STATE_AT_LOWER    = 1
+NUMERIC_STATE_IN_RANGE    = 2
+NUMERIC_STATE_AT_UPPER    = 3
+NUMERIC_STATE_ABOVE_UPPER = 4
+NUMERIC_STATE_EQUAL       = 5
+NUMERIC_STATE_ABOVE_BOUND = 6
+NUMERIC_STATE_INVALID     = 7
+
+NUMERIC_EVENT_PENDING  = 1 << 0
+NUMERIC_EVENT_OVERFLOW = 1 << 1
+NUMERIC_EVENT_INVALID  = 1 << 2
+NUMERIC_EVENT_ENABLED  = 1 << 3
+
+
+def numeric_contract_value(value, width, signed):
+    """Interpret a packed field value with the requested numeric contract.
+
+    The gateware keeps the raw bit pattern and performs the ordering comparison
+    with a sign-bit flip for signed fields. This helper is used by software and
+    tests to decode the same event payload.
+    """
+    mask = (1 << width) - 1
+    raw = int(value) & mask
+    if signed and raw & (1 << (width - 1)):
+        return raw - (1 << width)
+    return raw
+
+
 # LiteScope Analyzer Trigger -----------------------------------------------------------------------
 
 class _Trigger(LiteXModule):
-    def __init__(self, data_width, depth=16):
+    def __init__(self, data_width, depth=16, event_depth=8, group_width=1, group=None):
         self.sink   = sink   = stream.Endpoint(core_layout(data_width))
         self.source = source = stream.Endpoint(core_layout(data_width))
 
@@ -54,6 +90,29 @@ class _Trigger(LiteXModule):
         self.mem_mask  = CSRStorage(data_width)
         self.mem_value = CSRStorage(data_width)
         self.mem_full  = CSRStatus()
+
+        # Optional signed/unsigned numeric comparator and bounded event log. The
+        # default mask/value sequence below is unchanged when numeric_enable is 0.
+        self.numeric_enable       = CSRStorage(1, description="1: use the numeric comparator and record matching events.")
+        self.numeric_signed       = CSRStorage(1, description="1: interpret the selected field as two's complement; 0: unsigned.")
+        self.numeric_mode         = CSRStorage(2, description="0: equal, 1: at/above lower, 2: at/below upper, 3: inclusive range.")
+        self.numeric_field_mask   = CSRStorage(data_width, reset=(1 << data_width) - 1, description="Mask of the observed field in the packed sample word.")
+        self.numeric_field_shift  = CSRStorage(bits_for(data_width), description="Bit shift of the observed field before comparison.")
+        self.numeric_threshold   = CSRStorage(data_width, description="Equality threshold in the field's numeric contract.")
+        self.numeric_lower        = CSRStorage(data_width, description="Lower bound in the field's numeric contract.")
+        self.numeric_upper        = CSRStorage(data_width, description="Upper bound in the field's numeric contract.")
+        self.numeric_status       = CSRStatus(8, description="Numeric trigger status: pending, overflow, invalid and configuration.")
+        self.numeric_event_count  = CSRStatus(16, description="Number of numeric matches observed since the last counter reset.")
+        self.numeric_event_lost   = CSRStatus(16, description="Events dropped because the bounded event FIFO was not read in time.")
+        self.numeric_event_sample  = CSRStatus(32, description="Zero-based sample position of the oldest queued event.")
+        self.numeric_event_group  = CSRStatus(group_width, description="Observation group selected when the oldest queued event matched.")
+        self.numeric_event_info    = CSRStatus(8, description="Oldest event code: result state, signedness and mode.")
+        self.numeric_event_data   = CSRStatus(data_width, description="Full packed sample bitmap of the oldest queued event.")
+        self.numeric_event_value  = CSRStatus(data_width, description="Field value of the oldest queued event, extended to data_width.")
+        self.numeric_event_pop    = CSR(name="numeric_event_pop")
+        self.numeric_event_clear  = CSR(name="numeric_event_clear")
+
+        self.group = group if group is not None else Signal(group_width)
 
         # # #
 
@@ -93,6 +152,217 @@ class _Trigger(LiteXModule):
         ]
         self.comb += sink.ready.eq(1)
 
+        # Numeric configuration crossing from sys CSRs into the scope domain.
+        num_enable      = Signal()
+        num_signed      = Signal()
+        num_mode        = Signal(2)
+        num_field_mask  = Signal(data_width)
+        num_field_shift = Signal(bits_for(data_width))
+        num_threshold   = Signal(data_width)
+        num_lower       = Signal(data_width)
+        num_upper       = Signal(data_width)
+        self.specials += [
+            MultiReg(self.numeric_enable.storage,      num_enable,      "scope"),
+            MultiReg(self.numeric_signed.storage,      num_signed,      "scope"),
+            MultiReg(self.numeric_mode.storage,        num_mode,        "scope"),
+            MultiReg(self.numeric_field_mask.storage,  num_field_mask,  "scope"),
+            MultiReg(self.numeric_field_shift.storage, num_field_shift, "scope"),
+            MultiReg(self.numeric_threshold.storage,   num_threshold,   "scope"),
+            MultiReg(self.numeric_lower.storage,        num_lower,       "scope"),
+            MultiReg(self.numeric_upper.storage,         num_upper,       "scope"),
+        ]
+
+        # A write to numeric_event_clear crosses to scope and resets only the
+        # finite accounting/position state; queued events are drained by pop.
+        event_clear_ps = PulseSynchronizer("sys", "scope")
+        self.submodules += event_clear_ps
+        self.comb += event_clear_ps.i.eq(self.numeric_event_clear.wr_stb)
+        event_clear = event_clear_ps.o
+
+        # Bounded event log: scope writes matches, sys reads the oldest record.
+        event_layout = [
+            ("data",   data_width),
+            ("value",  data_width),
+            ("sample", 32),
+            ("group",  group_width),
+            ("info",   8),
+        ]
+        event_fifo = stream.AsyncFIFO(event_layout, event_depth, buffered=True)
+        event_fifo = ClockDomainsRenamer({"write": "scope", "read": "sys"})(event_fifo)
+        self.submodules += event_fifo
+
+        event_sample_count = Signal(32)
+        event_total_count  = Signal(16)
+        event_lost_count   = Signal(16)
+        event_overflow     = Signal()
+
+        # Extract the configured packed field and map both numeric contracts to
+        # unsigned ordering keys. Flipping the signed field's sign bit turns
+        # two's-complement order into ordinary unsigned order; the comparator
+        # therefore needs only one comparison style and no latch or signed
+        # operator ambiguity.
+        low_mask       = Signal(data_width)
+        aligned_field  = Signal(data_width)
+        sign_mask      = Signal(data_width)
+        sample_key     = Signal(data_width)
+        threshold_key  = Signal(data_width)
+        lower_key      = Signal(data_width)
+        upper_key      = Signal(data_width)
+        field_value    = Signal(data_width)
+        config_invalid = Signal()
+        zero_key       = Constant(0, data_width)
+        self.comb += [
+            low_mask.eq(num_field_mask >> num_field_shift),
+            aligned_field.eq((sink_d.data & num_field_mask) >> num_field_shift),
+            sign_mask.eq(low_mask & ~(low_mask >> 1)),
+            sample_key.eq(aligned_field ^ Mux(num_signed, sign_mask, zero_key)),
+            threshold_key.eq((num_threshold & low_mask) ^ Mux(num_signed, sign_mask, zero_key)),
+            lower_key.eq((num_lower & low_mask) ^ Mux(num_signed, sign_mask, zero_key)),
+            upper_key.eq((num_upper & low_mask) ^ Mux(num_signed, sign_mask, zero_key)),
+            field_value.eq(
+                Mux(num_signed & (aligned_field & sign_mask != 0),
+                    aligned_field | ~low_mask,
+                    aligned_field)
+            ),
+            config_invalid.eq(
+                (num_field_mask == 0) |
+                (num_field_shift >= data_width) |
+                ((num_mode == NUMERIC_MODE_RANGE) & (lower_key > upper_key))
+            ),
+        ]
+
+        equal_match = sample_key == threshold_key
+        lower_match = sample_key >= lower_key
+        upper_match = sample_key <= upper_key
+        range_match = (sample_key >= lower_key) & (sample_key <= upper_key)
+        numeric_compare = Mux(
+            num_mode == NUMERIC_MODE_EQUAL, equal_match,
+            Mux(
+                num_mode == NUMERIC_MODE_LOWER, lower_match,
+                Mux(
+                    num_mode == NUMERIC_MODE_UPPER, upper_match,
+                    range_match
+                )
+            )
+        )
+        numeric_match = Signal()
+        numeric_hit_q = Signal()
+        self.comb += numeric_match.eq(
+            num_enable & sink_d.valid & ~config_invalid & numeric_compare
+        )
+        self.sync.scope += numeric_hit_q.eq(numeric_match)
+
+        at_lower     = sample_key == lower_key
+        at_upper     = sample_key == upper_key
+        below_lower  = sample_key < lower_key
+        above_upper  = sample_key > upper_key
+        state_code   = Signal(4)
+        self.comb += [
+            If(at_lower,
+                state_code.eq(NUMERIC_STATE_AT_LOWER)
+            ).Elif(at_upper,
+                state_code.eq(NUMERIC_STATE_AT_UPPER)
+            ).Elif(below_lower,
+                state_code.eq(NUMERIC_STATE_BELOW_LOWER)
+            ).Elif(above_upper,
+                state_code.eq(NUMERIC_STATE_ABOVE_UPPER)
+            ).Else(
+                state_code.eq(NUMERIC_STATE_IN_RANGE)
+            )
+        ]
+        lower_event_state = Mux(
+            at_lower,
+            Constant(NUMERIC_STATE_AT_LOWER, 4),
+            Constant(NUMERIC_STATE_ABOVE_BOUND, 4),
+        )
+        upper_event_state = Mux(
+            at_upper,
+            Constant(NUMERIC_STATE_AT_UPPER, 4),
+            Constant(NUMERIC_STATE_ABOVE_BOUND, 4),
+        )
+        event_state = Mux(
+            num_mode == NUMERIC_MODE_EQUAL,
+            Constant(NUMERIC_STATE_EQUAL, 4),
+            Mux(
+                num_mode == NUMERIC_MODE_LOWER,
+                lower_event_state,
+                Mux(
+                    num_mode == NUMERIC_MODE_UPPER,
+                    upper_event_state,
+                    state_code,
+                )
+            )
+        )
+        event_info_value = Signal(8)
+        self.comb += event_info_value.eq(Cat(
+            event_state,
+            num_signed,
+            num_mode,
+            config_invalid
+        ))
+
+        # Position is the zero-based sample presented to the comparator after
+        # the synchronized trigger enable; it is frozen in the event record.
+        self.sync.scope += [
+            If(event_clear,
+                event_sample_count.eq(0),
+                event_total_count.eq(0),
+                event_lost_count.eq(0),
+                event_overflow.eq(0)
+            ).Elif(enable & ~enable_d,
+                event_sample_count.eq(0)
+            ).Elif(sink_d.valid,
+                event_sample_count.eq(event_sample_count + 1)
+            ),
+            If(numeric_match,
+                event_total_count.eq(event_total_count + 1),
+                If(~event_fifo.sink.ready,
+                    event_overflow.eq(1),
+                    If(event_lost_count != 0xffff,
+                        event_lost_count.eq(event_lost_count + 1)
+                    )
+                )
+            )
+        ]
+
+        overflow_sys = Signal()
+        invalid_sys  = Signal()
+        total_sys    = Signal(16)
+        lost_sys     = Signal(16)
+        self.specials += [
+            MultiReg(event_overflow,     overflow_sys),
+            MultiReg(config_invalid,     invalid_sys),
+            MultiReg(event_total_count,  total_sys),
+            MultiReg(event_lost_count,   lost_sys),
+        ]
+
+        status = self.numeric_status.status
+        self.comb += [
+            event_fifo.sink.valid.eq(numeric_match),
+            event_fifo.sink.data.eq(sink_d.data),
+            event_fifo.sink.value.eq(field_value),
+            event_fifo.sink.sample.eq(event_sample_count),
+            event_fifo.sink.group.eq(self.group),
+            event_fifo.sink.info.eq(event_info_value),
+            event_fifo.source.ready.eq(self.numeric_event_pop.wr_stb),
+
+            self.numeric_event_sample.status.eq(event_fifo.source.sample),
+            self.numeric_event_group.status.eq(event_fifo.source.group),
+            self.numeric_event_info.status.eq(event_fifo.source.info),
+            self.numeric_event_data.status.eq(event_fifo.source.data),
+            self.numeric_event_value.status.eq(event_fifo.source.value),
+            self.numeric_event_count.status.eq(total_sys),
+            self.numeric_event_lost.status.eq(lost_sys),
+
+            status[0].eq(event_fifo.source.valid),
+            status[1].eq(overflow_sys),
+            status[2].eq(invalid_sys),
+            status[3].eq(self.numeric_enable.storage),
+            status[4:6].eq(self.numeric_mode.storage),
+            status[6].eq(self.numeric_signed.storage),
+            status[7].eq(lost_sys != 0),
+        ]
+
         # Hit and memory read/flush.
         # Flush pending terms on the falling edge of enable and stop as soon as the memory is
         # empty: a fixed-duration flush window (previous implementation) also ran from reset and
@@ -124,7 +394,10 @@ class _Trigger(LiteXModule):
         self.comb += [
             # Done when all triggers have been consumed.
             done.eq(~mem.source.valid),
-            source.hit.eq(done)
+            # Numeric mode uses the one-cycle registered compare aligned with
+            # the registered output sample. Mask/value mode keeps its exact
+            # previous done-derived hit alignment.
+            source.hit.eq(Mux(num_enable, numeric_hit_q, done))
         ]
 
 # LiteScope Analyzer SubSampler --------------------------------------------------------------------
@@ -280,6 +553,7 @@ class _Mux(LiteXModule):
 
         value = Signal(bits_for(n))
         self.specials += MultiReg(self.value.storage, value, "scope")
+        self.selected = value
 
         cases = {}
         for i in range(n):
@@ -492,7 +766,12 @@ class LiteScopeAnalyzer(LiteXModule):
 
         # Frontend.
         # ---------
-        self.trigger    = _Trigger(data_width, depth=trigger_depth)
+        self.trigger    = _Trigger(
+            data_width,
+            depth       = trigger_depth,
+            group_width = bits_for(len(groups)),
+            group       = self.mux.selected,
+        )
         self.subsampler = _SubSampler(data_width, value_width=subsampler_width)
 
         # Storage.

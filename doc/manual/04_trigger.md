@@ -1,9 +1,10 @@
 # Trigger {#trigger}
 
-This chapter describes the trigger: how it stores its conditions, compares them with the probes,
-chains them into sequences and marks the samples that follow. It also covers what the driver adds
-on top of the hardware (edges, value strings, re-arming) and where the trigger lands in the
-capture. The concepts are introduced in [Embedded logic analysis in a nutshell](#la-primer).
+This chapter describes the trigger: how it stores its mask/value conditions, compares them with
+the probes, chains them into sequences and marks the samples that follow. It also covers the
+optional signed/unsigned numeric comparator and bounded event log, what the driver adds on top of
+the hardware (edges, value strings, numeric contracts, re-arming) and where the trigger lands in
+the capture. The concepts are introduced in [Embedded logic analysis in a nutshell](#la-primer).
 
 ## At a glance {#trig-glance}
 
@@ -17,7 +18,8 @@ capture. The concepts are introduced in [Embedded logic analysis in a nutshell](
 | Output | `hit` set on every sample after the last term has matched |
 | No terms | `hit` set at once: immediate capture |
 | Edges | Built by the driver as two-term sequences |
-| Not in hardware | OR of terms, counters, timeouts, edge detection, external trigger |
+| Numeric trigger | Optional signed/unsigned equal, lower, upper and inclusive-range comparator with an 8-event FIFO |
+| Not in hardware | OR of terms, sequence counters, timeouts, edge detection, or external trigger (the numeric block has only a sample-position/event counter) |
 
 ## Terms and the term memory {#trig-memory}
 
@@ -138,6 +140,74 @@ its signal are ignored, so `{"flag": "3", "state": "0"}` compares `flag` with 1 
 A name that is not in the selected group raises `ValueError`, even when another group has a signal
 of that name.
 
+## Signed and unsigned numeric triggers {#trig-numeric}
+
+Mask equality compares bit patterns only. A numeric trigger instead gives the selected field a
+value contract. The same bitmap can therefore mean different numbers: for an 8-bit field,
+`0xFE` is `-2` as signed two's complement and `254` as an unsigned value. Configuring the wrong
+contract makes a lower bound such as `-2` compare against the large unsigned ordering near the
+top of the range, which can move the visible trigger to a later positive-looking sample.
+
+The numeric comparator is an optional block inside `_Trigger`. It is disabled after reset
+(`trigger_numeric_enable = 0`), so the mask/value sequence path and its capture position are
+unchanged. When enabled, it drives the same aligned `hit` output used by storage.
+
+| Configuration | Meaning |
+|------------------------------------------|-------------------------------------------------------------|
+| `trigger_numeric_signed = 0` | Field is unsigned; comparisons use ordinary binary order |
+| `trigger_numeric_signed = 1` | Field is two's complement; the sign bit is flipped before unsigned ordering |
+| `trigger_numeric_mode = 0` | Equal to `trigger_numeric_threshold` |
+| `trigger_numeric_mode = 1` | At or above `trigger_numeric_lower` (`sample >= lower`) |
+| `trigger_numeric_mode = 2` | At or below `trigger_numeric_upper` (`sample <= upper`) |
+| `trigger_numeric_mode = 3` | Inclusive range `lower <= sample <= upper` |
+| `trigger_numeric_field_mask` | Mask of the field in the packed sample word |
+| `trigger_numeric_field_shift` | Bit shift of that field before comparison |
+
+The driver resolves a named signal in the current group into its packed mask and shift. For a
+whole-group comparison, leave the name as `None`; the mask is the full `data_width` word and the
+shift is zero. Driver values are checked against the field width and contract: a signed 8-bit
+`equal=128`, an unsigned `lower=-1`, or a range with `lower > upper` raises `ValueError`. Direct
+register configuration also gets an explicit invalid state: `trigger_numeric_status` bit 2 is set
+for a zero field mask, an out-of-range shift, or an inverted range. An invalid configuration never
+matches.
+
+Every numeric match is written to a bounded asynchronous event FIFO (eight records by default).
+Each record stores the full packed bitmap, the decoded/extended field value, a zero-based sample
+position, the selected observation group and an 8-bit result code. The status register reports a
+pending record, sticky overflow, invalid configuration, enabled state, mode and signedness;
+`trigger_numeric_event_count` counts matches and `trigger_numeric_event_lost` counts records that
+could not be enqueued while the FIFO was full. Reading the event registers shows the oldest
+record; writing `trigger_numeric_event_pop` removes it. A long-unread analyzer therefore keeps
+the oldest finite set of real events instead of silently replacing them, and overflow is visible
+rather than hidden. `trigger_numeric_event_clear` resets the position and accounting counters; the
+driver drains the FIFO when loading a new configuration.
+
+The comparator runs on the already registered sample and adds one registered match stage aligned
+with the output sample. The probe stream still accepts one sample per scope cycle and does not
+stall; the signed path uses one sign-bit XOR followed by the same unsigned comparator style, so
+the generated logic has no latch and the ordinary same-width path adds at most one comparison
+level/latency stage. The narrow 8-bit and wide 128-bit simulations in
+`test/test_numeric_trigger.py` lock the signed/unsigned event order, sample positions, group
+association and capture placement.
+
+The driver API keeps the contracts explicit:
+
+```python
+analyzer.configure_group(0)
+config = analyzer.configure_numeric_trigger(
+    "slope", signed=True, mode="lower", lower=-2
+)
+analyzer.run(offset=4, length=32)
+analyzer.wait_done()
+data = analyzer.upload()
+events = analyzer.read_numeric_events()
+```
+
+Each event is decoded with the event's own signed bit and includes `sample`, `group`, `bitmap`,
+`value`, `mode_name` and `state_name` aliases. Switching `configure_group()` changes the group
+used by later configuration; an event record captures the group selected when that sample matched,
+so two observations of the same bitmap remain tied to their own group and sample position.
+
 ## Trigger position in the capture {#trig-position}
 
 The pre-trigger window, `offset`, asks for that many samples before the trigger. The storage
@@ -164,6 +234,8 @@ Some cases change what the capture holds around the trigger:
 
 - One sequence of up to `trigger_depth + 1` terms; no OR between terms.
 - No counter, no timeout, no edge detector and no external trigger input or output in hardware.
+- The numeric block has a fixed eight-record event FIFO and counters; it does not add a trigger
+  timeout or turn the mask sequence into an OR of conditions.
 - One analyzer cannot trigger another.
 - The comparator spans the whole sample width: a wide group costs a wide comparison in the scope
   domain, see [Adding LiteScope to a SoC](#integration).
@@ -178,6 +250,13 @@ Some cases change what the capture holds around the trigger:
 | `trigger_mem_value` | rw | Value of the next term, `data_width` bits |
 | `trigger_mem_write` | rw | A write pushes the mask and value into the term memory |
 | `trigger_mem_full` | ro | Term memory full |
+| `trigger_numeric_enable` | rw | Enable the signed/unsigned numeric comparator and event log |
+| `trigger_numeric_signed`, `trigger_numeric_mode` | rw | Numeric contract and comparison mode |
+| `trigger_numeric_field_mask`, `trigger_numeric_field_shift` | rw | Selected field position in the packed word |
+| `trigger_numeric_threshold`, `trigger_numeric_lower`, `trigger_numeric_upper` | rw | Equality and bound thresholds |
+| `trigger_numeric_status`, `trigger_numeric_event_count`, `trigger_numeric_event_lost` | ro | Queue/configuration status and finite accounting |
+| `trigger_numeric_event_sample`, `_group`, `_info`, `_data`, `_value` | ro | Oldest event record |
+| `trigger_numeric_event_pop`, `trigger_numeric_event_clear` | wo | Pop the oldest event; clear counters/position state |
 
 With the analyzer named `analyzer`, the registers are `analyzer_trigger_enable` and so on. When
 `data_width` is over 32 bits, the mask and value span several 32-bit words, most significant word
@@ -189,6 +268,8 @@ first. [Register reference](#registers) gives the addresses.
 |---------------------------------|-----------------------------------------------------------|
 | Term memory, comparator, `hit` | `_Trigger`, `litescope/core.py` |
 | Terms, edges, value strings | `add_trigger()`, `add_rising_edge_trigger()`, `add_falling_edge_trigger()` |
+| Numeric comparator and event FIFO | `_Trigger`, `litescope/core.py` |
+| Numeric contracts and event decoding | `configure_numeric_trigger()`, `read_numeric_events()`, `litescope/software/driver/analyzer.py` |
 | Reload on each capture | `_load_trigger_terms()`, called by `run()` |
 | Driver | `litescope/software/driver/analyzer.py` |
 

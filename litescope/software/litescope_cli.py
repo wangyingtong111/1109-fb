@@ -87,6 +87,37 @@ def add_triggers(args, analyzer, signals, verbose=True):
         added = True
     return added
 
+def add_numeric_triggers(args, analyzer, signals, verbose=True):
+    """Configure the optional signed/unsigned numeric comparator from CLI args."""
+    log    = print if verbose else (lambda *args: None)
+    signal = getattr(args, "numeric_signal", None)
+    signed = getattr(args, "numeric_signed", False)
+    mode   = getattr(args, "numeric_mode", None)
+    equal  = getattr(args, "numeric_equal", None)
+    lower  = getattr(args, "numeric_lower", None)
+    upper  = getattr(args, "numeric_upper", None)
+
+    requested = any(value is not None for value in (signal, mode, equal, lower, upper)) or signed
+    if not requested:
+        return None
+
+    name = None
+    if signal is not None:
+        name = Finder(signals, verbose=verbose)[signal]
+    config = analyzer.configure_numeric_trigger(
+        name,
+        signed=signed,
+        mode=mode,
+        equal=equal,
+        lower=lower,
+        upper=upper,
+    )
+    contract = "signed" if config["signed"] else "unsigned"
+    target = name if name is not None else f"group {args.group}"
+    log(f"Numeric trigger: {target} {contract} {config['mode_name']} "
+        f"equal={config['equal']:#x} lower={config['lower']:#x} upper={config['upper']:#x}")
+    return config
+
 # Run Batch/GUI  -----------------------------------------------------------------------------------
 
 def get_name(args):
@@ -113,6 +144,7 @@ def run_batch(args):
         analyzer.configure_group(args.group)
         analyzer.configure_subsampler(args.subsampling)
         analyzer.configure_rle(args.rle)
+        numeric_config = add_numeric_triggers(args, analyzer, signals, verbose=not json_output)
         if not add_triggers(args, analyzer, signals, verbose=not json_output):
             if not json_output:
                 print("No trigger, immediate capture.")
@@ -133,12 +165,20 @@ def run_batch(args):
                 time.sleep(0.05)
         data = analyzer.upload()
         analyzer.save(args.dump)
+        numeric_events = []
+        if numeric_config is not None:
+            numeric_events = analyzer.read_numeric_events()
         result.update({
             "triggered" : True,
             "dump"      : os.path.abspath(args.dump),
             "samples"   : None if data is None else len(data),
             "offset"    : int(args.offset, 0),
         })
+        if numeric_config is not None:
+            result.update({
+                "numeric_trigger": numeric_config,
+                "numeric_events": numeric_events,
+            })
         return result
     finally:
         # Close remove control.
@@ -227,6 +267,15 @@ def parse_args():
     parser.add_argument("-f", "--falling-edge",  action="append",          help="Add falling edge trigger.")
     parser.add_argument("-v", "--value-trigger", action="append", nargs=2, help="Add conditional trigger with given value.",
         metavar=("TRIGGER", "VALUE"))
+    parser.add_argument("--numeric-signal", default=None,
+        help="Signal for the numeric comparator; omit to compare the whole selected group word.")
+    parser.add_argument("--numeric-signed", action="store_true",
+        help="Interpret the numeric field as signed two's complement (default: unsigned).")
+    parser.add_argument("--numeric-mode", choices=("equal", "lower", "upper", "range"), default=None,
+        help="Numeric comparison: equal, sample >= lower, sample <= upper, or inclusive range.")
+    parser.add_argument("--numeric-equal", default=None, help="Equality threshold for --numeric-mode equal.")
+    parser.add_argument("--numeric-lower", default=None, help="Lower bound for lower/range numeric triggers.")
+    parser.add_argument("--numeric-upper", default=None, help="Upper bound for upper/range numeric triggers.")
     parser.add_argument("-l", "--list",          action="store_true",      help="List signal choices.")
     parser.add_argument("--host",                default="localhost",      help="Host ip address")
     parser.add_argument("--port",                default="1234",           help="Host bind port.")
