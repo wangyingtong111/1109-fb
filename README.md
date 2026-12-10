@@ -31,6 +31,12 @@ use it without installing, by locally adjusting `PYTHONPATH`.
 from your own code. For a detailed usage guide and links to examples,
 please consult the [user's guide](doc/user-guide.md).
 
+For firmware diagnostics, `scripts/retained_state.py` combines a static ELF
+with a bounded runtime observation trace to distinguish state that survived a
+soft reboot from state that was reinitialized, stale, unobserved, or known only
+from the file. See the
+[retained-state guide](doc/retained-state.md).
+
 ## Contributing
 
 See the [Hacking Guide](doc/hacking-guide.md).

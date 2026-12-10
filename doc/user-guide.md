@@ -65,6 +65,11 @@ serves at least these purposes:
     `elftools` to produce such output.
 3.  It\'s being used in the testing of `elftools`.
 
+For diagnosing state that survives a soft reboot, see the
+[retained-state guide](retained-state.md). It keeps the normal static ELF
+interfaces intact and adds a separate runtime-trace analyzer with explicit
+capture and unobserved-range reporting.
+
 ## Detailed usage
 
 ### Basic concepts

@@ -62,6 +62,7 @@ packages = [
 ]
 script-files = [
     "scripts/readelf.py",
+    "scripts/retained_state.py",
 ]
 platforms = [
     'Cross Platform',
