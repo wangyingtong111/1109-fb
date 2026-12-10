@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "claims": [
+    {
+      "claim_id": "forward_length",
+      "direction": "forward",
+      "statement": "forall (α : Type) (l : List α) (m : α), (DualChannel.forwardRead l m).length = l.length + 1",
+      "tactic": "intro α l m; unfold DualChannel.forwardRead; induction l with | nil => rfl | cons h t ih => simp [List.length_cons, ih] <;> omega",
+      "status": "proved",
+      "proof_root": "fun α l m =>\n  id\n    (List.rec (Eq.refl ([] ++ [m]).length)\n      (fun h t ih =>\n        of_eq_true\n          (Eq.trans\n            (Eq.trans (congrFun' (congrArg Eq (congrFun' (congrArg HAdd.hAdd ih) 1)) (t.length + 1 + 1))\n              Nat.add_left_cancel_iff._simp_1)\n            (eq_self 1)))\n      l)",
+      "batch_digest": "10c8b518e859181778125c0de1515ee9729b23cb5609223a2d62232fcd6c9b6f",
+      "marker_repr": "9",
+      "events_repr": "[1, 9, 2, 9]",
+      "env_snapshot": null
+    },
+    {
+      "claim_id": "forward_marker_at_tail",
+      "direction": "forward",
+      "statement": "forall (α : Type) (l : List α) (m : α), (DualChannel.forwardRead l m).getLast? = some m",
+      "tactic": "intro α l m; unfold DualChannel.forwardRead; induction l with | nil => rfl | cons h t ih => simp [List.getLast?_cons, ih]",
+      "status": "proved",
+      "proof_root": "fun α l m =>\n  id\n    (List.rec (Eq.refl ([] ++ [m]).getLast?)\n      (fun h t ih =>\n        of_eq_true\n          (Eq.trans\n            (congrFun'\n              (congrArg Eq (Eq.trans List.getLast?_cons (congrArg some (congrFun' (congrArg Option.getD ih) h))))\n              (some m))\n            (eq_self (some m))))\n      l)",
+      "batch_digest": "10c8b518e859181778125c0de1515ee9729b23cb5609223a2d62232fcd6c9b6f",
+      "marker_repr": "9",
+      "events_repr": "[1, 9, 2, 9]",
+      "env_snapshot": null
+    },
+    {
+      "claim_id": "forward_drop_marker",
+      "direction": "forward",
+      "statement": "forall (α : Type) (l : List α) (m : α), (DualChannel.forwardRead l m).dropLast = l",
+      "tactic": "intro α l m; unfold DualChannel.forwardRead; simp [List.dropLast_append]",
+      "status": "proved",
+      "proof_root": "fun α l m =>\n  id\n    (of_eq_true\n      (Eq.trans\n        (congrFun'\n          (congrArg Eq\n            (Eq.trans\n              (List.dropLast_append_of_ne_nil\n                (of_eq_true (Eq.trans (congrArg Not (List.cons_ne_self._simp_1 m [])) not_false_eq_true)))\n              (Eq.trans (congrArg (HAppend.hAppend l) List.dropLast_singleton) (List.append_nil l))))\n          l)\n        (eq_self l)))",
+      "batch_digest": "10c8b518e859181778125c0de1515ee9729b23cb5609223a2d62232fcd6c9b6f",
+      "marker_repr": "9",
+      "events_repr": "[1, 9, 2, 9]",
+      "env_snapshot": null
+    },
+    {
+      "claim_id": "forward_original_positions",
+      "direction": "forward",
+      "statement": "forall (α : Type) (l : List α) (m : α) (i : Nat) (h : i < l.length) (h2 : i < (DualChannel.forwardRead l m).length), (DualChannel.forwardRead l m)[i]'h2 = l[i]'h",
+      "tactic": "intro α l m i h h2; unfold DualChannel.forwardRead; exact List.getElem_append_left (h := h)",
+      "status": "proved",
+      "proof_root": "fun α l m i h h2 => id (List.getElem_append_left h)",
+      "batch_digest": "10c8b518e859181778125c0de1515ee9729b23cb5609223a2d62232fcd6c9b6f",
+      "marker_repr": "9",
+      "events_repr": "[1, 9, 2, 9]",
+      "env_snapshot": null
+    },
+    {
+      "claim_id": "roundtrip",
+      "direction": "forward",
+      "statement": "forall (α : Type) (l : List α) (m : α), List.reverse (DualChannel.reverseRead l m) = DualChannel.forwardRead l m",
+      "tactic": "intro α l m; unfold DualChannel.reverseRead DualChannel.forwardRead; rw [List.reverse_reverse]",
+      "status": "proved",
+      "proof_root": "fun α l m =>\n  id (id (Eq.mpr (id (congrArg (fun _a => _a = l ++ [m]) (List.reverse_reverse (l ++ [m])))) (Eq.refl (l ++ [m]))))",
+      "batch_digest": "10c8b518e859181778125c0de1515ee9729b23cb5609223a2d62232fcd6c9b6f",
+      "marker_repr": "9",
+      "events_repr": "[1, 9, 2, 9]",
+      "env_snapshot": null
+    },
+    {
+      "claim_id": "reverse_marker_at_head",
+      "direction": "reverse",
+      "statement": "forall (α : Type) (l : List α) (m : α), (DualChannel.reverseRead l m).head? = some m",
+      "tactic": "intro α l m; unfold DualChannel.reverseRead; rw [List.reverse_append, List.reverse_cons, List.reverse_nil, List.nil_append]; simp",
+      "status": "proved",
+      "proof_root": "fun α l m =>\n  id\n    (Eq.mpr (id (congrArg (fun _a => _a.head? = some m) List.reverse_append))\n      (Eq.mpr (id (congrArg (fun _a => (_a ++ l.reverse).head? = some m) List.reverse_cons))\n        (Eq.mpr (id (congrArg (fun _a => (_a ++ [m] ++ l.reverse).head? = some m) List.reverse_nil))\n          (Eq.mpr (id (congrArg (fun _a => (_a ++ l.reverse).head? = some m) (List.nil_append [m])))\n            (of_eq_true (eq_self (some m)))))))",
+      "batch_digest": "10c8b518e859181778125c0de1515ee9729b23cb5609223a2d62232fcd6c9b6f",
+      "marker_repr": "9",
+      "events_repr": "[1, 9, 2, 9]",
+      "env_snapshot": null
+    },
+    {
+      "claim_id": "reverse_readout_structure",
+      "direction": "reverse",
+      "statement": "forall (α : Type) (l : List α) (m : α), DualChannel.reverseRead l m = m :: List.reverse l",
+      "tactic": "intro α l m; unfold DualChannel.reverseRead; simp [List.reverse_append]",
+      "status": "proved",
+      "proof_root": "fun α l m =>\n  id\n    (of_eq_true\n      (Eq.trans\n        (congrFun'\n          (congrArg Eq\n            (Eq.trans List.reverse_append (congrFun' (congrArg HAppend.hAppend List.reverse_cons) l.reverse)))\n          (m :: l.reverse))\n        (eq_self (m :: l.reverse))))",
+      "batch_digest": "10c8b518e859181778125c0de1515ee9729b23cb5609223a2d62232fcd6c9b6f",
+      "marker_repr": "9",
+      "events_repr": "[1, 9, 2, 9]",
+      "env_snapshot": null
+    },
+    {
+      "claim_id": "reverse_original_tail",
+      "direction": "reverse",
+      "statement": "forall (α : Type) (l : List α) (m : α) (h : l ≠ []), (List.reverse l).head? = l.getLast?",
+      "tactic": "intro α l m h; have q := List.head?_reverse (l := l); exact q",
+      "status": "proved",
+      "proof_root": "fun α l m h =>\n  have q := List.head?_reverse;\n  q",
+      "batch_digest": "10c8b518e859181778125c0de1515ee9729b23cb5609223a2d62232fcd6c9b6f",
+      "marker_repr": "9",
+      "events_repr": "[1, 9, 2, 9]",
+      "env_snapshot": null
+    },
+    {
+      "claim_id": "reverse_length",
+      "direction": "reverse",
+      "statement": "forall (α : Type) (l : List α) (m : α), (DualChannel.reverseRead l m).length = l.length + 1",
+      "tactic": "intro α l m; unfold DualChannel.reverseRead; induction l with | nil => rfl | cons h t ih => simp [List.length_cons, List.reverse_cons, ih] <;> omega",
+      "status": "proved",
+      "proof_root": "fun α l m =>\n  id\n    (List.rec (Eq.refl ([] ++ [m]).reverse.length)\n      (fun h t ih =>\n        of_eq_true\n          (Eq.trans\n            (Eq.trans\n              (congrFun'\n                (congrArg Eq\n                  (Eq.trans\n                    (congrArg List.length\n                      (Eq.trans List.reverse_cons\n                        (congrFun'\n                          (congrArg HAppend.hAppend\n                            (Eq.trans List.reverse_append\n                              (congrFun' (congrArg HAppend.hAppend List.reverse_cons) t.reverse)))\n                          [h])))\n                    (congrFun'\n                      (congrArg HAdd.hAdd\n                        (Eq.trans List.length_append (congr (congrArg HAdd.hAdd List.length_reverse) (Nat.zero_add 1))))\n                      1)))\n                (t.length + 1 + 1))\n              Nat.add_left_cancel_iff._simp_1)\n            (eq_self 1)))\n      l)",
+      "batch_digest": "10c8b518e859181778125c0de1515ee9729b23cb5609223a2d62232fcd6c9b6f",
+      "marker_repr": "9",
+      "events_repr": "[1, 9, 2, 9]",
+      "env_snapshot": null
+    }
+  ]
+}

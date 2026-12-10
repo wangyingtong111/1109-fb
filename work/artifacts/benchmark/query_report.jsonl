@@ -1,0 +1,200 @@
+{"query_id": 0, "events": [1, 0, 2, 2, 5, 3, 5], "marker": 3, "forward": [1, 0, 2, 2, 5, 3, 5, 3], "forward_marker_index": 7, "reverse": [3, 5, 3, 5, 2, 2, 0, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 1, "events": [5, 1], "marker": 3, "forward": [5, 1, 3], "forward_marker_index": 2, "reverse": [3, 1, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 2, "events": [3, 1, 5], "marker": 5, "forward": [3, 1, 5, 5], "forward_marker_index": 3, "reverse": [5, 5, 1, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 3, "events": [5, 1, 3, 2, 1], "marker": 5, "forward": [5, 1, 3, 2, 1, 5], "forward_marker_index": 5, "reverse": [5, 1, 2, 3, 1, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 4, "events": [2], "marker": 2, "forward": [2, 2], "forward_marker_index": 1, "reverse": [2, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 5, "events": [2, 0, 2, 2, 2], "marker": 5, "forward": [2, 0, 2, 2, 2, 5], "forward_marker_index": 5, "reverse": [5, 2, 2, 2, 0, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 6, "events": [5, 1], "marker": 1, "forward": [5, 1, 1], "forward_marker_index": 2, "reverse": [1, 1, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 7, "events": [2, 3], "marker": 3, "forward": [2, 3, 3], "forward_marker_index": 2, "reverse": [3, 3, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 8, "events": [3, 3, 3, 1, 3], "marker": 2, "forward": [3, 3, 3, 1, 3, 2], "forward_marker_index": 5, "reverse": [2, 3, 1, 3, 3, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 9, "events": [4], "marker": 2, "forward": [4, 2], "forward_marker_index": 1, "reverse": [2, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 10, "events": [1, 5, 1, 3, 2, 2, 0], "marker": 2, "forward": [1, 5, 1, 3, 2, 2, 0, 2], "forward_marker_index": 7, "reverse": [2, 0, 2, 2, 3, 1, 5, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 11, "events": [1, 0, 1, 4, 4], "marker": 3, "forward": [1, 0, 1, 4, 4, 3], "forward_marker_index": 5, "reverse": [3, 4, 4, 1, 0, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 12, "events": [3, 5, 2, 3], "marker": 5, "forward": [3, 5, 2, 3, 5], "forward_marker_index": 4, "reverse": [5, 3, 2, 5, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 13, "events": [3, 1, 3], "marker": 4, "forward": [3, 1, 3, 4], "forward_marker_index": 3, "reverse": [4, 3, 1, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 14, "events": [4], "marker": 1, "forward": [4, 1], "forward_marker_index": 1, "reverse": [1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 15, "events": [2], "marker": 2, "forward": [2, 2], "forward_marker_index": 1, "reverse": [2, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 16, "events": [3, 5, 5, 1], "marker": 5, "forward": [3, 5, 5, 1, 5], "forward_marker_index": 4, "reverse": [5, 1, 5, 5, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 17, "events": [1, 5, 5, 0], "marker": 5, "forward": [1, 5, 5, 0, 5], "forward_marker_index": 4, "reverse": [5, 0, 5, 5, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 18, "events": [0, 1, 4, 3, 5, 3, 4, 4], "marker": 1, "forward": [0, 1, 4, 3, 5, 3, 4, 4, 1], "forward_marker_index": 8, "reverse": [1, 4, 4, 3, 5, 3, 4, 1, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 19, "events": [5, 2, 0], "marker": 1, "forward": [5, 2, 0, 1], "forward_marker_index": 3, "reverse": [1, 0, 2, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 20, "events": [2, 1, 4, 0, 2, 3, 2, 5], "marker": 2, "forward": [2, 1, 4, 0, 2, 3, 2, 5, 2], "forward_marker_index": 8, "reverse": [2, 5, 2, 3, 2, 0, 4, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 21, "events": [5, 2, 5, 2, 5, 2], "marker": 0, "forward": [5, 2, 5, 2, 5, 2, 0], "forward_marker_index": 6, "reverse": [0, 2, 5, 2, 5, 2, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 22, "events": [], "marker": 4, "forward": [4], "forward_marker_index": 0, "reverse": [4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 23, "events": [5, 5, 2, 3, 0, 1], "marker": 3, "forward": [5, 5, 2, 3, 0, 1, 3], "forward_marker_index": 6, "reverse": [3, 1, 0, 3, 2, 5, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 24, "events": [2, 3, 0, 1, 1, 0, 1, 0], "marker": 5, "forward": [2, 3, 0, 1, 1, 0, 1, 0, 5], "forward_marker_index": 8, "reverse": [5, 0, 1, 0, 1, 1, 0, 3, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 25, "events": [], "marker": 0, "forward": [0], "forward_marker_index": 0, "reverse": [0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 26, "events": [5, 2, 2, 0, 5, 0, 1, 5], "marker": 4, "forward": [5, 2, 2, 0, 5, 0, 1, 5, 4], "forward_marker_index": 8, "reverse": [4, 5, 1, 0, 5, 0, 2, 2, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 27, "events": [3, 4, 3], "marker": 1, "forward": [3, 4, 3, 1], "forward_marker_index": 3, "reverse": [1, 3, 4, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 28, "events": [0, 2, 1], "marker": 5, "forward": [0, 2, 1, 5], "forward_marker_index": 3, "reverse": [5, 1, 2, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 29, "events": [4, 0, 1, 4, 4], "marker": 5, "forward": [4, 0, 1, 4, 4, 5], "forward_marker_index": 5, "reverse": [5, 4, 4, 1, 0, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 30, "events": [3, 2, 0, 0, 1, 4], "marker": 2, "forward": [3, 2, 0, 0, 1, 4, 2], "forward_marker_index": 6, "reverse": [2, 4, 1, 0, 0, 2, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 31, "events": [5, 5, 3, 1, 4, 2, 5, 2], "marker": 1, "forward": [5, 5, 3, 1, 4, 2, 5, 2, 1], "forward_marker_index": 8, "reverse": [1, 2, 5, 2, 4, 1, 3, 5, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 32, "events": [1, 5, 1, 4], "marker": 3, "forward": [1, 5, 1, 4, 3], "forward_marker_index": 4, "reverse": [3, 4, 1, 5, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 33, "events": [5, 3, 5, 0, 5, 2, 5], "marker": 4, "forward": [5, 3, 5, 0, 5, 2, 5, 4], "forward_marker_index": 7, "reverse": [4, 5, 2, 5, 0, 5, 3, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 34, "events": [5, 1], "marker": 0, "forward": [5, 1, 0], "forward_marker_index": 2, "reverse": [0, 1, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 35, "events": [5, 4, 4, 0], "marker": 4, "forward": [5, 4, 4, 0, 4], "forward_marker_index": 4, "reverse": [4, 0, 4, 4, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 36, "events": [0, 5], "marker": 3, "forward": [0, 5, 3], "forward_marker_index": 2, "reverse": [3, 5, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 37, "events": [3, 1, 2, 2, 4, 1], "marker": 0, "forward": [3, 1, 2, 2, 4, 1, 0], "forward_marker_index": 6, "reverse": [0, 1, 4, 2, 2, 1, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 38, "events": [3, 5, 5], "marker": 4, "forward": [3, 5, 5, 4], "forward_marker_index": 3, "reverse": [4, 5, 5, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 39, "events": [0, 5, 2, 2, 3], "marker": 0, "forward": [0, 5, 2, 2, 3, 0], "forward_marker_index": 5, "reverse": [0, 3, 2, 2, 5, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 40, "events": [], "marker": 4, "forward": [4], "forward_marker_index": 0, "reverse": [4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 41, "events": [1, 4, 1, 2, 2, 2, 4, 0], "marker": 0, "forward": [1, 4, 1, 2, 2, 2, 4, 0, 0], "forward_marker_index": 8, "reverse": [0, 0, 4, 2, 2, 2, 1, 4, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 42, "events": [4, 0, 1, 4, 4, 3, 1, 2], "marker": 5, "forward": [4, 0, 1, 4, 4, 3, 1, 2, 5], "forward_marker_index": 8, "reverse": [5, 2, 1, 3, 4, 4, 1, 0, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 43, "events": [0], "marker": 5, "forward": [0, 5], "forward_marker_index": 1, "reverse": [5, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 44, "events": [4, 3], "marker": 0, "forward": [4, 3, 0], "forward_marker_index": 2, "reverse": [0, 3, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 45, "events": [2, 4, 3, 0, 3, 5, 4], "marker": 1, "forward": [2, 4, 3, 0, 3, 5, 4, 1], "forward_marker_index": 7, "reverse": [1, 4, 5, 3, 0, 3, 4, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 46, "events": [1], "marker": 3, "forward": [1, 3], "forward_marker_index": 1, "reverse": [3, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 47, "events": [2, 0], "marker": 5, "forward": [2, 0, 5], "forward_marker_index": 2, "reverse": [5, 0, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 48, "events": [5, 1], "marker": 1, "forward": [5, 1, 1], "forward_marker_index": 2, "reverse": [1, 1, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 49, "events": [1, 2, 5, 3], "marker": 0, "forward": [1, 2, 5, 3, 0], "forward_marker_index": 4, "reverse": [0, 3, 5, 2, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 50, "events": [3, 2, 1, 2, 3, 2, 4], "marker": 4, "forward": [3, 2, 1, 2, 3, 2, 4, 4], "forward_marker_index": 7, "reverse": [4, 4, 2, 3, 2, 1, 2, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 51, "events": [4, 5, 1], "marker": 2, "forward": [4, 5, 1, 2], "forward_marker_index": 3, "reverse": [2, 1, 5, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 52, "events": [1], "marker": 1, "forward": [1, 1], "forward_marker_index": 1, "reverse": [1, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 53, "events": [3, 0, 5, 1], "marker": 0, "forward": [3, 0, 5, 1, 0], "forward_marker_index": 4, "reverse": [0, 1, 5, 0, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 54, "events": [5], "marker": 1, "forward": [5, 1], "forward_marker_index": 1, "reverse": [1, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 55, "events": [], "marker": 4, "forward": [4], "forward_marker_index": 0, "reverse": [4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 56, "events": [2, 3, 3, 2, 2, 2, 1, 5], "marker": 3, "forward": [2, 3, 3, 2, 2, 2, 1, 5, 3], "forward_marker_index": 8, "reverse": [3, 5, 1, 2, 2, 2, 3, 3, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 57, "events": [5, 2, 5, 3], "marker": 0, "forward": [5, 2, 5, 3, 0], "forward_marker_index": 4, "reverse": [0, 3, 5, 2, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 58, "events": [4, 1, 5], "marker": 1, "forward": [4, 1, 5, 1], "forward_marker_index": 3, "reverse": [1, 5, 1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 59, "events": [3, 0, 4, 0, 1, 0, 4, 0], "marker": 2, "forward": [3, 0, 4, 0, 1, 0, 4, 0, 2], "forward_marker_index": 8, "reverse": [2, 0, 4, 0, 1, 0, 4, 0, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 60, "events": [1, 3, 0, 1, 5, 0], "marker": 1, "forward": [1, 3, 0, 1, 5, 0, 1], "forward_marker_index": 6, "reverse": [1, 0, 5, 1, 0, 3, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 61, "events": [], "marker": 4, "forward": [4], "forward_marker_index": 0, "reverse": [4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 62, "events": [4, 0, 3, 2, 4, 1], "marker": 3, "forward": [4, 0, 3, 2, 4, 1, 3], "forward_marker_index": 6, "reverse": [3, 1, 4, 2, 3, 0, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 63, "events": [2, 0, 2, 3], "marker": 1, "forward": [2, 0, 2, 3, 1], "forward_marker_index": 4, "reverse": [1, 3, 2, 0, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 64, "events": [0, 3], "marker": 0, "forward": [0, 3, 0], "forward_marker_index": 2, "reverse": [0, 3, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 65, "events": [4], "marker": 5, "forward": [4, 5], "forward_marker_index": 1, "reverse": [5, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 66, "events": [2, 1, 0, 1, 3], "marker": 5, "forward": [2, 1, 0, 1, 3, 5], "forward_marker_index": 5, "reverse": [5, 3, 1, 0, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 67, "events": [1, 3, 2], "marker": 2, "forward": [1, 3, 2, 2], "forward_marker_index": 3, "reverse": [2, 2, 3, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 68, "events": [4, 1, 2, 2], "marker": 3, "forward": [4, 1, 2, 2, 3], "forward_marker_index": 4, "reverse": [3, 2, 2, 1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 69, "events": [0, 0, 0, 1, 4, 4, 4, 3], "marker": 0, "forward": [0, 0, 0, 1, 4, 4, 4, 3, 0], "forward_marker_index": 8, "reverse": [0, 3, 4, 4, 4, 1, 0, 0, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 70, "events": [0, 4, 2, 5, 5, 4], "marker": 4, "forward": [0, 4, 2, 5, 5, 4, 4], "forward_marker_index": 6, "reverse": [4, 4, 5, 5, 2, 4, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 71, "events": [2, 1], "marker": 3, "forward": [2, 1, 3], "forward_marker_index": 2, "reverse": [3, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 72, "events": [1], "marker": 1, "forward": [1, 1], "forward_marker_index": 1, "reverse": [1, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 73, "events": [], "marker": 0, "forward": [0], "forward_marker_index": 0, "reverse": [0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 74, "events": [2, 1, 5, 2], "marker": 2, "forward": [2, 1, 5, 2, 2], "forward_marker_index": 4, "reverse": [2, 2, 5, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 75, "events": [3, 1], "marker": 0, "forward": [3, 1, 0], "forward_marker_index": 2, "reverse": [0, 1, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 76, "events": [2, 5], "marker": 1, "forward": [2, 5, 1], "forward_marker_index": 2, "reverse": [1, 5, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 77, "events": [5, 0], "marker": 0, "forward": [5, 0, 0], "forward_marker_index": 2, "reverse": [0, 0, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 78, "events": [4, 5], "marker": 0, "forward": [4, 5, 0], "forward_marker_index": 2, "reverse": [0, 5, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 79, "events": [], "marker": 3, "forward": [3], "forward_marker_index": 0, "reverse": [3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 80, "events": [3, 3, 3, 1], "marker": 5, "forward": [3, 3, 3, 1, 5], "forward_marker_index": 4, "reverse": [5, 1, 3, 3, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 81, "events": [5, 5, 5, 5, 0, 2, 3, 3], "marker": 0, "forward": [5, 5, 5, 5, 0, 2, 3, 3, 0], "forward_marker_index": 8, "reverse": [0, 3, 3, 2, 0, 5, 5, 5, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 82, "events": [1, 5, 3], "marker": 5, "forward": [1, 5, 3, 5], "forward_marker_index": 3, "reverse": [5, 3, 5, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 83, "events": [2], "marker": 1, "forward": [2, 1], "forward_marker_index": 1, "reverse": [1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 84, "events": [4, 5, 5, 0], "marker": 0, "forward": [4, 5, 5, 0, 0], "forward_marker_index": 4, "reverse": [0, 0, 5, 5, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 85, "events": [4, 1, 4, 1, 4, 4, 0, 5], "marker": 5, "forward": [4, 1, 4, 1, 4, 4, 0, 5, 5], "forward_marker_index": 8, "reverse": [5, 5, 0, 4, 4, 1, 4, 1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 86, "events": [4, 2], "marker": 3, "forward": [4, 2, 3], "forward_marker_index": 2, "reverse": [3, 2, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 87, "events": [4, 2, 4, 5, 5, 3, 0, 3], "marker": 5, "forward": [4, 2, 4, 5, 5, 3, 0, 3, 5], "forward_marker_index": 8, "reverse": [5, 3, 0, 3, 5, 5, 4, 2, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 88, "events": [2, 3, 3, 2], "marker": 2, "forward": [2, 3, 3, 2, 2], "forward_marker_index": 4, "reverse": [2, 2, 3, 3, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 89, "events": [], "marker": 2, "forward": [2], "forward_marker_index": 0, "reverse": [2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 90, "events": [3, 5, 3, 0, 2, 3, 3], "marker": 5, "forward": [3, 5, 3, 0, 2, 3, 3, 5], "forward_marker_index": 7, "reverse": [5, 3, 3, 2, 0, 3, 5, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 91, "events": [3, 2, 4, 5, 5, 1, 1, 3], "marker": 1, "forward": [3, 2, 4, 5, 5, 1, 1, 3, 1], "forward_marker_index": 8, "reverse": [1, 3, 1, 1, 5, 5, 4, 2, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 92, "events": [4, 4, 5], "marker": 5, "forward": [4, 4, 5, 5], "forward_marker_index": 3, "reverse": [5, 5, 4, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 93, "events": [], "marker": 2, "forward": [2], "forward_marker_index": 0, "reverse": [2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 94, "events": [0, 3], "marker": 5, "forward": [0, 3, 5], "forward_marker_index": 2, "reverse": [5, 3, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 95, "events": [5], "marker": 5, "forward": [5, 5], "forward_marker_index": 1, "reverse": [5, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 96, "events": [], "marker": 1, "forward": [1], "forward_marker_index": 0, "reverse": [1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 97, "events": [1, 4, 5, 5, 5, 0], "marker": 2, "forward": [1, 4, 5, 5, 5, 0, 2], "forward_marker_index": 6, "reverse": [2, 0, 5, 5, 5, 4, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 98, "events": [0, 0, 5, 4, 0], "marker": 2, "forward": [0, 0, 5, 4, 0, 2], "forward_marker_index": 5, "reverse": [2, 0, 4, 5, 0, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 99, "events": [2, 1, 3, 5], "marker": 2, "forward": [2, 1, 3, 5, 2], "forward_marker_index": 4, "reverse": [2, 5, 3, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 100, "events": [1, 5, 1, 0, 5, 0], "marker": 2, "forward": [1, 5, 1, 0, 5, 0, 2], "forward_marker_index": 6, "reverse": [2, 0, 5, 0, 1, 5, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 101, "events": [2, 4, 3, 0, 3, 4], "marker": 1, "forward": [2, 4, 3, 0, 3, 4, 1], "forward_marker_index": 6, "reverse": [1, 4, 3, 0, 3, 4, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 102, "events": [1, 1], "marker": 4, "forward": [1, 1, 4], "forward_marker_index": 2, "reverse": [4, 1, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 103, "events": [5, 2, 2, 3, 3, 1, 0], "marker": 4, "forward": [5, 2, 2, 3, 3, 1, 0, 4], "forward_marker_index": 7, "reverse": [4, 0, 1, 3, 3, 2, 2, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 104, "events": [1, 0], "marker": 0, "forward": [1, 0, 0], "forward_marker_index": 2, "reverse": [0, 0, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 105, "events": [5, 1, 5, 3, 1, 1, 2, 3], "marker": 3, "forward": [5, 1, 5, 3, 1, 1, 2, 3, 3], "forward_marker_index": 8, "reverse": [3, 3, 2, 1, 1, 3, 5, 1, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 106, "events": [2, 4, 4], "marker": 4, "forward": [2, 4, 4, 4], "forward_marker_index": 3, "reverse": [4, 4, 4, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 107, "events": [2, 5, 2, 3, 2, 1, 4, 5], "marker": 1, "forward": [2, 5, 2, 3, 2, 1, 4, 5, 1], "forward_marker_index": 8, "reverse": [1, 5, 4, 1, 2, 3, 2, 5, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 108, "events": [3, 4, 0, 0, 3, 1, 1, 0], "marker": 3, "forward": [3, 4, 0, 0, 3, 1, 1, 0, 3], "forward_marker_index": 8, "reverse": [3, 0, 1, 1, 3, 0, 0, 4, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 109, "events": [3, 0, 4, 3, 0], "marker": 3, "forward": [3, 0, 4, 3, 0, 3], "forward_marker_index": 5, "reverse": [3, 0, 3, 4, 0, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 110, "events": [], "marker": 5, "forward": [5], "forward_marker_index": 0, "reverse": [5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 111, "events": [2, 5], "marker": 2, "forward": [2, 5, 2], "forward_marker_index": 2, "reverse": [2, 5, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 112, "events": [], "marker": 1, "forward": [1], "forward_marker_index": 0, "reverse": [1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 113, "events": [0, 3, 5, 4], "marker": 1, "forward": [0, 3, 5, 4, 1], "forward_marker_index": 4, "reverse": [1, 4, 5, 3, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 114, "events": [], "marker": 1, "forward": [1], "forward_marker_index": 0, "reverse": [1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 115, "events": [4, 3, 5, 3, 2, 4, 3], "marker": 5, "forward": [4, 3, 5, 3, 2, 4, 3, 5], "forward_marker_index": 7, "reverse": [5, 3, 4, 2, 3, 5, 3, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 116, "events": [1, 1], "marker": 0, "forward": [1, 1, 0], "forward_marker_index": 2, "reverse": [0, 1, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 117, "events": [2, 2, 1, 1, 4, 1, 2, 3], "marker": 4, "forward": [2, 2, 1, 1, 4, 1, 2, 3, 4], "forward_marker_index": 8, "reverse": [4, 3, 2, 1, 4, 1, 1, 2, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 118, "events": [2, 2, 3], "marker": 5, "forward": [2, 2, 3, 5], "forward_marker_index": 3, "reverse": [5, 3, 2, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 119, "events": [0, 1, 3, 2, 0], "marker": 3, "forward": [0, 1, 3, 2, 0, 3], "forward_marker_index": 5, "reverse": [3, 0, 2, 3, 1, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 120, "events": [5, 2, 4, 1, 2], "marker": 5, "forward": [5, 2, 4, 1, 2, 5], "forward_marker_index": 5, "reverse": [5, 2, 1, 4, 2, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 121, "events": [0], "marker": 5, "forward": [0, 5], "forward_marker_index": 1, "reverse": [5, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 122, "events": [4, 2, 5, 3, 3, 2, 0], "marker": 2, "forward": [4, 2, 5, 3, 3, 2, 0, 2], "forward_marker_index": 7, "reverse": [2, 0, 2, 3, 3, 5, 2, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 123, "events": [2, 3, 1, 2, 0, 3, 3], "marker": 0, "forward": [2, 3, 1, 2, 0, 3, 3, 0], "forward_marker_index": 7, "reverse": [0, 3, 3, 0, 2, 1, 3, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 124, "events": [4, 1, 5, 2, 0, 4], "marker": 1, "forward": [4, 1, 5, 2, 0, 4, 1], "forward_marker_index": 6, "reverse": [1, 4, 0, 2, 5, 1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 125, "events": [0, 0, 4, 5], "marker": 0, "forward": [0, 0, 4, 5, 0], "forward_marker_index": 4, "reverse": [0, 5, 4, 0, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 126, "events": [1, 1], "marker": 2, "forward": [1, 1, 2], "forward_marker_index": 2, "reverse": [2, 1, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 127, "events": [3, 3, 0, 1, 2, 2, 2], "marker": 1, "forward": [3, 3, 0, 1, 2, 2, 2, 1], "forward_marker_index": 7, "reverse": [1, 2, 2, 2, 1, 0, 3, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 128, "events": [2, 3], "marker": 4, "forward": [2, 3, 4], "forward_marker_index": 2, "reverse": [4, 3, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 129, "events": [5, 4, 3, 1, 4], "marker": 4, "forward": [5, 4, 3, 1, 4, 4], "forward_marker_index": 5, "reverse": [4, 4, 1, 3, 4, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 130, "events": [4, 1, 4, 2, 4], "marker": 2, "forward": [4, 1, 4, 2, 4, 2], "forward_marker_index": 5, "reverse": [2, 4, 2, 4, 1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 131, "events": [2, 1, 1, 4, 5], "marker": 5, "forward": [2, 1, 1, 4, 5, 5], "forward_marker_index": 5, "reverse": [5, 5, 4, 1, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 132, "events": [2, 1], "marker": 1, "forward": [2, 1, 1], "forward_marker_index": 2, "reverse": [1, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 133, "events": [1, 5, 1, 2], "marker": 5, "forward": [1, 5, 1, 2, 5], "forward_marker_index": 4, "reverse": [5, 2, 1, 5, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 134, "events": [4], "marker": 1, "forward": [4, 1], "forward_marker_index": 1, "reverse": [1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 135, "events": [], "marker": 1, "forward": [1], "forward_marker_index": 0, "reverse": [1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 136, "events": [3, 3, 0, 3, 3, 1, 0], "marker": 4, "forward": [3, 3, 0, 3, 3, 1, 0, 4], "forward_marker_index": 7, "reverse": [4, 0, 1, 3, 3, 0, 3, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 137, "events": [4, 1, 0, 5, 3, 4, 1], "marker": 2, "forward": [4, 1, 0, 5, 3, 4, 1, 2], "forward_marker_index": 7, "reverse": [2, 1, 4, 3, 5, 0, 1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 138, "events": [4, 1, 5, 5, 3], "marker": 5, "forward": [4, 1, 5, 5, 3, 5], "forward_marker_index": 5, "reverse": [5, 3, 5, 5, 1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 139, "events": [0, 0, 5, 2, 5, 2, 0], "marker": 0, "forward": [0, 0, 5, 2, 5, 2, 0, 0], "forward_marker_index": 7, "reverse": [0, 0, 2, 5, 2, 5, 0, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 140, "events": [4, 5, 2], "marker": 0, "forward": [4, 5, 2, 0], "forward_marker_index": 3, "reverse": [0, 2, 5, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 141, "events": [0, 1, 1, 2, 3], "marker": 4, "forward": [0, 1, 1, 2, 3, 4], "forward_marker_index": 5, "reverse": [4, 3, 2, 1, 1, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 142, "events": [4, 4, 4, 3, 2], "marker": 5, "forward": [4, 4, 4, 3, 2, 5], "forward_marker_index": 5, "reverse": [5, 2, 3, 4, 4, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 143, "events": [2, 5, 5, 1], "marker": 0, "forward": [2, 5, 5, 1, 0], "forward_marker_index": 4, "reverse": [0, 1, 5, 5, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 144, "events": [], "marker": 1, "forward": [1], "forward_marker_index": 0, "reverse": [1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 145, "events": [5, 5, 1, 0, 5], "marker": 1, "forward": [5, 5, 1, 0, 5, 1], "forward_marker_index": 5, "reverse": [1, 5, 0, 1, 5, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 146, "events": [4, 2, 3], "marker": 2, "forward": [4, 2, 3, 2], "forward_marker_index": 3, "reverse": [2, 3, 2, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 147, "events": [2], "marker": 2, "forward": [2, 2], "forward_marker_index": 1, "reverse": [2, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 148, "events": [4, 1, 1, 5, 1, 0], "marker": 2, "forward": [4, 1, 1, 5, 1, 0, 2], "forward_marker_index": 6, "reverse": [2, 0, 1, 5, 1, 1, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 149, "events": [], "marker": 0, "forward": [0], "forward_marker_index": 0, "reverse": [0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 150, "events": [0, 2, 0, 5, 3, 3], "marker": 3, "forward": [0, 2, 0, 5, 3, 3, 3], "forward_marker_index": 6, "reverse": [3, 3, 3, 5, 0, 2, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 151, "events": [4, 0, 3, 1, 4, 4, 1, 0], "marker": 0, "forward": [4, 0, 3, 1, 4, 4, 1, 0, 0], "forward_marker_index": 8, "reverse": [0, 0, 1, 4, 4, 1, 3, 0, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 152, "events": [0], "marker": 1, "forward": [0, 1], "forward_marker_index": 1, "reverse": [1, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 153, "events": [], "marker": 5, "forward": [5], "forward_marker_index": 0, "reverse": [5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 154, "events": [3], "marker": 1, "forward": [3, 1], "forward_marker_index": 1, "reverse": [1, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 155, "events": [2, 4, 3, 5, 4], "marker": 0, "forward": [2, 4, 3, 5, 4, 0], "forward_marker_index": 5, "reverse": [0, 4, 5, 3, 4, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 156, "events": [3, 1, 2, 4, 1], "marker": 1, "forward": [3, 1, 2, 4, 1, 1], "forward_marker_index": 5, "reverse": [1, 1, 4, 2, 1, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 157, "events": [2, 1, 2, 1, 1], "marker": 0, "forward": [2, 1, 2, 1, 1, 0], "forward_marker_index": 5, "reverse": [0, 1, 1, 2, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 158, "events": [5], "marker": 2, "forward": [5, 2], "forward_marker_index": 1, "reverse": [2, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 159, "events": [5, 4, 4, 1, 5, 4], "marker": 4, "forward": [5, 4, 4, 1, 5, 4, 4], "forward_marker_index": 6, "reverse": [4, 4, 5, 1, 4, 4, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 160, "events": [1, 0, 5, 0, 2, 3], "marker": 4, "forward": [1, 0, 5, 0, 2, 3, 4], "forward_marker_index": 6, "reverse": [4, 3, 2, 0, 5, 0, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 161, "events": [], "marker": 5, "forward": [5], "forward_marker_index": 0, "reverse": [5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 162, "events": [1], "marker": 5, "forward": [1, 5], "forward_marker_index": 1, "reverse": [5, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 163, "events": [5, 1, 4], "marker": 4, "forward": [5, 1, 4, 4], "forward_marker_index": 3, "reverse": [4, 4, 1, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 164, "events": [1, 4, 3, 4, 3], "marker": 4, "forward": [1, 4, 3, 4, 3, 4], "forward_marker_index": 5, "reverse": [4, 3, 4, 3, 4, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 165, "events": [3, 2], "marker": 1, "forward": [3, 2, 1], "forward_marker_index": 2, "reverse": [1, 2, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 166, "events": [5, 0, 2], "marker": 5, "forward": [5, 0, 2, 5], "forward_marker_index": 3, "reverse": [5, 2, 0, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 167, "events": [1, 0, 5, 2, 5, 3, 0], "marker": 5, "forward": [1, 0, 5, 2, 5, 3, 0, 5], "forward_marker_index": 7, "reverse": [5, 0, 3, 5, 2, 5, 0, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 168, "events": [1], "marker": 3, "forward": [1, 3], "forward_marker_index": 1, "reverse": [3, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 169, "events": [2, 5], "marker": 3, "forward": [2, 5, 3], "forward_marker_index": 2, "reverse": [3, 5, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 170, "events": [0, 1, 0], "marker": 1, "forward": [0, 1, 0, 1], "forward_marker_index": 3, "reverse": [1, 0, 1, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 171, "events": [0, 4], "marker": 4, "forward": [0, 4, 4], "forward_marker_index": 2, "reverse": [4, 4, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 172, "events": [5], "marker": 0, "forward": [5, 0], "forward_marker_index": 1, "reverse": [0, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 173, "events": [4], "marker": 0, "forward": [4, 0], "forward_marker_index": 1, "reverse": [0, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 174, "events": [5, 4, 5, 4, 4, 4], "marker": 2, "forward": [5, 4, 5, 4, 4, 4, 2], "forward_marker_index": 6, "reverse": [2, 4, 4, 4, 5, 4, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 175, "events": [1], "marker": 5, "forward": [1, 5], "forward_marker_index": 1, "reverse": [5, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 176, "events": [0, 2, 1, 4, 2, 2, 1, 3], "marker": 1, "forward": [0, 2, 1, 4, 2, 2, 1, 3, 1], "forward_marker_index": 8, "reverse": [1, 3, 1, 2, 2, 4, 1, 2, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 177, "events": [4, 3, 4, 0], "marker": 4, "forward": [4, 3, 4, 0, 4], "forward_marker_index": 4, "reverse": [4, 0, 4, 3, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 178, "events": [5, 3, 0], "marker": 1, "forward": [5, 3, 0, 1], "forward_marker_index": 3, "reverse": [1, 0, 3, 5], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 179, "events": [3, 0, 4, 4], "marker": 2, "forward": [3, 0, 4, 4, 2], "forward_marker_index": 4, "reverse": [2, 4, 4, 0, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 180, "events": [], "marker": 3, "forward": [3], "forward_marker_index": 0, "reverse": [3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 181, "events": [2, 5, 4, 3], "marker": 3, "forward": [2, 5, 4, 3, 3], "forward_marker_index": 4, "reverse": [3, 3, 4, 5, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 182, "events": [2, 5, 1, 1, 1, 0, 5], "marker": 4, "forward": [2, 5, 1, 1, 1, 0, 5, 4], "forward_marker_index": 7, "reverse": [4, 5, 0, 1, 1, 1, 5, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 183, "events": [2], "marker": 5, "forward": [2, 5], "forward_marker_index": 1, "reverse": [5, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 184, "events": [1, 5, 1], "marker": 4, "forward": [1, 5, 1, 4], "forward_marker_index": 3, "reverse": [4, 1, 5, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 185, "events": [3], "marker": 2, "forward": [3, 2], "forward_marker_index": 1, "reverse": [2, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 186, "events": [1, 1, 1, 2, 2, 0, 0, 3], "marker": 4, "forward": [1, 1, 1, 2, 2, 0, 0, 3, 4], "forward_marker_index": 8, "reverse": [4, 3, 0, 0, 2, 2, 1, 1, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 187, "events": [0, 4, 3], "marker": 3, "forward": [0, 4, 3, 3], "forward_marker_index": 3, "reverse": [3, 3, 4, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 188, "events": [2, 1, 0, 2, 2], "marker": 2, "forward": [2, 1, 0, 2, 2, 2], "forward_marker_index": 5, "reverse": [2, 2, 2, 0, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 189, "events": [4, 0, 3, 2, 4, 2, 4, 1], "marker": 3, "forward": [4, 0, 3, 2, 4, 2, 4, 1, 3], "forward_marker_index": 8, "reverse": [3, 1, 4, 2, 4, 2, 3, 0, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 190, "events": [1, 1, 0], "marker": 2, "forward": [1, 1, 0, 2], "forward_marker_index": 3, "reverse": [2, 0, 1, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 191, "events": [0], "marker": 4, "forward": [0, 4], "forward_marker_index": 1, "reverse": [4, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 192, "events": [3, 3, 1, 1, 0], "marker": 1, "forward": [3, 3, 1, 1, 0, 1], "forward_marker_index": 5, "reverse": [1, 0, 1, 1, 3, 3], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 193, "events": [1, 1, 3, 0, 3], "marker": 0, "forward": [1, 1, 3, 0, 3, 0], "forward_marker_index": 5, "reverse": [0, 3, 0, 3, 1, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 194, "events": [2, 1, 4, 0, 5, 3, 1, 3], "marker": 3, "forward": [2, 1, 4, 0, 5, 3, 1, 3, 3], "forward_marker_index": 8, "reverse": [3, 3, 1, 3, 5, 0, 4, 1, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 195, "events": [4, 2], "marker": 1, "forward": [4, 2, 1], "forward_marker_index": 2, "reverse": [1, 2, 4], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 196, "events": [0, 1, 5, 0, 5, 5], "marker": 1, "forward": [0, 1, 5, 0, 5, 5, 1], "forward_marker_index": 6, "reverse": [1, 5, 5, 0, 5, 1, 0], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 197, "events": [2, 0, 4, 0], "marker": 1, "forward": [2, 0, 4, 0, 1], "forward_marker_index": 4, "reverse": [1, 0, 4, 0, 2], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 198, "events": [1, 2, 5], "marker": 5, "forward": [1, 2, 5, 5], "forward_marker_index": 3, "reverse": [5, 5, 2, 1], "reverse_marker_index": 0, "status": "proved"}
+{"query_id": 199, "events": [3, 1], "marker": 4, "forward": [3, 1, 4], "forward_marker_index": 2, "reverse": [4, 1, 3], "reverse_marker_index": 0, "status": "proved"}
