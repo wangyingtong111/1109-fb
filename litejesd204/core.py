@@ -298,6 +298,8 @@ class LiteJESD204BCoreRX(Module):
         self.skew_overflows  = skew_overflows  = []
         self.lane_alignments = lane_alignments = []
         self.lane_realigns   = lane_realigns   = []
+        # Per-lane ILAS reception diagnostics (one ILASDiagnostics per link, see link.py).
+        self.ilas_diag       = []
         for n, (phy, lane) in enumerate(zip(phys, transport.sink.flatten())):
             phy_cd = phy_clock_domain(self, phy, n, "rx")
 
@@ -347,6 +349,7 @@ class LiteJESD204BCoreRX(Module):
             lane_realign = Signal()
             lane_alignments.append(link.alignment)
             lane_realigns.append(lane_realign)
+            self.ilas_diag.append(link.ilas_diag)
             self.sync.jesd += [
                 If(~link.ready,
                     lane_realign.eq(0)
@@ -441,6 +444,20 @@ class LiteJESD204BCoreControl(Module, AutoCSR):
             self.skew_levels    = CSRStatus(32, description="Per-lane Skew FIFO levels, 8-bit per lane, lane0 in bits [7:0] (``RX only``).")
             self.skew_overflows = CSRStatus(8,  description="Per-lane sticky Skew FIFO overflow flags, cleared on link resync (``RX only``).")
             self.lane_align     = CSRStatus(16, description="Per-lane byte alignment in bits [7:0] (2-bit per lane) and sticky realign flags in bits [11:8], cleared on link resync (``RX only``).")
+        # Per-lane ILAS reception diagnostics, indexed by `ilas_diag_lane` (the two results can be
+        # read in parallel and never gate the data path). Opt-in like the other per-lane CSRs.
+        if with_lane_status and hasattr(core, "ilas_diag"):
+            self.ilas_diag_lane = CSRStorage(2, description="Lane index selected by the ILAS diagnostics status registers (``RX only``).")
+            self.ilas_diag_status = CSRStatus(32, description=(
+                "Selected lane ILAS segment states, 2-bit per segment in bits [7:0] "
+                "(0 unknown/missing, 1 matched, 2 mismatch, 3 ordinary data only), "
+                "attempts in bits [15:8], epoch in bits [23:16], bit 24 capacity exhausted, "
+                "bit 25 last attempt complete, bit 26 last attempt valid (``RX only``)."))
+            self.ilas_diag_mismatch = CSRStatus(32, description=(
+                "Selected lane earliest ILAS mismatch: segment in bits [1:0], word position low "
+                "8 bits in [15:8], differing part in bits [17:16] (0 data, 1 control, 2 /R/ "
+                "start, 3 none). Segment 0 first mismatch part is in bits [23:22] and its word "
+                "low 8 bits are in bits [31:24] (``RX only``)."))
 
         # # #
 
@@ -470,5 +487,55 @@ class LiteJESD204BCoreControl(Module, AutoCSR):
                     self.specials += MultiReg(alignment, self.lane_align.status[2*n:2*(n + 1)])
                 for n, realign in enumerate(core.lane_realigns[:4]):
                     self.specials += MultiReg(realign, self.lane_align.status[8 + n])
+                # ILAS diagnostics: cross the selected lane's records to sys, then mux by lane in
+                # the sys domain. All source signals are static registers while software reads them,
+                # so MultiReg gives a consistent snapshot and the two CSRs read in parallel.
+                if hasattr(core, "ilas_diag") and hasattr(self, "ilas_diag_status"):
+                    n_lanes        = min(len(core.ilas_diag), 4)
+                    diag_status    = Signal(32)
+                    diag_mismatch  = Signal(32)
+                    lane_seg       = Array(Signal(8) for _ in range(n_lanes))
+                    lane_status    = Array(Signal(32) for _ in range(n_lanes))
+                    lane_mismatch  = Array(Signal(32) for _ in range(n_lanes))
+                    for n, diag in enumerate(core.ilas_diag[:4]):
+                        self.comb += [
+                            lane_seg[n].eq(Cat(*diag.segment_status)),
+                            lane_status[n].eq(Cat(
+                                lane_seg[n],
+                                diag.attempts,
+                                diag.epoch,
+                                diag.exhausted,
+                                diag.last_complete,
+                                diag.last_epoch_valid,
+                                C(0, 5),
+                            )),
+                            lane_mismatch[n].eq(Cat(
+                                # Earliest mismatch across the whole ILAS (low 18 bits, see CSR).
+                                diag.first_mismatch_segment,
+                                C(0, 6),
+                                diag.first_mismatch_word[0:8],
+                                diag.first_mismatch_part,
+                                C(0, 4),
+                                # Segment 0 first mismatch (low 8 word bits + part), bits [31:20].
+                                diag.mismatch_part[0],
+                                diag.mismatch_word[0][0:8],
+                            )),
+                        ]
+                    # Clamp the software index to the implemented lanes so an out-of-range select
+                    # reads the last lane instead of indexing past the array.
+                    sel = Signal(2)
+                    self.comb += If(self.ilas_diag_lane.storage >= n_lanes,
+                        sel.eq(n_lanes - 1),
+                    ).Else(
+                        sel.eq(self.ilas_diag_lane.storage),
+                    )
+                    self.comb += [
+                        diag_status.eq(lane_status[sel]),
+                        diag_mismatch.eq(lane_mismatch[sel]),
+                    ]
+                    self.specials += [
+                        MultiReg(diag_status,   self.ilas_diag_status.status),
+                        MultiReg(diag_mismatch, self.ilas_diag_mismatch.status),
+                    ]
         if hasattr(core, "ilas_check"):
             self.comb += core.ilas_check.eq(~self.control.fields.ilas_check_disable)

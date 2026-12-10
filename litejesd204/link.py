@@ -485,6 +485,227 @@ class ILASStartChecker(Module):
         ]
 
 
+# ILAS diagnostics ---------------------------------------------------------------------------------
+
+# Per-segment (multiframe) reception state.
+ILAS_DIAG_UNKNOWN  = 0b00 # No complete segment seen yet (missing segment).
+ILAS_DIAG_MATCH    = 0b01 # Every word of the segment was checked against its reference.
+ILAS_DIAG_MISMATCH = 0b10 # At least one word of the segment differed from its reference.
+ILAS_DIAG_DATA     = 0b11 # Only ordinary words seen, the segment never completed.
+
+# What part of the first mismatching word differed.
+ILAS_PART_DATA  = 0b00 # Data octets.
+ILAS_PART_CTRL  = 0b01 # Control (K) flags.
+ILAS_PART_START = 0b10 # Segment start marker (/R/ in octet 0, no other K flag).
+ILAS_PART_NONE  = 0b11 # No mismatch.
+
+
+class ILASDiagnostics(ILAS, Module):
+    """Per-lane ILAS reception diagnostics.
+
+    A pure observer of the aligned lane word during ILAS: it keeps its own reference lookup table
+    and word counter and never touches the data path or the link FSM. It records, per ILAS segment
+    (the four multiframes), the reception state and the position/part of the earliest mismatch, so a
+    maintenance port can attribute a difference to a specific lane, frame position and field.
+
+    All state is held in synchronous registers with explicit defaults (no latches). Each lane owns
+    one instance, so a failing or paused lane never blocks the diagnostics of the others.
+    """
+    def __init__(self, data_width, octets_per_frame, frames_per_multiframe, configuration_data,
+                 with_counter=True, max_attempts=255):
+        self.sink   = sink  = Record(link_layout(data_width))
+        self.active = Signal() # High while the link FSM receives an ILAS on this lane.
+
+        # # #
+
+        # Reference ILAS words (independent lookup table, the checker keeps its own).
+        ILAS.__init__(self, data_width, octets_per_frame, frames_per_multiframe, configuration_data,
+            with_counter)
+
+        # Per-segment (4 multiframes) reception state.
+        self.segment_status = [Signal(2, reset=ILAS_DIAG_UNKNOWN) for _ in range(4)]
+        # First mismatching word of each segment and the part that differed.
+        self.mismatch_word = [Signal(bits_for(len(self.data_words) - 1)) for _ in range(4)]
+        self.mismatch_part = [Signal(2, reset=ILAS_PART_NONE) for _ in range(4)]
+
+        # Earliest mismatch across the whole sequence (lowest segment, then lowest word).
+        self.first_mismatch_segment = Signal(2)
+        self.first_mismatch_word    = Signal(bits_for(len(self.data_words) - 1))
+        self.first_mismatch_part    = Signal(2, reset=ILAS_PART_NONE)
+
+        # Training bookkeeping.
+        self.epoch            = Signal(8)        # Bumped on every ILAS attempt, saturating.
+        self.attempts         = Signal(8)        # ILAS attempts seen, saturating at max_attempts.
+        self.exhausted        = Signal()         # Sticky: the attempt capacity has been reached.
+        self.last_complete    = Signal()         # Sticky: an attempt received all four segments.
+        self.last_epoch_valid = Signal()         # Sticky: the completed attempt matched fully.
+
+        data_lut  = Memory(data_width, len(self.data_words), init=self.data_words)
+        data_port = data_lut.get_port(async_read=True)
+        self.specials += data_lut, data_port
+
+        ctrl_lut  = Memory(data_width//8, len(self.ctrl_words), init=self.ctrl_words)
+        ctrl_port = ctrl_lut.get_port(async_read=True)
+        self.specials += ctrl_lut, ctrl_port
+
+        nwords            = len(self.data_words)
+        words_per_segment = nwords//4
+        offset_bits       = bits_for(words_per_segment - 1)
+
+        # Active edge detection and the position of the word compared this cycle. The lookup tables
+        # read combinationally in this toolchain, so the LUT output and `sink` describe the same
+        # cycle: while active, the word at `compare_index` on the lane is compared directly (no
+        # pipeline stage, hence no extra latency and no dropped last word). `position` is the only
+        # registered index; compare_index forces 0 on the first active cycle, so a retrain after a
+        # stopped attempt restarts at word 0 regardless of the stale position (single driver).
+        active_d      = Signal()
+        active_start  = Signal()
+        active_end    = Signal()
+        position      = Signal(max=nwords + 1)
+        compare_index = Signal(max=nwords + 1)
+        segment       = Signal(2)
+        offset        = Signal(offset_bits)
+        first_seen    = Signal() # A first (earliest) mismatch was latched this attempt.
+
+        self.comb += [
+            active_start.eq(self.active & ~active_d),
+            active_end.eq(active_d & ~self.active),
+            If(active_start,
+                compare_index.eq(0),
+            ).Else(
+                compare_index.eq(position),
+            ),
+            offset.eq(compare_index[0:offset_bits]),
+            segment.eq(compare_index[offset_bits:]),
+            data_port.adr.eq(compare_index),
+            ctrl_port.adr.eq(compare_index),
+        ]
+
+        data_mismatch  = Signal()
+        ctrl_mismatch  = Signal()
+        start_mismatch = Signal()
+        # Only the words of one ILAS belong to the comparison. active can stay high for an extra
+        # cycle around the FSM transition, and user data follows the sequence; both must be ignored.
+        in_window = Signal()
+        self.comb += in_window.eq(self.active & (compare_index < nwords))
+        self.comb += [
+            # Gated by active: while idle the position is held at 0 and the lane does not carry an
+            # ILAS, so the combinational comparison must not report a difference that the synchronous
+            # logic could latch on the active rising edge.
+            data_mismatch.eq(in_window & (sink.data != data_port.dat_r)),
+            ctrl_mismatch.eq(in_window & (sink.ctrl != ctrl_port.dat_r)),
+            # The first word of every segment starts with /R/ in octet 0. Only octet 0 is tested
+            # here: segment 1 also carries /Q/ in octet 1, so a full-word start check would reject a
+            # valid sequence. Other octets are covered by the data/ctrl LUT comparisons above.
+            start_mismatch.eq(in_window & (offset == 0) &
+                (~sink.ctrl[0] | (sink.data[0:8] != control_characters["R"]))),
+        ]
+
+        # Per-segment "a mismatch was already latched" flags, so only the earliest word is kept.
+        segment_error = [Signal() for _ in range(4)]
+
+        mismatch_part = Signal(2)
+        self.comb += [
+            If(start_mismatch,
+                mismatch_part.eq(ILAS_PART_START),
+            ).Elif(ctrl_mismatch,
+                mismatch_part.eq(ILAS_PART_CTRL),
+            ).Else(
+                mismatch_part.eq(ILAS_PART_DATA),
+            )
+        ]
+        any_mismatch = data_mismatch | ctrl_mismatch | start_mismatch
+
+        # End of a segment: last word of the segment while still active.
+        end_of_segment = Signal()
+        self.comb += end_of_segment.eq(offset == (words_per_segment - 1))
+
+        # Explicit defaults hold every register unless updated below (no latches).
+        self.sync += [
+            active_d.eq(self.active),
+            first_seen.eq(first_seen),
+            self.exhausted.eq(self.exhausted),
+            self.last_complete.eq(self.last_complete),
+            self.last_epoch_valid.eq(self.last_epoch_valid),
+            self.epoch.eq(self.epoch),
+            self.attempts.eq(self.attempts),
+        ]
+        for i in range(4):
+            self.sync += [
+                segment_error[i].eq(segment_error[i]),
+                self.segment_status[i].eq(self.segment_status[i]),
+                self.mismatch_word[i].eq(self.mismatch_word[i]),
+                self.mismatch_part[i].eq(self.mismatch_part[i]),
+            ]
+
+        # Rising edge of active: a new ILAS attempt starts. Clear the per-attempt observation and
+        # bump the bookkeeping; records of a previous (retrained) attempt are not carried over.
+        self.sync += If(active_start,
+            first_seen.eq(0),
+            self.first_mismatch_part.eq(ILAS_PART_NONE),
+            self.last_complete.eq(0),
+            self.last_epoch_valid.eq(0),
+            If(self.epoch != 255,
+                self.epoch.eq(self.epoch + 1),
+            ),
+            If(self.attempts < max_attempts,
+                self.attempts.eq(self.attempts + 1),
+            ).Else(
+                self.exhausted.eq(1),
+            ),
+            [seg.eq(ILAS_DIAG_UNKNOWN) for seg in self.segment_status],
+            [err.eq(0) for err in segment_error],
+            [part.eq(ILAS_PART_NONE) for part in self.mismatch_part],
+        )
+
+        # While inside the ILAS window: compare the word at compare_index, latch the earliest
+        # mismatch, close each segment at its last word and advance the index. Words past the
+        # sequence (extra active cycle or user data) leave every register untouched.
+        self.sync += If(in_window,
+            If(any_mismatch & ~first_seen,
+                first_seen.eq(1),
+                self.first_mismatch_segment.eq(segment),
+                self.first_mismatch_word.eq(compare_index),
+                self.first_mismatch_part.eq(mismatch_part),
+            ),
+            # Single driver for the registered index: 0 on the first window cycle, then advance.
+            If(active_start,
+                position.eq(1),
+            ).Else(
+                position.eq(compare_index + 1),
+            ),
+        )
+        for i in range(4):
+            self.sync += If(in_window & (segment == i),
+                If(any_mismatch & ~segment_error[i],
+                    segment_error[i].eq(1),
+                    self.mismatch_word[i].eq(compare_index),
+                    self.mismatch_part[i].eq(mismatch_part),
+                    self.segment_status[i].eq(ILAS_DIAG_MISMATCH),
+                ),
+                If(end_of_segment,
+                    If(segment_error[i] | any_mismatch,
+                        self.segment_status[i].eq(ILAS_DIAG_MISMATCH),
+                    ).Else(
+                        self.segment_status[i].eq(ILAS_DIAG_MATCH),
+                    ),
+                ),
+            )
+
+        # Falling edge of active: the attempt stopped. All four segments closed means the complete
+        # ILAS was observed and checked; a segment still UNKNOWN only saw ordinary words.
+        complete = Signal()
+        all_match = [s == ILAS_DIAG_MATCH for s in self.segment_status]
+        self.comb += complete.eq(all_match[0] & all_match[1] & all_match[2] & all_match[3])
+        self.sync += If(active_end,
+            self.last_complete.eq(complete),
+            self.last_epoch_valid.eq(complete),
+            [If(self.segment_status[i] == ILAS_DIAG_UNKNOWN,
+                    self.segment_status[i].eq(ILAS_DIAG_DATA)
+                ) for i in range(4)],
+        )
+
+
 @ResetInserter()
 class ILASChecker(ILAS, Module):
     """Initial Lane Alignment Sequence Checker
@@ -704,6 +925,14 @@ class LiteJESD204BLinkRX(Module):
             jesd_settings.get_configuration_data(n))
         self.submodules.ilas = ilas
 
+        # Per-lane ILAS diagnostics: a pure observer of the aligned word during ILAS, independent of
+        # the checker (it runs even when ilas_check is disabled) and of the data path/FSM decision.
+        ilas_diag = ILASDiagnostics(data_width,
+            jesd_settings.octets_per_lane,
+            jesd_settings.transport.k,
+            jesd_settings.get_configuration_data(n))
+        self.submodules.ilas_diag = ilas_diag
+
         # Datapath
         datapath = LiteJESD204BLinkRXDatapath(data_width,
             jesd_settings.octets_per_lane,
@@ -716,6 +945,7 @@ class LiteJESD204BLinkRX(Module):
             aligner.sink.eq(sink),
             cgs.sink.eq(aligner.source),
             ilas.sink.eq(aligner.source),
+            ilas_diag.sink.eq(aligner.source),
             datapath.sink.eq(aligner.source),
             self.alignment.eq(aligner.alignment),
             self.realign.eq(aligner.realign),
@@ -723,6 +953,12 @@ class LiteJESD204BLinkRX(Module):
 
         # FSM
         self.submodules.fsm = fsm = FSM(reset_state="RECEIVE-CGS")
+        # The /R/ word that opens the ILAS arrives one cycle before the FSM enters RECEIVE-ILAS (it
+        # is what moves ASSERT-SYNC to RECEIVE-ILAS), so observation starts on it and runs for the
+        # whole RECEIVE-ILAS. The diagnostics themselves only compare the first ILAS word count, so
+        # user data after the sequence is never checked against the lookup table.
+        self.comb += ilas_diag.active.eq(
+            fsm.ongoing("RECEIVE-ILAS") | (fsm.ongoing("ASSERT-SYNC") & ilas.start.valid))
         fsm.act("RECEIVE-CGS",
             self.align.eq(1),
             ilas.reset.eq(1),

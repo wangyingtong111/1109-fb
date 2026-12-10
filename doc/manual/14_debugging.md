@@ -79,6 +79,16 @@ field of `status` gives the level of lane 0 only. A TX core shows nothing for st
 8: the converter does the receiving, and its own status registers, read over its SPI port, give
 the same information on its side.
 
+When step 4 fails, the ILAS diagnostics localize the cause per lane. Write the lane number to
+`ilas_diag_lane`, then read `ilas_diag_status`: the low byte gives the state of each of the four
+multiframes (matched, mismatch, missing/unknown, or ordinary data only because the reader paused),
+and the upper bytes give the attempt count, epoch and the complete/valid/exhausted flags.
+`ilas_diag_mismatch` then gives the segment, word position and part (data, control flags or /R/
+start marker) of the earliest difference of that lane. Each lane is observed independently, so a
+lane already matched keeps its result while another lane is still waiting, and a report from an
+earlier training run is cleared on the next attempt. These registers also need
+`with_lane_status=True`.
+
 SYSREF has no register. The LMFC counter reloads on each rising edge of SYSREF; without SYSREF it
 free-runs, and the cores start, but with a latency that changes from one start to the next.
 A capture of `jref` and of the `zero` strobe of the LMFC ([LiteScope probes](#debug-litescope))
