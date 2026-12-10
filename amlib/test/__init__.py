@@ -9,7 +9,16 @@ import functools
 
 from amaranth import Elaboratable
 from amaranth.sim import Simulator
-from amaranth.compat import Module as CompatModule, run_simulation as compat_run_simulation
+
+try:
+    from amaranth.compat import Module as CompatModule, run_simulation as compat_run_simulation
+except ImportError:  # Amaranth >= 0.5 removed the legacy compatibility layer.
+    class CompatModule:
+        """Stand-in base for legacy Migen-style testbenches."""
+
+    def compat_run_simulation(*args, **kwargs):
+        raise RuntimeError("amaranth.compat is required for legacy simulation tests")
+
 
 from .utils import GatewareTestCase, sync_test_case
 

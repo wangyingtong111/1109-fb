@@ -69,3 +69,4 @@ This library contains:
   * linear feedback shift register (LFSR)
   * NRZI encoder
   * shift register
+  * candidate/provenance transactional queue
