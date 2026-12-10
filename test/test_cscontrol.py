@@ -83,3 +83,108 @@ class TestLiteSPICSControl(unittest.TestCase):
             self.assertEqual((yield dut.pads.cs_n), 0b10)
 
         run_simulation(dut, generator())
+
+    def test_each_device_keeps_its_own_cooldown(self):
+        # The two devices have independent timers: re-selecting device 0 waits, but a request to
+        # device 1 issued in the middle of that wait is accepted immediately and does not inherit
+        # device 0's remaining cooldown.
+        dut = _LiteSPICSControlDUT(cs_delay=4)
+
+        def generator():
+            # Complete a transfer on device 0.
+            yield dut.cs.eq(0b01)
+            for _ in range(6):
+                yield
+            yield dut.cs.eq(0)
+            yield
+
+            # Re-request device 0 too early: still deselected.
+            yield dut.cs.eq(0b01)
+            yield
+            self.assertEqual((yield dut.pads.cs_n), 0b11)
+
+            # Switch to device 1 while device 0 is cooling down: accepted at once.
+            yield dut.cs.eq(0b10)
+            yield
+            self.assertEqual((yield dut.pads.cs_n), 0b01)
+            for _ in range(6):
+                yield
+                self.assertEqual((yield dut.pads.cs_n), 0b01)
+
+        run_simulation(dut, generator())
+
+    def test_cooldown_high_time_is_within_limit_plus_one(self):
+        cs_delay = 4
+        dut = _LiteSPICSControlDUT(cs_delay=cs_delay)
+        high_cycles = []
+
+        def generator():
+            yield dut.cs.eq(0b01)
+            for _ in range(6):
+                yield
+            yield dut.cs.eq(0)
+            yield  # one release cycle
+
+            # Re-request immediately and stay requesting; count the deselected (cs_n high) time.
+            yield dut.cs.eq(0b01)
+            high = 0
+            for _ in range(cs_delay + 3):
+                yield
+                if (yield dut.pads.cs_n) == 0b11:
+                    high += 1
+            high_cycles.append(high)
+            # The extra wait never exceeds the declared limit plus one system cycle, and the
+            # minimum cooldown is always honored.
+            self.assertGreaterEqual(high, cs_delay)
+            self.assertLessEqual(high, cs_delay + 1)
+
+        run_simulation(dut, generator())
+
+    def test_continuous_same_device_request_is_not_interrupted(self):
+        # An already-legal, continuously held selection keeps the original timing: the physical
+        # chip-select stays asserted for the whole transfer without any extra de-assertion.
+        dut = _LiteSPICSControlDUT(cs_delay=4)
+
+        def generator():
+            yield dut.cs.eq(0b01)
+            for _ in range(12):
+                yield
+                self.assertEqual((yield dut.pads.cs_n), 0b10)
+
+        run_simulation(dut, generator())
+
+    def test_physical_chip_selects_never_overlap(self):
+        dut = _LiteSPICSControlDUT(cs_delay=4)
+
+        def generator():
+            sequence = [0b01, 0b10, 0b11, 0b00, 0b10, 0b01, 0b00, 0b01]
+            for value in sequence:
+                yield dut.cs.eq(value)
+                yield
+                cs_n = yield dut.pads.cs_n
+                # Active-low, one-hot: at most one physical chip-select may be low at any time.
+                self.assertIn(cs_n, (0b11, 0b10, 0b01))
+
+        run_simulation(dut, generator())
+
+    def test_withdrawn_unaccepted_request_leaves_no_selection(self):
+        dut = _LiteSPICSControlDUT(cs_delay=4)
+
+        def generator():
+            # Complete a device 0 transfer.
+            yield dut.cs.eq(0b01)
+            for _ in range(6):
+                yield
+            yield dut.cs.eq(0)
+            yield
+
+            # Re-request device 0 during its cooldown, then withdraw before it is accepted.
+            yield dut.cs.eq(0b01)
+            yield
+            self.assertEqual((yield dut.pads.cs_n), 0b11)
+            yield dut.cs.eq(0)
+            for _ in range(8):
+                yield
+                self.assertEqual((yield dut.pads.cs_n), 0b11)
+
+        run_simulation(dut, generator())
