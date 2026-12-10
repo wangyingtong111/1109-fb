@@ -23,4 +23,5 @@ The Amaranth standard library is separate from the Amaranth language: everything
    stdlib/io
    stdlib/cdc
    stdlib/fifo
+   stdlib/interval
    stdlib/crc
