@@ -126,6 +126,11 @@ interacting with the symbol table. There are other special sections
 the same file) and `RelocationSection` (in
 `elftools/elf/relocation.py`).
 
+`SHT_NOBITS` sections have a declared size and address but no file bytes.
+The [runtime memory guide](runtime-memory.md) shows how to combine their
+static headers with core-dump or debugger observations without confusing an
+unobserved range with a value that was really read as zero.
+
 ### ELF segments
 
 Similarly to sections, an ELF segment has a class in **pyelftools** to

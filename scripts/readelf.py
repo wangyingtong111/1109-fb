@@ -151,6 +151,10 @@ class ReadElf:
         self.elffile = ELFFile(file)
         self.output = output
 
+    def attach_runtime_memory(self, memory: object) -> None:
+        """Attach a runtime memory source for SHT_NOBITS section dumps."""
+        self.elffile.memory = memory
+
     def display_file_header(self) -> None:
         """ Display the ELF file header
         """
@@ -870,7 +874,10 @@ class ReadElf:
             # in tests, we comply with that behavior.
             sys.stderr.write(f'readelf: Warning: Section \'{section_spec}\' was not dumped because it does not exist!\n')
             return
-        if section['sh_type'] == 'SHT_NOBITS' or not (data := section.data()):
+        if section['sh_type'] == 'SHT_NOBITS' and self.elffile.memory is None:
+            self._emitline(f"Section '{section_spec}' has no data to dump.")
+            return
+        if not (data := section.data()):
             self._emitline(f"Section '{section_spec}' has no data to dump.")
             return
 
@@ -916,7 +923,7 @@ class ReadElf:
             # in tests, we comply with that behavior.
             sys.stderr.write(f'readelf.py: Warning: Section \'{section_spec}\' was not dumped because it does not exist!\n')
             return
-        if section['sh_type'] == 'SHT_NOBITS':
+        if section['sh_type'] == 'SHT_NOBITS' and self.elffile.memory is None:
             self._emitline(f"\nSection '{section_spec}' has no data to dump.")
             return
 
@@ -1926,6 +1933,15 @@ def main(stream: IO[str] | None = None) -> None:
                            action='store_true', dest='show_traceback',
                            help='Dump the Python traceback on ELFError'
                                 ' exceptions from elftools')
+    argparser.add_argument('--core',
+                           action='append', default=[], dest='runtime_cores',
+                           metavar='<core-file>',
+                           help='Supply runtime bytes from a core dump when '
+                                'dumping SHT_NOBITS sections (repeatable)')
+    argparser.add_argument('--runtime',
+                           action='append', default=[], dest='runtime_maps',
+                           metavar='<id>=<file>',
+                           help='Supply runtime memory for SHT_NOBITS dumps')
 
     args = argparser.parse_args()
 
@@ -1945,6 +1961,25 @@ def main(stream: IO[str] | None = None) -> None:
     with open(args.file, 'rb') as file:
         try:
             readelf = ReadElf(file, output)
+            runtime_sources = list(args.runtime_maps) + list(args.runtime_cores)
+            if runtime_sources:
+                from elftools.elf.runtime import RuntimeMemory
+                source = runtime_sources[0]
+                if '=' in source:
+                    source = source.split('=', 1)[1]
+                address = None
+                head, separator, tail = source.rpartition('@')
+                if separator and head:
+                    try:
+                        address = int(tail, 0)
+                    except ValueError:
+                        pass
+                if address is None:
+                    readelf.attach_runtime_memory(
+                        RuntimeMemory.from_core(source))
+                else:
+                    readelf.attach_runtime_memory(
+                        RuntimeMemory.from_raw(head, address))
             if do_file_header:
                 readelf.display_file_header()
             if do_section_header:

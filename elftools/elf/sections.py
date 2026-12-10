@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from .elffile import ELFFile
+    from .runtime import RuntimeMemory, SectionEvidence
     from .structs import ELFStructs
 
 # Fixed Elf_Sym layout per (elfclass, little_endian), matching the construct
@@ -118,12 +119,45 @@ class Section:
         """
         return self._decompressed_align
 
-    def data(self) -> bytes:
+    @overload
+    def data(self) -> bytes: ...
+    @overload
+    def data(self, memory: RuntimeMemory | None = None, *,
+             runtime: RuntimeMemory | None = None,
+             core: RuntimeMemory | None = None) -> bytes | None: ...
+    def data(self, memory: RuntimeMemory | None = None, *,
+             runtime: RuntimeMemory | None = None,
+             core: RuntimeMemory | None = None) -> bytes | None:
         """ The section data from the file.
 
         Note that data is decompressed if the stored section data is
         compressed.
+
+        By default this preserves the historical behavior for SHT_NOBITS
+        sections: they return a zero-filled buffer because they occupy
+        memory but have no file bytes.
+
+        When ``memory`` is passed (or when the owning ELFFile was constructed
+        with a runtime memory view), runtime observations are overlaid on the
+        file bytes.  For SHT_NOBITS sections only captured bytes are returned;
+        if any part of the section was not observed, ``None`` is returned
+        rather than synthesizing zeroes.
         """
+        runtime_memory = memory
+        if runtime_memory is None:
+            runtime_memory = runtime if runtime is not None else core
+        if runtime_memory is None:
+            runtime_memory = getattr(self.elffile, 'memory', None)
+        if runtime_memory is not None:
+            # Local import avoids a module cycle: runtime imports Section only
+            # for type checking.
+            from .runtime import RuntimeView
+            return RuntimeView(self.elffile, runtime_memory).section_data(self)
+
+        return self._read_file_data()
+
+    def _read_file_data(self) -> bytes:
+        """Return the bytes stored in the file, using historical NOBITS rules."""
         # If this section is NOBITS, there is no data. provide a dummy answer
         if self.header['sh_type'] == 'SHT_NOBITS':
             try:
@@ -165,6 +199,97 @@ class Section:
             result = stream_read(self.stream, self['sh_offset'], self._decompressed_size)
 
         return result
+
+    def get_data(self, memory: RuntimeMemory | None = None, *,
+                 runtime: RuntimeMemory | None = None,
+                 core: RuntimeMemory | None = None) -> bytes | None:
+        """Alias for :meth:`data`."""
+        return self.data(memory, runtime=runtime, core=core)
+
+    @property
+    def is_nobits(self) -> bool:
+        """Whether this section is SHT_NOBITS (occupies memory, not the file)."""
+        return self.header['sh_type'] == 'SHT_NOBITS'
+
+    nobits = is_nobits
+
+    @property
+    def has_file_data(self) -> bool:
+        """Whether the section has a byte range in the ELF file."""
+        return self.header['sh_type'] not in ('SHT_NOBITS', 'SHT_NULL')
+
+    @property
+    def runtime_memory(self) -> RuntimeMemory | None:
+        """The runtime memory view attached to the owning ELFFile, if any."""
+        return getattr(self.elffile, 'memory', None)
+
+    def file_data(self) -> bytes:
+        """Return only the bytes that physically exist in the ELF file.
+
+        SHT_NOBITS and SHT_NULL sections return an empty buffer.  Runtime
+        observations are never synthesized here; use :meth:`runtime_data` or
+        :meth:`evidence` for those.
+        """
+        if not self.has_file_data:
+            return b''
+        return self._read_file_data()
+
+    file_bytes = file_data
+    get_file_data = file_data
+
+    def runtime_data(
+        self,
+        memory: RuntimeMemory | None = None,
+        *,
+        runtime: RuntimeMemory | None = None,
+        core: RuntimeMemory | None = None,
+    ) -> bytes | None:
+        """Return captured runtime bytes, or None if the range is unobserved."""
+        runtime_memory = memory
+        if runtime_memory is None:
+            runtime_memory = runtime if runtime is not None else core
+        if runtime_memory is None:
+            runtime_memory = getattr(self.elffile, 'memory', None)
+        if runtime_memory is None:
+            return None
+        from .runtime import RuntimeMemory
+        runtime_memory = RuntimeMemory.coerce(runtime_memory)
+        if runtime_memory is None:
+            return None
+        return runtime_memory.read(self['sh_addr'], self.data_size)
+
+    data_from_memory = runtime_data
+    data_from_core = runtime_data
+    runtime_bytes = runtime_data
+    get_runtime_data = runtime_data
+
+    def evidence(
+        self,
+        memory: RuntimeMemory | None = None,
+        *,
+        include_file_data: bool = False,
+        runtime: RuntimeMemory | None = None,
+        core: RuntimeMemory | None = None,
+    ) -> SectionEvidence:
+        """Describe both the file facts and the runtime evidence for this section."""
+        if memory is None:
+            memory = runtime if runtime is not None else core
+        from .runtime import RuntimeView
+        return RuntimeView(self.elffile, memory).section_evidence(
+            self, include_file_data=include_file_data)
+
+    def snapshot(
+        self,
+        memory: RuntimeMemory | None = None,
+        *,
+        include_file_data: bool = False,
+        runtime: RuntimeMemory | None = None,
+        core: RuntimeMemory | None = None,
+    ) -> SectionEvidence:
+        """Alias for :meth:`evidence`."""
+        return self.evidence(
+            memory, include_file_data=include_file_data,
+            runtime=runtime, core=core)
 
     def is_null(self) -> bool:
         """ Is this a null section?

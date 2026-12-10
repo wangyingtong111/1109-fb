@@ -110,6 +110,30 @@ class Segment:
                 secoffset - poffset + section['sh_size'] <= self['p_filesz'] and
                 (self['p_filesz'] == 0 or secoffset - poffset <= self['p_filesz'] - 1))
 
+    def file_range(self) -> MemoryRange:
+        """The range of this segment that has bytes in the file."""
+        from .runtime import MemoryRange
+        return MemoryRange(self['p_vaddr'], self['p_filesz'])
+
+    def memory_range(self) -> MemoryRange:
+        """The full runtime range occupied by this segment."""
+        from .runtime import MemoryRange
+        return MemoryRange(self['p_vaddr'], self['p_memsz'])
+
+    def runtime_only_range(self) -> MemoryRange | None:
+        """The tail of the segment that exists only in memory.
+
+        This is where SHT_NOBITS data such as .bss lives.  A zero-length
+        result means the segment has no runtime-only tail.
+        """
+        file_size = self['p_filesz']
+        memory_size = self['p_memsz']
+        if memory_size <= file_size:
+            return None
+        from .runtime import MemoryRange
+        return MemoryRange(self['p_vaddr'] + file_size,
+                           memory_size - file_size)
+
 
 class InterpSegment(Segment):
     """ INTERP segment. Knows how to obtain the path to the interpreter used

@@ -48,6 +48,13 @@ if TYPE_CHECKING:
     from typing import Self
 
     from ..construct.lib.container import Container
+    from .runtime import (
+        MemoryRange,
+        MemoryRead,
+        RuntimeMemory,
+        RuntimeView,
+        SectionEvidence,
+    )
 
 
 class ELFFile:
@@ -87,7 +94,21 @@ class ELFFile:
         self,
         stream: IO[bytes],
         stream_loader: Callable[[str], IO[bytes]] | None = None,
+        *,
+        memory: RuntimeMemory | None = None,
+        load_time: float | None = None,
+        runtime: RuntimeMemory | None = None,
+        core: RuntimeMemory | None = None,
     ) -> None:
+        if (memory is None and runtime is None and core is None and
+                stream_loader is not None and not callable(stream_loader)):
+            # Older call sites sometimes passed a memory/core source in the
+            # second positional slot.  Keep that working without changing the
+            # documented stream_loader calling convention.
+            memory = stream_loader  # type: ignore[assignment]
+            stream_loader = None
+        if memory is None:
+            memory = runtime if runtime is not None else core
         self.stream = stream
         self.stream.seek(0, io.SEEK_END)
         self.stream_len = self.stream.tell()
@@ -107,16 +128,57 @@ class ELFFile:
         self.e_ident_raw = self.stream.read(16)
 
         self.stream_loader = stream_loader
+        if memory is not None:
+            from .runtime import RuntimeMemory
+            memory = RuntimeMemory.coerce(memory, load_time=load_time)
+        self.memory = memory
+        self.load_time = (load_time if load_time is not None
+                          else getattr(memory, 'load_time', None))
+
+    @property
+    def runtime_memory(self) -> RuntimeMemory | None:
+        """The runtime memory view attached to this ELF file, if any."""
+        return self.memory
+
+    @runtime_memory.setter
+    def runtime_memory(self, value: RuntimeMemory | None) -> None:
+        from .runtime import RuntimeMemory
+        self.memory = RuntimeMemory.coerce(
+            value, load_time=getattr(self, 'load_time', None))
+
+    @property
+    def runtime(self) -> RuntimeMemory | None:
+        """Alias for :attr:`runtime_memory`."""
+        return self.memory
+
+    @runtime.setter
+    def runtime(self, value: RuntimeMemory | None) -> None:
+        self.runtime_memory = value
 
     @classmethod
-    def load_from_path(cls, path: str | bytes) -> ELFFile:
+    def load_from_path(
+        cls,
+        path: str | bytes,
+        *,
+        memory: RuntimeMemory | None = None,
+        load_time: float | None = None,
+        runtime: RuntimeMemory | None = None,
+        core: RuntimeMemory | None = None,
+    ) -> ELFFile:
         """Takes a local filesystem path accepted by open(), and returns an
         ELFFile from it, setting up a stream_loader that resolves linked files
         using normalized string paths relative to the original file.
         """
         # The returned ELFFile owns this stream for its own lifetime.
         stream = open(path, 'rb')  # noqa: SIM115
-        return ELFFile(stream, ELFFile.make_relative_loader(os.fsdecode(path)))
+        return ELFFile(
+            stream,
+            ELFFile.make_relative_loader(os.fsdecode(path)),
+            memory=memory,
+            load_time=load_time,
+            runtime=runtime,
+            core=core,
+        )
 
     @staticmethod
     def make_relative_loader(base_path: str) -> Callable[[str], IO[bytes]]:
@@ -146,6 +208,21 @@ class ELFFile:
 
             return open(rel_path, 'rb')
         return loader
+
+    @classmethod
+    def load_memory(
+        cls,
+        source: object,
+        *,
+        load_time: float | None = None,
+        captured_at: float | None = None,
+    ) -> RuntimeMemory | None:
+        """Load runtime memory from a core file, mapping, or reader object."""
+        from .runtime import RuntimeMemory
+        return RuntimeMemory.coerce(
+            source, load_time=load_time, captured_at=captured_at)
+
+    load_runtime_memory = load_memory
 
     def num_sections(self) -> int:
         """ Number of sections in the file
@@ -273,6 +350,84 @@ class ELFFile:
             if (start >= seg['p_vaddr'] and
                 end <= seg['p_vaddr'] + seg['p_filesz']):
                 yield start - seg['p_vaddr'] + seg['p_offset']
+
+    def runtime_view(
+        self,
+        memory: RuntimeMemory | None = None,
+    ) -> RuntimeView:
+        """Return a view that overlays runtime memory on this ELF file.
+
+        The view is lazy: it does not copy the ELF image.  If ``memory`` is
+        omitted the memory view attached to this ELFFile is used.
+        """
+        from .runtime import RuntimeView
+        return RuntimeView(self, memory)
+
+    def iter_runtime_only_ranges(self) -> Iterator[MemoryRange]:
+        """Yield the memory-only tails of PT_LOAD segments.
+
+        These ranges exist in the runtime image but have no bytes in the ELF
+        file.  They are a segment-level view of the same fact that SHT_NOBITS
+        expresses at section level.
+        """
+        for segment in self.iter_segments('PT_LOAD'):
+            tail = segment.runtime_only_range()
+            if tail is not None and tail.size:
+                yield tail
+
+    def get_section_evidence(
+        self,
+        section: Section | str,
+        memory: RuntimeMemory | None = None,
+        *,
+        include_file_data: bool = False,
+        runtime: RuntimeMemory | None = None,
+        core: RuntimeMemory | None = None,
+    ) -> SectionEvidence:
+        """Return file facts and runtime observations for a section."""
+        if memory is None:
+            memory = runtime if runtime is not None else core
+        return self.runtime_view(memory).section_evidence(
+            section, include_file_data=include_file_data)
+
+    def get_section_data(
+        self,
+        section: Section | str,
+        memory: RuntimeMemory | None = None,
+        *,
+        runtime: RuntimeMemory | None = None,
+        core: RuntimeMemory | None = None,
+    ) -> bytes | None:
+        """Return section bytes with observed runtime values overlaid."""
+        if memory is None:
+            memory = runtime if runtime is not None else core
+        return self.runtime_view(memory).section_data(section)
+
+    def get_runtime_section_data(
+        self,
+        section: Section | str,
+        memory: RuntimeMemory | None = None,
+        *,
+        runtime: RuntimeMemory | None = None,
+        core: RuntimeMemory | None = None,
+    ) -> bytes | None:
+        """Alias for :meth:`get_section_data`."""
+        return self.get_section_data(
+            section, memory, runtime=runtime, core=core)
+
+    def read_memory(self, address: int, size: int) -> bytes | None:
+        """Read runtime bytes, returning None when any byte was unobserved."""
+        if self.memory is None:
+            return None
+        return self.memory.read(address, size)
+
+    def read_memory_partial(self, address: int, size: int) -> MemoryRead | None:
+        """Read runtime bytes while retaining observed pieces and holes."""
+        if self.memory is None:
+            return None
+        return self.memory.read_partial(address, size)
+
+    read_virtual = read_memory
 
     def has_dwarf_info(self, strict: bool = False) -> bool:
         """ Check whether this file appears to have debugging information.
@@ -999,3 +1154,18 @@ class ELFFile:
         """
         # Vendor flag EF_PIC30_NO_PHANTOM_BYTE=0x80000000: clear means phantom bytes are present
         return self['e_machine'] == 'EM_DSPIC30F' and (self['e_flags'] & 0x80000000) == 0
+
+
+# Convenience re-exports.  Runtime helpers are also available from
+# elftools.elf.runtime; importing them here keeps existing ELFFile-centric
+# call sites simple.
+from .runtime import (  # noqa: E402,F401
+    MemoryRange,
+    RuntimeRun,
+    RuntimeMemory,
+    RuntimeView,
+    SectionEvidence,
+    WatchObservation,
+    WatchPoint,
+    WatchWindow,
+)
