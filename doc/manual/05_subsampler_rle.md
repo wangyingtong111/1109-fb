@@ -87,6 +87,11 @@ RUN stores at most one word per cycle. The pending value never waits longer than
 grows only on cycles that store nothing, so the register is free again when the next run ends. No
 sample is dropped.
 
+When the storage cannot take a word (its memory is full at the end of a capture), the output
+stalls: the word waits on the output, the input is held, and the run state (count, pending
+value) is frozen until the word is taken. A run interrupted by such a stall keeps its exact
+duration and the next segment still starts from its own first sample.
+
 RUN also emits a repeat word in two other cases. When the count reaches `rle_length - 1`, the
 word is stored and the sample of that cycle starts a new count. When the storage is one word from
 the capture length, the pending count is stored, so the end of a run is not lost when the capture

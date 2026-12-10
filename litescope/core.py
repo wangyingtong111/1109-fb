@@ -222,45 +222,71 @@ class _RLE(LiteXModule):
                 NextState("RUN")
             )
         )
-        # The probe stream does not stall (the Trigger always accepts samples): RUN consumes one
-        # sample per cycle and emits at most one word per cycle. A new value after a run gives
-        # two words (run, raw value): the raw value is emitted on the next cycle from Pending
-        # (a run only grows on cycles that emit nothing, so Pending is free when a run ends).
+        # RUN consumes one sample per cycle and emits at most one word per cycle. A new value
+        # after a run gives two words (run, raw value): the raw value is emitted on the next
+        # cycle from Pending (a run only grows on cycles that emit nothing, so Pending is free
+        # when a run ends). The storage applies backpressure when its memory fills: a word is
+        # only committed when Source.ready is set and the Sink is stalled while a word waits
+        # for the output. The run state (count, pending raw word) is held while stalled, so a
+        # run interrupted by a stall keeps its duration and the next segment starts from its
+        # own first sample.
         pending_valid = Signal()
+        run_continue  = Signal() # Sink sample continues the current run.
+        run_full      = Signal() # Run count at its maximum (a full run word is due).
+        run_flush     = Signal() # Flush of a non-empty run requested.
+        new_value     = Signal() # Sink sample starts a new run.
+        emitting      = Signal() # A word is presented on Source this cycle.
+        self.comb += [
+            run_continue.eq(sink.valid & (sink.data == last_data)),
+            run_full.eq(count == max_count),
+            run_flush.eq(self.flush & (count != 0)),
+            new_value.eq(sink.valid & (sink.data != last_data)),
+            emitting.eq(pending_valid | run_flush | new_value | (run_continue & run_full)),
+        ]
         fsm.act("RUN",
-            sink.ready.eq(1),
             If(~active_enable,
+                sink.ready.eq(1),
                 NextValue(count, 0),
                 NextValue(pending_valid, 0),
                 NextState("BYPASS")
-            ).Elif(self.flush & (count != 0),
-                emit_rle(),
-                NextValue(count, 0)
             ).Else(
+                # Word selection (one word per cycle, by priority): the pending raw word,
+                # the flushed partial run, the raw value starting a new run when no run
+                # word is pending, the full or ended run word.
                 If(pending_valid,
                     emit_raw(pending_data, pending_hit)
+                ).Elif(run_flush,
+                    emit_rle()
+                ).Elif(new_value & (count == 0),
+                    emit_raw(sink.data, sink.hit)
+                ).Elif((run_continue & run_full) | (new_value & (count != 0)),
+                    emit_rle()
                 ),
-                NextValue(pending_valid, 0),
-                If(sink.valid,
-                    If(sink.data == last_data,
-                        If(count == max_count,
-                            emit_rle(),
-                            NextValue(count, 1)
+                # The Sink advances when no word waits for the output or when the word
+                # is accepted; nothing changes while the output is stalled.
+                sink.ready.eq(~emitting | source.ready),
+                If(~emitting | source.ready,
+                    If(pending_valid,
+                        NextValue(pending_valid, 0)
+                    ),
+                    If(~pending_valid & run_flush,
+                        NextValue(count, 0)
+                    ),
+                    If(sink.valid,
+                        If(run_continue,
+                            If(run_full | (~pending_valid & run_flush),
+                                NextValue(count, 1)
+                            ).Else(
+                                NextValue(count, count + 1)
+                            )
                         ).Else(
-                            NextValue(count, count + 1)
-                        )
-                    ).Else(
-                        NextValue(last_data, sink.data),
-                        If((count != 0) | pending_valid,
-                            If(count != 0,
-                                emit_rle()
-                            ),
-                            NextValue(count, 0),
-                            NextValue(pending_data,  sink.data),
-                            NextValue(pending_hit,   sink.hit),
-                            NextValue(pending_valid, 1)
-                        ).Else(
-                            emit_raw(sink.data, sink.hit)
+                            NextValue(last_data, sink.data),
+                            If(pending_valid | run_flush | (count != 0),
+                                NextValue(count, 0),
+                                NextValue(pending_data,  sink.data),
+                                NextValue(pending_hit,   sink.hit),
+                                NextValue(pending_valid, 1)
+                            )
                         )
                     )
                 )

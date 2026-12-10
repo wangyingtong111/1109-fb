@@ -5,6 +5,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 import re
+import random
 import unittest
 import tempfile
 
@@ -13,6 +14,7 @@ from migen import *
 from litex.soc.interconnect import csr_bus
 
 from litescope import LiteScopeAnalyzer
+from litescope.core import _RLE
 from litescope.software.dump.common import DumpData
 
 
@@ -539,6 +541,93 @@ class TestAnalyzer(unittest.TestCase):
         self.assertEqual(dut.analyzer.data_width, 8)
         self.assertEqual(dut.analyzer.storage_width, 9)
         self.assertEqual(dut.data, list(range(dut.data[0], dut.data[0] + len(dut.data))))
+
+    def run_rle_backpressure(self, pattern, rle_length, stall_prob=0.3, seed=1, data_width=4):
+        # Drive the RLE directly, randomly stalling its output (the storage applies
+        # backpressure when its memory fills): the decoded stream must match the consumed
+        # samples exactly, whatever the stall pattern.
+        storage_width = max(data_width, bits_for(rle_length - 1)) + 1
+        dut = _RLE(data_width, storage_width, rle_length)
+        rng = random.Random(seed)
+        consumed = []
+        words = []
+        stall_cycles = [0]
+
+        def generator():
+            yield dut.enable.storage.eq(1)
+            yield dut.external_enable.eq(1)
+            yield dut.source.ready.eq(1)
+            yield dut.sink.valid.eq(1)
+            yield dut.sink.data.eq(0)
+            for i in range(8): # Let Enable cross into the scope domain.
+                yield
+            # Enter RUN on a hit.
+            yield dut.sink.data.eq(pattern[0])
+            yield dut.sink.hit.eq(1)
+            yield
+            yield dut.sink.hit.eq(0)
+            if (yield dut.source.valid) and (yield dut.source.ready):
+                words.append((yield dut.source.data))
+            if (yield dut.sink.ready):
+                consumed.append(pattern[0])
+            i = 1
+            while i < len(pattern):
+                yield dut.source.ready.eq(rng.random() >= stall_prob)
+                yield dut.sink.data.eq(pattern[i])
+                yield
+                if (yield dut.source.valid) and (yield dut.source.ready):
+                    words.append((yield dut.source.data))
+                if (yield dut.sink.ready):
+                    consumed.append(pattern[i])
+                    i += 1
+                else:
+                    stall_cycles[0] += 1
+            # Drain: flush the partial run.
+            yield dut.sink.valid.eq(0)
+            yield dut.flush.eq(1)
+            yield dut.source.ready.eq(1)
+            for i in range(16):
+                yield
+                if (yield dut.source.valid) and (yield dut.source.ready):
+                    words.append((yield dut.source.data))
+
+        run_simulation(dut, {"scope": [generator()]}, {"sys": 10, "scope": 10})
+        encoded = DumpData(storage_width)
+        encoded.extend(words)
+        return consumed, list(encoded.decode_rle(data_width=data_width)), stall_cycles[0]
+
+    def test_rle_backpressure_constant_runs(self):
+        # Long constant runs split in full run words: zero readback error on the sample
+        # count for both count widths, with the output randomly stalled.
+        for rle_length in (4, 8):
+            consumed, decoded, stalls = self.run_rle_backpressure([5]*200, rle_length)
+            self.assertGreater(stalls, 0)
+            self.assertEqual(decoded, consumed, msg=f"rle_length={rle_length}")
+
+    def test_rle_backpressure_mixed_runs(self):
+        rng = random.Random(42)
+        pattern = []
+        for k in range(40):
+            pattern += [k % 4]*rng.choice([1, 2, 3, 7, 8, 9, 15, 16, 17])
+        for rle_length in (4, 8):
+            consumed, decoded, _ = self.run_rle_backpressure(pattern, rle_length)
+            self.assertEqual(decoded, consumed, msg=f"rle_length={rle_length}")
+
+    def test_rle_backpressure_change_at_count_boundary(self):
+        # A value change exactly when the run count reaches its maximum: the full run word
+        # and the new value must both be kept, in order.
+        for rle_length in (4, 8):
+            max_count = rle_length - 1
+            pattern = [1]*(max_count + 1) + [2]*3 + [3]*(2*rle_length + 1) + [1]*5
+            consumed, decoded, _ = self.run_rle_backpressure(pattern, rle_length)
+            self.assertEqual(decoded, consumed, msg=f"rle_length={rle_length}")
+
+    def test_rle_steady_state_one_sample_per_cycle(self):
+        # With the output never stalled, the encoder consumes one sample per cycle.
+        pattern = [0, 0, 0, 1, 2, 2, 3, 1, 1, 1, 1, 0]*8
+        consumed, decoded, stalls = self.run_rle_backpressure(pattern, 8, stall_prob=0.0)
+        self.assertEqual(stalls, 0)
+        self.assertEqual(decoded, consumed)
 
     def test_analyzer_done_drops_on_arming(self):
         # Done reads 0 from the arming on (also with a slower scope clock and Enable cleared
