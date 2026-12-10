@@ -1,0 +1,29 @@
+
+addrmap repro {
+    default regwidth = 32;
+    default accesswidth = 32;
+    default sw = rw;
+    default hw = na;
+
+    reg {
+        field {
+            sw = rw;
+            hw = na;
+        } value[31:0] = 0;
+    } data @ 0x00;
+
+    reg {
+        field {
+            sw = rw;
+            hw = na;
+            onread = rclr;
+        } consume[31:0] = 0xAAAAAAAA;
+    } side_effect @ 0x04;
+
+    reg {
+        field {
+            sw = r;
+            hw = na;
+        } constant[31:0] = 0x12345678;
+    } readonly_reg @ 0x08;
+};

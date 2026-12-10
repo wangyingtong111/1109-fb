@@ -22,7 +22,8 @@ logic axil_wvalid;
 logic [{{cpuif.data_width-1}}:0] axil_wdata;
 logic [{{cpuif.data_width_bytes-1}}:0] axil_wstrb;
 logic axil_aw_accept;
-logic axil_resp_acked;
+logic axil_rd_resp_ack;
+logic axil_wr_resp_ack;
 
 // Transaction request acceptance
 always_ff {{get_always_ff_event(cpuif.reset)}} begin
@@ -63,11 +64,21 @@ always_ff {{get_always_ff_event(cpuif.reset)}} begin
             axil_wstrb <= {{cpuif.signal("wstrb")}};
         end
 
-        // Keep track of in-flight transactions
-        if((axil_ar_accept || axil_aw_accept) && !axil_resp_acked) begin
-            axil_n_in_flight <= axil_n_in_flight + 1'b1;
-        end else if(!(axil_ar_accept || axil_aw_accept) && axil_resp_acked) begin
-            axil_n_in_flight <= axil_n_in_flight - 1'b1;
+        // Keep track of in-flight transactions. The read and write response
+        // channels can complete handshakes in the same cycle.
+        begin : in_flight_tracking
+            automatic logic [{{clog2(cpuif.max_outstanding+1)-1}}:0] next_n_in_flight;
+            next_n_in_flight = axil_n_in_flight;
+            if(axil_ar_accept || axil_aw_accept) begin
+                next_n_in_flight += 1'b1;
+            end
+            if(axil_rd_resp_ack) begin
+                next_n_in_flight -= 1'b1;
+            end
+            if(axil_wr_resp_ack) begin
+                next_n_in_flight -= 1'b1;
+            end
+            axil_n_in_flight <= next_n_in_flight;
         end
     end
 end
@@ -158,95 +169,76 @@ always_ff {{get_always_ff_event(cpuif.reset)}} begin
 end
 
 always_comb begin
-    axil_resp_acked = '0;
-    if({{cpuif.signal("rvalid")}} && {{cpuif.signal("rready")}}) axil_resp_acked = '1;
-    if({{cpuif.signal("bvalid")}} && {{cpuif.signal("bready")}}) axil_resp_acked = '1;
+    axil_rd_resp_ack = {{cpuif.signal("rvalid")}} && {{cpuif.signal("rready")}};
+    axil_wr_resp_ack = {{cpuif.signal("bvalid")}} && {{cpuif.signal("bready")}};
 end
 
 {%- else %}
-logic axil_resp_buffer_is_wr[{{roundup_pow2(cpuif.resp_buffer_size)}}];
-logic axil_resp_buffer_err[{{roundup_pow2(cpuif.resp_buffer_size)}}];
-logic [{{cpuif.data_width-1}}:0] axil_resp_buffer_rdata[{{roundup_pow2(cpuif.resp_buffer_size)}}];
-{%- if not is_pow2(cpuif.resp_buffer_size) %}
-// axil_resp_buffer is intentionally padded to the next power of two despite
-// only requiring {{cpuif.resp_buffer_size}} entries.
-// This is to avoid quirks in some tools that cannot handle indexing into a non-power-of-2 array.
-// Unused entries are expected to be optimized away
-{% endif %}
+{%- set resp_depth = roundup_pow2(cpuif.resp_buffer_size) %}
+{%- set resp_addr_width = clog2(resp_depth) %}
 
-logic [{{clog2(cpuif.resp_buffer_size)}}:0] axil_resp_wptr;
-logic [{{clog2(cpuif.resp_buffer_size)}}:0] axil_resp_rptr;
+// Keep read and write responses in separate ordered queues. This allows the
+// independent AXI R and B channels to complete without head-of-line blocking.
+logic [{{cpuif.data_width-1}}:0] axil_rd_resp_buffer_rdata[{{resp_depth}}];
+logic axil_rd_resp_buffer_err[{{resp_depth}}];
+logic axil_wr_resp_buffer_err[{{resp_depth}}];
+
+logic [{{resp_addr_width}}:0] axil_rd_resp_wptr;
+logic [{{resp_addr_width}}:0] axil_rd_resp_rptr;
+logic [{{resp_addr_width}}:0] axil_wr_resp_wptr;
+logic [{{resp_addr_width}}:0] axil_wr_resp_rptr;
 
 always_ff {{get_always_ff_event(cpuif.reset)}} begin
     if({{get_resetsignal(cpuif.reset)}}) begin
-        for(int i=0; i<{{cpuif.resp_buffer_size}}; i++) begin
-            axil_resp_buffer_is_wr[i] <= '0;
-            axil_resp_buffer_err[i] <= '0;
-            axil_resp_buffer_rdata[i] <= '0;
+        for(int i=0; i<{{resp_depth}}; i++) begin
+            axil_rd_resp_buffer_rdata[i] <= '0;
+            axil_rd_resp_buffer_err[i] <= '0;
+            axil_wr_resp_buffer_err[i] <= '0;
         end
-        axil_resp_wptr <= '0;
-        axil_resp_rptr <= '0;
+        axil_rd_resp_wptr <= '0;
+        axil_rd_resp_rptr <= '0;
+        axil_wr_resp_wptr <= '0;
+        axil_wr_resp_rptr <= '0;
     end else begin
-        // Store responses in buffer until AXI response channel accepts them
-        if(cpuif_rd_ack || cpuif_wr_ack) begin
-            if(cpuif_rd_ack) begin
-                axil_resp_buffer_is_wr[axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)-1}}:0]] <= '0;
-                axil_resp_buffer_err[axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)-1}}:0]] <= cpuif_rd_err;
-                axil_resp_buffer_rdata[axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)-1}}:0]] <= cpuif_rd_data;
-
-            end else if(cpuif_wr_ack) begin
-                axil_resp_buffer_is_wr[axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)-1}}:0]] <= '1;
-                axil_resp_buffer_err[axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)-1}}:0]] <= cpuif_wr_err;
-            end
-            {%- if is_pow2(cpuif.resp_buffer_size) %}
-            axil_resp_wptr <= axil_resp_wptr + 1'b1;
-            {%- else %}
-            if(axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)-1}}:0] == {{cpuif.resp_buffer_size-1}}) begin
-                axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)-1}}:0] <= '0;
-                axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)}}] <= ~axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)}}];
-            end else begin
-                axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)-1}}:0] <= axil_resp_wptr[{{clog2(cpuif.resp_buffer_size)-1}}:0] + 1'b1;
-            end
-            {%- endif %}
+        if(cpuif_rd_ack) begin
+            axil_rd_resp_buffer_err[axil_rd_resp_wptr[{{resp_addr_width-1}}:0]] <= cpuif_rd_err;
+            axil_rd_resp_buffer_rdata[axil_rd_resp_wptr[{{resp_addr_width-1}}:0]] <= cpuif_rd_data;
+            axil_rd_resp_wptr <= axil_rd_resp_wptr + 1'b1;
+        end
+        if(axil_rd_resp_ack) begin
+            axil_rd_resp_rptr <= axil_rd_resp_rptr + 1'b1;
         end
 
-        // Advance read pointer when acknowledged
-        if(axil_resp_acked) begin
-            {%- if is_pow2(cpuif.resp_buffer_size) %}
-            axil_resp_rptr <= axil_resp_rptr + 1'b1;
-            {%- else %}
-            if(axil_resp_rptr[{{clog2(cpuif.resp_buffer_size)-1}}:0] == {{cpuif.resp_buffer_size-1}}) begin
-                axil_resp_rptr[{{clog2(cpuif.resp_buffer_size)-1}}:0] <= '0;
-                axil_resp_rptr[{{clog2(cpuif.resp_buffer_size)}}] <= ~axil_resp_rptr[{{clog2(cpuif.resp_buffer_size)}}];
-            end else begin
-                axil_resp_rptr[{{clog2(cpuif.resp_buffer_size)-1}}:0] <= axil_resp_rptr[{{clog2(cpuif.resp_buffer_size)-1}}:0] + 1'b1;
-            end
-            {%- endif %}
+        if(cpuif_wr_ack) begin
+            axil_wr_resp_buffer_err[axil_wr_resp_wptr[{{resp_addr_width-1}}:0]] <= cpuif_wr_err;
+            axil_wr_resp_wptr <= axil_wr_resp_wptr + 1'b1;
+        end
+        if(axil_wr_resp_ack) begin
+            axil_wr_resp_rptr <= axil_wr_resp_rptr + 1'b1;
         end
     end
 end
 
 always_comb begin
-    axil_resp_acked = '0;
-    {{cpuif.signal("bvalid")}} = '0;
-    {{cpuif.signal("rvalid")}} = '0;
-    if(axil_resp_rptr != axil_resp_wptr) begin
-        if(axil_resp_buffer_is_wr[axil_resp_rptr[{{clog2(cpuif.resp_buffer_size)-1}}:0]]) begin
-            {{cpuif.signal("bvalid")}} = '1;
-            if({{cpuif.signal("bready")}}) axil_resp_acked = '1;
-        end else begin
-            {{cpuif.signal("rvalid")}} = '1;
-            if({{cpuif.signal("rready")}}) axil_resp_acked = '1;
-        end
+    {{cpuif.signal("rvalid")}} = (axil_rd_resp_rptr != axil_rd_resp_wptr);
+    {{cpuif.signal("bvalid")}} = (axil_wr_resp_rptr != axil_wr_resp_wptr);
+
+    {{cpuif.signal("rdata")}} = axil_rd_resp_buffer_rdata[axil_rd_resp_rptr[{{resp_addr_width-1}}:0]];
+    if((axil_rd_resp_rptr != axil_rd_resp_wptr) &&
+       axil_rd_resp_buffer_err[axil_rd_resp_rptr[{{resp_addr_width-1}}:0]]) begin
+        {{cpuif.signal("rresp")}} = 2'b10; // SLVERR
+    end else begin
+        {{cpuif.signal("rresp")}} = 2'b00; // OKAY
     end
 
-    {{cpuif.signal("rdata")}} = axil_resp_buffer_rdata[axil_resp_rptr[{{clog2(cpuif.resp_buffer_size)-1}}:0]];
-    if(axil_resp_buffer_err[axil_resp_rptr[{{clog2(cpuif.resp_buffer_size)-1}}:0]]) begin
-        {{cpuif.signal("bresp")}} = 2'b10;
-        {{cpuif.signal("rresp")}} = 2'b10;
+    if((axil_wr_resp_rptr != axil_wr_resp_wptr) &&
+       axil_wr_resp_buffer_err[axil_wr_resp_rptr[{{resp_addr_width-1}}:0]]) begin
+        {{cpuif.signal("bresp")}} = 2'b10; // SLVERR
     end else begin
-        {{cpuif.signal("bresp")}} = 2'b00;
-        {{cpuif.signal("rresp")}} = 2'b00;
+        {{cpuif.signal("bresp")}} = 2'b00; // OKAY
     end
 end
+
+assign axil_rd_resp_ack = {{cpuif.signal("rvalid")}} && {{cpuif.signal("rready")}};
+assign axil_wr_resp_ack = {{cpuif.signal("bvalid")}} && {{cpuif.signal("bready")}};
 {%- endif %}
