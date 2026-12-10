@@ -109,6 +109,7 @@ class LiteEthPHYGMII(LiteXModule):
     dw          = 8
     tx_clk_freq = 125e6
     rx_clk_freq = 125e6
+    tx_drain_cycles = 1 # Registered tx_en/tx_data output.
     def __init__(self, clock_pads, pads, with_hw_init_reset=True, model=False):
         self.model = model
         self.crg   = LiteEthPHYGMIICRG(clock_pads, pads, with_hw_init_reset, model=model)

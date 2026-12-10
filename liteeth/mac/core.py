@@ -206,7 +206,9 @@ class LiteEthMACCore(LiteXModule):
 
             def add_gap(self):
                 """Add inter-frame gap insertion in the PHY TX domain."""
-                tx_gap = gap.LiteEthMACGap(phy_dw, cycles=getattr(phy, "tx_gap_cycles", None))
+                tx_gap = gap.LiteEthMACGap(phy_dw,
+                    cycles = getattr(phy, "tx_gap_cycles", None),
+                    drain  = getattr(phy, "tx_drain_cycles", None))
                 tx_gap = self.to_cd(tx_gap, "eth_tx")
                 self.submodules += tx_gap
                 self.pipeline.append(tx_gap)

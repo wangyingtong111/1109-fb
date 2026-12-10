@@ -175,6 +175,7 @@ class LiteEthPHYGMIIMII(LiteXModule):
     dw          = 8
     tx_clk_freq = 125e6
     rx_clk_freq = 125e6
+    tx_drain_cycles = 2 # Inner GMII/MII output register plus the mode-selected pad register.
     def __init__(self, clock_pads, pads, clk_freq, with_hw_init_reset=True):
         # Note: we can use GMII CRG since it also handles tx clock pad used for MII
         self.mode_detection = LiteEthGMIIMIIModeDetection(clk_freq)

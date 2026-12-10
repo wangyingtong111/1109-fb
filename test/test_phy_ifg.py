@@ -15,15 +15,16 @@ from liteeth.common import *
 from liteeth.mac.gap import LiteEthMACGap
 
 from liteeth.phy.parallel.mii  import LiteEthPHYMII, LiteEthPHYMIITX
-from liteeth.phy.parallel.rmii import LiteEthPHYRMIITX
+from liteeth.phy.parallel.rmii import LiteEthPHYRMII, LiteEthPHYRMIITX
 
 # Helpers ------------------------------------------------------------------------------------------
 
-def measure_ifg_cycles(tx, pads, gap_cycles, speed=None, frame_length=8, cycles=6000):
+def measure_ifg_cycles(tx, pads, gap_cycles, drain_cycles=0, speed=None,
+    frame_length=8, cycles=6000):
     """Send two back-to-back frames through the MAC gap inserter and the PHY TX, return the
     number of cycles tx_en stays low between them."""
     dut = LiteXModule()
-    dut.gap = gap = LiteEthMACGap(dw=8, cycles=gap_cycles)
+    dut.gap = gap = LiteEthMACGap(dw=8, cycles=gap_cycles, drain=drain_cycles)
     dut.tx  = tx
     dut.comb += gap.source.connect(tx.sink)
 
@@ -60,7 +61,8 @@ class TestPHYIFG(unittest.TestCase):
         # MII: 4 bits per eth_tx cycle at 10Mbps and 100Mbps.
         pads   = Record([("tx_en", 1), ("tx_data", 4)])
         tx     = LiteEthPHYMIITX(pads)
-        cycles = measure_ifg_cycles(tx, pads, gap_cycles=LiteEthPHYMII.tx_gap_cycles)
+        cycles = measure_ifg_cycles(tx, pads, gap_cycles=LiteEthPHYMII.tx_gap_cycles,
+            drain_cycles=LiteEthPHYMII.tx_drain_cycles)
         self.assertGreaterEqual(4*cycles, self.ifg_bits)
 
     def test_rmii_ifg(self):
@@ -69,7 +71,8 @@ class TestPHYIFG(unittest.TestCase):
             with self.subTest(speed=["10Mbps", "100Mbps"][speed]):
                 pads   = Record([("tx_en", 1), ("tx_data", 2)])
                 tx     = LiteEthPHYRMIITX(pads, ClockSignal())
-                cycles = measure_ifg_cycles(tx, pads, gap_cycles=tx.gap_cycles, speed=speed)
+                cycles = measure_ifg_cycles(tx, pads, gap_cycles=tx.gap_cycles,
+                    drain_cycles=LiteEthPHYRMII.tx_drain_cycles, speed=speed)
                 self.assertGreaterEqual(cycles*bits_per_10_cycles, 10*self.ifg_bits)
 
 

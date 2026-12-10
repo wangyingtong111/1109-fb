@@ -90,6 +90,16 @@ Inter-frame gap insertion follows this FIFO, immediately before the PHY. A PHY
 with `integrated_ifg_inserter` owns the gap instead. Buffering after gap insertion
 would erase the idle cycles and is therefore invalid.
 
+The gap is anchored to the physical output rather than the upstream handshake. A
+PHY pipelines accepted words before they reach the pin (`tx_drain_cycles`), so the
+last accepted word is still being shifted onto the line after its source-side
+handshake. The gap inserter holds its counter during that drain and only counts
+genuine idle cycles, so in-flight content is never mistaken for inter-frame idle.
+The drain overlaps the gap window instead of extending it, keeping the source-side
+spacing and throughput unchanged while the on-wire gap stays at or above the
+standard minimum even under backpressure. The `draining`, `idle` and `gap`
+diagnostics are bounded and only assert while their boundary is actually defined.
+
 A PHY that cannot pause mid-frame requires an uninterrupted TX packet. Complete
 packet buffering provides that guarantee up to the configured maximum frame
 size; an upstream cut-through producer must otherwise guarantee the required

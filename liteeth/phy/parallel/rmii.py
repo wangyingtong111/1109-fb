@@ -267,6 +267,7 @@ class LiteEthPHYRMII(LiteXModule):
     dw          = 8
     tx_clk_freq = 50e6
     rx_clk_freq = 50e6
+    tx_drain_cycles = 2 # 8->2 converter tail plus the SDR tx_en/tx_data output register.
     def __init__(self, clock_pads, pads, refclk_cd="eth",
         with_hw_init_reset     = True,
         with_refclk_ddr_output = True):
