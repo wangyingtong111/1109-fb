@@ -96,6 +96,7 @@ class SDPHYR(LiteXModule):
 
         # Xfer starts when data == 0
         start = Signal()
+        self.start = start
         run   = Signal()
         self.comb += start.eq(pads_in_data == 0)
         self.sync += If(pads_in.valid, run.eq(start | run))
@@ -219,13 +220,23 @@ class SDPHYCMDW(LiteXModule):
 # SDCard PHY Command Read --------------------------------------------------------------------------
 
 class SDPHYCMDR(LiteXModule):
-    def __init__(self, sdpads_layout, sys_clk_freq, cmd_timeout, cmdw):
+    def __init__(self, sdpads_layout, sys_clk_freq, cmd_timeout, cmdw, dir_enable=None):
         self.pads_in  = pads_in  = stream.Endpoint(sdpads_layout)
         self.pads_out = pads_out = stream.Endpoint(sdpads_layout)
         self.sink     = sink     = stream.Endpoint([("cmd_type", 2), ("data_type", 2), ("length", 8)])
         self.source   = source   = stream.Endpoint([("data", 8), ("status", 3)])
 
         self.timeout  = CSRStorage(32, reset=int(cmd_timeout*sys_clk_freq))
+
+        # CMD line turn-around observer: tracks who owns CMD after a command frame. The level of
+        # CMD alone is ambiguous (idle and a driven frame end both sit high), so ownership is built
+        # from the reader FSM and the response start edge, not from a single sampled level. Disabled
+        # unless the cmd_dir_obs setting is set, leaving the default timing and data path untouched.
+        if dir_enable is None:
+            dir_enable = Signal(reset=1)
+        # 2-bit ownership value (SD_PHY_CMD_DIR_*), registered by the observer and exported to the
+        # SDPHY read-back register at the top level so it lands after the existing PHY CSRs.
+        self.dir_state = Signal(2)
 
         # # #
 
@@ -338,6 +349,36 @@ class SDPHYCMDR(LiteXModule):
             If(source.ready,
                 NextState("IDLE")
             )
+        )
+
+        # Turn-around observer. It only watches the reader and CMD: it never drives a pad and never
+        # gates the clock, so it adds no strobe to the command path and normal commands keep their
+        # card-clock timing. Reset while observation is disabled or while the reader is idle, so
+        # every command starts from a fresh HOST state and a new command never reuses a stale view.
+        self.dir_fsm = dir_fsm = ResetInserter()(FSM(reset_state="HOST"))
+        self.submodules += dir_fsm
+        self.comb += dir_fsm.reset.eq(~dir_enable | fsm.ongoing("IDLE"))
+        dir_fsm.act("HOST",
+            self.dir_state.eq(SD_PHY_CMD_DIR_HOST),
+            # The reader only leaves IDLE once the command writer is done, so the host has released
+            # CMD by the time WAIT is entered.
+            If(fsm.ongoing("WAIT"),
+                NextState("TURN")
+            )
+        )
+        dir_fsm.act("TURN",
+            self.dir_state.eq(SD_PHY_CMD_DIR_TURN),
+            # The response start bit (CMD sampled low by the receiver) means the card has taken
+            # over. A card that never drives keeps the window observable until the reader times out.
+            If(cmdr.start & pads_in.valid,
+                NextState("CARD")
+            )
+        )
+        dir_fsm.act("CARD",
+            self.dir_state.eq(SD_PHY_CMD_DIR_CARD),
+            # Held until the reader goes back to IDLE: a late or missing release is not reported as a
+            # completed reception, and the next command rebuilds the HOST/TURN/CARD sequence.
+            NextState("CARD")
         )
 
 # SDCard PHY Data Write ----------------------------------------------------------------------------
@@ -847,10 +888,14 @@ class SDPHY(LiteXModule):
 
         data_width = Signal(2)
 
+        # Turn-around observer enable; driven by the cmd_dir_obs field of `settings` below.
+        self.cmd_dir_enable = Signal()
+
         self.clocker = clocker = SDPHYClocker()
         self.init    = init    = SDPHYInit(sdpads_layout, with_reset=hasattr(pads, "rst"))
         self.cmdw    = cmdw    = SDPHYCMDW(sdpads_layout)
-        self.cmdr    = cmdr    = SDPHYCMDR(sdpads_layout, sys_clk_freq, cmd_timeout, cmdw)
+        self.cmdr    = cmdr    = SDPHYCMDR(sdpads_layout, sys_clk_freq, cmd_timeout, cmdw,
+                                           dir_enable=self.cmd_dir_enable)
         self.dataw   = dataw   = SDPHYDATAW(sdpads_layout, data_width, sys_clk_freq, write_timeout)
         self.datar   = datar   = SDPHYDATAR(sdpads_layout, data_width, sys_clk_freq, data_timeout)
 
@@ -864,14 +909,25 @@ class SDPHY(LiteXModule):
             description="Bus width of the data transfers: `0b00` 1-bit, `0b01` 4-bit, `0b10` 8-bit. " +
                 "A width the data pads do not support (support_4x/support_8x constants) " +
                 "falls back to 1-bit."),
+            CSRField("cmd_dir_obs", size=1, offset=2, reset=0, description="Enable the CMD line " +
+                "turn-around observer of the command reader (`cmd_dir`). 0: the observer is held in " +
+                "its reset state and the command path is unchanged; 1: `cmd_dir` reports host, " +
+                "turn-around window and card ownership after each command frame."),
         ])
 
         self.comb += data_width.eq(self.settings.fields.data_width)
+        self.comb += self.cmd_dir_enable.eq(self.settings.fields.cmd_dir_obs)
 
         # Write Timeout (declared after settings to keep the CSR layout of the existing drivers:
         # card_detect, clocker, init, cmdr, dataw status, datar, settings).
         self.dataw_timeout = CSRStorage(32, reset=int(write_timeout*sys_clk_freq))
         self.comb += dataw.timeout.eq(self.dataw_timeout.storage)
+
+        # CMD line turn-around read-back. Declared last so it appends after the existing PHY CSRs.
+        self.cmdr_cmd_dir = CSRStatus(2, description="CMD line ownership after a command frame: " +
+            "`0b00` host driving, `0b01` turn-around window (host released, card start bit not seen), " +
+            "`0b10` card driving its response. Stable while the cmd_dir_obs field of `settings` is 0.")
+        self.comb += self.cmdr_cmd_dir.status.eq(cmdr.dir_state)
 
         self.sdpads = sdpads = Record(sdpads_layout)
 

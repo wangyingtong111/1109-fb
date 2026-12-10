@@ -265,6 +265,154 @@ class TestPHY(unittest.TestCase):
         dut  = SDPHYCMDR(_sdpads_layout(4), 1e6, 5e-3, cmdw)
         run_simulation(dut, [stim_gen(dut), check_gen(dut)])
 
+    def _cmdr_dir_dut(self, cmd_timeout=5e-3, dir_enable=True):
+        cmdw = Module()
+        cmdw.done = 1
+        enable = Signal(reset=1 if dir_enable else 0)
+        dut    = SDPHYCMDR(_sdpads_layout(4), 1e6, cmd_timeout, cmdw, dir_enable=enable)
+        return dut, enable
+
+    def test_phycmdr_cmd_dir(self):
+        # After the frame the reader leaves IDLE (host released): HOST -> TURN, then the response
+        # start bit (CMD low) means the card took over: TURN -> CARD, held until IDLE -> back HOST.
+        dut, enable = self._cmdr_dir_dut()
+        observed    = []
+
+        def card_gen():
+            yield dut.pads_in.valid.eq(1)
+            #      ---s+0x55--0x00----0xff----0x00----
+            cmd = "---_-_-_-_-________--------________"
+            for c in cmd:
+                yield dut.pads_in.cmd.i.eq(c2bool(c))
+                yield
+
+        def check_gen():
+            yield dut.pads_out.ready.eq(1)
+            yield dut.sink.valid.eq(1)
+            yield dut.sink.length.eq(3)
+            yield dut.source.ready.eq(1)
+            yield
+            yield dut.sink.valid.eq(0) # One request only: do not re-arm the reader back in IDLE.
+            for _ in range(40):
+                value = yield dut.dir_state
+                observed.append(value)
+                yield
+            # Once the response is consumed the reader returns to IDLE and the observer to HOST.
+            for _ in range(24):
+                observed.append((yield dut.dir_state))
+                yield
+            observed.append((yield dut.dir_state))
+
+        run_simulation(dut, [card_gen(), check_gen()])
+        self.assertEqual(SD_PHY_CMD_DIR_TURN in observed, True)
+        self.assertEqual(SD_PHY_CMD_DIR_CARD in observed, True)
+        # The first observed state is HOST and the sequence is monotonic HOST -> TURN -> CARD -> HOST.
+        order = [v for i, v in enumerate(observed) if i == 0 or v != observed[i - 1]]
+        unique = []
+        for v in order:
+            if v not in unique:
+                unique.append(v)
+        self.assertEqual(unique, [SD_PHY_CMD_DIR_HOST, SD_PHY_CMD_DIR_TURN, SD_PHY_CMD_DIR_CARD])
+        self.assertEqual(observed[0], SD_PHY_CMD_DIR_HOST)
+        self.assertEqual(observed[-1], SD_PHY_CMD_DIR_HOST)
+
+    def test_phycmdr_cmd_dir_disabled(self):
+        # With the observer disabled, cmd_dir stays in its reset state regardless of the response.
+        dut, enable = self._cmdr_dir_dut(dir_enable=False)
+
+        def card_gen():
+            yield dut.pads_in.valid.eq(1)
+            cmd = "---_-_-_-_-________--------________"
+            for c in cmd:
+                yield dut.pads_in.cmd.i.eq(c2bool(c))
+                yield
+
+        def check_gen():
+            yield dut.pads_out.ready.eq(1)
+            yield dut.sink.valid.eq(1)
+            yield dut.sink.length.eq(3)
+            yield dut.source.ready.eq(1)
+            for _ in range(48):
+                self.assertEqual((yield dut.dir_state), SD_PHY_CMD_DIR_HOST)
+                yield
+
+        run_simulation(dut, [card_gen(), check_gen()])
+
+    def test_phycmdr_cmd_dir_turn_timeout(self):
+        # CMD stays high (no card start bit): the window stays TURN until the timeout, and the
+        # missing release is never reported as a completed reception (no CARD, reader -> TIMEOUT).
+        dut, enable = self._cmdr_dir_dut(cmd_timeout=20e-6) # 20 cycles timeout.
+        idle        = dut.fsm.ongoing("IDLE")
+        states      = []
+
+        def card_gen():
+            yield dut.pads_in.valid.eq(1)
+            yield dut.pads_in.cmd.i.eq(1) # Idle high the whole time.
+            for _ in range(80):
+                yield
+
+        def check_gen():
+            yield dut.pads_out.ready.eq(1)
+            yield dut.sink.valid.eq(1)
+            yield dut.sink.length.eq(3)
+            yield dut.source.ready.eq(1)
+            for _ in range(80):
+                states.append((yield dut.dir_state))
+                yield
+            # After the timeout the reader goes IDLE and the observer returns to HOST.
+            while not (yield idle):
+                yield
+            yield # One more clock for the synchronous observer reset to settle back to HOST.
+            states.append((yield dut.dir_state))
+
+        run_simulation(dut, [card_gen(), check_gen()])
+        self.assertIn(SD_PHY_CMD_DIR_TURN, states)
+        self.assertNotIn(SD_PHY_CMD_DIR_CARD, states)
+        self.assertEqual(states[-1], SD_PHY_CMD_DIR_HOST)
+
+    def test_phycmdr_cmd_dir_back_to_back(self):
+        # Two commands: each rebuilds HOST -> TURN -> CARD, the second never starts from the stale
+        # CARD state of the first.
+        dut, enable = self._cmdr_dir_dut()
+        idle        = dut.fsm.ongoing("IDLE")
+        order       = []
+
+        def card_gen():
+            yield dut.pads_in.valid.eq(1)
+            cmd = "---_-_-_-_-________--------________"
+            for _ in range(2):
+                for c in cmd:
+                    yield dut.pads_in.cmd.i.eq(c2bool(c))
+                    yield
+                for _ in range(8):
+                    yield dut.pads_in.cmd.i.eq(1)
+                    yield
+
+        def check_gen():
+            yield dut.pads_out.ready.eq(1)
+            yield dut.sink.length.eq(3)
+            yield dut.source.ready.eq(1)
+            for _ in range(2):
+                yield dut.sink.valid.eq(1)
+                yield
+                yield dut.sink.valid.eq(0)
+                seen_card = False
+                for _ in range(48):
+                    value = yield dut.dir_state
+                    if not order or order[-1] != value:
+                        order.append(value)
+                    if value == SD_PHY_CMD_DIR_CARD:
+                        seen_card = True
+                    if seen_card and (yield idle) and value == SD_PHY_CMD_DIR_HOST:
+                        break
+                    yield
+
+        run_simulation(dut, [card_gen(), check_gen()])
+        self.assertEqual(order, [
+            SD_PHY_CMD_DIR_HOST, SD_PHY_CMD_DIR_TURN, SD_PHY_CMD_DIR_CARD, SD_PHY_CMD_DIR_HOST,
+            SD_PHY_CMD_DIR_TURN, SD_PHY_CMD_DIR_CARD, SD_PHY_CMD_DIR_HOST,
+        ])
+
     def test_phycrc(self):
         pass
 
@@ -508,6 +656,7 @@ class TestSDPHYCSRLayout(unittest.TestCase):
             "datar_timeout",   # 0x14.
             "settings",        # 0x18.
             "dataw_timeout",   # 0x1c.
+            "cmdr_cmd_dir",    # 0x20.
         ])
 
 

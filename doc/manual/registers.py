@@ -56,6 +56,7 @@ DESCRIPTIONS = {
     ("sdcard_phy", "dataw_status")    : "CRC status tokens of the last write. See the fields below.",
     ("sdcard_phy", "dataw_timeout")   : "Write timeout in system clock cycles, for each block of a write: wait for the CRC status token and the end of the busy.",
     ("sdcard_phy", "datar_timeout")   : "Read timeout in system clock cycles, for each block of a read; it does not count while the PHY stops the card clock for back-pressure.",
+    ("sdcard_phy", "cmdr_cmd_dir")    : "CMD line ownership after a command frame: `0b00` host driving, `0b01` turn-around window (host released, card start bit not seen), `0b10` card driving its response. Stable while the cmd_dir_obs field of `settings` is 0.",
 }
 
 # Descriptions of the fields declared without one in the gateware. Keys: (bank, register, field).
@@ -64,6 +65,7 @@ FIELD_DESCRIPTIONS = {
     ("sdcard_phy", "dataw_status", "crc_error")   : "1: the card reported a CRC error on a block (token `101`).",
     ("sdcard_phy", "dataw_status", "write_error") : "1: the card reported a write error on a block (token `110`).",
     ("sdcard_phy", "settings", "data_width")      : "Bus width of the data transfers: `0b00` 1-bit, `0b01` 4-bit, `0b10` 8-bit.",
+    ("sdcard_phy", "settings", "cmd_dir_obs")     : "1: enable the CMD line turn-around observer of the command reader (`cmdr_cmd_dir`); 0 keeps it in reset and the command path unchanged.",
 }
 
 # Notes printed after the title of a bank family: what the register descriptions do not say.

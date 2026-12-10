@@ -53,3 +53,8 @@ SDCARD_TUNING_BLOCK = [
 SD_PHY_SPEED_1X = 0b00
 SD_PHY_SPEED_4X = 0b01
 SD_PHY_SPEED_8X = 0b10
+
+# CMD line direction, reported by the command reader turn-around observer (cmd_dir).
+SD_PHY_CMD_DIR_HOST = 0b00 # Host still owns CMD: command frame driven, card not yet taking over.
+SD_PHY_CMD_DIR_TURN = 0b01 # Turn-around window: host driver released, card start bit not seen.
+SD_PHY_CMD_DIR_CARD = 0b10 # Card owns CMD: its response start bit has been observed.

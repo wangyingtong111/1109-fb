@@ -57,8 +57,9 @@ Bank `sdcard_phy`.
 | `cmdr_timeout` | `0x000c` | 32 | rw | Response timeout in system clock cycles: wait for the start bit, the response bytes and the busy of an R1b. Reset `0x5f5e100`. |
 | `dataw_status` | `0x0010` | 3 | ro | CRC status tokens of the last write, summed over its blocks (cleared when a write starts); data_event of the core tells whether the write failed. |
 | `datar_timeout` | `0x0014` | 32 | rw | Read timeout in system clock cycles, for each block of a read; it does not count while the PHY stops the card clock for back-pressure. Reset `0x5f5e100`. |
-| `settings` | `0x0018` | 2 | rw | Bus width of the data transfers: `0b00` 1-bit, `0b01` 4-bit, `0b10` 8-bit. A width the data pads do not support (support_4x/support_8x constants) falls back to 1-bit. Reset `0x1`. |
+| `settings` | `0x0018` | 3 | rw | See the fields below. Reset `0x1`. |
 | `dataw_timeout` | `0x001c` | 32 | rw | Write timeout in system clock cycles, for each block of a write: wait for the CRC status token and the end of the busy. Reset `0x2faf080`. |
+| `cmdr_cmd_dir` | `0x0020` | 2 | ro | CMD line ownership after a command frame: `0b00` host driving, `0b01` turn-around window (host released, card start bit not seen), `0b10` card driving its response. Stable while the cmd_dir_obs field of `settings` is 0. |
 
 Fields of `dataw_status`:
 
@@ -67,6 +68,13 @@ Fields of `dataw_status`:
 | `accepted` | 0 | A block of the last write was accepted (token 010). |
 | `crc_error` | 1 | A block of the last write had a CRC error (token 101). |
 | `write_error` | 2 | A block of the last write had a write error (token 110). |
+
+Fields of `settings`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `data_width` | 1:0 | Bus width of the data transfers: `0b00` 1-bit, `0b01` 4-bit, `0b10` 8-bit. A width the data pads do not support (support_4x/support_8x constants) falls back to 1-bit. |
+| `cmd_dir_obs` | 2 | Enable the CMD line turn-around observer of the command reader (`cmd_dir`). 0: the observer is held in its reset state and the command path is unchanged; 1: `cmd_dir` reports host, turn-around window and card ownership after each command frame. |
 
 ## Core {#reg-sdcard-core}
 
@@ -91,14 +99,14 @@ Bank `sdcard_core`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `cmd_argument` | `0x0020` | 32 | rw | SDCard Cmd Argument. Reset `0x0`. |
-| `cmd_command` | `0x0024` | 14 | rw | See the fields below. Reset `0x0`. |
-| `cmd_send` | `0x0028` | 1 | rw | Run Cmd/Data transfer. Reset `0x0`. |
-| `cmd_response` | `0x002c` | 128 | ro | SDCard Cmd Response. |
-| `cmd_event` | `0x003c` | 4 | ro | See the fields below. |
-| `data_event` | `0x0040` | 4 | ro | See the fields below. |
-| `block_length` | `0x0044` | 10 | rw | Data transfer Block Length (in bytes). Reset `0x0`. |
-| `block_count` | `0x0048` | 32 | rw | Data transfer Block Count. Reset `0x0`. |
+| `cmd_argument` | `0x0024` | 32 | rw | SDCard Cmd Argument. Reset `0x0`. |
+| `cmd_command` | `0x0028` | 14 | rw | See the fields below. Reset `0x0`. |
+| `cmd_send` | `0x002c` | 1 | rw | Run Cmd/Data transfer. Reset `0x0`. |
+| `cmd_response` | `0x0030` | 128 | ro | SDCard Cmd Response. |
+| `cmd_event` | `0x0040` | 4 | ro | See the fields below. |
+| `data_event` | `0x0044` | 4 | ro | See the fields below. |
+| `block_length` | `0x0048` | 10 | rw | Data transfer Block Length (in bytes). Reset `0x0`. |
+| `block_count` | `0x004c` | 32 | rw | Data transfer Block Count. Reset `0x0`. |
 
 Fields of `cmd_command`:
 
@@ -144,13 +152,13 @@ Bank `sdcard_block2mem`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `dma_base` | `0x004c` | 64 | rw | DMA Writer base address. Reset `0x0`. |
-| `dma_length` | `0x0054` | 32 | rw | DMA Writer transfer length in bytes. Reset `0x0`. |
-| `dma_enable` | `0x0058` | 1 | rw | DMA Writer enable. Reset `0x0`. |
-| `dma_done` | `0x005c` | 1 | ro | DMA Writer transfer done. |
-| `dma_loop` | `0x0060` | 1 | rw | DMA Writer loop enable. Reset `0x0`. |
-| `dma_offset` | `0x0064` | 32 | ro | DMA Writer current transfer offset. |
-| `dma_error` | `0x0068` | 1 | ro | DMA Writer rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_base` | `0x0050` | 64 | rw | DMA Writer base address. Reset `0x0`. |
+| `dma_length` | `0x0058` | 32 | rw | DMA Writer transfer length in bytes. Reset `0x0`. |
+| `dma_enable` | `0x005c` | 1 | rw | DMA Writer enable. Reset `0x0`. |
+| `dma_done` | `0x0060` | 1 | ro | DMA Writer transfer done. |
+| `dma_loop` | `0x0064` | 1 | rw | DMA Writer loop enable. Reset `0x0`. |
+| `dma_offset` | `0x0068` | 32 | ro | DMA Writer current transfer offset. |
+| `dma_error` | `0x006c` | 1 | ro | DMA Writer rejected a non-word-aligned base or length. Cleared when disabled. |
 
 ## Mem2block DMA {#reg-sdcard-mem2block}
 
@@ -164,13 +172,13 @@ Bank `sdcard_mem2block`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `dma_base` | `0x006c` | 64 | rw | DMA Reader base address. Reset `0x0`. |
-| `dma_length` | `0x0074` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
-| `dma_enable` | `0x0078` | 1 | rw | DMA Reader enable. Reset `0x0`. |
-| `dma_done` | `0x007c` | 1 | ro | DMA Reader transfer done. |
-| `dma_loop` | `0x0080` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
-| `dma_offset` | `0x0084` | 32 | ro | DMA Reader current transfer offset. |
-| `dma_error` | `0x0088` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_base` | `0x0070` | 64 | rw | DMA Reader base address. Reset `0x0`. |
+| `dma_length` | `0x0078` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
+| `dma_enable` | `0x007c` | 1 | rw | DMA Reader enable. Reset `0x0`. |
+| `dma_done` | `0x0080` | 1 | ro | DMA Reader transfer done. |
+| `dma_loop` | `0x0084` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
+| `dma_offset` | `0x0088` | 32 | ro | DMA Reader current transfer offset. |
+| `dma_error` | `0x008c` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
 
 ## Events and interrupt {#reg-sdcard-ev}
 
@@ -191,9 +199,9 @@ Bank `sdcard_ev`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `status` | `0x008c` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
-| `pending` | `0x0090` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
-| `enable` | `0x0094` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
+| `status` | `0x0090` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
+| `pending` | `0x0094` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
+| `enable` | `0x0098` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
 
 Fields of `status`:
 

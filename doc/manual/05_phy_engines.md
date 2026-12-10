@@ -98,6 +98,32 @@ is already listening on the DAT lines.
 The core sets `cmd_event.done` when the last byte arrives. For R1b this happens after the card
 has released DAT0, so software sees the command done only when the card is ready again.
 
+### CMD turn-around observer {#eng-cmdr-dir}
+
+CMD is bidirectional: the host drives the command frame, releases the line, and the card then
+drives its response. The level of CMD alone cannot show who owns it, because an idle line and the
+end of a driven frame both sit high. The command reader therefore contains a small observer that
+tracks ownership from its own state and the response start edge, instead of a single sampled level.
+It is a monitor only: it drives no pad and gates no clock, so it adds no strobe to the command
+path and normal commands keep their card-clock timing.
+
+The observer is off by default and enabled with the `cmd_dir_obs` field of `settings`. While off,
+its read-back register `cmdr_cmd_dir` stays in its reset state and the command path is unchanged.
+When on, `cmdr_cmd_dir` reports one of three stable values after each command frame:
+
+| Value | State | Meaning |
+|-------|-------|---------|
+| `0b00` | Host | The host still owns CMD; the reader has not entered WAIT after the frame. |
+| `0b01` | Turn-around | The host has released CMD but the card response start bit has not been seen. |
+| `0b10` | Card | The response start bit was observed, so the card has taken over CMD. |
+
+The reader only leaves IDLE once the command writer is done, so entering WAIT coincides with the
+host releasing the line and moves the value from host to turn-around. The start bit (CMD sampled
+low) moves it to card, where it stays until the reader returns to IDLE. A card that never drives
+leaves the value at turn-around until the command timeout ends the read: a late or missing release
+is never reported as a completed reception, and the next command rebuilds the whole sequence
+rather than reusing a stale card state.
+
 ## Data writer {#eng-dataw}
 
 The data writer sends the blocks of a write command and collects the answer of the card to each
@@ -251,8 +277,10 @@ The BIOS driver never writes them; a driver may change them at any time between 
 
 The command reader reloads its counter once per command, the data engines once per block.
 
-`phy_dataw_timeout` is the last register of the PHY bank, after `phy_settings`: the Linux driver
+`phy_dataw_timeout` stays after `phy_settings`, at the same offset as before: the Linux driver
 writes the bus width at a fixed offset of the PHY registers ([Register reference](#registers)).
+The later `cmdr_cmd_dir` read-back is appended after it, so the offsets of every existing register
+are unchanged within the PHY bank.
 
 The command timeout covers the whole response in one budget: the wait for the start bit, the
 response bytes and the busy time of an R1b response. A long busy, such as an erase, needs a larger

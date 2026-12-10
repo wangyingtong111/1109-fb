@@ -194,6 +194,17 @@ The direction pins serve boards that connect the card through a buffer or a leve
 must know which way to drive. They are registered like the data, so the buffer turns around in
 the same system clock cycle as the FPGA pin. LiteX-Boards uses them on the ECPIX-5.
 
+### CMD turn-around read-back {#phy-cmd-dir}
+
+After a command frame the host releases CMD and the card drives its response on the same line.
+Because an idle CMD and the driven end of a frame both read high, the level alone cannot show who
+owns the line. An optional observer in the command reader ([CMD turn-around
+observer](#eng-cmdr-dir)) tracks ownership instead, and the PHY exposes it through `cmdr_cmd_dir`:
+`0b00` host, `0b01` turn-around window (host released, start bit not seen), `0b10` card. It is
+enabled per command with the `cmd_dir_obs` field of `settings` and is off by default, in which
+case `cmdr_cmd_dir` stays in its reset state and the command path is unchanged. The observer only
+watches internal signals, so it drives no pin and adds no timing margin to a transfer.
+
 ### Per-family IO {#phy-io-families}
 
 LiteSDCard contains no vendor primitive. `SDROutput`, `SDRInput` and `SDRTristate` are generic
