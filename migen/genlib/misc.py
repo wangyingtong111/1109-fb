@@ -1,6 +1,20 @@
 from migen.fhdl.structure import *
 from migen.fhdl.module import Module
 from migen.fhdl.bitcontainer import bits_for
+from migen.genlib.command import (
+    CommandArbiter,
+    CommandCompletion,
+    CompletionArbiter,
+    CommandCompletionArbiter,
+    TwoChannelCommandCompletion,
+    CommandTracker,
+    TwoChannelArbiter,
+    DualChannelArbiter,
+    CommandDispatcher,
+    CompletionTracker,
+    Arbiter,
+    CommandCompletionInterface,
+)
 
 
 def split(v, *counts):
