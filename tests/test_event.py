@@ -235,3 +235,339 @@ class MonitorTestCase(unittest.TestCase):
         sim.add_testbench(testbench)
         with sim.write_vcd(vcd_file="test.vcd"):
             sim.run()
+
+
+class ArbiterTestCase(unittest.TestCase):
+    def test_simple(self):
+        sub_0 = event.Source(path=("sub_0",))
+        sub_1 = event.Source(path=("sub_1",))
+        event_map = event.EventMap()
+        event_map.add(sub_0)
+        event_map.add(sub_1)
+        dut = event.Arbiter(event_map)
+        self.assertEqual(len(dut.enable), 2)
+        self.assertEqual(len(dut.pending), 2)
+        self.assertEqual(len(dut.in_service), 2)
+        self.assertEqual(len(dut.ack), 2)
+
+    def test_event_map_wrong(self):
+        with self.assertRaisesRegex(TypeError,
+                r"Event map must be an instance of EventMap, not 'foo'"):
+            event.Arbiter(event_map="foo")
+
+    def test_empty_map(self):
+        dut = event.Arbiter(event.EventMap())
+
+        async def testbench(ctx):
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut.claim_valid), 0)
+            self.assertEqual(ctx.get(dut.irq), 0)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        sim.run()
+
+    def _make(self, triggers):
+        event_map = event.EventMap()
+        sources = []
+        for index, trigger in enumerate(triggers):
+            source = event.Source(trigger=trigger, path=(f"sub_{index}",))
+            event_map.add(source)
+            sources.append(source)
+        return event_map, sources
+
+    def test_round_robin_fairness(self):
+        event_map, sources = self._make(["level"] * 8)
+        dut = event.Arbiter(event_map)
+
+        async def testbench(ctx):
+            ctx.set(dut.enable, 0xFF)
+            for source in sources:
+                ctx.set(source.i, 1)
+            await ctx.tick()
+
+            order = []
+            for _ in range(16):
+                ctx.set(dut.claim_stb, 1)
+                await ctx.tick()
+                ctx.set(dut.claim_stb, 0)
+                index = ctx.get(dut.claim_index)
+                self.assertEqual(ctx.get(dut.claim_valid), 1)
+                order.append(index)
+
+                ctx.set(dut.ack, 1 << index)
+                await ctx.tick()
+                ctx.set(dut.ack, 0)
+
+            self.assertEqual(order, list(range(8)) * 2)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        sim.run()
+
+    def test_starvation_bound(self):
+        event_map, sources = self._make(["rise"] * 8)
+        dut = event.Arbiter(event_map)
+
+        async def testbench(ctx):
+            async def pulse(source):
+                ctx.set(source.i, 1)
+                await ctx.tick()
+                await ctx.tick()
+                ctx.set(source.i, 0)
+                await ctx.tick()
+
+            ctx.set(dut.enable, 0xFF)
+            # Source 7 raises a single edge before any other source and stays latched.
+            await pulse(sources[7])
+
+            first_served = None
+            for round_index in range(8):
+                for index in range(7):
+                    await pulse(sources[index])
+
+                ctx.set(dut.claim_stb, 1)
+                await ctx.tick()
+                ctx.set(dut.claim_stb, 0)
+                granted = ctx.get(dut.claim_index)
+
+                ctx.set(dut.ack, 1 << granted)
+                await ctx.tick()
+                ctx.set(dut.ack, 0)
+
+                if granted == 7 and first_served is None:
+                    first_served = round_index + 1
+
+            self.assertIsNotNone(first_served)
+            self.assertLessEqual(first_served, 8)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        sim.run()
+
+    def test_held_item_stable(self):
+        event_map, sources = self._make(["level"] * 4)
+        dut = event.Arbiter(event_map)
+
+        async def testbench(ctx):
+            ctx.set(dut.enable, 0xF)
+            for source in sources:
+                ctx.set(source.i, 1)
+            await ctx.tick()
+
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            held = ctx.get(dut.claim_index)
+            self.assertEqual(ctx.get(dut.in_service), 1 << held)
+
+            # Masking every source while the item is held must not replace it.
+            ctx.set(dut.enable, 0x0)
+            for _ in range(5):
+                await ctx.tick()
+                self.assertEqual(ctx.get(dut.claim_valid), 1)
+                self.assertEqual(ctx.get(dut.claim_index), held)
+                self.assertEqual(ctx.get(dut.in_service), 1 << held)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        sim.run()
+
+    def test_no_eligible_source(self):
+        event_map, sources = self._make(["level"] * 4)
+        dut = event.Arbiter(event_map)
+
+        async def testbench(ctx):
+            ctx.set(dut.enable, 0xF)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            self.assertEqual(ctx.get(dut.claim_valid), 0)
+            self.assertEqual(ctx.get(dut.irq), 0)
+
+            # Active but masked sources are not claimable.
+            for source in sources:
+                ctx.set(source.i, 1)
+            ctx.set(dut.enable, 0x0)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut.irq), 0)
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            self.assertEqual(ctx.get(dut.claim_valid), 0)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        sim.run()
+
+    def test_edge_latched_and_re_edge(self):
+        event_map, sources = self._make(["rise"])
+        dut = event.Arbiter(event_map)
+
+        async def testbench(ctx):
+            async def pulse(source):
+                ctx.set(source.i, 1)
+                await ctx.tick()
+                await ctx.tick()
+                ctx.set(source.i, 0)
+                await ctx.tick()
+
+            ctx.set(dut.enable, 0x1)
+            await pulse(sources[0])
+            self.assertEqual(ctx.get(dut.pending), 0b1)
+
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            self.assertEqual(ctx.get(dut.claim_index), 0)
+            # Claiming consumes the latched edge.
+            self.assertEqual(ctx.get(dut.pending), 0b0)
+
+            # A new edge while the source is in service is latched independently.
+            await pulse(sources[0])
+            self.assertEqual(ctx.get(dut.pending), 0b1)
+
+            ctx.set(dut.ack, 0b1)
+            await ctx.tick()
+            ctx.set(dut.ack, 0)
+            self.assertEqual(ctx.get(dut.claim_valid), 0)
+            self.assertEqual(ctx.get(dut.in_service), 0b0)
+            # Acknowledgement must not erase the edge that arrived during service.
+            self.assertEqual(ctx.get(dut.pending), 0b1)
+
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            self.assertEqual(ctx.get(dut.claim_index), 0)
+            ctx.set(dut.ack, 0b1)
+            await ctx.tick()
+            ctx.set(dut.ack, 0)
+            self.assertEqual(ctx.get(dut.pending), 0b0)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        sim.run()
+
+    def test_ack_does_not_clear_others(self):
+        event_map, sources = self._make(["rise"] * 4)
+        dut = event.Arbiter(event_map)
+
+        async def testbench(ctx):
+            async def pulse(source):
+                ctx.set(source.i, 1)
+                await ctx.tick()
+                await ctx.tick()
+                ctx.set(source.i, 0)
+                await ctx.tick()
+
+            ctx.set(dut.enable, 0xF)
+            await pulse(sources[1])
+            await pulse(sources[3])
+            self.assertEqual(ctx.get(dut.pending), 0b1010)
+
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            self.assertEqual(ctx.get(dut.claim_index), 1)
+            # Source 3 stays pending while source 1 is consumed by its claim.
+            self.assertEqual(ctx.get(dut.pending), 0b1000)
+
+            ctx.set(dut.ack, 1 << 1)
+            await ctx.tick()
+            ctx.set(dut.ack, 0)
+            self.assertEqual(ctx.get(dut.pending), 0b1000)
+
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            self.assertEqual(ctx.get(dut.claim_index), 3)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        sim.run()
+
+    def test_mixed_level_and_edge(self):
+        level_source = event.Source(trigger="level", path=("level",))
+        edge_source  = event.Source(trigger="rise", path=("edge",))
+        event_map = event.EventMap()
+        event_map.add(level_source)
+        event_map.add(edge_source)
+        dut = event.Arbiter(event_map)
+
+        async def testbench(ctx):
+            ctx.set(dut.enable, 0b11)
+            ctx.set(level_source.i, 1)
+            await ctx.tick()
+
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            self.assertEqual(ctx.get(dut.claim_index), 0)
+
+            # While the level source is held, an edge on the other source latches.
+            ctx.set(edge_source.i, 1)
+            await ctx.tick()
+            await ctx.tick()
+            ctx.set(edge_source.i, 0)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut.pending), 0b10)
+
+            # Dropping the held level line does not change the published claim.
+            ctx.set(level_source.i, 0)
+            self.assertEqual(ctx.get(dut.claim_valid), 1)
+            self.assertEqual(ctx.get(dut.claim_index), 0)
+
+            ctx.set(dut.ack, 0b01)
+            await ctx.tick()
+            ctx.set(dut.ack, 0)
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            self.assertEqual(ctx.get(dut.claim_index), 1)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        sim.run()
+
+    def test_level_re_requests_after_ack(self):
+        event_map, sources = self._make(["level"])
+        dut = event.Arbiter(event_map)
+
+        async def testbench(ctx):
+            ctx.set(dut.enable, 0x1)
+            ctx.set(sources[0].i, 1)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut.irq), 1)
+
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            # While held, the still-asserted level cannot be claimed again.
+            self.assertEqual(ctx.get(dut.irq), 0)
+
+            ctx.set(dut.ack, 0x1)
+            await ctx.tick()
+            ctx.set(dut.ack, 0)
+            # The persistent condition becomes a fresh request after acknowledgement.
+            self.assertEqual(ctx.get(dut.irq), 1)
+
+            ctx.set(dut.claim_stb, 1)
+            await ctx.tick()
+            ctx.set(dut.claim_stb, 0)
+            self.assertEqual(ctx.get(dut.claim_valid), 1)
+            self.assertEqual(ctx.get(dut.claim_index), 0)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        sim.run()
