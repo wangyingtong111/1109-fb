@@ -166,3 +166,17 @@ class EqComparator( Component ):
     @update
     def up_lecomp():
       s.out @= s.in0 == s.in1
+
+
+from .midpoint import (  # noqa: E402,F401
+    Average,
+    AverageRTL,
+    Avg,
+    AvgRTL,
+    Mean,
+    MeanRTL,
+    Midpoint,
+    MidpointRTL,
+    make_midpoint_req_type,
+    make_midpoint_resp_type,
+)
