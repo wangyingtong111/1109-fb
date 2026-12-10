@@ -327,6 +327,13 @@ class Decoder(wiring.Component):
 
     An address decoder for subordinate Wishbone buses.
 
+    Dense windows are forwarded as a whole, preserving the full width and bandwidth of the
+    subordinate bus. Sparse windows with a populated memory map are decoded to the addresses
+    actually occupied by subordinate resources: the selected byte lane determines both the
+    narrow address and the lane in which read data is returned. Accesses to unallocated bytes
+    inside a sparse window, as well as accesses outside any window, are terminated with
+    :attr:`Feature.ERR` when it is available (or ``ACK`` otherwise) and return zero read data.
+
     Parameters
     ----------
     addr_width : :class:`int`
@@ -355,6 +362,7 @@ class Decoder(wiring.Component):
                 addr_width=max(1, addr_width + exact_log2(data_width // granularity)),
                 data_width=granularity, alignment=alignment)
         self._subs = dict()
+        self._sparse_subs = dict()
 
     def align_to(self, alignment):
         """Align the implicit address of the next window.
@@ -397,27 +405,139 @@ class Decoder(wiring.Component):
                                  f"(required for sparse address translation)")
 
         self._subs[sub_bus.memory_map] = sub_bus
+        self._sparse_subs[sub_bus.memory_map] = bool(sparse)
         return self.bus.memory_map.add_window(sub_bus.memory_map, name=name, addr=addr,
                                               sparse=sparse)
 
     def elaborate(self, platform):
         m = Module()
 
+        granularity_bits = exact_log2(self.bus.data_width // self.bus.granularity)
+        map_addr_width   = self.bus.memory_map.addr_width
+        window_starts    = {sub_map: start
+                            for sub_map, _, (start, stop, ratio)
+                            in self.bus.memory_map.windows()}
+
+        # Defaults prevent an unmatched or invalid address from retaining the read data and
+        # response signals of an earlier address. They also avoid inferring latches.
+        m.d.comb += [
+            self.bus.dat_r.eq(0),
+            self.bus.ack.eq(0),
+        ]
+        if hasattr(self.bus, "err"):
+            m.d.comb += self.bus.err.eq(0)
+        if hasattr(self.bus, "rty"):
+            m.d.comb += self.bus.rty.eq(0)
+        if hasattr(self.bus, "stall"):
+            m.d.comb += self.bus.stall.eq(0)
+
         with m.Switch(self.bus.adr):
             for sub_map, sub_name, (sub_pattern, ratio) in self.bus.memory_map.window_patterns():
                 sub_bus = self._subs[sub_map]
+                sparse  = self._sparse_subs[sub_map]
+                window_start = window_starts[sub_map]
                 m.submodules[f"shim_{sub_pattern.replace('-', 'x')}"] = shim = \
                     _FeatureShim(sub_bus.addr_width, sub_bus.data_width, sub_bus.granularity,
                                  intr_features=self.bus.features, sub_features=sub_bus.features)
                 connect(m, shim.sub_bus, sub_bus)
 
                 m.d.comb += [
-                    shim.intr_bus.adr.eq(self.bus.adr << exact_log2(ratio)),
-                    shim.intr_bus.dat_w.eq(self.bus.dat_w),
-                    shim.intr_bus.sel.eq(Cat(sel.replicate(ratio) for sel in self.bus.sel)),
+                    shim.intr_bus.cyc.eq(0),
+                    shim.intr_bus.stb.eq(0),
                     shim.intr_bus.we.eq(self.bus.we),
-                    shim.intr_bus.stb.eq(self.bus.stb)
                 ]
+
+                resource_ranges = list(sub_map.all_resources()) if sparse else []
+                if resource_ranges:
+                    # A sparse window exposes one narrow address at each address of the wide
+                    # bus. Decode the selected lane to its actual byte index, and only transfer
+                    # when that byte is allocated to a resource in the subordinate map.
+                    lanes = 1 << granularity_bits
+                    lane  = Signal(range(max(lanes, 2)), name="lane")
+                    p_addr = Signal(map_addr_width, name="p_addr")
+
+                    lane_fanin = 0
+                    for index in reversed(range(lanes)):
+                        lane_fanin = Mux(self.bus.sel[index], index, lane_fanin)
+                    m.d.comb += [
+                        lane.eq(lane_fanin),
+                        p_addr.eq((self.bus.adr << granularity_bits) | lane),
+                    ]
+
+                    valid_fanin = self.bus.sel.any()
+                    resource_fanin = 0
+                    for resource_info in resource_ranges:
+                        resource_fanin |= (
+                            (p_addr >= resource_info.start + window_start) &
+                            (p_addr <  resource_info.end   + window_start))
+                    valid_fanin &= resource_fanin
+                    valid = Signal(name="valid")
+                    m.d.comb += valid.eq(valid_fanin)
+
+                    m.d.comb += shim.intr_bus.adr.eq(p_addr[:sub_bus.addr_width])
+                    m.d.comb += shim.intr_bus.dat_w.eq(0)
+                    m.d.comb += shim.intr_bus.sel.eq(1)
+
+                    with m.Case(sub_pattern[:-granularity_bits
+                                            if granularity_bits > 0 else None]):
+                        m.d.comb += [
+                            shim.intr_bus.cyc.eq(self.bus.cyc & valid),
+                            shim.intr_bus.stb.eq(self.bus.stb & valid),
+                        ]
+                        if sub_bus.data_width < self.bus.data_width:
+                            for index in range(lanes):
+                                with m.If(lane == index):
+                                    m.d.comb += shim.intr_bus.dat_w.eq(
+                                        self.bus.dat_w[index * self.bus.granularity:
+                                                        index * self.bus.granularity +
+                                                        sub_bus.data_width])
+                        else:
+                            m.d.comb += shim.intr_bus.dat_w.eq(self.bus.dat_w)
+                        with m.If(valid):
+                            if sub_bus.data_width < self.bus.data_width:
+                                for index in range(lanes):
+                                    with m.If(lane == index):
+                                        m.d.comb += self.bus.dat_r[
+                                            index * self.bus.granularity:
+                                            index * self.bus.granularity +
+                                            sub_bus.data_width].eq(shim.intr_bus.dat_r)
+                            else:
+                                m.d.comb += self.bus.dat_r.eq(shim.intr_bus.dat_r)
+                            m.d.comb += self.bus.ack.eq(shim.intr_bus.ack)
+                            if hasattr(self.bus, "err"):
+                                m.d.comb += self.bus.err.eq(shim.intr_bus.err)
+                            if hasattr(self.bus, "rty"):
+                                m.d.comb += self.bus.rty.eq(shim.intr_bus.rty)
+                            if hasattr(self.bus, "stall"):
+                                m.d.comb += self.bus.stall.eq(shim.intr_bus.stall)
+                        with m.Else():
+                            if hasattr(self.bus, "err"):
+                                m.d.comb += self.bus.err.eq(self.bus.cyc & self.bus.stb)
+                            else:
+                                m.d.comb += self.bus.ack.eq(self.bus.cyc & self.bus.stb)
+                else:
+                    m.d.comb += [
+                        shim.intr_bus.adr.eq(self.bus.adr << exact_log2(ratio)),
+                        shim.intr_bus.dat_w.eq(self.bus.dat_w),
+                        shim.intr_bus.sel.eq(Cat(sel.replicate(ratio)
+                                                 for sel in self.bus.sel)),
+                        shim.intr_bus.stb.eq(self.bus.stb),
+                    ]
+
+                    with m.Case(sub_pattern[:-granularity_bits
+                                            if granularity_bits > 0 else None]):
+                        m.d.comb += [
+                            shim.intr_bus.cyc.eq(self.bus.cyc),
+                            self.bus.dat_r.eq(shim.intr_bus.dat_r),
+                            self.bus.ack.eq(shim.intr_bus.ack),
+                        ]
+                        if hasattr(self.bus, "err"):
+                            m.d.comb += self.bus.err.eq(shim.intr_bus.err)
+                        if hasattr(self.bus, "rty"):
+                            m.d.comb += self.bus.rty.eq(shim.intr_bus.rty)
+                        if hasattr(self.bus, "stall"):
+                            m.d.comb += self.bus.stall.eq(shim.intr_bus.stall)
+
                 if hasattr(self.bus, "lock"):
                     m.d.comb += shim.intr_bus.lock.eq(self.bus.lock)
                 if hasattr(self.bus, "cti"):
@@ -425,19 +545,11 @@ class Decoder(wiring.Component):
                 if hasattr(self.bus, "bte"):
                     m.d.comb += shim.intr_bus.bte.eq(self.bus.bte)
 
-                granularity_bits = exact_log2(self.bus.data_width // self.bus.granularity)
-                with m.Case(sub_pattern[:-granularity_bits if granularity_bits > 0 else None]):
-                    m.d.comb += [
-                        shim.intr_bus.cyc.eq(self.bus.cyc),
-                        self.bus.dat_r.eq(shim.intr_bus.dat_r),
-                        self.bus.ack.eq(shim.intr_bus.ack)
-                    ]
-                    if hasattr(self.bus, "err"):
-                        m.d.comb += self.bus.err.eq(shim.intr_bus.err)
-                    if hasattr(self.bus, "rty"):
-                        m.d.comb += self.bus.rty.eq(shim.intr_bus.rty)
-                    if hasattr(self.bus, "stall"):
-                        m.d.comb += self.bus.stall.eq(shim.intr_bus.stall)
+            with m.Default():
+                if hasattr(self.bus, "err"):
+                    m.d.comb += self.bus.err.eq(self.bus.cyc & self.bus.stb)
+                else:
+                    m.d.comb += self.bus.ack.eq(self.bus.cyc & self.bus.stb)
 
         return m
 

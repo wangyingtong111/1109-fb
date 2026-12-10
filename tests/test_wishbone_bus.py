@@ -685,6 +685,163 @@ class DecoderSimulationTestCase(unittest.TestCase):
             sim.run()
 
 
+class _SparseLaneResponder(wiring.Component):
+    def __init__(self, *, addr_width, data_width, granularity, data):
+        super().__init__({"bus": In(wishbone.Signature(
+            addr_width=addr_width, data_width=data_width, granularity=granularity))})
+        self._data = dict(data)
+
+    def elaborate(self, platform):
+        m = Module()
+
+        m.d.comb += self.bus.dat_r.eq(0)
+        with m.Switch(self.bus.adr):
+            for addr, data in self._data.items():
+                with m.Case(addr):
+                    m.d.comb += self.bus.dat_r.eq(data)
+                    with m.If(self.bus.cyc & self.bus.stb):
+                        m.d.comb += self.bus.ack.eq(1)
+
+        return m
+
+
+class _SparseResource(wiring.Component):
+    def __init__(self):
+        super().__init__({})
+
+
+class DecoderSparseTestCase(unittest.TestCase):
+    def test_sparse_lanes_and_holes(self):
+        dut = wishbone.Decoder(addr_width=16, data_width=32, granularity=8,
+                               features={"err"})
+
+        sub = _SparseLaneResponder(addr_width=8, data_width=8, granularity=8, data={
+            0x11: 0xb1,
+            0x12: 0x00,
+        })
+        sub.bus.memory_map = MemoryMap(addr_width=8, data_width=8)
+        sub.bus.memory_map.add_resource(_SparseResource(), name=("valid_11",),
+                                        size=1, addr=0x11)
+        sub.bus.memory_map.add_resource(_SparseResource(), name=("valid_12",),
+                                        size=1, addr=0x12)
+        dut.add(sub.bus, addr=0x10000, sparse=True)
+
+        async def testbench(ctx):
+            ctx.set(dut.bus.cyc, 1)
+            ctx.set(dut.bus.stb, 1)
+            ctx.set(dut.bus.we, 0)
+
+            # sub address 0x11 is in lane 1 of the wide bus address 0x10011.
+            ctx.set(dut.bus.adr, 0x10011 >> 2)
+            ctx.set(dut.bus.sel, 0b0010)
+            self.assertEqual(ctx.get(sub.bus.adr), 0x11)
+            self.assertEqual(ctx.get(sub.bus.sel), 1)
+            self.assertEqual(ctx.get(dut.bus.dat_r), 0x0000b100)
+            self.assertEqual(ctx.get(dut.bus.ack), 1)
+            self.assertEqual(ctx.get(dut.bus.err), 0)
+
+            # The adjacent unallocated lane is a miss, not a response from 0x11.
+            ctx.set(dut.bus.sel, 0b0001)
+            self.assertEqual(ctx.get(sub.bus.cyc), 0)
+            self.assertEqual(ctx.get(sub.bus.stb), 0)
+            self.assertEqual(ctx.get(dut.bus.dat_r), 0)
+            self.assertEqual(ctx.get(dut.bus.ack), 0)
+            self.assertEqual(ctx.get(dut.bus.err), 1)
+
+            # An allocated address storing zero is acknowledged with zero data.
+            ctx.set(dut.bus.sel, 0b0100)
+            self.assertEqual(ctx.get(sub.bus.adr), 0x12)
+            self.assertEqual(ctx.get(dut.bus.dat_r), 0)
+            self.assertEqual(ctx.get(dut.bus.ack), 1)
+            self.assertEqual(ctx.get(dut.bus.err), 0)
+
+            # Entirely outside the window is also a miss.
+            ctx.set(dut.bus.adr, 0x20000 >> 2)
+            ctx.set(dut.bus.sel, 0b0001)
+            self.assertEqual(ctx.get(dut.bus.dat_r), 0)
+            self.assertEqual(ctx.get(dut.bus.ack), 0)
+            self.assertEqual(ctx.get(dut.bus.err), 1)
+
+            # A write selects the same actual byte and lane, and cannot reach a hole.
+            ctx.set(dut.bus.we, 1)
+            ctx.set(dut.bus.adr, 0x10011 >> 2)
+            ctx.set(dut.bus.sel, 0b0010)
+            ctx.set(dut.bus.dat_w, 0x0000ab00)
+            self.assertEqual(ctx.get(sub.bus.adr), 0x11)
+            self.assertEqual(ctx.get(sub.bus.dat_w), 0xab)
+            self.assertEqual(ctx.get(sub.bus.sel), 1)
+            self.assertEqual(ctx.get(sub.bus.cyc), 1)
+            self.assertEqual(ctx.get(sub.bus.stb), 1)
+
+            ctx.set(dut.bus.sel, 0b0001)
+            ctx.set(dut.bus.dat_w, 0x000000cd)
+            self.assertEqual(ctx.get(sub.bus.cyc), 0)
+            self.assertEqual(ctx.get(sub.bus.stb), 0)
+            self.assertEqual(ctx.get(dut.bus.err), 1)
+
+        m = Module()
+        m.submodules.responder = sub
+        m.submodules.dut = dut
+        sim = Simulator(m)
+        sim.add_testbench(testbench)
+        with sim.write_vcd(vcd_file="test.vcd"):
+            sim.run()
+
+    def test_sparse_windows_do_not_alias(self):
+        dut = wishbone.Decoder(addr_width=16, data_width=32, granularity=8,
+                               features={"err"})
+
+        sub_1 = _SparseLaneResponder(addr_width=8, data_width=8, granularity=8,
+                                     data={0x11: 0xb1})
+        sub_1.bus.memory_map = MemoryMap(addr_width=8, data_width=8)
+        sub_1.bus.memory_map.add_resource(_SparseResource(), name=("sub_1",),
+                                          size=1, addr=0x11)
+        dut.add(sub_1.bus, addr=0x10000, sparse=True)
+
+        sub_2 = _SparseLaneResponder(addr_width=8, data_width=8, granularity=8,
+                                     data={0x22: 0xc2})
+        sub_2.bus.memory_map = MemoryMap(addr_width=8, data_width=8)
+        sub_2.bus.memory_map.add_resource(_SparseResource(), name=("sub_2",),
+                                          size=1, addr=0x22)
+        dut.add(sub_2.bus, addr=0x20000, sparse=True)
+
+        async def testbench(ctx):
+            ctx.set(dut.bus.cyc, 1)
+            ctx.set(dut.bus.stb, 1)
+            ctx.set(dut.bus.we, 0)
+            ctx.set(dut.bus.sel, 0b0001)
+
+            # A hole in window 1 must not return a value from window 2, and must not
+            # generate a transaction on window 2's subordinate bus.
+            ctx.set(dut.bus.adr, 0x10010 >> 2)
+            self.assertEqual(ctx.get(sub_2.bus.cyc), 0)
+            self.assertEqual(ctx.get(dut.bus.dat_r), 0)
+            self.assertEqual(ctx.get(dut.bus.ack), 0)
+            self.assertEqual(ctx.get(dut.bus.err), 1)
+
+            for _ in range(2):
+                ctx.set(dut.bus.adr, 0x10011 >> 2)
+                ctx.set(dut.bus.sel, 0b0010)
+                self.assertEqual(ctx.get(dut.bus.dat_r), 0x0000b100)
+                self.assertEqual(ctx.get(dut.bus.ack), 1)
+                self.assertEqual(ctx.get(dut.bus.err), 0)
+
+                ctx.set(dut.bus.adr, 0x20022 >> 2)
+                ctx.set(dut.bus.sel, 0b0100)
+                self.assertEqual(ctx.get(dut.bus.dat_r), 0x00c20000)
+                self.assertEqual(ctx.get(dut.bus.ack), 1)
+                self.assertEqual(ctx.get(dut.bus.err), 0)
+
+        m = Module()
+        m.submodules.sub_1 = sub_1
+        m.submodules.sub_2 = sub_2
+        m.submodules.dut = dut
+        sim = Simulator(m)
+        sim.add_testbench(testbench)
+        with sim.write_vcd(vcd_file="test.vcd"):
+            sim.run()
+
+
 class ArbiterTestCase(unittest.TestCase):
     def setUp(self):
         self.dut = wishbone.Arbiter(addr_width=31, data_width=32, granularity=16,
