@@ -87,7 +87,7 @@ class Arbiter(wiring.Component):
             m.d.comb += fe_interface.read_data.eq(fe_buffer["read_data"])
             m.d.comb += fe_interface.read_data_valid.eq(fe_buffer["read_data_valid"])
             m.d.comb += fe_interface.port_ready.eq(~fe_buffer["request_valid"])
-            m.d.comb += getattr(self, f"hit_o_{i}").eq(self.hit_i)
+            m.d.comb += getattr(self, f"hit_o_{i}").eq(fe_buffer["hit"])
 
             # Check if this port's request was granted & the request is in progress (request_sent)
             with m.If(request_sent & (previous_grant_index == i)):

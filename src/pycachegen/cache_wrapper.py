@@ -140,6 +140,7 @@ class CacheWrapper(wiring.Component):
                     wiring.flipped(getattr(self, f"fe_{i}")),
                     getattr(arbiter, f"fe_{i}"),
                 )
+                m.d.comb += getattr(self, f"hit_o_{i}").eq(getattr(arbiter, f"hit_o_{i}"))
             out_ports.append(arbiter.be)
             l1_hit = arbiter.hit_i
         else:
@@ -153,6 +154,9 @@ class CacheWrapper(wiring.Component):
             out_ports.append(cache.be)
             if i == 0:
                 m.d.comb += l1_hit.eq(cache.hit_o)
+        if not self.cache_configs:
+            # There are no caches, so no request can ever hit
+            m.d.comb += l1_hit.eq(0)
 
         # optionally create a delay module
         if self.delay_config is not None:
