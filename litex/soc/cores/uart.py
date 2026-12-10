@@ -11,7 +11,7 @@ from math import log2
 
 from migen import *
 from migen.genlib.record import Record
-from migen.genlib.cdc import MultiReg, PulseSynchronizer
+from migen.genlib.cdc import MultiReg
 
 from litex.gen import *
 from litex.gen.genlib.misc import WaitTimer
@@ -25,6 +25,17 @@ from litex.soc.interconnect import stream
 
 def UARTPads():
     return Record([("tx", 1), ("rx", 1)])
+
+def _bin_to_gray(value):
+    return value ^ (value >> 1)
+
+def _gray_to_bin(value):
+    n    = len(value)
+    bits = [None]*n
+    bits[n - 1] = value[n - 1]
+    for i in range(n - 2, -1, -1):
+        bits[i] = bits[i + 1] ^ value[i]
+    return Cat(*bits)
 
 class UARTInterface:
     def __init__(self):
@@ -314,10 +325,12 @@ class UART(LiteXModule, UARTInterface):
     def add_rx_error_status(self, phy_cd="sys"):
         """Add optional sticky, write-one-to-clear receive error flags.
 
-        Requires PHY error pulses: generic stream backpressure does not imply data loss. Latch
-        errors in the PHY domain so short pulses cannot disappear in the crossing to sys. Clear
-        requests cross back to the PHY; software must allow synchronization latency on readback.
-        A new error wins over a simultaneous clear in the PHY domain.
+        Requires PHY error pulses: generic stream backpressure does not imply data loss. Queue
+        events in the PHY domain with a small saturating counter (capacity 3 per flag) so short
+        pulses cannot disappear in the crossing to sys. Only Gray-coded queue pointers cross
+        clock domains and each write-one-to-clear acknowledges exactly one queued event, so an
+        error concurrent with a clear is never silently discarded. Software must allow
+        synchronization latency on readback.
         """
         phy = getattr(self, "phy", None)
         if not all(hasattr(phy, name) for name in ["rx_framing_error", "rx_overflow"]):
@@ -325,23 +338,51 @@ class UART(LiteXModule, UARTInterface):
         self._rx_errors = CSRStatus(name="rx_errors", read_only=False, fields=[
             CSRField("framing", size=1, description="Invalid stop bit received. Write 1 to clear."),
             CSRField("overflow", size=1, description="Received byte dropped because the RX FIFO was full. Write 1 to clear."),
-        ], description="Sticky receive errors. New errors take priority over clearing.")
+        ], description="Sticky receive errors. Each write-one-to-clear acknowledges one queued event.")
         sync = getattr(self.sync, phy_cd)
         for n, name in enumerate(["framing", "overflow"]):
-            event = getattr(phy, {"framing": "rx_framing_error", "overflow": "rx_overflow"}[name])
-            clear = self._rx_errors.wr_stb & self._rx_errors.wr_data[n]
-            sticky = Signal()
+            event  = getattr(phy, {"framing": "rx_framing_error", "overflow": "rx_overflow"}[name])
+            clear  = self._rx_errors.wr_stb & self._rx_errors.wr_data[n]
             status = getattr(self._rx_errors.fields, name)
+
+            # Event queue as a pointer pair, one pointer per clock domain. Pointers only ever
+            # advance by one, so their Gray images cross domains bit-safely; with 2-bit
+            # pointers up to 3 events can be pending, further events coalesce.
+            wcnt          = Signal(2) # Queued events, PHY domain.
+            rcnt          = Signal(2) # Acknowledged events, sys domain.
+            wcnt_gray     = Signal(2)
+            rcnt_gray     = Signal(2)
+            wcnt_gray_sys = Signal(2)
+            rcnt_gray_phy = Signal(2)
+            wcnt_sys      = Signal(2)
+            rcnt_phy      = Signal(2)
+            pending       = Signal(2)
+            self.comb += [
+                wcnt_gray.eq(_bin_to_gray(wcnt)),
+                rcnt_gray.eq(_bin_to_gray(rcnt)),
+                wcnt_sys.eq(_gray_to_bin(wcnt_gray_sys)),
+                rcnt_phy.eq(_gray_to_bin(rcnt_gray_phy)),
+                pending.eq(wcnt - rcnt_phy),
+                status.eq(wcnt_sys != rcnt),
+            ]
             if phy_cd != "sys":
-                clear_cdc = PulseSynchronizer("sys", phy_cd)
-                self.add_module(name=f"rx_error_clear{n}", module=clear_cdc)
-                self.comb += clear_cdc.i.eq(clear)
-                clear = clear_cdc.o
-                self.specials += MultiReg(sticky, status)
+                self.specials += [
+                    MultiReg(wcnt_gray, wcnt_gray_sys),
+                    MultiReg(rcnt_gray, rcnt_gray_phy, odomain=phy_cd),
+                ]
             else:
-                self.comb += status.eq(sticky)
-            sync += If(clear, sticky.eq(0))
-            sync += If(event, sticky.eq(1))
+                self.comb += [
+                    wcnt_gray_sys.eq(wcnt_gray),
+                    rcnt_gray_phy.eq(rcnt_gray),
+                ]
+            # Queue event while not full (saturate: further events coalesce).
+            sync += If(event & (pending != 3),
+                wcnt.eq(wcnt + 1)
+            )
+            # Acknowledge exactly one queued event per write-one-to-clear.
+            self.sync += If(clear & (wcnt_sys != rcnt),
+                rcnt.eq(rcnt + 1)
+            )
 
     def add_auto_tx_flush(self, sys_clk_freq, timeout=1e-2, interval=2):
         # Add automatic TX flush when ready is not active for a long time (timeout), this can prevent

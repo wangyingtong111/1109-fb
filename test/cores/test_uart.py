@@ -180,6 +180,85 @@ class TestUART(unittest.TestCase):
             self.assertEqual((yield dut._rx_errors.fields.framing), 1)
         run_simulation(dut, gen())
 
+    def test_receive_error_clear_acknowledges_one_event_per_write(self):
+        phy = _ErrorPHY()
+        dut = UART(phy, with_error_status=True)
+
+        def clear():
+            yield dut._rx_errors.wr_data.eq(1)
+            yield dut._rx_errors.wr_stb.eq(1)
+            yield
+            yield dut._rx_errors.wr_stb.eq(0)
+            yield
+
+        def gen():
+            # Two consecutive bad frames are queued as two distinct events.
+            for _ in range(2):
+                yield phy.rx_framing_error.eq(1)
+                yield
+                yield phy.rx_framing_error.eq(0)
+                yield
+            yield
+            self.assertEqual((yield dut._rx_errors.fields.framing), 1)
+            # The first clear acknowledges one event; the second stays visible.
+            yield from clear()
+            self.assertEqual((yield dut._rx_errors.fields.framing), 1)
+            # The second clear drains the queue.
+            yield from clear()
+            self.assertEqual((yield dut._rx_errors.fields.framing), 0)
+            # A clear with nothing pending is a no-op, not an underflow.
+            yield from clear()
+            yield phy.rx_framing_error.eq(1)
+            yield
+            yield phy.rx_framing_error.eq(0)
+            yield
+            self.assertEqual((yield dut._rx_errors.fields.framing), 1)
+        run_simulation(dut, gen())
+
+    def test_receive_error_clear_preserves_concurrent_event(self):
+        for period in [7, 29]:
+            with self.subTest(period=period):
+                phy = _ErrorPHY()
+                dut = UART(phy, phy_cd="phy", with_error_status=True)
+                clearing = Signal()
+
+                def errors():
+                    yield phy.rx_framing_error.eq(1)
+                    yield
+                    yield phy.rx_framing_error.eq(0)
+                    # Second error ends in the PHY domain while the clear of the
+                    # first one is still crossing over from sys.
+                    while not (yield clearing):
+                        yield
+                    yield phy.rx_framing_error.eq(1)
+                    yield
+                    yield phy.rx_framing_error.eq(0)
+
+                def check():
+                    while not (yield dut._rx_errors.fields.framing):
+                        yield
+                    yield clearing.eq(1)
+                    yield dut._rx_errors.wr_data.eq(1)
+                    yield dut._rx_errors.wr_stb.eq(1)
+                    yield
+                    yield dut._rx_errors.wr_stb.eq(0)
+                    yield clearing.eq(0)
+                    for _ in range(40):
+                        yield
+                    # The concurrent error must survive the clear and only be
+                    # acknowledged by a second write-one-to-clear.
+                    self.assertEqual((yield dut._rx_errors.fields.framing), 1)
+                    yield dut._rx_errors.wr_data.eq(1)
+                    yield dut._rx_errors.wr_stb.eq(1)
+                    yield
+                    yield dut._rx_errors.wr_stb.eq(0)
+                    for _ in range(40):
+                        yield
+                    self.assertEqual((yield dut._rx_errors.fields.framing), 0)
+
+                run_simulation(dut, {"sys": [check()], "phy": [errors()]},
+                               clocks={"sys": 10, "phy": period})
+
     def test_rx_rejects_short_start_glitches(self):
         for glitch_length in [1, 2, 4]:
             with self.subTest(glitch_length=glitch_length):
