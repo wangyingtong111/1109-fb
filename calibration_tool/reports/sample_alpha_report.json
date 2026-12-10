@@ -1,0 +1,94 @@
+{
+  "configurations": [
+    {
+      "access_proof": {
+        "bytes_match_static": true,
+        "expected_offset": 0,
+        "offset_match": true,
+        "runtime_offset": 0
+      },
+      "board": "board_a",
+      "capture_status": "OK",
+      "conclusion": "OBSERVED",
+      "explanation": "frame observed the board-selected offset with bytes matching the static ELF; value and control bits are reported separately",
+      "frame": {
+        "board": "A",
+        "endian_mode": 1,
+        "half_select": 1,
+        "record_offset": 0,
+        "window_hex": "43414C314433221100010700A98C0000"
+      },
+      "machine": "lm3s6965evb",
+      "measurement": {
+        "control_bits_hex": "0007",
+        "control_word_hex": "00070100",
+        "crc_ok": true,
+        "field_endian": "little",
+        "field_value_hex": "11223344",
+        "marker": "CAL1",
+        "raw_field_hex": "11223344",
+        "value_hex": "0100"
+      },
+      "raw_frame_hex": "43414C4652414D452076310A424F4152443D410A4F46465345543D30303030303030300A57494E444F573D34333431344333313434333332323131303030313037303041393843303030300A454E4449414E3D30303030303030310A48414C463D30303030303030310A5354415455533D4F4B0A",
+      "static": {
+        "boardtab_addr": 540,
+        "boardtab_bytes": "000000000100000001000000100000000200000002000000",
+        "calib_addr": 492,
+        "calib_bytes": "43414C314433221100010700A98C000043414C3144332211000100027C35000043414C31EFBEADDE0000FFFFD6690000",
+        "calib_size": 48,
+        "ei_data": "ELFDATA2LSB",
+        "elf_class": 32,
+        "expected_record_hex": "43414C314433221100010700A98C0000",
+        "expected_record_offset": 0,
+        "file_little_endian": true,
+        "machine": "EM_ARM"
+      }
+    },
+    {
+      "access_proof": {
+        "bytes_match_static": true,
+        "expected_offset": 16,
+        "offset_match": true,
+        "runtime_offset": 16
+      },
+      "board": "board_b",
+      "capture_status": "OK",
+      "conclusion": "OBSERVED",
+      "explanation": "frame observed the board-selected offset with bytes matching the static ELF; value and control bits are reported separately",
+      "frame": {
+        "board": "B",
+        "endian_mode": 2,
+        "half_select": 2,
+        "record_offset": 16,
+        "window_hex": "43414C3144332211000100027C350000"
+      },
+      "machine": "lm3s6965evb",
+      "measurement": {
+        "control_bits_hex": "0100",
+        "control_word_hex": "02000100",
+        "crc_ok": true,
+        "field_endian": "big",
+        "field_value_hex": "44332211",
+        "marker": "CAL1",
+        "raw_field_hex": "11223344",
+        "value_hex": "0200"
+      },
+      "raw_frame_hex": "43414C4652414D452076310A424F4152443D420A4F46465345543D30303030303031300A57494E444F573D34333431344333313434333332323131303030313030303237433335303030300A454E4449414E3D30303030303030320A48414C463D30303030303030320A5354415455533D4F4B0A",
+      "static": {
+        "boardtab_addr": 540,
+        "boardtab_bytes": "000000000100000001000000100000000200000002000000",
+        "calib_addr": 492,
+        "calib_bytes": "43414C314433221100010700A98C000043414C3144332211000100027C35000043414C31EFBEADDE0000FFFFD6690000",
+        "calib_size": 48,
+        "ei_data": "ELFDATA2LSB",
+        "elf_class": 32,
+        "expected_record_hex": "43414C3144332211000100027C350000",
+        "expected_record_offset": 16,
+        "file_little_endian": true,
+        "machine": "EM_ARM"
+      }
+    }
+  ],
+  "elf": "calibration_tool\\elf\\sample_alpha.elf",
+  "machine": "lm3s6965evb"
+}

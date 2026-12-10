@@ -1,0 +1,158 @@
+{
+  "sample_alpha": {
+    "elf": "calibration_tool\\elf\\sample_alpha.elf",
+    "expected": {
+      "board_a": {
+        "control_bits": 7,
+        "field_value": 287454020,
+        "record_offset": 0,
+        "value": 256
+      },
+      "board_b": {
+        "control_bits": 256,
+        "field_value": 1144201745,
+        "record_offset": 16,
+        "value": 512
+      }
+    },
+    "layout": {
+      "board_table_addr": 540,
+      "calib_addr": 492,
+      "sections": {
+        ".boardtab": {
+          "addr": 540,
+          "size": 24
+        },
+        ".calib": {
+          "addr": 492,
+          "size": 48
+        },
+        ".ramdata": {
+          "addr": 536870912,
+          "size": 100
+        },
+        ".rodata": {
+          "addr": 408,
+          "size": 81
+        },
+        ".text": {
+          "addr": 0,
+          "size": 408
+        },
+        ".uartref": {
+          "addr": 564,
+          "size": 4
+        }
+      },
+      "segments": [
+        {
+          "addr": 0,
+          "size": 568
+        },
+        {
+          "addr": 536870912,
+          "size": 100
+        }
+      ],
+      "symbols": {
+        "board_table": 540,
+        "calib_base": 492,
+        "cmdline_block": 536870912,
+        "cmdline_buf": 536870920,
+        "cmdline_len": 536870916,
+        "exit_block": 536871000,
+        "hex_scratch": 536871008,
+        "stack_top": 536903680,
+        "str_board_prefix": 421,
+        "str_endian_prefix": 444,
+        "str_half_prefix": 452,
+        "str_header": 408,
+        "str_newline": 487,
+        "str_offset_prefix": 428,
+        "str_status_bad": 469,
+        "str_status_ok": 458,
+        "str_window_prefix": 436,
+        "uart_dr": 564,
+        "window_buf": 536870984
+      }
+    }
+  },
+  "sample_beta": {
+    "elf": "calibration_tool\\elf\\sample_beta.elf",
+    "expected": {
+      "board_a": {
+        "control_bits": 9,
+        "field_value": 287454020,
+        "record_offset": 0,
+        "value": 256
+      },
+      "board_b": {
+        "control_bits": 256,
+        "field_value": 1144201745,
+        "record_offset": 16,
+        "value": 768
+      }
+    },
+    "layout": {
+      "board_table_addr": 540,
+      "calib_addr": 492,
+      "sections": {
+        ".boardtab": {
+          "addr": 540,
+          "size": 24
+        },
+        ".calib": {
+          "addr": 492,
+          "size": 48
+        },
+        ".ramdata": {
+          "addr": 536870912,
+          "size": 100
+        },
+        ".rodata": {
+          "addr": 408,
+          "size": 81
+        },
+        ".text": {
+          "addr": 0,
+          "size": 408
+        },
+        ".uartref": {
+          "addr": 564,
+          "size": 4
+        }
+      },
+      "segments": [
+        {
+          "addr": 0,
+          "size": 568
+        },
+        {
+          "addr": 536870912,
+          "size": 100
+        }
+      ],
+      "symbols": {
+        "board_table": 540,
+        "calib_base": 492,
+        "cmdline_block": 536870912,
+        "cmdline_buf": 536870920,
+        "cmdline_len": 536870916,
+        "exit_block": 536871000,
+        "hex_scratch": 536871008,
+        "stack_top": 536903680,
+        "str_board_prefix": 421,
+        "str_endian_prefix": 444,
+        "str_half_prefix": 452,
+        "str_header": 408,
+        "str_newline": 487,
+        "str_offset_prefix": 428,
+        "str_status_bad": 469,
+        "str_status_ok": 458,
+        "str_window_prefix": 436,
+        "uart_dr": 564,
+        "window_buf": 536870984
+      }
+    }
+  }
+}
