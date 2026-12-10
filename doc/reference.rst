@@ -29,6 +29,20 @@ API reference
         :members:
         :show-inheritance:
 
+:mod:`genlib.roundrobin` module
+-------------------------------
+
+.. automodule:: migen.genlib.roundrobin
+        :members:
+        :show-inheritance:
+
+:mod:`genlib.arbiter` module
+----------------------------
+
+.. automodule:: migen.genlib.arbiter
+        :members:
+        :show-inheritance:
+
 :mod:`genlib.sort` module
 -------------------------
 

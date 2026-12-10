@@ -1,5 +1,12 @@
 from migen.fhdl.structure import *
 from migen.fhdl.module import Module
+from migen.genlib.arbiter import (
+    Arbiter,
+    FairArbiter,
+    FairRequestArbiter,
+    FairRoundRobin,
+    RoundRobinArbiter,
+)
 
 
 (SP_WITHDRAW, SP_CE) = range(2)
