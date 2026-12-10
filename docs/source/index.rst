@@ -71,3 +71,4 @@ Or try it locally:
    benchmarks
    limitations
    api
+   grouping_course

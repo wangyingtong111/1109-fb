@@ -20,6 +20,10 @@ Homepage = "https://github.com/oOo0oOo/leanclient"
 Repository = "https://github.com/oOo0oOo/leanclient"
 Documentation = "https://leanclient.readthedocs.io"
 
+[project.scripts]
+lean-grouping-course = "leanclient.grouping_course:main"
+lean-course = "leanclient.course:main"
+
 [project.optional-dependencies]
 dev = [
     "gprof2dot>=2024.6.6",
