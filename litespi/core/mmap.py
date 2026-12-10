@@ -17,6 +17,7 @@ from litex.soc.interconnect.csr import *
 
 from litespi.common import *
 from litespi.opcodes import SpiNorFlashOpCodes
+from litespi.core.mmap_write_tracker import MMAPWritePageTracker
 from migen.genlib.cdc import MultiReg
 
 oe_mask  = {
@@ -85,6 +86,24 @@ class LiteSPIMMAP(LiteXModule):
 
     write_config : CSRStorage
         Optional register holding configuration bits for the write mode.
+
+    write_status : CSRStatus
+        Per-page-program state, observation FIFO occupancy and overflow status (``with_write="csr"``).
+
+    write_counts : CSRStatus
+        Started and completed page-program command counters (``with_write="csr"``).
+
+    write_event_data : CSRStatus
+        Head completed page observation record (``with_write="csr"``).
+
+    write_event_status : CSRStatus
+        Latest sequence and dropped observation-record count (``with_write="csr"``).
+
+    write_event_ctrl : CSRStorage
+        Pulse controls to pop the head observation record and clear overflow (``with_write="csr"``).
+
+    write_tracker : MMAPWritePageTracker
+        Observe-only fixed-capacity page transaction recorder (``with_write="csr"``).
     """
     def __init__(self, flash, clock_domain="sys", endianness="big", with_csr=True, with_write=False, cs_width=1, cs_mask=1):
         self.source = source = stream.Endpoint(spi_core2phy_layout)
@@ -148,15 +167,16 @@ class LiteSPIMMAP(LiteXModule):
             write = Signal()
             self.data_write = Signal(32)
             program_cmd_width, program_addr_width, program_data_width, program_addr_bits = get_opcode_widths(flash.program_opcode)
-            page_words = flash.page_size // (data_bits//8)
-            if flash.page_size % (data_bits//8) == 0 and page_words & (page_words - 1) == 0:
-                write_page_boundary = Signal()
+            data_bytes = data_bits // 8
+            write_page_boundary = Signal()
+            page_words = flash.page_size // data_bytes
+            if flash.page_size % data_bytes == 0 and page_words & (page_words - 1) == 0:
                 if page_words == 1:
                     self.comb += write_page_boundary.eq(1)
                 else:
                     self.comb += write_page_boundary.eq(bus.adr[:log2_int(page_words)] == 0)
             else:
-                write_page_boundary = Constant(0)
+                self.comb += write_page_boundary.eq(0)
         else:
             write = Constant(0)
 
@@ -167,6 +187,76 @@ class LiteSPIMMAP(LiteXModule):
             wip_poll_return = Signal() # Continue with a program command after the poll.
 
         self.byte_count = byte_count = Signal(2, reset_less=True)
+
+        if flash_write:
+            self.write_tracker = write_tracker = MMAPWritePageTracker(
+                page_size   = flash.page_size,
+                total_pages = flash.total_pages,
+            )
+            self.write_status = write_status = CSRStatus(fields=[
+                CSRField("state", size=2, offset=0, description="Latest page-program state: 0 empty, 1 pending, 2 done."),
+                CSRField("pending", size=1, offset=2, description="A page program started and completion has not been observed."),
+                CSRField("overflow", size=1, offset=3, description="The fixed observation record FIFO overflowed and records were dropped."),
+                CSRField("event_empty", size=1, offset=4, description="No completed page observation record is available."),
+                CSRField("event_full", size=1, offset=5, description="The fixed observation record FIFO is full."),
+                CSRField("event_occupancy", size=6, offset=8, description="Number of completed records held by the observation FIFO."),
+                CSRField("event_capacity", size=6, offset=16, description="Fixed capacity of the observation record FIFO."),
+            ], description="MMAP flash page-write completion and observation status.")
+            self.write_counts = write_counts = CSRStatus(fields=[
+                CSRField("started", size=16, offset=0, description="Number of page-program commands started."),
+                CSRField("completed", size=16, offset=16, description="Number of page-program commands observed complete."),
+            ], description="MMAP page-program transaction counters.")
+            self.write_event_status = write_event_status = CSRStatus(fields=[
+                CSRField("last_sequence", size=16, offset=0, description="Sequence number of the latest page-program transaction."),
+                CSRField("dropped", size=16, offset=16, description="Number of observation records dropped after the FIFO overflowed."),
+            ], description="MMAP page observation queue status and overflow count.")
+            event_data_fields = []
+            event_data_offset = 0
+            event_data_layout = [
+                ("sequence",   write_tracker.sequence_width),
+                ("address",    32),
+                ("page",       write_tracker.page_width),
+                ("offset",     write_tracker.offset_width),
+                ("length",     write_tracker.length_width),
+                ("first_data", 8),
+            ]
+            for field_name, field_size in event_data_layout:
+                event_data_fields.append(CSRField(
+                    field_name,
+                    size        = field_size,
+                    offset      = event_data_offset,
+                    description = f"Head page observation record {field_name}.",
+                ))
+                event_data_offset += field_size
+            self.write_event_data = write_event_data = CSRStatus(
+                fields      = event_data_fields,
+                description = "Head completed page observation record. Read this record before writing `mmap_write_event_ctrl.pop`.",
+            )
+            self.write_event_ctrl = write_event_ctrl = CSRStorage(fields=[
+                CSRField("pop", size=1, offset=0, pulse=True, description="Write 1 to pop the oldest completed page observation record."),
+                CSRField("clear_overflow", size=1, offset=1, pulse=True, description="Write 1 to clear the sticky observation overflow flag."),
+            ], description="MMAP page observation record control.")
+            self.comb += [
+                write_tracker.pop.eq(write_event_ctrl.fields.pop),
+                write_tracker.clear_overflow.eq(write_event_ctrl.fields.clear_overflow),
+                write_status.fields.state.eq(write_tracker.state),
+                write_status.fields.pending.eq(write_tracker.state == MMAPWritePageTracker.STATE_PENDING),
+                write_status.fields.overflow.eq(write_tracker.overflow),
+                write_status.fields.event_empty.eq(write_tracker.event_empty),
+                write_status.fields.event_full.eq(write_tracker.event_full),
+                write_status.fields.event_occupancy.eq(write_tracker.event_occupancy),
+                write_status.fields.event_capacity.eq(write_tracker.record_depth),
+                write_counts.fields.started.eq(write_tracker.sequence),
+                write_counts.fields.completed.eq(write_tracker.completed),
+                write_event_status.fields.last_sequence.eq(write_tracker.active_sequence),
+                write_event_status.fields.dropped.eq(write_tracker.dropped),
+                write_event_data.fields.sequence.eq(write_tracker.event.sequence),
+                write_event_data.fields.address.eq(write_tracker.event.address),
+                write_event_data.fields.page.eq(write_tracker.event.page),
+                write_event_data.fields.offset.eq(write_tracker.event.offset),
+                write_event_data.fields.length.eq(write_tracker.event.length),
+                write_event_data.fields.first_data.eq(write_tracker.event.first_data),
+            ]
 
         self.comb += If(self.request, self.cs.eq(cs_mask))
 
@@ -498,3 +588,18 @@ class LiteSPIMMAP(LiteXModule):
                     ),
                 )
             )
+
+        if flash_write:
+            track_burst_addr = fsm.ongoing("BURST-ADDR")
+            track_write       = fsm.ongoing("WRITE")
+            track_wip_data   = fsm.ongoing("WIP-DAT")
+            self.comb += [
+                write_tracker.start.eq(
+                    track_burst_addr & source.valid & source.ready &
+                    write_enabled & write
+                ),
+                write_tracker.start_address.eq(Cat(byte_count, bus.adr)),
+                write_tracker.byte_tick.eq(track_write & source.valid & source.ready),
+                write_tracker.byte_data.eq(self.data_write[0:8]),
+                write_tracker.complete.eq(track_wip_data & sink.valid & ~sink.data[0]),
+            ]

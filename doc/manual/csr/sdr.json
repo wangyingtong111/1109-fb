@@ -64,11 +64,213 @@
     "size": 1
    },
    {
+    "access": "ro",
+    "description": "MMAP flash page-write completion and observation status.",
+    "fields": [
+     {
+      "description": "Latest page-program state: 0 empty, 1 pending, 2 done.",
+      "name": "state",
+      "offset": 0,
+      "reset": 0,
+      "size": 2,
+      "values": []
+     },
+     {
+      "description": "A page program started and completion has not been observed.",
+      "name": "pending",
+      "offset": 2,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "The fixed observation record FIFO overflowed and records were dropped.",
+      "name": "overflow",
+      "offset": 3,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "No completed page observation record is available.",
+      "name": "event_empty",
+      "offset": 4,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "The fixed observation record FIFO is full.",
+      "name": "event_full",
+      "offset": 5,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "Number of completed records held by the observation FIFO.",
+      "name": "event_occupancy",
+      "offset": 8,
+      "reset": 0,
+      "size": 6,
+      "values": []
+     },
+     {
+      "description": "Fixed capacity of the observation record FIFO.",
+      "name": "event_capacity",
+      "offset": 16,
+      "reset": 0,
+      "size": 6,
+      "values": []
+     }
+    ],
+    "name": "mmap_write_status",
+    "offset": 20,
+    "reset": null,
+    "size": 22
+   },
+   {
+    "access": "ro",
+    "description": "MMAP page-program transaction counters.",
+    "fields": [
+     {
+      "description": "Number of page-program commands started.",
+      "name": "started",
+      "offset": 0,
+      "reset": 0,
+      "size": 16,
+      "values": []
+     },
+     {
+      "description": "Number of page-program commands observed complete.",
+      "name": "completed",
+      "offset": 16,
+      "reset": 0,
+      "size": 16,
+      "values": []
+     }
+    ],
+    "name": "mmap_write_counts",
+    "offset": 24,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "MMAP page observation queue status and overflow count.",
+    "fields": [
+     {
+      "description": "Sequence number of the latest page-program transaction.",
+      "name": "last_sequence",
+      "offset": 0,
+      "reset": 0,
+      "size": 16,
+      "values": []
+     },
+     {
+      "description": "Number of observation records dropped after the FIFO overflowed.",
+      "name": "dropped",
+      "offset": 16,
+      "reset": 0,
+      "size": 16,
+      "values": []
+     }
+    ],
+    "name": "mmap_write_event_status",
+    "offset": 28,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Head completed page observation record. Read this record before writing `mmap_write_event_ctrl.pop`.",
+    "fields": [
+     {
+      "description": "Head page observation record sequence.",
+      "name": "sequence",
+      "offset": 0,
+      "reset": 0,
+      "size": 16,
+      "values": []
+     },
+     {
+      "description": "Head page observation record address.",
+      "name": "address",
+      "offset": 16,
+      "reset": 0,
+      "size": 32,
+      "values": []
+     },
+     {
+      "description": "Head page observation record page.",
+      "name": "page",
+      "offset": 48,
+      "reset": 0,
+      "size": 16,
+      "values": []
+     },
+     {
+      "description": "Head page observation record offset.",
+      "name": "offset",
+      "offset": 64,
+      "reset": 0,
+      "size": 8,
+      "values": []
+     },
+     {
+      "description": "Head page observation record length.",
+      "name": "length",
+      "offset": 72,
+      "reset": 0,
+      "size": 9,
+      "values": []
+     },
+     {
+      "description": "Head page observation record first_data.",
+      "name": "first_data",
+      "offset": 81,
+      "reset": 0,
+      "size": 8,
+      "values": []
+     }
+    ],
+    "name": "mmap_write_event_data",
+    "offset": 32,
+    "reset": null,
+    "size": 89
+   },
+   {
+    "access": "rw",
+    "description": "MMAP page observation record control.",
+    "fields": [
+     {
+      "description": "Write 1 to pop the oldest completed page observation record.",
+      "name": "pop",
+      "offset": 0,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "Write 1 to clear the sticky observation overflow flag.",
+      "name": "clear_overflow",
+      "offset": 1,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     }
+    ],
+    "name": "mmap_write_event_ctrl",
+    "offset": 44,
+    "reset": 0,
+    "size": 2
+   },
+   {
     "access": "rw",
     "description": "Chip select of the master, one bit per CS line: 1 selects the chip (CS low) and holds the PHY through the crossbar, 0 ends the command.",
     "fields": [],
     "name": "master_cs",
-    "offset": 20,
+    "offset": 48,
     "reset": 0,
     "size": 1
    },
@@ -102,7 +304,7 @@
      }
     ],
     "name": "master_phyconfig",
-    "offset": 24,
+    "offset": 52,
     "reset": 0,
     "size": 24
    },
@@ -111,7 +313,7 @@
     "description": "Write: push one transfer of `phyconfig.len` bits, right aligned, to the TX FIFO. Read: pop the 32-bit word shifted in during one transfer from the RX FIFO.",
     "fields": [],
     "name": "master_rxtx",
-    "offset": 28,
+    "offset": 56,
     "reset": null,
     "size": 32
    },
@@ -137,7 +339,7 @@
      }
     ],
     "name": "master_status",
-    "offset": 32,
+    "offset": 60,
     "reset": null,
     "size": 2
    },
@@ -146,7 +348,7 @@
     "description": "Divisor of the master transfers, sent with each transfer. 0: use `phy_clk_divisor`.",
     "fields": [],
     "name": "master_clk_divisor",
-    "offset": 36,
+    "offset": 64,
     "reset": 0,
     "size": 10
    },
@@ -164,7 +366,7 @@
      }
     ],
     "name": "master_ev_status",
-    "offset": 40,
+    "offset": 68,
     "reset": null,
     "size": 1
    },
@@ -182,7 +384,7 @@
      }
     ],
     "name": "master_ev_pending",
-    "offset": 44,
+    "offset": 72,
     "reset": null,
     "size": 1
    },
@@ -200,7 +402,7 @@
      }
     ],
     "name": "master_ev_enable",
-    "offset": 48,
+    "offset": 76,
     "reset": 0,
     "size": 1
    }

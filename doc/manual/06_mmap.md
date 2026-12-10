@@ -18,8 +18,8 @@ Its commands are explained in [SPI memories in a nutshell](#spi-primer).
 | Prefetch, cache | None inside the MMAP: the next word is clocked only when the bus asks for it |
 | Byte order | `mmap_endianness`, set to the CPU endianness by `add_spi_flash` |
 | Writes | `with_mmap_write`: `False` (default), `True` (SPI RAM), `"csr"` (flash, under software control) |
-| Registers | `mmap_clk_divisor`, `mmap_dummy_bits`, `mmap_write_config` |
-| Status | Reads and XIP validated, writes in development: see [status](#intro-status) |
+| Registers | `mmap_clk_divisor`, `mmap_dummy_bits`, `mmap_write_config`, `mmap_write_status`, `mmap_write_counts`, `mmap_write_event_data`, `mmap_write_event_status`, `mmap_write_event_ctrl` |
+| Status | Reads and XIP validated; flash writes include per-command completion and observation records |
 
 ## From a bus read to a SPI command {#mmap-read}
 
@@ -222,6 +222,32 @@ timeout, so the master finds the flash idle. With `True`, the MMAP sends the pro
 alone, since a SPI RAM needs neither. The MMAP never erases: software erases through the master
 first. This sequence is checked in simulation against the flash model, not yet on hardware.
 
+### Page completion and observation records {#mmap-write-status}
+
+Each CSR page-program command is accounted independently, even when consecutive words touch the
+same page or contain identical data. The tracker observes the command address phase, every programmed
+byte and the final WIP poll; it never stalls the MMAP or SPI channel. A transaction has an explicit
+state in `mmap_write_status.state`: `0` before the first transaction, `1` after a program command has
+started and before WIP reads zero, and `2` after completion. A completed transaction that wrote the
+value zero therefore remains `done` with its sequence and record fields; it is not mistaken for an
+empty slot.
+
+When a command completes, one coherent record is pushed into a fixed-depth (16-entry) FIFO. The head
+is visible in `mmap_write_event_data`; `mmap_write_status.event_occupancy` gives the number of records
+held and `event_capacity` is the fixed depth. Software reads the record, then writes the pulse `pop`
+bit in `mmap_write_event_ctrl` to advance. A slow reader does not add waits to the main write path:
+if the FIFO is full, new records are dropped, `mmap_write_status.overflow` sticks and
+`mmap_write_event_status.dropped` increments. The write counters still count every program command,
+so observation loss is distinguishable from a failed or missing flash write. Write the pulse
+`clear_overflow` bit after reporting the condition.
+
+The record address is the byte address of the first programmed byte of that program command. For
+common power-of-two page sizes (for example 256 bytes), `page` and `offset` decode it directly; for
+other page geometries the full `address` remains authoritative. The state register is updated in the
+system clock domain and is readable within two system sampling cycles after the tracked condition is
+known. The tracker is present only for `with_mmap_write="csr"`; `with_mmap_write=True` (SPI RAM)
+keeps the previous streaming path without flash completion accounting.
+
 ## Caches in front of the MMAP {#mmap-cache}
 
 The MMAP has no prefetch, read buffer or cache. Code executed from flash relies on the caches of
@@ -240,6 +266,11 @@ hold stale words: the BIOS invalidates the range before it verifies it.
 | `mmap_clk_divisor` | 10 | 0 | Divisor of the MMAP transfers, 0: use the PHY register |
 | `mmap_dummy_bits` | 8 | From the module | Length of the dummy phase, in bits at the address width |
 | `mmap_write_config` | 1 | 0 | Bit 0 `write_enable`, with `with_mmap_write="csr"` only |
+| `mmap_write_status` | 22 | 0 | `state`, `pending`, sticky `overflow`, FIFO empty/full, occupancy and fixed capacity |
+| `mmap_write_counts` | 32 | 0 | 16-bit `started` and `completed` page-program command counters |
+| `mmap_write_event_data` | 89 | 0 | Head record: sequence, byte address, page/offset, length and first data byte |
+| `mmap_write_event_status` | 32 | 0 | Latest sequence and saturating dropped-record count |
+| `mmap_write_event_ctrl` | 2 | 0 | Pulse `pop` the head record or pulse `clear_overflow` |
 
 The full names carry the prefix of the core, `spiflash_` in a LiteX SoC. Offsets and field
 descriptions are in the [Register reference](#registers).
@@ -250,8 +281,11 @@ descriptions are in the [Register reference](#registers).
 |----------------|------------------------------|--------------------------------|
 | Read and write frontend | `litespi/core/mmap.py` | `LiteSPIMMAP` |
 | Burst timeout | `litespi/common.py` | `MMAP_DEFAULT_TIMEOUT` |
+| Page write observer | `litespi/core/mmap_write_tracker.py` | `MMAPWritePageTracker` |
 | Instantiation | `litespi/__init__.py` | `LiteSPI`: `with_mmap`, `mmap_endianness`, `with_csr`, `with_mmap_write`, `mmap_cs_mask` |
-| Tests | `test/test_spi_mmap.py` | Reads, dummy cycles, 4-byte addresses, writes, byte selects, page boundaries |
+| Page write tests | `test/test_mmap_write.py` | WREN, WIP polling, real PHY/flash model and page boundaries |
+| Page tracking tests | `test/test_mmap_page_tracker.py` | States, independent counts, slow-reader overflow, CSR records and integrated cross-page masks |
+| Other MMAP tests | `test/test_spi_mmap.py` | Reads, dummy cycles, 4-byte addresses, writes, byte selects and page boundaries |
 
 Where to go next: [The register master](#master) for the other frontend, [Integration in a LiteX
 SoC](#integration) to map the flash in a SoC, [Performance](#performance) for simulated cycle

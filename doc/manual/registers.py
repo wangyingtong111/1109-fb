@@ -59,6 +59,7 @@ NOTES = {
         "| `mmap_clk_divisor` | MMAP present (`with_mmap=True` and a module given) |",
         "| `mmap_dummy_bits` | MMAP present and `with_csr=True` (default) |",
         "| `mmap_write_config` | MMAP present and `with_mmap_write=\"csr\"` |",
+        "| `mmap_write_status`, `mmap_write_counts`, `mmap_write_event_data`, `mmap_write_event_status`, `mmap_write_event_ctrl` | MMAP present and `with_mmap_write=\"csr\"` |",
         "| `master_cs` to `master_clk_divisor` | `with_master=True` (default) |",
         "| `master_ev_status`, `_pending`, `_enable` | `with_master=True` and `master_with_irq=True` (set by `add_spi_flash` when the CPU has an interrupt named after the core) |",
         "",

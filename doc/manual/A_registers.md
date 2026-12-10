@@ -41,6 +41,7 @@ Which registers a build has depends on its configuration:
 | `mmap_clk_divisor` | MMAP present (`with_mmap=True` and a module given) |
 | `mmap_dummy_bits` | MMAP present and `with_csr=True` (default) |
 | `mmap_write_config` | MMAP present and `with_mmap_write="csr"` |
+| `mmap_write_status`, `mmap_write_counts`, `mmap_write_event_data`, `mmap_write_event_status`, `mmap_write_event_ctrl` | MMAP present and `with_mmap_write="csr"` |
 | `master_cs` to `master_clk_divisor` | `with_master=True` (default) |
 | `master_ev_status`, `_pending`, `_enable` | `with_master=True` and `master_with_irq=True` (set by `add_spi_flash` when the CPU has an interrupt named after the core) |
 
@@ -67,14 +68,63 @@ Bank `spiflash`.
 | `mmap_clk_` `divisor` | `0x0008` | 10 | rw | Divisor of the MMAP commands, sent with each transfer. 0: use `phy_clk_divisor`. Reset `0x0`. |
 | `mmap_dummy_bits` | `0x000c` | 8 | rw | Dummy phase of the MMAP read command, in bits at the address width (dummy cycles x address lines). The reset value is `dummy_cycles` x `addr_width` of the module for a fast read, else 0. Present with `with_csr=True` (default). Reset `0x8`. |
 | `mmap_write_` `config` | `0x0010` | 1 | rw | Bit 0 `write_enable`: 1 sends the Wishbone writes to the chip as page programs (`program_cmd` of the module), 0 acknowledges and drops them. The MMAP sends no write enable (WREN) itself. Present with `with_mmap_write="csr"`. Reset `0x0`. |
-| `master_cs` | `0x0014` | 1 | rw | Chip select of the master, one bit per CS line: 1 selects the chip (CS low) and holds the PHY through the crossbar, 0 ends the command. Reset `0x0`. |
-| `master_` `phyconfig` | `0x0018` | 24 | rw | SPI PHY settings. Reset `0x0`. |
-| `master_rxtx` | `0x001c` | 32 | wo | Write: push one transfer of `phyconfig.len` bits, right aligned, to the TX FIFO. Read: pop the 32-bit word shifted in during one transfer from the RX FIFO. |
-| `master_status` | `0x0020` | 2 | ro | See the fields below. |
-| `master_clk_` `divisor` | `0x0024` | 10 | rw | Divisor of the master transfers, sent with each transfer. 0: use `phy_clk_divisor`. Reset `0x0`. |
-| `master_ev_` `status` | `0x0028` | 1 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
-| `master_ev_` `pending` | `0x002c` | 1 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
-| `master_ev_` `enable` | `0x0030` | 1 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
+| `mmap_write_` `status` | `0x0014` | 22 | ro | MMAP flash page-write completion and observation status. |
+| `mmap_write_` `counts` | `0x0018` | 32 | ro | MMAP page-program transaction counters. |
+| `mmap_write_` `event_status` | `0x001c` | 32 | ro | MMAP page observation queue status and overflow count. |
+| `mmap_write_` `event_data` | `0x0020` | 89 | ro | Head completed page observation record. Read this record before writing `mmap_write_event_ctrl.pop`. |
+| `mmap_write_` `event_ctrl` | `0x002c` | 2 | rw | MMAP page observation record control. Reset `0x0`. |
+| `master_cs` | `0x0030` | 1 | rw | Chip select of the master, one bit per CS line: 1 selects the chip (CS low) and holds the PHY through the crossbar, 0 ends the command. Reset `0x0`. |
+| `master_` `phyconfig` | `0x0034` | 24 | rw | SPI PHY settings. Reset `0x0`. |
+| `master_rxtx` | `0x0038` | 32 | wo | Write: push one transfer of `phyconfig.len` bits, right aligned, to the TX FIFO. Read: pop the 32-bit word shifted in during one transfer from the RX FIFO. |
+| `master_status` | `0x003c` | 2 | ro | See the fields below. |
+| `master_clk_` `divisor` | `0x0040` | 10 | rw | Divisor of the master transfers, sent with each transfer. 0: use `phy_clk_divisor`. Reset `0x0`. |
+| `master_ev_` `status` | `0x0044` | 1 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
+| `master_ev_` `pending` | `0x0048` | 1 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
+| `master_ev_` `enable` | `0x004c` | 1 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
+
+Fields of `mmap_write_status`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `state` | 1:0 | Latest page-program state: 0 empty, 1 pending, 2 done. |
+| `pending` | 2 | A page program started and completion has not been observed. |
+| `overflow` | 3 | The fixed observation record FIFO overflowed and records were dropped. |
+| `event_empty` | 4 | No completed page observation record is available. |
+| `event_full` | 5 | The fixed observation record FIFO is full. |
+| `event_occupancy` | 13:8 | Number of completed records held by the observation FIFO. |
+| `event_capacity` | 21:16 | Fixed capacity of the observation record FIFO. |
+
+Fields of `mmap_write_counts`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `started` | 15:0 | Number of page-program commands started. |
+| `completed` | 31:16 | Number of page-program commands observed complete. |
+
+Fields of `mmap_write_event_status`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `last_sequence` | 15:0 | Sequence number of the latest page-program transaction. |
+| `dropped` | 31:16 | Number of observation records dropped after the FIFO overflowed. |
+
+Fields of `mmap_write_event_data`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `sequence` | 15:0 | Head page observation record sequence. |
+| `address` | 47:16 | Head page observation record address. |
+| `page` | 63:48 | Head page observation record page. |
+| `offset` | 71:64 | Head page observation record offset. |
+| `length` | 80:72 | Head page observation record length. |
+| `first_data` | 88:81 | Head page observation record first_data. |
+
+Fields of `mmap_write_event_ctrl`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `pop` | 0 | Write 1 to pop the oldest completed page observation record. |
+| `clear_overflow` | 1 | Write 1 to clear the sticky observation overflow flag. |
 
 Fields of `master_phyconfig`:
 
