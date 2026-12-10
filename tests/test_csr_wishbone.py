@@ -151,6 +151,56 @@ class WishboneCSRBridgeTestCase(unittest.TestCase):
         with sim.write_vcd(vcd_file="test.vcd"):
             sim.run()
 
+    def test_partial_write_transaction_boundaries(self):
+        reg = _MockRegister(32, name="reg")
+
+        memory_map = MemoryMap(addr_width=10, data_width=8)
+        memory_map.add_resource(reg, name=("reg",), size=4)
+
+        mux = csr.Multiplexer(memory_map)
+        dut = WishboneCSRBridge(mux.bus, data_width=32)
+
+        async def testbench(ctx):
+            ctx.set(reg.data, 0x12345678)
+
+            async def write(data, select):
+                ctx.set(dut.wb_bus.cyc, 1)
+                ctx.set(dut.wb_bus.stb, 1)
+                ctx.set(dut.wb_bus.we, 1)
+                ctx.set(dut.wb_bus.adr, 0)
+                ctx.set(dut.wb_bus.dat_w, data)
+                ctx.set(dut.wb_bus.sel, select)
+                for _ in range(6):
+                    await ctx.tick()
+                    if ctx.get(dut.wb_bus.ack):
+                        break
+                ctx.set(dut.wb_bus.stb, 0)
+                ctx.set(dut.wb_bus.cyc, 0)
+                await ctx.tick()
+
+            await write(0xAAAAAAAA, 0b0110)
+            self.assertEqual(ctx.get(reg.w_count), 0)
+            self.assertEqual(ctx.get(reg.data), 0x12345678)
+
+            await write(0xDEADBEEF, 0b1011)
+            self.assertEqual(ctx.get(reg.w_count), 1)
+            self.assertEqual(ctx.get(reg.data), 0xDE34BEEF)
+
+            await write(0x00000000, 0b0000)
+            self.assertEqual(ctx.get(reg.w_count), 1)
+            self.assertEqual(ctx.get(reg.data), 0xDE34BEEF)
+
+        m = Module()
+        m.submodules.reg = reg
+        m.submodules.mux = mux
+        m.submodules.dut = dut
+
+        sim = Simulator(m)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        with sim.write_vcd(vcd_file="test.vcd"):
+            sim.run()
+
     def test_wide(self):
         reg = _MockRegister(32, name="reg")
 
@@ -216,6 +266,54 @@ class WishboneCSRBridgeTestCase(unittest.TestCase):
             self.assertEqual(ctx.get(dut.wb_bus.ack), 0)
             self.assertEqual(ctx.get(reg.r_count), 1)
             self.assertEqual(ctx.get(reg.w_count), 1)
+
+        m = Module()
+        m.submodules.reg = reg
+        m.submodules.mux = mux
+        m.submodules.dut = dut
+
+        sim = Simulator(m)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        with sim.write_vcd(vcd_file="test.vcd"):
+            sim.run()
+
+    def test_partial_write_attribution(self):
+        reg = _MockRegister(32, name="reg")
+
+        memory_map = MemoryMap(addr_width=10, data_width=8)
+        memory_map.add_resource(reg, name=("reg",), size=4)
+
+        mux = csr.Multiplexer(memory_map)
+        dut = WishboneCSRBridge(mux.bus, data_width=32)
+
+        async def testbench(ctx):
+            ctx.set(reg.data, 0x12345678)
+            ctx.set(dut.wb_bus.cyc, 1)
+            ctx.set(dut.wb_bus.adr, 0)
+            ctx.set(dut.wb_bus.we, 1)
+            ctx.set(dut.wb_bus.dat_w, 0xDEADBEEF)
+            ctx.set(dut.wb_bus.sel, 0b1011)
+            ctx.set(dut.wb_bus.stb, 1)
+
+            attribution = []
+            for _ in range(4):
+                attribution.append((
+                    ctx.get(dut.csr_bus.addr),
+                    ctx.get(dut.csr_bus.w_stb),
+                ))
+                await ctx.tick()
+            await ctx.tick()
+
+            self.assertEqual(ctx.get(dut.wb_bus.ack), 1)
+            self.assertEqual(attribution, [(0, 1), (1, 1), (2, 0), (3, 1)])
+
+            ctx.set(dut.wb_bus.stb, 0)
+            ctx.set(dut.wb_bus.cyc, 0)
+            await ctx.tick()
+
+            self.assertEqual(ctx.get(reg.w_count), 1)
+            self.assertEqual(ctx.get(reg.data), 0xDE34BEEF)
 
         m = Module()
         m.submodules.reg = reg

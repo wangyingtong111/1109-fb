@@ -530,12 +530,23 @@ class Multiplexer(wiring.Component):
     def elaborate(self, platform):
         m = Module()
 
-        for reg, _, (reg_start, reg_end) in self.bus.memory_map.resources():
+        write_masks = {}
+        for reg, reg_name, (reg_start, reg_end) in self.bus.memory_map.resources():
             reg_range = range(reg_start, reg_end)
             if reg.element.access.readable():
                 self._r_shadow.add(reg_range)
             if reg.element.access.writable():
                 self._w_shadow.add(reg_range)
+                name = "__".join(str(part) for part in reg_name)
+                write_masks[reg_range] = (
+                    Signal(len(reg_range), name=f"w_write_mask_{name}"),
+                    Signal(len(reg_range), name=f"w_commit_mask_{name}"),
+                )
+
+        for reg_range, (write_mask, _commit_mask) in write_masks.items():
+            reg = self.bus.memory_map.decode_address(reg_range.start)
+            with m.If(reg.element.w_stb):
+                m.d.sync += write_mask.eq(0)
 
         self._r_shadow.prepare()
         self._w_shadow.prepare()
@@ -585,6 +596,7 @@ class Multiplexer(wiring.Component):
                     reg        = self.bus.memory_map.decode_address(reg_range.start)
                     reg_offset = chunk_addr - reg_range.start
                     reg_w_data = reg.element.w_data.word_select(reg_offset, self.bus.data_width)
+                    write_mask, commit_mask = write_masks[reg_range]
 
                     if chunk_addr == reg_range.stop - 1:
                         m.d.sync += reg.element.w_stb.eq(0)
@@ -594,9 +606,24 @@ class Multiplexer(wiring.Component):
                             # Delay by 1 cycle, avoiding combinatorial paths through
                             # the CSR bus and into CSR registers.
                             m.d.sync += reg.element.w_stb.eq(self.bus.w_stb)
+                            with m.If(self.bus.w_stb):
+                                m.d.sync += commit_mask.eq(Cat(
+                                    write_mask[:-1],
+                                    self.bus.w_stb,
+                                ))
+                            with m.If(~self.bus.w_stb):
+                                m.d.sync += write_mask.eq(0)
                         m.d.comb += w_chunk.w_en.eq(self.bus.w_stb)
+                        with m.If(self.bus.w_stb):
+                            m.d.sync += write_mask[reg_offset].eq(1)
 
-                    m.d.comb += reg_w_data.eq(w_chunk.data)
+                    if reg.element.access.readable():
+                        reg_r_data = reg.element.r_data.word_select(
+                            reg_offset, self.bus.data_width)
+                        m.d.comb += reg_w_data.eq(
+                            Mux(commit_mask[reg_offset], w_chunk.data, reg_r_data))
+                    else:
+                        m.d.comb += reg_w_data.eq(w_chunk.data)
 
             with m.If(w_chunk.w_en):
                 m.d.sync += w_chunk.data.eq(self.bus.w_data)
