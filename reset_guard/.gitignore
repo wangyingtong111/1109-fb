@@ -1,0 +1,11 @@
+# Generated verification artifacts
+build/
+__pycache__/
+.pytest_cache/
+formal/reset_guard/
+formal/reset_guard_abc/
+*.vcd
+*.vvp
+*.out
+*.err
+*.log

@@ -1,0 +1,15 @@
+# SymbiYosys bounded formal checks for reset_guard_channel.
+# Run with the OSS CAD Suite on PATH (yosys, yosys-smtbmc, z3).
+[options]
+mode bmc
+depth 80
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -sv -DRG_FORMAL reset_guard.sv
+prep -top reset_guard_channel
+
+[files]
+../rtl/reset_guard.sv
