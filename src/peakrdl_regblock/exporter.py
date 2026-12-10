@@ -18,7 +18,11 @@ from .cpuif.apb4 import APB4_Cpuif
 from .hwif import Hwif
 from .write_buffering import WriteBuffering
 from .read_buffering import ReadBuffering
-from .external_acks import ExternalWriteAckGenerator, ExternalReadAckGenerator
+from .external_acks import (
+    ExternalWriteAckGenerator,
+    ExternalReadAckGenerator,
+    ExternalAckTracker,
+)
 from .parity import ParityErrorReduceGenerator
 from .sv_int import SVInt
 
@@ -160,6 +164,7 @@ class RegblockExporter:
         self.dereferencer = Dereferencer(self)
         ext_write_acks = ExternalWriteAckGenerator(self)
         ext_read_acks = ExternalReadAckGenerator(self)
+        ext_ack_tracker = ExternalAckTracker(self)
         parity = ParityErrorReduceGenerator(self)
 
         # Validate that there are no unsupported constructs
@@ -181,6 +186,7 @@ class RegblockExporter:
             "readback_implementation": self.readback.get_implementation(),
             "ext_write_acks": ext_write_acks,
             "ext_read_acks": ext_read_acks,
+            "ext_ack_tracker": ext_ack_tracker,
             "parity": parity,
             "get_always_ff_event": self.dereferencer.get_always_ff_event,
             "ds": self.ds,

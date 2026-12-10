@@ -20,6 +20,17 @@ Things you should know
   only issue one outstanding transaction to an external component at a time.
   This is enforced even if the CPUIF is capable of pipelined accesses such as
   AXI4-Lite.
+* Different external components may have reads in flight at the same time.
+  Their responses are collected in request order, so a fast component cannot
+  overtake an older read to another component. Responses to earlier internal
+  reads are also always returned first.
+* An external read acknowledgement is only accepted from the component that
+  owns the outstanding read. The response data is captured when the
+  acknowledgement is observed and is associated with that component and
+  access. Late or duplicate acknowledgements are ignored and reported as
+  diagnostics (``STALE_EXT_*_ACK`` / ``DUPLICATE_EXT_*_ACK``); they do not
+  complete another component's pending access. Accepted responses are visible
+  in the same trace as ``EXT_*_ACK_VALID`` events.
 
 
 External Registers

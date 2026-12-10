@@ -26,18 +26,22 @@ module {{ds.module_name}}
     logic cpuif_wr_ack;
     logic cpuif_wr_err;
 
+    logic readback_err;
+    logic readback_done;
+    logic [{{cpuif.data_width-1}}:0] readback_data;
+
     {{cpuif.get_implementation()|indent}}
 
     logic cpuif_req_masked;
 {%- if ds.has_external_addressable %}
-    logic external_pending;
+    {{ ext_ack_tracker.get_stall_logic()|indent }}
 {%- endif %}
 {% if ds.min_read_latency == ds.min_write_latency %}
     // Read & write latencies are balanced. Stalls not required
     {%- if ds.has_external_addressable %}
     // except if external
-    assign cpuif_req_stall_rd = external_pending;
-    assign cpuif_req_stall_wr = external_pending;
+    assign cpuif_req_stall_rd = external_read_stall;
+    assign cpuif_req_stall_wr = external_write_stall;
     {%- else %}
     assign cpuif_req_stall_rd = '0;
     assign cpuif_req_stall_wr = '0;
@@ -55,8 +59,8 @@ module {{ds.module_name}}
         end
     end
     {%- if ds.has_external_addressable %}
-    assign cpuif_req_stall_rd = external_pending;
-    assign cpuif_req_stall_wr = cpuif_req_stall_sr[0] | external_pending;
+    assign cpuif_req_stall_rd = external_read_stall;
+    assign cpuif_req_stall_wr = cpuif_req_stall_sr[0] | external_write_stall;
     {%- else %}
     assign cpuif_req_stall_rd = '0;
     assign cpuif_req_stall_wr = cpuif_req_stall_sr[0];
@@ -74,8 +78,8 @@ module {{ds.module_name}}
         end
     end
     {%- if ds.has_external_addressable %}
-    assign cpuif_req_stall_rd = cpuif_req_stall_sr[0] | external_pending;
-    assign cpuif_req_stall_wr = external_pending;
+    assign cpuif_req_stall_rd = cpuif_req_stall_sr[0] | external_read_stall;
+    assign cpuif_req_stall_wr = external_write_stall;
     {%- else %}
     assign cpuif_req_stall_rd = cpuif_req_stall_sr[0];
     assign cpuif_req_stall_wr = '0;
@@ -132,31 +136,16 @@ module {{ds.module_name}}
     {%- endif %}
     end
 
-{%- if ds.has_external_addressable %}
-    logic external_wr_ack;
-    logic external_rd_ack;
-    always_ff {{get_always_ff_event(cpuif.reset)}} begin
-        if({{get_resetsignal(cpuif.reset)}}) begin
-            external_pending <= '0;
-        end else begin
-            if(decoded_req_is_external & ~external_wr_ack & ~external_rd_ack) external_pending <= '1;
-            else if(external_wr_ack | external_rd_ack) external_pending <= '0;
-            `ifndef SYNTHESIS
-                assert_bad_ext_wr_ack: assert(!external_wr_ack || (external_pending | decoded_req_is_external))
-                    else $error("An external wr_ack strobe was asserted when no external request was active");
-                assert_bad_ext_rd_ack: assert(!external_rd_ack || (external_pending | decoded_req_is_external))
-                    else $error("An external rd_ack strobe was asserted when no external request was active");
-            `endif
-        end
-    end
-{%- endif %}
-
     // Pass down signals to next stage
     assign decoded_addr = cpuif_addr;
     assign decoded_req = cpuif_req_masked;
     assign decoded_req_is_wr = cpuif_req_is_wr;
     assign decoded_wr_data = cpuif_wr_data;
     assign decoded_wr_biten = cpuif_wr_biten;
+{%- if ds.has_external_addressable %}
+
+    {{ ext_ack_tracker.get_implementation()|indent }}
+{%- endif %}
 {% if ds.has_writable_msb0_fields %}
     // bitswap for use by fields with msb0 ordering
     logic [{{cpuif.data_width-1}}:0] decoded_wr_data_bswap;
@@ -214,12 +203,6 @@ module {{ds.module_name}}
     // Write response
     //--------------------------------------------------------------------------
 {%- if ds.has_external_addressable %}
-    always_comb begin
-        automatic logic wr_ack;
-        wr_ack = '0;
-        {{ext_write_acks.get_implementation()|indent(8)}}
-        external_wr_ack = wr_ack;
-    end
     assign cpuif_wr_ack = external_wr_ack | (decoded_req & decoded_req_is_wr & ~decoded_req_is_external);
 {%- else %}
     assign cpuif_wr_ack = decoded_req & decoded_req_is_wr;
@@ -234,31 +217,6 @@ module {{ds.module_name}}
     //--------------------------------------------------------------------------
     // Readback
     //--------------------------------------------------------------------------
-{%- if ds.has_external_addressable %}
-    logic readback_external_rd_ack_c;
-    always_comb begin
-        automatic logic rd_ack;
-        rd_ack = '0;
-        {{ext_read_acks.get_implementation()|indent(8)}}
-        readback_external_rd_ack_c = rd_ack;
-    end
-
-    logic readback_external_rd_ack;
-    {%- if ds.retime_read_fanin %}
-    always_ff {{get_always_ff_event(cpuif.reset)}} begin
-        if({{get_resetsignal(cpuif.reset)}}) begin
-            readback_external_rd_ack <= '0;
-        end else begin
-            readback_external_rd_ack <= readback_external_rd_ack_c;
-        end
-    end
-
-    {%- else %}
-
-    assign readback_external_rd_ack = readback_external_rd_ack_c;
-    {%- endif %}
-{%- endif %}
-
     logic [{{cpuif.addr_width-1}}:0] rd_mux_addr;
 {%- if ds.has_external_addressable %}
     logic [{{cpuif.addr_width-1}}:0] pending_rd_addr;
@@ -275,9 +233,6 @@ module {{ds.module_name}}
     assign rd_mux_addr = decoded_addr;
 {%- endif %}
 
-    logic readback_err;
-    logic readback_done;
-    logic [{{cpuif.data_width-1}}:0] readback_data;
     {{readback_implementation|indent}}
 {% if ds.retime_read_response %}
     always_ff {{get_always_ff_event(cpuif.reset)}} begin
@@ -285,28 +240,25 @@ module {{ds.module_name}}
             cpuif_rd_ack <= '0;
             cpuif_rd_data <= '0;
             cpuif_rd_err <= '0;
-        {%- if ds.has_external_addressable %}
-            external_rd_ack <= '0;
-        {%- endif %}
         end else begin
         {%- if ds.has_external_addressable %}
-            external_rd_ack <= readback_external_rd_ack;
-            cpuif_rd_ack <= readback_done | readback_external_rd_ack;
+            cpuif_rd_ack <= readback_done | external_rd_ack;
+            cpuif_rd_data <= external_rd_ack ? external_rd_resp_data : readback_data;
         {%- else %}
             cpuif_rd_ack <= readback_done;
-        {%- endif %}
             cpuif_rd_data <= readback_data;
+        {%- endif %}
             cpuif_rd_err <= readback_err;
         end
     end
 {% else %}
     {%- if ds.has_external_addressable %}
-    assign external_rd_ack = readback_external_rd_ack;
-    assign cpuif_rd_ack = readback_done | readback_external_rd_ack;
+    assign cpuif_rd_ack = readback_done | external_rd_ack;
+    assign cpuif_rd_data = external_rd_ack ? external_rd_resp_data : readback_data;
     {%- else %}
     assign cpuif_rd_ack = readback_done;
-    {%- endif %}
     assign cpuif_rd_data = readback_data;
+    {%- endif %}
     assign cpuif_rd_err = readback_err;
 {%- endif %}
 endmodule
