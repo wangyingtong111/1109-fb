@@ -20,6 +20,12 @@ def _inc(signal, modulo):
         )
 
 
+def _pointer_signal(depth):
+    if depth == 1:
+        return Signal(1)
+    return Signal(max=depth)
+
+
 class _FIFOInterface:
     """
     Data written to the input interface (`din`, `we`, `writable`) is
@@ -90,9 +96,11 @@ class SyncFIFO(Module, _FIFOInterface):
     level : out
         Number of unread entries.
     replace : in
-        Replaces the last entry written into the FIFO with `din`. Does nothing
-        if that entry has already been read (i.e. the FIFO is empty).
-        Assert in conjunction with `we`.
+        Replaces the last valid entry with `din`. The revision is accepted in
+        conjunction with `we` when the FIFO is non-empty; it does not change
+        occupancy or order. A revision of an empty FIFO is ignored.
+    replaceable : out
+        The last valid entry can currently be revised.
     """
     __doc__ = __doc__.format(interface=_FIFOInterface.__doc__)
 
@@ -101,30 +109,37 @@ class SyncFIFO(Module, _FIFOInterface):
 
         self.level = Signal(max=depth+1)
         self.replace = Signal()
+        self.replaceable = Signal()
 
         ###
 
-        produce = Signal(max=depth)
-        consume = Signal(max=depth)
+        produce = _pointer_signal(depth)
+        consume = _pointer_signal(depth)
+        tail = Signal.like(produce)
         storage = Memory(self.width, depth)
         self.specials += storage
 
         wrport = storage.get_port(write_capable=True, read_capable=False, mode=READ_FIRST)
         self.specials += wrport
         self.comb += [
-            If(self.replace,
-                wrport.adr.eq(produce-1)
-            ).Else(
-                wrport.adr.eq(produce)
-            ),
+            tail.eq(Mux(produce == 0, depth - 1, produce - 1)),
+            wrport.adr.eq(Mux(self.replace, tail, produce)),
             wrport.dat_w.eq(self.din),
-            wrport.we.eq(self.we & (self.writable | self.replace))
         ]
-        self.sync += If(self.we & self.writable & ~self.replace,
-            _inc(produce, depth))
 
         do_read = Signal()
-        self.comb += do_read.eq(self.readable & self.re)
+        do_write = Signal()
+        do_replace = Signal()
+        self.comb += [
+            self.readable.eq(self.level != 0),
+            self.replaceable.eq(self.level != 0),
+            do_read.eq(self.readable & self.re),
+            self.writable.eq((self.level != depth) | do_read),
+            do_write.eq(self.we & ~self.replace & self.writable),
+            do_replace.eq(self.we & self.replace & self.replaceable),
+            wrport.we.eq(do_write | do_replace),
+        ]
+        self.sync += If(do_write, _inc(produce, depth))
 
         rdport = storage.get_port(async_read=fwft, has_re=not fwft, mode=READ_FIRST)
         self.specials += rdport
@@ -134,17 +149,11 @@ class SyncFIFO(Module, _FIFOInterface):
         ]
         if not fwft:
             self.comb += rdport.re.eq(do_read)
-        self.sync += If(do_read, _inc(consume, depth))
 
-        self.sync += \
-            If(self.we & self.writable & ~self.replace,
-                If(~do_read, self.level.eq(self.level + 1))
-            ).Elif(do_read,
-                self.level.eq(self.level - 1)
-            )
-        self.comb += [
-            self.writable.eq(self.level != depth),
-            self.readable.eq(self.level != 0)
+        self.sync += [
+            If(do_read, _inc(consume, depth)),
+            If(do_write & ~do_read, self.level.eq(self.level + 1)),
+            If(do_read & ~do_write, self.level.eq(self.level - 1)),
         ]
 
         if hi_wm is not None:

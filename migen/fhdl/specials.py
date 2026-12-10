@@ -295,7 +295,10 @@ class Memory(Special):
       clock_domain="sys"):
         if we_granularity >= self.width:
             we_granularity = 0
-        adr = Signal(max=self.depth)
+        if self.depth == 1:
+            adr = Signal(1)
+        else:
+            adr = Signal(max=self.depth)
         if read_capable:
             dat_r = Signal(self.width)
         else:
