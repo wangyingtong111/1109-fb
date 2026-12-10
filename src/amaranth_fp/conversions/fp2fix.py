@@ -34,7 +34,8 @@ class FP2Fix(PipelinedComponent):
     overflow : Signal(1), out
     """
 
-    def __init__(self, fmt: FPFormat, int_width: int, frac_width: int, signed: bool) -> None:
+    def __init__(self, fmt: FPFormat, int_width: int, frac_width: int,
+                 signed: bool) -> None:
         super().__init__()
         self.fmt = fmt
         self.int_width = int_width
@@ -115,6 +116,8 @@ class FP2Fix(PipelinedComponent):
             wide_result = Signal(wide_width, name="wide_result_l")
             m.d.comb += wide_result.eq(sig_r1 << shift_left_amt_r1[:6])
             m.d.comb += raw_result.eq(wide_result[:total])
+            # Unsigned magnitude overflow; the signed negative extremum is
+            # resolved in stage 2 together with the sign.
             if wide_width > total:
                 m.d.comb += ovf.eq(wide_result[total:].any())
             else:
@@ -151,6 +154,15 @@ class FP2Fix(PipelinedComponent):
 
         fix_out_comb = Signal(total, name="fix_out_comb")
         overflow_comb = Signal(name="overflow_comb")
+        # Signed destinations keep one extra LSB of magnitude on the negative
+        # side: -2**(total-1) is representable while +2**(total-1) is not.
+        neg_extremum = Signal(name="neg_extremum")
+        if self.is_signed:
+            m.d.comb += neg_extremum.eq(raw_result_r2 == (1 << (total - 1)))
+        else:
+            m.d.comb += neg_extremum.eq(0)
+        signed_ovf = Signal(name="signed_ovf")
+        m.d.comb += signed_ovf.eq(ovf_r2 | (neg_extremum & ~sign_r2))
 
         with m.If(exc_r2 == 0b00):  # zero
             m.d.comb += [
@@ -160,7 +172,7 @@ class FP2Fix(PipelinedComponent):
         with m.Elif(exc_r2 == 0b01):  # normal
             m.d.comb += [
                 fix_out_comb.eq(signed_result),
-                overflow_comb.eq(ovf_r2),
+                overflow_comb.eq(signed_ovf),
             ]
         with m.Else():  # inf or NaN -> overflow
             m.d.comb += [
