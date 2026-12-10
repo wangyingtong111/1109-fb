@@ -11,8 +11,29 @@ The functions below provide more complex alternatives.
 import itertools
 import math
 from collections.abc import Callable
+from typing import NamedTuple
 
 import pyrtl
+
+
+class PipelinedSignedOverflowAdderResult(NamedTuple):
+    """Aligned outputs from :func:`pipelined_signed_overflow_adder`.
+
+    Every field is part of the same accepted transaction. ``result`` contains the
+    truncated two's-complement sum, ``carry`` is the unsigned carry-out, and
+    ``overflow`` is the signed overflow flag. ``exception`` is the mode-selected
+    flag registered with the transaction. ``valid`` is the aligned output valid
+    signal and ``ready`` is the input-side ready signal. ``mode`` is the mode
+    captured with the transaction rather than the current mode input.
+    """
+
+    result: pyrtl.WireVector
+    carry: pyrtl.WireVector
+    overflow: pyrtl.WireVector
+    exception: pyrtl.WireVector
+    mode: pyrtl.WireVector
+    valid: pyrtl.WireVector
+    ready: pyrtl.WireVector
 
 
 def kogge_stone(
@@ -417,3 +438,136 @@ def fast_group_adder(
             bits[bit_loc].append(bit)
 
     return reducer(bits, result_bitwidth, final_adder)
+
+
+def pipelined_signed_overflow_adder(
+    a: pyrtl.wire.WireVectorLike,
+    b: pyrtl.wire.WireVectorLike,
+    cin: pyrtl.wire.WireVectorLike = 0,
+    *,
+    valid: pyrtl.wire.WireVectorLike = 1,
+    consumer_ready: pyrtl.wire.WireVectorLike = 1,
+    reset: pyrtl.wire.WireVectorLike = 0,
+    mode: pyrtl.wire.WireVectorLike = 0,
+    bitwidth: int | None = None,
+    name_prefix: str = "signed_overflow_adder",
+) -> PipelinedSignedOverflowAdderResult:
+    """Pipeline an N-bit addition with aligned carry and signed-overflow flags.
+
+    The combinational adder produces the low N sum bits, the unsigned carry-out,
+    and the two's-complement overflow condition. The sum and every sideband bit
+    pass through the same three register stages. A single stall signal holds all
+    stages when the downstream consumer is not ready, so data and flags can never
+    belong to different transactions.
+
+    The pipeline accepts one transaction per cycle when the consumer is ready and
+    has three register stages of latency. ``mode`` is sampled with each input
+    transaction; ``exception`` is ``carry`` when the captured mode is zero and
+    ``overflow`` when it is one. Raw ``carry`` and ``overflow`` are always
+    available and are not reinterpreted when the mode changes for a later item.
+
+    ``reset`` is a synchronous active-high reset. All pipeline registers have
+    reset value zero, so after reset ``valid`` is low even though the first real
+    zero-valued transaction produces ``result == 0`` and ``valid == 1``.
+
+    :param a: First N-bit operand.
+    :param b: Second N-bit operand. Shorter operands are zero-extended.
+    :param cin: One-bit carry-in to the least-significant adder bit.
+    :param valid: Input valid signal. Defaults to constant one for continuous
+        streams.
+    :param consumer_ready: Downstream ready signal. Defaults to constant one.
+    :param reset: Synchronous active-high reset. Defaults to constant zero.
+    :param mode: One-bit transaction mode captured with the operands. Mode zero
+        selects unsigned carry as ``exception``; mode one selects signed overflow.
+    :param bitwidth: Explicit generated width. Defaults to the wider operand.
+    :param name_prefix: Prefix used for the named pipeline registers.
+
+    :return: A :class:`PipelinedSignedOverflowAdderResult` containing the aligned
+        result, flags, captured mode, output valid, and input ready wires.
+    """
+    a_wire = pyrtl.as_wires(a)
+    b_wire = pyrtl.as_wires(b)
+    if bitwidth is not None:
+        a_wire = pyrtl.as_wires(a_wire, bitwidth=bitwidth)
+        b_wire = pyrtl.as_wires(b_wire, bitwidth=bitwidth)
+    width = bitwidth if bitwidth is not None else max(len(a_wire), len(b_wire))
+    a_wire, b_wire = pyrtl.match_bitwidth(a_wire, b_wire)
+
+    cin_wire = pyrtl.as_wires(cin, bitwidth=1)
+    valid_wire = pyrtl.as_wires(valid, bitwidth=1)
+    consumer_ready_wire = pyrtl.as_wires(consumer_ready, bitwidth=1)
+    reset_wire = pyrtl.as_wires(reset, bitwidth=1)
+    mode_wire = pyrtl.as_wires(mode, bitwidth=1)
+
+    total = ripple_add(a_wire, b_wire, cin_wire)
+    result_comb = total[:width]
+    carry_comb = total[width]
+    a_sign = a_wire[width - 1]
+    b_sign = b_wire[width - 1]
+    result_sign = result_comb[width - 1]
+    overflow_comb = (~(a_sign ^ b_sign)) & (result_sign ^ a_sign)
+    exception_comb = pyrtl.select(mode_wire, overflow_comb, carry_comb)
+
+    stall_wire = pyrtl.WireVector(bitwidth=1, name=f"{name_prefix}_stall")
+    advance_wire = ~reset_wire & ~stall_wire
+
+    def make_stage(
+        stage_name: str,
+        sources: tuple[pyrtl.WireVector, ...],
+        source_valid: pyrtl.WireVector,
+    ) -> tuple[list[pyrtl.Register], pyrtl.Register]:
+        valid_reg = pyrtl.Register(
+            bitwidth=1,
+            name=f"{name_prefix}_{stage_name}_valid",
+            reset_value=0,
+        )
+        valid_hold = pyrtl.select(advance_wire, source_valid, valid_reg)
+        valid_reg.next <<= pyrtl.select(reset_wire, 0, valid_hold)
+
+        payload_regs: list[pyrtl.Register] = []
+        for index, source in enumerate(sources):
+            payload_reg = pyrtl.Register(
+                bitwidth=len(source),
+                name=f"{name_prefix}_{stage_name}_payload_{index}",
+                reset_value=0,
+            )
+            payload_hold = pyrtl.select(advance_wire, source, payload_reg)
+            payload_reg.next <<= pyrtl.select(reset_wire, 0, payload_hold)
+            payload_regs.append(payload_reg)
+
+        return payload_regs, valid_reg
+
+    stage1_sources = (
+        result_comb,
+        carry_comb,
+        overflow_comb,
+        exception_comb,
+        mode_wire,
+    )
+    stage1_payload, stage1_valid = make_stage(
+        "stage1", stage1_sources, valid_wire
+    )
+    stage2_payload, stage2_valid = make_stage(
+        "stage2", tuple(stage1_payload), stage1_valid
+    )
+    stage3_payload, stage3_valid = make_stage(
+        "stage3", tuple(stage2_payload), stage2_valid
+    )
+
+    stall_wire <<= stage3_valid & ~consumer_ready_wire
+    input_ready_wire = ~reset_wire & ~stall_wire
+
+    return PipelinedSignedOverflowAdderResult(
+        result=stage3_payload[0],
+        carry=stage3_payload[1],
+        overflow=stage3_payload[2],
+        exception=stage3_payload[3],
+        mode=stage3_payload[4],
+        valid=stage3_valid,
+        ready=input_ready_wire,
+    )
+
+
+# Descriptive aliases for callers that use the behavior-oriented API name.
+signed_overflow_adder = pipelined_signed_overflow_adder
+pipelined_signed_adder = pipelined_signed_overflow_adder
