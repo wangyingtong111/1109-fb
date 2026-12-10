@@ -45,6 +45,7 @@ class I2CMasterMachine(LiteXModule):
     def __init__(self, clock_width):
         self.scl_o = Signal(reset=1)
         self.sda_o = Signal(reset=1)
+        self.scl_i = Signal()
         self.sda_i = Signal()
 
         self.cg    = CEInserter()(I2CClockGen(clock_width))
@@ -186,7 +187,10 @@ class I2CMasterMachine(LiteXModule):
             run.eq(self.start | self.stop | self.write | self.read),
             self.idle.eq(~run & fsm.ongoing("IDLE")),
             self.cg.ce.eq(~self.idle),
-            fsm.ce.eq(run | self.cg.clk2x),
+            # Clock stretching: when SCL is released (scl_o = 1) only advance
+            # once the line is actually high; a slave holding SCL low pauses
+            # the machine (and keeps idle low) until it releases the line.
+            fsm.ce.eq(run | (self.cg.clk2x & (self.scl_i | ~self.scl_o))),
         ]
 
 # Registers:
@@ -271,6 +275,8 @@ class I2CMaster(LiteXModule):
                 self.sda_t.oe.eq(~i2c.sda_o),
             ),
             self.sda_t.o.eq(0),
+            # synchronized SCL input for clock stretching detection
+            i2c.scl_i.eq(self.scl_i_n),
             i2c.sda_i.eq(self.sda_t.i),
         ]
 
