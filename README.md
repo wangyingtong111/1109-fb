@@ -75,6 +75,7 @@ you are familiar with Verilog and Python, then you are mostly familiar with this
   - [Nets construction by annotations](#nets-construction-by-annotations)
   - [Bus](#bus)
   - [Interface](#interface)
+- [Multi-instance Range Binding Example](#multi-instance-range-binding-example)
 - [Advanced example](#advanced-example)
 - [License](#license)
 
@@ -887,6 +888,37 @@ self.memIface.internal.Assign(valid=self.memValid,
 ## Advanced example
 
 For more advanced example see [RISC-V core example implementation](https://github.com/vagran/gateforge-riscv).
+
+## Multi-instance Range Binding Example
+
+[`test/range_binding.py`](test/range_binding.py) contains `RangeBindingTop`, a
+two-channel design for independently configured bit-field extraction and numeric
+clipping. The default channels use different valid-bit windows (`[3:0]` and
+`[10:5]`) and different clip bounds. Every channel has separate configuration
+registers, response metadata (`lo`, `width`, clip code and status), an active
+entry table, pause control, and an independent diagnostic state. Equal displayed
+values produced from different bit positions therefore retain their own position
+and clipping identity.
+
+The ordinary request path accepts one request per cycle when it is not paused or
+switching configuration. A legal configuration commit inserts a two-cycle busy
+interval; the diagnostic start/confirm sideband does not stall the request path.
+Status codes distinguish unallocated (`0`), explicit null (`1`), pending
+confirmation (`2`), confirmed (`3`), and configuration error (`4`).
+
+Compile the example with:
+
+```bash
+python -m gateforge test/range_binding.py:RangeBindingTop -o range_binding.v
+```
+
+[`test/test_range_binding.py`](test/test_range_binding.py) checks warning-free
+compilation, independent parameter binding for same-spec instances, Yosys
+synthesis/check without latches, and a directed Yosys SAT scenario with 138
+cycle-accurate assertions. The SAT run writes a VCD trace to
+`test/workspace/range_binding_sat/range_binding_scenario.vcd`. The Yosys-based
+tests skip automatically when `yosys` is not available; set
+`GATEFORGE_YOSYS` to an explicit executable path if it is not on `PATH`.
 
 
 ## License
