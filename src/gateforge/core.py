@@ -1054,6 +1054,10 @@ class Expression(SyntaxNode):
         return ArithmeticExpr("-", (self, rhs), 1)
 
 
+    def __mul__(self, rhs: "RawExpression") -> "MultiplyExpr":
+        return MultiplyExpr(self, rhs, 1)
+
+
     def __iadd__(self, rhs: "RawExpression") -> "Expression":
         AssignmentStatement(self, ArithmeticExpr("+", (self, rhs), 1),
                             isBlocking=False, frameDepth=1)
@@ -2097,6 +2101,34 @@ class ShiftExpr(Expression):
     def Render(self, ctx: RenderCtx):
         self.lhs.RenderNested(ctx)
         ctx.Write(f" {self.op} ")
+        self.rhs.RenderNested(ctx)
+
+
+class MultiplyExpr(Expression):
+    """Full-width product. Result width is the sum of the operand widths, so no bits are lost."""
+
+    op: str = "*"
+    lhs: Expression
+    rhs: Expression
+    needParentheses = True
+
+
+    def __init__(self, lhs: Expression, rhs: "RawExpression", frameDepth: int):
+        super().__init__(frameDepth + 1)
+        self.strValue = "Op(*)"
+        self.lhs = Expression._CheckType(lhs)
+        self.rhs = Expression._FromRaw(rhs, frameDepth + 1)
+        self.dims = Dimensions.Vector(self.lhs.vectorSize + self.rhs.vectorSize)
+
+
+    def _GetChildren(self) -> Iterator["Expression"]:
+        yield self.lhs
+        yield self.rhs
+
+
+    def Render(self, ctx: RenderCtx):
+        self.lhs.RenderNested(ctx)
+        ctx.Write(" * ")
         self.rhs.RenderNested(ctx)
 
 

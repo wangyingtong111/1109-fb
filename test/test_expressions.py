@@ -317,6 +317,17 @@ class Arithmetic(TestBase):
             w1.reduce_and.reduce_nand
 
 
+class Multiply(TestBase):
+    def test_basic(self):
+        w1 = wire("w1", 8)
+        w2 = wire("w2", 3)
+
+        self.CheckExpr(w1 * w2, "w1 * w2")
+        # Full product width so no bits are lost.
+        self.assertEqual((w1 * w2).vectorSize, 11)
+        self.CheckExpr(w1.signed * w2, "$signed(w1) * w2")
+
+
 class Comparison(TestBase):
     def test_basic(self):
         w1 = wire("w1")
