@@ -193,10 +193,13 @@ class MonitorTestCase(unittest.TestCase):
             await ctx.tick()
             self.assertEqual(ctx.get(dut.src.i), 1)
 
+            # A level source that stays asserted is a single event. It can be acknowledged
+            # (write-1-to-clear) while its line is still high, and is not re-triggered.
             ctx.set(dut.clear, 0b001)
             await ctx.tick()
-            self.assertEqual(ctx.get(dut.pending), 0b001)
-            self.assertEqual(ctx.get(dut.src.i), 1)
+            self.assertEqual(ctx.get(sub_0.trg), 1)
+            self.assertEqual(ctx.get(dut.pending), 0b000)
+            self.assertEqual(ctx.get(dut.src.i), 0)
 
             ctx.set(sub_0.i, 0)
             self.assertEqual(ctx.get(sub_0.trg), 0)
@@ -205,6 +208,31 @@ class MonitorTestCase(unittest.TestCase):
             await ctx.tick()
             self.assertEqual(ctx.get(dut.pending), 0b000)
             self.assertEqual(ctx.get(dut.src.i), 0)
+
+            # Re-asserting the level source (a new rising edge) latches a fresh event.
+            ctx.set(sub_0.i, 1)
+            ctx.set(dut.clear, 0b000)
+            await ctx.tick()
+            self.assertEqual(ctx.get(sub_0.trg), 1)
+            self.assertEqual(ctx.get(dut.pending), 0b001)
+            self.assertEqual(ctx.get(dut.src.i), 1)
+
+            # A clear and a new event on the same clock edge: the new event wins and survives.
+            ctx.set(sub_0.i, 0)
+            await ctx.tick()
+            ctx.set(sub_0.i, 1)
+            ctx.set(dut.clear, 0b001)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut.pending), 0b001)
+            self.assertEqual(ctx.get(dut.src.i), 1)
+            ctx.set(dut.clear, 0b000)
+
+            ctx.set(sub_0.i, 0)
+            await ctx.tick()
+            ctx.set(dut.clear, 0b001)
+            await ctx.tick()
+            ctx.set(dut.clear, 0b000)
+            self.assertEqual(ctx.get(dut.pending), 0b000)
 
             ctx.set(sub_1.i, 1)
             self.assertEqual(ctx.get(sub_0.trg), 0)
@@ -229,6 +257,77 @@ class MonitorTestCase(unittest.TestCase):
             await ctx.tick()
             self.assertEqual(ctx.get(dut.pending), 0b000)
             self.assertEqual(ctx.get(dut.src.i), 0)
+
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        sim.add_testbench(testbench)
+        with sim.write_vcd(vcd_file="test.vcd"):
+            sim.run()
+
+    def test_level_acknowledge_and_retrigger(self):
+        # Two independent level sources. A line held high is a single event that can be
+        # acknowledged while still asserted, and a same-cycle new event must survive.
+        sub_a = event.Source(trigger="level", path=("sub_a",))
+        sub_b = event.Source(trigger="level", path=("sub_b",))
+        event_map = event.EventMap()
+        event_map.add(sub_a)
+        event_map.add(sub_b)
+        dut = event.Monitor(event_map)
+
+        async def testbench(ctx):
+            ctx.set(dut.enable, 0b11)
+
+            # A faults and stays high.
+            ctx.set(sub_a.i, 1)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut.pending), 0b01)
+
+            # Acknowledging while the source is still high clears the old event and does
+            # not turn a stable high level into an endless stream of new events.
+            ctx.set(dut.clear, 0b01)
+            await ctx.tick()
+            ctx.set(dut.clear, 0b00)
+            self.assertEqual(ctx.get(dut.pending), 0b00)
+
+            # A clear and a fresh rising edge on the same clock edge: the new event wins,
+            # so it must remain visible in the readback instead of being cleared away.
+            ctx.set(sub_a.i, 0)
+            await ctx.tick()
+            ctx.set(sub_a.i, 1)
+            ctx.set(dut.clear, 0b01)
+            await ctx.tick()
+            ctx.set(dut.clear, 0b00)
+            self.assertEqual(ctx.get(dut.pending), 0b01)
+
+            # An unrelated source must never be touched by another source's mask.
+            ctx.set(sub_b.i, 1)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut.pending), 0b11)
+            ctx.set(dut.clear, 0b01)
+            await ctx.tick()
+            ctx.set(dut.clear, 0b00)
+            self.assertEqual(ctx.get(dut.pending), 0b10)
+
+            # A write of zero is a no-op and leaves the unacknowledged source pending.
+            ctx.set(dut.clear, 0b00)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut.pending), 0b10)
+
+            # Multiple edges while the source is not being serviced collapse into a single
+            # pending bit; acknowledging it finally drains the source.
+            ctx.set(sub_b.i, 0)
+            await ctx.tick()
+            ctx.set(sub_b.i, 1)
+            await ctx.tick()
+            ctx.set(sub_b.i, 0)
+            await ctx.tick()
+            ctx.set(sub_b.i, 1)
+            await ctx.tick()
+            self.assertEqual(ctx.get(dut.pending), 0b10)
+            ctx.set(dut.clear, 0b10)
+            await ctx.tick()
+            ctx.set(dut.clear, 0b00)
+            self.assertEqual(ctx.get(dut.pending), 0b00)
 
         sim = Simulator(dut)
         sim.add_clock(1e-6)

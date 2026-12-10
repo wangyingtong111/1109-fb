@@ -215,20 +215,27 @@ class Monitor(wiring.Component):
         m = Module()
 
         for sub, index in self.src.event_map.sources():
-            if sub.trigger != Source.Trigger.LEVEL:
-                sub_i_r = Signal.like(sub.i, name_suffix="_r")
-                m.d.sync += sub_i_r.eq(sub.i)
+            sub_i_r = Signal.like(sub.i, name_suffix="_r")
+            m.d.sync += sub_i_r.eq(sub.i)
 
             if sub.trigger == Source.Trigger.LEVEL:
+                # A level source is latched on its rising edge only. A line that stays
+                # asserted is a single event: it can be acknowledged (write-1-to-clear)
+                # while still high, instead of being re-triggered every clock cycle.
                 m.d.comb += sub.trg.eq(sub.i)
+                event_pulse = ~sub_i_r & sub.i
             elif sub.trigger == Source.Trigger.RISE:
-                m.d.comb += sub.trg.eq(~sub_i_r &  sub.i)
+                event_pulse = ~sub_i_r & sub.i
+                m.d.comb += sub.trg.eq(event_pulse)
             elif sub.trigger == Source.Trigger.FALL:
-                m.d.comb += sub.trg.eq( sub_i_r & ~sub.i)
+                event_pulse = sub_i_r & ~sub.i
+                m.d.comb += sub.trg.eq(event_pulse)
             else:
                 assert False # :nocov:
 
-            with m.If(sub.trg):
+            # A new event takes precedence over a clear arriving on the same clock edge,
+            # so the freshly latched event is never lost together with the acknowledged one.
+            with m.If(event_pulse):
                 m.d.sync += self.pending[index].eq(1)
             with m.Elif(self.clear[index]):
                 m.d.sync += self.pending[index].eq(0)
