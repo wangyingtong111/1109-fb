@@ -1,0 +1,3630 @@
+{
+  "cases": [
+    {
+      "case_id": "case-0000",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 0
+    },
+    {
+      "case_id": "case-0001",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        0,
+        1,
+        2
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 1
+    },
+    {
+      "case_id": "case-0002",
+      "expected_boolean": false,
+      "expected_failure": 11,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        10,
+        11,
+        12
+      ],
+      "ready_values": [
+        true,
+        false,
+        true
+      ],
+      "sequence": 2
+    },
+    {
+      "case_id": "case-0003",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 7,
+      "positions": [
+        3,
+        7
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 3
+    },
+    {
+      "case_id": "case-0004",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        20,
+        21
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 4
+    },
+    {
+      "case_id": "case-0005",
+      "expected_boolean": false,
+      "expected_failure": 93,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        13,
+        18,
+        37,
+        93
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "sequence": 5
+    },
+    {
+      "case_id": "case-0006",
+      "expected_boolean": false,
+      "expected_failure": 27,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        27,
+        82
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 6
+    },
+    {
+      "case_id": "case-0007",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        27,
+        43,
+        91,
+        94
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 7
+    },
+    {
+      "case_id": "case-0008",
+      "expected_boolean": false,
+      "expected_failure": 45,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        45,
+        63
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 8
+    },
+    {
+      "case_id": "case-0009",
+      "expected_boolean": false,
+      "expected_failure": 37,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        33,
+        37,
+        45
+      ],
+      "ready_values": [
+        true,
+        false,
+        true
+      ],
+      "sequence": 9
+    },
+    {
+      "case_id": "case-0010",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 10
+    },
+    {
+      "case_id": "case-0011",
+      "expected_boolean": false,
+      "expected_failure": 93,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        22,
+        90,
+        93
+      ],
+      "ready_values": [
+        true,
+        true,
+        false
+      ],
+      "sequence": 11
+    },
+    {
+      "case_id": "case-0012",
+      "expected_boolean": false,
+      "expected_failure": 62,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        20,
+        37,
+        60,
+        62,
+        95
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 12
+    },
+    {
+      "case_id": "case-0013",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 42,
+      "positions": [
+        9,
+        26,
+        42,
+        51
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 13
+    },
+    {
+      "case_id": "case-0014",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        30,
+        42,
+        61,
+        90
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 14
+    },
+    {
+      "case_id": "case-0015",
+      "expected_boolean": false,
+      "expected_failure": 36,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        36
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 15
+    },
+    {
+      "case_id": "case-0016",
+      "expected_boolean": false,
+      "expected_failure": 79,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        73,
+        79
+      ],
+      "ready_values": [
+        true,
+        false
+      ],
+      "sequence": 16
+    },
+    {
+      "case_id": "case-0017",
+      "expected_boolean": false,
+      "expected_failure": 52,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        43,
+        52,
+        84,
+        93
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true
+      ],
+      "sequence": 17
+    },
+    {
+      "case_id": "case-0018",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        9,
+        21,
+        72,
+        79
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 18
+    },
+    {
+      "case_id": "case-0019",
+      "expected_boolean": false,
+      "expected_failure": 91,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        11,
+        35,
+        38,
+        59,
+        89,
+        91
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "sequence": 19
+    },
+    {
+      "case_id": "case-0020",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 20
+    },
+    {
+      "case_id": "case-0021",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        31,
+        85,
+        95
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 21
+    },
+    {
+      "case_id": "case-0022",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        80
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 22
+    },
+    {
+      "case_id": "case-0023",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 25,
+      "positions": [
+        3,
+        25,
+        29,
+        50,
+        52
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 23
+    },
+    {
+      "case_id": "case-0024",
+      "expected_boolean": false,
+      "expected_failure": 41,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        0,
+        28,
+        34,
+        41,
+        67,
+        76
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "sequence": 24
+    },
+    {
+      "case_id": "case-0025",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        45,
+        52,
+        95
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 25
+    },
+    {
+      "case_id": "case-0026",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        4,
+        10,
+        36,
+        38,
+        85,
+        87
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 26
+    },
+    {
+      "case_id": "case-0027",
+      "expected_boolean": false,
+      "expected_failure": 50,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        39,
+        50,
+        51,
+        82,
+        86
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 27
+    },
+    {
+      "case_id": "case-0028",
+      "expected_boolean": false,
+      "expected_failure": 69,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        69,
+        79,
+        82,
+        90
+      ],
+      "ready_values": [
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 28
+    },
+    {
+      "case_id": "case-0029",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        5,
+        28
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 29
+    },
+    {
+      "case_id": "case-0030",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 30
+    },
+    {
+      "case_id": "case-0031",
+      "expected_boolean": false,
+      "expected_failure": 92,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        14,
+        92
+      ],
+      "ready_values": [
+        true,
+        false
+      ],
+      "sequence": 31
+    },
+    {
+      "case_id": "case-0032",
+      "expected_boolean": false,
+      "expected_failure": 82,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        2,
+        6,
+        82
+      ],
+      "ready_values": [
+        true,
+        true,
+        false
+      ],
+      "sequence": 32
+    },
+    {
+      "case_id": "case-0033",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 31,
+      "positions": [
+        1,
+        30,
+        31,
+        59,
+        61
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 33
+    },
+    {
+      "case_id": "case-0034",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        42,
+        95
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 34
+    },
+    {
+      "case_id": "case-0035",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        17
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 35
+    },
+    {
+      "case_id": "case-0036",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        55,
+        63,
+        76,
+        88,
+        89
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 36
+    },
+    {
+      "case_id": "case-0037",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        0,
+        3,
+        28
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 37
+    },
+    {
+      "case_id": "case-0038",
+      "expected_boolean": false,
+      "expected_failure": 78,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        30,
+        63,
+        78,
+        80,
+        87
+      ],
+      "ready_values": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "sequence": 38
+    },
+    {
+      "case_id": "case-0039",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        19,
+        36
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 39
+    },
+    {
+      "case_id": "case-0040",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 40
+    },
+    {
+      "case_id": "case-0041",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        52,
+        60,
+        62,
+        90,
+        92
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 41
+    },
+    {
+      "case_id": "case-0042",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        12,
+        17,
+        41,
+        75,
+        90,
+        95
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 42
+    },
+    {
+      "case_id": "case-0043",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 48,
+      "positions": [
+        7,
+        9,
+        18,
+        48,
+        59
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 43
+    },
+    {
+      "case_id": "case-0044",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        37,
+        41
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 44
+    },
+    {
+      "case_id": "case-0045",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        10,
+        30
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 45
+    },
+    {
+      "case_id": "case-0046",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        10,
+        47,
+        71,
+        79,
+        91,
+        94
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 46
+    },
+    {
+      "case_id": "case-0047",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        3,
+        5,
+        48
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 47
+    },
+    {
+      "case_id": "case-0048",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        19,
+        24,
+        35,
+        46,
+        79
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 48
+    },
+    {
+      "case_id": "case-0049",
+      "expected_boolean": false,
+      "expected_failure": 76,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        0,
+        1,
+        10,
+        71,
+        76
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "sequence": 49
+    },
+    {
+      "case_id": "case-0050",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 50
+    },
+    {
+      "case_id": "case-0051",
+      "expected_boolean": false,
+      "expected_failure": 19,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        8,
+        19,
+        43,
+        85
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true
+      ],
+      "sequence": 51
+    },
+    {
+      "case_id": "case-0052",
+      "expected_boolean": false,
+      "expected_failure": 7,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        7,
+        32,
+        50,
+        58,
+        79
+      ],
+      "ready_values": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 52
+    },
+    {
+      "case_id": "case-0053",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 17,
+      "positions": [
+        13,
+        17,
+        31,
+        54
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 53
+    },
+    {
+      "case_id": "case-0054",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        12,
+        18,
+        86
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 54
+    },
+    {
+      "case_id": "case-0055",
+      "expected_boolean": false,
+      "expected_failure": 37,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        16,
+        37
+      ],
+      "ready_values": [
+        true,
+        false
+      ],
+      "sequence": 55
+    },
+    {
+      "case_id": "case-0056",
+      "expected_boolean": false,
+      "expected_failure": 78,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        78
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 56
+    },
+    {
+      "case_id": "case-0057",
+      "expected_boolean": false,
+      "expected_failure": 41,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        41,
+        58
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 57
+    },
+    {
+      "case_id": "case-0058",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        15,
+        26,
+        29,
+        37,
+        92
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 58
+    },
+    {
+      "case_id": "case-0059",
+      "expected_boolean": false,
+      "expected_failure": 4,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        4,
+        32,
+        59,
+        88,
+        93
+      ],
+      "ready_values": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 59
+    },
+    {
+      "case_id": "case-0060",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 60
+    },
+    {
+      "case_id": "case-0061",
+      "expected_boolean": false,
+      "expected_failure": 44,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        4,
+        20,
+        44,
+        66,
+        73,
+        91
+      ],
+      "ready_values": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 61
+    },
+    {
+      "case_id": "case-0062",
+      "expected_boolean": false,
+      "expected_failure": 32,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        23,
+        32,
+        93
+      ],
+      "ready_values": [
+        true,
+        false,
+        true
+      ],
+      "sequence": 62
+    },
+    {
+      "case_id": "case-0063",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 55,
+      "positions": [
+        12,
+        26,
+        55
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 63
+    },
+    {
+      "case_id": "case-0064",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        22,
+        91
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 64
+    },
+    {
+      "case_id": "case-0065",
+      "expected_boolean": false,
+      "expected_failure": 67,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        67
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 65
+    },
+    {
+      "case_id": "case-0066",
+      "expected_boolean": false,
+      "expected_failure": 21,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        1,
+        21,
+        43,
+        49,
+        58
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 66
+    },
+    {
+      "case_id": "case-0067",
+      "expected_boolean": false,
+      "expected_failure": 20,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        1,
+        7,
+        20,
+        55,
+        68,
+        74
+      ],
+      "ready_values": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 67
+    },
+    {
+      "case_id": "case-0068",
+      "expected_boolean": false,
+      "expected_failure": 16,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        1,
+        16,
+        38,
+        46,
+        50
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 68
+    },
+    {
+      "case_id": "case-0069",
+      "expected_boolean": false,
+      "expected_failure": 0,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        0,
+        49
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 69
+    },
+    {
+      "case_id": "case-0070",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 70
+    },
+    {
+      "case_id": "case-0071",
+      "expected_boolean": false,
+      "expected_failure": 19,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        2,
+        19,
+        36,
+        47,
+        82
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 71
+    },
+    {
+      "case_id": "case-0072",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        41,
+        56
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 72
+    },
+    {
+      "case_id": "case-0073",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 40,
+      "positions": [
+        29,
+        40,
+        42
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 73
+    },
+    {
+      "case_id": "case-0074",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        5,
+        7,
+        10,
+        18,
+        64
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 74
+    },
+    {
+      "case_id": "case-0075",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        10,
+        13,
+        48,
+        72
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 75
+    },
+    {
+      "case_id": "case-0076",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        79,
+        87,
+        94
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 76
+    },
+    {
+      "case_id": "case-0077",
+      "expected_boolean": false,
+      "expected_failure": 12,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        12,
+        16,
+        22,
+        42,
+        57
+      ],
+      "ready_values": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 77
+    },
+    {
+      "case_id": "case-0078",
+      "expected_boolean": false,
+      "expected_failure": 34,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        34
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 78
+    },
+    {
+      "case_id": "case-0079",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        22,
+        63,
+        93
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 79
+    },
+    {
+      "case_id": "case-0080",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 80
+    },
+    {
+      "case_id": "case-0081",
+      "expected_boolean": false,
+      "expected_failure": 15,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        15,
+        22
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 81
+    },
+    {
+      "case_id": "case-0082",
+      "expected_boolean": false,
+      "expected_failure": 9,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        9,
+        84
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 82
+    },
+    {
+      "case_id": "case-0083",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 48,
+      "positions": [
+        48
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 83
+    },
+    {
+      "case_id": "case-0084",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        22,
+        60,
+        63,
+        88
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 84
+    },
+    {
+      "case_id": "case-0085",
+      "expected_boolean": false,
+      "expected_failure": 88,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        6,
+        47,
+        83,
+        88,
+        91
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 85
+    },
+    {
+      "case_id": "case-0086",
+      "expected_boolean": false,
+      "expected_failure": 31,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        31
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 86
+    },
+    {
+      "case_id": "case-0087",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        13,
+        16,
+        37,
+        40,
+        69,
+        93
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 87
+    },
+    {
+      "case_id": "case-0088",
+      "expected_boolean": false,
+      "expected_failure": 74,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        6,
+        12,
+        29,
+        71,
+        74,
+        75
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 88
+    },
+    {
+      "case_id": "case-0089",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        83
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 89
+    },
+    {
+      "case_id": "case-0090",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 90
+    },
+    {
+      "case_id": "case-0091",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        20,
+        40,
+        54,
+        66,
+        85,
+        94
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 91
+    },
+    {
+      "case_id": "case-0092",
+      "expected_boolean": false,
+      "expected_failure": 82,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        45,
+        61,
+        79,
+        82,
+        85
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 92
+    },
+    {
+      "case_id": "case-0093",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 51,
+      "positions": [
+        41,
+        51,
+        60
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 93
+    },
+    {
+      "case_id": "case-0094",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        1,
+        33,
+        57
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 94
+    },
+    {
+      "case_id": "case-0095",
+      "expected_boolean": false,
+      "expected_failure": 93,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        13,
+        42,
+        62,
+        93
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "sequence": 95
+    },
+    {
+      "case_id": "case-0096",
+      "expected_boolean": false,
+      "expected_failure": 84,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        79,
+        84,
+        91
+      ],
+      "ready_values": [
+        true,
+        false,
+        true
+      ],
+      "sequence": 96
+    },
+    {
+      "case_id": "case-0097",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        27,
+        66
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 97
+    },
+    {
+      "case_id": "case-0098",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        2,
+        3,
+        22,
+        33,
+        55,
+        89
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 98
+    },
+    {
+      "case_id": "case-0099",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        95
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 99
+    },
+    {
+      "case_id": "case-0100",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 100
+    },
+    {
+      "case_id": "case-0101",
+      "expected_boolean": false,
+      "expected_failure": 17,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        17
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 101
+    },
+    {
+      "case_id": "case-0102",
+      "expected_boolean": false,
+      "expected_failure": 86,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        5,
+        41,
+        86
+      ],
+      "ready_values": [
+        true,
+        true,
+        false
+      ],
+      "sequence": 102
+    },
+    {
+      "case_id": "case-0103",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 35,
+      "positions": [
+        35
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 103
+    },
+    {
+      "case_id": "case-0104",
+      "expected_boolean": false,
+      "expected_failure": 51,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        28,
+        51,
+        85
+      ],
+      "ready_values": [
+        true,
+        false,
+        true
+      ],
+      "sequence": 104
+    },
+    {
+      "case_id": "case-0105",
+      "expected_boolean": false,
+      "expected_failure": 22,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        22,
+        80
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 105
+    },
+    {
+      "case_id": "case-0106",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        40,
+        50,
+        76
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 106
+    },
+    {
+      "case_id": "case-0107",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        54
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 107
+    },
+    {
+      "case_id": "case-0108",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        17,
+        26
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 108
+    },
+    {
+      "case_id": "case-0109",
+      "expected_boolean": false,
+      "expected_failure": 90,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        69,
+        90
+      ],
+      "ready_values": [
+        true,
+        false
+      ],
+      "sequence": 109
+    },
+    {
+      "case_id": "case-0110",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 110
+    },
+    {
+      "case_id": "case-0111",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        3,
+        20,
+        56
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 111
+    },
+    {
+      "case_id": "case-0112",
+      "expected_boolean": false,
+      "expected_failure": 7,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        7,
+        21
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 112
+    },
+    {
+      "case_id": "case-0113",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 49,
+      "positions": [
+        18,
+        30,
+        46,
+        49
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 113
+    },
+    {
+      "case_id": "case-0114",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        41,
+        78
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 114
+    },
+    {
+      "case_id": "case-0115",
+      "expected_boolean": false,
+      "expected_failure": 43,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        34,
+        43,
+        58,
+        68,
+        84
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 115
+    },
+    {
+      "case_id": "case-0116",
+      "expected_boolean": false,
+      "expected_failure": 69,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        29,
+        57,
+        64,
+        69,
+        88
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 116
+    },
+    {
+      "case_id": "case-0117",
+      "expected_boolean": false,
+      "expected_failure": 17,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        0,
+        17
+      ],
+      "ready_values": [
+        true,
+        false
+      ],
+      "sequence": 117
+    },
+    {
+      "case_id": "case-0118",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        65
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 118
+    },
+    {
+      "case_id": "case-0119",
+      "expected_boolean": false,
+      "expected_failure": 52,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        52
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 119
+    },
+    {
+      "case_id": "case-0120",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 120
+    },
+    {
+      "case_id": "case-0121",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        4,
+        36,
+        87
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 121
+    },
+    {
+      "case_id": "case-0122",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        0,
+        61,
+        87
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 122
+    },
+    {
+      "case_id": "case-0123",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 31,
+      "positions": [
+        2,
+        31
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 123
+    },
+    {
+      "case_id": "case-0124",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        35,
+        51,
+        57,
+        79,
+        92
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 124
+    },
+    {
+      "case_id": "case-0125",
+      "expected_boolean": false,
+      "expected_failure": 18,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        1,
+        18,
+        20,
+        47,
+        71,
+        78
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 125
+    },
+    {
+      "case_id": "case-0126",
+      "expected_boolean": false,
+      "expected_failure": 48,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        27,
+        30,
+        47,
+        48,
+        64
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 126
+    },
+    {
+      "case_id": "case-0127",
+      "expected_boolean": false,
+      "expected_failure": 49,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        1,
+        8,
+        17,
+        42,
+        47,
+        49
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "sequence": 127
+    },
+    {
+      "case_id": "case-0128",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        30,
+        38,
+        75
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 128
+    },
+    {
+      "case_id": "case-0129",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        5
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 129
+    },
+    {
+      "case_id": "case-0130",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 130
+    },
+    {
+      "case_id": "case-0131",
+      "expected_boolean": false,
+      "expected_failure": 60,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        32,
+        46,
+        55,
+        60,
+        81
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 131
+    },
+    {
+      "case_id": "case-0132",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        23,
+        44,
+        48
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 132
+    },
+    {
+      "case_id": "case-0133",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 49,
+      "positions": [
+        2,
+        27,
+        49,
+        53
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 133
+    },
+    {
+      "case_id": "case-0134",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        72
+      ],
+      "ready_values": [
+        true
+      ],
+      "sequence": 134
+    },
+    {
+      "case_id": "case-0135",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        10,
+        35
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 135
+    },
+    {
+      "case_id": "case-0136",
+      "expected_boolean": false,
+      "expected_failure": 21,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        11,
+        17,
+        19,
+        21,
+        81
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 136
+    },
+    {
+      "case_id": "case-0137",
+      "expected_boolean": false,
+      "expected_failure": 35,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        14,
+        31,
+        35,
+        60
+      ],
+      "ready_values": [
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 137
+    },
+    {
+      "case_id": "case-0138",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        21,
+        42
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 138
+    },
+    {
+      "case_id": "case-0139",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        43,
+        74,
+        90,
+        91
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 139
+    },
+    {
+      "case_id": "case-0140",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 140
+    },
+    {
+      "case_id": "case-0141",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        69,
+        79
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 141
+    },
+    {
+      "case_id": "case-0142",
+      "expected_boolean": false,
+      "expected_failure": 33,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        26,
+        33,
+        42,
+        66,
+        72
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 142
+    },
+    {
+      "case_id": "case-0143",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 21,
+      "positions": [
+        21,
+        37
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 143
+    },
+    {
+      "case_id": "case-0144",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        21,
+        32
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 144
+    },
+    {
+      "case_id": "case-0145",
+      "expected_boolean": false,
+      "expected_failure": 12,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        12,
+        70,
+        87
+      ],
+      "ready_values": [
+        false,
+        true,
+        true
+      ],
+      "sequence": 145
+    },
+    {
+      "case_id": "case-0146",
+      "expected_boolean": false,
+      "expected_failure": 57,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        56,
+        57
+      ],
+      "ready_values": [
+        true,
+        false
+      ],
+      "sequence": 146
+    },
+    {
+      "case_id": "case-0147",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        0,
+        29,
+        63,
+        66
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 147
+    },
+    {
+      "case_id": "case-0148",
+      "expected_boolean": false,
+      "expected_failure": 6,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        6,
+        91
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 148
+    },
+    {
+      "case_id": "case-0149",
+      "expected_boolean": false,
+      "expected_failure": 79,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        40,
+        64,
+        79
+      ],
+      "ready_values": [
+        true,
+        true,
+        false
+      ],
+      "sequence": 149
+    },
+    {
+      "case_id": "case-0150",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 150
+    },
+    {
+      "case_id": "case-0151",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        4,
+        12,
+        60,
+        86
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 151
+    },
+    {
+      "case_id": "case-0152",
+      "expected_boolean": false,
+      "expected_failure": 14,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        14,
+        39,
+        86
+      ],
+      "ready_values": [
+        false,
+        true,
+        true
+      ],
+      "sequence": 152
+    },
+    {
+      "case_id": "case-0153",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 14,
+      "positions": [
+        10,
+        14,
+        20,
+        36,
+        41
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 153
+    },
+    {
+      "case_id": "case-0154",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        43,
+        58,
+        79
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 154
+    },
+    {
+      "case_id": "case-0155",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        40,
+        53,
+        65,
+        74,
+        82
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 155
+    },
+    {
+      "case_id": "case-0156",
+      "expected_boolean": false,
+      "expected_failure": 42,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        42,
+        80,
+        81
+      ],
+      "ready_values": [
+        false,
+        true,
+        true
+      ],
+      "sequence": 156
+    },
+    {
+      "case_id": "case-0157",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        0,
+        24,
+        29,
+        41,
+        86,
+        92
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 157
+    },
+    {
+      "case_id": "case-0158",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        23,
+        26,
+        36,
+        41,
+        48,
+        72
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 158
+    },
+    {
+      "case_id": "case-0159",
+      "expected_boolean": false,
+      "expected_failure": 37,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        37
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 159
+    },
+    {
+      "case_id": "case-0160",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 160
+    },
+    {
+      "case_id": "case-0161",
+      "expected_boolean": false,
+      "expected_failure": 4,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        4,
+        18,
+        23,
+        26,
+        93
+      ],
+      "ready_values": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 161
+    },
+    {
+      "case_id": "case-0162",
+      "expected_boolean": false,
+      "expected_failure": 79,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        79
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 162
+    },
+    {
+      "case_id": "case-0163",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 49,
+      "positions": [
+        9,
+        49,
+        59
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 163
+    },
+    {
+      "case_id": "case-0164",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        1,
+        18,
+        54,
+        69,
+        70
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 164
+    },
+    {
+      "case_id": "case-0165",
+      "expected_boolean": false,
+      "expected_failure": 14,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        14
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 165
+    },
+    {
+      "case_id": "case-0166",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        2,
+        15,
+        30,
+        47,
+        58,
+        91
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 166
+    },
+    {
+      "case_id": "case-0167",
+      "expected_boolean": false,
+      "expected_failure": 62,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        0,
+        44,
+        62,
+        69,
+        94
+      ],
+      "ready_values": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "sequence": 167
+    },
+    {
+      "case_id": "case-0168",
+      "expected_boolean": false,
+      "expected_failure": 31,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        26,
+        31,
+        33,
+        45,
+        92
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 168
+    },
+    {
+      "case_id": "case-0169",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        8,
+        93
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 169
+    },
+    {
+      "case_id": "case-0170",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 170
+    },
+    {
+      "case_id": "case-0171",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        19,
+        43,
+        49,
+        65,
+        74,
+        84
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 171
+    },
+    {
+      "case_id": "case-0172",
+      "expected_boolean": false,
+      "expected_failure": 74,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        13,
+        17,
+        48,
+        74,
+        91
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ],
+      "sequence": 172
+    },
+    {
+      "case_id": "case-0173",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 30,
+      "positions": [
+        0,
+        14,
+        18,
+        25,
+        30
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 173
+    },
+    {
+      "case_id": "case-0174",
+      "expected_boolean": false,
+      "expected_failure": 77,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        22,
+        45,
+        58,
+        73,
+        77
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "sequence": 174
+    },
+    {
+      "case_id": "case-0175",
+      "expected_boolean": false,
+      "expected_failure": 36,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        36,
+        51
+      ],
+      "ready_values": [
+        false,
+        true
+      ],
+      "sequence": 175
+    },
+    {
+      "case_id": "case-0176",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        0,
+        10,
+        21,
+        32,
+        62,
+        95
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 176
+    },
+    {
+      "case_id": "case-0177",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        15,
+        57,
+        93
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 177
+    },
+    {
+      "case_id": "case-0178",
+      "expected_boolean": false,
+      "expected_failure": 25,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        25
+      ],
+      "ready_values": [
+        false
+      ],
+      "sequence": 178
+    },
+    {
+      "case_id": "case-0179",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        0,
+        7,
+        21,
+        29,
+        31,
+        59
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 179
+    },
+    {
+      "case_id": "case-0180",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 180
+    },
+    {
+      "case_id": "case-0181",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        10,
+        13,
+        15,
+        73,
+        84
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 181
+    },
+    {
+      "case_id": "case-0182",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        6,
+        52,
+        79,
+        85,
+        88
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 182
+    },
+    {
+      "case_id": "case-0183",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 36,
+      "positions": [
+        9,
+        12,
+        20,
+        27,
+        36
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 183
+    },
+    {
+      "case_id": "case-0184",
+      "expected_boolean": false,
+      "expected_failure": 57,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        30,
+        42,
+        57
+      ],
+      "ready_values": [
+        true,
+        true,
+        false
+      ],
+      "sequence": 184
+    },
+    {
+      "case_id": "case-0185",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        9,
+        38,
+        60,
+        66,
+        68,
+        75
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 185
+    },
+    {
+      "case_id": "case-0186",
+      "expected_boolean": false,
+      "expected_failure": 86,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        56,
+        86
+      ],
+      "ready_values": [
+        true,
+        false
+      ],
+      "sequence": 186
+    },
+    {
+      "case_id": "case-0187",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        6,
+        40,
+        66,
+        77
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 187
+    },
+    {
+      "case_id": "case-0188",
+      "expected_boolean": false,
+      "expected_failure": 81,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        38,
+        53,
+        71,
+        81
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "sequence": 188
+    },
+    {
+      "case_id": "case-0189",
+      "expected_boolean": false,
+      "expected_failure": 94,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        21,
+        22,
+        94
+      ],
+      "ready_values": [
+        true,
+        true,
+        false
+      ],
+      "sequence": 189
+    },
+    {
+      "case_id": "case-0190",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "EMPTY",
+      "pending_position": null,
+      "positions": [],
+      "ready_values": [],
+      "sequence": 190
+    },
+    {
+      "case_id": "case-0191",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        9,
+        20,
+        27,
+        35,
+        83
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 191
+    },
+    {
+      "case_id": "case-0192",
+      "expected_boolean": false,
+      "expected_failure": 32,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        14,
+        32,
+        57,
+        67,
+        76
+      ],
+      "ready_values": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "sequence": 192
+    },
+    {
+      "case_id": "case-0193",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "PENDING",
+      "pending_position": 13,
+      "positions": [
+        4,
+        13,
+        45
+      ],
+      "ready_values": [
+        true,
+        true,
+        true
+      ],
+      "sequence": 193
+    },
+    {
+      "case_id": "case-0194",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        4,
+        29,
+        55,
+        58,
+        75
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 194
+    },
+    {
+      "case_id": "case-0195",
+      "expected_boolean": false,
+      "expected_failure": 39,
+      "expected_status": "FAILED",
+      "pending_position": null,
+      "positions": [
+        1,
+        29,
+        39
+      ],
+      "ready_values": [
+        true,
+        true,
+        false
+      ],
+      "sequence": 195
+    },
+    {
+      "case_id": "case-0196",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        1,
+        17,
+        38,
+        56,
+        74
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 196
+    },
+    {
+      "case_id": "case-0197",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        3,
+        16,
+        28,
+        31,
+        39,
+        78
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 197
+    },
+    {
+      "case_id": "case-0198",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        2,
+        11,
+        47,
+        54,
+        78
+      ],
+      "ready_values": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "sequence": 198
+    },
+    {
+      "case_id": "case-0199",
+      "expected_boolean": true,
+      "expected_failure": null,
+      "expected_status": "ALL_PASSED",
+      "pending_position": null,
+      "positions": [
+        8,
+        23
+      ],
+      "ready_values": [
+        true,
+        true
+      ],
+      "sequence": 199
+    }
+  ],
+  "count": 200,
+  "seed": 20261211
+}

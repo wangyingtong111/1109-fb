@@ -1,0 +1,54 @@
+{
+  "case": {
+    "sequence": 2,
+    "case_id": "case-0002",
+    "positions": [
+      10,
+      11,
+      12
+    ],
+    "ready_values": [
+      true,
+      false,
+      true
+    ],
+    "pending_position": null,
+    "expected_status": "FAILED",
+    "expected_boolean": false,
+    "expected_failure": 11
+  },
+  "actual_report": {
+    "case_id": "case-0002",
+    "status": "FAILED",
+    "bool": "false",
+    "members": 3,
+    "positions": [
+      10,
+      11,
+      12
+    ],
+    "failure": 11,
+    "pending": null
+  },
+  "sentence_count": 19,
+  "goal_count": 0,
+  "admitted_command": false,
+  "checks": {
+    "report_present": true,
+    "case_id_matches": true,
+    "status_matches": true,
+    "boolean_matches": true,
+    "member_count_matches": true,
+    "positions_match": true,
+    "failure_matches": true,
+    "pending_matches": true,
+    "has_annotated_sentences": true,
+    "no_error_message": true,
+    "pending_has_open_admission": true,
+    "confirmed_case_has_no_admission": true
+  },
+  "ok": true,
+  "observer_errors": [],
+  "reopen_seconds": 2.300643200003833,
+  "standalone_chunk_count": 2
+}

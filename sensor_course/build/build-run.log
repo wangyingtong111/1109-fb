@@ -1,0 +1,64 @@
+{
+  "count": 200,
+  "seed": 20261211,
+  "annotation_seconds": 5.158279399998719,
+  "total_seconds": 5.29002980000223,
+  "time_limit_seconds": 15.0,
+  "within_time_limit": true,
+  "status_counts": {
+    "EMPTY": 20,
+    "ALL_PASSED": 79,
+    "FAILED": 81,
+    "PENDING": 20
+  },
+  "all_cases_ok": true,
+  "observer_exit_code": 0,
+  "observer_error_count": 0,
+  "observer_error_samples": [],
+  "course_html": {
+    "command": "F:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\.venv\\Scripts\\python.exe -m alectryon F:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst --frontend rst --backend webpage --coq-driver sertop --cache-directory F:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\build\\cache-course --output F:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\build\\course.html",
+    "returncode": 0,
+    "elapsed_seconds": 3.9603936999992584,
+    "stdout": "",
+    "stderr": "F:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:21: (WARNING/2) Long line (79 characters)\n   The Boolean check and the propositional observation are intentionally separate:\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:22: (WARNING/2) Long line (74 characters)\n   [forallb] returns [true] for both a non-empty all-ready list and the empty\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:38: (WARNING/2) Long line (85 characters)\n   Definition all_ready_b (ready : ReadyPredicate) (positions : list Position) : bool :=\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:41: (WARNING/2) Long line (77 characters)\n   Lemma all_ready_b_spec (ready : ReadyPredicate) (positions : list Position) :\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:58: (WARNING/2) Long line (77 characters)\n   Lemma empty_all_ready (ready : ReadyPredicate) : all_ready_b ready [] = true.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:62: (WARNING/2) Long line (73 characters)\n     is_empty (@nil Position) = true /\\ has_members (@nil Position) = false.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:67: (WARNING/2) Long line (85 characters)\n   Definition Observation (ready : ReadyPredicate) (positions : list Position) : Prop :=\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:71: (WARNING/2) Long line (85 characters)\n   Definition CanJoinNext (ready : ReadyPredicate) (positions : list Position) : Prop :=\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:74: (WARNING/2) Long line (83 characters)\n   Lemma observation_of_all_ready (ready : ReadyPredicate) (positions : list Position)\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:84: (WARNING/2) Long line (85 characters)\n   Lemma can_join_next_of_all_ready (ready : ReadyPredicate) (positions : list Position)\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:180: (WARNING/2) Long line (77 characters)\n       (positions : list Position) (pending_claim : option Position) : Report :=\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:306: (WARNING/2) Long line (78 characters)\n     Definition empty_shape_is_recognized : is_empty positions = true := eq_refl.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:307: (WARNING/2) Long line (75 characters)\n     Definition empty_is_not_an_observation : ~ Observation ready positions :=\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:331: (WARNING/2) Long line (83 characters)\n     Definition all_readings_are_true : all_ready_b ready positions = true := eq_refl.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:333: (WARNING/2) Long line (86 characters)\n       observation_of_all_ready ready positions nonempty_positions all_readings_are_true.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:335: (WARNING/2) Long line (88 characters)\n       can_join_next_of_all_ready ready positions nonempty_positions all_readings_are_true.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:365: (WARNING/2) Long line (83 characters)\n     Definition all_readings_are_true : all_ready_b ready positions = true := eq_refl.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:367: (WARNING/2) Long line (86 characters)\n       observation_of_all_ready ready positions nonempty_positions all_readings_are_true.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:369: (WARNING/2) Long line (88 characters)\n       can_join_next_of_all_ready ready positions nonempty_positions all_readings_are_true.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:375: (WARNING/2) Long line (73 characters)\n     Definition first_member_evidence : MemberEvidence ready positions 20 :=\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:401: (WARNING/2) Long line (82 characters)\n     Definition failure_reading_is_false : ready failure_position = false := eq_refl.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:402: (WARNING/2) Long line (84 characters)\n     Definition failure_evidence : MissingCondition ready positions failure_position :=\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:428: (WARNING/2) Long line (77 characters)\n     Definition pending_reading_is_true : ready pending_claim = true := eq_refl.\nF:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst:432: (WARNING/2) Long line (82 characters)\n       (* The member reading is known, but this evidence declaration remains open. *)\n",
+    "html_exists": true,
+    "html_bytes": 98780
+  },
+  "evidence_bytes": 1548811,
+  "evidence_limit_bytes": 12582912,
+  "within_size_limit": true,
+  "evidence_files": [
+    {
+      "path": "sensor_course\\build\\corpus.json",
+      "bytes": 71356
+    },
+    {
+      "path": "sensor_course\\build\\corpus.chunks.json",
+      "bytes": 227919
+    },
+    {
+      "path": "sensor_course\\build\\alectryon-annotations.json",
+      "bytes": 844049
+    },
+    {
+      "path": "sensor_course\\build\\results.json",
+      "bytes": 261190
+    },
+    {
+      "path": "sensor_course\\course.rst",
+      "bytes": 16861
+    },
+    {
+      "path": "sensor_course\\build\\course.html",
+      "bytes": 98780
+    },
+    {
+      "path": "sensor_course\\build\\alectryon.css",
+      "bytes": 21966
+    },
+    {
+      "path": "sensor_course\\build\\alectryon.js",
+      "bytes": 6690
+    }
+  ]
+}

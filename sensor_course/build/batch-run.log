@@ -1,0 +1,44 @@
+{
+  "count": 200,
+  "seed": 20261211,
+  "annotation_seconds": 5.060271299997112,
+  "total_seconds": 5.176530500000808,
+  "time_limit_seconds": 15.0,
+  "within_time_limit": true,
+  "status_counts": {
+    "EMPTY": 20,
+    "ALL_PASSED": 79,
+    "FAILED": 81,
+    "PENDING": 20
+  },
+  "all_cases_ok": true,
+  "observer_exit_code": 0,
+  "observer_error_count": 0,
+  "observer_error_samples": [],
+  "course_html": null,
+  "evidence_bytes": 1415569,
+  "evidence_limit_bytes": 12582912,
+  "within_size_limit": true,
+  "evidence_files": [
+    {
+      "path": "sensor_course\\build\\corpus.json",
+      "bytes": 71356
+    },
+    {
+      "path": "sensor_course\\build\\corpus.chunks.json",
+      "bytes": 227919
+    },
+    {
+      "path": "sensor_course\\build\\alectryon-annotations.json",
+      "bytes": 844049
+    },
+    {
+      "path": "sensor_course\\build\\results.json",
+      "bytes": 255384
+    },
+    {
+      "path": "sensor_course\\course.rst",
+      "bytes": 16861
+    }
+  ]
+}

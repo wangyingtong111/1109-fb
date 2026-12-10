@@ -1,0 +1,541 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" class="alectryon-standalone" xml:lang="en" lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+<meta name="generator" content="Docutils 0.22.4: https://docutils.sourceforge.io/" />
+<title>Sensor Position Availability Evidence</title>
+<link rel="stylesheet" href="alectryon.css" type="text/css" />
+<link rel="stylesheet" href="docutils_basic.css" type="text/css" />
+<link rel="stylesheet" href="pygments.css" type="text/css" />
+<script type="text/javascript" src="alectryon.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/IBM-type/0.5.4/css/ibm-type.min.css" integrity="sha512-sky5cf9Ts6FY1kstGOBHSybfKqdHR41M0Ldb0BjNiv3ifltoQIsg0zIaQ+wwdwgQ0w9vKFW7Js50lxH9vqNSSw==" crossorigin="anonymous" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/firacode/5.2.0/fira_code.min.css" integrity="sha512-MbysAYimH1hH2xYzkkMHB6MqxBqfP0megxsCLknbYqHVwXTCg9IqHbk+ZP/vnhO8UEW6PaXAkKe2vQ+SWACxxA==" crossorigin="anonymous" />
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+<div class="alectryon-root alectryon-centered"><div class="alectryon-banner">Built with <a href="https://github.com/cpitclaudel/alectryon/">Alectryon</a>, running Coq+SerAPI v8.20.0+0.20.0. Bubbles (<span class="alectryon-bubble"></span>) indicate interactive fragments: hover for details, tap to reveal contents. Use <kbd>Ctrl+↑</kbd> <kbd>Ctrl+↓</kbd> to navigate, <kbd>Ctrl+🖱️</kbd> to focus. On Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.</div><div class="document" id="sensor-position-availability-evidence">
+<h1 class="title">Sensor Position Availability Evidence</h1>
+
+<p>The Boolean interface uses <code class="highlight coq"><span class="n">forallb</span></code> and therefore returns true for both an
+empty list and a non-empty list in which every sensor is ready.  The course
+keeps that Boolean reading unchanged, but adds separate kernel-checked
+evidence for member presence, a concrete failing position, and an unfinished
+claim.</p>
+<p>The shared generic model is loaded once.  Each following block has its own
+case identifier, member list, readiness match, report, and certificates;
+equal Boolean readings never share a member list or proof premises.</p>
+<div class="section" id="generic-evidence-model">
+<h1>Generic evidence model</h1>
+<pre class="alectryon-io highlight lang-rocq"><!-- Generator: Alectryon --><span class="alectryon-txt"><span class="c">(* Sensor availability evidence for the Alectryon course.</span>
+
+<span class="c">The Boolean check and the propositional observation are intentionally separate:</span>
+<span class="c">[forallb] returns [true] for both a non-empty all-ready list and the empty</span>
+<span class="c">list, while [Observation] additionally requires at least one member.</span>
+<span class="c">*)</span>
+
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Require Import</span> Coq.Lists.List.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Require Import</span> Coq.Bool.Bool.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Require Import</span> Coq.Arith.PeanoNat.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk0" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk0"><span class="kn">Require Import</span> Coq.Strings.String.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">[Loading ML file ring_plugin.cmxs (<span class="nb">using</span> legacy method) ... <span class="bp">done</span>]</blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Import</span> ListNotations.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Module</span> <span class="nf">SensorEvidence</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">Position</span> := nat.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">ReadyPredicate</span> := Position -&gt; bool.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">all_ready_b</span> (<span class="nv">ready</span> : ReadyPredicate) (<span class="nv">positions</span> : list Position) : bool :=
+  forallb ready positions.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk1" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk1"><span class="kn">Lemma</span> <span class="nf">all_ready_b_spec</span> (<span class="nv">ready</span> : ReadyPredicate) (<span class="nv">positions</span> : list Position) :
+  all_ready_b ready positions = true &lt;-&gt;
+  <span class="k">forall</span> <span class="nv">position</span>, In position positions -&gt; ready position = true.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">all_ready_b ready positions = true &lt;-&gt;
+(<span class="k">forall</span> <span class="nv">position</span> : Position,
+ In position positions -&gt; ready position = true)</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk2" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk2"><span class="kn">Proof</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">all_ready_b ready positions = true &lt;-&gt;
+(<span class="k">forall</span> <span class="nv">position</span> : Position,
+ In position positions -&gt; ready position = true)</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk3" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk3"><span class="nb">unfold</span> all_ready_b.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">forallb ready positions = true &lt;-&gt;
+(<span class="k">forall</span> <span class="nv">position</span> : Position,
+ In position positions -&gt; ready position = true)</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="nb">apply</span> forallb_forall.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Qed</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">is_empty</span> {<span class="nv">A</span> : <span class="kt">Type</span>} (<span class="nv">items</span> : list A) : bool :=
+  <span class="k">match</span> items <span class="k">with</span>
+  | [] =&gt; true
+  | _ :: _ =&gt; false
+  <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">has_members</span> {<span class="nv">A</span> : <span class="kt">Type</span>} (<span class="nv">items</span> : list A) : bool :=
+  negb (is_empty items).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk4" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk4"><span class="kn">Lemma</span> <span class="nf">empty_all_ready</span> (<span class="nv">ready</span> : ReadyPredicate) : all_ready_b ready [] = true.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">all_ready_b ready [] = true</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk5" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk5"><span class="kn">Proof</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">all_ready_b ready [] = true</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">reflexivity</span>.</span><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Qed</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk6" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk6"><span class="kn">Lemma</span> <span class="nf">empty_shape_is_recognized</span> :
+  is_empty (@nil Position) = true /\ has_members (@nil Position) = false.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><span class="goal-separator"><hr></span><div class="goal-conclusion">is_empty [] = true /\ has_members [] = false</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk7" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk7"><span class="kn">Proof</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><span class="goal-separator"><hr></span><div class="goal-conclusion">is_empty [] = true /\ has_members [] = false</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk8" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk8"><span class="nb">simpl</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><span class="goal-separator"><hr></span><div class="goal-conclusion">true = true /\ has_members [] = false</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="nb">intuition</span>.</span><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Qed</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+<span class="c">(* A genuine entity observation needs both a non-empty collection and</span>
+<span class="c">   member-local readiness evidence. *)</span>
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">Observation</span> (<span class="nv">ready</span> : ReadyPredicate) (<span class="nv">positions</span> : list Position) : <span class="kt">Prop</span> :=
+  positions &lt;&gt; [] /\
+  <span class="k">forall</span> <span class="nv">position</span>, In position positions -&gt; ready position = true.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">CanJoinNext</span> (<span class="nv">ready</span> : ReadyPredicate) (<span class="nv">positions</span> : list Position) : <span class="kt">Prop</span> :=
+  Observation ready positions.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk9" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk9"><span class="kn">Lemma</span> <span class="nf">observation_of_all_ready</span> (<span class="nv">ready</span> : ReadyPredicate) (<span class="nv">positions</span> : list Position)
+  (<span class="nv">nonempty</span> : positions &lt;&gt; [])
+  (<span class="nv">all_true</span> : all_ready_b ready positions = true) :
+  Observation ready positions.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>nonempty</var><span class="hyp-type"><b>: </b><span>positions &lt;&gt; []</span></span></span><br><span><var>all_true</var><span class="hyp-type"><b>: </b><span>all_ready_b ready positions = true</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">Observation ready positions</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chka" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chka"><span class="kn">Proof</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>nonempty</var><span class="hyp-type"><b>: </b><span>positions &lt;&gt; []</span></span></span><br><span><var>all_true</var><span class="hyp-type"><b>: </b><span>all_ready_b ready positions = true</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">Observation ready positions</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chkb" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chkb"><span class="nb">split</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>nonempty</var><span class="hyp-type"><b>: </b><span>positions &lt;&gt; []</span></span></span><br><span><var>all_true</var><span class="hyp-type"><b>: </b><span>all_ready_b ready positions = true</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">positions &lt;&gt; []</div></blockquote><div class="alectryon-extra-goals"><input class="alectryon-extra-goal-toggle" id="course-rst-chkc" style="display: none" type="checkbox"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>nonempty</var><span class="hyp-type"><b>: </b><span>positions &lt;&gt; []</span></span></span><br><span><var>all_true</var><span class="hyp-type"><b>: </b><span>all_ready_b ready positions = true</span></span></span><br></div><label class="goal-separator" for="course-rst-chkc"><hr></label><div class="goal-conclusion"><span class="k">forall</span> <span class="nv">position</span> : Position,
+In position positions -&gt; ready position = true</div></blockquote></div></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chkd" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chkd">-</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>nonempty</var><span class="hyp-type"><b>: </b><span>positions &lt;&gt; []</span></span></span><br><span><var>all_true</var><span class="hyp-type"><b>: </b><span>all_ready_b ready positions = true</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">positions &lt;&gt; []</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">exact</span> nonempty.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chke" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chke">-</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>nonempty</var><span class="hyp-type"><b>: </b><span>positions &lt;&gt; []</span></span></span><br><span><var>all_true</var><span class="hyp-type"><b>: </b><span>all_ready_b ready positions = true</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion"><span class="k">forall</span> <span class="nv">position</span> : Position,
+In position positions -&gt; ready position = true</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chkf" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chkf"><span class="nb">apply</span> (all_ready_b_spec ready positions).</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>nonempty</var><span class="hyp-type"><b>: </b><span>positions &lt;&gt; []</span></span></span><br><span><var>all_true</var><span class="hyp-type"><b>: </b><span>all_ready_b ready positions = true</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">all_ready_b ready positions = true</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">exact</span> all_true.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Qed</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk10" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk10"><span class="kn">Lemma</span> <span class="nf">can_join_next_of_all_ready</span> (<span class="nv">ready</span> : ReadyPredicate) (<span class="nv">positions</span> : list Position)
+  (<span class="nv">nonempty</span> : positions &lt;&gt; [])
+  (<span class="nv">all_true</span> : all_ready_b ready positions = true) :
+  CanJoinNext ready positions.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>nonempty</var><span class="hyp-type"><b>: </b><span>positions &lt;&gt; []</span></span></span><br><span><var>all_true</var><span class="hyp-type"><b>: </b><span>all_ready_b ready positions = true</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">CanJoinNext ready positions</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk11" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk11"><span class="kn">Proof</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>nonempty</var><span class="hyp-type"><b>: </b><span>positions &lt;&gt; []</span></span></span><br><span><var>all_true</var><span class="hyp-type"><b>: </b><span>all_ready_b ready positions = true</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">CanJoinNext ready positions</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">exact</span> (observation_of_all_ready ready positions nonempty all_true).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Qed</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk12" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk12"><span class="kn">Lemma</span> <span class="nf">empty_cannot_be_observation</span> (<span class="nv">ready</span> : ReadyPredicate) :
+  ~ Observation ready [].</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">~ Observation ready []</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk13" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk13"><span class="kn">Proof</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">~ Observation ready []</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk14" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk14"><span class="nb">intros</span> observation.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>observation</var><span class="hyp-type"><b>: </b><span>Observation ready []</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion"><span class="kt">False</span></div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">exact</span> (proj1 observation eq_refl).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Qed</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Record</span> <span class="nf">MemberEvidence</span> (<span class="nv">ready</span> : ReadyPredicate)
+    (<span class="nv">positions</span> : list Position) (<span class="nv">position</span> : Position) := {
+  member_in : In position positions;
+  member_ready : ready position = true
+}.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_evidence_of_observation</span> (<span class="nv">ready</span> : ReadyPredicate)
+    (<span class="nv">positions</span> : list Position) (<span class="nv">position</span> : Position)
+    (<span class="nv">observation</span> : Observation ready positions)
+    (<span class="nv">member_in</span> : In position positions) :
+  MemberEvidence ready positions position :=
+  {| member_in := member_in;
+     member_ready := proj2 observation position member_in |}.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_evidence_of_reading</span> (<span class="nv">ready</span> : ReadyPredicate)
+    (<span class="nv">positions</span> : list Position) (<span class="nv">position</span> : Position)
+    (<span class="nv">member_in</span> : In position positions)
+    (<span class="nv">ready_true</span> : ready position = true) :
+  MemberEvidence ready positions position :=
+  {| member_in := member_in; member_ready := ready_true |}.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Record</span> <span class="nf">MissingCondition</span> (<span class="nv">ready</span> : ReadyPredicate)
+    (<span class="nv">positions</span> : list Position) (<span class="nv">position</span> : Position) := {
+  missing_in : In position positions;
+  missing_ready_false : ready position = false
+}.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">missing_condition_of_reading</span> (<span class="nv">ready</span> : ReadyPredicate)
+    (<span class="nv">positions</span> : list Position) (<span class="nv">position</span> : Position)
+    (<span class="nv">member_in</span> : In position positions)
+    (<span class="nv">ready_false</span> : ready position = false) :
+  MissingCondition ready positions position :=
+  {| missing_in := member_in; missing_ready_false := ready_false |}.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Fixpoint</span> <span class="nf">first_failure</span> (<span class="nv">ready</span> : ReadyPredicate)
+    (<span class="nv">positions</span> : list Position) : option Position :=
+  <span class="k">match</span> positions <span class="k">with</span>
+  | [] =&gt; None
+  | position :: rest =&gt;
+      <span class="k">match</span> ready position <span class="k">with</span>
+      | true =&gt; first_failure ready rest
+      | false =&gt; Some position
+      <span class="k">end</span>
+  <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk15" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk15"><span class="kn">Lemma</span> <span class="nf">first_failure_sound</span> (<span class="nv">ready</span> : ReadyPredicate)
+    (<span class="nv">positions</span> : list Position) (<span class="nv">position</span> : Position)
+    (<span class="nv">found</span> : first_failure ready positions = Some position) :
+  In position positions /\ ready position = false.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>first_failure ready positions = Some position</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position positions /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk16" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk16"><span class="kn">Proof</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>positions</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>first_failure ready positions = Some position</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position positions /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk17" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk17"><span class="nb">induction</span> positions <span class="k">as</span> [| head rest induction_hyp].</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>first_failure ready [] = Some position</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position [] /\ ready position = false</div></blockquote><div class="alectryon-extra-goals"><input class="alectryon-extra-goal-toggle" id="course-rst-chk18" style="display: none" type="checkbox"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>first_failure ready (head :: rest) =
+Some position</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><label class="goal-separator" for="course-rst-chk18"><hr></label><div class="goal-conclusion">In position (head :: rest) /\ ready position = false</div></blockquote></div></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk19" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk19">-</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>first_failure ready [] = Some position</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position [] /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk1a" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk1a"><span class="nb">simpl</span> <span class="k">in</span> found.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>None = Some position</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position [] /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">discriminate</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk1b" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk1b">-</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>first_failure ready (head :: rest) =
+Some position</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position (head :: rest) /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk1c" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk1c"><span class="nb">simpl</span> <span class="k">in</span> found.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>(<span class="k">if</span> ready head
+ <span class="k">then</span> first_failure ready rest
+ <span class="k">else</span> Some head) = Some position</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position (head :: rest) /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">    </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk1d" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk1d"><span class="nb">destruct</span> (ready head) <span class="k">as</span> [] <span class="nb">eqn</span>:ready_head.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = true</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>first_failure ready rest = Some position</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position (head :: rest) /\ ready position = false</div></blockquote><div class="alectryon-extra-goals"><input class="alectryon-extra-goal-toggle" id="course-rst-chk1e" style="display: none" type="checkbox"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>Some head = Some position</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><label class="goal-separator" for="course-rst-chk1e"><hr></label><div class="goal-conclusion">In position (head :: rest) /\ ready position = false</div></blockquote></div></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">    </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk1f" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk1f">+</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = true</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>first_failure ready rest = Some position</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position (head :: rest) /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk20" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk20"><span class="nb">apply</span> induction_hyp <span class="k">in</span> found <span class="k">as</span> [member_in ready_false].</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = true</span></span></span><br><span><var>member_in</var><span class="hyp-type"><b>: </b><span>In position rest</span></span></span><br><span><var>ready_false</var><span class="hyp-type"><b>: </b><span>ready position = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position (head :: rest) /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">      </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk21" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk21"><span class="nb">split</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = true</span></span></span><br><span><var>member_in</var><span class="hyp-type"><b>: </b><span>In position rest</span></span></span><br><span><var>ready_false</var><span class="hyp-type"><b>: </b><span>ready position = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position (head :: rest)</div></blockquote><div class="alectryon-extra-goals"><input class="alectryon-extra-goal-toggle" id="course-rst-chk22" style="display: none" type="checkbox"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = true</span></span></span><br><span><var>member_in</var><span class="hyp-type"><b>: </b><span>In position rest</span></span></span><br><span><var>ready_false</var><span class="hyp-type"><b>: </b><span>ready position = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><label class="goal-separator" for="course-rst-chk22"><hr></label><div class="goal-conclusion">ready position = false</div></blockquote></div></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">      </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk23" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk23">{</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = true</span></span></span><br><span><var>member_in</var><span class="hyp-type"><b>: </b><span>In position rest</span></span></span><br><span><var>ready_false</var><span class="hyp-type"><b>: </b><span>ready position = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position (head :: rest)</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk24" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk24"><span class="nb">right</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = true</span></span></span><br><span><var>member_in</var><span class="hyp-type"><b>: </b><span>In position rest</span></span></span><br><span><var>ready_false</var><span class="hyp-type"><b>: </b><span>ready position = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position rest</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">exact</span> member_in.</span><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk25" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk25">}</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = true</span></span></span><br><span><var>member_in</var><span class="hyp-type"><b>: </b><span>In position rest</span></span></span><br><span><var>ready_false</var><span class="hyp-type"><b>: </b><span>ready position = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">      </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk26" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk26">{</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = true</span></span></span><br><span><var>member_in</var><span class="hyp-type"><b>: </b><span>In position rest</span></span></span><br><span><var>ready_false</var><span class="hyp-type"><b>: </b><span>ready position = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">exact</span> ready_false.</span><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input">}</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">    </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk27" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk27">+</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>found</var><span class="hyp-type"><b>: </b><span>Some head = Some position</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position (head :: rest) /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk28" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk28"><span class="nb">injection</span> found <span class="k">as</span> position_eq.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>position</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>position_eq</var><span class="hyp-type"><b>: </b><span>head = position</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest =
+Some position -&gt;
+In position rest /\
+ready position = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In position (head :: rest) /\ ready position = false</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">      </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk29" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk29"><span class="nb">subst</span> position.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest = Some head -&gt;
+In head rest /\ ready head = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In head (head :: rest) /\ ready head = false</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">      </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk2a" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk2a"><span class="nb">split</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest = Some head -&gt;
+In head rest /\ ready head = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In head (head :: rest)</div></blockquote><div class="alectryon-extra-goals"><input class="alectryon-extra-goal-toggle" id="course-rst-chk2b" style="display: none" type="checkbox"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest = Some head -&gt;
+In head rest /\ ready head = false</span></span></span><br></div><label class="goal-separator" for="course-rst-chk2b"><hr></label><div class="goal-conclusion">ready head = false</div></blockquote></div></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">      </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk2c" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk2c">{</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest = Some head -&gt;
+In head rest /\ ready head = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">In head (head :: rest)</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk2d" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk2d"><span class="nb">left</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest = Some head -&gt;
+In head rest /\ ready head = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">head = head</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">reflexivity</span>.</span><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk2e" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk2e">}</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest = Some head -&gt;
+In head rest /\ ready head = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">ready head = false</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">      </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk2f" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk2f">{</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><div class="goal-hyps"><span><var>ready</var><span class="hyp-type"><b>: </b><span>ReadyPredicate</span></span></span><br><span><var>head</var><span class="hyp-type"><b>: </b><span>Position</span></span></span><br><span><var>rest</var><span class="hyp-type"><b>: </b><span>list Position</span></span></span><br><span><var>ready_head</var><span class="hyp-type"><b>: </b><span>ready head = false</span></span></span><br><span><var>induction_hyp</var><span class="hyp-type"><b>: </b><span>first_failure ready rest = Some head -&gt;
+In head rest /\ ready head = false</span></span></span><br></div><span class="goal-separator"><hr></span><div class="goal-conclusion">ready head = false</div></blockquote></div></div></small><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="bp">exact</span> ready_head.</span><span class="alectryon-wsp"> </span></span><span class="alectryon-sentence"><span class="alectryon-input">}</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Qed</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Inductive</span> <span class="nf">CourseStatus</span> :=
+  | StatusEmpty
+  | StatusAllPassed
+  | StatusFailed (position : Position)
+  | StatusPending (claim : Position).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Record</span> <span class="nf">Report</span> := {
+  report_status : CourseStatus;
+  report_positions : list Position;
+  report_boolean : bool;
+  report_first_failure : option Position;
+  report_pending : option Position;
+  report_member_count : nat
+}.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">classify</span> (<span class="nv">ready</span> : ReadyPredicate)
+    (<span class="nv">positions</span> : list Position) (<span class="nv">pending_claim</span> : option Position) : Report :=
+  <span class="k">let</span> <span class="nv">boolean_reading</span> := all_ready_b ready positions <span class="k">in</span>
+  <span class="k">match</span> pending_claim <span class="k">with</span>
+  | Some claim =&gt;
+      {| report_status := StatusPending claim;
+         report_positions := positions;
+         report_boolean := boolean_reading;
+         report_first_failure := first_failure ready positions;
+         report_pending := Some claim;
+         report_member_count := List.length positions |}
+  | None =&gt;
+      <span class="k">match</span> first_failure ready positions <span class="k">with</span>
+      | Some position =&gt;
+          {| report_status := StatusFailed position;
+             report_positions := positions;
+             report_boolean := false;
+             report_first_failure := Some position;
+             report_pending := None;
+             report_member_count := List.length positions |}
+      | None =&gt;
+          <span class="k">match</span> positions <span class="k">with</span>
+          | [] =&gt;
+              {| report_status := StatusEmpty;
+                 report_positions := [];
+                 report_boolean := true;
+                 report_first_failure := None;
+                 report_pending := None;
+                 report_member_count := <span class="mi">0</span> |}
+          | _ :: _ =&gt;
+              {| report_status := StatusAllPassed;
+                 report_positions := positions;
+                 report_boolean := boolean_reading;
+                 report_first_failure := None;
+                 report_pending := None;
+                 report_member_count := List.length positions |}
+          <span class="k">end</span>
+      <span class="k">end</span>
+  <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">bool_to_string</span> (<span class="nv">value</span> : bool) : string :=
+  <span class="k">match</span> value <span class="k">with</span>
+  | true =&gt; <span class="s2">"true"</span>
+  | false =&gt; <span class="s2">"false"</span>
+  <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">decimal_digit_string</span> (<span class="nv">digit</span> : nat) : string :=
+  <span class="k">match</span> digit <span class="k">with</span>
+  | <span class="mi">0</span> =&gt; <span class="s2">"0"</span>
+  | <span class="mi">1</span> =&gt; <span class="s2">"1"</span>
+  | <span class="mi">2</span> =&gt; <span class="s2">"2"</span>
+  | <span class="mi">3</span> =&gt; <span class="s2">"3"</span>
+  | <span class="mi">4</span> =&gt; <span class="s2">"4"</span>
+  | <span class="mi">5</span> =&gt; <span class="s2">"5"</span>
+  | <span class="mi">6</span> =&gt; <span class="s2">"6"</span>
+  | <span class="mi">7</span> =&gt; <span class="s2">"7"</span>
+  | <span class="mi">8</span> =&gt; <span class="s2">"8"</span>
+  | <span class="mi">9</span> =&gt; <span class="s2">"9"</span>
+  | _ =&gt; <span class="s2">"?"</span>
+  <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Fixpoint</span> <span class="nf">nat_to_decimal_string_fuel</span> (<span class="nv">fuel</span> <span class="nv">value</span> : nat) : string :=
+  <span class="k">match</span> fuel <span class="k">with</span>
+  | <span class="mi">0</span> =&gt; <span class="s2">"?"</span>
+  | S remaining =&gt;
+      <span class="k">if</span> Nat.eq_dec value <span class="mi">0</span> <span class="k">then</span> <span class="s2">"0"</span>
+      <span class="k">else</span>
+        <span class="k">let</span> <span class="nv">quotient</span> := Nat.div value <span class="mi">10</span> <span class="k">in</span>
+        <span class="k">let</span> <span class="nv">remainder</span> := Nat.modulo value <span class="mi">10</span> <span class="k">in</span>
+        <span class="k">if</span> Nat.eq_dec quotient <span class="mi">0</span> <span class="k">then</span> decimal_digit_string remainder
+        <span class="k">else</span> nat_to_decimal_string_fuel remaining quotient ++
+             decimal_digit_string remainder
+  <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">sensor_nat_to_string</span> (<span class="nv">value</span> : nat) : string :=
+  nat_to_decimal_string_fuel (S value) value.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Fixpoint</span> <span class="nf">nat_list_to_string</span> (<span class="nv">positions</span> : list nat) : string :=
+  <span class="k">match</span> positions <span class="k">with</span>
+  | [] =&gt; <span class="s2">"empty"</span>
+  | <span class="kp">first</span> :: rest =&gt;
+      sensor_nat_to_string <span class="kp">first</span> ++
+      <span class="k">match</span> rest <span class="k">with</span>
+      | [] =&gt; <span class="s2">""</span>
+      | _ :: _ =&gt; <span class="s2">","</span> ++ nat_list_to_string rest
+      <span class="k">end</span>
+  <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">option_nat_to_string</span> (<span class="nv">value</span> : option nat) : string :=
+  <span class="k">match</span> value <span class="k">with</span>
+  | None =&gt; <span class="s2">"-"</span>
+  | Some position =&gt; sensor_nat_to_string position
+  <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">status_to_string</span> (<span class="nv">status</span> : CourseStatus) : string :=
+  <span class="k">match</span> status <span class="k">with</span>
+  | StatusEmpty =&gt; <span class="s2">"EMPTY"</span>
+  | StatusAllPassed =&gt; <span class="s2">"ALL_PASSED"</span>
+  | StatusFailed _ =&gt; <span class="s2">"FAILED"</span>
+  | StatusPending _ =&gt; <span class="s2">"PENDING"</span>
+  <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">report_line</span> (<span class="nv">case_id</span> : string) (<span class="nv">report</span> : Report) : string :=
+  <span class="s2">"SENSOR_REPORT|"</span> ++ case_id ++ <span class="s2">"|"</span> ++
+  status_to_string (report_status report) ++
+  <span class="s2">"|bool="</span> ++ bool_to_string (report_boolean report) ++
+  <span class="s2">"|members="</span> ++ sensor_nat_to_string (report_member_count report) ++
+  <span class="s2">"|positions="</span> ++ nat_list_to_string (report_positions report) ++
+  <span class="s2">"|failure="</span> ++ option_nat_to_string (report_first_failure report) ++
+  <span class="s2">"|pending="</span> ++ option_nat_to_string (report_pending report).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">
+</span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">End</span> <span class="nf">SensorEvidence</span>.</span></span></pre><p>Empty input: the Boolean result remains true, while the report is EMPTY and
+the proposition <code class="highlight coq"><span class="n">Observation</span></code> is impossible.</p>
+<pre class="alectryon-io highlight lang-rocq"><!-- Generator: Alectryon --><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Import</span> SensorEvidence.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Module</span> <span class="nf">Case_0000</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">case_id</span> : string := <span class="s2">"case-0000"</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">positions</span> : list Position := [].</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">ready</span> : Position -&gt; bool := <span class="k">fun</span> <span class="nv">_</span> =&gt; true.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">report</span> : Report := classify ready positions None.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input class="alectryon-toggle" id="course-rst-chk30" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk30"><span class="kn">Compute</span> report_line case_id report.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">= <span class="s2">"SENSOR_REPORT|case-0000|EMPTY|bool=true|members=0|positions=empty|failure=-|pending=-"</span>%string
+: string</blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">boolean_reading_is_true</span> :
+      all_ready_b ready positions = true := empty_all_ready ready.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">empty_shape_is_recognized</span> : is_empty positions = true := eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">empty_is_not_an_observation</span> : ~ Observation ready positions :=
+    empty_cannot_be_observation ready.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">End</span> <span class="nf">Case_0000</span>.</span></span></pre><p>All-ready block A: three existing positions receive reusable observation and
+next-stage evidence.</p>
+<pre class="alectryon-io highlight lang-rocq"><!-- Generator: Alectryon --><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Import</span> SensorEvidence.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Module</span> <span class="nf">Case_0001</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">case_id</span> : string := <span class="s2">"case-0001"</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">positions</span> : list Position := [<span class="mi">0</span>; <span class="mi">1</span>; <span class="mi">2</span>].</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">ready</span> : Position -&gt; bool := <span class="k">fun</span> <span class="nv">sensor_position</span> =&gt;
+    <span class="k">match</span> sensor_position <span class="k">with</span>
+    | <span class="mi">0</span> =&gt; true
+    | <span class="mi">1</span> =&gt; true
+    | <span class="mi">2</span> =&gt; true
+    | _ =&gt; false
+    <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">report</span> : Report := classify ready positions None.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk31" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk31"><span class="kn">Compute</span> report_line case_id report.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">= <span class="s2">"SENSOR_REPORT|case-0001|ALL_PASSED|bool=true|members=3|positions=0,1,2|failure=-|pending=-"</span>%string
+: string</blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_0</span> : MemberEvidence ready positions <span class="mi">0</span> :=
+    member_evidence_of_reading ready positions <span class="mi">0</span> (or_introl eq_refl) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk32" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk32"><span class="kn">Check</span> member_check_0.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_0
+     : MemberEvidence ready positions <span class="mi">0</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_1</span> : MemberEvidence ready positions <span class="mi">1</span> :=
+    member_evidence_of_reading ready positions <span class="mi">1</span> (or_intror (or_introl eq_refl)) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk33" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk33"><span class="kn">Check</span> member_check_1.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_1
+     : MemberEvidence ready positions <span class="mi">1</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_2</span> : MemberEvidence ready positions <span class="mi">2</span> :=
+    member_evidence_of_reading ready positions <span class="mi">2</span> (or_intror (or_intror (or_introl eq_refl))) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk34" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk34"><span class="kn">Check</span> member_check_2.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_2
+     : MemberEvidence ready positions <span class="mi">2</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">nonempty_positions</span> : positions &lt;&gt; [] :=
+    (<span class="k">fun</span> <span class="nv">equality</span> =&gt; @List.nil_cons nat <span class="mi">0</span> [<span class="mi">1</span>; <span class="mi">2</span>] (eq_sym equality)).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">all_readings_are_true</span> : all_ready_b ready positions = true := eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">observation_evidence</span> : Observation ready positions :=
+    observation_of_all_ready ready positions nonempty_positions all_readings_are_true.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">next_stage_evidence</span> : CanJoinNext ready positions :=
+    can_join_next_of_all_ready ready positions nonempty_positions all_readings_are_true.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">verify_member</span> (<span class="nv">sensor_position</span> : Position)
+      (<span class="nv">member_in</span> : In sensor_position positions) :
+      MemberEvidence ready positions sensor_position :=
+    member_evidence_of_observation ready positions sensor_position
+      observation_evidence member_in.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">first_member_evidence</span> : MemberEvidence ready positions <span class="mi">0</span> :=
+    verify_member <span class="mi">0</span> (or_introl eq_refl).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk35" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk35"><span class="kn">Check</span> first_member_evidence.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">first_member_evidence
+     : MemberEvidence ready positions <span class="mi">0</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">End</span> <span class="nf">Case_0001</span>.</span></span></pre><p>All-ready block B: a different member list with the same Boolean true uses its
+own membership proofs and next-stage certificate.</p>
+<pre class="alectryon-io highlight lang-rocq"><!-- Generator: Alectryon --><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Import</span> SensorEvidence.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Module</span> <span class="nf">Case_0004</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">case_id</span> : string := <span class="s2">"case-0004"</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">positions</span> : list Position := [<span class="mi">20</span>; <span class="mi">21</span>].</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">ready</span> : Position -&gt; bool := <span class="k">fun</span> <span class="nv">sensor_position</span> =&gt;
+    <span class="k">match</span> sensor_position <span class="k">with</span>
+    | <span class="mi">20</span> =&gt; true
+    | <span class="mi">21</span> =&gt; true
+    | _ =&gt; false
+    <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">report</span> : Report := classify ready positions None.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk36" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk36"><span class="kn">Compute</span> report_line case_id report.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">= <span class="s2">"SENSOR_REPORT|case-0004|ALL_PASSED|bool=true|members=2|positions=20,21|failure=-|pending=-"</span>%string
+: string</blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_0</span> : MemberEvidence ready positions <span class="mi">20</span> :=
+    member_evidence_of_reading ready positions <span class="mi">20</span> (or_introl eq_refl) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk37" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk37"><span class="kn">Check</span> member_check_0.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_0
+     : MemberEvidence ready positions <span class="mi">20</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_1</span> : MemberEvidence ready positions <span class="mi">21</span> :=
+    member_evidence_of_reading ready positions <span class="mi">21</span> (or_intror (or_introl eq_refl)) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk38" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk38"><span class="kn">Check</span> member_check_1.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_1
+     : MemberEvidence ready positions <span class="mi">21</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">nonempty_positions</span> : positions &lt;&gt; [] :=
+    (<span class="k">fun</span> <span class="nv">equality</span> =&gt; @List.nil_cons nat <span class="mi">20</span> [<span class="mi">21</span>] (eq_sym equality)).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">all_readings_are_true</span> : all_ready_b ready positions = true := eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">observation_evidence</span> : Observation ready positions :=
+    observation_of_all_ready ready positions nonempty_positions all_readings_are_true.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">next_stage_evidence</span> : CanJoinNext ready positions :=
+    can_join_next_of_all_ready ready positions nonempty_positions all_readings_are_true.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">verify_member</span> (<span class="nv">sensor_position</span> : Position)
+      (<span class="nv">member_in</span> : In sensor_position positions) :
+      MemberEvidence ready positions sensor_position :=
+    member_evidence_of_observation ready positions sensor_position
+      observation_evidence member_in.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">first_member_evidence</span> : MemberEvidence ready positions <span class="mi">20</span> :=
+    verify_member <span class="mi">20</span> (or_introl eq_refl).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk39" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk39"><span class="kn">Check</span> first_member_evidence.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">first_member_evidence
+     : MemberEvidence ready positions <span class="mi">20</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">End</span> <span class="nf">Case_0004</span>.</span></span></pre><p>Invalid input: the report names the actual existing position whose reading
+is false and produces a <code class="highlight coq"><span class="n">MissingCondition</span></code> certificate.</p>
+<pre class="alectryon-io highlight lang-rocq"><!-- Generator: Alectryon --><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Import</span> SensorEvidence.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Module</span> <span class="nf">Case_0002</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">case_id</span> : string := <span class="s2">"case-0002"</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">positions</span> : list Position := [<span class="mi">10</span>; <span class="mi">11</span>; <span class="mi">12</span>].</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">ready</span> : Position -&gt; bool := <span class="k">fun</span> <span class="nv">sensor_position</span> =&gt;
+    <span class="k">match</span> sensor_position <span class="k">with</span>
+    | <span class="mi">10</span> =&gt; true
+    | <span class="mi">11</span> =&gt; false
+    | <span class="mi">12</span> =&gt; true
+    | _ =&gt; false
+    <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">report</span> : Report := classify ready positions None.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk3a" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk3a"><span class="kn">Compute</span> report_line case_id report.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">= <span class="s2">"SENSOR_REPORT|case-0002|FAILED|bool=false|members=3|positions=10,11,12|failure=11|pending=-"</span>%string
+: string</blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_0</span> : MemberEvidence ready positions <span class="mi">10</span> :=
+    member_evidence_of_reading ready positions <span class="mi">10</span> (or_introl eq_refl) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk3b" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk3b"><span class="kn">Check</span> member_check_0.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_0
+     : MemberEvidence ready positions <span class="mi">10</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_1</span> : MissingCondition ready positions <span class="mi">11</span> :=
+    missing_condition_of_reading ready positions <span class="mi">11</span> (or_intror (or_introl eq_refl)) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk3c" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk3c"><span class="kn">Check</span> member_check_1.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_1
+     : MissingCondition ready positions <span class="mi">11</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_2</span> : MemberEvidence ready positions <span class="mi">12</span> :=
+    member_evidence_of_reading ready positions <span class="mi">12</span> (or_intror (or_intror (or_introl eq_refl))) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk3d" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk3d"><span class="kn">Check</span> member_check_2.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_2
+     : MemberEvidence ready positions <span class="mi">12</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">failure_position</span> : Position := <span class="mi">11</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">failure_membership</span> : In failure_position positions :=
+    or_intror (or_introl eq_refl).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">failure_reading_is_false</span> : ready failure_position = false := eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">failure_evidence</span> : MissingCondition ready positions failure_position :=
+    missing_condition_of_reading ready positions failure_position
+      failure_membership failure_reading_is_false.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk3e" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk3e"><span class="kn">Check</span> failure_evidence.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">failure_evidence
+     : MissingCondition ready positions
+         failure_position</blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">End</span> <span class="nf">Case_0002</span>.</span></span></pre><p>Pending claim: other paragraphs remain fully checked; this member's evidence
+declaration is explicitly left admitted and can be reopened independently.</p>
+<pre class="alectryon-io highlight lang-rocq"><!-- Generator: Alectryon --><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Import</span> SensorEvidence.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Module</span> <span class="nf">Case_0003</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">case_id</span> : string := <span class="s2">"case-0003"</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">positions</span> : list Position := [<span class="mi">3</span>; <span class="mi">7</span>].</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">ready</span> : Position -&gt; bool := <span class="k">fun</span> <span class="nv">sensor_position</span> =&gt;
+    <span class="k">match</span> sensor_position <span class="k">with</span>
+    | <span class="mi">3</span> =&gt; true
+    | <span class="mi">7</span> =&gt; true
+    | _ =&gt; false
+    <span class="k">end</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">report</span> : Report := classify ready positions (Some <span class="mi">7</span>).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk3f" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk3f"><span class="kn">Compute</span> report_line case_id report.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">= <span class="s2">"SENSOR_REPORT|case-0003|PENDING|bool=true|members=2|positions=3,7|failure=-|pending=7"</span>%string
+: string</blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_0</span> : MemberEvidence ready positions <span class="mi">3</span> :=
+    member_evidence_of_reading ready positions <span class="mi">3</span> (or_introl eq_refl) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk40" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk40"><span class="kn">Check</span> member_check_0.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_0
+     : MemberEvidence ready positions <span class="mi">3</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">member_check_1</span> : MemberEvidence ready positions <span class="mi">7</span> :=
+    member_evidence_of_reading ready positions <span class="mi">7</span> (or_intror (or_introl eq_refl)) eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk41" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk41"><span class="kn">Check</span> member_check_1.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">member_check_1
+     : MemberEvidence ready positions <span class="mi">7</span></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">pending_claim</span> : Position := <span class="mi">7</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">pending_membership</span> : In pending_claim positions :=
+    or_intror (or_introl eq_refl).</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Definition</span> <span class="nf">pending_reading_is_true</span> : ready pending_claim = true := eq_refl.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk42" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk42"><span class="kn">Lemma</span> <span class="nf">pending_member_evidence</span> :
+    MemberEvidence ready positions pending_claim.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><span class="goal-separator"><hr></span><div class="goal-conclusion">MemberEvidence ready positions pending_claim</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk43" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk43"><span class="kn">Proof</span>.</label><small class="alectryon-output"><div><div class="alectryon-goals"><blockquote class="alectryon-goal"><span class="goal-separator"><hr></span><div class="goal-conclusion">MemberEvidence ready positions pending_claim</div></blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-txt">    <span class="c">(* The member reading is known, but this evidence declaration remains open. *)</span>
+</span><span class="alectryon-wsp">    </span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">Admitted</span>.</span><span class="alectryon-wsp">
+</span></span><span class="alectryon-wsp">  </span><span class="alectryon-sentence"><input checked="checked" class="alectryon-toggle" id="course-rst-chk44" style="display: none" type="checkbox"><label class="alectryon-input" for="course-rst-chk44"><span class="kn">Check</span> pending_member_evidence.</label><small class="alectryon-output"><div><div class="alectryon-messages"><blockquote class="alectryon-message">pending_member_evidence
+     : MemberEvidence ready positions pending_claim</blockquote></div></div></small><span class="alectryon-wsp">
+</span></span><span class="alectryon-sentence"><span class="alectryon-input"><span class="kn">End</span> <span class="nf">Case_0003</span>.</span></span></pre><p>The deterministic 200-case batch is reproduced by <code class="highlight coq"><span class="n">python</span> <span class="o">-</span><span class="n">m</span> <span class="n">sensor_course</span> <span class="n">build</span></code>.
+Its extracted reports and Alectryon annotations are written under
+<code class="highlight coq"><span class="n">sensor_course</span><span class="o">/</span><span class="n">build</span></code>.</p>
+</div>
+</div>
+</div></body>
+</html>

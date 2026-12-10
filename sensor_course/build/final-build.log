@@ -1,0 +1,64 @@
+{
+  "count": 200,
+  "seed": 20261211,
+  "annotation_seconds": 7.9097847000011825,
+  "total_seconds": 8.109769099995901,
+  "time_limit_seconds": 15.0,
+  "within_time_limit": true,
+  "status_counts": {
+    "EMPTY": 20,
+    "ALL_PASSED": 79,
+    "FAILED": 81,
+    "PENDING": 20
+  },
+  "all_cases_ok": true,
+  "observer_exit_code": 0,
+  "observer_error_count": 0,
+  "observer_error_samples": [],
+  "course_html": {
+    "command": "F:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\.venv\\Scripts\\python.exe -m alectryon F:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\course.rst --frontend rst --backend webpage --coq-driver sertop --cache-directory F:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\build\\cache-course --long-line-threshold 0 --output F:\\GSB\\workspaces\\midnight-personal-145-20261211\\77064\\sensor_course\\build\\course.html",
+    "returncode": 0,
+    "elapsed_seconds": 1.3344536000004155,
+    "stdout": "",
+    "stderr": "",
+    "html_exists": true,
+    "html_bytes": 108287
+  },
+  "evidence_bytes": 2102715,
+  "evidence_limit_bytes": 12582912,
+  "within_size_limit": true,
+  "evidence_files": [
+    {
+      "path": "sensor_course\\build\\corpus.json",
+      "bytes": 71356
+    },
+    {
+      "path": "sensor_course\\build\\corpus.chunks.json",
+      "bytes": 349699
+    },
+    {
+      "path": "sensor_course\\build\\alectryon-annotations.json",
+      "bytes": 1269905
+    },
+    {
+      "path": "sensor_course\\build\\results.json",
+      "bytes": 256041
+    },
+    {
+      "path": "sensor_course\\course.rst",
+      "bytes": 18771
+    },
+    {
+      "path": "sensor_course\\build\\course.html",
+      "bytes": 108287
+    },
+    {
+      "path": "sensor_course\\build\\alectryon.css",
+      "bytes": 21966
+    },
+    {
+      "path": "sensor_course\\build\\alectryon.js",
+      "bytes": 6690
+    }
+  ]
+}
