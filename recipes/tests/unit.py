@@ -44,6 +44,76 @@ class core(unittest.TestCase):
         backend._gen_any(RichSentence(RichCode("i"), [], IOAnnots(), [], []))
         self.assertEqual(backend.out, "fr!")
 
+    def test_partition_preserves_positions(self):
+        from alectryon.core import partition, check_partition, PartitionError
+
+        items = [0, 1, 0, 2, 0]
+        result = partition(items, lambda pos, item: item == 0 and pos < 3)
+        self.assertEqual(result, ([0, 0], [1, 2, 0]))
+        self.assertEqual(result.valid_positions, (0, 2))
+        self.assertEqual(result.invalid_positions, (1, 3, 4))
+        self.assertTrue(check_partition(
+            items, result, lambda pos, item: item == 0 and pos < 3))
+
+    def test_partition_edge_cases(self):
+        from alectryon.core import partition
+
+        self.assertEqual(partition([], lambda _: True), ([], []))
+        self.assertEqual(partition([1, 1], lambda _: True), ([1, 1], []))
+        self.assertEqual(partition([1, 1], lambda _: False), ([], [1, 1]))
+        self.assertEqual(partition([1, 1, 2, 2], lambda pos, _: pos % 2 == 0),
+                         ([1, 2], [1, 2]))
+
+    def test_partition_duplicate_positions_are_stable(self):
+        from alectryon.core import partition, check_partition
+
+        items = [1] * 200
+        predicate = lambda pos, _: pos % 3 != 1
+        first = partition(items, predicate)
+        second = partition(items, predicate)
+        self.assertEqual(first, second)
+        self.assertEqual(first.valid_positions,
+                         tuple(pos for pos in range(200) if pos % 3 != 1))
+        self.assertEqual(first.invalid_positions,
+                         tuple(pos for pos in range(200) if pos % 3 == 1))
+        self.assertTrue(check_partition(items, first, predicate))
+
+    def test_partition_mismatch_diagnostics(self):
+        from alectryon.core import partition, check_partition, PartitionError
+
+        with self.assertRaisesRegex(PartitionError, r"Missing membership evidence"):
+            check_partition([1, 2], ([1], [2]), lambda _: True)
+
+        result = partition([1, 1, 2], lambda pos, _: pos < 2)
+        swapped = type(result)(result.valid, result.invalid,
+                               (0, 2), (1,))
+        with self.assertRaisesRegex(PartitionError, r"position 1"):
+            check_partition([1, 1, 2], swapped, lambda pos, _: pos < 2)
+
+    def test_grouping_diagnostics(self):
+        from alectryon.core import by_group, ungroup_by, PartitionError
+
+        with self.assertRaisesRegex(PartitionError, r"position 1"):
+            list(ungroup_by([1, 2], {1: [1]}, lambda n: n))
+        with self.assertRaisesRegex(PartitionError, r"Unused output"):
+            list(ungroup_by([1], {1: [1, 2]}, lambda n: n))
+
+    def test_grouping_roundtrips_duplicate_contents(self):
+        from alectryon.core import by_group
+
+        items = [("coq", False, "same"), ("coq", True, "same"),
+                 ("coq", False, "same"), ("lean4", False, "same")]
+        result = by_group(
+            items,
+            key=lambda item: (item[0], item[1]),
+            fn=lambda key, group: [(key, item[2]) for item in group])
+        self.assertEqual(result, [
+            (("coq", False), "same"),
+            (("coq", True), "same"),
+            (("coq", False), "same"),
+            (("lean4", False), "same"),
+        ])
+
 class json(unittest.TestCase):
     @staticmethod
     def cache(chunks, driver, root, docpath, lang, compression):

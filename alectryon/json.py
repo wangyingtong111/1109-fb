@@ -36,6 +36,8 @@ from pathlib import Path
 from . import core, tokens
 from .core import _Path
 
+partition = core.partition
+
 COMMENTS_RE = re.compile(r"^\s*//.*$", re.MULTILINE)
 def uncomment(s):
     return COMMENTS_RE.sub("", s)
@@ -268,8 +270,21 @@ def validate_metadata(metadata, reference, cache_file):
 
 def validate_data(data, reference, cache_file):
     if data != reference:
-        MSG = "Outdated contents in {}: recomputing"
-        print(MSG.format(cache_file))
+        details = ""
+        if isinstance(data, list) and isinstance(reference, list):
+            if len(data) == len(reference):
+                for pos, (actual, expected) in enumerate(zip(data, reference)):
+                    if actual != expected:
+                        details = (" (first mismatch at position {}: {!r} != {!r})"
+                                   .format(pos, actual, expected))
+                        break
+            else:
+                details = (" (lengths differ: {} != {})"
+                           .format(len(data), len(reference)))
+        elif data is None:
+            details = " (missing chunk records)"
+        MSG = "Outdated contents in {}: recomputing{}"
+        print(MSG.format(cache_file, details))
         return False
     return True
 
@@ -293,9 +308,16 @@ class Cache:
         # by hand (delete the caches), whereas automatic invalidation on Coq
         # upgrades would make it a pain to keep a collection of examples (say, a
         # blog) with dependencies on different libraries and Coq versions.
-        return (self.data is not None
-           and validate_metadata(self.data["metadata"], metadata, self.cache_file)
-           and validate_data(self.data.get("chunks"), chunks, self.cache_file))
+        if not isinstance(self.data, dict):
+            return False
+        if "metadata" not in self.data:
+            print("Missing metadata in {}: recomputing".format(self.cache_file))
+            return False
+        if "chunks" not in self.data or "annotated" not in self.data:
+            print("Missing cache records in {}: recomputing".format(self.cache_file))
+            return False
+        return (validate_metadata(self.data["metadata"], metadata, self.cache_file)
+                and validate_data(self.data["chunks"], chunks, self.cache_file))
 
     def get(self, chunks, metadata):
         if not self._validate(self.normalize(chunks), self.normalize(metadata)):
@@ -320,7 +342,11 @@ class Cache:
     def update(self, chunks: "List[str]", driver: "Driver") -> "List[List[Fragment]]":
         annotated = self.get(chunks, driver.metadata)
         if annotated is None:
-            annotated = driver.annotate(chunks)
+            annotated = list(driver.annotate(chunks))
+            if len(annotated) != len(chunks):
+                raise core.PartitionError(
+                    "Driver {} returned {} annotation groups for {} chunks."
+                    .format(driver.__class__.__name__, len(annotated), len(chunks)))
             self.put(chunks, driver.metadata, annotated, driver.version_info())
         return annotated
 
@@ -423,8 +449,13 @@ class FileCacheSet(BaseCacheSet):
         return None, None
 
     def _validate(self):
-        return self.js and validate_metadata(self.js["metadata"], self.METADATA,
-                                           self.cache_rel_file)
+        if not isinstance(self.js, dict) or "metadata" not in self.js:
+            if self.js is not None:
+                print("Missing metadata in {}: recomputing"
+                      .format(self.cache_rel_file))
+            return False
+        return validate_metadata(self.js["metadata"], self.METADATA,
+                                 self.cache_rel_file)
 
     def __getitem__(self, lang):
         if lang not in self.caches:

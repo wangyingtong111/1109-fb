@@ -29,6 +29,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, replace
 from functools import cached_property
 from importlib import import_module
+from inspect import Parameter, signature
 from pathlib import Path
 from shlex import quote
 from shutil import which
@@ -224,6 +225,193 @@ def must(x: Optional[T]) -> T:
 K = TypeVar("K")
 U = TypeVar("U")
 
+class PartitionError(ValueError):
+    """Raised when a partition does not preserve its input positions."""
+
+_MISSING = object()
+
+class PartitionSide(list):
+    """One ordered side of a partition, with the source position of each item."""
+    def __init__(self, items=(), positions=()):
+        super().__init__(items)
+        self.positions = tuple(positions)
+
+class Partition(tuple, Generic[T]):
+    """The two ordered sides produced by :func:`partition`.
+
+    The object compares like a two-element tuple, but it also carries the
+    original position of every element on both sides.  This is what makes two
+    equal-looking records distinguishable when they come from different places
+    in the input.
+    """
+    def __new__(cls, valid, invalid, valid_positions=(), invalid_positions=()):
+        valid_side = PartitionSide(valid, valid_positions)
+        invalid_side = PartitionSide(invalid, invalid_positions)
+        self = super().__new__(cls, (valid_side, invalid_side))
+        return self
+
+    @property
+    def valid(self):
+        return self[0]
+
+    @property
+    def invalid(self):
+        return self[1]
+
+    @property
+    def valid_positions(self):
+        return self.valid.positions
+
+    @property
+    def invalid_positions(self):
+        return self.invalid.positions
+
+    @property
+    def valid_indices(self):
+        return self.valid_positions
+
+    @property
+    def invalid_indices(self):
+        return self.invalid_positions
+
+    @property
+    def positions(self):
+        return self.valid.positions, self.invalid.positions
+
+    @property
+    def indices(self):
+        return self.positions
+
+    yes = valid
+    accepted = valid
+    kept = valid
+    left = valid
+    true = valid
+    no = invalid
+    rejected = invalid
+    removed = invalid
+    right = invalid
+    false = invalid
+
+    def check(self, items, predicate):
+        """Check membership, source positions, values, and relative order."""
+        return check_partition(items, self, predicate)
+
+    def __eq__(self, other):
+        if isinstance(other, Partition):
+            return (tuple(self) == tuple(other)
+                    and self.positions == other.positions)
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    __hash__ = None
+
+def _predicate_takes_index(predicate) -> bool:
+    """Return whether `predicate` expects ``(index, item)``."""
+    try:
+        params = list(signature(predicate).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind is Parameter.VAR_POSITIONAL for p in params):
+        return True
+    positional = [p for p in params
+                  if p.kind in (Parameter.POSITIONAL_ONLY,
+                                Parameter.POSITIONAL_OR_KEYWORD)]
+    return len(positional) >= 2
+
+def partition(items: Optional[Iterable[T]] = None,
+              predicate: Optional[Callable[..., bool]] = None,
+              **aliases) -> Partition:
+    """Partition `items` into valid and invalid sides, preserving positions.
+
+    `predicate` may inspect only the item, or both its zero-based source
+    position and the item.  Equal items at different positions are never
+    merged: every input is appended to exactly one side, in source order.
+
+    >>> partition([1, 2, 1, 3], lambda n: n % 2 == 0)
+    ([2], [1, 1, 3])
+    >>> partition([1, 2, 1], lambda i, n: i != 1)
+    ([1, 1], [2])
+    >>> partition([], lambda _: True)
+    ([], [])
+    """
+    if items is None and "records" in aliases:
+        items = aliases.pop("records")
+    if predicate is None:
+        for name in ("valid", "is_valid", "pred"):
+            if name in aliases:
+                predicate = aliases.pop(name)
+                break
+    if aliases:
+        names = ", ".join(sorted(aliases))
+        raise TypeError("Unexpected partition keyword argument(s): " + names)
+    if items is None:
+        raise TypeError("partition() missing required argument: 'items'")
+    if predicate is None:
+        raise TypeError("partition() missing required argument: 'predicate'")
+    items = list(items)
+    takes_index = _predicate_takes_index(predicate)
+    valid, invalid = [], []
+    valid_positions, invalid_positions = [], []
+    for pos, item in enumerate(items):
+        ok = predicate(pos, item) if takes_index else predicate(item)
+        if ok:
+            valid.append(item)
+            valid_positions.append(pos)
+        else:
+            invalid.append(item)
+            invalid_positions.append(pos)
+    return Partition(valid, invalid, valid_positions, invalid_positions)
+
+partition_by = partition
+partition_records = partition
+partition_on = partition
+split_by = partition
+bipartition = partition
+
+def check_partition(items: Iterable[T], result, predicate: Callable[..., bool]):
+    """Validate `result` against `items` and `predicate`.
+
+    Unlike a length comparison, this checks the exact source positions, values,
+    and relative order of both sides.  It raises :class:`PartitionError` with
+    the first mismatching position (or with a missing-membership diagnostic if
+    `result` does not carry position evidence).
+    """
+    items = list(items)
+    expected = partition(items, predicate)
+    if (not isinstance(result, Partition)
+            or (items and not result.valid_positions and not result.invalid_positions)
+            or len(result.valid_positions) != len(result.valid)
+            or len(result.invalid_positions) != len(result.invalid)):
+        raise PartitionError(
+            "Missing membership evidence: expected a Partition carrying source positions.")
+    if (result.valid_positions == expected.valid_positions
+            and result.invalid_positions == expected.invalid_positions
+            and result.valid == expected.valid
+            and result.invalid == expected.invalid):
+        return True
+
+    valid_at = {pos: item for pos, item in zip(expected.valid_positions, expected.valid)}
+    invalid_at = {pos: item for pos, item in zip(expected.invalid_positions, expected.invalid)}
+    actual_valid_at = {pos: item for pos, item in zip(result.valid_positions, result.valid)}
+    actual_invalid_at = {pos: item for pos, item in zip(result.invalid_positions, result.invalid)}
+    for pos in range(len(items)):
+        exp_side = "valid" if pos in valid_at else "invalid"
+        act_side = "valid" if pos in actual_valid_at else \
+                   "invalid" if pos in actual_invalid_at else "missing"
+        exp_value = valid_at.get(pos, invalid_at.get(pos))
+        act_value = actual_valid_at.get(pos, actual_invalid_at.get(pos))
+        if exp_side != act_side or exp_value != act_value:
+            raise PartitionError(
+                f"Partition mismatch at source position {pos}: "
+                f"expected {exp_side} {exp_value!r}, got {act_side} {act_value!r}.")
+    raise PartitionError(
+        "Partition mismatch: source positions differ even though lengths and values match.")
+
+verify_partition = check_partition
+
 def group_by(items: Iterable[T], key: Callable[[T], Optional[K]]) -> Dict[K, List[T]]:
     """Partition `items` into a dict keyed by ``key(item)``, sorted by key, dropping `None`."""
     groups: Dict[K, List[T]] = {}
@@ -235,12 +423,29 @@ def group_by(items: Iterable[T], key: Callable[[T], Optional[K]]) -> Dict[K, Lis
 def ungroup_by(items: Iterable[T], groups: Mapping[K, Iterable[U]],
                key: Callable[[T], Optional[K]]) -> Iterator[Union[T, U]]:
     """Walk `items` and pop one element from ``groups[key(item)]`` each time;
-    if ``key(item)`` is ``None``, pass the item through."""
+    if ``key(item)`` is ``None``, pass the item through.
+
+    Every keyed position must receive exactly one output, and no output may be
+    left over.  Violations raise :class:`PartitionError` with the offending
+    position and key rather than silently dropping or duplicating records.
+    """
     iters = {k: iter(vs) for k, vs in groups.items()}
-    for it in items:
+    for pos, it in enumerate(items):
         k = key(it)
-        yield it if k is None else must(next(iters[k], None))
-    assert all(next(it, None) is None for it in iters.values())
+        if k is None:
+            yield it
+            continue
+        if k not in iters:
+            raise PartitionError(
+                f"Missing membership group for key {k!r} at source position {pos}.")
+        out = next(iters[k], _MISSING)
+        if out is _MISSING:
+            raise PartitionError(
+                f"Missing output for key {k!r} at source position {pos}.")
+        yield out
+    for k, it in iters.items():
+        if next(it, _MISSING) is not _MISSING:
+            raise PartitionError(f"Unused output remains in group {k!r}.")
 
 def by_group(items: Iterable[T], key: Callable[[T], Optional[K]],
              fn: Callable[[K, List[T]], Iterable[U]]) -> List[Union[T, U]]:
@@ -1120,6 +1325,11 @@ class CodeSnippet:
 
     @staticmethod
     def _update(snippets: Sequence["CodeSnippet"], items: Iterable[Any]) -> Iterable["CodeSnippet"]:
+        items = list(items)
+        if len(items) != len(snippets):
+            raise PartitionError(
+                "Annotation count mismatch: {} snippets but {} annotation groups."
+                .format(len(snippets), len(items)))
         for snippet, it in zip(snippets, items):
             yield snippet.with_contents(it)
 
@@ -1127,8 +1337,15 @@ class CodeSnippet:
     def _recover_blocks(blocks: Iterable[Union[T, "CodeSnippet"]],
                         snippets: Iterable["CodeSnippet"]) -> Iterator[Union[T, "CodeSnippet"]]:
         it = iter(snippets)
-        for block in blocks:
+        count = 0
+        for pos, block in enumerate(blocks):
             if isinstance(block, CodeSnippet):
-                block = must(next(it, None))
+                count += 1
+                block = next(it, _MISSING)
+                if block is _MISSING:
+                    raise PartitionError(
+                        f"Missing annotated snippet for code block at position {pos}.")
             yield block
-        assert next(it, None) is None
+        if next(it, _MISSING) is not _MISSING:
+            raise PartitionError(
+                f"Unused annotated snippets remain after {count} code blocks.")
