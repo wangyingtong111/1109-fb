@@ -209,6 +209,8 @@ class TestCommand(unittest.TestCase):
                 yield transport.source.type.eq(fis_types["PIO_SETUP_D2H"])
                 yield transport.source.status.eq(0x58)
                 yield transport.source.e_status.eq(e_status)
+                # Each block transfers 64 dwords = 256 bytes of the 512-byte IDENTIFY block.
+                yield transport.source.transfer_count.eq(64*4)
                 yield transport.source.last.eq(1)
                 yield transport.source.valid.eq(1)
                 yield
@@ -218,6 +220,7 @@ class TestCommand(unittest.TestCase):
                 while not (yield transport.source.ready):
                     yield
                 yield transport.source.e_status.eq(0)
+                yield transport.source.transfer_count.eq(0)
                 yield transport.source.valid.eq(0)
                 yield
 

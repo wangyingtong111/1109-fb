@@ -27,6 +27,9 @@ class TestCommandUnexpectedFIS(unittest.TestCase):
         def ctrl(fis_type, status=0x50):
             yield transport.source.type.eq(fis_types[fis_type])
             yield transport.source.status.eq(status)
+            # The identify PIO Setup announces the full 128-dword (512-byte) data block.
+            if fis_type == "PIO_SETUP_D2H":
+                yield transport.source.transfer_count.eq(ndwords*4)
             yield transport.source.last.eq(1)
             yield transport.source.valid.eq(1)
             yield
@@ -36,6 +39,7 @@ class TestCommandUnexpectedFIS(unittest.TestCase):
                 self.assertLess(timeout, 64, "{} FIS not consumed".format(fis_type))
                 yield
             yield transport.source.valid.eq(0)
+            yield transport.source.transfer_count.eq(0)
             yield
 
         def data():
