@@ -1,4 +1,4 @@
-from amaranth import Cat, Module, Mux, Signal
+from amaranth import C, Cat, Module, Mux, Signal
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 from amaranth.utils import exact_log2
@@ -28,15 +28,16 @@ class DelayUnit(wiring.Component):
 
         The burst mode is a simple approximation to the burst mode on real memories. It will not make the delay unit
         automatically spit out x words - instead it will change the delay for subsequent addresses if they go to the
-        correct addresses. For the first request, the normal
-        timing will be used. If the next request uses the next address (the one after the previous address) and it is
-        still within the burst block (defined by the burst block size), it will use the burst timing. Note that burst
-        blocks are aligned, meaning that the blocks start at address 0 and are non-overlapping. When the end of a block
-        is reached, the burst continues by wrapping around to the first address of the block. After all addresses of a
-        block have been accessed (in the correct order), the burst stops. Subsequent accesses to any address will use
-        the normal timing again, but they will of course start a new burst operation to potentially speed up subsequent
-        accesses. If a request does not match the address of the next burst access, the request will also be processed
-        with the normal timing and it will also start a new burst operation itself.
+        correct addresses. For the first request, the normal timing will be used. If the next request uses the next
+        address (the one after the previous address) and it is still within the burst block (defined by the burst block
+        size), it will use the burst timing. Note that burst blocks are aligned, meaning that the blocks start at
+        address 0 and are non-overlapping. A burst can continue in two ways: When the last word of an aligned block is
+        reached, it either wraps around to the first word of the same block (this is used by the cache's critical word
+        first block refills) or, if the request linearly continues into the next block, it continues on the next block.
+        After all addresses of a block have been accessed (in the correct order), the burst stops. Subsequent accesses
+        to any address will use the normal timing again, but they will of course start a new burst operation to
+        potentially speed up subsequent accesses. If a request does not match the address of the next burst access, the
+        request will also be processed with the normal timing and it will also start a new burst operation itself.
 
         Args:
             mem_signature (MemoryBusSignature): Signature of the bus.
@@ -78,11 +79,40 @@ class DelayUnit(wiring.Component):
             use_burst_timing = Signal()
             burst_block_address = Signal(self.address_upper_part_width)
             burst_word_address = Signal(self.burst_block_address_width)
-            burst_next_address = Signal(self.mem_signature.address_width)
-            m.d.comb += burst_next_address.eq(Cat(burst_word_address, burst_block_address))
+            # The address that linearly follows the address of the last accepted request. In contrast to a wrapped
+            # prediction, the upper (block) part is also incremented when the word offset overflows, so sequential
+            # accesses that cross a burst block boundary keep using the burst timing.
+            burst_linear_next_address = Signal(self.mem_signature.address_width)
+            # The address at which the burst continues when it wraps around to the first word of its aligned block.
+            # This is needed for the critical word first block refills of the cache, which access the words of one
+            # block starting at the requested word and wrapping around to the beginning of the same block.
+            burst_wrap_next_address = Signal(self.mem_signature.address_width)
+            # A burst continues when the next request either linearly follows the previous request (also across a
+            # burst block boundary) or, at the last word of an aligned block, wraps around to that block's first word.
+            burst_is_last_block_word = Signal()
             burst_counter = Signal(self.burst_block_address_width)
             burst_active = Signal()
-            m.d.comb += use_burst_timing.eq(burst_active & (address == burst_next_address))
+            # The word offset overflows (wraps) exactly when the last accepted request targeted the last word of an
+            # aligned burst block. burst_word_address already holds the offset of the next request, so it is zero then.
+            m.d.comb += burst_is_last_block_word.eq(burst_word_address == 0)
+            # burst_word_address already contains the incremented next word offset. It only has to be combined with the
+            # (still unchanged) block address. When the word offset overflowed, the linear continuation carries into
+            # the next block, while the wrapped continuation stays at the first word of the current block.
+            m.d.comb += burst_linear_next_address.eq(
+                Mux(
+                    burst_is_last_block_word,
+                    Cat(C(0, self.burst_block_address_width), burst_block_address + 1),
+                    Cat(burst_word_address, burst_block_address),
+                )
+            )
+            m.d.comb += burst_wrap_next_address.eq(Cat(C(0, self.burst_block_address_width), burst_block_address))
+            m.d.comb += use_burst_timing.eq(
+                burst_active
+                & (
+                    (address == burst_linear_next_address)
+                    | (burst_is_last_block_word & (address == burst_wrap_next_address))
+                )
+            )
 
             # Control the burst signals
             # with m.If((state == 0) & ~requestor.request_valid):
