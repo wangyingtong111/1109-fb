@@ -6,7 +6,246 @@ from .decoder import InstructionDecoder
 from .alsru import ALSRU
 
 
-__all__ = ["ProgramCounter", "CondSelector", "ShiftSequencer", "BusArbiter", "CoreFSM"]
+__all__ = [
+    "ProgramCounter", "CondSelector", "ShiftSequencer", "BusArbiter",
+    "WindowReadStatus", "WindowReadQueue", "CoreFSM",
+]
+
+
+class WindowReadStatus(enum.Enum, shape=2):
+    """Explicit result of a traced window read."""
+
+    OK = 0
+    OUT_OF_RANGE = 1
+    UNMAPPED = 2
+    EVICTED = 3
+
+
+class WindowReadQueue(wiring.Component):
+    """Bounded queue that preserves the window identity of admitted reads.
+
+    Boneless register windows map an 8-entry logical slot space onto a
+    16-bit physical address:
+
+    .. code-block:: text
+
+        physical_address = (window_base << 3) | logical_slot
+
+    The existing :class:`BusArbiter` uses the same concatenation for its
+    ``RSD``/``RB``/``RA`` addressing modes.  A debug reader only sees the low
+    slot number and the returned word, so this queue records the full
+    ``(reader id, window base, slot, physical address)`` tuple at the moment a
+    query is admitted.  A later window switch changes only queries admitted
+    after that point; records already in the queue keep their original base
+    and address.
+
+    The response side is a small FIFO with ready/valid back-pressure.  While
+    the reader deasserts ``i_ready``, published records remain at the output
+    and the queue fills only up to ``depth``.  A flush explicitly evicts the
+    records still waiting in the queue; evicted queries can never be answered
+    by a later window context.
+
+    The memory interface is an asynchronous/combinational read port.  For
+    ``CoreFSM(mem_data=...)`` it is connected to a second combinational read
+    port of the same memory as the instruction bus.
+    """
+
+    Status = WindowReadStatus
+
+    def __init__(self, *, depth=4, id_bits=8, base_bits=13, slot_width=8,
+                 slot_bits=3, data_bits=16, slot_mask=0xFF,
+                 accessible_words=None):
+        if depth < 1:
+            raise ValueError("WindowReadQueue depth must be at least 1")
+        if not 1 <= slot_bits <= slot_width:
+            raise ValueError("slot_bits must fit in slot_width")
+        if id_bits < 1 or base_bits < 1 or data_bits < 1:
+            raise ValueError("all field widths must be positive")
+
+        self.depth = depth
+        self.id_bits = id_bits
+        self.base_bits = base_bits
+        self.slot_width = slot_width
+        self.slot_bits = slot_bits
+        self.data_bits = data_bits
+        self.addr_bits = base_bits + slot_bits
+        slot_map_width = 1 << slot_bits
+        self.slot_mask = slot_mask & ((1 << slot_map_width) - 1)
+        self.accessible_words = (
+            (1 << self.addr_bits) if accessible_words is None
+            else accessible_words
+        )
+        if self.accessible_words > (1 << self.addr_bits):
+            raise ValueError("accessible_words exceeds the address geometry")
+
+        super().__init__({
+            # Query ingress.  i_base is sampled at admission and must be the
+            # window context that was valid when the query was accepted.
+            "i_valid":    In(1),
+            "o_ready":    Out(1),
+            "i_id":       In(id_bits),
+            "i_base":     In(base_bits),
+            "i_slot":     In(slot_width),
+            "i_flush":    In(1),
+            "i_evict_valid": In(1),
+            "i_evict_id":    In(id_bits),
+
+            # Combinational window storage read interface.
+            "o_mem_addr": Out(self.addr_bits),
+            "o_mem_re":   Out(1),
+            "i_mem_data": In(data_bits),
+
+            # Ordered response egress with reader back-pressure.
+            "o_valid":      Out(1),
+            "i_ready":      In(1),
+            "o_id":         Out(id_bits),
+            "o_base":       Out(base_bits),
+            "o_slot":       Out(slot_width),
+            "o_addr":       Out(self.addr_bits),
+            "o_data":       Out(data_bits),
+            # Encoding is WindowReadStatus; keep the port as raw bits so the
+            # same component works across Amaranth enum-shape transitions.
+            "o_status":     Out(2),
+            "o_at_window_end": Out(1),
+
+            # Diagnostic occupancy/counters; these do not grow with run time.
+            "o_level":    Out(range(depth + 1)),
+            "o_accepted": Out(16),
+            "o_evicted":  Out(16),
+        })
+
+    def elaborate(self, platform):
+        m = Module()
+
+        slot_index = self.i_slot[0:self.slot_bits]
+        last_slot = (1 << self.slot_bits) - 1
+        slot_in_range = self.i_slot < (1 << self.slot_bits)
+        slot_map = Const(self.slot_mask, 1 << self.slot_bits)
+        slot_mapped = slot_map.bit_select(slot_index, 1)
+
+        # Amaranth Cat places its first argument at the low bits, matching
+        # BusArbiter's Cat(i_rsd, i_w) translation.
+        physical_addr = Cat(slot_index, self.i_base)
+
+        status = Signal(2, init=WindowReadStatus.OK.value)
+        at_window_end = Signal()
+        with m.If(~slot_in_range):
+            m.d.comb += status.eq(WindowReadStatus.OUT_OF_RANGE.value)
+        with m.Elif(~slot_mapped):
+            m.d.comb += status.eq(WindowReadStatus.UNMAPPED.value)
+        with m.Elif(physical_addr >= self.accessible_words):
+            m.d.comb += status.eq(WindowReadStatus.OUT_OF_RANGE.value)
+        with m.Else():
+            m.d.comb += status.eq(WindowReadStatus.OK.value)
+        m.d.comb += at_window_end.eq(
+            slot_in_range & (slot_index == last_slot) &
+            (status == WindowReadStatus.OK.value)
+        )
+
+        r_id     = Array([Signal(self.id_bits, name=f"r_id_{i}")
+                           for i in range(self.depth)])
+        r_base   = Array([Signal(self.base_bits, name=f"r_base_{i}")
+                          for i in range(self.depth)])
+        r_slot   = Array([Signal(self.slot_width, name=f"r_slot_{i}")
+                          for i in range(self.depth)])
+        r_addr   = Array([Signal(self.addr_bits, name=f"r_addr_{i}")
+                          for i in range(self.depth)])
+        r_data   = Array([Signal(self.data_bits, name=f"r_data_{i}")
+                          for i in range(self.depth)])
+        r_status = Array([Signal(2, name=f"r_status_{i}")
+                          for i in range(self.depth)])
+        r_end    = Array([Signal(name=f"r_end_{i}")
+                          for i in range(self.depth)])
+        r_valid  = Array([Signal(name=f"r_valid_{i}")
+                          for i in range(self.depth)])
+
+        r_head = Signal(range(self.depth), init=0)
+        r_tail = Signal(range(self.depth), init=0)
+        r_level = Signal(range(self.depth + 1), init=0)
+        r_accepted = Signal(16, init=0)
+        r_evicted = Signal(16, init=0)
+
+        m.d.comb += self.o_valid.eq(r_level != 0)
+        pop = self.o_valid & self.i_ready
+        push = self.i_valid & self.o_ready
+        # A simultaneous pop makes one slot available in the same cycle.
+        m.d.comb += self.o_ready.eq((r_level < self.depth) | pop)
+
+        m.d.comb += [
+            self.o_id.eq(r_id[r_head]),
+            self.o_base.eq(r_base[r_head]),
+            self.o_slot.eq(r_slot[r_head]),
+            self.o_addr.eq(r_addr[r_head]),
+            self.o_data.eq(r_data[r_head]),
+            self.o_status.eq(r_status[r_head]),
+            self.o_at_window_end.eq(r_end[r_head]),
+            self.o_level.eq(r_level),
+            self.o_accepted.eq(r_accepted),
+            self.o_evicted.eq(r_evicted),
+
+            # Invalid/unmapped requests never address storage, so they cannot
+            # accidentally read an adjacent window's slot.
+            self.o_mem_addr.eq(Mux(status == WindowReadStatus.OK.value,
+                                   physical_addr, 0)),
+            self.o_mem_re.eq(push & (status == WindowReadStatus.OK.value)),
+        ]
+
+        with m.If(self.i_flush):
+            m.d.sync += [
+                r_head.eq(0),
+                r_tail.eq(0),
+                r_level.eq(0),
+                r_evicted.eq(r_evicted + r_level),
+            ]
+            for index in range(self.depth):
+                m.d.sync += r_valid[index].eq(0)
+        with m.Else():
+            with m.If(push):
+                m.d.sync += [
+                    r_id[r_tail].eq(self.i_id),
+                    r_base[r_tail].eq(self.i_base),
+                    r_slot[r_tail].eq(self.i_slot),
+                    r_addr[r_tail].eq(Mux(status == WindowReadStatus.OK.value,
+                                         physical_addr, 0)),
+                    r_data[r_tail].eq(
+                        Mux(status == WindowReadStatus.OK.value, self.i_mem_data, 0)),
+                    r_status[r_tail].eq(status),
+                    r_end[r_tail].eq(at_window_end),
+                    r_valid[r_tail].eq(1),
+                    r_tail.eq(Mux(r_tail == self.depth - 1, 0,
+                                  r_tail + 1)),
+                    r_accepted.eq(r_accepted + 1),
+                ]
+            with m.If(pop):
+                m.d.sync += [
+                    r_head.eq(
+                        Mux(r_head == self.depth - 1, 0, r_head + 1)),
+                    r_valid[r_head].eq(0),
+                ]
+            with m.If(push & ~pop):
+                m.d.sync += r_level.eq(r_level + 1)
+            with m.Elif(pop & ~push):
+                m.d.sync += r_level.eq(r_level - 1)
+
+            # Explicitly retire one admitted query before it is observed.
+            # Its immutable window/address fields remain available so the
+            # response can identify the eviction instead of being answered by
+            # whichever window is active later.
+            with m.If(self.i_evict_valid):
+                for index in range(self.depth):
+                    with m.If(r_valid[index] &
+                              (r_id[index] == self.i_evict_id) &
+                              (r_status[index] !=
+                               WindowReadStatus.EVICTED.value)):
+                        m.d.sync += [
+                            r_status[index].eq(
+                                WindowReadStatus.EVICTED.value),
+                            r_end[index].eq(0),
+                            r_data[index].eq(0),
+                            r_evicted.eq(r_evicted + 1),
+                        ]
+
+        return m
 
 
 class ProgramCounter(wiring.Component):
@@ -167,7 +406,8 @@ class BusArbiter(wiring.Component):
 
 
 class CoreFSM(wiring.Component):
-    def __init__(self, reset_pc=0, reset_w=0xffff, mem_data=None):
+    def __init__(self, reset_pc=0, reset_w=0xffff, mem_data=None,
+                 window_queue_depth=4, window_slot_mask=0xFF):
         super().__init__({
             "o_pc":       Out(16),
             "r_w":        Out(13, init=reset_w >> 3),
@@ -193,6 +433,32 @@ class CoreFSM(wiring.Component):
             "o_ext_re":   Out(1),
             "o_ext_data": Out(16),
             "o_ext_we":   Out(1),
+
+            # Traceable debug window-read observation queue.  i_win_slot is
+            # deliberately wider than the architectural 3-bit slot so requests
+            # outside the eight-slot window have an explicit range status.
+            "i_win_req":         In(1),
+            "o_win_req_ready":   Out(1),
+            "i_win_id":          In(8),
+            "i_win_slot":        In(8),
+            "i_win_flush":       In(1),
+            "i_win_evict_valid": In(1),
+            "i_win_evict_id":    In(8),
+            "i_win_rsp_ready":   In(1),
+            "o_win_rsp_valid":   Out(1),
+            "o_win_rsp_id":      Out(8),
+            "o_win_rsp_base":    Out(13),
+            "o_win_rsp_slot":    Out(8),
+            "o_win_rsp_addr":    Out(16),
+            "o_win_rsp_data":    Out(16),
+            "o_win_rsp_status":  Out(2),
+            "o_win_rsp_end":     Out(1),
+            "o_win_level":       Out(range(window_queue_depth + 1)),
+            "o_win_accepted":    Out(16),
+            "o_win_evicted":     Out(16),
+            "o_win_mem_addr":    Out(16),
+            "o_win_mem_re":      Out(1),
+            "i_win_mem_data":    In(16),
         })
 
         self.m_pc    = ProgramCounter(reset_pc)
@@ -201,16 +467,28 @@ class CoreFSM(wiring.Component):
         self.m_arb   = BusArbiter()
         self.m_alsru = ALSRU(width=16)
         self.m_shift = ShiftSequencer()
+        self.m_winq  = WindowReadQueue(depth=window_queue_depth,
+                                     slot_mask=window_slot_mask)
 
         self.mem_data = mem_data
+        self.window_queue_depth = window_queue_depth
+        self.window_slot_mask = window_slot_mask
 
     def elaborate(self, platform):
         m = Module()
+
+        m.submodules.winq = m_winq = self.m_winq
 
         if self.mem_data is not None:
             m.submodules.mem = mem = memory.Memory(self.mem_data)
             m_memrd = mem.read_port()
             m_memwr = mem.write_port()
+            # The debug queue uses an asynchronous read port so an admitted
+            # query captures the word at its resolved physical address in the
+            # same cycle in which the admission is sampled.  This is a second
+            # read port on the same window/memory map; the instruction bus
+            # path and its timing are untouched.
+            m_winrd = mem.read_port(domain="comb")
             m.d.comb += [
                 m_memrd.addr.eq(self.o_bus_addr),
                 self.i_mem_data.eq(m_memrd.data),
@@ -218,7 +496,40 @@ class CoreFSM(wiring.Component):
                 m_memwr.addr.eq(self.o_bus_addr),
                 m_memwr.data.eq(self.o_mem_data),
                 m_memwr.en.eq(self.o_mem_we),
+
+                m_winrd.addr.eq(m_winq.o_mem_addr),
+                m_winq.i_mem_data.eq(m_winrd.data),
             ]
+        else:
+            m.d.comb += m_winq.i_mem_data.eq(self.i_win_mem_data)
+
+        m.d.comb += [
+            m_winq.i_valid.eq(self.i_win_req),
+            m_winq.i_id.eq(self.i_win_id),
+            # Admission always snapshots the window base currently in the
+            # architectural window register.  The queue record is immutable.
+            m_winq.i_base.eq(self.r_w),
+            m_winq.i_slot.eq(self.i_win_slot),
+            m_winq.i_flush.eq(self.i_win_flush),
+            m_winq.i_evict_valid.eq(self.i_win_evict_valid),
+            m_winq.i_evict_id.eq(self.i_win_evict_id),
+            m_winq.i_ready.eq(self.i_win_rsp_ready),
+
+            self.o_win_req_ready.eq(m_winq.o_ready),
+            self.o_win_rsp_valid.eq(m_winq.o_valid),
+            self.o_win_rsp_id.eq(m_winq.o_id),
+            self.o_win_rsp_base.eq(m_winq.o_base),
+            self.o_win_rsp_slot.eq(m_winq.o_slot),
+            self.o_win_rsp_addr.eq(m_winq.o_addr),
+            self.o_win_rsp_data.eq(m_winq.o_data),
+            self.o_win_rsp_status.eq(m_winq.o_status),
+            self.o_win_rsp_end.eq(m_winq.o_at_window_end),
+            self.o_win_level.eq(m_winq.o_level),
+            self.o_win_accepted.eq(m_winq.o_accepted),
+            self.o_win_evicted.eq(m_winq.o_evicted),
+            self.o_win_mem_addr.eq(m_winq.o_mem_addr),
+            self.o_win_mem_re.eq(m_winq.o_mem_re),
+        ]
 
         m.submodules.pc = m_pc = self.m_pc
         m.d.comb += [
