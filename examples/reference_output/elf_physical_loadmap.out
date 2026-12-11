@@ -1,0 +1,12 @@
+Processing file: ./examples/sample_exe64.elf
+Boot A load map (complete=True):
+  segment 2: physical [0x410000..0x4106c4) <- file offset 0x0, vaddr 0x400000
+  segment 3: physical [0x620e18..0x62101c) <- file offset 0xe18, vaddr 0x600e18
+Querying physical address 0x410010 in every boot:
+  bootA: segment 2, file offset 0x10, vaddr 0x400010, evidence=verified
+Gap address 0x500000 attributions: ()
+Overlapping address has 2 candidates:
+  segment 2 at file offset 0x90 (ambiguous)
+  segment 3 at file offset 0xe28 (ambiguous)
+Bytes at 0x410000: 7f454c46
+Virtual 0x400010 -> file offsets: ['0x10']

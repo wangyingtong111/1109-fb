@@ -135,6 +135,56 @@ count and enumerate them. There are also some special segment classes
 that have more information about well-known segments. Take a look at
 `elftools/elf/segments.py` for more details.
 
+### Physical load placement
+
+The program header of a `PT_LOAD` segment only declares where the segment
+is *meant* to live (`p_vaddr`/`p_paddr`) and which file bytes back it
+(`p_offset`/`p_filesz`). On embedded firmware the loader may place the
+image at different physical addresses depending on the board type, and
+may move each segment independently. `ELFFile.address_offsets` keeps
+answering the classic question \"which file offset backs this *virtual*
+address\", while `elftools/elf/loadmap.py` adds a layer for questions
+about the *physical* address that was really used at runtime.
+
+A `LoadMap` binds the `PT_LOAD` segments of an `ELFFile` to the
+destination ranges reported by one boot\'s load records. Build one map
+per boot; a `LoadSession` holds several maps of the same ELF under
+caller-chosen labels. Each record may be a destination start address, a
+`(start, size)` pair, or a mapping with `physical_start`/`physical_size`
+keys (aliases `paddr`/`size` are accepted). Records are accepted either
+positionally, in `PT_LOAD` order, or as a dict keyed by segment index:
+
+``` python
+from elftools.elf.loadmap import LoadMap, LoadSession
+
+session = LoadSession(elffile)
+boot_a = session.add_boot('boardA', [0x410000, 0x620e18])
+session.add_boot('boardB', {2: 0x420000, 3: (0x630e18, 0x204)})
+```
+
+`lookup_physical(address)` returns one `LoadAttribution` per segment that
+could back the address. Each attribution carries the segment index, the
+file offset (or `None` inside a zero-filled BSS tail), the corresponding
+virtual address, and an `evidence` marker:
+
+-   `LoadEvidence.VERIFIED` - a single recorded destination covers the
+    address.
+-   `LoadEvidence.AMBIGUOUS` - several recorded destinations overlap on
+    the address; every candidate is retained instead of guessing.
+-   `LoadEvidence.UNVERIFIED` - no load record covers the address, so the
+    segment\'s declared `p_paddr` is the only hint.
+
+Addresses in an alignment gap return an empty tuple. A map whose records
+do not cover every `PT_LOAD` segment reports `complete = False`, and the
+flag is copied onto its attributions so the limitation stays visible.
+`lookup_window(start, size)` attributes a short sampling window in one
+call, collapsing consecutive addresses of the same segment.
+`read_physical(address, size)` reads only the file bytes behind the
+requested physical window; gap and BSS bytes come back as zeroes. Only
+the small load records are kept in memory - file bytes are read lazily,
+proportional to the ranges actually queried. See
+`examples/elf_physical_loadmap.py` for a complete walk-through.
+
 ### Structs and headers
 
 Most objects in ELF and DWARF have \"headers\", and such objects usually
