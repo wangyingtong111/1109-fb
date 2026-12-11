@@ -78,6 +78,10 @@ class LiteJESD204CCoreTX(Module):
         self.ready  = Signal()
 
         self.stpl_enable = Signal()
+        self.training    = Signal()
+
+        self.nconverters          = jesd_settings.nconverters
+        self.converter_data_width = converter_data_width
 
         self.sink = Record([("converter"+str(i), converter_data_width)
             for i in range(jesd_settings.nconverters)])
@@ -95,6 +99,7 @@ class LiteJESD204CCoreTX(Module):
         stpl = LiteJESD204BSTPLGenerator(jesd_settings, converter_data_width, random=stpl_random)
         stpl = ClockDomainsRenamer("jesd")(stpl)
         self.submodules.stpl = stpl
+        self.comb += self.training.eq(self.stpl_enable)
         self.comb += \
             If(self.stpl_enable,
                 transport.sink.eq(stpl.source)
@@ -158,6 +163,28 @@ class LiteJESD204CCoreRX(Module):
 
         self.stpl_enable = Signal()
 
+        # Receive-mode and first-traffic-sample observation (jesd domain, RX only). ready tells that
+        # the lanes are synchronized but lags the real payload by the pipeline depth: the leftovers
+        # of a training round (the STPL pattern) keep flowing for a few link clocks after the switch
+        # to user samples. These signals tell the two apart for the control module:
+        # - locked:           every link is extended multiblock locked (physical lock, no LEMC gating).
+        # - training:         the STPL pattern is the selected mode.
+        # - training_done:    sticky, a training round has ended (last training end marker).
+        # - first_data_valid: the first user word of the current data round has been received.
+        # - first_data:       that word (held until the next data round), value kept across a relock.
+        # - last_data_valid/last_data: last confirmed user word, sticky across a relock or a new
+        #   training round, so software still reads the previous round after a legal relock.
+        self.locked           = Signal()
+        self.training         = Signal()
+        self.training_done    = Signal()
+        self.first_data_valid = Signal()
+        self.last_data_valid  = Signal()
+        self.first_data       = Signal(converter_data_width*jesd_settings.nconverters)
+        self.last_data        = Signal(converter_data_width*jesd_settings.nconverters)
+
+        self.nconverters          = jesd_settings.nconverters
+        self.converter_data_width = converter_data_width
+
         self.source = Record([("converter"+str(i), converter_data_width)
             for i in range(jesd_settings.nconverters)])
 
@@ -170,20 +197,26 @@ class LiteJESD204CCoreRX(Module):
         for lane in transport.sink.flatten():
             assert len(lane) == 64, lane_data_width_error(jesd_settings, converter_data_width, len(lane), 64)
 
-        # STPL
+        # STPL: the checker always watches the transport output, so its combinational mismatch
+        # tells whether the current word is still the training pattern, whatever the selected mode.
         stpl = LiteJESD204BSTPLChecker(jesd_settings, converter_data_width, stpl_random)
         stpl = ClockDomainsRenamer("jesd")(stpl)
         self.submodules.stpl = stpl
-        self.comb += \
+        self.comb += [
+            stpl.sink.eq(transport.source),
             If(self.stpl_enable,
-                stpl.sink.eq(transport.source)
+                # Test mode: the user side reads zeros (as documented), the transport output goes to
+                # the checker only.
+                self.source.eq(0)
             ).Else(
                 self.source.eq(transport.source)
-            )
+            ),
+        ]
         # Count errors only when STPL is enabled and the core is ready, clear them when enabling.
         stpl_enable_d = Signal()
         self.sync.jesd += stpl_enable_d.eq(self.stpl_enable)
         self.comb += [
+            self.training.eq(self.stpl_enable),
             stpl.enable.eq(self.stpl_enable & self.ready),
             stpl.clear.eq(self.stpl_enable & ~stpl_enable_d),
         ]
@@ -283,6 +316,41 @@ class LiteJESD204CCoreRX(Module):
             ),
         ]
 
+        # Receive-mode and first-traffic-sample observation (see the header comment). Physical lock
+        # is the AND of the per-lane EMB locks, without the LEMC re-evaluation of ready, so a lock
+        # that is established between two LEMC boundaries is reported at once.
+        self.comb += self.locked.eq(Reduce("AND", [link.ready for link in links]))
+
+        # The transport output is followed word by word. A user word is a word that does not match
+        # the training pattern, so the leftovers of a training round still in the skew FIFOs never
+        # qualify. The first one after the training round is held in first_data until the next data
+        # round; the last confirmed one is held in last_data across a relock or a new round.
+        source_flat = Signal(converter_data_width*jesd_settings.nconverters)
+        self.comb += source_flat.eq(Cat(*[getattr(transport.source, "converter"+str(i))
+            for i in range(jesd_settings.nconverters)]))
+        self.sync.jesd += [
+            If(~self.ready,
+                # Link restarted: the next data round captures its own first word. last_data and
+                # training_done are kept, software still reads the previous round after the relock.
+                self.first_data_valid.eq(0),
+            ).Elif(self.training,
+                # Steady training: no user word to report, the round is not over.
+                self.first_data_valid.eq(0),
+            ).Else(
+                # First training end marker: latched once, stays readable until the next round.
+                self.training_done.eq(1),
+                If(stpl.mismatch,
+                    self.last_data_valid.eq(1),
+                    self.last_data.eq(source_flat),
+                    # First user word of the round only: held until the next data round.
+                    If(~self.first_data_valid,
+                        self.first_data_valid.eq(1),
+                        self.first_data.eq(source_flat),
+                    ),
+                ),
+            ),
+        ]
+
     def register_jref(self, jref):
         self.jref_registered = True
         if isinstance(jref, Signal):
@@ -337,6 +405,18 @@ class LiteJESD204CCoreControl(Module, AutoCSR):
             CSRField("state",     size=8, offset=0, description="EMB FSM state of lanes 0-3, 2-bit per lane: 0=INIT, 1=HUNT, 2=LOCK (``RX only``, reads 0 on a TX core)."),
             CSRField("eomb_seen", size=8, offset=8, description="Per-lane sticky EoMB-detected flag (``RX only``, reads 0 on a TX core)."),
         ])
+        # Receive mode and first traffic sample: physical lock without the LEMC gating of ready, the
+        # selected mode, and the first user word after the training round (the STPL leftovers never
+        # qualify). RX only, reads 0 on a TX core.
+        self.data_status = CSRStatus(fields=[
+            CSRField("locked", size=1, offset=0, description="1: every link is extended multiblock locked (physical lock, not gated by the LEMC) (``RX only``, reads 0 on a TX core)."),
+            CSRField("training", size=1, offset=1, description="1: the STPL pattern is the selected mode (``RX only``, reads 0 on a TX core)."),
+            CSRField("training_done", size=1, offset=2, description="1: a training round ended on this start, held until the next start (``RX only``, reads 0 on a TX core)."),
+            CSRField("first_data_valid", size=1, offset=3, description="1: the first user word of this data round was received (``RX only``, reads 0 on a TX core)."),
+            CSRField("last_data_valid", size=1, offset=4, description="1: a user word was received since the last start, kept across a relock (``RX only``, reads 0 on a TX core)."),
+        ])
+        self.first_data = CSRStatus(core.converter_data_width*core.nconverters, description="First user word of the data round (the first samples that are not the training pattern): the converter samples side by side, converter 0 in the least significant bits (``RX only``, reads 0 on a TX core).")
+        self.last_data  = CSRStatus(core.converter_data_width*core.nconverters, description="Last confirmed user word: same layout as `first_data`, kept across a relock or a new training round (``RX only``, reads 0 on a TX core).")
 
         # # #
 
@@ -345,6 +425,7 @@ class LiteJESD204CCoreControl(Module, AutoCSR):
             MultiReg(self.stpl_enable.storage,        core.stpl_enable, "jesd"),
             MultiReg(self.lmfc.fields.load_on_sysref, core.lmfc.load,   "jesd"),
             MultiReg(core.ready,       self.status.fields.ready, "sys"),
+            MultiReg(core.training,    self.data_status.fields.training, "sys"),
         ]
         # Error counters: multi-bit words crossed with a handshake (consistent values).
         self.submodules.stpl_errors_cdc = BusSynchronizer(32, "jesd", "sys")
@@ -352,6 +433,23 @@ class LiteJESD204CCoreControl(Module, AutoCSR):
             self.stpl_errors_cdc.i.eq(core.stpl.errors),
             self.stpl_errors.status.eq(self.stpl_errors_cdc.o),
         ]
+        if hasattr(core, "locked"): # RX only.
+            self.specials += [
+                MultiReg(core.locked,           self.data_status.fields.locked,           "sys"),
+                MultiReg(core.training_done,    self.data_status.fields.training_done,    "sys"),
+                MultiReg(core.first_data_valid, self.data_status.fields.first_data_valid, "sys"),
+                MultiReg(core.last_data_valid,  self.data_status.fields.last_data_valid,  "sys"),
+            ]
+            # Traffic words: each crosses with a handshake, so a slow system clock never reads half
+            # of one sample and half of the next. The flags cross bit by bit, as the other levels.
+            self.submodules.first_data_cdc = BusSynchronizer(len(core.first_data), "jesd", "sys")
+            self.submodules.last_data_cdc  = BusSynchronizer(len(core.last_data),  "jesd", "sys")
+            self.comb += [
+                self.first_data_cdc.i.eq(core.first_data),
+                self.first_data.status.eq(self.first_data_cdc.o),
+                self.last_data_cdc.i.eq(core.last_data),
+                self.last_data.status.eq(self.last_data_cdc.o),
+            ]
         if hasattr(core, "skew_fifos"): # RX only.
             self.specials += MultiReg(core.skew_fifos[0].level, self.status.fields.skew_fifo)
             for n, block_sync in enumerate(core.block_syncs[:8]):

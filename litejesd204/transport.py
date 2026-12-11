@@ -208,9 +208,10 @@ class LiteJESD204BSTPLChecker(Module):
     def __init__(self, jesd_settings, converter_data_width, random=True):
         self.sink = Record([("converter"+str(i), converter_data_width)
             for i in range(jesd_settings.nconverters)])
-        self.enable = Signal(reset=1) # Input:  Error counting enable.
-        self.clear  = Signal()        # Input:  Error count clear.
-        self.errors = Signal(32)      # Output: Error count.
+        self.enable   = Signal(reset=1) # Input:  Error counting enable.
+        self.clear    = Signal()        # Input:  Error count clear.
+        self.errors   = Signal(32)      # Output: Error count.
+        self.mismatch = Signal()        # Output: Current word differs from the pattern.
 
         # # #
 
@@ -227,11 +228,15 @@ class LiteJESD204BSTPLChecker(Module):
                 self.comb += mismatch.eq(converter[j*jesd_settings.phy.n:(j+1)*jesd_settings.phy.n] != data)
                 mismatches.append(mismatch)
 
+        # Current-word mismatch (combinational): lets the RX core follow whether the samples still
+        # carry the training pattern, independent of the error counter gating below.
+        self.comb += self.mismatch.eq(Reduce("OR", mismatches))
+
         # Error count (link clocks with at least one mismatching sample).
         self.sync += [
             If(self.clear,
                 self.errors.eq(0)
-            ).Elif(self.enable & Reduce("OR", mismatches),
+            ).Elif(self.enable & self.mismatch,
                 self.errors.eq(self.errors + 1)
             )
         ]
