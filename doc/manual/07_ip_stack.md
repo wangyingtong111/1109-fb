@@ -163,6 +163,13 @@ the Ethernet padding using the UDP length, so the user sees exactly the payload.
 A packet that ends before its declared length gets `error` on its last beat; a packet truncated
 inside its header produces no output. The UDP checksum of received packets is not checked.
 
+The receiver also reports a per-packet result (`declared_length`, `actual_length`, `complete`,
+`truncated`, `result_valid`, `result_done` and `result_count`). Because Ethernet padding can share
+the tail value of the payload, the declared length alone cannot tell a padded valid packet from a
+short one; `actual_length` counts the enabled bytes really delivered, so the two are
+distinguishable. The result commits on the final output transfer and a new packet clears it, so a
+truncated packet never reports the success of the packet before it.
+
 The UDP crossbar dispatches each packet by destination port; a packet for a port that nobody
 owns is drained silently, without an ICMP port unreachable message.
 

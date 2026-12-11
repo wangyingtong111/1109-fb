@@ -207,6 +207,22 @@ class LiteEthUDPRX(LiteXModule):
         self.sink   = sink   = stream.Endpoint(eth_ipv4_user_description(dw))
         self.source = source = stream.Endpoint(eth_udp_user_description(dw))
 
+        # Per-packet receive result.
+        # --------------------------
+        # ``source.length`` keeps the UDP header's declared payload length so existing consumers
+        # see no change. These signals additionally report the byte range actually evidenced on
+        # the output (Ethernet/physical padding excluded) and whether it fulfills the declaration.
+        # They only hold the counters of the packet in flight: the payload is not buffered again.
+        # They are committed on the final output transfer, so a stalled consumer cannot see a
+        # result early and a truncated packet cannot inherit the previous packet's completion.
+        self.declared_length = declared_length = Signal(16)
+        self.actual_length   = actual_length   = Signal(17) # Bytes actually delivered.
+        self.complete        = complete        = Signal()   # Declared range fully received.
+        self.truncated       = truncated       = Signal()   # Fewer bytes than declared.
+        self.result_valid    = result_valid    = Signal()   # Last packet's result is available.
+        self.result_count    = result_count    = Signal(16) # Completed packet counter.
+        self.result_done     = result_done     = Signal()   # One-cycle pulse with the result.
+
         # # #
 
         # Depacketizer.
@@ -269,6 +285,57 @@ class LiteEthUDPRX(LiteXModule):
             If(depacketizer.source.last &
                ((end_count - dw//8 + stream.byte_count(depacketizer.source.be)) < source.length),
                 source.error.eq(source.be),
+            ),
+        ]
+
+        # Receipt accounting.
+        # -------------------
+        # source.be already carries the application range: Ethernet/physical padding is trimmed
+        # from the final beat, while a truncated packet only enables the bytes it really brought.
+        # Summing the enabled bytes of the accepted output beats therefore yields the evidenced
+        # application length independently of the data width, of the padding values and of the
+        # declared length. The result is committed on the final output transfer: while a beat is
+        # stalled no counter moves, so the pending data and the acknowledgement it will produce
+        # stay consistent; a new accepted packet withdraws the previous result so a short packet
+        # never inherits the success of the packet before it. Only counters/flags are added, the
+        # payload is not buffered a second time and the data path keeps its per-beat throughput.
+        out_handshake   = Signal()
+        final_handshake = Signal()
+        packet_start    = Signal()
+        in_packet       = Signal()
+        beat_bytes      = Signal(max=dw//8 + 1)
+        received_bytes  = Signal(17)
+        total_bytes     = Signal(17)
+        self.comb += [
+            out_handshake.eq(source.valid & source.ready),
+            final_handshake.eq(out_handshake & source.last),
+            packet_start.eq(out_handshake & ~in_packet),
+            beat_bytes.eq(stream.byte_count(source.be)),
+            total_bytes.eq(Mux(packet_start, beat_bytes, received_bytes + beat_bytes)),
+        ]
+        self.sync += [
+            # result_done pulses once, aligned with the freshly committed result.
+            result_done.eq(0),
+            If(packet_start,
+                declared_length.eq(source.length),
+                actual_length.eq(0),
+                complete.eq(0),
+                truncated.eq(0),
+                result_valid.eq(0),
+            ),
+            If(out_handshake,
+                in_packet.eq(1),
+                received_bytes.eq(total_bytes),
+            ),
+            If(final_handshake,
+                in_packet.eq(0),
+                declared_length.eq(source.length),
+                actual_length.eq(total_bytes),
+                complete.eq(total_bytes >= source.length),
+                truncated.eq(total_bytes < source.length),
+                result_valid.eq(1),
+                result_count.eq(result_count + 1),
+                result_done.eq(1),
             ),
         ]
         receive = [

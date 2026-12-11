@@ -44,6 +44,26 @@ no output packet. Protocol checksum validation is separate: UDP TX uses the
 IPv4 zero-checksum convention, and ICMP echo adjusts the received checksum
 without independently validating it.
 
+UDP RX also exposes a per-packet receive result on `LiteEthUDPRX`:
+`declared_length` is the UDP length field minus its header, and
+`actual_length` is the application byte range actually evidenced on the output,
+summed from the enabled `be` lanes so it is independent of the data width, of
+the padding values and of the declared length. `complete` is set when that range
+fulfills the declaration; `truncated` is set when the packet ended with fewer
+bytes. `result_valid` qualifies the status of the last packet, `result_done`
+pulses once when it is committed, and `result_count` counts committed packets.
+`source.length` keeps reporting the declared length, so existing consumers that
+depend on it are unchanged.
+
+The result is committed on the final output transfer, so a stalled consumer
+keeps the pair of the pending output beat and the acknowledgement it will
+produce; a new accepted packet withdraws the previous result, so a truncated
+packet never inherits the completion of the packet before it. Zero-valued
+application bytes are counted as data, while both zero and non-zero padding are
+excluded. The accounting adds only counters and flags: the payload is not
+buffered a second time and a stream of valid packets keeps its per-beat
+throughput.
+
 The MAC detects FCS errors at frame completion. In a cut-through path, an upper
 layer that has already completed a shorter declared payload cannot retract it
 when a later padding/FCS error arrives. Applications requiring whole-frame
