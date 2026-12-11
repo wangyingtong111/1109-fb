@@ -1,3 +1,6 @@
+from functools import reduce
+from operator import or_
+
 from amaranth import *
 from amaranth.lib import enum, wiring
 from amaranth.lib.data import StructLayout
@@ -356,6 +359,15 @@ class ExceptionUnit(wiring.Component):
             self._mip    .f.meip.m_rdy.eq(0),
             self._mip    .f.mfip.m_rdy.eq(0),
         ]
+
+        # mcause is a WLRL field: a software write is only retained when it carries one of the
+        # encodings currently supported (``MCAUSE.Code``). Any other, reserved encoding is
+        # rejected: the storage keeps its previous value, no write-completion evidence is
+        # produced and the field surfaces ``m_wp_err`` through a deasserted ``m_wp_rdy``.
+        mcause_legal = reduce(or_, (
+            self._mcause.f.port.m_wp_data == code for code in MCAUSE.Code
+        ))
+        m.d.comb += self._mcause.f.w_legal.eq(mcause_legal)
 
         # W stage:
 

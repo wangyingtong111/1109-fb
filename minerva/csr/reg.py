@@ -72,7 +72,7 @@ class FieldAction(wiring.Component):
 
     @property
     def w_rvfi_wmask(self):
-        return self.port.w_wp_en.replicate(Value.cast(self.port.w_wp_data).width)
+        return self.port.w_wp_en.replicate(Value.cast(self.port.w_wp_data).shape().width)
 
     @property
     def w_rvfi_wdata(self):
