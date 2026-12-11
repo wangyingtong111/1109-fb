@@ -15,6 +15,14 @@ from litesata.phy.ctrl import LiteSATAPHYCtrl, LiteSATAPHYLinkMonitor
 from litesata.phy.ecp5sataphy import ECP5LiteSATAPHYCtrl
 
 
+# A dword that only shares the ALIGN low byte (0xbc) while its upper three bytes are junk. It must
+# never be accepted as an ALIGN control word.
+SPURIOUS_ALIGN_LIKE = 0x112233bc
+# A dword that only shares the SYNC low byte (0x7c) while its upper three bytes are junk. With a
+# control-character marker it would previously have been counted as a completed training step.
+SPURIOUS_SYNC_LIKE = 0x4455667c
+
+
 class PHYInterface:
     def __init__(self):
         self.ready          = Signal()
@@ -133,6 +141,169 @@ class TestPHYCtrl(unittest.TestCase):
 
         run_simulation(dut, generator())
         self.assertEqual(polarities, [0, 1, 0, 1])
+
+    def drive_to_send_align(self, dut):
+        """Run the OOB handshake and present one full ALIGN so the generic controller enters
+        SEND-ALIGN. Returns a generator to be continued from that point."""
+        def wait_high(signal):
+            for _ in range(32):
+                if (yield signal):
+                    return
+                yield
+            self.fail("PHY controller handshake timed out")
+
+        yield dut.trx.ready.eq(1)
+        yield dut.trx.tx_cominit_ack.eq(1)
+        yield dut.trx.tx_comwake_ack.eq(1)
+        yield dut.trx.rx_idle.eq(0)
+
+        yield from wait_high(dut.trx.tx_cominit_stb)
+        yield
+        while (yield dut.trx.tx_cominit_stb):
+            yield
+
+        yield dut.trx.rx_cominit_stb.eq(1)
+        yield
+        yield
+        yield dut.trx.rx_cominit_stb.eq(0)
+
+        yield from wait_high(dut.trx.tx_comwake_stb)
+        yield
+        while (yield dut.trx.tx_comwake_stb):
+            yield
+
+        yield dut.trx.rx_comwake_stb.eq(1)
+        yield
+        yield
+        yield dut.trx.rx_comwake_stb.eq(0)
+
+        # Present a full ALIGN control word to enter SEND-ALIGN.
+        yield dut.ctrl.sink.valid.eq(1)
+        yield dut.ctrl.sink.charisk.eq(0b0001)
+        yield dut.ctrl.sink.data.eq(primitives["ALIGN"])
+        for _ in range(8):
+            if (yield dut.ctrl.fsm.state) == dut.ctrl.fsm.encoding["SEND-ALIGN"]:
+                return
+            yield
+        self.fail("controller did not enter SEND-ALIGN")
+
+    def state_name(self, dut):
+        return dut.ctrl.fsm.decoding[(yield dut.ctrl.fsm.state)]
+
+    def assert_state(self, dut, expected):
+        for _ in range(16):
+            if (yield from self.state_name(dut)) == expected:
+                return
+            yield
+        self.fail(f"expected state {expected}, got {(yield from self.state_name(dut))}")
+
+    def send_dword(self, dut, data, charisk):
+        yield dut.ctrl.sink.valid.eq(1)
+        yield dut.ctrl.sink.charisk.eq(charisk)
+        yield dut.ctrl.sink.data.eq(data)
+        yield
+
+    def test_send_align_requires_four_full_sync_words(self):
+        # Legitimate training: device keeps sending ALIGN, then switches to SYNC. Only four complete
+        # SYNC control words complete the count; the link must not become ready earlier.
+        dut = DUT()
+
+        def generator():
+            yield from self.drive_to_send_align(dut)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+
+            # A few more full ALIGN words must keep training in progress.
+            for _ in range(3):
+                yield from self.send_dword(dut, primitives["ALIGN"], 0b0001)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+
+            # Three complete SYNC words are not enough to declare the link ready.
+            for _ in range(3):
+                yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+
+            # The fourth consecutive complete SYNC completes the sequence.
+            yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "READY")
+
+        run_simulation(dut, generator())
+
+    def test_send_align_rejects_low_byte_only_matches(self):
+        # Words that only match the ALIGN/SYNC low byte must never be treated as valid control words:
+        # they keep the link in SEND-ALIGN and restart the count, even with a control marker.
+        dut = DUT()
+
+        def generator():
+            yield from self.drive_to_send_align(dut)
+
+            # A word looking like SYNC on the low byte only must not decrement the count.
+            for _ in range(6):
+                yield from self.send_dword(dut, SPURIOUS_SYNC_LIKE, 0b0001)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+
+            # A word looking like ALIGN on the low byte only is not a real ALIGN either.
+            yield from self.send_dword(dut, SPURIOUS_ALIGN_LIKE, 0b0001)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+
+            # Ordinary data whose low byte happens to be 0x7c must not count as training evidence.
+            yield from self.send_dword(dut, SPURIOUS_SYNC_LIKE, 0b0000)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+
+            # Even after the invalid candidates, four genuine full SYNC words are still required.
+            for _ in range(3):
+                yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+            yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "READY")
+
+        run_simulation(dut, generator())
+
+    def test_send_align_invalid_candidate_restarts_partial_count(self):
+        # A candidate previously qualified as invalid cannot later be reused as accepted evidence:
+        # interrupting a partial SYNC sequence with a spurious word restarts the full requirement.
+        dut = DUT()
+
+        def generator():
+            yield from self.drive_to_send_align(dut)
+
+            # Two valid SYNC words start the sequence.
+            for _ in range(2):
+                yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+
+            # An ordinary data dword (even with the SYNC low byte) breaks the sequence.
+            yield from self.send_dword(dut, SPURIOUS_SYNC_LIKE, 0b0000)
+
+            # The two earlier SYNC words are not reused: four fresh full SYNC are needed.
+            for _ in range(3):
+                yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+            yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "READY")
+
+        run_simulation(dut, generator())
+
+    def test_send_align_align_word_restarts_non_align_count(self):
+        # Re-establishing the lock: an ALIGN received in the middle of the SYNC sequence restarts the
+        # count, so a brief re-alignment is not mistaken for a completed training.
+        dut = DUT()
+
+        def generator():
+            yield from self.drive_to_send_align(dut)
+
+            for _ in range(2):
+                yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+
+            # The device goes back to sending ALIGN (lock re-acquisition): restart the count.
+            yield from self.send_dword(dut, primitives["ALIGN"], 0b0001)
+            for _ in range(3):
+                yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "SEND-ALIGN")
+            yield from self.send_dword(dut, primitives["SYNC"], 0b0001)
+            yield from self.assert_state(dut, "READY")
+
+        run_simulation(dut, generator())
 
 
 class TestPHYLinkMonitor(unittest.TestCase):

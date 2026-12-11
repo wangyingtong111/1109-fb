@@ -154,16 +154,34 @@ class LiteSATAPHYCtrl(LiteXModule):
                 ),
             )
         )
+        # Qualify received dwords on the full control word and the current receive state (a control
+        # character on the low byte), never on the low byte alone: ordinary data or a word that only
+        # shares the ALIGN low byte must not be accepted as evidence of a completed alignment.
+        is_align = sink.valid & (sink.charisk == 0b0001) & \
+            ((sink.data == primitives["ALIGN"]) | (sink.data == primitives["ALIGN_N"]))
+
+        valid_non_align = 0
+        for name, value in primitives.items():
+            if name not in ["ALIGN", "ALIGN_N"]:
+                valid_non_align = valid_non_align | (sink.data == value)
+        is_non_align_primitive = sink.valid & (sink.charisk == 0b0001) & valid_non_align
+
         fsm.act("SEND-ALIGN",
             align_timer.wait.eq(1),
             source.data.eq(primitives["ALIGN"]),
             source.charisk.eq(0b0001),
-            If(sink.valid & (sink.charisk == 0b0001),
-                If(sink.data[0:8] == 0x7c,
-                    NextValue(align_count, align_count - 1),
-                ).Else(
-                    NextValue(align_count, 4-1),
-                )
+            If(is_align,
+                # A genuine ALIGN/ALIGN_N control word: alignment is still in progress, restart the
+                # count so four consecutive qualified non-align primitives are required.
+                NextValue(align_count, 4-1),
+            ).Elif(is_non_align_primitive,
+                # A complete, recognized non-align control word (e.g. SYNC): the device moved past
+                # ALIGN training, count it. A low-byte-only match never reaches here.
+                NextValue(align_count, align_count - 1),
+            ).Elif(sink.valid,
+                # Ordinary data or an unrecognized word: not a valid control word, do not count it
+                # and keep requiring the full sequence (no premature ready).
+                NextValue(align_count, 4-1),
             ),
             If(align_count == 0,
                 NextState("READY")
