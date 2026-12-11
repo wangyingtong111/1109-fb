@@ -9,6 +9,7 @@ from amaranth.lib.wiring import *
 from amaranth.sim import *
 
 from amaranth_stdio.serial import *
+from amaranth_stdio.serial import _FrameRecordLayout
 
 
 class _DummyPins:
@@ -24,13 +25,22 @@ class AsyncSerialRXSignatureTestCase(TestCase):
         self.assertEqual(sig.divisor_bits, 8)
         self.assertEqual(sig.data_bits, 7)
         self.assertEqual(sig.parity, Parity.EVEN)
+        self.assertEqual(sig.diag_depth, 8)
+        self.assertTrue(sig.diag_retain_data)
+        diag_layout = _FrameRecordLayout(7)
         self.assertEqual(sig.members, Signature({
-            "divisor": In(unsigned(8), init=10),
-            "data":    Out(unsigned(7)),
-            "err":     Out(StructLayout({"overflow": 1, "frame": 1, "parity": 1})),
-            "rdy":     Out(unsigned(1)),
-            "ack":     In(unsigned(1)),
-            "i":       In(unsigned(1), init=1),
+            "divisor":      In(unsigned(8), init=10),
+            "data":          Out(unsigned(7)),
+            "err":           Out(StructLayout({"overflow": 1, "frame": 1, "parity": 1})),
+            "rdy":           Out(unsigned(1)),
+            "ack":           In(unsigned(1)),
+            "i":             In(unsigned(1), init=1),
+            "diag_clear":    In(unsigned(1)),
+            "diag_done":     Out(unsigned(1)),
+            "diag_update":   Out(unsigned(1)),
+            "diag_level":    Out(unsigned(4)),
+            "diag_evicted":  Out(unsigned(32)),
+            "diag_history":  Out(diag_layout).array(8),
         }).members)
 
     def test_defaults(self):
@@ -67,7 +77,19 @@ class AsyncSerialRXSignatureTestCase(TestCase):
                                             "'parity': 1})), "
                                         "'rdy': Out(unsigned(1)), "
                                         "'ack': In(unsigned(1)), "
-                                        "'i': In(unsigned(1), init=1)}))")
+                                        "'i': In(unsigned(1), init=1), "
+                                        "'diag_clear': In(unsigned(1)), "
+                                        "'diag_done': Out(unsigned(1)), "
+                                        "'diag_update': Out(unsigned(1)), "
+                                        "'diag_level': Out(unsigned(4)), "
+                                        "'diag_evicted': Out(unsigned(32)), "
+                                        "'diag_history': Out(StructLayout({"
+                                            "'seq': unsigned(16), "
+                                            "'stamp': unsigned(32), "
+                                            "'parity': unsigned(1), "
+                                            "'frame': unsigned(1), "
+                                            "'overflow': unsigned(1), "
+                                            "'data': unsigned(7)})).array(8)}))")
 
     def test_wrong_divisor(self):
         with self.assertRaisesRegex(TypeError,
@@ -466,7 +488,19 @@ class AsyncSerialSignatureTestCase(TestCase):
                                                 "'parity': 1})), "
                                             "'rdy': Out(unsigned(1)), "
                                             "'ack': In(unsigned(1)), "
-                                            "'i': In(unsigned(1), init=1)}))), "
+                                            "'i': In(unsigned(1), init=1), "
+                                            "'diag_clear': In(unsigned(1)), "
+                                            "'diag_done': Out(unsigned(1)), "
+                                            "'diag_update': Out(unsigned(1)), "
+                                            "'diag_level': Out(unsigned(4)), "
+                                            "'diag_evicted': Out(unsigned(32)), "
+                                            "'diag_history': Out(StructLayout({"
+                                                "'seq': unsigned(16), "
+                                                "'stamp': unsigned(32), "
+                                                "'parity': unsigned(1), "
+                                                "'frame': unsigned(1), "
+                                                "'overflow': unsigned(1), "
+                                                "'data': unsigned(7)})).array(8)}))), "
                                         "'tx': Out(AsyncSerialTX.Signature(SignatureMembers({"
                                             "'divisor': In(unsigned(8), init=10), "
                                             "'data': In(unsigned(7)), "
