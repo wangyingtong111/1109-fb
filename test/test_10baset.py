@@ -35,6 +35,29 @@ def send_frames(sink, frames):
                 yield
     yield sink.valid.eq(0)
 
+TX_STATUS_NAMES = (
+    "o", "oe",
+    "frame_active", "frame_start", "frame_end", "frame_complete", "frame_underrun",
+    "nlp_active", "nlp_start",
+    "tx_state", "tx_bytes", "tx_byte_start", "tx_byte_end", "tx_byte_count",
+    "tx_frame_count", "tx_complete_count", "tx_underrun_count", "tx_nlp_count",
+    "tx_sink_bytes", "tx_dropped_bytes", "tx_dropped_frames",
+    "tx_dropped_start", "tx_dropped_end",
+)
+
+def run_tx_status(stimulus, cycles, clk_freq=100e6, nlp_period=baset_nlp_period):
+    dut     = LiteEthPHY10BASETTX(clk_freq, nlp_period=nlp_period)
+    records = []
+    def monitor():
+        for _ in range(cycles):
+            record = {}
+            for name in TX_STATUS_NAMES:
+                record[name] = (yield getattr(dut, name))
+            records.append(record)
+            yield
+    run_simulation(dut, [stimulus(dut), monitor()])
+    return dut, records
+
 def collect_frames(source, frames, nframes, max_cycles):
     frame = []
     for _ in range(max_cycles):
@@ -184,6 +207,178 @@ class TestBASETTX(unittest.TestCase):
         self.assertEqual(len(bursts), 2)
         start, end = bursts[1]
         self.assertEqual(self.decode(trace, start, 72), frame_bits(PREAMBLE + [0x78]))
+
+    def test_transaction_status_normal_frames(self):
+        frames = [PREAMBLE + [0x12, 0x34], PREAMBLE + [0x56, 0x78, 0x9a]]
+        def stimulus(dut):
+            yield from send_frames(dut.sink, frames)
+        dut, records = run_tx_status(stimulus, 6000)
+        lengths = [len(frame) for frame in frames]
+        last    = records[-1]
+
+        self.assertEqual(sum(r["frame_start"]   for r in records), 2)
+        self.assertEqual(sum(r["frame_complete"] for r in records), 2)
+        self.assertEqual(sum(r["frame_underrun"] for r in records), 0)
+        self.assertEqual(sum(r["nlp_start"]     for r in records), 0)
+        self.assertEqual(last["tx_state"],          baset_tx_state_complete)
+        self.assertEqual(last["tx_frame_count"],    2)
+        self.assertEqual(last["tx_complete_count"], 2)
+        self.assertEqual(last["tx_underrun_count"], 0)
+        self.assertEqual(last["tx_byte_count"],     sum(lengths))
+        self.assertEqual(last["tx_sink_bytes"],    sum(lengths))
+        self.assertEqual(last["tx_dropped_bytes"],  0)
+        self.assertEqual(last["tx_dropped_frames"], 0)
+        self.assertEqual(last["tx_bytes"],          lengths[1])
+        self.assertEqual((last["tx_byte_start"], last["tx_byte_end"]),
+                         (lengths[0], sum(lengths)))
+
+        starts = [r for r in records if r["frame_start"]]
+        self.assertEqual([r["tx_byte_start"] for r in starts], [0, lengths[0]])
+        self.assertEqual([r["tx_bytes"]       for r in starts], [0, 0])
+        self.assertTrue(all(r["frame_active"] and r["tx_state"] == baset_tx_state_active
+                            for r in starts))
+
+        completes = [r for r in records if r["frame_complete"]]
+        self.assertEqual([r["tx_bytes"] for r in completes], lengths)
+        self.assertEqual([(r["tx_byte_start"], r["tx_byte_end"]) for r in completes],
+                         [(0, lengths[0]), (lengths[0], sum(lengths))])
+        self.assertTrue(all(r["tx_state"] == baset_tx_state_complete for r in completes))
+
+    def test_underrun_status_ranges_and_drained_position(self):
+        prefix   = PREAMBLE + [0xA5, 0x5A]
+        drain    = [0xA5, 0x5A] # Same values as the interrupted payload, but never on the line.
+        recovery = PREAMBLE + [0xA5, 0x5A, 0x01, 0x02]
+
+        def stimulus(dut):
+            for byte in prefix:
+                yield dut.sink.valid.eq(1)
+                yield dut.sink.data.eq(byte)
+                yield dut.sink.last.eq(0)
+                yield
+                while not (yield dut.sink.ready):
+                    yield
+            yield dut.sink.valid.eq(0)
+            for _ in range(1000):
+                yield
+            yield from send_frames(dut.sink, [drain, recovery])
+
+        dut, records = run_tx_status(stimulus, 9000)
+        trace  = [(r["o"], r["oe"]) for r in records]
+        bursts = self.bursts(trace)
+        self.assertEqual(len(bursts), 2)
+        start, _ = bursts[0]
+        self.assertEqual(self.decode(trace, start, 8*len(prefix)), frame_bits(prefix))
+        start, _ = bursts[1]
+        self.assertEqual(self.decode(trace, start, 8*len(recovery)), frame_bits(recovery))
+
+        last = records[-1]
+        self.assertEqual(last["tx_state"],           baset_tx_state_complete)
+        self.assertEqual(last["tx_frame_count"],    2)
+        self.assertEqual(last["tx_complete_count"], 1)
+        self.assertEqual(last["tx_underrun_count"],  1)
+        self.assertEqual(last["tx_byte_count"],     len(prefix) + len(recovery))
+        self.assertEqual(last["tx_sink_bytes"],      len(prefix) + len(drain) + len(recovery))
+        self.assertEqual(last["tx_dropped_bytes"],  len(drain))
+        self.assertEqual(last["tx_dropped_frames"],  1)
+        self.assertEqual((last["tx_dropped_start"], last["tx_dropped_end"]),
+                         (len(prefix), len(prefix) + len(drain)))
+        self.assertEqual(last["tx_bytes"],          len(recovery))
+        self.assertEqual((last["tx_byte_start"], last["tx_byte_end"]),
+                         (len(prefix), len(prefix) + len(recovery)))
+
+        starts = [r for r in records if r["frame_start"]]
+        self.assertEqual(len(starts), 2)
+        self.assertEqual([r["tx_byte_start"] for r in starts], [0, len(prefix)])
+
+        underruns = [r for r in records if r["frame_underrun"]]
+        self.assertEqual(len(underruns), 1)
+        underrun = underruns[0]
+        self.assertEqual(
+            (underrun["tx_state"], underrun["tx_bytes"],
+             underrun["tx_byte_start"], underrun["tx_byte_end"]),
+            (baset_tx_state_underrun, len(prefix), 0, len(prefix)))
+
+        # The drain frame is consumed while abort recovery is open; its last beat closes that
+        # recovery but its bytes remain outside the physical line range.
+        drain_rows = [r for r in records if r["tx_dropped_bytes"]]
+        self.assertTrue(drain_rows)
+        self.assertEqual(max(r["tx_dropped_bytes"]  for r in drain_rows), len(drain))
+        self.assertEqual(max(r["tx_dropped_frames"] for r in drain_rows), 1)
+        self.assertTrue(any((r["tx_dropped_start"], r["tx_dropped_end"]) ==
+                            (len(prefix), len(prefix) + len(drain))
+                            for r in drain_rows))
+
+        # The underrun result is registered at the byte boundary and visible on the next clock;
+        # the allowed observation latency is one 10 Mb/s byte time (80 cycles at 100 MHz).
+        underrun_index     = records.index(underrun)
+        frame_start_index  = next(i for i, r in enumerate(records) if r["frame_start"])
+        byte_time_cycles   = 8 * int(self.clk_freq * baset_bit_time)
+        self.assertLessEqual(underrun_index - frame_start_index,
+                             len(prefix) * byte_time_cycles + 1)
+
+    def test_nlp_event_is_not_frame_start(self):
+        def idle(dut):
+            yield from send_frames(dut.sink, [])
+        dut, records = run_tx_status(idle, 10000, nlp_period=20e-6)
+
+        nlp_pulses = sum(r["nlp_start"] for r in records)
+        self.assertGreaterEqual(nlp_pulses, 4)
+        self.assertEqual(records[-1]["tx_nlp_count"], nlp_pulses)
+        self.assertEqual(sum(r["frame_start"] for r in records), 0)
+        self.assertEqual(records[-1]["tx_frame_count"], 0)
+        self.assertEqual(records[-1]["tx_state"], baset_tx_state_idle)
+        self.assertFalse(any(r["frame_active"] for r in records))
+        self.assertTrue(any(r["nlp_active"] for r in records))
+
+    def test_repeated_underrun_recoveries_are_independent(self):
+        prefix   = PREAMBLE
+        drain    = [0x34, 0x56]
+        recovery = PREAMBLE + [0x78]
+        repeats  = 3
+
+        def stimulus(dut):
+            for _ in range(repeats):
+                for byte in prefix:
+                    yield dut.sink.valid.eq(1)
+                    yield dut.sink.data.eq(byte)
+                    yield dut.sink.last.eq(0)
+                    yield
+                    while not (yield dut.sink.ready):
+                        yield
+                yield dut.sink.valid.eq(0)
+                for _ in range(300):
+                    yield
+                yield from send_frames(dut.sink, [drain, recovery])
+
+        dut, records = run_tx_status(stimulus, 24000)
+        trace  = [(r["o"], r["oe"]) for r in records]
+        bursts = self.bursts(trace)
+        self.assertEqual(len(bursts), 2*repeats)
+        for i in range(repeats):
+            start, _ = bursts[2*i]
+            self.assertEqual(self.decode(trace, start, 64), frame_bits(prefix))
+            start, _ = bursts[2*i + 1]
+            self.assertEqual(self.decode(trace, start, 72), frame_bits(recovery))
+
+        last = records[-1]
+        self.assertEqual(sum(r["frame_start"]   for r in records), 2*repeats)
+        self.assertEqual(sum(r["frame_underrun"] for r in records), repeats)
+        self.assertEqual(sum(r["frame_complete"] for r in records), repeats)
+        self.assertEqual(last["tx_frame_count"],    2*repeats)
+        self.assertEqual(last["tx_underrun_count"], repeats)
+        self.assertEqual(last["tx_complete_count"], repeats)
+        self.assertEqual(last["tx_dropped_bytes"],  repeats*len(drain))
+        self.assertEqual(last["tx_dropped_frames"], repeats)
+        self.assertEqual(last["tx_byte_count"],     repeats*(len(prefix) + len(recovery)))
+        self.assertEqual(last["tx_sink_bytes"],
+                         repeats*(len(prefix) + len(drain) + len(recovery)))
+        self.assertEqual((last["tx_byte_start"], last["tx_byte_end"]),
+                         ((repeats - 1)*(len(prefix) + len(recovery)) + len(prefix),
+                          repeats*(len(prefix) + len(recovery))))
+        self.assertEqual((last["tx_dropped_start"], last["tx_dropped_end"]),
+                         ((repeats - 1)*(len(prefix) + len(drain) + len(recovery)) + len(prefix),
+                          (repeats - 1)*(len(prefix) + len(drain) + len(recovery))
+                          + len(prefix) + len(drain)))
 
 # RX -----------------------------------------------------------------------------------------------
 

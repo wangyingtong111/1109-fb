@@ -39,6 +39,13 @@ baset_nlp_time       = 100e-9 # Normal Link Pulse width.
 baset_nlp_period     = 16e-3  # Normal Link Pulse period when idle (16ms +/- 8ms).
 baset_link_loss_time = 150e-3 # Link fails without frames/link pulses received (50-150ms).
 
+# TX transaction observation states. The latched state is not changed by NLP generation or by
+# the bytes consumed while an aborted stream is being drained.
+baset_tx_state_idle      = 0
+baset_tx_state_active     = 1
+baset_tx_state_complete   = 2
+baset_tx_state_underrun   = 3
+
 # LiteEth PHY 10BASE-T TX --------------------------------------------------------------------------
 
 class LiteEthPHY10BASETTX(LiteXModule):
@@ -46,6 +53,13 @@ class LiteEthPHY10BASETTX(LiteXModule):
 
     Frames from the MAC (preamble/SFD included) are sent LSB first. The MAC gap inserter counts
     clock cycles, not bytes, so the inter-frame gap is enforced here.
+
+    Transaction observability is provided without changing the physical timing: ``frame_start``,
+    ``frame_end``, ``frame_complete``, ``frame_underrun`` and ``nlp_start`` are one-cycle pulses;
+    ``tx_state`` latches the current/last real burst outcome; ``tx_bytes`` and
+    ``tx_byte_start``/``tx_byte_end`` describe the range actually serialized; and the fixed-width
+    ``tx_*_count`` counters plus ``tx_dropped_*`` accounting separate sink bytes consumed during
+    abort recovery from bytes that reached the line.
     """
     def __init__(self, clk_freq, nlp_period=baset_nlp_period):
         self.sink = sink = stream.Endpoint(eth_phy_description(8))
@@ -81,6 +95,28 @@ class LiteEthPHY10BASETTX(LiteXModule):
         phase    = Signal() # 0: first half of the bit, 1: second half.
         underrun = Signal()
         count    = Signal(max=max(ifg_ticks, nlp_period) + 1)
+
+        # Readable transaction observations. All pulses are one ``clk`` cycle wide in this clock
+        # domain; counters are fixed-width so diagnostics cannot retain an unbounded history.
+        self.frame_start      = Signal() # Pulse when a real DATA burst opens.
+        self.frame_end        = Signal() # Pulse when the last serialized byte boundary is reached.
+        self.frame_complete  = Signal() # Pulse on a normal final byte.
+        self.frame_underrun   = Signal() # Pulse when the next byte is missing at a boundary.
+        self.nlp_start        = Signal() # Pulse when an idle Normal Link Pulse opens.
+        self.tx_state         = Signal(2) # Current/latched transaction state (baset_tx_state_*).
+        self.tx_bytes         = Signal(32) # Bytes actually serialized in the current/last burst.
+        self.tx_byte_start    = Signal(32) # Global line-byte index of this burst's first byte.
+        self.tx_byte_end      = Signal(32) # Global line-byte index one past its last byte.
+        self.tx_byte_count    = Signal(32) # Total bytes actually serialized.
+        self.tx_frame_count   = Signal(32) # Real DATA bursts started.
+        self.tx_complete_count  = Signal(32)
+        self.tx_underrun_count   = Signal(32)
+        self.tx_nlp_count       = Signal(32)
+        self.tx_sink_bytes       = Signal(32) # Bytes accepted from the sink.
+        self.tx_dropped_bytes    = Signal(32) # Accepted bytes that never reached the line.
+        self.tx_dropped_frames   = Signal(32) # Sink last beats consumed during abort draining.
+        self.tx_dropped_start    = Signal(32) # Sink-byte position where the latest drain range starts.
+        self.tx_dropped_end      = Signal(32) # Sink-byte position one past the latest drain range.
 
         # FSM.
         # ----
@@ -158,6 +194,76 @@ class LiteEthPHY10BASETTX(LiteXModule):
                 )
             )
         )
+
+        # Transaction accounting and event observations.
+        # ------------------------------------------------
+        # The physical range is counted only at completed Manchester bytes. Sink handshakes in the
+        # abort-drain state are accounted separately, so consumed-but-not-transmitted positions can
+        # be checked without retaining any payload.
+        idle_active    = fsm.ongoing("IDLE")
+        nlp_active     = fsm.ongoing("NLP")
+        data_active    = fsm.ongoing("DATA")
+        tp_idl_active  = fsm.ongoing("TP_IDL")
+        self.frame_active = data_active
+        self.nlp_active   = nlp_active
+
+        frame_start_req   = idle_active & tick & sink.valid
+        byte_boundary_req = data_active & tick & phase & (bit == 7)
+        complete_req      = byte_boundary_req & last
+        underrun_req      = byte_boundary_req & ~last & ~sink.valid
+        nlp_start_req     = idle_active & tick & (count == (nlp_period - 1)) & ~sink.valid
+        drain_accept_req  = tp_idl_active & underrun & sink.valid
+        sink_accept_req   = sink.valid & sink.ready
+
+        self.sync += [
+            self.frame_start.eq(0),
+            self.frame_end.eq(0),
+            self.frame_complete.eq(0),
+            self.frame_underrun.eq(0),
+            self.nlp_start.eq(0),
+
+            If(frame_start_req,
+                self.frame_start.eq(1),
+                self.tx_state.eq(baset_tx_state_active),
+                self.tx_bytes.eq(0),
+                self.tx_byte_start.eq(self.tx_byte_count),
+                self.tx_frame_count.eq(self.tx_frame_count + 1),
+            ),
+            If(byte_boundary_req,
+                self.tx_byte_count.eq(self.tx_byte_count + 1),
+                self.tx_bytes.eq(self.tx_bytes + 1),
+            ),
+            If(complete_req,
+                self.frame_end.eq(1),
+                self.frame_complete.eq(1),
+                self.tx_state.eq(baset_tx_state_complete),
+                self.tx_complete_count.eq(self.tx_complete_count + 1),
+                self.tx_byte_end.eq(self.tx_byte_count + 1),
+            ),
+            If(underrun_req,
+                self.frame_end.eq(1),
+                self.frame_underrun.eq(1),
+                self.tx_state.eq(baset_tx_state_underrun),
+                self.tx_underrun_count.eq(self.tx_underrun_count + 1),
+                self.tx_byte_end.eq(self.tx_byte_count + 1),
+                self.tx_dropped_start.eq(self.tx_sink_bytes),
+                self.tx_dropped_end.eq(self.tx_sink_bytes),
+            ),
+            If(nlp_start_req,
+                self.nlp_start.eq(1),
+                self.tx_nlp_count.eq(self.tx_nlp_count + 1),
+            ),
+            If(sink_accept_req,
+                self.tx_sink_bytes.eq(self.tx_sink_bytes + 1),
+            ),
+            If(drain_accept_req,
+                self.tx_dropped_bytes.eq(self.tx_dropped_bytes + 1),
+                self.tx_dropped_end.eq(self.tx_sink_bytes + 1),
+            ),
+            If(drain_accept_req & sink.last,
+                self.tx_dropped_frames.eq(self.tx_dropped_frames + 1),
+            ),
+        ]
 
 # LiteEth PHY 10BASE-T RX --------------------------------------------------------------------------
 
