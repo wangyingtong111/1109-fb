@@ -73,6 +73,7 @@ In the [`examples`](examples) directory, you will find a few scripts demonstrati
 - [`proof_generation_and_autoformalization.py`](examples/proof_generation_and_autoformalization.py): use [DeepSeek-Prover-V1.5](https://arxiv.org/abs/2408.08152), [Goedel-Prover](https://goedel-lm.github.io/), and other models on [MiniF2F](https://github.com/yangky11/miniF2F-lean4) and [ProofNet#](https://huggingface.co/datasets/PAug/ProofNetSharp) benchmarks.
 - [`beq_plus.py`](examples/beq_plus.py): run the autoformalization [BEq+](https://arxiv.org/abs/2406.07222) metric on the [ProofNetVerif](https://huggingface.co/datasets/PAug/ProofNetVerif) benchmark.
 - [`type_check.py`](examples/type_check.py): optimize type checking using environment states.
+- [`first_violation/`](examples/first_violation): verify a Lean development that tracks the first failing record of a batch (overall verdict, true failure index, retained prefix evidence, per-round batch verdicts), with independent per-command confirmation, failure isolation, and incremental re-checking after local edits.
 
 ## Usage
 

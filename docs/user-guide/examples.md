@@ -87,3 +87,9 @@ For more comprehensive examples, check out the following scripts in the examples
 
 5. [**extract_mathlib_decls.py**](https://github.com/augustepoiroux/LeanInteract/blob/main/examples/extract_mathlib_decls.py)  
    Demonstrates how to extract declarations from Mathlib in parallel using [`LeanServerPool`](../api/pool.md#lean_interact.pool.LeanServerPool).
+
+6. [**first_violation/**](https://github.com/augustepoiroux/LeanInteract/blob/main/examples/first_violation)
+   Verifies a Lean development that tracks the first failing record of a batch: overall verdicts, true failure
+   indices, retained prefix evidence, and per-round batch verdicts. Demonstrates independent per-command
+   confirmation in clean sessions, failure isolation (one broken claim does not block confirmed results), and
+   incremental re-checking when edits only touch commands after a confirmed prefix.
