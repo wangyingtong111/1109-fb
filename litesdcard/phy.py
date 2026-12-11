@@ -578,6 +578,16 @@ class SDPHYDATAR(LiteXModule):
         self.stop     = Signal()
         self.abort    = Signal() # Return to IDLE (Cmd of the armed read failed).
 
+        # Status of the current/last block, cleared when a block starts and kept until the next
+        # one starts (a stalled consumer does not overwrite it): software can tell a block that
+        # truly ended (full payload, full CRC checked) from a truncated one, which a count of
+        # the received words alone cannot (the last word of a block can be the same as the
+        # first word of the next one).
+        self.payload_done = Signal() # All payload bytes of the block delivered to the core.
+        self.crc_done     = Signal() # All CRC fragments of the block received and checked.
+        self.commit       = Signal() # Full block with a valid CRC: allowed to commit it.
+        self.position     = Signal(len(sink.block_length)) # Payload bytes of the block delivered so far.
+
         self.timeout  = CSRStorage(32, reset=int(data_timeout*sys_clk_freq))
 
         # # #
@@ -587,7 +597,7 @@ class SDPHYDATAR(LiteXModule):
         crc_count   = Signal(max=17)
         crc_len     = Signal(max=17)
         crc_correct = Signal()
-        crc_error   = Signal()
+        self.crc_error = crc_error = Signal() # Reset when a new block starts.
         data_done   = Signal()
         data_len    = Signal(max=9)
         data_count  = Signal(16)
@@ -669,6 +679,11 @@ class SDPHYDATAR(LiteXModule):
                 pads_out.clk.eq(1),
                 NextValue(timeout, self.timeout.storage),
                 NextValue(crc_error, 0),
+                # Reset the status of the previous block: a new block never
+                # inherits the tail of the previous one.
+                NextValue(self.payload_done, 0),
+                NextValue(self.crc_done, 0),
+                NextValue(self.position, 0),
                 NextValue(datar_reset, 1),
                 NextState("WAIT")
             )
