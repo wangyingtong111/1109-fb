@@ -48,6 +48,28 @@ DESCRIPTIONS = {
     ("sata_phy", "status", "ctrl_ready") : "1: OOB and ALIGN handshake of the PHY controller complete.",
     ("sata_phy", "status", "link_up")    : "1: link up, debounced: falls after `link_down_timeout` (100 ms) without `ready`.",
 
+    ("sata_phy", "link_event_threshold") :
+        "Threshold in sys cycles of the link event logger: a ready-low episode below it is logged as a "
+        "TRANSIENT, at or above it as a DISCONNECT then a RECOVERY. The value in force when an episode "
+        "starts is latched for its whole duration, so changing it while an outage is in progress never "
+        "reclassifies that episode.",
+    ("sata_phy", "link_event_control") : "Strobes of the link event logger.",
+    ("sata_phy", "link_event_control", "pop")   : "Write 1: pop the head record of the event FIFO.",
+    ("sata_phy", "link_event_control", "clear") : "Write 1: flush the event FIFO and reset the sequence, "
+        "dropped and event counters (the free-running cycle counter keeps running).",
+    ("sata_phy", "link_event_status") : "Status of the link event logger FIFO.",
+    ("sata_phy", "link_event_status", "head_valid")    : "1: a record is available in the event head registers.",
+    ("sata_phy", "link_event_status", "overflow")      : "Strobe: the last emitted event was dropped because the FIFO was full.",
+    ("sata_phy", "link_event_status", "level")         : "Records currently held in the event FIFO.",
+    ("sata_phy", "link_event_status", "head_overflow") : "Overflow flag of the head record: earlier events were already lost.",
+    ("sata_phy", "link_event_head0") : "Head record, word 0: sequence number, event type (0=TRANSIENT, 1=DISCONNECT, "
+        "2=RECOVERY) and the ready/link_up levels captured when the event was emitted.",
+    ("sata_phy", "link_event_head1") : "Head record, word 1: duration of the episode in sys cycles.",
+    ("sata_phy", "link_event_head2") : "Head record, word 2: threshold (sys cycles) the episode was judged against.",
+    ("sata_phy", "link_event_cycles")      : "Free-running sys cycle counter; wraps and is unaffected by clear.",
+    ("sata_phy", "link_event_dropped")     : "Events dropped on FIFO overflow since the last clear.",
+    ("sata_phy", "link_event_event_count") : "Events emitted since the last clear, including dropped ones.",
+
     ("identify", "start")        : "Write 1: empty the data FIFO and send an IDENTIFY DEVICE command.",
     ("identify", "done")         : "1: idle, no command in progress.",
     ("identify", "data_width")   : "Width of the user port, in bits.",

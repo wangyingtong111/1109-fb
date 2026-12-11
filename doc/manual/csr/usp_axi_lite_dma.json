@@ -539,6 +539,146 @@
     "offset": 4,
     "reset": null,
     "size": 5
+   },
+   {
+    "access": "rw",
+    "description": "Link event threshold in sys cycles: a ready-low episode below it is a TRANSIENT, at or above it a DISCONNECT/RECOVERY. Latched per episode at its start.",
+    "fields": [],
+    "name": "link_event_threshold",
+    "offset": 8,
+    "reset": 15000000,
+    "size": 32
+   },
+   {
+    "access": "rw",
+    "description": "Strobes of the link event logger.",
+    "fields": [
+     {
+      "description": "Write 1: pop the head record of the event FIFO.",
+      "name": "pop",
+      "offset": 0,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "Write 1: flush the event FIFO and reset the sequence/dropped/event counters (the cycle counter keeps running).",
+      "name": "clear",
+      "offset": 1,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     }
+    ],
+    "name": "link_event_control",
+    "offset": 12,
+    "reset": 0,
+    "size": 2
+   },
+   {
+    "access": "ro",
+    "description": "Status of the link event logger FIFO.",
+    "fields": [
+     {
+      "description": "1: a record is available in the event head registers.",
+      "name": "head_valid",
+      "offset": 0,
+      "reset": 0,
+      "size": 1,
+      "values": [
+       [
+        "``0b0``",
+        "Event FIFO empty."
+       ],
+       [
+        "``0b1``",
+        "A record is available in the event head registers."
+       ]
+      ]
+     },
+     {
+      "description": "Strobe: the last emitted event was dropped because the FIFO was full.",
+      "name": "overflow",
+      "offset": 1,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "Records currently held in the event FIFO.",
+      "name": "level",
+      "offset": 2,
+      "reset": 0,
+      "size": 5,
+      "values": []
+     },
+     {
+      "description": "Overflow flag of the head record: an earlier event was already lost.",
+      "name": "head_overflow",
+      "offset": 7,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     }
+    ],
+    "name": "link_event_status",
+    "offset": 16,
+    "reset": null,
+    "size": 8
+   },
+   {
+    "access": "ro",
+    "description": "Event head word 0: sequence and classification.",
+    "fields": [],
+    "name": "link_event_head0",
+    "offset": 20,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Event head word 1: duration of the episode in sys cycles.",
+    "fields": [],
+    "name": "link_event_head1",
+    "offset": 24,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Event head word 2: threshold (sys cycles) the episode was judged against.",
+    "fields": [],
+    "name": "link_event_head2",
+    "offset": 28,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Free-running sys cycle counter (wraps, unaffected by clear).",
+    "fields": [],
+    "name": "link_event_cycles",
+    "offset": 32,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Events dropped on FIFO overflow since the last clear.",
+    "fields": [],
+    "name": "link_event_dropped",
+    "offset": 36,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Events emitted since the last clear, including dropped ones.",
+    "fields": [],
+    "name": "link_event_event_count",
+    "offset": 40,
+    "reset": null,
+    "size": 32
    }
   ],
   "sata_sector2mem": [

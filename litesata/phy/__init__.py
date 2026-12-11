@@ -31,7 +31,7 @@ class LiteSATAPHY(LiteXModule):
     """
     def __init__(self, device, pads, gen, clk_freq, refclk=None, data_width=16,
                  qpll=None, gt_type="GTY", use_gtgrefclk=True, with_csr=True,
-                 dual=0, channel=0, link_down_timeout=100e-3):
+                 dual=0, channel=0, link_down_timeout=100e-3, link_event_depth=16):
         self.pads   = pads
         self.gen    = gen
         self.refclk = refclk
@@ -120,10 +120,22 @@ class LiteSATAPHY(LiteXModule):
 
         # Link events.
         # ------------
-        self.link_monitor   = LiteSATAPHYLinkMonitor(self.ready, down_cycles=int(link_down_timeout*clk_freq))
+        # Debounce threshold in cycles. A runtime CSR rewrites it when the CSR bank is present;
+        # each episode latches the value in force when it starts (see LiteSATAPHYLinkEventLogger).
+        link_down_cycles              = int(link_down_timeout*clk_freq)
+        self.link_down_cycles_reset   = link_down_cycles
+        self.link_down_cycles         = Signal(32, reset=link_down_cycles)
+        self.link_monitor   = LiteSATAPHYLinkMonitor(self.ready, down_cycles=link_down_cycles)
         self.link_up        = self.link_monitor.link_up
         self.connect_irq    = self.link_monitor.connect
         self.disconnect_irq = self.link_monitor.disconnect
+
+        # Link event logger: full history of the raw ready episodes (transients, disconnects,
+        # recoveries) alongside the debounced link state above. Always instantiated; the CSR bank
+        # below only exists with with_csr.
+        self.link_logger = LiteSATAPHYLinkEventLogger(self.ready, self.link_down_cycles,
+            depth=link_event_depth)
+        self.link_event_depth = link_event_depth
 
         # CSRs.
         # -----
@@ -168,3 +180,72 @@ class LiteSATAPHY(LiteXModule):
             self.comb += self._status.fields.rx_ready.eq(self.phy.ready)
         self.comb += self._status.fields.ctrl_ready.eq(self.ctrl.ready)
         self.comb += self._status.fields.link_up.eq(self.link_up)
+
+        # Link event logger.
+        # ------------------
+        logger = self.link_logger
+
+        # Runtime debounce threshold of the logger (the debounced link_up of the monitor keeps its
+        # build-time value). An episode evaluates against the value latched when it starts.
+        self._link_event_threshold = CSRStorage(32, reset=self.link_down_cycles_reset,
+            description="Link event threshold in sys cycles: a ready-low episode below it is a "
+            "TRANSIENT, at or above it a DISCONNECT/RECOVERY. Latched per episode at its start.")
+        self.comb += self.link_down_cycles.eq(self._link_event_threshold.storage)
+
+        self._link_event_control = CSRStorage(fields=[
+            CSRField("pop",   size=1, pulse=True, description="Write 1: pop the head record of the event FIFO."),
+            CSRField("clear", size=1, pulse=True, description="Write 1: flush the event FIFO and reset the "
+                "sequence/dropped/event counters (the cycle counter keeps running)."),
+        ])
+        self.comb += [
+            logger.pop.eq(self._link_event_control.fields.pop),
+            logger.clear.eq(self._link_event_control.fields.clear),
+        ]
+
+        self._link_event_status = CSRStatus(fields=[
+            CSRField("head_valid", size=1, values=[
+                    ("``0b0``", "Event FIFO empty."),
+                    ("``0b1``", "A record is available in the event head registers.")
+            ]),
+            CSRField("overflow",   size=1,
+                description="Strobe: the last emitted event was dropped because the FIFO was full."),
+            CSRField("level",      size=bits_for(self.link_event_depth),
+                description="Records currently held in the event FIFO."),
+            CSRField("head_overflow", size=1,
+                description="Overflow flag of the head record: an earlier event was already lost."),
+        ])
+        self.comb += [
+            self._link_event_status.fields.head_valid.eq(logger.head_valid),
+            self._link_event_status.fields.overflow.eq(logger.overflow),
+            self._link_event_status.fields.level.eq(logger.level),
+            self._link_event_status.fields.head_overflow.eq(logger.head_ovf),
+        ]
+
+        # Head record, packed into three 32-bit words.
+        self._link_event_head0 = CSRStatus(32,
+            description="Event head word 0: sequence and classification.")
+        self.comb += self._link_event_head0.status.eq(Cat(
+            logger.head_seq,
+            logger.head_type,
+            logger.head_ready,
+            logger.head_link,
+        ))
+        self._link_event_head1 = CSRStatus(32,
+            description="Event head word 1: duration of the episode in sys cycles.")
+        self.comb += self._link_event_head1.status.eq(logger.head_cycles)
+        self._link_event_head2 = CSRStatus(32,
+            description="Event head word 2: threshold (sys cycles) the episode was judged against.")
+        self.comb += self._link_event_head2.status.eq(logger.head_limit)
+
+        # Counters.
+        self._link_event_cycles = CSRStatus(32,
+            description="Free-running sys cycle counter (wraps, unaffected by clear).")
+        self._link_event_dropped = CSRStatus(32,
+            description="Events dropped on FIFO overflow since the last clear.")
+        self._link_event_event_count = CSRStatus(32,
+            description="Events emitted since the last clear, including dropped ones.")
+        self.comb += [
+            self._link_event_cycles.status.eq(logger.cycle),
+            self._link_event_dropped.status.eq(logger.dropped),
+            self._link_event_event_count.status.eq(logger.event_count),
+        ]

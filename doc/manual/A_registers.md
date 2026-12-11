@@ -37,6 +37,15 @@ Bank `sata_phy`.
 |----------------------------|-------------|--------|---------|----------------------------------------|
 | `enable` | `0x0000` | 1 | rw | PHY enable: 0 holds the transceiver initialization in reset, 1 lets it run and the OOB sequence start. Reset `0x1`. |
 | `status` | `0x0004` | 5 | ro | PHY status. |
+| `link_event_` `threshold` | `0x0008` | 32 | rw | Link event threshold in sys cycles: a ready-low episode below it is a TRANSIENT, at or above it a DISCONNECT/RECOVERY. Latched per episode at its start. Reset `0xe4e1c0`. |
+| `link_event_` `control` | `0x000c` | 2 | rw | Strobes of the link event logger. Reset `0x0`. |
+| `link_event_` `status` | `0x0010` | 8 | ro | Status of the link event logger FIFO. |
+| `link_event_` `head0` | `0x0014` | 32 | ro | Event head word 0: sequence and classification. |
+| `link_event_` `head1` | `0x0018` | 32 | ro | Event head word 1: duration of the episode in sys cycles. |
+| `link_event_` `head2` | `0x001c` | 32 | ro | Event head word 2: threshold (sys cycles) the episode was judged against. |
+| `link_event_` `cycles` | `0x0020` | 32 | ro | Free-running sys cycle counter (wraps, unaffected by clear). |
+| `link_event_` `dropped` | `0x0024` | 32 | ro | Events dropped on FIFO overflow since the last clear. |
+| `link_event_` `event_count` | `0x0028` | 32 | ro | Events emitted since the last clear, including dropped ones. |
 
 Fields of `status`:
 
@@ -47,6 +56,22 @@ Fields of `status`:
 | `rx_ready` | 2 | 1: transceiver RX initialized. |
 | `ctrl_ready` | 3 | 1: OOB and ALIGN handshake of the PHY controller complete. |
 | `link_up` | 4 | 1: link up, debounced: falls after `link_down_timeout` (100 ms) without `ready`. |
+
+Fields of `link_event_control`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `pop` | 0 | Write 1: pop the head record of the event FIFO. |
+| `clear` | 1 | Write 1: flush the event FIFO and reset the sequence/dropped/event counters (the cycle counter keeps running). |
+
+Fields of `link_event_status`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `head_valid` | 0 | 1: a record is available in the event head registers. |
+| `overflow` | 1 | Strobe: the last emitted event was dropped because the FIFO was full. |
+| `level` | 6:2 | Records currently held in the event FIFO. |
+| `head_overflow` | 7 | Overflow flag of the head record: an earlier event was already lost. |
 
 ## Identify {#reg-sata-identify}
 

@@ -22,7 +22,7 @@ The family-specific parts are in [Xilinx transceiver PHYs](#xilinx-phys) and
 | Item | Value |
 |--------------------------|----------------------------------------------------------------|
 | Class | `LiteSATAPHY`, selected by the FPGA device name |
-| Parts | Transceiver and CRG, controller, datapath, link monitor |
+| Parts | Transceiver and CRG, controller, datapath, link monitor, link event logger |
 | Generations | Gen1, Gen2, Gen3 on Xilinx; Gen2 only on ECP5 |
 | Transceiver width | 16 or 32 bits (`data_width`); 16 bits only on ECP5 |
 | Core side | 32-bit dwords with a 4-bit K mask, in `sys` |
@@ -55,6 +55,7 @@ realigns the received bytes on the K character, and crosses the clock domains
 characters for the controller.
 
 `LiteSATAPHY` builds the three parts from the device name, connects them and adds the link monitor
+and link event logger
 and the registers. The selection rules are in [Device selection](#xil-selection).
 
 ## Parameters {#phy-params}
@@ -70,14 +71,15 @@ and the registers. The selection rules are in [Device selection](#xil-selection)
 | `qpll` | `None` | Artix-7 only: an external GTP quad PLL to share |
 | `gt_type` | `"GTY"` | UltraScale+ only: `"GTY"` or `"GTH"` |
 | `use_gtgrefclk` | `True` | UltraScale+ only: reference clock through the fabric input |
-| `with_csr` | `True` | Add the `enable` and `status` registers |
+| `with_csr` | `True` | Add the `enable`, `status` and link event logger registers |
 | `dual`, `channel` | 0, 0 | ECP5 only: DCU and channel |
 | `link_down_timeout` | 100 ms | Debounce time of the link monitor, in seconds |
+| `link_event_depth` | 16 | Records retained by the link event logger FIFO |
 
 The pads record carries `tx_p`, `tx_n`, `rx_p` and `rx_n`, plus `clk_p` and `clk_n` for a reference
 clock on dedicated pins. The PHY exposes `sink` and `source` (32-bit dwords for the link layer),
-`ready`, `enable`, `link_up`, `connect_irq` and `disconnect_irq`. Its CRG is `crg`, the wrapper
-`phy`, the controller `ctrl` and the datapath `datapath`.
+`ready`, `enable`, `link_up`, `connect_irq` and `disconnect_irq`, plus the `link_logger` event FIFO.
+Its CRG is `crg`, the wrapper `phy`, the controller `ctrl` and the datapath `datapath`.
 
 ## The transceiver contract {#phy-contract}
 
@@ -289,9 +291,38 @@ With the default `link_down_timeout` of 100 ms, a short re-initialization is not
 unplugged drive is. The pulses suit a LiteX `EventSourcePulse`. The standalone generator exports
 them as its `connect` and `disconnect` ports ([Integration](#integration)).
 
+### Link event logger {#phy-link-event-logger}
+
+The debounced state hides a quick glitch on purpose: once a two-cycle blip and an eight-cycle outage
+have both recovered, a later poll of `link_up` returns the same value. The link event logger
+(`LiteSATAPHYLinkEventLogger`, in the same clock domain) keeps the full history instead, without
+changing the debounced semantics above. It watches the raw `ready` and records one entry per
+ready-low episode in a FWFT FIFO whose depth is set by `link_event_depth` (16 by default):
+
+| Event | When | Debounced `link_up` |
+|-------|------|---------------------|
+| `TRANSIENT` (0) | An episode ends before the threshold | Never fell, no pulse |
+| `DISCONNECT` (1) | An episode reaches the threshold | Falls; the `disconnect` pulse follows |
+| `RECOVERY` (2) | `ready` returns after a `DISCONNECT` | Rises; the `connect` pulse follows |
+
+The threshold is the same debounce time, exposed at runtime through `link_event_threshold`; the
+monitor's build-time value is untouched. Each episode latches the threshold of its own starting
+cycle, so reconfiguring the register while an outage is in progress never reclassifies that episode.
+An outage that recovers exactly on its threshold cycle still yields both a `DISCONNECT` and a
+`RECOVERY`, queued in order over two cycles.
+
+Every record carries a sequence number, the event type, the `ready` and debounced `link_up` levels
+observed at emission, the episode duration and latched threshold in `sys` cycles, and an overflow
+flag. Sequence numbers are consumed by every event, including ones the full FIFO cannot store: the
+`dropped` counter then grows and the sequence shows the missing range, while a sticky flag marks
+subsequent records. Reading is a plain pop that never back-pressures the datapath; the FWFT head
+word stays stable between two pops, so software does not have to catch a specific clock edge.
+`clear` flushes the FIFO and the counters but leaves the free-running cycle counter running.
+
 ## Registers {#phy-registers}
 
-With `with_csr=True`, the PHY adds two registers ([PHY registers](#reg-sata-phy)).
+With `with_csr=True`, the PHY adds the status/control registers and the link event logger bank
+([PHY registers](#reg-sata-phy)).
 
 | Register | Field | Meaning |
 |----------|--------------|------------------------------------------------------------|
@@ -301,6 +332,11 @@ With `with_csr=True`, the PHY adds two registers ([PHY registers](#reg-sata-phy)
 | `status` | `rx_ready` | RX reset sequence done |
 | `status` | `ctrl_ready` | Controller in READY after the 5 ms stability time |
 | `status` | `link_up` | Debounced link state of the link monitor |
+| `link_event_threshold` | | Logger threshold in `sys` cycles, latched per episode |
+| `link_event_control` | `pop`/`clear` | Pop the head record / flush the FIFO and counters |
+| `link_event_status` | | `head_valid`, overflow strobe, FIFO level, head overflow flag |
+| `link_event_head0..2` | | Head record: sequence/type/levels, duration, threshold |
+| `link_event_cycles`/`dropped`/`event_count` | | Cycle counter, dropped and total event counters |
 
 Clearing then setting `enable` restarts the transceiver. The controller sees the ALIGN primitives
 stop, returns to RESET and runs a full OOB sequence. The BIOS `sata_init` command and the
@@ -318,12 +354,13 @@ stop, returns to RESET and runs a full OOB sequence. The BIOS `sata_init` comman
 
 | File | Content |
 |-------------------------------------|-------------------------------------------------------|
-| `litesata/phy/__init__.py` | `LiteSATAPHY`: selection, connections, link monitor, registers |
-| `litesata/phy/ctrl.py` | `LiteSATAPHYCtrl`, `LiteSATAPHYLinkMonitor` |
+| `litesata/phy/__init__.py` | `LiteSATAPHY`: selection, connections, link monitor and event logger, registers |
+| `litesata/phy/ctrl.py` | `LiteSATAPHYCtrl`, `LiteSATAPHYLinkMonitor`, `LiteSATAPHYLinkEventLogger` |
 | `litesata/phy/datapath.py` | `LiteSATAPHYDatapath` and its TX, RX and ALIGN timer parts |
 | `litesata/common.py` | `phy_description`, `primitives` |
 | `test/test_phy.py` | Device selection, RX realignment |
 | `test/test_phy_ctrl.py` | Controller constructor, ECP5 early ALIGN latch, link monitor |
+| `test/test_phy_link_events.py` | Link event logger: transients, disconnects, recoveries, overflow, threshold latching |
 
 Where to go next: [Xilinx transceiver PHYs](#xilinx-phys) for the wrappers,
 [Lattice ECP5 PHY with OOB in fabric](#ecp5-phy) for OOB in the fabric,
