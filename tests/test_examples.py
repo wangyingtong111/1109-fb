@@ -25,6 +25,7 @@ class ExamplesTestCase(FHDLTestCase):
     test_mem        = example_test("basic/mem.py")
     test_pmux       = example_test("basic/pmux.py")
     test_por        = example_test("basic/por.py")
+    test_sampling_terminal = example_test("basic/sampling_terminal.py")
 
     def test_uart(self):
         path = (Path(__file__).parent / ".." / "examples" / "basic" / "uart.py").resolve()

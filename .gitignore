@@ -21,6 +21,7 @@ __pycache__/
 /tests/spec_*/
 *.vcd
 *.gtkw
+*.log
 
 # misc user-created
 /*.il
