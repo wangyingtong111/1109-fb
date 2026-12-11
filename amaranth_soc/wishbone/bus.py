@@ -6,7 +6,8 @@ from amaranth.utils import exact_log2
 from ..memory import MemoryMap
 
 
-__all__ = ["CycleType", "BurstTypeExt", "Feature", "Signature", "Interface", "Decoder", "Arbiter"]
+__all__ = ["CycleType", "BurstTypeExt", "Feature", "Signature", "Interface", "BurstAdapter",
+           "Decoder", "Arbiter"]
 
 
 class CycleType(enum.Enum):
@@ -318,6 +319,242 @@ class _FeatureShim(wiring.Component):
                     m.d.comb += self.sub_bus.stb.eq(0)
                     with m.If(~self.intr_bus.cyc | sub_ack_err_rty):
                         m.next = "IDLE"
+
+        return m
+
+
+class BurstAdapter(wiring.Component):
+    """A bridge from burst-capable initiators to classic-only subordinates.
+
+    This component accepts burst cycles (``CTI``/``BTE``) on its initiator-facing bus and
+    reissues them as a sequence of independent classic cycles on its subordinate-facing bus.
+    The subordinate bus never carries ``CTI``/``BTE``, so it can be driven by a device that only
+    understands the ordinary ``STALL``/``ACK`` handshake.
+
+    Only incrementing four-beat wrapping bursts (:data:`CycleType.INCR_BURST` together with
+    :data:`BurstTypeExt.WRAP_4`) are converted. Every beat of such a burst is bound to the same
+    address semantics: the address presented to the subordinate is computed from the captured
+    base address and the current beat, so a beat that wraps (e.g. the fourth beat of a burst
+    starting at address ``3``, which returns to address ``0`` of the wrapping window) reaches the
+    subordinate with the correct wrapped address even though the subordinate has no wrapping
+    information of its own. A classic cycle (:data:`CycleType.CLASSIC`) keeps its ordinary,
+    independent single-beat access and is forwarded untouched.
+
+    Any other burst declaration (constant-address bursts, linear bursts, or eight/sixteen-beat
+    wrapping bursts) cannot be expressed on a classic subordinate. Such a declaration is rejected
+    deterministically: none of its beats reach the subordinate, and an error (or retry, if the
+    initiator has the ``rty`` feature but not the ``err`` feature) response is returned on the
+    first beat instead of an ordinary acknowledge.
+
+    While a burst has been accepted and is waiting for subordinate responses, an adjacent classic
+    cycle cannot be started: the initiator bus is stalled until the burst either completes or is
+    aborted.
+
+    The component keeps no storage for the addresses of future beats: only the base address and
+    the beat counter are registered, and the address of every beat is derived combinationally.
+    Stall and abort therefore never reserve a whole burst of storage. Deciding whether a freshly
+    presented cycle is a supported burst, a classic cycle or an unsupported burst costs at most
+    one additional clock cycle, after which each beat of a stable subordinate proceeds at the
+    ordinary one-beat-per-cycle rate.
+
+    Parameters
+    ----------
+    addr_width : :class:`int`
+        Address width. See :class:`Signature`.
+    data_width : :class:`int`
+        Data width. See :class:`Signature`.
+    granularity : :class:`int`
+        Granularity. See :class:`Signature`.
+    features : iter(:class:`Feature`)
+        Features of the initiator-facing bus. Must include :attr:`Feature.STALL`,
+        :attr:`Feature.CTI` and :attr:`Feature.BTE`. The optional :attr:`Feature.ERR`,
+        :attr:`Feature.RTY` and :attr:`Feature.LOCK` features may be requested as well.
+        The subordinate-facing bus only carries the ordinary :attr:`Feature.STALL` handshake
+        and never the burst encodings.
+
+    Attributes
+    ----------
+    intr_bus : :class:`Interface`
+        Burst-capable initiator-facing bus.
+    sub_bus : :class:`Interface`
+        Classic-only subordinate-facing bus.
+
+    Raises
+    ------
+    ValueError
+        If one of the required initiator features (``stall``, ``cti`` or ``bte``) is missing.
+    """
+    def __init__(self, *, addr_width, data_width, granularity=None, features=frozenset()):
+        features = frozenset(Feature(f) for f in features)
+        required = {Feature.STALL, Feature.CTI, Feature.BTE}
+        missing  = required - features
+        if missing:
+            missing_names = ", ".join(
+                feature.value for feature in sorted(missing, key=lambda f: f.value))
+            raise ValueError(
+                f"Initiator bus must include features {missing_names}, "
+                f"which are required by BurstAdapter")
+        # The subordinate never receives burst encodings. It may still use the ordinary
+        # STALL/ACK handshake, so STALL is the only optional subordinate feature.
+        super().__init__({
+            "intr_bus": In(Signature(addr_width=addr_width, data_width=data_width,
+                                     granularity=granularity, features=features)),
+            "sub_bus":  Out(Signature(addr_width=addr_width, data_width=data_width,
+                                      granularity=granularity, features={Feature.STALL})),
+        })
+
+    def elaborate(self, platform):
+        m = Module()
+
+        # Data and command signals that are identical for every beat of a cycle: the adapter
+        # never buffers the payload of future beats, it only passes the current one through.
+        m.d.comb += [
+            self.sub_bus.dat_w.eq(self.intr_bus.dat_w),
+            self.sub_bus.sel.eq(self.intr_bus.sel),
+            self.sub_bus.we.eq(self.intr_bus.we),
+        ]
+        # Read data is always the data returned by the subordinate for the current beat.
+        m.d.comb += self.intr_bus.dat_r.eq(self.sub_bus.dat_r)
+
+        sub_ack = self.sub_bus.ack
+        sub_err = getattr(self.sub_bus, "err", 0)
+        sub_rty = getattr(self.sub_bus, "rty", 0)
+        sub_done = sub_ack | sub_err | sub_rty
+        # The subordinate accepts the current beat when it is not stalling. A classic device
+        # without a STALL signal always accepts, and a device that finishes the current beat no
+        # longer stalls it either way.
+        sub_ready = ~self.sub_bus.stall | sub_done
+
+        base = Signal(self.intr_bus.addr_width)
+        beat = Signal(2)
+
+        # Four-beat wrapping address. A wrapping burst advances linearly through the four-beat
+        # alignment window containing the base address, then returns to the start of that window.
+        # The upper address bits stay equal to the base (window select); the two low bits are the
+        # base's low bits plus the beat counter, truncated to two bits so the increment wraps
+        # inside the window and never carries into an upper bit. The first beat therefore uses the
+        # base address itself (the beat counter starts at zero), and a base with non-zero low
+        # bits reaches the window boundary early and wraps. No storage is involved: a stall keeps
+        # the address stable and an abort reserves nothing.
+        wrap_low = Signal(2)
+        m.d.comb += wrap_low.eq(base[:2] + beat)
+        if self.intr_bus.addr_width > 2:
+            wrap_adr = Cat(wrap_low, base[2:])
+        else:
+            wrap_adr = wrap_low
+
+        # Defaults for the response signals; each state overrides them as needed.
+        m.d.comb += [
+            self.intr_bus.ack.eq(0),
+            self.sub_bus.cyc.eq(0),
+            self.sub_bus.stb.eq(0),
+            self.sub_bus.adr.eq(self.intr_bus.adr),
+        ]
+        if hasattr(self.intr_bus, "err"):
+            m.d.comb += self.intr_bus.err.eq(0)
+        if hasattr(self.intr_bus, "rty"):
+            m.d.comb += self.intr_bus.rty.eq(0)
+
+        with m.FSM():
+            with m.State("IDLE"):
+                is_burst = (self.intr_bus.cti == CycleType.INCR_BURST) \
+                         & (self.intr_bus.bte == BurstTypeExt.WRAP_4)
+                is_classic = self.intr_bus.cti == CycleType.CLASSIC
+                request = self.intr_bus.cyc & self.intr_bus.stb
+
+                # A classic cycle is an independent single-beat access: pass it straight through
+                # so it keeps the ordinary timing, including any subordinate error/retry.
+                m.d.comb += [
+                    self.sub_bus.cyc.eq(request & is_classic),
+                    self.sub_bus.stb.eq(request & is_classic),
+                    self.sub_bus.adr.eq(self.intr_bus.adr),
+                    self.intr_bus.ack.eq(sub_ack & is_classic),
+                    # A classic beat runs at the ordinary subordinate rate; every burst request is
+                    # held for the single classification cycle that follows.
+                    self.intr_bus.stall.eq(request & (~is_classic | ~sub_ready)),
+                ]
+                if hasattr(self.intr_bus, "err"):
+                    m.d.comb += self.intr_bus.err.eq(sub_err & is_classic)
+                if hasattr(self.intr_bus, "rty"):
+                    m.d.comb += self.intr_bus.rty.eq(sub_rty & is_classic)
+
+                with m.If(request & ~is_classic):
+                    with m.If(is_burst):
+                        # A supported wrapping burst: capture its base address. The classification
+                        # cycle (next state) issues no subordinate access, which is the single
+                        # extra cycle the boundary decision can cost.
+                        m.d.sync += base.eq(self.intr_bus.adr)
+                        m.next = "SELECT"
+                    with m.Else():
+                        # An incompatible burst declaration: reject it deterministically instead
+                        # of issuing any subordinate access.
+                        m.next = "ERROR"
+
+            with m.State("SELECT"):
+                # One-cycle boundary decision. Nothing is driven onto the subordinate, and the
+                # initiator is stalled so the captured base address stays valid.
+                m.d.comb += [
+                    self.sub_bus.cyc.eq(0),
+                    self.sub_bus.stb.eq(0),
+                    self.intr_bus.stall.eq(self.intr_bus.cyc),
+                ]
+                m.d.sync += beat.eq(0)
+                with m.If(~self.intr_bus.cyc):
+                    m.next = "IDLE"
+                with m.Else():
+                    m.next = "BURST"
+
+            with m.State("BURST"):
+                m.d.comb += [
+                    self.sub_bus.cyc.eq(self.intr_bus.cyc),
+                    self.sub_bus.stb.eq(self.intr_bus.stb),
+                    self.sub_bus.adr.eq(wrap_adr),
+                    self.intr_bus.ack.eq(sub_ack),
+                    # Hold the initiator whenever the subordinate stalls the current beat, so a
+                    # following classic cycle cannot receive this burst's acknowledge.
+                    self.intr_bus.stall.eq(
+                        self.intr_bus.cyc & self.intr_bus.stb & ~sub_ready),
+                ]
+                if hasattr(self.intr_bus, "err"):
+                    m.d.comb += self.intr_bus.err.eq(sub_err)
+                if hasattr(self.intr_bus, "rty"):
+                    m.d.comb += self.intr_bus.rty.eq(sub_rty)
+
+                with m.If(~self.intr_bus.cyc):
+                    # The initiator aborted the burst: drop it without touching future beats.
+                    m.next = "IDLE"
+                with m.Elif(self.intr_bus.stb & sub_ready):
+                    with m.If(beat == 3):
+                        # The true tail beat has been accepted; the burst is complete. Stay quiet
+                        # until the initiator ends the cycle (CYC low) so the still-asserted
+                        # request is not mistaken for a brand new transfer.
+                        m.next = "DONE"
+                    with m.Else():
+                        m.d.sync += beat.eq(beat + 1)
+
+            with m.State("DONE"):
+                # The burst has finished: drive nothing downstream and stall any lingering
+                # request until the initiator deasserts CYC, at which point a new cycle may begin.
+                m.d.comb += [
+                    self.sub_bus.cyc.eq(0),
+                    self.sub_bus.stb.eq(0),
+                    self.intr_bus.stall.eq(self.intr_bus.cyc),
+                ]
+                with m.If(~self.intr_bus.cyc):
+                    m.next = "IDLE"
+
+            with m.State("ERROR"):
+                # Return an error/retry for the rejected first beat and never drive the
+                # subordinate. The initiator stays stalled until it ends the rejected cycle.
+                if hasattr(self.intr_bus, "err"):
+                    m.d.comb += self.intr_bus.err.eq(1)
+                elif hasattr(self.intr_bus, "rty"):
+                    m.d.comb += self.intr_bus.rty.eq(1)
+                else:
+                    m.d.comb += self.intr_bus.ack.eq(1)
+                m.d.comb += self.intr_bus.stall.eq(self.intr_bus.cyc)
+                with m.If(~self.intr_bus.cyc):
+                    m.next = "IDLE"
 
         return m
 
