@@ -44,9 +44,20 @@ To install it for development, run the following from within this repository:
 
 The `CacheWrapper` class can generate a top-level module containing an arbitrary number of caches in a linear hierarchy. It can also generate an arbiter for creating multiple request ports and a simple data memory. All modules in the cache wrapper are optional, meaning that you can also use it for just creating a single cache, which is the recommended way for doing so. See the internal documentation of the `CacheWrapper`, `CacheConfig` and `MemoryConfig` classes for more information.
 
-The cache wrapper has one memory interface (see section _Memory Interface_) per port. Each signal is prefixed with `fe_x__`, _x_ being the respective port index. It also has one signal `hit_o_x` per port, indicating whether the request resulted in a hit or a miss.
+The cache wrapper has one memory interface (see section _Memory Interface_) per port. Each signal is prefixed with `fe_x__`, _x_ being the respective port index. It also has one signal `hit_o_x` per port, indicating whether the request resulted in a hit or a miss. Every port additionally has the life cycle signals described below, which are prefixed with `cancel_i_x`, `cancelable_o_x`, `cancel_done_o_x`, `accepted_o_x`, `waiting_o_x` and `consumed_o_x`.
 
 Note that multiple ports get generated using an arbiter. This arbiter includes input buffers, meaning that requests can be issued even while the cache is busy from a request of another port. The arbiter also includes output buffers, meaning that requests from other ports also won't affect outgoing signals of the other ports.
+
+Next to the memory interface, every port has a set of life cycle signals that make the state of its request observable and allow cancelling a request that has not been handed to the cache yet:
+
+- `cancel_i_x` (In): Withdraw the request that the port has accepted but which has not been handed to the cache yet. A request that is already being processed by the cache can no longer be withdrawn and the signal is ignored in that case.
+- `cancelable_o_x` (Out): Whether the port currently holds a request that can still be withdrawn. It is 0 while the port has no buffered request or while its request is already in flight.
+- `cancel_done_o_x` (Out): Pulses for one cycle when a withdrawal was performed. It is never set for a request that was served by the cache.
+- `accepted_o_x` (Out): Pulses for one cycle when the port takes over a request.
+- `waiting_o_x` (Out): High while an accepted request has not been completed or withdrawn yet.
+- `consumed_o_x` (Out): Pulses for one cycle when the cache's response for the port's request is taken over into its output registers.
+
+`cancel_done_o_x` and `consumed_o_x` are mutually exclusive for the same request: a request either leaves the arbiter before it reaches the cache or it is served by the cache. Releasing a buffer slot through a withdrawal does not insert an additional idle cycle, so the throughput of unrelated requests is unaffected. `hit_o_x`, `read_data` and `read_data_valid` belong to the request that produced the response and are held until the port starts its next request, so a delayed response can never be mistaken for the result of a later request. The life cycle signals are available for a single port as well, but without an arbiter there is no intermediate storage and thus no request can be withdrawn.
 
 `example_usage.py` shows an example on how to configure a `CacheWrapper`. It also shows how to generate the Verilog code for a module (this can be done similarly for other modules like the `Cache`, should you want to do so). Note that in the exported Verilog code, Amaranth (or rather Yosys) will initialize every register individually, which means also means that you will get one line per data word in both the cache store and the main memory. If you want to create large caches or a large main memory, generation would thus take long and create a very big file. Instead you should thus use your own memory modules for them. You can specify that when creating the `CacheWrapper` and `CacheConfig` objects.
 

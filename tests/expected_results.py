@@ -34,4 +34,6 @@ expected_results = {
     "cache_wrapper_tb_32.vcd": 198000000000,
     "cache_wrapper_tb_33.vcd": 1000000000,
     "cache_wrapper_tb_34.vcd": 140000000000,
+    "cache_wrapper_tb_35.vcd": 14000000000,
+    "cache_wrapper_tb_36.vcd": 8000000000,
 }

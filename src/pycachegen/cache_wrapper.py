@@ -1,6 +1,6 @@
 from typing import Optional
 
-from amaranth import Module
+from amaranth import Module, Mux, Signal
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 from amaranth.utils import exact_log2
@@ -117,6 +117,15 @@ class CacheWrapper(wiring.Component):
         for i in range(num_ports):
             ports[f"fe_{i}"] = In(self.fe_memory_bus_signature)
             ports[f"hit_o_{i}"] = Out(1)
+            # Per port life cycle signals. See the Arbiter documentation for the exact
+            # semantics. They are available for every port so that a requester can use the
+            # same interface independent of the number of ports.
+            ports[f"cancel_i_{i}"] = In(1)
+            ports[f"cancelable_o_{i}"] = Out(1)
+            ports[f"cancel_done_o_{i}"] = Out(1)
+            ports[f"accepted_o_{i}"] = Out(1)
+            ports[f"waiting_o_{i}"] = Out(1)
+            ports[f"consumed_o_{i}"] = Out(1)
 
         super().__init__(ports)
 
@@ -140,11 +149,50 @@ class CacheWrapper(wiring.Component):
                     wiring.flipped(getattr(self, f"fe_{i}")),
                     getattr(arbiter, f"fe_{i}"),
                 )
+                # forward the request life cycle signals of the port
+                for name in (
+                    "accepted",
+                    "waiting",
+                    "consumed",
+                    "cancelable",
+                    "cancel_done",
+                ):
+                    m.d.comb += getattr(self, f"{name}_o_{i}").eq(getattr(arbiter, f"{name}_o_{i}"))
+                m.d.comb += getattr(arbiter, f"cancel_i_{i}").eq(getattr(self, f"cancel_i_{i}"))
             out_ports.append(arbiter.be)
             l1_hit = arbiter.hit_i
         else:
             out_ports.append(wiring.flipped(self.fe_0))
             l1_hit = self.hit_o_0
+            # There is no arbiter and thus no intermediate storage. A request is accepted in
+            # the cycle in which the cache takes it and it is served immediately, so it can
+            # never be withdrawn. Report the same lifecycle that the arbiter reports so that a
+            # requester can use the same interface independent of the number of ports.
+            passthrough_busy = Signal(name="passthrough_request_busy")
+            passthrough_was_write = Signal(name="passthrough_request_was_write")
+            passthrough_accepted = Signal(name="passthrough_request_accepted")
+            passthrough_consumed = Signal(name="passthrough_request_consumed")
+            m.d.sync += [passthrough_accepted.eq(0), passthrough_consumed.eq(0)]
+            # Finish the previous request first. A read is done once its data is handed out, a
+            # write once the cache is ready for the next request. The completion of the previous
+            # request and the acceptance of the next one may happen in the same cycle, so both
+            # are handled independently of each other.
+            with m.If(passthrough_busy):
+                with m.If(Mux(passthrough_was_write, self.fe_0.port_ready, self.fe_0.read_data_valid)):
+                    m.d.sync += [passthrough_consumed.eq(1), passthrough_busy.eq(0)]
+            with m.If(self.fe_0.request_valid & self.fe_0.port_ready):
+                m.d.sync += [
+                    passthrough_accepted.eq(1),
+                    passthrough_busy.eq(1),
+                    passthrough_was_write.eq(self.fe_0.write_strobe.any()),
+                ]
+            m.d.comb += [
+                self.accepted_o_0.eq(passthrough_accepted),
+                self.waiting_o_0.eq(passthrough_busy),
+                self.consumed_o_0.eq(passthrough_consumed),
+                self.cancelable_o_0.eq(0),
+                self.cancel_done_o_0.eq(0),
+            ]
 
         # create the actual caches
         for i, cache_config in enumerate(self.cache_configs):
