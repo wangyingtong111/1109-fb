@@ -47,11 +47,13 @@ class Cache(wiring.Component):
 
         if self.config.write_buffer_size:
             # Create WriteBuffer and connect it to the CacheController and the BE
-            m.submodules.write_buffer = write_buffer = WriteBuffer(
-                signature=self.config.be_signature, depth=self.config.write_buffer_size
+            m.submodules.write_buffer = self.write_buffer = WriteBuffer(
+                signature=self.config.be_signature,
+                depth=self.config.write_buffer_size,
+                frontend_data_width=self.config.data_width,
             )
-            wiring.connect(m, cache_controller.be, write_buffer.fe)
-            wiring.connect(m, write_buffer.be, wiring.flipped(self.be))
+            wiring.connect(m, cache_controller.be, self.write_buffer.fe)
+            wiring.connect(m, self.write_buffer.be, wiring.flipped(self.be))
         else:
             # Connect the CacheController to the BE
             wiring.connect(m, cache_controller.be, wiring.flipped(self.be))

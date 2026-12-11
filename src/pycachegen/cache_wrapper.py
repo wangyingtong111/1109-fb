@@ -147,8 +147,10 @@ class CacheWrapper(wiring.Component):
             l1_hit = self.hit_o_0
 
         # create the actual caches
+        self.caches = []
         for i, cache_config in enumerate(self.cache_configs):
             m.submodules[f"l{i+1}_cache"] = cache = Cache(config=cache_config)
+            self.caches.append(cache)
             in_ports.append(cache.fe)
             out_ports.append(cache.be)
             if i == 0:
