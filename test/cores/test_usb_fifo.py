@@ -261,6 +261,61 @@ class TestFT245PHYSynchronous(unittest.TestCase):
         })
         self.assertEqual(captured, payload)
 
+    def test_write_single_cycle_txe_with_read_request(self):
+        # A one-cycle TXE# withdrawal in the middle of a burst can coincide with an
+        # RXF# read request.  The unacknowledged write word must stay ordered and be
+        # sent exactly once after the turnaround, while the read request must not
+        # discard or duplicate the already accepted write stream.
+        pads     = _FT245Pads()
+        dut      = _FT245SyncDUT(pads)
+        payload  = [0x10 + i for i in range(16)]
+        captured = []
+
+        def producer():
+            for word in payload:
+                yield dut.phy.sink.valid.eq(1)
+                yield dut.phy.sink.data.eq(word)
+                yield
+                while (yield dut.phy.sink.ready) == 0:
+                    yield
+                yield dut.phy.sink.valid.eq(0)
+
+        def ftdi_side():
+            yield pads.rxf_n.eq(1)
+            yield pads.txe_n.eq(0)
+            tx_glitch_done = False
+            read_window    = 0
+            for _ in range(1600):
+                yield
+                wr_n = (yield pads.wr_n)
+                txe_n = (yield pads.txe_n)
+                data = (yield pads.data)
+                if wr_n == 0 and txe_n == 0:
+                    captured.append(data)
+
+                txe_next = 0
+                rxf_next = 1
+                if len(captured) == 6 and not tx_glitch_done:
+                    # Withdraw TXE# for exactly one USB cycle and request a read.
+                    txe_next = 1
+                    tx_glitch_done = True
+                    read_window    = 12
+                if read_window:
+                    rxf_next = 0
+                    read_window -= 1
+
+                yield pads.txe_n.eq(txe_next)
+                yield pads.rxf_n.eq(rxf_next)
+                if len(captured) == len(payload):
+                    return
+            self.fail("synchronous FT245 mixed write/read burst stalled")
+
+        self._run(dut, {
+            "sys" : [producer()],
+            "usb" : [ftdi_side()],
+        })
+        self.assertEqual(captured, payload)
+
 
 if __name__ == "__main__":
     unittest.main()
