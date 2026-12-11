@@ -151,6 +151,12 @@ Bank `sdcard_block2mem`.
 | `dma_loop` | `0x0060` | 1 | rw | DMA Writer loop enable. Reset `0x0`. |
 | `dma_offset` | `0x0064` | 32 | ro | DMA Writer current transfer offset. |
 | `dma_error` | `0x0068` | 1 | ro | DMA Writer rejected a non-word-aligned base or length. Cleared when disabled. |
+| `tracker_clear` | `0x006c` | 1 | rw | Write 1 to clear the block tracker state. Reset `0x0`. |
+| `tracker_active` | `0x0070` | 1 | ro | The block tracker currently holds block state. |
+| `block_accepted` | `0x0074` | 10 | ro | Bytes of the visible block accepted from the card side. |
+| `block_confirmed` | `0x0078` | 10 | ro | Bytes of the visible block confirmed written by the external memory, clamped to the accepted range so a partial-word tail is not over-counted. |
+| `block_phys_` `words` | `0x007c` | 10 | ro | Physical bus words written back for the visible block. |
+| `block_status` | `0x0080` | 4 | ro | Block status: bit0 complete (the card sent the block end), bit1 written (the whole block confirmed by memory), bit2 discarded (the block ended before its configured size or was stopped with nothing saved), bit3 pending (bytes accepted but not yet confirmed by memory). |
 
 ## Mem2block DMA {#reg-sdcard-mem2block}
 
@@ -164,13 +170,13 @@ Bank `sdcard_mem2block`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `dma_base` | `0x006c` | 64 | rw | DMA Reader base address. Reset `0x0`. |
-| `dma_length` | `0x0074` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
-| `dma_enable` | `0x0078` | 1 | rw | DMA Reader enable. Reset `0x0`. |
-| `dma_done` | `0x007c` | 1 | ro | DMA Reader transfer done. |
-| `dma_loop` | `0x0080` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
-| `dma_offset` | `0x0084` | 32 | ro | DMA Reader current transfer offset. |
-| `dma_error` | `0x0088` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_base` | `0x0084` | 64 | rw | DMA Reader base address. Reset `0x0`. |
+| `dma_length` | `0x008c` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
+| `dma_enable` | `0x0090` | 1 | rw | DMA Reader enable. Reset `0x0`. |
+| `dma_done` | `0x0094` | 1 | ro | DMA Reader transfer done. |
+| `dma_loop` | `0x0098` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
+| `dma_offset` | `0x009c` | 32 | ro | DMA Reader current transfer offset. |
+| `dma_error` | `0x00a0` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
 
 ## Events and interrupt {#reg-sdcard-ev}
 
@@ -191,9 +197,9 @@ Bank `sdcard_ev`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `status` | `0x008c` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
-| `pending` | `0x0090` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
-| `enable` | `0x0094` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
+| `status` | `0x00a4` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
+| `pending` | `0x00a8` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
+| `enable` | `0x00ac` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
 
 Fields of `status`:
 

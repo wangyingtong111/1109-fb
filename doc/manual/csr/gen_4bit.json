@@ -69,6 +69,60 @@
     "offset": 104,
     "reset": null,
     "size": 1
+   },
+   {
+    "access": "rw",
+    "description": "Write 1 to clear the block tracker state.",
+    "fields": [],
+    "name": "tracker_clear",
+    "offset": 108,
+    "reset": 0,
+    "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "The block tracker currently holds block state.",
+    "fields": [],
+    "name": "tracker_active",
+    "offset": 112,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "Bytes of the visible block accepted from the card side.",
+    "fields": [],
+    "name": "block_accepted",
+    "offset": 116,
+    "reset": null,
+    "size": 10
+   },
+   {
+    "access": "ro",
+    "description": "Bytes of the visible block confirmed written by the external memory, clamped to the accepted range so a partial-word tail is not over-counted.",
+    "fields": [],
+    "name": "block_confirmed",
+    "offset": 120,
+    "reset": null,
+    "size": 10
+   },
+   {
+    "access": "ro",
+    "description": "Physical bus words written back for the visible block.",
+    "fields": [],
+    "name": "block_phys_words",
+    "offset": 124,
+    "reset": null,
+    "size": 10
+   },
+   {
+    "access": "ro",
+    "description": "Block status: bit0 complete (the card sent the block end), bit1 written (the whole block confirmed by memory), bit2 discarded (the block ended before its configured size or was stopped with nothing saved), bit3 pending (bytes accepted but not yet confirmed by memory).",
+    "fields": [],
+    "name": "block_status",
+    "offset": 128,
+    "reset": null,
+    "size": 4
    }
   ],
   "sdcard_core": [
@@ -291,7 +345,7 @@
      }
     ],
     "name": "status",
-    "offset": 140,
+    "offset": 164,
     "reset": null,
     "size": 5
    },
@@ -341,7 +395,7 @@
      }
     ],
     "name": "pending",
-    "offset": 144,
+    "offset": 168,
     "reset": null,
     "size": 5
    },
@@ -391,7 +445,7 @@
      }
     ],
     "name": "enable",
-    "offset": 148,
+    "offset": 172,
     "reset": 0,
     "size": 5
    }
@@ -402,7 +456,7 @@
     "description": "DMA Reader base address.",
     "fields": [],
     "name": "dma_base",
-    "offset": 108,
+    "offset": 132,
     "reset": 0,
     "size": 64
    },
@@ -411,7 +465,7 @@
     "description": "DMA Reader transfer length in bytes.",
     "fields": [],
     "name": "dma_length",
-    "offset": 116,
+    "offset": 140,
     "reset": 0,
     "size": 32
    },
@@ -420,7 +474,7 @@
     "description": "DMA Reader enable.",
     "fields": [],
     "name": "dma_enable",
-    "offset": 120,
+    "offset": 144,
     "reset": 0,
     "size": 1
    },
@@ -429,7 +483,7 @@
     "description": "DMA Reader transfer done.",
     "fields": [],
     "name": "dma_done",
-    "offset": 124,
+    "offset": 148,
     "reset": null,
     "size": 1
    },
@@ -438,7 +492,7 @@
     "description": "DMA Reader loop enable.",
     "fields": [],
     "name": "dma_loop",
-    "offset": 128,
+    "offset": 152,
     "reset": 0,
     "size": 1
    },
@@ -447,7 +501,7 @@
     "description": "DMA Reader current transfer offset.",
     "fields": [],
     "name": "dma_offset",
-    "offset": 132,
+    "offset": 156,
     "reset": null,
     "size": 32
    },
@@ -456,7 +510,7 @@
     "description": "DMA Reader rejected a non-word-aligned base or length. Cleared when disabled.",
     "fields": [],
     "name": "dma_error",
-    "offset": 136,
+    "offset": 160,
     "reset": null,
     "size": 1
    }

@@ -48,6 +48,42 @@ stops accepting words once done; the FIFO fills, the core stops, and the PHY sto
 until the DMA is disabled. Disabling the DMA resets the FIFO and the converter: the bytes left in
 them, a partial bus word included, are dropped.
 
+### Block acceptance vs. memory confirmation {#dma-block2mem-tracker}
+
+A byte accepted from the card is not a byte the external memory has saved: the FIFO and the width
+converter can hold a block (or part of it) for many cycles before its words are accepted by the
+memory. Block2mem tracks the two ranges independently, block by block, in a small block tracker.
+It keeps two block slots as a queue: the slot receiving the card stream and the previous block,
+whose write-back may still be in flight. Each slot has its own accepted range, confirmed range,
+physical word count and terminal state.
+
+The tracker counts every byte the card side really hands over (the FIFO handshake while enabled)
+and every bus word the memory acknowledges. Its registers are *not* cleared by `enable`: disabling
+the DMA freezes the state instead, so a read after disable still tells the saved (confirmed) range
+apart from the old, not-yet-saved part. The FIFO and the converter are flushed as above, and the
+tracker retires the open slots so the words that flush drops (or that arrive late) are never
+credited to a later block; a confirmation that lands in the disable cycle itself still keeps its
+block. A new block starts in another slot with freshly armed counters, so bytes the old block never
+accepted cannot enter it.
+
+A block reads as written only when its whole size has been confirmed by memory; a block that ends
+before its full size is reported as discarded instead. A block stopped by a disable with some bytes
+accepted and not all of them confirmed is reported as pending, which is distinct from a discard.
+The last word of a short block still produces one physical bus write, counted separately in the
+physical word register, so the accepted byte boundary and the physical write-back boundary stay
+distinct at both bus widths. The tracker only observes the stream handshakes and adds no wait
+states: with continuous acknowledgements the DMA keeps its one-word-per-acknowledgement rate, and
+`done` rises within two cycles of the final memory acknowledgement.
+
+| Register | Size | Content |
+|------------|------|------------------------------------------------------------------|
+| `block_accepted` | block size width | Bytes of the visible block accepted from the card |
+| `block_confirmed` | block size width | Bytes confirmed by the memory, clamped to the accepted range |
+| `block_phys_words` | block size width | Physical bus words written back for the visible block |
+| `block_status` | 4 | bit0 complete, bit1 written, bit2 discarded, bit3 pending |
+| `tracker_active` | 1 | The tracker currently holds block state |
+| `tracker_clear` | 1 | Write 1 to clear the tracker (the DMA may stay enabled) |
+
 ## Mem2block {#dma-mem2block}
 
 Mem2block starts reading memory as soon as its DMA is enabled, before the write command is sent.
