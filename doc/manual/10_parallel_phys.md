@@ -310,6 +310,20 @@ terminate character, whose lane gives the byte enables of the last word.
 The receiver does not decode XGMII error characters: its `error` output is always 0, so an
 errored frame reaches the MAC, whose FCS check catches it.
 
+**Physical boundary readback.** The aligner normalizes both legal SOP columns to lane 0, so the
+stream alone cannot report whether a frame really started in physical column 0 or 4.
+`LiteEthPHYXGMIIRX` therefore instantiates `LiteEthPHYXGMIIRXBoundaryObserver`, a passive tap on
+the raw `rx_ctl`/`rx_data` pads. Its `boundary` record holds the last committed frame:
+`start_slot` (`0` or `4`), `start_slot_index` (`0` or `1`), `end_column`,
+`last_valid_column`, `byte_count`, `count`, `valid`, `done` and `error`. `boundary_live` reports
+the finite context of the frame currently in flight, while `boundary_events` and
+`boundary_diagnostics` report aborted frames, orphan ENDs, unknown controls and slot-order
+mismatches. Control qualification is evaluated before character values, so payload bytes equal to
+`0xFB`, `0xFD` or `0x07` are counted as data. When an END and the next legal SOP occur in the
+same word, the old result is committed and the successor context starts in the same clock update.
+The observer adds no payload buffer and is outside the aligner/data path; pass
+`with_boundary_observer=False` to omit it and retain the original timing exactly.
+
 With `model=True`, both clock domains run from sys, for the LiteX XGMII simulation model. The
 PHY clock module has a `reset` register, but this register does not reset the clock domains.
 
@@ -411,7 +425,7 @@ exchanges bare frames. [Simulation and verification](#simulation) shows how to r
 | `phy/parallel/gmii.py` | `LiteEthPHYGMII` |
 | `phy/parallel/gmii_mii.py` | `LiteEthPHYGMIIMII`, mode detection |
 | `phy/parallel/rgmii/` | One file per family: S6, S7, US, ECP5, GW5, Trion, Titanium, Agilex |
-| `phy/parallel/xgmii.py` | `LiteEthPHYXGMII`, deficit idle count, receive aligner |
+| `phy/parallel/xgmii.py` | `LiteEthPHYXGMII`, deficit idle count, receive aligner, physical slot boundary observer |
 | `phy/serial/baset.py` | `LiteEthPHY10BASET` |
 | `phy/simulation/model.py` | `LiteEthPHYModel` |
 

@@ -453,6 +453,260 @@ class LiteEthPHYXGMIITX(LiteXModule):
             )
         )
 
+# LiteEth PHY XGMII RX Physical Boundary Observer --------------------------------------------------
+
+class LiteEthPHYXGMIIRXBoundaryObserver(LiteXModule):
+    """Physical-slot boundary readback for a raw 64-bit XGMII RX bus.
+
+    The normal RX aligner moves both legal start positions (physical columns 0
+    and 4) to column 0 before producing the compact stream.  That is correct for
+    the payload path, but it removes the physical slot information needed by
+    engineering observation.  This observer taps the raw ``ctl``/``data`` bus
+    and records, for every frame actually delimited by XGMII controls:
+
+    - ``readback.start_slot``: raw SOP column (``0`` or ``4``);
+    - ``readback.end_column``: column containing the END control;
+    - ``readback.last_valid_column``: last data column before that END;
+    - ``readback.byte_count``: bytes represented on the normal PHY output
+      (the SOP replaces the first preamble byte, so it counts one reconstructed
+      byte plus every non-control lane following the SOP);
+    - ``readback.count``/``done``: committed result counter and one-cycle pulse.
+
+    Control qualification is checked before the character value.  Thus a data
+    byte whose value equals ``0xFB``, ``0xFD`` or ``0x07`` remains payload.
+    A frame that is still in flight owns only the small ``live`` context; the
+    last committed ``readback`` stays stable while an incomplete frame is being
+    received or discarded.  The observer has no payload buffer and does not
+    feed back into the RX data path.
+    """
+
+    @staticmethod
+    def _lowest_lane(flags):
+        lane = 0
+        for i in reversed(range(len(flags))):
+            lane = Mux(flags[i], i, lane)
+        return lane
+
+    @staticmethod
+    def _highest_lane(flags):
+        lane = 0
+        for i in range(len(flags)):
+            lane = Mux(flags[i], i, lane)
+        return lane
+
+    def __init__(self, ctl, data):
+        # Raw physical XGMII interface, in the RX clock domain.
+        self.ctl  = ctl
+        self.data = data
+
+        # Last committed frame.  ``valid`` remains set after the first accepted
+        # frame; a new completion atomically replaces the snapshot and pulses
+        # ``done`` for one cycle.
+        self.readback = readback = Record([
+            ("valid",              1),
+            ("done",               1),
+            ("count",              32),
+            ("start_slot",         3), # Raw SOP column: 0 or 4.
+            ("start_slot_index",   2), # Slot index: 0 for column 0, 1 for column 4.
+            ("end_column",         3), # Raw column carrying XGMII_END.
+            ("last_valid_column",  3), # Last data column before XGMII_END.
+            ("byte_count",         32),
+            ("error",              1),
+        ])
+
+        # Finite state for the frame currently on the physical bus.
+        self.live = live = Record([
+            ("active",             1),
+            ("start_slot",         3),
+            ("start_slot_index",   2),
+            ("last_valid_column",  3),
+            ("byte_count",         32),
+        ])
+
+        # One-cycle diagnostic events.
+        self.events = events = Record([
+            ("aborted",            1), # New SOP while a previous frame had no END.
+            ("orphan_end",         1), # END without a tracked SOP.
+            ("invalid_control",    1), # Unrecognized control lane.
+            ("mismatch",           1), # Illegal SOP slot or impossible event order.
+        ])
+
+        # Counters are the only history kept by this extension.
+        self.diagnostics = diagnostics = Record([
+            ("aborted_count",      32),
+            ("orphan_end_count",   32),
+            ("invalid_control_count", 32),
+            ("mismatch_count",     32),
+        ])
+
+        self.frame_error = frame_error = Signal()
+
+        lane_data = [data[8*i:8*(i+1)] for i in range(8)]
+        is_start = [ctl[i] & (lane_data[i] == XGMII_START) for i in range(8)]
+        is_end   = [ctl[i] & (lane_data[i] == XGMII_END)   for i in range(8)]
+
+        # XGMII permits SOP only on columns 0 and 4 of a 64-bit word.
+        sop_legal = [is_start[i] & ((i == 0) | (i == 4)) for i in range(8)]
+        sop_found = sop_legal[0] | sop_legal[4]
+        sop_lane  = Signal(3)
+        self.comb += sop_lane.eq(Mux(sop_legal[0], 0, Mux(sop_legal[4], 4, 0)))
+        sop_index = Signal(2)
+        self.comb += sop_index.eq(Mux(sop_legal[0], 0, Mux(sop_legal[4], 1, 0)))
+
+        eop_found = reduce(lambda a, b: a | b, is_end)
+        eop_lane  = Signal(3)
+        self.comb += eop_lane.eq(self._lowest_lane(is_end))
+
+        # Every non-control lane is ordinary payload, independently of its value.
+        # Build explicit byte masks and use LiteX's popcount helper: summing
+        # the individual one-bit operator expressions directly can infer the
+        # wrong arithmetic tree in Migen.
+        word_data       = [~ctl[i] for i in range(8)]
+        word_data_mask  = Signal(8)
+        word_data_last  = Signal(3)
+        self.comb += [
+            word_data_mask.eq(Cat(*word_data)),
+            word_data_last.eq(self._highest_lane(word_data)),
+        ]
+        word_data_found = word_data_mask != 0
+        word_data_bytes = stream.byte_count(word_data_mask)
+
+        # In an END word, only data columns preceding the END belong to the
+        # frame being completed.  If END is in column 0, the last valid column
+        # was in the preceding interface word and is retained in ``live``.
+        old_tail       = [word_data[i] & (i < eop_lane) for i in range(8)]
+        old_tail_mask  = Signal(8)
+        old_tail_last  = Signal(3)
+        self.comb += [
+            old_tail_mask.eq(Cat(*old_tail)),
+            old_tail_last.eq(self._highest_lane(old_tail)),
+        ]
+        old_tail_found = old_tail_mask != 0
+        old_tail_bytes = stream.byte_count(old_tail_mask)
+        last_before_end = Signal(3)
+        self.comb += last_before_end.eq(
+            Mux(old_tail_found, old_tail_last, live.last_valid_column)
+        )
+
+        # A SOP replaces the first preamble byte.  Data after the SOP in the
+        # same word belongs to the newly started frame.  This also handles a
+        # word containing the previous END in a lower column and the next SOP
+        # in column 4 without confusing the two frames.
+        new_head       = [word_data[i] & (i > sop_lane) for i in range(8)]
+        new_head_mask  = Signal(8)
+        new_head_last  = Signal(3)
+        self.comb += [
+            new_head_mask.eq(Cat(*new_head)),
+            new_head_last.eq(self._highest_lane(new_head)),
+        ]
+        new_head_found = new_head_mask != 0
+        new_head_bytes = stream.byte_count(new_head_mask)
+
+        unknown_control = reduce(lambda a, b: a | b, [
+            ctl[i] &
+            (lane_data[i] != XGMII_IDLE) &
+            (lane_data[i] != XGMII_START) &
+            (lane_data[i] != XGMII_END)
+            for i in range(8)
+        ])
+        illegal_start = reduce(lambda a, b: a | b, [
+            is_start[i] & ((i != 0) & (i != 4)) for i in range(8)
+        ])
+        invalid_control_found = unknown_control | illegal_start
+
+        # A legal tail followed by a legal successor in the same word has
+        # eop_column < sop_column.  The reverse order is not a legal XGMII
+        # boundary sequence and is reported as a mismatch.
+        ordering_mismatch = sop_found & eop_found & (sop_lane < eop_lane)
+        mismatch_found    = illegal_start | ordering_mismatch
+
+        abort_event  = live.active & sop_found & ~eop_found
+        orphan_event = ~live.active & eop_found & ~sop_found
+
+        self.sync += [
+            readback.done.eq(0),
+            events.aborted.eq(0),
+            events.orphan_end.eq(0),
+            events.invalid_control.eq(0),
+            events.mismatch.eq(0),
+
+            If(abort_event,
+                events.aborted.eq(1),
+                diagnostics.aborted_count.eq(diagnostics.aborted_count + 1),
+            ),
+            If(orphan_event,
+                events.orphan_end.eq(1),
+                diagnostics.orphan_end_count.eq(diagnostics.orphan_end_count + 1),
+            ),
+            If(invalid_control_found,
+                events.invalid_control.eq(1),
+                diagnostics.invalid_control_count.eq(
+                    diagnostics.invalid_control_count + 1
+                ),
+            ),
+            If(mismatch_found,
+                events.mismatch.eq(1),
+                diagnostics.mismatch_count.eq(diagnostics.mismatch_count + 1),
+            ),
+        ]
+
+        # Commit/start/update state.  The complete-old and start-new actions are
+        # in the same synchronous update when both markers occur in one word.
+        self.sync += [
+            If(live.active & eop_found,
+                # Commit the frame that just reached its END control.
+                readback.valid.eq(1),
+                readback.done.eq(1),
+                readback.count.eq(readback.count + 1),
+                readback.start_slot.eq(live.start_slot),
+                readback.start_slot_index.eq(live.start_slot_index),
+                readback.end_column.eq(eop_lane),
+                readback.last_valid_column.eq(last_before_end),
+                readback.byte_count.eq(live.byte_count + old_tail_bytes),
+                readback.error.eq(
+                    frame_error | invalid_control_found | ordering_mismatch
+                ),
+
+                If(sop_found,
+                    # The successor starts in this same beat; its context is
+                    # independent of the committed previous-frame snapshot.
+                    live.active.eq(1),
+                    live.start_slot.eq(sop_lane),
+                    live.start_slot_index.eq(sop_index),
+                    live.last_valid_column.eq(new_head_last),
+                    live.byte_count.eq(1 + new_head_bytes),
+                    frame_error.eq(invalid_control_found | ordering_mismatch),
+                ).Else(
+                    live.active.eq(0),
+                    frame_error.eq(0),
+                ),
+            ).Elif(sop_found,
+                # A SOP without an END closes an incomplete in-flight frame.
+                # The previous committed readback is intentionally not cleared.
+                live.active.eq(1),
+                live.start_slot.eq(sop_lane),
+                live.start_slot_index.eq(sop_index),
+                live.last_valid_column.eq(new_head_last),
+                live.byte_count.eq(1 + new_head_bytes),
+                frame_error.eq(invalid_control_found | ordering_mismatch),
+            ).Elif(eop_found,
+                # Orphan END: do not manufacture a frame or count a control
+                # column as payload.
+                live.active.eq(0),
+                frame_error.eq(0),
+            ).Else(
+                If(live.active,
+                    If(word_data_found,
+                        live.byte_count.eq(live.byte_count + word_data_bytes),
+                        live.last_valid_column.eq(word_data_last),
+                    ),
+                    If(invalid_control_found,
+                        frame_error.eq(1),
+                    ),
+                ),
+            ),
+        ]
+
 # LiteEth PHY XGMII RX Aligner ---------------------------------------------------------------------
 
 class LiteEthPHYXGMIIRXAligner(LiteXModule):
@@ -508,13 +762,31 @@ class LiteEthPHYXGMIIRXAligner(LiteXModule):
 # LiteEth PHY XGMII RX -----------------------------------------------------------------------------
 
 class LiteEthPHYXGMIIRX(LiteXModule):
-    def __init__(self, pads, dw, with_pipelining=False):
+    def __init__(self, pads, dw, with_pipelining=False, with_boundary_observer=True):
         # Enforce 64-bit data path
         assert dw == 64
 
         # Source we need to feed data into. We assume the sink is always ready,
         # given we can't really pause an incoming XGMII transfer.
         self.source = source = stream.Endpoint(eth_phy_description(dw))
+
+        # Independent physical-slot readback.  It is a passive tap on the raw
+        # pads and is not in the aligner/end-detection/data path, so disabling
+        # it or leaving it enabled does not change the original RX timing.
+        if with_boundary_observer:
+            self.boundary_observer = LiteEthPHYXGMIIRXBoundaryObserver(
+                pads.rx_ctl, pads.rx_data
+            )
+            self.boundary             = self.boundary_observer.readback
+            self.boundary_live        = self.boundary_observer.live
+            self.boundary_events      = self.boundary_observer.events
+            self.boundary_diagnostics = self.boundary_observer.diagnostics
+        else:
+            self.boundary_observer = None
+            self.boundary           = None
+            self.boundary_live      = None
+            self.boundary_events    = None
+            self.boundary_diagnostics = None
 
         # As per IEEE802.3-2018, section eight, 126.3.2.2.10 Start, the XGMII
         # start control character is only valid on the first octet of a 32-bit
@@ -663,7 +935,8 @@ class LiteEthPHYXGMII(LiteXModule):
     dw          = 8
     tx_clk_freq = 156.25e6
     rx_clk_freq = 156.25e6
-    def __init__(self, clock_pads, pads, model=False, dw=64, with_hw_init_reset=True, dic=True):
+    def __init__(self, clock_pads, pads, model=False, dw=64, with_hw_init_reset=True,
+                 dic=True, with_boundary_observer=True):
         self.dw = dw
         self.cd_eth_tx, self.cd_eth_rx = "eth_tx", "eth_rx"
         self.integrated_ifg_inserter = True
@@ -674,7 +947,12 @@ class LiteEthPHYXGMII(LiteXModule):
             dic  = dic,
         ))
         self.rx = ClockDomainsRenamer(self.cd_eth_rx)(LiteEthPHYXGMIIRX(
-            pads = pads,
-            dw   = self.dw,
+            pads                     = pads,
+            dw                       = self.dw,
+            with_boundary_observer   = with_boundary_observer,
         ))
         self.sink, self.source = self.tx.sink, self.rx.source
+        self.boundary             = self.rx.boundary
+        self.boundary_live        = self.rx.boundary_live
+        self.boundary_events      = self.rx.boundary_events
+        self.boundary_diagnostics = self.rx.boundary_diagnostics
