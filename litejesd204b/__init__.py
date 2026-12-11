@@ -21,7 +21,7 @@ warnings.warn(
 
 __path__ = [] # Namespace-less: every submodule is resolved through the aliases below.
 
-for _name in ["common", "core", "core_204c", "link", "link_204c", "transport"]:
+for _name in ["common", "core", "core_204c", "link", "link_204c", "transport", "sample_width"]:
     _module = importlib.import_module("litejesd204." + _name)
     sys.modules["litejesd204b." + _name] = _module
     globals()[_name] = _module

@@ -21,6 +21,7 @@ from litejesd204.transport import LiteJESD204BTransportTX, LiteJESD204BTransport
 from litejesd204.transport import LiteJESD204BSTPLGenerator, LiteJESD204BSTPLChecker
 from litejesd204.transport import lane_data_width_error
 from litejesd204.link import LiteJESD204BLinkTX, LiteJESD204BLinkRX
+from litejesd204.sample_width import SampleWidthSwitch, interpret_sample
 
 # PHY Clock Domains --------------------------------------------------------------------------------
 
