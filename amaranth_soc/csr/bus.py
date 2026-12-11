@@ -2,7 +2,7 @@ from collections import defaultdict
 from amaranth import *
 from amaranth.lib import enum, wiring
 from amaranth.lib.wiring import In, Out, flipped
-from amaranth.utils import ceil_log2
+from amaranth.utils import ceil_log2, exact_log2
 
 from ..memory import MemoryMap
 
@@ -540,6 +540,23 @@ class Multiplexer(wiring.Component):
         self._r_shadow.prepare()
         self._w_shadow.prepare()
 
+        # An optional sideband attached by a coherent Wishbone CSR bridge. It requests a
+        # parallel read of the CSR chunks that occupy the selected lanes of one wide word.
+        coherent_read = getattr(self.bus, "_amaranth_soc_coherent_read", None)
+        coherent_strobe = {}
+        if coherent_read is not None:
+            coherent_lane_count = len(coherent_read.mask)
+            coherent_lane_bits  = exact_log2(coherent_lane_count)
+            for reg, reg_name, (reg_start, reg_end) in self.bus.memory_map.resources():
+                if not reg.element.access.readable():
+                    continue
+                coherent_selected = 0
+                for lane in range(coherent_lane_count):
+                    lane_addr = Cat(Const(lane, coherent_lane_bits), coherent_read.address)
+                    in_range  = (lane_addr >= reg_start) & (lane_addr < reg_end)
+                    coherent_selected |= coherent_read.mask[lane] & in_range
+                coherent_strobe[id(reg)] = coherent_read.request & coherent_selected
+
         # Instead of a straightforward multiplexer for reads, use an address comparator for each
         # shadow register chunk, AND the comparator output with the chunk contents, and OR all of
         # those together. If the toolchain doesn't already synthesize multiplexer trees this way,
@@ -562,7 +579,7 @@ class Multiplexer(wiring.Component):
                     reg_r_data = reg.element.r_data.word_select(reg_offset, self.bus.data_width)
 
                     with m.Case(chunk_addr):
-                        if chunk_addr == reg_range.start:
+                        if chunk_addr == reg_range.start and coherent_read is None:
                             m.d.comb += reg.element.r_stb.eq(self.bus.r_stb)
                         # Delay by 1 cycle, allowing reads to be pipelined.
                         m.d.sync += r_chunk.r_en.eq(self.bus.r_stb)
@@ -577,6 +594,17 @@ class Multiplexer(wiring.Component):
             r_data_fanin |= Mux(r_chunk.r_en, r_chunk.data, 0)
 
         m.d.comb += self.bus.r_data.eq(r_data_fanin)
+
+        if coherent_read is not None:
+            # The coherent bridge samples peripheral data directly at one edge and uses this
+            # driver only to deliver one read strobe per selected resource when the wide
+            # transaction is acknowledged. The ordinary decoded CSR read remains available.
+            for reg, _, (reg_start, _) in self.bus.memory_map.resources():
+                if not reg.element.access.readable():
+                    continue
+                ordinary_r_stb = self.bus.r_stb & (self.bus.addr == reg_start)
+                m.d.comb += reg.element.r_stb.eq(
+                    ordinary_r_stb | coherent_strobe[id(reg)])
 
         for chunk_offset, w_chunk in self._w_shadow.chunks():
             with m.Switch(self.bus.addr):
