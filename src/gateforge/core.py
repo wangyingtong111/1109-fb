@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from enum import Enum, auto
 from io import TextIOBase
+import itertools
 import threading
 from typing import Any, Generator, Generic, Iterable, Iterator, List, Optional, Self, Sequence, \
     Tuple, Type, TypeVar
@@ -2301,6 +2302,9 @@ class AssignmentStatement(Statement):
     isProceduralBlock: bool
     isInitialBlock: bool
     isCombinationalBlock: bool
+    # Dynamic (variable-index) bit-selects encountered on the LHS, outermost first. Empty for a
+    # fully constant target. Only non-procedural continuous assignments are expanded.
+    dynamicSlices: List["SliceExpr"]
 
 
     def __init__(self, lhs: Expression, rhs: RawExpression, *, isBlocking: bool, frameDepth: int):
@@ -2317,6 +2321,14 @@ class AssignmentStatement(Statement):
         lhs._Wire(True, frameDepth + 1)
         rhs._Wire(False, frameDepth + 1)
         lhs._Assign(None, frameDepth + 1)
+
+        # A variable (dynamic) index on the LHS of a continuous assignment is not legal Verilog for
+        # many toolchains (e.g. Icarus Verilog rejects it during elaboration and Yosys has only
+        # limited support). Procedural assignments support variable bit-select natively and are left
+        # untouched.
+        self.dynamicSlices = list()
+        if not self.isProceduralBlock:
+            self.dynamicSlices = _GetDynamicLhsSlices(self.lhs)
 
         if self.isProceduralBlock:
             if not self.isBlocking and not self.isCombinationalBlock:
@@ -2342,17 +2354,118 @@ class AssignmentStatement(Statement):
 
 
     def Render(self, ctx: RenderCtx):
+        if self.isProceduralBlock or len(self.dynamicSlices) == 0:
+            self._RenderSingle(ctx, self.lhs, self.rhs)
+            return
+        self._RenderDynamicContinuous(ctx)
+
+
+    def _RenderSingle(self, ctx: RenderCtx, lhs: Expression, rhs: Expression):
         if self.isProceduralBlock:
             op = "=" if self.isBlocking or self.isInitialBlock or self.isCombinationalBlock else "<="
-            self.lhs.Render(ctx)
+            lhs.Render(ctx)
             ctx.Write(f" {op} ")
-            self.rhs.Render(ctx)
+            rhs.Render(ctx)
         else:
             ctx.Write("assign ")
-            self.lhs.Render(ctx)
+            lhs.Render(ctx)
             ctx.Write(" = ")
-            self.rhs.Render(ctx)
+            rhs.Render(ctx)
         ctx.Write(";")
+
+
+    def _RenderDynamicContinuous(self, ctx: RenderCtx):
+        """Expand a continuous assignment with a dynamic LHS bit-select into one constant-index
+        continuous assignment per reachable position.
+
+        Only the position addressed by the live selector is driven, every other legal position is
+        left undriven (high-impedance). Selector values outside the declared range never enable a
+        driver, so no bit is driven outside of the valid range.
+        """
+        # Width of a single driven element. The LHS width already reflects every indexing
+        # dimension, including constant selects surrounding or following the dynamic ones.
+        leafWidth = self.lhs.vectorSize
+        undriven = Const(f"{leafWidth}'bz", frameDepth=1)
+
+        # Enumerate the Cartesian product of all legal index values, outermost select first.
+        indexSets = [
+            list(Dimensions.EnumerateIndices(s.arg.dims._GetOutermostDimension()))
+            for s in self.dynamicSlices
+        ]
+
+        isFirst = True
+        for indices in itertools.product(*indexSets):
+            indexByNode = {id(s): i for s, i in zip(self.dynamicSlices, indices)}
+
+            conditions: List[Expression] = list()
+            for s, i in zip(self.dynamicSlices, indices):
+                conditions.append(ComparisonExpr("==", s.index, Const(i, frameDepth=1), frameDepth=1))
+            condition = conditions[0]
+            for c in conditions[1:]:
+                condition = ArithmeticExpr("&", (condition, c), frameDepth=1)
+
+            rhs = ConditionalExpr(condition, self.rhs, undriven, frameDepth=1)
+
+            if not isFirst:
+                ctx.Write("\n")
+                ctx.WriteIndent(self.indent)
+            isFirst = False
+            ctx.Write("assign ")
+            _RenderLhsWithIndices(self.lhs, indexByNode, ctx)
+            ctx.Write(" = ")
+            rhs.Render(ctx)
+            ctx.Write(";")
+
+
+def _GetDynamicLhsSlices(e: Expression) -> List["SliceExpr"]:
+    """Collect dynamic (variable-index) bit-selects on an assignment target, outermost first.
+
+    Reject dynamic indexing into a concatenation target, which cannot be expressed as a set of
+    legal constant-index continuous assignments. Constant-indexed concatenation targets remain
+    supported and are left untouched.
+    """
+    result: List[SliceExpr] = list()
+    _CollectDynamicLhsSlices(e, result)
+    if len(result) > 0 and _TargetContainsConcat(e):
+        raise ParseException(
+            "Dynamic bit-select is not supported within a concatenation assignment target")
+    return result
+
+
+def _CollectDynamicLhsSlices(e: Expression, result: List["SliceExpr"]):
+    if isinstance(e, SliceExpr):
+        if isinstance(e.index, Expression):
+            result.append(e)
+        _CollectDynamicLhsSlices(e.arg, result)
+    elif isinstance(e, ConcatExpr):
+        for arg in e.args:
+            _CollectDynamicLhsSlices(arg, result)
+
+
+def _TargetContainsConcat(e: Expression) -> bool:
+    if isinstance(e, ConcatExpr):
+        return True
+    if isinstance(e, SliceExpr):
+        return _TargetContainsConcat(e.arg)
+    return False
+
+
+def _RenderLhsWithIndices(e: Expression, indexByNode: dict, ctx: RenderCtx):
+    """Render assignment target, substituting each dynamic select with its enumerated constant.
+    """
+    if isinstance(e, SliceExpr):
+        # Arithmetic expression cannot be sliced in Verilog, enclose in curly braces.
+        _RenderLhsWithIndices(e.arg, indexByNode, ctx)
+        ctx.Write("[")
+        if isinstance(e.index, Expression):
+            ctx.Write(str(indexByNode[id(e)]))
+        elif isinstance(e.index, int):
+            ctx.Write(str(e.index))
+        else:
+            ctx.Write(Dimensions.StrDimension(e.index, False))
+        ctx.Write("]")
+        return
+    e.RenderNested(ctx, True)
 
 
 class IfContext:

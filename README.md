@@ -243,6 +243,36 @@ array_element = arr[index]  # Verilog: arr[index]
 
 Dynamic slicing is not supported (tools like Verilator do not support this case).
 
+A dynamic single-bit selection on the **right-hand side** is rendered verbatim. Using a dynamic
+selection on the **left-hand side of a continuous assignment** is not legal Verilog for many
+toolchains (for example Icarus Verilog rejects a variable bit-select on a continuous assignment LHS
+during elaboration). The compiler therefore expands such an assignment into one constant-index
+continuous assignment per reachable position. Only the position addressed by the live selector is
+driven; every other legal position is left high-impedant (`z`), and selector values outside the
+declared range never enable a driver:
+
+```python
+out[selector] <<= value
+# is expanded, for an 8-bit `out`, into:
+# assign out[0] = (selector == 0) ? value : 1'bz;
+# ...
+# assign out[7] = (selector == 7) ? value : 1'bz;
+```
+
+The set of enumerated positions always matches the actual net declaration (its size, index range
+and endianness), so the generated wiring has an explicit cause-and-effect relation with the real
+signal and never drives an out-of-range or unconnected position. Input-facing (RHS) and
+output-facing (LHS) dynamic selects are handled independently; multiple instances with different
+directions and selectors coexist without interfering. Dynamic bit-selects used inside procedural
+blocks (`always`/`always_ff`/`always_comb`) are legal Verilog and are emitted unchanged. Constant
+slices and connections that do not use a dynamic select are also unaffected.
+
+> Note: tri-state driving of *unpacked array* elements is not supported by Verilator regardless of
+> whether the index is constant or dynamic (`Unsupported LHS tristate construct: ARRAYSEL`). The
+> expansion above is universally supported for packed vectors (including multi-dimensional packed
+> arrays). For unpacked arrays drive the elements from a procedural block instead.
+
+
 ### Key Rules and Conversions
 
 | Python Operation     | Verilog Equivalent       | Notes                                      |
