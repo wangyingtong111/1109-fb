@@ -31,6 +31,7 @@ python3 -m unittest amlib.stream.generator.PacketListStreamerTest
 
 python3 -m unittest amlib.utils.shiftregister.InputShiftRegisterTest
 python3 -m unittest amlib.utils.shiftregister.OutputShiftRegisterTest
+python3 -m unittest amlib.utils.shiftregister.OutputShiftRegisterHandshakeTest
 python3 -m unittest amlib.utils.cdc.StrobeStretcherTest
 python3 -m unittest amlib.utils.dividingcounter.DividingCounterTest
 python3 -m unittest amlib.utils.edgetopulse.EdgeToPulseTest
