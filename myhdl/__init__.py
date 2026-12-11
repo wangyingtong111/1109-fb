@@ -175,6 +175,9 @@ from .conversion import toVerilog
 from .conversion import toVHDL
 
 from ._tristate import Tristate
+from ._ram import (tracked_ram, make_tracked_ram_signals,
+                   READ_OLD, READ_NEW,
+                   STATUS_NONE, STATUS_READ, STATUS_COLLISION, STATUS_HOLD)
 
 __all__ = ["bin",
            "concat",
@@ -211,5 +214,13 @@ __all__ = ["bin",
            "Tristate",
            "OpenPort",
            "HdlClass",
+           "tracked_ram",
+           "make_tracked_ram_signals",
+           "READ_OLD",
+           "READ_NEW",
+           "STATUS_NONE",
+           "STATUS_READ",
+           "STATUS_COLLISION",
+           "STATUS_HOLD",
            # "hdlinstances",
            ]
