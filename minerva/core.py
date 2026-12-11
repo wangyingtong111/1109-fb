@@ -404,6 +404,7 @@ class Minerva(wiring.Component):
                 self._multiplier.d_ready.eq(self._d.ready),
                 self._multiplier.x_src1 .eq(x_src1),
                 self._multiplier.x_src2 .eq(x_src2),
+                self._multiplier.x_valid.eq(self._x.valid),
                 self._multiplier.x_ready.eq(self._x.ready),
                 self._multiplier.m_ready.eq(self._m.ready),
             ]
