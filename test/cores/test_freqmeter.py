@@ -105,6 +105,62 @@ class TestFreqMeterSampler(unittest.TestCase):
         # Each window must report exactly `per_window` ticks.
         self.assertEqual(seen, [per_window]*nwindows)
 
+    def test_latch_boundary_event_not_dropped(self):
+        # An event landing exactly on the latch cycle must not be dropped: `o` takes the
+        # pre-edge value of `count`, so the boundary delta is carried into the next
+        # window and totals are conserved across windows.
+        dut = _Sampler(width=8)
+
+        def gen():
+            # 5 events, then a 6th event on the latch cycle itself.
+            for n in range(5):
+                yield dut.i.eq(n + 1)
+                yield
+            yield dut.i.eq(6)
+            yield dut.latch.eq(1)
+            yield
+            yield dut.latch.eq(0)
+            yield
+            # The closing window reports the 5 events accumulated before the latch
+            # cycle; the boundary event belongs to the next window.
+            self.assertEqual((yield dut.o), 5)
+            # No new event; the next window must report exactly the carried boundary
+            # event (not 0: it was not dropped, not 2: it is not counted twice).
+            yield dut.latch.eq(1)
+            yield
+            yield dut.latch.eq(0)
+            yield
+            self.assertEqual((yield dut.o), 1)
+        run_simulation(dut, gen())
+
+    def test_valid_reports_completed_window(self):
+        # `valid` must distinguish "no full window completed since reset" from a real
+        # measurement: it stays low before the first latch (where `o` still reads its
+        # reset value, not a previous completion) and sticks high afterwards.
+        dut = _Sampler(width=8)
+
+        def gen():
+            self.assertEqual((yield dut.valid), 0)
+            self.assertEqual((yield dut.o), 0)
+            for n in range(3):
+                yield dut.i.eq(n + 1)
+                yield
+            # Events accumulated but no window completed yet.
+            self.assertEqual((yield dut.valid), 0)
+            yield dut.latch.eq(1)
+            yield
+            yield dut.latch.eq(0)
+            yield
+            self.assertEqual((yield dut.valid), 1)
+            self.assertEqual((yield dut.o), 3)
+            # `valid` sticks on subsequent windows.
+            yield dut.latch.eq(1)
+            yield
+            yield dut.latch.eq(0)
+            yield
+            self.assertEqual((yield dut.valid), 1)
+        run_simulation(dut, gen())
+
 
 class TestFreqMeter(unittest.TestCase):
     def test_instantiation(self):
@@ -114,6 +170,7 @@ class TestFreqMeter(unittest.TestCase):
         # externally-wired clock domain reliably in a unit test.
         dut = FreqMeter(period=100, width=6)
         self.assertEqual(len(dut.value.status), 32)
+        self.assertEqual(len(dut.valid.status), 1)
 
 
 if __name__ == "__main__":

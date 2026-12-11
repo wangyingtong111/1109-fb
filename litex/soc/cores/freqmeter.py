@@ -19,6 +19,7 @@ class _Sampler(LiteXModule):
         self.latch = Signal()
         self.i     = Signal(width)
         self.o     = Signal(32)
+        self.valid = Signal()
 
         # # #
 
@@ -33,8 +34,12 @@ class _Sampler(LiteXModule):
         self.sync += [
             count.eq(count + inc),
             If(self.latch,
-                count.eq(0),
-                self.o.eq(count)
+                # Carry the delta of the latch cycle into the next window instead of
+                # dropping it: each event is accounted exactly once and each published
+                # value only reflects events of its own window.
+                count.eq(inc),
+                self.o.eq(count),
+                self.valid.eq(1)
             )
         ]
 
@@ -44,6 +49,7 @@ class FreqMeter(LiteXModule):
     def __init__(self, period, width=6, clk=None):
         self.clk   = Signal() if clk is None else clk
         self.value = CSRStatus(32, description="Measured frequency counter value.")
+        self.valid = CSRStatus(1,  description="Frequency measurement valid (set once a full measurement window has completed since reset).")
 
         # # #
 
@@ -68,5 +74,6 @@ class FreqMeter(LiteXModule):
             event_counter.ce.eq(1),
             sampler.latch.eq(period_done),
             sampler.i.eq(gray_decoder.o),
-            self.value.status.eq(sampler.o)
+            self.value.status.eq(sampler.o),
+            self.valid.status.eq(sampler.valid)
         ]
