@@ -16,7 +16,10 @@ from amaranth_fp.operators.fix_atan2_by_recip_mult_atan import FixAtan2ByRecipMu
 from amaranth_fp.operators.atan2_table import Atan2Table
 from amaranth_fp.operators.const_div3_for_sin_poly import ConstDiv3ForSinPoly
 from amaranth_fp.operators.exp import Exp
-from amaranth_fp.operators.lns_add_sub import LNSAddSub
+from amaranth_fp.operators.lns_add_sub import (
+    LNSAddSub,
+    ST_OK, ST_ZERO, ST_NEAR, ST_AT_MIN, ST_OVERFLOW, ST_UNDERFLOW,
+)
 from amaranth_fp.operators.cotran import Cotran, CotranHybrid
 from amaranth_fp.operators.lns_atan_pow import LNSAtanPow, LNSLogSinCos
 from amaranth_fp.operators.log_sin_cos import LogSinCos
@@ -568,71 +571,157 @@ class TestExp:
 # ===================================================================
 
 class TestLNSAddSub:
-    """Tests for LNSAddSub (LNS addition/subtraction)."""
+    """Value-level contract tests for the cancellation-aware LNSAddSub.
 
-    def test_add_equal_values(self):
-        """Add two equal positive LNS values."""
-        dut = LNSAddSub(width=8)
+    Word layout: sign(bit ``width-1``) | unsigned log code (low ``width-1``
+    bits), default ``frac_bits=0`` so one log-code quantum is one ``log2``
+    unit.  The handshake inputs default high, so the classic set-and-wait
+    usage exercises the two-cycle pipeline directly.
+    """
+
+    def _run_case(self, a, b, sub, width=8, vcd_name="test_lns_add_sub_contract.vcd"):
+        dut = LNSAddSub(width=width)
+        out = {}
 
         async def proc(ctx):
-            # Both positive (sign=0), log=10
-            ctx.set(dut.a, 10)  # sign=0, log=10
-            ctx.set(dut.b, 10)  # sign=0, log=10
-            ctx.set(dut.sub, 0)
+            ctx.set(dut.a, a)
+            ctx.set(dut.b, b)
+            ctx.set(dut.sub, sub)
             await _tick(ctx, dut.latency + 1)
-            result = ctx.get(dut.o)
-            # r = 0, sb_approx = 0, result_log = max(10,10) + 0 = 10
-            result_log = result & 0x7F
-            result_sign = (result >> 7) & 1
-            assert result_sign == 0, f"sign={result_sign}"
-            assert result_log == 10, f"log={result_log}"
+            out["o"] = ctx.get(dut.o)
+            out["status"] = ctx.get(dut.status)
+            out["flags"] = ctx.get(dut.flags)
+            out["valid"] = ctx.get(dut.out_valid)
+            out["st_zero"] = ctx.get(dut.st_zero)
+            out["st_near"] = ctx.get(dut.st_near)
+            out["st_min"] = ctx.get(dut.st_min)
+            out["st_range"] = ctx.get(dut.st_range)
 
-        _run_sim(dut, proc, vcd_name="test_lns_add_sub_equal.vcd")
+        _run_sim(dut, proc, vcd_name=vcd_name)
+        return out
 
-    def test_add_different_values(self):
-        """Add two different positive LNS values."""
-        dut = LNSAddSub(width=8)
+    def test_add_equal_values_doubles_log(self):
+        """Equal positive magnitudes add: log code grows by one log2 unit."""
+        # a = b = +2**10 -> sum = 2**11 -> log code 11, sign +.
+        out = self._run_case(10, 10, 0,
+                             vcd_name="test_lns_add_sub_equal.vcd")
+        assert out["valid"] == 1
+        assert out["status"] == ST_OK
+        assert (out["o"] & 0x7F) == 11
+        assert (out["o"] >> 7) & 1 == 0
+
+        # The task-probe magnitude 21: +2**21 + +2**21 = +2**22 -> code 22.
+        out = self._run_case(21, 21, 0,
+                             vcd_name="test_lns_add_sub_equal.vcd")
+        assert out["o"] == 22
+        assert out["status"] == ST_OK
+        assert out["flags"] == 0
+
+    def test_equal_subtraction_cancels_to_zero(self):
+        """+x - +x is exact zero and must carry the ZERO status."""
+        out = self._run_case(21, 21, 1,
+                             vcd_name="test_lns_add_sub_sub.vcd")
+        assert out["o"] == 0
+        assert out["status"] == ST_ZERO
+        assert out["flags"] == 0b00001
+        assert out["st_zero"] == 1
+        assert out["st_range"] == 0
+
+    def test_opposite_sign_add_cancels_to_zero(self):
+        """+2**21 + (-2**21) (word 149 = sign bit | log 21) is exact zero."""
+        out = self._run_case(21, 0x80 | 21, 0,
+                             vcd_name="test_lns_add_sub_sign.vcd")
+        assert out["o"] == 0
+        assert out["status"] == ST_ZERO
+        assert out["flags"] == 0b00001
+
+    def test_near_cancellation_leaves_real_residual(self):
+        """+2**21 - +2**20 = 2**20: one tick apart, residual code is 20."""
+        out = self._run_case(21, 20, 1,
+                             vcd_name="test_lns_add_sub_diff.vcd")
+        # The old wrapped-difference stub returned 84 here; the real result
+        # is the exactly representable residual 2**20 (code 20).
+        assert out["o"] == 20
+        assert (out["o"] >> 7) & 1 == 0
+        assert out["status"] == ST_NEAR
+        assert out["flags"] == 0b00010
+
+        # Swapped order is anti-commutative: 2**20 - 2**21 = -2**20.
+        out = self._run_case(20, 21, 1,
+                             vcd_name="test_lns_add_sub_diff.vcd")
+        assert (out["o"] & 0x7F) == 20
+        assert (out["o"] >> 7) & 1 == 1
+        assert out["status"] == ST_NEAR
+
+    def test_output_at_lowest_representable_range(self):
+        """2 - 1 = 1 = 2**0 lands exactly on log code 0 (AT_MIN class)."""
+        out = self._run_case(1, 0, 1,
+                             vcd_name="test_lns_add_sub_zero.vcd")
+        assert out["o"] == 0
+        assert out["status"] == ST_AT_MIN
+        assert out["flags"] & 0b00100  # at_min mask
+        assert out["flags"] & 0b00010  # close-cancellation mask
+
+        # Reverse order gives -1: same bottom code with the negative sign.
+        out = self._run_case(0, 1, 1,
+                             vcd_name="test_lns_add_sub_zero.vcd")
+        assert out["o"] == 0x80
+        assert out["status"] == ST_AT_MIN
+
+    def test_overflow_reports_range_status(self):
+        """Adding two max log codes exceeds the field: saturate + OVERFLOW."""
+        out = self._run_case(0x7F, 0x7F, 0,
+                             vcd_name="test_lns_add_sub_overflow.vcd")
+        assert out["o"] == 0x7F  # saturated max log code, positive sign
+        assert out["status"] == ST_OVERFLOW
+        assert out["flags"] == 0b01000
+
+    def test_different_positive_add_uses_cotransform(self):
+        """2**20 + 2**10 keeps the larger log and a tiny correction."""
+        out = self._run_case(20, 10, 0,
+                              vcd_name="test_lns_add_sub_diff.vcd")
+        # log2(2**20 + 2**10) = 20 + log2(1 + 2**-10) = 20.0014 -> code 20.
+        assert (out["o"] & 0x7F) == 20
+        assert out["status"] == ST_OK
+
+        # 2**21 + 2**20: correction log2(1.5) = 0.585 -> rounds to code 22.
+        out = self._run_case(21, 20, 0,
+                              vcd_name="test_lns_add_sub_diff.vcd")
+        assert (out["o"] & 0x7F) == 22
+        assert out["status"] == ST_OK  # additive close pair is not cancellation
+
+    def test_long_tier_width16(self):
+        """The 16-bit encoding tier keeps the same contract and latency."""
+        dut = LNSAddSub(width=16)
+        assert dut.latency == 2
+
+        out = {}
 
         async def proc(ctx):
-            ctx.set(dut.a, 20)  # sign=0, log=20
-            ctx.set(dut.b, 10)  # sign=0, log=10
-            ctx.set(dut.sub, 0)
-            await _tick(ctx, dut.latency + 1)
-            result = ctx.get(dut.o)
-            result_log = result & 0x7F
-            # max_log=20, r=10-20=-10 (unsigned wraps), sb_approx = r>>1
-            # Result should be around 20 + some correction
-            assert result_log > 0, f"log={result_log}"
-
-        _run_sim(dut, proc, vcd_name="test_lns_add_sub_diff.vcd")
-
-    def test_zero_inputs(self):
-        """Both inputs zero."""
-        dut = LNSAddSub(width=8)
-
-        async def proc(ctx):
-            ctx.set(dut.a, 0)
-            ctx.set(dut.b, 0)
-            ctx.set(dut.sub, 0)
-            await _tick(ctx, dut.latency + 1)
-            result = ctx.get(dut.o)
-            assert isinstance(result, int)
-
-        _run_sim(dut, proc, vcd_name="test_lns_add_sub_zero.vcd")
-
-    def test_subtraction_mode(self):
-        """Subtraction mode (sub=1)."""
-        dut = LNSAddSub(width=8)
-
-        async def proc(ctx):
-            ctx.set(dut.a, 15)
-            ctx.set(dut.b, 10)
+            ctx.set(dut.a, 21)
+            ctx.set(dut.b, 21)
             ctx.set(dut.sub, 1)
             await _tick(ctx, dut.latency + 1)
-            result = ctx.get(dut.o)
-            assert isinstance(result, int)
+            out["zero"] = (ctx.get(dut.o), ctx.get(dut.status))
+            ctx.set(dut.a, 32767)
+            ctx.set(dut.b, 32767)
+            ctx.set(dut.sub, 0)
+            await _tick(ctx, dut.latency + 1)
+            out["overflow"] = (ctx.get(dut.o), ctx.get(dut.status))
 
-        _run_sim(dut, proc, vcd_name="test_lns_add_sub_sub.vcd")
+        _run_sim(dut, proc, vcd_name="test_lns_add_sub_w16.vcd")
+        assert out["zero"] == (0, ST_ZERO)
+        assert out["overflow"] == (32767, ST_OVERFLOW)
+
+    def test_instantiation_smoke(self):
+        """Default construction and a short free-running simulation."""
+        dut = LNSAddSub(width=8)
+
+        async def proc(ctx):
+            for _ in range(dut.latency + 2):
+                await ctx.tick()
+
+        _run_sim(dut, proc, vcd_name="test_lns_add_sub_zero.vcd")
 
 
 # ===================================================================

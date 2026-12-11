@@ -383,13 +383,23 @@ All operators use internal FloPoCo format. Port widths are `fmt.width` bits.
 
 Logarithmic Number System: `sign(1) | log_value(width-1)` in fixed-point.
 
+`LNSAddSub` is a cancellation-aware combined add/subtract with cotransformation
+ROMs (`log2(1 ± 2^-d)`), guard bits and round-to-nearest output coding (in-range
+error ≤ 1 output quantum for the `width=8` and `width=16` tiers).  Exact
+cancellation reports `status=ST_ZERO` (canonical `o=0`), close cancellation
+reports `ST_NEAR`, a result on log code 0 reports `ST_AT_MIN`, and out-of-range
+results report `ST_OVERFLOW`/`ST_UNDERFLOW`; `status`/`flags` are registered
+with `o`/`out_valid` in the same cycle.  It has a fixed two-stage valid/ready
+pipeline (`latency=2`, II=1, bounded state) and keeps the legacy `a/b/sub/o`
+set-and-wait interface (the handshake inputs default high).
+
 | Component | File | Description | Latency |
 |---|---|---|---|
 | `LNSMul` | [`lns_ops.py`](../src/amaranth_fp/operators/lns_ops.py) | LNS multiplication (add log values) | 1 |
 | `LNSAdd` | [`lns_ops.py`](../src/amaranth_fp/operators/lns_ops.py) | LNS addition via table lookup | 3 |
 | `LNSDiv` | [`lns_div.py`](../src/amaranth_fp/operators/lns_div.py) | LNS division (subtract log values) | 1 |
 | `LNSSqrt` | [`lns_sqrt.py`](../src/amaranth_fp/operators/lns_sqrt.py) | LNS square root (halve log value) | 1 |
-| `LNSAddSub` | [`lns_add_sub.py`](../src/amaranth_fp/operators/lns_add_sub.py) | Combined LNS add/subtract | 3 |
+| `LNSAddSub` | [`lns_add_sub.py`](../src/amaranth_fp/operators/lns_add_sub.py) | Cancellation-aware LNS add/subtract with aligned status and valid/ready streaming | 2 |
 | `Cotran` | [`cotran.py`](../src/amaranth_fp/operators/cotran.py) | Cotransformation function for LNS | 2 |
 | `CotranHybrid` | [`cotran.py`](../src/amaranth_fp/operators/cotran.py) | Hybrid cotransformation | 2 |
 | `LNSAtanPow` | [`lns_atan_pow.py`](../src/amaranth_fp/operators/lns_atan_pow.py) | LNS atan/power function | varies |
@@ -714,7 +724,7 @@ def test_my_mul():
 | 121 | `LNSAdd` | `operators` | 3 |
 | 122 | `LNSDiv` | `operators` | 1 |
 | 123 | `LNSSqrt` | `operators` | 1 |
-| 124 | `LNSAddSub` | `operators` | 3 |
+| 124 | `LNSAddSub` | `operators` | 2 |
 | 125 | `Cotran` | `operators` | 2 |
 | 126 | `CotranHybrid` | `operators` | 2 |
 | 127 | `LNSAtanPow` | `operators` | varies |
