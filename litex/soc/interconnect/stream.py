@@ -935,6 +935,135 @@ class PipeReady(LiteXModule):
             )
         ]
 
+# SkidBuffer ---------------------------------------------------------------------------------------
+
+class SkidBuffer(LiteXModule):
+    """Write-through buffer that keeps one presented beat while the destination stalls.
+
+    The output register feeds the source combinationally; when the destination is not ready, the
+    next accepted beat is captured whole in a single skid register. The whole payload (including a
+    ``be``/``keep`` byte qualifier), first/last and the parameters are always loaded together, so a
+    partial mask can never enable an adjacent byte of another transaction and a stalled beat keeps
+    its original ownership. With the destination always ready, beats pass at one per cycle.
+
+    Non-intrusive observation is exposed without back-pressuring the data path: ``level`` is the
+    registered occupancy (0..2), ``full``/``empty`` its boundaries, ``accepted``/``drained`` count
+    handshakes and ``bytes`` counts enabled bytes. ``overflow`` is a sticky flag set by the
+    observation-only ``overflow_in`` pulse; observation never gates ``sink.ready``.
+    """
+    def __init__(self, layout, depth=2, count_width=32):
+        assert depth == 2, "SkidBuffer holds the output beat plus one skid beat."
+        self.sink   = sink   = Endpoint(layout)
+        self.source = source = Endpoint(layout)
+
+        # # #
+
+        be_name = byte_enable_name(sink)
+
+        # Storage: one output register and one skid register. Both load whole endpoints, so every
+        # field of a beat (data and its byte qualifier together) moves as one owned transaction.
+        out_d  = Endpoint(layout)
+        skid_d = Endpoint(layout)
+        for ep in (out_d, skid_d):
+            for s in ep.flatten():
+                s.reset_less = True
+        out_valid  = Signal(reset_less=True)
+        skid_valid = Signal(reset_less=True)
+
+        # Handshakes.
+        src_accept = source.valid & source.ready
+        snk_accept = sink.valid   & sink.ready
+
+        # Derive every move from the current occupancies and the two handshakes, so the four
+        # push/pop combinations (including a simultaneous push and pop) keep both beats owned.
+        # Moves, expressed against the current occupancies (out_valid/skid_valid):
+        #   - a stalled, occupied output parks the incoming beat whole into the skid register;
+        #   - an output pop with a filled skid refills the output from that skid register;
+        #   - a push into an empty buffer loads the output register directly;
+        #   - simultaneous push+pop while the skid is empty rotates the new beat into the output.
+        skid_load  = snk_accept & out_valid & ~src_accept
+        skid_drain = src_accept & skid_valid
+        out_skid   = src_accept & skid_valid
+        out_direct = snk_accept & ~skid_valid & (~out_valid | src_accept)
+        out_clear  = src_accept & ~skid_valid & ~snk_accept
+
+        self.comb += [
+            sink.ready.eq(~(out_valid & skid_valid)),
+            source.valid.eq(out_valid),
+            out_d.connect(source, omit={"valid", "ready"}),
+        ]
+
+        self.sync += [
+            # Output register: refill from the skid first, otherwise load directly from the sink,
+            # otherwise keep the held beat.
+            If(out_skid,
+                out_valid.eq(1),
+                out_d.eq(skid_d),
+            ).Elif(out_direct,
+                out_valid.eq(1),
+                out_d.eq(sink),
+            ).Elif(out_clear,
+                out_valid.eq(0)
+            ),
+            # Skid register: holds the back-pressured beat, whole, until it moves to the output.
+            If(skid_load,
+                skid_valid.eq(1),
+                skid_d.eq(sink),
+            ).Elif(skid_drain,
+                skid_valid.eq(0)
+            ),
+        ]
+
+        # Occupancy: fixed two-entry capacity, registered so it reads back with a defined time tag.
+        self.level = level = Signal(max=depth + 1)
+        self.full  = full  = Signal()
+        self.empty = empty = Signal()
+        self.comb += [
+            full.eq(level  == depth),
+            empty.eq(level == 0),
+        ]
+        self.sync += [
+            If(snk_accept & ~src_accept,
+                level.eq(level + 1)
+            ).Elif(src_accept & ~snk_accept,
+                level.eq(level - 1)
+            )
+        ]
+
+        # Observation counters and the deterministic overflow indication. None of these gate the
+        # data path: normal back-pressure (a beat held while ready is low) is not an overflow. The
+        # optional ``overflow_in`` pulse lets surrounding observation logic report that more than
+        # the fixed capacity was offered; it only sets the sticky flag and never touches handshakes.
+        self.reset_obs   = reset_obs   = Signal()
+        self.overflow_in = overflow_in = Signal()
+        self.accepted    = accepted    = Signal(count_width, reset_less=True)
+        self.drained     = drained     = Signal(count_width, reset_less=True)
+        self.bytes       = nbytes      = Signal(count_width, reset_less=True)
+        self.overflow    = overflow    = Signal(reset_less=True)
+
+        overflow_event = overflow_in
+        count_max      = 2**count_width - 1
+        byte_inc       = byte_count(getattr(sink, be_name)) if be_name is not None else 0
+        self.sync += [
+            If(reset_obs,
+                accepted.eq(0),
+                drained.eq(0),
+                nbytes.eq(0),
+                overflow.eq(0),
+            ).Else(
+                If(snk_accept,
+                    accepted.eq(accepted + (accepted != count_max)),
+                    nbytes.eq(nbytes + byte_inc),
+                ),
+                If(src_accept,
+                    drained.eq(drained + (drained != count_max))
+                ),
+                If(overflow_event,
+                    overflow.eq(1)
+                )
+            )
+        ]
+
 # Buffer -------------------------------------------------------------------------------------------
 
 class Buffer(LiteXModule):
