@@ -42,6 +42,7 @@ Check the [documentation](https://augustepoiroux.github.io/LeanInteract/) for de
   - [Environment Pickling](#environment-pickling)
   - [ProofState Pickling](#proofstate-pickling)
 - [Helper Commands](#helper-commands)
+- [Streaming Pairing](#streaming-pairing)
 - [Advanced options](#advanced-options)
   - [LeanServer](#leanserver)
   - [Custom Lean REPL](#custom-lean-repl)
@@ -432,6 +433,32 @@ The following commands are installed with LeanInteract:
 
 - `install-lean`: Installs Lean 4 version manager `elan`.
 - `clear-lean-cache`: Removes all Lean REPL versions and temporary projects in the package cache. This can help resolve some issues. If it does, please open an issue.
+
+## Streaming Pairing
+
+Two measurement streams can arrive in successive batches and be reconciled by
+arrival position. The [`StreamPairer`](docs/user-guide/streaming-pairing.md)
+keeps the items that are still waiting, so a right item that arrives in a later
+batch joins the left item that has been waiting instead of a fresh one:
+
+```python
+from lean_interact import StreamPairer
+
+pairer = StreamPairer()
+pairer.add_batch([1, 2], [7])   # 2 is left waiting for a right partner
+pairer.add_batch([9], [8])      # 8 completes 2; 9 stays waiting
+
+print([(p.left, p.right) for p in pairer.report.pairs])  # [(1, 7), (2, 8)]
+print(pairer.report.remaining_side, pairer.report.left.items)  # left (9,)
+```
+
+A report says which side is short, how many items wait and where they started
+in the original stream. Zipping each batch independently and concatenating the
+results instead reassigns the later right item, even though the total count
+looks the same. The pairing rules are also proved once in
+`src/lean_interact/lean/Streaming.lean` for arbitrary, possibly unequal, lengths,
+so a later Lean declaration can reuse the general statement. See the
+[streaming pairing guide](docs/user-guide/streaming-pairing.md) for details.
 
 ## Advanced options
 
