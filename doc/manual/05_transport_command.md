@@ -48,13 +48,28 @@ FIS: the command layer cuts long writes before they reach it.
 ### Receive {#transport-rx}
 
 The receive side reads the type byte of the first dword of each frame. For a Register D2H, DMA
-Activate or PIO Setup FIS, it stores the header dwords and presents the decoded fields as one
-beat. For a Data FIS, it skips the type dword and passes the payload through, with `error` from
-the link layer on the last dword.
+Activate or PIO Setup FIS, it collects the fixed-size header and presents the decoded fields as
+one beat only when the frame ends exactly on the last header dword. A control FIS that ends early,
+or that continues past its header, is drained without producing a response: a partially received
+header or a longer frame can therefore never look like a valid status report. For a Data FIS, it
+skips the type dword and passes the payload through, with `error` from the link layer on the last
+dword. A Data FIS made of only its header dword is legal empty data and produces no payload beat.
 
 Frames of other types, such as Set Device Bits or DMA Setup, are dropped up to their last dword.
 The receive side does not check the CRC of the control FISes: a Register D2H FIS with a wrong CRC
 is answered with R_ERR by the link layer and presented anyway, with `error` at 0.
+
+The receive side exposes independent status signals. `header_receiving` is set while a supported
+control header is incomplete, `header_pending` while a complete header is waiting for the backend,
+`truncated` after a control FIS ended with the wrong length, and `empty_data` after a legal empty
+Data FIS. `truncated_len` gives the number of dwords actually received in the bad frame. The bad
+frame statuses remain readable until the next supported frame starts, while the complete header
+itself is held as one snapshot.
+
+Complete control headers are stored in a first-word-fall-through holding queue. Its depth defaults
+to one, which keeps the original single-response port unchanged; passing `header_depth` to
+`LiteSATATransportRX` allows several complete headers to be held while the backend stops reading.
+When the queue is full, the link is backpressured instead of dropping the in-progress header.
 
 ## Command layer {#command-layer}
 
