@@ -23,6 +23,19 @@ class HyperRAM(Module):
     - no setup/chip configuration (use default latency).
 
     This core favors portability and ease of use over performance.
+
+    Quiet idle/readback boundary
+    ----------------------------
+    The physical clock output is gated by the existing chip-select state and
+    the receive shift register is advanced only while the sequencer is selected.
+    The public Wishbone read data is therefore a confirmed result rather than
+    the continuously moving shift window: the original read-acknowledge slot
+    still selects the current word with its original timing and edge order, and
+    a one-word register retains that confirmed word afterwards.  Before the
+    first accepted read the public readback is zero; arbitrary DQ toggling while
+    CSn is released cannot rewrite either the held result or the idle valid
+    state.  The added storage is bounded by one Wishbone word plus one valid bit
+    and introduces no extra recovery cycle.
     """
     def __init__(self, pads, latency=6):
         self.pads = pads
@@ -43,6 +56,16 @@ class HyperRAM(Module):
 
         assert dw in [8, 16]
 
+        # Confirmed readback state.  The raw shift register is a moving receive
+        # window and must never be presented on Wishbone while the sequencer is
+        # idle.  ``read_data`` retains the last word accepted by a real read
+        # handshake; before the first accepted read it is the explicit zero/null
+        # state.  Storage is limited to one Wishbone word and one valid bit.
+        read_data  = Signal(32, reset=0)
+        read_valid = Signal(reset=0)
+        self.read_data  = read_data
+        self.read_valid = read_valid
+
         # Drive Control Signals --------------------------------------------------------------------
 
         # Rst.
@@ -55,11 +78,17 @@ class HyperRAM(Module):
         if len(pads.cs_n) == 2:
             self.comb += pads.cs_n[1].eq(1)
 
-        # Clk.
+        # Clk. Gate the generated clock with the active chip-select state so
+        # that the physical clock remains low during the long idle windows in
+        # which CSn is released.  The gate is combinational and uses only the
+        # existing sequencer/CS state; the sys_clk/4 pattern and its steady
+        # state throughput are unchanged while a transaction is accepted.
+        clk_pad = Signal()
+        self.comb += clk_pad.eq(clk & cs)
         if hasattr(pads, "clk"):
-            self.comb += pads.clk.eq(clk)
+            self.comb += pads.clk.eq(clk_pad)
         else:
-            self.specials += DifferentialOutput(clk, pads.clk_p, pads.clk_n)
+            self.specials += DifferentialOutput(clk_pad, pads.clk_p, pads.clk_n)
 
         # Clock Generation (sys_clk/4) -------------------------------------------------------------
         self.sync += clk_phase.eq(clk_phase + 1)
@@ -77,11 +106,12 @@ class HyperRAM(Module):
                 sr_new.eq(Cat(dqi[:8], sr[:-8])) # Only 8-bit during Command/Address.
             )
         ]
-        self.sync += If(clk_phase[0] == 0, sr.eq(sr_new)) # Shift on 0° and 180°
+        self.sync += If((clk_phase[0] == 0) & cs, sr.eq(sr_new)) # Shift on 0° and 180° only while selected
 
         # Data Shift-Out Register ------------------------------------------------------------------
+        # bus.dat_r is driven by the confirmed-readback mux after the FSM and
+        # latched read direction are available below.
         self.comb += [
-            bus.dat_r.eq(sr_new),
             If(dq.oe,
                 dq.o.eq(sr[-dw:]),
                 If(ca_active,
@@ -191,6 +221,23 @@ class HyperRAM(Module):
         fsm.finalize()
         self.sync += cycles.eq(cycles + 1)
         self.sync += If(fsm.next_state != fsm.state, cycles.eq(0))
+
+        # Confirmed Public Readback ----------------------------------------------------------------
+        # The original read acknowledgement slot is the single point at which a
+        # complete word of the accepted request is presented by the shift
+        # window.  Use that same slot as the output mux select so the first
+        # completed word after a short quiet interval still has the original
+        # timing and edge ordering.  On the following clock edge the word is
+        # captured into the bounded hold register; outside that slot the bus
+        # returns the last confirmed word (or zero before the first read).
+        read_accept = bus.ack & ~bus_we
+        self.sync += [
+            If(read_accept,
+                read_data.eq(sr_new[0:32]),
+                read_valid.eq(1),
+            ),
+        ]
+        self.comb += bus.dat_r.eq(Mux(read_accept, sr_new[0:32], read_data))
 
     def add_tristate(self, pad):
         t = TSTriple(len(pad))
