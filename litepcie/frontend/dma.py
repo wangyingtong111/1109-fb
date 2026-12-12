@@ -604,24 +604,39 @@ class LitePCIeDMAWriter(LiteXModule):
     descriptors, stored in a software programmable table, are split and executed as Write Requests
     on the PCIe bus.
 
-    A Write Request is only sent to the Host when enough data are available for the current split
-    descriptor.
+    A Write Request is sent when the current split chunk has enough data, or when a stream
+    ``last`` ends the descriptor early. An early request is sized to the bytes actually accepted
+    and carries the final beat's byte enables, so trailing bytes of a descriptor slot are neither
+    repeated nor overwritten. Every descriptor completion is recorded with its end type, slot
+    identity, exact length and tail position/mask.
 
     A MSI IRQ can be generated when a descriptor has been executed.
     """
     def __init__(self, endpoint, port, with_table=True, table_depth=256, address_width=32, data_width=None,
-        table_buffered=False):
+        table_buffered=False, completion_depth=None):
         self.port       = port
         self.data_width = data_width or endpoint.phy.data_width
+        self.phy_data_width = endpoint.phy.data_width
+        self.phy_bytes  = self.phy_data_width // 8
         # Stream Endpoint.
         self.sink = stream.Endpoint(dma_layout(self.data_width))
         self.progress_bytes = Signal(64)
+
+        # Completion end types (also exposed in the completion status register).
+        self.COMPLETION_FULL   = 0
+        self.COMPLETION_EARLY  = 1
+        self.COMPLETION_CANCEL = 2
 
         # Control.
         self._enable = CSRStorage(size=2, description="DMA Writer Control. Write ``1`` to enable DMA Writer.", reset=0 if with_table else 1)
 
         # IRQ.
         self.irq = Signal()
+
+        # External cancellation event (one-cycle pulse). When asserted, the active descriptor is
+        # closed with a CANCEL record without attributing a later response to its range.
+        self.cancel = Signal()
+        self.completion_pop_request = Signal()
 
         # # #
 
@@ -653,117 +668,453 @@ class LitePCIeDMAWriter(LiteXModule):
 
         # Reset with the DMA: a partial beat held across a disable would shift the next run's
         # stream by a sub-beat word offset (visible as misaligned DMA headers on restart).
-        self.data_conv = ResetInserter()(stream.Converter(self.data_width, endpoint.phy.data_width))
-        self.comb += self.data_conv.reset.eq(~enable)
+        if self.data_width < endpoint.phy.data_width:
+            self.data_conv = ResetInserter()(stream.Converter(
+                self.data_width, endpoint.phy.data_width, report_valid_token_count=True))
+        else:
+            self.data_conv = ResetInserter()(stream.Converter(self.data_width, endpoint.phy.data_width))
         self.comb += self.sink.connect(self.data_conv.sink)
 
         # Data FIFO --------------------------------------------------------------------------------
         data_fifo_depth = 4*max_words_per_request
-        data_fifo = stream.SyncFIFO([("data", endpoint.phy.data_width)], data_fifo_depth, buffered=True)
-        self.data_fifo = ResetInserter()(data_fifo)
-        # By default, accept incoming stream when disabled.
-        self.comb += self.data_conv.source.ready.eq(1)
-        # When Enabled, connect Data Converter to Data FIFO.
-        self.comb += If(enable, self.data_conv.source.connect(data_fifo.sink))
+        data_fifo = stream.SyncFIFO(
+            layout   = [
+                ("data", endpoint.phy.data_width),
+                ("be",   endpoint.phy.data_width//8),
+            ],
+            depth    = data_fifo_depth,
+            buffered = True,
+        )
+        self.data_fifo = data_fifo = ResetInserter()(data_fifo)
+        # The plain DMA stream has no qualifier and therefore supplies whole input words. When the
+        # PHY is wider, the up-converter reports how many input words are valid in its final beat;
+        # retain that as a byte mask so a short packet's last physical word is not over-written.
+        if self.data_width < endpoint.phy.data_width:
+            valid_bytes = Signal(bits_for(self.phy_bytes + 1))
+            self.comb += valid_bytes.eq(
+                self.data_conv.source.valid_token_count * (self.data_width//8))
+            self.comb += data_fifo.sink.be.eq(
+                Cat(*[valid_bytes > i for i in range(self.phy_bytes)]))
+        else:
+            self.comb += data_fifo.sink.be.eq(2**self.phy_bytes - 1)
+        # When Enabled, connect Data Converter to Data FIFO. When disabled, the converter keeps
+        # accepting/dropping the user stream while the FIFO and splitter are held in reset.
+        self.comb += If(enable,
+            self.data_conv.source.connect(data_fifo.sink, omit={"be", "valid_token_count"}),
+        ).Else(
+            self.data_conv.source.ready.eq(1),
+        )
 
-        # Lasts in Data FIFO -----------------------------------------------------------------------
-        # A last in the Data FIFO terminates the current descriptor early: the Request can then
-        # start with less data than its length (the data of the next packet may never come).
-        data_fifo_lasts = Signal(max=data_fifo_depth + 2)
+        # Word accounting --------------------------------------------------------------------------
+        # Monotonic 32-bit counters are enough to measure the small distance from the FIFO head to
+        # the earliest queued stream tail; wrapping is harmless because the distance is bounded by
+        # the FIFO depth.
+        words_written = Signal(32)
+        words_read    = Signal(32)
         self.sync += [
-            If(data_fifo.reset,
-                data_fifo_lasts.eq(0)
-            ).Else(
-                data_fifo_lasts.eq(data_fifo_lasts
-                    + (data_fifo.sink.valid   & data_fifo.sink.ready   & data_fifo.sink.last)
-                    - (data_fifo.source.valid & data_fifo.source.ready & data_fifo.source.last)
-                )
-            )
+            If(data_fifo.sink.valid & data_fifo.sink.ready,
+                words_written.eq(words_written + 1),
+            ),
+            If(data_fifo.source.valid & data_fifo.source.ready,
+                words_read.eq(words_read + 1),
+            ),
         ]
 
+        # Tail metadata queue ----------------------------------------------------------------------
+        # One entry per stream ``last`` accepted into the data FIFO, in FIFO order. It records the
+        # absolute end-word and the final beat's byte mask, allowing the scheduler to size an early
+        # request before its TLP header is launched and to keep consecutive packets isolated.
+        tail_queue = stream.SyncFIFO(
+            layout = [
+                ("end_word",   32),
+                ("tail_be",    self.phy_bytes),
+                ("tail_bytes", 8),
+            ],
+            depth    = data_fifo_depth,
+            buffered = False,
+        )
+        self.tail_queue = tail_queue = ResetInserter()(tail_queue)
+        tail_write = data_fifo.sink.valid & data_fifo.sink.ready & data_fifo.sink.last
+        tail_read  = data_fifo.source.valid & data_fifo.source.ready & data_fifo.source.last
+        self.comb += [
+            tail_queue.sink.valid.eq(tail_write),
+            tail_queue.sink.end_word.eq(words_written + 1),
+            tail_queue.sink.tail_be.eq(data_fifo.sink.be),
+            tail_queue.sink.tail_bytes.eq(
+                sum(data_fifo.sink.be[i] for i in range(self.phy_bytes))),
+            tail_queue.source.ready.eq(tail_read),
+        ]
+
+        # Completion record history ----------------------------------------------------------------
+        # One ordered record per original descriptor completion (full, early or cancelled). The
+        # depth follows the descriptor table so every occupied slot can retain its own tail record
+        # until software reads/pops it.
+        if completion_depth is None:
+            completion_depth = table_depth if with_table else 16
+        record_layout = [
+            ("kind",          2),
+            ("index",         16),
+            ("loop_count",    16),
+            ("address",       address_width),
+            ("length",        24),
+            ("tail_position", 24),
+            ("tail_be",       self.phy_bytes),
+            ("sequence",      32),
+        ]
+        completion_history = stream.SyncFIFO(
+            layout   = record_layout,
+            depth    = completion_depth,
+            buffered = True,
+        )
+        self.completion_history = completion_history
+        self.completion_level = CSRStatus(bits_for(completion_depth + 1),
+            description="Number of Writer completion records waiting to be read.")
+        self.comb += self.completion_level.status.eq(completion_history.level)
+
+        self.completion_pop = CSRStorage(1,
+            description="Write 1 to pop the oldest Writer completion record.")
+        self.comb += completion_history.source.ready.eq(
+            self.completion_pop.wr_stb | self.completion_pop_request
+        )
+
+        # Latest completion snapshot (readable in simulation/CSR within two cycles of the event).
+        latest_valid        = Signal(reset=0)
+        latest_kind         = Signal(2, reset=0)
+        latest_index        = Signal(16, reset=0)
+        latest_loop_count   = Signal(16, reset=0)
+        latest_address      = Signal(address_width, reset=0)
+        latest_length       = Signal(24, reset=0)
+        latest_tail_pos     = Signal(24, reset=0)
+        latest_tail_be      = Signal(self.phy_bytes, reset=0)
+        latest_sequence     = Signal(32, reset=0)
+        self.latest_completion = Record(record_layout)
+        self.comb += [
+            self.latest_completion.kind.eq(latest_kind),
+            self.latest_completion.index.eq(latest_index),
+            self.latest_completion.loop_count.eq(latest_loop_count),
+            self.latest_completion.address.eq(latest_address),
+            self.latest_completion.length.eq(latest_length),
+            self.latest_completion.tail_position.eq(latest_tail_pos),
+            self.latest_completion.tail_be.eq(latest_tail_be),
+            self.latest_completion.sequence.eq(latest_sequence),
+        ]
+        self.completion_status = CSRStatus(fields=[
+            CSRField("valid",    size=1,  description="A completion record is available in the latest snapshot."),
+            CSRField("kind",     size=2, values=[
+                ("``0b00``", "Full descriptor written."),
+                ("``0b01``", "Stream last ended the descriptor early."),
+                ("``0b10``", "Descriptor cancelled."),
+            ], description="End type of the latest Writer completion."),
+            CSRField("index",    size=16, description="Descriptor/table index of the latest completion."),
+            CSRField("sequence", size=32, description="Monotonic completion sequence."),
+        ], description="Latest Writer completion end/identity snapshot.")
+        self.completion_range = CSRStatus(fields=[
+            CSRField("length",      size=24, description="Actually accepted/written prefix length in bytes."),
+            CSRField("tail_bytes",  size=8,  description="Valid bytes in the final physical beat."),
+        ], description="Latest Writer completion valid range.")
+        self.completion_tail = CSRStatus(fields=[
+            CSRField("position", size=24, description="Byte offset of the final physical beat in the descriptor."),
+            CSRField("mask",     size=self.phy_bytes, description="Byte enables of the final physical beat."),
+        ], description="Latest Writer completion tail position and byte-enable mask.")
+        self.comb += [
+            self.completion_status.fields.valid.eq(latest_valid),
+            self.completion_status.fields.kind.eq(latest_kind),
+            self.completion_status.fields.index.eq(latest_index),
+            self.completion_status.fields.sequence.eq(latest_sequence),
+            self.completion_range.fields.length.eq(latest_length),
+            self.completion_range.fields.tail_bytes.eq(
+                sum(latest_tail_be[i] for i in range(self.phy_bytes))
+            ),
+            self.completion_tail.fields.position.eq(latest_tail_pos),
+            self.completion_tail.fields.mask.eq(latest_tail_be),
+        ]
+
+        # Software-readable head of the ordered completion history. The latest snapshot above is
+        # a low-latency mirror of the most recent event; these registers expose the FIFO head so
+        # coalesced IRQs cannot hide earlier completions. A write to ``completion_pop`` advances.
+        self.completion_head_status = CSRStatus(fields=[
+            CSRField("valid",      size=1,  description="Completion history head is valid."),
+            CSRField("kind",       size=2,  description="End type of the head completion."),
+            CSRField("index",      size=16, description="Table/descriptor index of the head completion."),
+            CSRField("loop_count", size=16, description="Loop count coordinate of the head completion."),
+            CSRField("sequence",   size=32, description="Monotonic sequence of the head completion."),
+        ], description="Head of the Writer completion history (identity/end type).")
+        self.completion_head_address = CSRStatus(address_width,
+            description="Host address of the head completion's descriptor.")
+        self.completion_head_range = CSRStatus(fields=[
+            CSRField("length",      size=24, description="Actually accepted/written prefix length in bytes."),
+            CSRField("tail_bytes",  size=8,  description="Valid bytes in the final physical beat."),
+        ], description="Head completion valid range.")
+        self.completion_head_tail = CSRStatus(fields=[
+            CSRField("position", size=24, description="Byte offset of the final physical beat in the descriptor."),
+            CSRField("mask",     size=self.phy_bytes, description="Byte enables of the final physical beat."),
+        ], description="Head completion tail position and byte-enable mask.")
+        self.comb += [
+            self.completion_head_status.fields.valid.eq(completion_history.source.valid),
+            self.completion_head_status.fields.kind.eq(completion_history.source.kind),
+            self.completion_head_status.fields.index.eq(completion_history.source.index),
+            self.completion_head_status.fields.loop_count.eq(completion_history.source.loop_count),
+            self.completion_head_status.fields.sequence.eq(completion_history.source.sequence),
+            self.completion_head_address.status.eq(completion_history.source.address),
+            self.completion_head_range.fields.length.eq(completion_history.source.length),
+            self.completion_head_range.fields.tail_bytes.eq(
+                sum(completion_history.source.tail_be[i] for i in range(self.phy_bytes))
+            ),
+            self.completion_head_tail.fields.position.eq(completion_history.source.tail_position),
+            self.completion_head_tail.fields.mask.eq(completion_history.source.tail_be),
+        ]
+
+        # Descriptor/request accounting ----------------------------------------------------------
+        descriptor_index     = Signal(16, reset=0)
+        completion_sequence  = Signal(32, reset=0)
+        descriptor_address   = Signal(address_width, reset=0)
+        descriptor_bytes     = Signal(24, reset=0)
+        descriptor_active    = Signal(reset=0)
+        current_req_bytes    = Signal(24, reset=0)
+        last_accepted_pos    = Signal(24, reset=0)
+        last_accepted_be     = Signal(self.phy_bytes, reset=0)
+
+        enable_d       = Signal(reset=0)
+        disable_event  = Signal()
+        self.sync += enable_d.eq(enable)
+        self.comb += disable_event.eq(enable_d & ~enable)
+        cancel_event   = disable_event | self.cancel
+
+        # Request planning -------------------------------------------------------------------------
+        chunk_words = Signal(24)
+        self.comb += chunk_words.eq(dma_words_for_bytes(splitter.source.length, self.phy_data_width))
+
+        plan_words      = Signal(max=max_words_per_request + 1)
+        plan_bytes      = Signal(24)
+        plan_early      = Signal()
+        plan_tail_be    = Signal(self.phy_bytes)
+        beat_count      = Signal.like(plan_words)
+        self.beat_count  = beat_count
+        self.plan_words  = plan_words
+        self.plan_bytes  = plan_bytes
+        self.plan_early  = plan_early
+
+        # Physical word widths are powers of two, so the low byte-offset bits are the remainder.
+        chunk_remainder = splitter.source.length[:log2_int(self.phy_bytes)]
+        planned_tail_mask = Mux(chunk_remainder == 0,
+            2**self.phy_bytes - 1,
+            Cat(*[chunk_remainder > i for i in range(self.phy_bytes)]),
+        )
+
+        # The earliest queued tail is the end of the oldest stream packet. Its distance from the
+        # FIFO head is exactly the number of physical beats that must be emitted to reach it.
+        tail_distance      = tail_queue.source.end_word - words_read
+        tail_in_chunk      = (
+            tail_queue.source.valid &
+            ~splitter.source.last_disable &
+            (tail_distance <= chunk_words)
+        )
+        tail_shorter_chunk = tail_in_chunk & (tail_distance < chunk_words)
+        tail_at_chunk_end  = tail_in_chunk & (tail_distance == chunk_words)
+        full_chunk_ready   = data_fifo.level >= chunk_words
+        request_start      = splitter.source.valid & (tail_in_chunk | full_chunk_ready)
+
         # FSM --------------------------------------------------------------------------------------
-        req_count = Signal.like(splitter.source.length)
-        request_words    = Signal(24)
-        request_words_m1 = Signal(24) # Registered (request_words - 1) to improve timing.
-        self.fsm = fsm = FSM(reset_state="IDLE")
-        self.comb += request_words.eq(dma_words_for_bytes(splitter.source.length, endpoint.phy.data_width))
-        self.sync += request_words_m1.eq(request_words - 1)
+        self.fsm = fsm = ResetInserter()(FSM(reset_state="IDLE"))
+        self.comb += fsm.reset.eq(cancel_event)
         fsm.act("IDLE",
-            # Reset Request Count.
-            NextValue(req_count, 0),
-            # Reset Splitter/FIFO when disabled.
-            If(~enable,
-                splitter.reset.eq(1),
-                data_fifo.reset.eq(1),
-            # Else wait for a Descriptor and to have enough Data to generate the Request (or a last).
-            ).Elif(splitter.source.valid,
-                If(data_fifo.level >= request_words,
+            NextValue(beat_count, 0),
+            If(request_start,
+                # A stream tail before the planned chunk end: size the request to the accepted
+                # tail instead of padding it to the descriptor length.
+                If(tail_shorter_chunk,
+                    NextValue(plan_words, tail_distance),
+                    NextValue(plan_bytes,
+                        (tail_distance - 1)*self.phy_bytes + tail_queue.source.tail_bytes),
+                    NextValue(plan_early, 1),
+                    NextValue(plan_tail_be, tail_queue.source.tail_be),
+                    NextValue(current_req_bytes, 0),
+                    NextValue(last_accepted_pos, descriptor_bytes),
+                    NextValue(last_accepted_be, 0),
+                    NextValue(descriptor_active, 1),
+                    If(splitter.source.first,
+                        NextValue(descriptor_address, splitter.source.address),
+                    ),
                     NextState("MEM-WR"),
-                ).Elif(data_fifo.source.valid & (data_fifo_lasts != 0) & ~splitter.source.last_disable,
+                # A tail exactly at the planned chunk end uses the descriptor/chunk length and
+                # its PCIe byte enables.
+                ).Elif(tail_at_chunk_end,
+                    NextValue(plan_words, chunk_words),
+                    NextValue(plan_bytes, splitter.source.length),
+                    NextValue(plan_early, 1),
+                    NextValue(plan_tail_be, planned_tail_mask),
+                    NextValue(current_req_bytes, 0),
+                    NextValue(last_accepted_pos, descriptor_bytes),
+                    NextValue(last_accepted_be, 0),
+                    NextValue(descriptor_active, 1),
+                    If(splitter.source.first,
+                        NextValue(descriptor_address, splitter.source.address),
+                    ),
+                    NextState("MEM-WR"),
+                # No early tail: wait for the whole planned chunk (original line-rate path).
+                ).Elif(full_chunk_ready,
+                    NextValue(plan_words, chunk_words),
+                    NextValue(plan_bytes, splitter.source.length),
+                    NextValue(plan_early, 0),
+                    NextValue(plan_tail_be, planned_tail_mask),
+                    NextValue(current_req_bytes, 0),
+                    NextValue(last_accepted_pos, descriptor_bytes),
+                    NextValue(last_accepted_be, 0),
+                    NextValue(descriptor_active, 1),
+                    If(splitter.source.first,
+                        NextValue(descriptor_address, splitter.source.address),
+                    ),
                     NextState("MEM-WR"),
                 )
             )
         )
         # Report Idle Status.
         self.sync += self._enable.storage[1].eq(fsm.ongoing("IDLE"))
-        # Request Data-Path.
+
+        request_last = beat_count == (plan_words - 1)
+        # Request Data-Path. Metadata is taken from the frozen plan; the address/user ID remain
+        # those of the current splitter chunk.
         self.comb += [
             port.source.channel.eq(port.channel),
             port.source.user_id.eq(splitter.source.user_id),
-            port.source.first.eq(req_count == 0),
-            port.source.last.eq(req_count == request_words_m1),
+            port.source.first.eq(beat_count == 0),
+            port.source.last.eq(request_last),
             port.source.we.eq(1),
             port.source.adr.eq(splitter.source.address),
             port.source.req_id.eq(endpoint.phy.id),
             port.source.tag.eq(0),
-            port.source.len.eq(splitter.source.length[2:]),
+            port.source.len.eq((plan_bytes + 3) >> 2),
             port.source.dat.eq(data_fifo.source.data),
         ]
-        # Early termination on last (Optional, can be dynamically disabled).
-        self.comb += splitter.terminate.eq(data_fifo.source.last & ~splitter.source.last_disable)
+        # Terminate the splitter/descriptor when the planned request is an early stream end.
+        self.comb += splitter.terminate.eq(fsm.ongoing("MEM-WR") & plan_early)
 
         fsm.act("MEM-WR",
-            # Request Control-Path.
-            port.source.valid.eq(1),
-            # When Request is accepted...
-            If(port.source.ready,
-                # Increment Request Count.
-                NextValue(req_count, req_count + 1),
-                # Accept Data (Only when not terminated).
-                data_fifo.source.ready.eq(~splitter.terminate),
-                # When last...
-                If(port.source.last,
-                    # Accept Descriptor.
+            # Do not present a beat when the data FIFO is empty; backpressure on the request port
+            # holds both the FIFO read and the beat counter stable.
+            port.source.valid.eq(data_fifo.source.valid),
+            data_fifo.source.ready.eq(port.source.ready & data_fifo.source.valid),
+            If(port.source.valid & port.source.ready,
+                NextValue(beat_count, Mux(request_last, 0, beat_count + 1)),
+                If(request_last,
+                    # Accept the Splitter chunk and return to Idle.
                     splitter.source.ready.eq(1),
-                    # Accept Data (Force).
-                    data_fifo.source.ready.eq(1),
-                    # Return to Idle.
                     NextState("IDLE"),
                 )
             )
         )
 
-        # IRQ --------------------------------------------------------------------------------------
-        # Raised when a descriptor has been executed: on its last split or on early termination.
-        self.comb += If(splitter.source.valid & splitter.source.ready & (splitter.source.last | splitter.terminate),
-            self.irq.eq(~splitter.source.irq_disable)
+        data_accept = port.source.valid & port.source.ready
+        chunk_done  = data_accept & request_last
+        descriptor_complete = (
+            splitter.source.valid & splitter.source.ready &
+            (splitter.source.last | splitter.terminate)
+        )
+        completed_total = descriptor_bytes + plan_bytes
+        completed_kind  = Mux(
+            completed_total == splitter.sink.length,
+            self.COMPLETION_FULL,
+            self.COMPLETION_EARLY,
         )
 
-        # Progress ---------------------------------------------------------------------------------
-        # Track progress within the current DMA descriptor. Count bytes once a split write request
-        # has been fully emitted on PCIe, which is the committed RX frontier visible to software,
-        # while resetting progress at each descriptor boundary.
+        # Account for bytes actually popped from the data FIFO. The final beat's mask is used, so
+        # a stalled downstream path leaves the accepted frontier and the unaccepted input distinct.
+        accepted_beat_bytes = sum(data_fifo.source.be[i] for i in range(self.phy_bytes))
         self.sync += [
             If(~enable,
-                self.progress_bytes.eq(0)
-            ).Elif(splitter.source.valid & splitter.source.ready,
+                self.progress_bytes.eq(0),
+                descriptor_bytes.eq(0),
+                current_req_bytes.eq(0),
+                descriptor_active.eq(0),
+            ).Elif(data_accept,
+                current_req_bytes.eq(current_req_bytes + accepted_beat_bytes),
+                last_accepted_pos.eq(descriptor_bytes + beat_count*self.phy_bytes),
+                last_accepted_be.eq(data_fifo.source.be),
+            ),
+            If(chunk_done,
                 If(splitter.source.first,
-                    self.progress_bytes.eq(splitter.source.length)
+                    descriptor_bytes.eq(plan_bytes),
+                    self.progress_bytes.eq(plan_bytes),
                 ).Else(
-                    self.progress_bytes.eq(self.progress_bytes + splitter.source.length)
-                )
-            )
+                    descriptor_bytes.eq(descriptor_bytes + plan_bytes),
+                    self.progress_bytes.eq(self.progress_bytes + plan_bytes),
+                ),
+            ),
+            If(descriptor_complete,
+                descriptor_index.eq(descriptor_index + 1),
+                descriptor_bytes.eq(0),
+                current_req_bytes.eq(0),
+                descriptor_active.eq(0),
+            ),
+            If(cancel_event,
+                descriptor_active.eq(0),
+                descriptor_bytes.eq(0),
+                current_req_bytes.eq(0),
+            ),
         ]
+        # Cancellation/disable also holds the local data/tail queues and the FSM in reset.
+        self.comb += [
+            self.data_conv.reset.eq(~enable | cancel_event),
+            data_fifo.reset.eq(~enable | cancel_event),
+            tail_queue.reset.eq(~enable | cancel_event),
+            splitter.reset.eq(~enable | cancel_event),
+        ]
+
+        # Completion record mux ---------------------------------------------------------------------
+        record_push = Signal()
+        record_kind = Signal(2)
+        record_index = Signal(16)
+        record_loop_count = Signal(16)
+        record_address = Signal(address_width)
+        record_length = Signal(24)
+        record_tail_position = Signal(24)
+        record_tail_be = Signal(self.phy_bytes)
+        record_sequence = Signal(32)
+        record_emit = descriptor_complete | (cancel_event & descriptor_active)
+        cancel_length = descriptor_bytes + Mux(fsm.ongoing("MEM-WR"), current_req_bytes, 0)
+        completion_tail_position = descriptor_bytes + (plan_words - 1)*self.phy_bytes
+        self.comb += [
+            record_push.eq(record_emit),
+            record_kind.eq(Mux(descriptor_complete, completed_kind, self.COMPLETION_CANCEL)),
+            # In table mode use the table's own ring coordinate sampled before its retirement
+            # update; in descriptor-sink mode use the local completion ordinal.
+            record_index.eq(self.table.loop_status.fields.index if with_table else descriptor_index),
+            record_loop_count.eq(self.table.loop_status.fields.count if with_table else 0),
+            record_address.eq(descriptor_address),
+            record_length.eq(Mux(descriptor_complete, completed_total, cancel_length)),
+            record_tail_position.eq(
+                Mux(descriptor_complete, completion_tail_position, last_accepted_pos)),
+            record_tail_be.eq(Mux(descriptor_complete, plan_tail_be, last_accepted_be)),
+            record_sequence.eq(completion_sequence + 1),
+            completion_history.sink.valid.eq(record_push),
+            completion_history.sink.kind.eq(record_kind),
+            completion_history.sink.index.eq(record_index),
+            completion_history.sink.loop_count.eq(record_loop_count),
+            completion_history.sink.address.eq(record_address),
+            completion_history.sink.length.eq(record_length),
+            completion_history.sink.tail_position.eq(record_tail_position),
+            completion_history.sink.tail_be.eq(record_tail_be),
+            completion_history.sink.sequence.eq(record_sequence),
+        ]
+        record_accepted = record_push & completion_history.sink.ready
+        self.sync += If(record_accepted, *[
+            completion_sequence.eq(completion_sequence + 1),
+            latest_valid.eq(1),
+            latest_kind.eq(record_kind),
+            latest_index.eq(record_index),
+            latest_loop_count.eq(record_loop_count),
+            latest_address.eq(record_address),
+            latest_length.eq(record_length),
+            latest_tail_pos.eq(record_tail_position),
+            latest_tail_be.eq(record_tail_be),
+            latest_sequence.eq(completion_sequence + 1),
+        ])
+
+        # IRQ --------------------------------------------------------------------------------------
+        # Raised when a descriptor has been executed: on its last split or on early termination.
+        self.comb += If(descriptor_complete,
+            self.irq.eq(~splitter.source.irq_disable)
+        )
 
 # LitePCIeDMALoopback ------------------------------------------------------------------------------
 

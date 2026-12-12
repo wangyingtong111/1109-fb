@@ -176,16 +176,35 @@ The Writer raises its interrupt when the last request of a descriptor leaves, un
 descriptor disables it. While the Writer is disabled, it accepts and drops the user stream, and
 its FIFO and splitter stay in reset.
 
-A descriptor that a `last` of the user stream cuts short (`last_disable` at 0) behaves
-differently, which matters for packet-based user logic:
+A descriptor that a `last` of the user stream cuts short (`last_disable` at 0) is closed at the
+real end of the stream packet:
 
-- The write request that holds the `last` leaves as soon as the `last` is in the FIFO, with the
-  data received so far: the end of a packet does not wait for the next one.
-- That request keeps its full length. The Writer repeats the last word up to its end, and nothing
-  tells the host how many bytes are valid: the stream must carry its own length or framing. The
-  `progress_bytes` signal of the Writer also counts the full length of the request.
-- The Writer raises its interrupt for this descriptor, unless the descriptor disables it, and the
-  loop status moves, as for a descriptor that runs to its end.
+- The write request that holds the `last` leaves as soon as the tail is queued, with the data
+  received so far; the end of a packet does not wait for the next one.
+- The request length is the number of bytes actually accepted. A final beat shorter than the
+  physical bus word uses its byte enables, so the legal prefix does not modify unrelated bytes
+  later in the 512-byte descriptor slot and the Writer never repeats the last word to fill the
+  advertised descriptor length.
+- The Writer raises its interrupt for this descriptor, unless the descriptor disables it, and
+  the loop status moves, as for a descriptor that runs to its end.
+- Each completion is appended to the Writer completion history with its end type (`full`,
+  `early` or `cancel`), table index/loop coordinate, host address, accepted length, tail beat
+  position and tail byte-enable mask. The latest entry is mirrored in the
+  `writer_completion_status`, `writer_completion_range` and `writer_completion_tail` registers;
+  the FIFO head is separately readable through `writer_completion_head_status`,
+  `writer_completion_head_address`, `writer_completion_head_range` and
+  `writer_completion_head_tail`. `writer_completion_level` reports the FIFO count and a write to
+  `writer_completion_pop` pops the oldest record, so coalesced interrupts do not hide an earlier
+  completion. The latest snapshot is updated on the cycle after the retirement handshake, so the
+  end attribution and saved range are readable within two system cycles. Records are ordered and
+  tagged with their own descriptor coordinate; a late response or the start of the next descriptor
+  cannot move an old completion range onto the new slot.
+
+The same exact-range path is used for a normal descriptor that reaches its programmed length;
+continuous legal writes keep the original burst scheduling and full-data acknowledgements. A
+cancellation (the Writer `cancel` event or a disable edge while a descriptor is active) records
+the bytes already accepted by the request path and preserves the ownership of the aborted
+descriptor; bytes not yet admitted remain outside that range.
 
 ## Reader {#dma-reader}
 
