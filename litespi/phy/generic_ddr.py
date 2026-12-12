@@ -51,6 +51,16 @@ class LiteSPIDDRPHYCore(LiteXModule):
     default_divisor : int
         Default SCK divisor.
 
+    lane_oe : bool
+        Drive the output enable on both DDR lanes instead of the single-edge path. When enabled,
+        the PHY releases the second lane of the last data bit at the falling edge where the device
+        may start driving, so an early response does not overlap the address tail. The default
+        keeps the single-edge direction of the existing interface.
+
+    response_depth : int
+        Number of completed transfers that can be held for the Core while a new transfer is
+        accepted. The default of 2 covers one returned word and one transfer in progress.
+
     Attributes
     ----------
     source : Endpoint(spi_phy2core_layout), out
@@ -65,11 +75,17 @@ class LiteSPIDDRPHYCore(LiteXModule):
     clk_divisor : CSRStorage
         Register which holds the default SCK divisor.
     """
-    def __init__(self, pads, flash, extra_latency=0, clock_domain="sys", default_divisor=1, **kwargs):
+    def __init__(self, pads, flash, extra_latency=0, clock_domain="sys", default_divisor=1,
+        lane_oe=False, response_depth=2, **kwargs):
         self.source           = source = stream.Endpoint(spi_phy2core_layout)
         self.sink             = sink   = stream.Endpoint(spi_core2phy_layout)
         self.cs                        = Signal().like(pads.cs_n)
         self._spi_clk_divisor = spi_clk_divisor = Signal(len(sink.clk_div))
+
+        if response_depth < 1:
+            raise ValueError("DDR PHY response_depth must be at least 1")
+        self.lane_oe         = lane_oe
+        self.response_depth  = response_depth
 
         self._default_divisor = default_divisor
         self.clk_divisor      = CSRStorage(
@@ -112,6 +128,11 @@ class LiteSPIDDRPHYCore(LiteXModule):
         dq_o  = Array([Signal(len(dq)) for _ in range(2)])
         dq_i  = Array([Signal(len(dq)) for _ in range(2)])
         dq_oe = Signal(len(dq))
+        dq_oe_lane0 = Signal(len(dq))
+        dq_oe_lane1 = Signal(len(dq))
+        self.dq_oe        = dq_oe
+        self.dq_oe_lane0  = dq_oe_lane0
+        self.dq_oe_lane1  = dq_oe_lane1
 
         # WP#/HOLD# high: x1 pads, or DQ2/DQ3 of x4 pads when the module never uses them for data.
         wp_hold_mask = spi_wp_hold_x4_mask(bus_width, flash)
@@ -120,7 +141,8 @@ class LiteSPIDDRPHYCore(LiteXModule):
         self.specials += DDRTristate(
             io  = dq,
             o1  =  dq_o[0] | wp_hold_mask,  o2 =  dq_o[1] | wp_hold_mask,
-            oe1 = dq_oe    | wp_hold_mask,
+            oe1 = dq_oe_lane0 | wp_hold_mask,
+            oe2 = (dq_oe_lane1 | wp_hold_mask) if lane_oe else None,
             i1  =  dq_i[0],  i2 =  dq_i[1]
         )
 
@@ -137,6 +159,59 @@ class LiteSPIDDRPHYCore(LiteXModule):
         next_data      = Signal(len(dq))
         last_width     = Signal.like(sink.width)
         no_read        = Signal()
+
+        # Completed transfers are held here instead of blocking the next command on source.ready.
+        # A command is only accepted when there is room for its response, so a response can never
+        # overwrite an unread one; holding source at 0 for a long time does not add storage.
+        response_data = [Signal(len(sink.data), reset_less=True) for _ in range(response_depth)]
+        response_ptr_max = max(2, response_depth)
+        resp_wr        = Signal(max=response_ptr_max)
+        resp_rd        = Signal(max=response_ptr_max)
+        resp_level     = Signal(max=response_depth + 1)
+        resp_do        = Signal(len(sink.data))
+        resp_push      = Signal()
+        resp_push_data = Signal(len(sink.data))
+        resp_pop       = Signal()
+        resp_space     = Signal()
+        resp_bypass    = Signal()
+        resp_push_store = Signal()
+        self.response_level = resp_level
+
+        self.comb += [
+            resp_do.eq(Array(response_data)[resp_rd]),
+            resp_bypass.eq(resp_push & (resp_level == 0)),
+            resp_pop.eq((resp_level != 0) & source.ready),
+            resp_space.eq((resp_level < response_depth) | resp_pop),
+            resp_push_store.eq(resp_push & resp_space & ~(resp_bypass & source.ready)),
+            source.valid.eq((resp_level != 0) | resp_bypass),
+            source.data.eq(Mux(resp_level != 0, resp_do, resp_push_data)),
+        ]
+
+        self.sync += [
+            If(resp_push_store,
+                Case(resp_wr, {
+                    i : response_data[i].eq(resp_push_data)
+                    for i in range(response_depth)
+                }),
+                If(resp_wr == response_depth - 1,
+                    resp_wr.eq(0),
+                ).Else(
+                    resp_wr.eq(resp_wr + 1),
+                ),
+            ),
+            If(resp_pop,
+                If(resp_rd == response_depth - 1,
+                    resp_rd.eq(0),
+                ).Else(
+                    resp_rd.eq(resp_rd + 1),
+                ),
+            ),
+            If(resp_push_store & ~resp_pop,
+                resp_level.eq(resp_level + 1),
+            ).Elif(~resp_push_store & resp_pop,
+                resp_level.eq(resp_level - 1),
+            ),
+        ]
 
         # Determine if the transfer only drives DQ and can skip the input-pipeline drain.
         self.sync += If(sr_out_load,
@@ -187,8 +262,8 @@ class LiteSPIDDRPHYCore(LiteXModule):
         # FSM.
         self.fsm = fsm = FSM(reset_state="WAIT-CMD-DATA")
         fsm.act("WAIT-CMD-DATA",
-            # Wait for CS and a command from the Core.
-            If(cs_control.enable & sink.valid,
+            # Wait for CS, a command from the Core and room for its completed transfer.
+            If(cs_control.enable & sink.valid & resp_space,
                 clkgen.start.eq(1),
                 NextValue(last_width, sink.width),
                 NextValue(dq_oe, sink.mask),
@@ -231,10 +306,49 @@ class LiteSPIDDRPHYCore(LiteXModule):
                 )
             )
         )
-        self.comb += source.data.eq(sr_in)
         fsm.act("SEND-STATUS-DATA",
-            source.valid.eq(1),
-            If(source.ready,
+            # The input shift register is stable in this state: publish it as an independent
+            # completion and return to accept the next command without waiting for source.ready.
+            resp_push.eq(1),
+            resp_push_data.eq(sr_in),
+            If(resp_space,
                 NextState("WAIT-CMD-DATA"),
             )
         )
+
+        # Keep lane 0 driven through the last rising sampling edge and release at the following
+        # physical edge. Lane 1 is the second half of an SCK period; with ``lane_oe`` it is
+        # released at the same handover, so an early device response gets its half without
+        # truncating the last address bit. The default keeps the single-edge direction.
+        last_group = Signal()
+        release_now = Signal()
+        release_pending = Signal()
+        self.last_group = last_group
+        self.release_now = release_now
+        self.release_pending = release_pending
+        self.sync += If(sr_out_load,
+            release_pending.eq(0),
+        ).Elif(release_now,
+            release_pending.eq(1),
+        )
+        self.comb += [
+            last_group.eq(fsm.ongoing("XFER") & (sr_out_cnt == last_width)),
+            release_now.eq(last_group & (clkgen.negedge != 0)),
+            dq_oe_lane0.eq(Mux(release_pending, 0, dq_oe)),
+            If(lane_oe,
+                dq_oe_lane1.eq(Mux(release_now | release_pending, 0, dq_oe)),
+            ).Else(
+                dq_oe_lane1.eq(dq_oe),
+            ),
+        ]
+
+        # Live state for debuggers and pin-level checks.
+        self.busy = Signal()
+        self.comb += self.busy.eq(
+            (resp_level != 0) |
+            fsm.ongoing("XFER") |
+            fsm.ongoing("XFER-END") |
+            fsm.ongoing("SEND-STATUS-DATA")
+        )
+        self.sink_ready   = sink.ready
+        self.source_valid = source.valid

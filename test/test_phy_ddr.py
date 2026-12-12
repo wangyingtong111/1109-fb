@@ -99,7 +99,7 @@ class _DDRLiteSPIClkGenDUT(Module):
 # DDR PHY DUT --------------------------------------------------------------------------------------
 
 class _LiteSPIDDRPHYDUT(Module):
-    def __init__(self, width, extra_latency, default_divisor=1):
+    def __init__(self, width, extra_latency, default_divisor=1, **phy_kwargs):
         self.clock_domains.cd_sys_n = ClockDomain(reset_less=True)
 
         if width == 1:
@@ -126,6 +126,7 @@ class _LiteSPIDDRPHYDUT(Module):
             default_divisor = default_divisor,
             cs_delay        = 0,
             with_sdr_cs     = False,
+            **phy_kwargs,
         )
 
 
@@ -619,6 +620,148 @@ class TestLiteSPIDDRPHY(unittest.TestCase):
         self.assertEqual(len(output_bits), 32)
         self.assertEqual(output, (command << 24) | address)
         self.assertEqual(len(input_edges), 8)
+
+    def test_completion_queue_survives_backpressure(self):
+        # A completed transfer is published independently of the next command: holding source
+        # ready must not stop the PHY from accepting another transfer, and two completions keep
+        # their own order even when their words happen to be equal.
+        dut          = _LiteSPIDDRPHYDUT(width=4, extra_latency=1, default_divisor=3,
+                                         response_depth=2)
+        phy          = dut.phy
+        expected     = 0x89abcdef
+        input_groups = [(expected >> shift) & 0xf for shift in range(28, -1, -4)]
+        read_active  = [False]
+        input_index  = [0]
+
+        def flash_model(negedge_index):
+            yield "passive"
+            while True:
+                yield
+                if read_active[0] and (yield phy.clkgen.negedge[negedge_index]):
+                    input_index[0] += 1
+                    if input_index[0] < len(input_groups):
+                        yield dut.bus.i.eq(input_groups[input_index[0]])
+
+        def generator():
+            # Write-only transfer: its completion word is zero and needs no input data.
+            yield phy.source.ready.eq(0)
+            yield phy.cs.eq(1)
+            for _ in range(3):
+                yield
+
+            yield phy.sink.data.eq(0)
+            yield phy.sink.len.eq(8)
+            yield phy.sink.width.eq(4)
+            yield phy.sink.mask.eq(0xf)
+            yield phy.sink.clk_div.eq(0)
+            yield phy.sink.valid.eq(1)
+            while not (yield phy.sink.ready):
+                yield
+            yield
+            yield phy.sink.valid.eq(0)
+
+            while (yield phy.response_level) != 1:
+                yield
+            self.assertEqual((yield phy.source.valid), 1)
+            first_word = yield phy.source.data
+            self.assertEqual(first_word, 0)
+
+            # The next command is accepted while the first completion is still held.
+            yield dut.bus.i.eq(input_groups[0])
+            yield phy.sink.data.eq(0)
+            yield phy.sink.len.eq(32)
+            yield phy.sink.width.eq(4)
+            yield phy.sink.mask.eq(0)
+            yield phy.sink.clk_div.eq(0)
+            yield phy.sink.valid.eq(1)
+            while not (yield phy.sink.ready):
+                yield
+            read_active[0] = True
+            yield
+            yield phy.sink.valid.eq(0)
+
+            while (yield phy.response_level) != 2:
+                yield
+
+            # Holding the output for a long time must not change or drop either completion.
+            for _ in range(20):
+                yield
+                self.assertEqual((yield phy.source.valid), 1)
+                self.assertEqual((yield phy.source.data), 0)
+
+            beats = []
+            yield phy.source.ready.eq(1)
+            for _ in range(20):
+                if (yield phy.source.valid) and (yield phy.source.ready):
+                    beats.append((yield phy.source.data))
+                yield
+            self.assertEqual(beats, [0, expected])
+
+        self._run(dut, {
+            "sys"   : generator(),
+            "sys_n" : flash_model(1),
+        })
+
+    def test_lane_oe_releases_early_response_lane(self):
+        # With the lane enable path, the second DDR lane is released after the last address bit's
+        # sampling edge while lane 0 keeps the established direction. The device can therefore
+        # start driving the first returned word without overlapping the address tail.
+        for divisor in [2, 3]:
+            for lane_oe in [False, True]:
+                with self.subTest(divisor=divisor, lane_oe=lane_oe):
+                    dut      = _LiteSPIDDRPHYDUT(width=4, extra_latency=1, default_divisor=divisor,
+                                                 lane_oe=lane_oe)
+                    phy      = dut.phy
+                    command  = 0x6b
+                    address  = 0x123456
+                    expected = 0x89abcdef
+                    input_groups = [(expected >> shift) & 0xf for shift in range(28, -1, -4)]
+                    lane_samples = []
+                    read_active  = [False]
+                    input_index  = [0]
+                    early_data   = [False]
+
+                    def flash_model(negedge_index):
+                        yield "passive"
+                        while True:
+                            yield
+                            if (yield phy.release_now):
+                                lane_samples.append(((yield phy.dq_oe_lane0),
+                                                     (yield phy.dq_oe_lane1)))
+                                if not early_data[0]:
+                                    early_data[0] = True
+                                    yield dut.bus.i.eq(input_groups[0])
+
+                            if read_active[0] and (yield phy.clkgen.negedge[negedge_index]):
+                                input_index[0] += 1
+                                if input_index[0] < len(input_groups):
+                                    yield dut.bus.i.eq(input_groups[input_index[0]])
+
+                    def generator():
+                        yield phy.source.ready.eq(1)
+                        yield phy.cs.eq(1)
+                        for _ in range(3):
+                            yield
+
+                        yield from self._transfer(phy, command, 8, 1, 0x1)
+                        yield from self._transfer(phy, address, 24, 1, 0x1)
+
+                        # The first returned word has been driven since the address handover.
+                        read_active[0] = True
+                        yield
+                        result = yield from self._transfer(phy, 0, 32, 4, 0)
+                        self.assertEqual(result, expected)
+
+                    self._run(dut, {
+                        "sys"   : [generator(), flash_model(0)],
+                        "sys_n" : flash_model(1),
+                    })
+
+                    self.assertTrue(lane_samples)
+                    active_samples = [sample for sample in lane_samples if sample[0]]
+                    self.assertTrue(active_samples)
+                    self.assertEqual({sample[1] for sample in active_samples},
+                                     {0 if lane_oe else 1})
 
 
 class TestLiteSPIDDRPHYElaboration(unittest.TestCase):

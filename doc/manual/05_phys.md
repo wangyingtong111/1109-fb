@@ -181,15 +181,22 @@ edge, where the flash samples it. The figure below shows divisor 1.
 new bit in the second half of a cycle and lane 0 repeats it in the first half of the next one, so
 each bit at the pin is centred on a rising edge of SCK (dotted lines).](phy_ddr_lanes.svg)
 
-The output enable uses a single lane: the direction of a line does not change within an SCK
-period. For x1, the PHY drives MOSI and reads MISO through the same DDR tristate.
+By default the output enable uses a single lane: the direction of a line does not change within an
+SCK period. Boards whose device starts returning data at the falling edge just after the last
+address bit can set `lane_oe=True`; the second enable lane is then released at that edge while
+lane 0 keeps the established direction, so the first returned word has its own lane without
+overlapping the address tail. For x1, the PHY drives MOSI and reads MISO through the same DDR
+tristate.
 
 On the input side, the PHY takes the first-half lane (`i1`) of each line once per SCK rising edge,
 `2 + 2 * extra_latency` PHY clock cycles after it, the delay of the DDR input register and the
 fabric pipeline. It shifts in exactly `len` bits and clears the word when the transfer starts.
 
 The PHY accepts a transfer when it starts and latches its width and mask. A transfer that only
-drives its lines returns without waiting for the input pipeline.
+drives its lines returns without waiting for the input pipeline. Completed words pass through a
+small queue (`response_depth`, default 2): the next command can be accepted while an earlier word
+is still held by `source.ready`, and each completion keeps its own position even when two
+transfers return the same value.
 
 ### What the 1:2 PHY does not have {#phys-ddr-limits}
 

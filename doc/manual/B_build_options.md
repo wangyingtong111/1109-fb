@@ -63,6 +63,8 @@ platform.
 |------------------------------|---------|-------------|----------------------------------------------|
 | `default_divisor` | SDR, 1:2 | `9` (SDR), `1` (1:2) | Reset value of `phy_clk_divisor`; `add_spi_flash` computes it from `clk_freq` |
 | `extra_latency` | SDR, 1:2 | `0` | Extra sampling delay (SDR: `int()` of the value, in PHY clock cycles; 1:2: steps of 0.5, each one PHY clock cycle, other values raise a `ValueError`) |
+| `lane_oe` | 1:2 | `False` | Releases the second DDR enable lane at the address/data handover; the single-edge direction is the default |
+| `response_depth` | 1:2 | `2` | Completed words held while new transfers are accepted; at least 1 |
 | `cs_delay` | SDR, 1:2 | `10` | System cycles with CS high between two commands to the same chip |
 | `with_sdr_cs` | SDR, 1:2 | `True` | Registers `cs_n` in an I/O register (`SDROutput`) |
 | `io` | SDR | `None` | Full I/O backend (`LiteSPISTARTUPE3`); exclusive with `clk_io` |

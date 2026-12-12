@@ -45,6 +45,12 @@ class LiteSPIPHY(LiteXModule):
     extra_latency : int
         Compensate for additional Output/Input latency
 
+    lane_oe : bool
+        Use both DDR enable lanes for the address/data handover (1:2 PHY).
+
+    response_depth : int
+        Number of completed words the 1:2 PHY can hold while accepting new transfers.
+
     Attributes
     ----------
     source : Endpoint(spi_phy2core_layout), out
