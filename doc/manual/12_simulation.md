@@ -43,11 +43,11 @@ python3 -m pytest -v test/test_flash_model.py
 python3 -m pytest -v test/test_spi_mmap.py -k little_endian
 ```
 
-The suite collects 74 tests; many loop over opcodes, widths or idle times as subtests. The end
+The suite collects 80 tests; many loop over opcodes, widths or idle times as subtests. The end
 of a run of `python3 -m pytest -q` from the repository root reads:
 
 ```console
-74 passed, 754 subtests passed in 46.22s
+80 passed, 760 subtests passed in 28.21s
 ```
 
 ## The pin-level flash model {#sim-flash-model}

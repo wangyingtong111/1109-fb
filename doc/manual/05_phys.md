@@ -258,6 +258,15 @@ After reset, the clock generator runs SCK on its own for these three rising edge
 high until they have passed, and only then accepts a transfer. This prevents the first command from
 starting with an SCK of uncontrolled phase.
 
+The clock generator exposes `startup` while those edges run and `ready` once they are complete.
+When startup is configured, the PHY captures at most one early request and exposes
+`request_pending` together with `request_status` (`idle`, `pending`, `active`, `done`). The stream
+handshake and physical `clkgen.start` still occur at the first allowed boundary after `ready` and
+the CS delay; capturing the arrival does not add a cycle to the stable path. A reset invalidates
+the current startup generation, and a request whose `valid` remains asserted across reset stays
+cancelled until the producer withdraws it. Boards whose clock backend needs no startup keep the
+original direct path and never report `pending`.
+
 The backend ties the other inputs of STARTUPE2 to constants: `USRCCLKTS` low (clock output
 enabled), `USRDONEO` and `USRDONETS` high. Some 7-Series boards also wire the flash clock to a user
 pin; their platform then gives a `clk` pad and the regular path applies, as on the Arty A7.

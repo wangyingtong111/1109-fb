@@ -20,6 +20,11 @@ from litex.build.io import SDROutput, SDRInput, SDRTristate
 
 # LiteSPI PHY Core ---------------------------------------------------------------------------------
 
+SPI_REQUEST_IDLE    = 0
+SPI_REQUEST_PENDING = 1
+SPI_REQUEST_ACTIVE  = 2
+SPI_REQUEST_DONE    = 3
+
 class LiteSPISDRPHYCore(LiteXModule):
     """LiteSPI PHY instantiator
 
@@ -61,6 +66,22 @@ class LiteSPISDRPHYCore(LiteXModule):
 
     clk_divisor : CSRStorage
         Register which holds a clock divisor value applied to clkgen.
+
+    startup_ready : Signal(), out
+        High when the vendor-specific clock startup sequence has completed.
+
+    request_status : Signal(2), out
+        State of the first request: idle, pending, active or done.
+
+    request_pending : Signal(), out
+        High while the first request has been captured during clock startup and is waiting for the
+        first physical start boundary.
+
+    transfer_active : Signal(), out
+        High while the request has started physically and until its data phase is complete.
+
+    transfer_done : Signal(), out
+        High while the result is available on ``source``.
     """
     def __init__(self, pads, flash, device, clock_domain, default_divisor=9, extra_latency=0, io=None, clk_io=None, **kwargs):
         self.source           = source = stream.Endpoint(spi_phy2core_layout)
@@ -132,6 +153,9 @@ class LiteSPISDRPHYCore(LiteXModule):
 
         self.submodules += ResyncReg(mode.storage, clkgen.mode, clock_domain)
 
+        self.startup_ready = clkgen.ready
+        self.startup       = clkgen.startup
+
         # CS control.
         cs = Signal().like(self.cs)
         # Keep the flash deselected until vendor-specific clock startup is complete.
@@ -141,6 +165,51 @@ class LiteSPISDRPHYCore(LiteXModule):
         spi_clk_divisor_delayed = Signal(len(sink.clk_div))
 
         self.comb += clkgen.div.eq(spi_clk_divisor_delayed)
+
+        # First-request status. During clock startup, capture one request so its arrival is
+        # distinguishable from its physical start, without accepting a second request or changing
+        # the stable single-cycle path. The pending record is bounded by one request and is cleared
+        # by reset or by the producer withdrawing the request.
+        self.request_pending = pending = Signal()
+        self.request_status  = request_status = Signal(2)
+        self.transfer_active = transfer_active = Signal()
+        self.transfer_done   = transfer_done = Signal()
+
+        if startup_cycles:
+            pending_data     = Signal.like(sink.data)
+            pending_len      = Signal.like(sink.len)
+            pending_width    = Signal.like(sink.width)
+            pending_mask     = Signal.like(sink.mask)
+            pending_clk_div  = Signal.like(sink.clk_div)
+            valid_at_reset   = Signal(reset_less=True)
+            request_data     = Signal.like(sink.data)
+            request_len      = Signal.like(sink.len)
+            request_width    = Signal.like(sink.width)
+            request_mask     = Signal.like(sink.mask)
+            request_clk_div  = Signal.like(sink.clk_div)
+
+            # A request already asserted while reset is active belongs to the canceled startup
+            # round. Keep it canceled until the producer withdraws valid, even if it remains high
+            # when reset is released.
+            self.sync += If(ResetSignal(allow_reset_less=True),
+                valid_at_reset.eq(sink.valid),
+            ).Elif(~sink.valid,
+                valid_at_reset.eq(0),
+            )
+
+            self.comb += [
+                request_data.eq(Mux(pending, pending_data, sink.data)),
+                request_len.eq(Mux(pending, pending_len, sink.len)),
+                request_width.eq(Mux(pending, pending_width, sink.width)),
+                request_mask.eq(Mux(pending, pending_mask, sink.mask)),
+                request_clk_div.eq(Mux(pending, pending_clk_div, sink.clk_div)),
+            ]
+        else:
+            request_data    = sink.data
+            request_len     = sink.len
+            request_width   = sink.width
+            request_mask    = sink.mask
+            request_clk_div = sink.clk_div
 
         if io is not None:
             dq_o  = io.dq_o
@@ -189,11 +258,11 @@ class LiteSPISDRPHYCore(LiteXModule):
             # Determine if no read is expected based on mask for current transfer width,
             # so we can skip waiting for data in the case of write-only transfers.
             self.sync += If(sr_out_load,
-                Case(sink.width, {
+                Case(request_width, {
                     "default" : no_read.eq(0),
-                    2 : no_read.eq(sink.mask == 0b00000011),
-                    4 : no_read.eq(sink.mask == 0b00001111),
-                    8 : no_read.eq(sink.mask == 0b11111111),
+                    2 : no_read.eq(request_mask == 0b00000011),
+                    4 : no_read.eq(request_mask == 0b00001111),
+                    8 : no_read.eq(request_mask == 0b11111111),
                 })
             )
 
@@ -207,10 +276,10 @@ class LiteSPISDRPHYCore(LiteXModule):
             })
         ]
         self.sync += If(sr_out_load,
-            sr_out.eq(sink.data << (len(sink.data) - sink.len)),
+            sr_out.eq(request_data << (len(sink.data) - request_len)),
             sr_in.eq(0),
-            sr_out_cnt.eq(sink.len - sink.width),
-            sr_in_cnt.eq(sink.len),
+            sr_out_cnt.eq(request_len - request_width),
+            sr_in_cnt.eq(request_len),
         )
         self.sync += If(sr_out_shift,
             sr_out.eq(sr_out << last_sink_width),
@@ -232,16 +301,42 @@ class LiteSPISDRPHYCore(LiteXModule):
         self.fsm = fsm = FSM(reset_state="WAIT-CMD-DATA")
         fsm.act("WAIT-CMD-DATA",
             NextValue(spi_clk_divisor_delayed, spi_clk_divisor),
+        )
+        if startup_cycles:
+            fsm.act("WAIT-CMD-DATA",
+                # Drop a held request if it was withdrawn or its CS was released before the
+                # physical start boundary.
+                If(pending & (~sink.valid | (self.cs == 0)),
+                    NextValue(pending, 0),
+                ),
+                # Observe the first request as soon as it arrives during startup. This does not
+                # handshake: sink.ready and clkgen.start remain tied to the first allowed boundary.
+                If(~valid_at_reset & ~pending & ~clkgen.ready & (self.cs != 0) & sink.valid,
+                    NextValue(pending, 1),
+                    NextValue(pending_data, sink.data),
+                    NextValue(pending_len, sink.len),
+                    NextValue(pending_width, sink.width),
+                    NextValue(pending_mask, sink.mask),
+                    NextValue(pending_clk_div, sink.clk_div),
+                ),
+            )
+        request_valid = sink.valid
+        if startup_cycles:
+            request_valid = sink.valid & ~valid_at_reset
+        fsm.act("WAIT-CMD-DATA",
             # Wait for CS and a CMD from the Core.
-            If(cs_control.enable & sink.valid,
+            If(cs_control.enable & request_valid,
                 self.clkgen.start.eq(1),
-                NextValue(dq_oe, sink.mask),
-                NextValue(last_sink_width, sink.width),
+                If(startup_cycles,
+                    NextValue(pending, 0),
+                ),
+                NextValue(dq_oe, request_mask),
+                NextValue(last_sink_width, request_width),
                 sr_out_load.eq(1),
                 sink.ready.eq(1),
-                If(sink.clk_div > 0,
-                    clkgen.div.eq(sink.clk_div),
-                    NextValue(spi_clk_divisor_delayed, sink.clk_div),
+                If(request_clk_div > 0,
+                    clkgen.div.eq(request_clk_div),
+                    NextValue(spi_clk_divisor_delayed, request_clk_div),
                 ),
                 # Start XFER.
                 NextState("XFER"),
@@ -286,3 +381,11 @@ class LiteSPISDRPHYCore(LiteXModule):
                 NextState("WAIT-CMD-DATA"),
             )
         )
+
+        self.comb += [
+            transfer_active.eq(clkgen.start | fsm.ongoing("XFER") | fsm.ongoing("XFER-END")),
+            transfer_done.eq(source.valid),
+            request_status.eq(Mux(transfer_done, SPI_REQUEST_DONE,
+                Mux(transfer_active, SPI_REQUEST_ACTIVE,
+                    Mux(pending, SPI_REQUEST_PENDING, SPI_REQUEST_IDLE)))),
+        ]

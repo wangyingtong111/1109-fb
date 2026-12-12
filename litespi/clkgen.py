@@ -169,6 +169,9 @@ class LiteSPIClkGen(LiteXModule):
 
     ready : Signal(), out
         Indicates that vendor-specific clock startup is complete and a transfer can start.
+
+    startup : Signal(), out
+        Indicates that the vendor-specific clock startup sequence is still running.
     """
     def __init__(self, pads, device, div_width=8, extra_latency=0, startup_cycles=0, clk_io=None):
         if not isinstance(startup_cycles, int) or startup_cycles < 0:
@@ -183,6 +186,7 @@ class LiteSPIClkGen(LiteXModule):
         self.en         = en         = Signal()
         self.start      = start      = Signal()
         self.ready      = ready      = Signal()
+        self.startup    = startup    = Signal()
         cnt             = Signal(div_width)
         en_int          = Signal()
         clk             = Signal()
@@ -246,3 +250,5 @@ class LiteSPIClkGen(LiteXModule):
                 en_int.eq(0),
                 ready.eq(1),
             ]
+
+        self.comb += startup.eq(~ready)
