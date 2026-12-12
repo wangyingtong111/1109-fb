@@ -678,13 +678,31 @@ class Verilog_Emitter(Emitter):
     for ln in msg.split('\n'):
       self._emit_line(f'// {ln}')
 
-  def emit_If(self, test):
+  def _cond_test(self, test):
     xtest = self._cast(test, BOOL)
-    self._emit_line(f'if {paren(xtest)} begin')
+    ptest = paren(xtest)
+    if ptest != xtest:
+      return ptest
+
+    if xtest.startswith('(') and xtest.endswith(')'):
+      depth = 0
+      for i, c in enumerate(xtest):
+        if c == '(':
+          depth += 1
+        elif c == ')':
+          depth -= 1
+          if depth == 0 and i != len(xtest) - 1:
+            break
+      else:
+        return xtest
+
+    return f'({xtest})'
+
+  def emit_If(self, test):
+    self._emit_line(f'if {self._cond_test(test)} begin')
 
   def emit_Elif(self, test):
-    xtest = self._cast(test, BOOL)
-    self._emit_line(f'end else if {paren(xtest)} begin')
+    self._emit_line(f'end else if {self._cond_test(test)} begin')
 
   def emit_Else(self):
     self._emit_line(f'end else begin')

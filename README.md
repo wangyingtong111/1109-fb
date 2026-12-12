@@ -532,6 +532,63 @@ from pyxhdl import xutils as XU
 XU.select(A, range(0, 8, 2))
 ```
 
+### Checked Array Reads
+
+Direct array indexing keeps the native HDL behavior and is the preferred path when
+the index is known to be in range. When an index comes from hardware, its bit width
+does not describe the actual array shape. An index can therefore be valid for one
+array and out of range for another one using the same reading code.
+
+The _read()_ API of the _xutils_ module checks the actual shape of the array and
+returns the value together with a status:
+
+```Python
+from pyxhdl import xutils as XU
+
+VALUE, STATUS = XU.read(A, IDX)
+```
+
+The status values are:
+
+* _XU.READ_VALID_ - all addressed axes are within the array shape, and the element
+  carries business data.
+* _XU.READ_PENDING_ - the addressed element is within the array shape, but it has
+  been declared without receiving business data yet.
+* _XU.READ_OUT_OF_RANGE_ - at least one addressed axis is outside the array shape.
+  No array element is accessed in this case.
+
+Constant out-of-shape indices are resolved while generating the design. Dynamic
+indices are guarded at runtime, so the same reading arrangement can observe arrays
+with different lengths:
+
+```Python
+VALUE_A, STATUS_A = XU.read(A, IDX)
+VALUE_B, STATUS_B = XU.read(B, IDX)
+```
+
+Multi-dimensional arrays use one index per addressed axis. The read is valid only
+when every index is within its own axis shape:
+
+```Python
+VALUE, STATUS = XU.read(A, ROW, COL)
+```
+
+The optional _valid_ mask marks elements which actually carry business data. It can
+be shaped as the array, or be a plain bit vector with one bit per element of the
+first array axis:
+
+```Python
+VALUE, STATUS = XU.read(A, IDX, valid=WRITTEN)
+```
+
+Values returned for _XU.READ_PENDING_ and _XU.READ_OUT_OF_RANGE_ default to zero.
+Use the _defval_ keyword argument to select another value. When only the status is
+needed, _read_status()_ avoids creating the data result:
+
+```Python
+STATUS = XU.read_status(A, IDX, valid=WRITTEN)
+```
+
 ## Creating Modules/Entities
 
 Creating a module/entity with *PyHDL* is simply a matter of defining a new class inheriting
