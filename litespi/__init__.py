@@ -113,7 +113,7 @@ class LiteSPI(LiteXModule):
         if clock_domain != "sys":
             self.comb += [
                 crossbar.phy_source.connect(phy.sink),
-                phy.source.connect(crossbar.rx_cdc.sink),
+                phy.source.connect(crossbar.phy_sink),
             ]
         else:
             self.comb += [
