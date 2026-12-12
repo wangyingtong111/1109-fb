@@ -241,6 +241,12 @@ class ECCDecoder(SECDED, LiteXModule):
     Double Error Detection) method.
 
     Generates output data from codeword + parity bits  + sed/dec detection.
+
+    The codeword is shortened to `n` bits while the syndrome has `m` bits, so the syndrome values
+    above `n` do not designate any bit of this codeword. Such a syndrome (produced for instance by an
+    odd number of errors greater than one) must not be reported as a corrected single-bit error:
+    only a syndrome that addresses an existing position can be corrected, the other inconsistent
+    words return the received payload with `ded` asserted.
     """
     def __init__(self, k):
         m, n = compute_m_n(k)
@@ -267,18 +273,32 @@ class ECCDecoder(SECDED, LiteXModule):
         self.compute_syndrome(codeword, syndrome)
         self.comb += If(~self.enable, syndrome.eq(0))
 
-        # Locate/correct codeword error bit if any and flip it.
+        # Locate/correct codeword error bit if any and flip it. Only the positions present in this
+        # (possibly shortened) codeword are turned into corrections, so no case entry can address a
+        # bit that does not exist in the generated logic.
         cases = {}
         cases["default"] = codeword_c.eq(codeword)
-        for i in range(1, 2**len(syndrome)):
-            cases[i] = codeword_c.eq(codeword ^ (1<<(i-1)))
-        self.comb += Case(syndrome, cases)
+        for position in range(1, n + 1):
+            cases[position] = codeword_c.eq(codeword ^ (1<<(position - 1)))
+        self.comb += [
+            # A single-bit error is the only correctable case: odd overall parity. The overall
+            # parity bit itself has a zero syndrome and needs no payload correction. An even number
+            # of errors (or a syndrome outside the codeword) leaves the received word untouched so
+            # that the caller can recover the payload that was actually received.
+            If(self.enable & parity,
+                Case(syndrome, cases),
+            ).Else(
+                codeword_c.eq(codeword),
+            )
+        ]
 
         # Extract data / status.
         self.extract_data(codeword_c, o)
         self.comb += [
-            # An overall-parity-bit error has odd parity and a zero syndrome. It still counts
-            # as a single-bit error even though no payload bit needs to be corrected.
-            sec.eq(self.enable & parity),
-            ded.eq(self.enable & (syndrome != 0) & ~parity),
+            # Single-bit error: the overall-parity bit alone (odd parity, zero syndrome) or a bit
+            # whose position lies inside this codeword.
+            sec.eq(self.enable & parity & (syndrome <= n)),
+            # Uncorrectable word: an even number of errors (known double error) or an odd number
+            # whose syndrome does not designate any position of this shortened codeword.
+            ded.eq(self.enable & ((syndrome > n) | (~parity & (syndrome != 0)))),
         ]
