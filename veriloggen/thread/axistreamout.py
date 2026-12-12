@@ -318,9 +318,11 @@ class AXIStreamOut(axi.AxiStreamOut, _MutexFunction):
             self.write_local_addr_buf, self.write_local_stride_buf,
             self.write_size_buf, 1,
             rready, port=port, cond=ram_cond)
+        last_pending = self.m.TmpReg(prefix='last_pending', initval=0)
 
         data_fsm(
-            count(0)
+            count(0),
+            last_pending(0),
         )
         data_fsm.goto_next()
 
@@ -354,9 +356,15 @@ class AXIStreamOut(axi.AxiStreamOut, _MutexFunction):
             count(0)
         )
 
-        data_fsm.If(wcond, count == pack_size - 1, wlast).goto_init()
+        data_fsm.If(data_fsm.here, wcond,
+                    count == pack_size - 1, wlast)(
+            last_pending(1)
+        )
+        data_fsm.If(data_fsm.here, last_pending,
+                    self.tdata.tvalid, self.tdata.tready).goto_init()
 
-        self.seq.If(data_fsm.here, wcond, count == pack_size - 1, wlast)(
+        self.seq.If(data_fsm.here, last_pending,
+                    self.tdata.tvalid, self.tdata.tready)(
             self.write_data_busy(0)
         )
 
@@ -413,39 +421,51 @@ class AXIStreamOut(axi.AxiStreamOut, _MutexFunction):
         ram_cond = vtypes.Ands(data_fsm.here, self.write_op_sel_buf == op_id)
         count = self.m.TmpReg(log_pack_size, initval=0,
                               prefix='_'.join(['', self.name, 'write_wide_count']))
-        rready = vtypes.Ors(self.tdata.tready, vtypes.Not(self.tdata.tvalid), count > 0)
+        out_ready = vtypes.Ors(self.tdata.tready,
+                               vtypes.Not(self.tdata.tvalid))
+        read_ready = vtypes.Ors(out_ready,
+                                vtypes.Ands(count > 0,
+                                            count < pack_size - 1))
         rdata, rvalid, rlast = ram_method(
             self.write_local_addr_buf, self.write_local_stride_buf,
             self.write_size_buf, 1,
-            rready, port=port, cond=ram_cond)
+            read_ready, port=port, cond=ram_cond)
+        last_pending = self.m.TmpReg(prefix='last_pending', initval=0)
 
         data_fsm(
-            count(0)
+            count(0),
+            last_pending(0),
         )
         data_fsm.goto_next()
 
         # Data state 2
         wcond = vtypes.Ands(data_fsm.here, self.write_op_sel_buf == op_id,
-                            count == pack_size - 1, rvalid, rready)
+                            count == pack_size - 1, rvalid, read_ready)
         wdata = self.m.TmpReg(self.datawidth, initval=0,
                               prefix='_'.join(['', self.name, 'write_wide_wdata']))
         _wdata = vtypes.Cat(rdata, wdata[ram_datawidth:self.datawidth])
         _wlast = vtypes.Ors(rlast, self.write_size_buf <= 1)
         _ = self.write_data(_wdata, _wlast, cond=wcond)
 
-        self.seq.If(data_fsm.here, rvalid, rready)(
+        self.seq.If(data_fsm.here, rvalid, read_ready)(
             self.write_size_buf.dec()
         )
-        data_fsm.If(rvalid, rready)(
+        data_fsm.If(rvalid, read_ready)(
             wdata(_wdata),
             count.inc(),
         )
-        data_fsm.If(rvalid, rready, count == pack_size - 1)(
+        data_fsm.If(rvalid, read_ready, count == pack_size - 1)(
             count(0)
         )
-        data_fsm.If(count == pack_size - 1, rvalid, rready, rlast).goto_init()
+        data_fsm.If(data_fsm.here, count == pack_size - 1,
+                    rvalid, read_ready, rlast)(
+            last_pending(1)
+        )
+        data_fsm.If(data_fsm.here, last_pending,
+                    self.tdata.tvalid, self.tdata.tready).goto_init()
 
-        self.seq.If(data_fsm.here, count == pack_size - 1, rvalid, rready, rlast)(
+        self.seq.If(data_fsm.here, last_pending,
+                    self.tdata.tvalid, self.tdata.tready)(
             self.write_data_busy(0)
         )
 
@@ -743,9 +763,11 @@ class AXIStreamOutFifo(AXIStreamOut):
         count = self.m.TmpReg(log_pack_size, initval=0,
                               prefix='_'.join(['', self.name, 'write_narrow_count']))
         rlast = self.m.TmpReg(prefix='rlast', initval=0)
+        last_pending = self.m.TmpReg(prefix='last_pending', initval=0)
         data_fsm(
             count(0),
             rlast(0),
+            last_pending(0),
         )
         data_fsm.If(cond).goto_next()
 
@@ -777,7 +799,8 @@ class AXIStreamOutFifo(AXIStreamOut):
             self.write_size_buf.dec()
         )
 
-        wcond = vtypes.Ands(data_fsm.here, self.write_op_sel_buf == op_id, wready,
+        wcond = vtypes.Ands(data_fsm.here, self.write_op_sel_buf == op_id,
+                            wready, vtypes.Not(last_pending),
                             vtypes.Ors(count > 0, cur_rvalid))
         wdata = self.m.TmpReg(fifo_datawidth, initval=0,
                               prefix='_'.join(['', self.name, 'write_narrow_wdata']))
@@ -800,9 +823,15 @@ class AXIStreamOutFifo(AXIStreamOut):
             count(0)
         )
 
-        data_fsm.If(wcond, count == pack_size - 1, wlast).goto_init()
+        data_fsm.If(data_fsm.here, wcond,
+                    count == pack_size - 1, wlast)(
+            last_pending(1)
+        )
+        data_fsm.If(data_fsm.here, last_pending,
+                    self.tdata.tvalid, self.tdata.tready).goto_init()
 
-        self.seq.If(data_fsm.here, wcond, count == pack_size - 1, wlast)(
+        self.seq.If(data_fsm.here, last_pending,
+                    self.tdata.tvalid, self.tdata.tready)(
             self.write_data_busy(0)
         )
 
@@ -854,24 +883,29 @@ class AXIStreamOutFifo(AXIStreamOut):
         count = self.m.TmpReg(log_pack_size, initval=0,
                               prefix='_'.join(['', self.name, 'write_wide_count']))
         rlast = self.m.TmpReg(prefix='rlast', initval=0)
+        last_pending = self.m.TmpReg(prefix='last_pending', initval=0)
         data_fsm(
             count(0),
             rlast(0),
+            last_pending(0),
         )
         data_fsm.If(cond).goto_next()
 
         # Data state 1
         cur_rvalid = self.m.TmpWire(prefix='cur_rvalid')
-        rready = vtypes.Ors(self.tdata.tready, vtypes.Not(self.tdata.tvalid), count > 0)
+        out_ready = vtypes.Ors(self.tdata.tready,
+                               vtypes.Not(self.tdata.tvalid))
+        read_ready = vtypes.Ors(out_ready,
+                                vtypes.Ands(count > 0,
+                                            count < pack_size - 1))
         deq_cond = vtypes.Ands(data_fsm.here, vtypes.Not(fifo.empty),
                                self.write_op_sel_buf == op_id,
                                self.write_size_buf > 0,
-                               rready)
+                               read_ready)
 
         rdata, rvalid, _ = fifo.deq_rtl(cond=deq_cond)
 
-        wready = vtypes.Ors(self.tdata.tready, vtypes.Not(self.tdata.tvalid),
-                            count > 0)
+        wready = read_ready
 
         repeat_rvalid = self.m.TmpReg(prefix='repeat_rvalid', initval=0)
         self.seq(repeat_rvalid(0))
@@ -880,7 +914,7 @@ class AXIStreamOutFifo(AXIStreamOut):
         cur_rvalid.assign(vtypes.Ors(rvalid, repeat_rvalid))
 
         wcond = vtypes.Ands(data_fsm.here, self.write_op_sel_buf == op_id,
-                            count == pack_size - 1, cur_rvalid, rready)
+                            count == pack_size - 1, cur_rvalid, read_ready)
         wdata = self.m.TmpReg(self.datawidth, initval=0,
                               prefix='_'.join(['', self.name, 'write_wide_wdata']))
         _wdata = vtypes.Cat(rdata, wdata[fifo_datawidth:self.datawidth])
@@ -894,16 +928,22 @@ class AXIStreamOutFifo(AXIStreamOut):
         self.seq.If(data_fsm.here, deq_cond)(
             self.write_size_buf.dec()
         )
-        data_fsm.If(cur_rvalid, rready)(
+        data_fsm.If(cur_rvalid, read_ready)(
             wdata(_wdata),
             count.inc(),
         )
-        data_fsm.If(cur_rvalid, rready, count == pack_size - 1)(
+        data_fsm.If(cur_rvalid, read_ready, count == pack_size - 1)(
             count(0)
         )
-        data_fsm.If(count == pack_size - 1, cur_rvalid, rready, rlast).goto_init()
+        data_fsm.If(data_fsm.here, count == pack_size - 1,
+                    cur_rvalid, read_ready, rlast)(
+            last_pending(1)
+        )
+        data_fsm.If(data_fsm.here, last_pending,
+                    self.tdata.tvalid, self.tdata.tready).goto_init()
 
-        self.seq.If(data_fsm.here, count == pack_size - 1, cur_rvalid, rready, rlast)(
+        self.seq.If(data_fsm.here, last_pending,
+                    self.tdata.tvalid, self.tdata.tready)(
             self.write_data_busy(0)
         )
 
