@@ -12,7 +12,7 @@
     "description": "DMA Writer base address.",
     "fields": [],
     "name": "dma_base",
-    "offset": 76,
+    "offset": 80,
     "reset": 0,
     "size": 64
    },
@@ -21,7 +21,7 @@
     "description": "DMA Writer transfer length in bytes.",
     "fields": [],
     "name": "dma_length",
-    "offset": 84,
+    "offset": 88,
     "reset": 0,
     "size": 32
    },
@@ -30,7 +30,7 @@
     "description": "DMA Writer enable.",
     "fields": [],
     "name": "dma_enable",
-    "offset": 88,
+    "offset": 92,
     "reset": 0,
     "size": 1
    },
@@ -39,7 +39,7 @@
     "description": "DMA Writer transfer done.",
     "fields": [],
     "name": "dma_done",
-    "offset": 92,
+    "offset": 96,
     "reset": null,
     "size": 1
    },
@@ -48,7 +48,7 @@
     "description": "DMA Writer loop enable.",
     "fields": [],
     "name": "dma_loop",
-    "offset": 96,
+    "offset": 100,
     "reset": 0,
     "size": 1
    },
@@ -57,7 +57,7 @@
     "description": "DMA Writer current transfer offset.",
     "fields": [],
     "name": "dma_offset",
-    "offset": 100,
+    "offset": 104,
     "reset": null,
     "size": 32
    },
@@ -66,7 +66,7 @@
     "description": "DMA Writer rejected a non-word-aligned base or length. Cleared when disabled.",
     "fields": [],
     "name": "dma_error",
-    "offset": 104,
+    "offset": 108,
     "reset": null,
     "size": 1
    }
@@ -242,6 +242,48 @@
     "offset": 72,
     "reset": 0,
     "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Block boundary in effect for the running/last Cmd and readiness of the next Cmd.",
+    "fields": [
+     {
+      "description": "Block length of the running Cmd (latched when it started), of the last Cmd once idle.",
+      "name": "length",
+      "offset": 0,
+      "reset": 0,
+      "size": 10,
+      "values": []
+     },
+     {
+      "description": "1 while a Cmd and its data phase run: the block boundary in effect is the latched one.",
+      "name": "busy",
+      "offset": 10,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "1 in IDLE: the Cmd and its data phase are finished, the next Cmd can be sent.",
+      "name": "ready",
+      "offset": 11,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "1 when `block_length`/`block_count` differ from those of the running/last Cmd, i.e. the next Cmd starts with them.",
+      "name": "pending",
+      "offset": 12,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     }
+    ],
+    "name": "block_status",
+    "offset": 76,
+    "reset": null,
+    "size": 13
    }
   ],
   "sdcard_ev": [
@@ -291,7 +333,7 @@
      }
     ],
     "name": "status",
-    "offset": 140,
+    "offset": 144,
     "reset": null,
     "size": 5
    },
@@ -341,7 +383,7 @@
      }
     ],
     "name": "pending",
-    "offset": 144,
+    "offset": 148,
     "reset": null,
     "size": 5
    },
@@ -391,7 +433,7 @@
      }
     ],
     "name": "enable",
-    "offset": 148,
+    "offset": 152,
     "reset": 0,
     "size": 5
    }
@@ -402,7 +444,7 @@
     "description": "DMA Reader base address.",
     "fields": [],
     "name": "dma_base",
-    "offset": 108,
+    "offset": 112,
     "reset": 0,
     "size": 64
    },
@@ -411,7 +453,7 @@
     "description": "DMA Reader transfer length in bytes.",
     "fields": [],
     "name": "dma_length",
-    "offset": 116,
+    "offset": 120,
     "reset": 0,
     "size": 32
    },
@@ -420,7 +462,7 @@
     "description": "DMA Reader enable.",
     "fields": [],
     "name": "dma_enable",
-    "offset": 120,
+    "offset": 124,
     "reset": 0,
     "size": 1
    },
@@ -429,7 +471,7 @@
     "description": "DMA Reader transfer done.",
     "fields": [],
     "name": "dma_done",
-    "offset": 124,
+    "offset": 128,
     "reset": null,
     "size": 1
    },
@@ -438,7 +480,7 @@
     "description": "DMA Reader loop enable.",
     "fields": [],
     "name": "dma_loop",
-    "offset": 128,
+    "offset": 132,
     "reset": 0,
     "size": 1
    },
@@ -447,7 +489,7 @@
     "description": "DMA Reader current transfer offset.",
     "fields": [],
     "name": "dma_offset",
-    "offset": 132,
+    "offset": 136,
     "reset": null,
     "size": 32
    },
@@ -456,7 +498,7 @@
     "description": "DMA Reader rejected a non-word-aligned base or length. Cleared when disabled.",
     "fields": [],
     "name": "dma_error",
-    "offset": 136,
+    "offset": 140,
     "reset": null,
     "size": 1
    }

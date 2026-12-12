@@ -18,13 +18,13 @@ of each configuration is in the [status table](#intro-status).
 | Command frame | 48 bits built by the core: start, direction, index, argument, CRC7, end |
 | Responses | 48 bits (6 bytes) or 136 bits (17 bytes), CRC7 checked on request |
 | Read buffer | `SyncFIFO` of 64 bytes between the PHY and `source` |
-| Block size | `block_length` up to 1023 bytes, on read and write |
+| Block size | `block_length` up to 1023 bytes, on read and write; latched when a command starts |
 | Events | `cmd_event` and `data_event`: done, error, timeout, crc |
 | Interrupt | `irq`, a pulse when a command completes (not used by `add_sdcard`) |
 
 ## Registers {#core-registers}
 
-Software drives the core through eight registers. It writes the argument, the command word and,
+Software drives the core through nine registers. It writes the argument, the command word and,
 for a data command, the block length and count; then it writes `cmd_send` and polls the two event
 registers. With `add_sdcard`, the registers are named `sdcard_core_` followed by the names below.
 
@@ -36,8 +36,9 @@ registers. With `add_sdcard`, the registers are named `sdcard_core_` followed by
 | `cmd_response` | 128 | ro | Last response, see [Receiving the response](#core-response) |
 | `cmd_event` | 4 | ro | Command done, error, timeout, crc |
 | `data_event` | 4 | ro | Data done, error, timeout, crc |
-| `block_length` | 10 | rw | Bytes per block |
-| `block_count` | 32 | rw | Blocks of the data phase; 0 skips the data phase |
+| `block_length` | 10 | rw | Bytes per block of the next command |
+| `block_count` | 32 | rw | Blocks of the next command; 0 skips the data phase |
+| `block_status` | 13 | ro | Boundary of the running or last command, see [Block boundary](#core-boundary) |
 
 The figure below shows the fields of `cmd_command` and of the two event registers. The command
 index goes in bits 13:8, so a driver writes the index shifted left by 8, ORed with the other
@@ -65,9 +66,38 @@ The `crc` field (bit 2, `SDCARD_CTRL_RESPONSE_CRC` in the BIOS) enables the CRC7
 response. It must stay clear for R3, the response to ACMD41 and CMD1, whose CRC field is all
 ones ([SD cards in a nutshell](#sd-primer)).
 
-The core reads `cmd_argument`, `cmd_command`, `block_length` and `block_count` while the command
-runs, not only when `cmd_send` is written. Software must leave them unchanged until the done bits
-are set again.
+The core reads `cmd_argument` and `cmd_command` while the command runs, not only when `cmd_send`
+is written. Software must leave them unchanged until the done bits are set again. `block_length`
+and `block_count`, in contrast, are latched when the command starts: writing them during the
+command only prepares the next one and does not change the running one ([Block
+boundary](#core-boundary)).
+
+### Block boundary {#core-boundary}
+
+A command latches `block_length` and `block_count` when it starts, and only ever uses the latched
+values: the block delimiter of the write path, the block length and count of the read path and the
+`last_block` of the write path all come from them. Writing new values while a command runs
+therefore prepares the next command without changing anything of the blocks already in flight.
+This is what lets a driver write the length and count of the next command as soon as the previous
+one is running, as the DMA-driven BIOS does.
+
+`block_status` reports the running or last command so that a driver can tell the three ranges
+apart:
+
+| Field | Content |
+|------------|--------------------------------------------------------------------------|
+| `length` | Latched block length of the running command, or of the last one once idle |
+| `busy` | 1 while a command and its data phase run: the latched boundary is in effect |
+| `ready` | 1 in IDLE: the command and its data phase are finished, the next can be sent |
+| `pending` | 1 when `block_length`/`block_count` differ from the latched ones |
+
+While a block is still on the wire, `busy` is 1 and `length` keeps the running command's length,
+even if `block_length` already holds the next length; `pending` then reads 1. At the normal end of a
+command, `ready` rises with the values of that command still in `length`; `pending` tells whether a
+different command has already been prepared. Two sets of equal values never collapse into one
+reading: the latched values are in `block_status` and the next ones in `block_length`/`block_count`,
+each with its own register. The status is a fixed set of registers (one length, two flags and one
+comparison), so its size does not grow with the block length or with the number of blocks.
 
 ## Sending a command {#core-command}
 
@@ -197,8 +227,11 @@ once.
 
 In DATA-WRITE, the core connects `sink` to the PHY write engine. It marks the end of each block
 itself, without relying on the data source: a byte counter asserts `last` on byte
-`block_length - 1`. The PHY then appends the CRC16 and the end bit, reads the CRC status token
-and waits for the card to release DAT0.
+`block_length - 1` of the running command (the latched value of [Block
+boundary](#core-boundary)). The PHY then appends the CRC16 and the end bit, reads the CRC status
+token and waits for the card to release DAT0. The counter is cleared when a command starts and after
+the last byte of each block, so a block the PHY drops on a timeout leaves no partial count behind
+for the next command.
 
 The PHY returns one status per block from the CRC status token. A CRC error token (`101`) sets
 `data_event.crc`; any other token than "data accepted" (`010`), including a write error token
@@ -209,10 +242,13 @@ The state machine leaves DATA-WRITE when the PHY takes the last byte of the last
 takes that byte only once the card has released DAT0, so `data_event.done` means that the card
 has finished programming the data. When the card sends no token, or stays busy, beyond the write
 timeout of the PHY, the PHY returns the status `TIMEOUT`: the core sets `data_event.timeout` and
-returns to IDLE without sending the remaining blocks ([Data writer](#eng-dataw)).
+returns to IDLE without sending the remaining blocks ([Data writer](#eng-dataw)). A block dropped
+this way has a determined result: its partial byte count is discarded, no boundary is marked for
+it, and the next command starts from a clean delimiter and its own latched length.
 
 The byte counter that delimits the blocks is as wide as `block_length` (10 bits), so write blocks
-can be up to 1023 bytes long.
+can be up to 1023 bytes long. The counter and the latched length are separate from the CSRs, so a
+new `block_length` written while a command runs does not resize or reload them.
 
 ## Events and error reporting {#core-events}
 
@@ -285,7 +321,7 @@ sequence ([Adding LiteSDCard to a SoC](#integration)).
 | Registers, state machine | `litesdcard/core.py` | `SDCore`, `fsm`, `data_read_fifo` |
 | CRC7, CRC16 | `litesdcard/crc.py` | `CRC`, `CRC16` |
 | Field values, status codes | `litesdcard/common.py` | `SDCARD_CTRL_*`, `SDCARD_STREAM_STATUS_*` |
-| Tests | `test/test_core.py`, `test/test_crc.py` | Early read start, events, write delimiter and timeout, zero block count, CRC16 values |
+| Tests | `test/test_core.py`, `test/test_crc.py` | Early read start, events, write delimiter (including latched lengths and a dropped block), block status, timeout, zero block count, CRC16 values |
 
 Where to go next: [DMAs](#dma) for the memory side of `source` and `sink`,
 [PHY: command and data engines](#phy-engines) for the bit level, [Software](#software) for the

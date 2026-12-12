@@ -176,9 +176,339 @@ class TestSDCore(unittest.TestCase):
         last_positions = self._run_write_block_delimiter(block_length=512, block_count=2)
         self.assertEqual(last_positions, [511, 1023])
 
+    def test_write_block_delimiter_511(self):
+        last_positions = self._run_write_block_delimiter(block_length=511, block_count=2)
+        self.assertEqual(last_positions, [510, 1021])
+
+    def test_write_block_delimiter_513(self):
+        last_positions = self._run_write_block_delimiter(block_length=513, block_count=2)
+        self.assertEqual(last_positions, [512, 1025])
+
     def test_write_block_delimiter_above_512(self):
         last_positions = self._run_write_block_delimiter(block_length=1023, block_count=2)
         self.assertEqual(last_positions, [1022, 2045])
+
+    def _run_write_throughput(self, block_length, block_count):
+        # Run a steady write with the PHY always ready and count the DATA-WRITE cycles against the
+        # accepted bytes: a steady write must accept one byte per card clock whatever the length.
+        phy   = _FakePHY()
+        dut   = SDCore(phy)
+        idle  = dut.fsm.ongoing("IDLE")
+        write = dut.fsm.ongoing("DATA-WRITE")
+
+        accepted     = [0]
+        write_cycles = [0]
+
+        def host_gen():
+            yield dut.block_length.storage.eq(block_length)
+            yield dut.block_count.storage.eq(block_count)
+            yield dut.cmd_command.fields.cmd_type.eq(SDCARD_CTRL_RESPONSE_SHORT)
+            yield dut.cmd_command.fields.data_type.eq(SDCARD_CTRL_DATA_TRANSFER_WRITE)
+            yield dut.cmd_command.fields.cmd.eq(25)
+            yield dut.cmd_send.wr_stb.eq(1)
+            yield
+            yield dut.cmd_send.wr_stb.eq(0)
+            for _ in range(4*(block_length*block_count + 256)):
+                if (yield idle) and (accepted[0] == block_length*block_count):
+                    break
+                yield
+
+        def cmdw_gen():
+            yield phy.cmdw.sink.ready.eq(1)
+            for _ in range(4*(block_length*block_count + 256)):
+                yield
+
+        def cmdr_gen():
+            for _ in range(4*(block_length*block_count + 256)):
+                if (yield phy.cmdr.sink.valid):
+                    break
+                yield
+            for i in range(6):
+                yield phy.cmdr.source.status.eq(SDCARD_STREAM_STATUS_OK)
+                yield phy.cmdr.source.last.eq(i == 5)
+                yield phy.cmdr.source.valid.eq(1)
+                yield
+            yield phy.cmdr.source.valid.eq(0)
+            for _ in range(4*(block_length*block_count + 256)):
+                yield
+
+        def dataw_gen():
+            yield phy.dataw.sink.ready.eq(1)
+            yield dut.sink.valid.eq(1)
+            for _ in range(4*(block_length*block_count + 256)):
+                if (yield write):
+                    write_cycles[0] += 1
+                if (yield phy.dataw.sink.valid) & (yield phy.dataw.sink.ready):
+                    accepted[0] += 1
+                yield
+
+        run_simulation(dut, [host_gen(), cmdw_gen(), cmdr_gen(), dataw_gen()])
+        return accepted[0], write_cycles[0]
+
+    def test_write_throughput_steady(self):
+        # The 511-byte length (short of 512) and the 513-byte length (past 512) keep one accepted
+        # byte per DATA-WRITE cycle on a steady write, as the ordinary 512-byte length does.
+        for block_length in [511, 512, 513]:
+            accepted, write_cycles = self._run_write_throughput(block_length=block_length, block_count=2)
+            self.assertEqual(accepted, 2*block_length)
+            self.assertEqual(accepted, write_cycles)
+
+    def test_write_block_delimiter_latched_against_next_cmd(self):
+        # A driver prepares the next Cmd (a different block length) while the first block of the
+        # running Cmd is already on the wire. Each started block keeps the byte range of the Cmd it
+        # belongs to: the prepared length must not move the boundary of the running blocks, and the
+        # write keeps one accepted byte per card clock (no gap, no re-sent byte).
+        phy  = _FakePHY()
+        dut  = SDCore(phy)
+        idle = dut.fsm.ongoing("IDLE")
+        write = dut.fsm.ongoing("DATA-WRITE")
+
+        last_positions = []
+        accepted       = [0]
+        write_cycles   = [0]
+        status_mid     = []
+
+        def host_gen():
+            yield dut.block_length.storage.eq(512)
+            yield dut.block_count.storage.eq(2)
+            yield dut.cmd_command.fields.cmd_type.eq(SDCARD_CTRL_RESPONSE_SHORT)
+            yield dut.cmd_command.fields.data_type.eq(SDCARD_CTRL_DATA_TRANSFER_WRITE)
+            yield dut.cmd_command.fields.cmd.eq(25)
+            yield dut.cmd_send.wr_stb.eq(1)
+            yield
+            yield dut.cmd_send.wr_stb.eq(0)
+            for _ in range(2048):
+                if (yield idle):
+                    break
+                yield
+
+        def cmdw_gen():
+            yield phy.cmdw.sink.ready.eq(1)
+            for _ in range(2048):
+                yield
+
+        def cmdr_gen():
+            for _ in range(2048):
+                if (yield phy.cmdr.sink.valid):
+                    break
+                yield
+            for i in range(6):
+                yield phy.cmdr.source.status.eq(SDCARD_STREAM_STATUS_OK)
+                yield phy.cmdr.source.last.eq(i == 5)
+                yield phy.cmdr.source.valid.eq(1)
+                yield
+            yield phy.cmdr.source.valid.eq(0)
+            for _ in range(2048):
+                yield
+
+        def sink_gen():
+            yield dut.sink.valid.eq(1)
+            yield phy.dataw.sink.ready.eq(1)
+            n = 0
+            for _ in range(4096):
+                if (yield write):
+                    write_cycles[0] += 1
+                if (yield phy.dataw.sink.valid) & (yield phy.dataw.sink.ready):
+                    if (yield phy.dataw.sink.last):
+                        last_positions.append(n)
+                    n += 1
+                    accepted[0] += 1
+                    if n == 200:
+                        # Prepare the next Cmd: a different length and block count, mid-block.
+                        yield dut.block_length.storage.eq(513)
+                        yield dut.block_count.storage.eq(3)
+                        yield
+                        status_mid.append((
+                            (yield dut.block_status.fields.length),
+                            (yield dut.block_status.fields.busy),
+                            (yield dut.block_status.fields.ready),
+                            (yield dut.block_status.fields.pending),
+                        ))
+                        continue
+                yield
+
+        run_simulation(dut, [host_gen(), cmdw_gen(), cmdr_gen(), sink_gen()])
+        # Boundaries of the running Cmd (512-byte blocks), not of the prepared one (513).
+        self.assertEqual(last_positions, [511, 1023])
+        # The prepared values are visible as pending while the old boundary stays in effect.
+        self.assertEqual(status_mid, [(512, 1, 0, 1)])
+        # One accepted byte per card clock over the whole data phase.
+        self.assertEqual(accepted[0], write_cycles[0])
+
+    def test_write_dropped_block_then_next_cmd(self):
+        # The data writer reports a write timeout in the middle of the first block: the block is
+        # dropped with a determined result (partial count discarded) and the next, legal Cmd runs
+        # on its own, its first block ending at block_length - 1.
+        phy   = _FakePHY()
+        dut   = SDCore(phy)
+        idle  = dut.fsm.ongoing("IDLE")
+        write = dut.fsm.ongoing("DATA-WRITE")
+
+        last_positions = [] # (cmd index, byte position within the command).
+
+        def host_gen():
+            # Cmd 1: two 512-byte blocks, dropped by a PHY write timeout mid first block.
+            yield dut.block_length.storage.eq(512)
+            yield dut.block_count.storage.eq(2)
+            yield dut.cmd_command.fields.cmd_type.eq(SDCARD_CTRL_RESPONSE_SHORT)
+            yield dut.cmd_command.fields.data_type.eq(SDCARD_CTRL_DATA_TRANSFER_WRITE)
+            yield dut.cmd_command.fields.cmd.eq(25)
+            yield dut.cmd_send.wr_stb.eq(1)
+            yield
+            yield dut.cmd_send.wr_stb.eq(0)
+            for _ in range(2048):
+                if (yield write):
+                    break
+                yield
+            for _ in range(2048):
+                if (yield idle):
+                    break
+                yield
+            # Cmd 2: one 512-byte block, must start from a clean delimiter.
+            yield dut.block_length.storage.eq(512)
+            yield dut.block_count.storage.eq(1)
+            yield dut.cmd_send.wr_stb.eq(1)
+            yield
+            yield dut.cmd_send.wr_stb.eq(0)
+            for _ in range(2048):
+                if (yield idle):
+                    break
+                yield
+
+        def cmdw_gen():
+            yield phy.cmdw.sink.ready.eq(1)
+            for _ in range(4096):
+                yield
+
+        def cmdr_gen():
+            for _ in range(2):
+                for _ in range(2048):
+                    if (yield phy.cmdr.sink.valid):
+                        break
+                    yield
+                for i in range(6):
+                    yield phy.cmdr.source.status.eq(SDCARD_STREAM_STATUS_OK)
+                    yield phy.cmdr.source.last.eq(i == 5)
+                    yield phy.cmdr.source.valid.eq(1)
+                    yield
+                yield phy.cmdr.source.valid.eq(0)
+                for _ in range(2048):
+                    if not (yield phy.cmdr.sink.valid):
+                        break
+                    yield
+
+        def dataw_gen():
+            # First command only: after ~100 bytes, report a write timeout once.
+            for _ in range(2048):
+                if (yield write):
+                    break
+                yield
+            for _ in range(100):
+                yield
+            yield phy.dataw.source.status.eq(SDCARD_STREAM_STATUS_TIMEOUT)
+            yield phy.dataw.source.valid.eq(1)
+            yield
+            yield phy.dataw.source.valid.eq(0)
+            for _ in range(4096):
+                yield
+
+        def sink_gen():
+            yield dut.sink.valid.eq(1)
+            yield phy.dataw.sink.ready.eq(1)
+            prev, cmd, n = 0, -1, 0
+            for _ in range(8192):
+                w = (yield write)
+                if w and not prev:
+                    cmd += 1
+                    n = 0
+                prev = w
+                if (yield phy.dataw.sink.valid) & (yield phy.dataw.sink.ready):
+                    if (yield phy.dataw.sink.last):
+                        last_positions.append((cmd, n))
+                    n += 1
+                yield
+
+        run_simulation(dut, [host_gen(), cmdw_gen(), cmdr_gen(), dataw_gen(), sink_gen()])
+        # The dropped block records no boundary; the next Cmd's block ends at 511, not at
+        # 511 minus the partial count of the dropped block.
+        self.assertEqual(last_positions, [(1, 511)])
+
+    def test_block_status_ranges(self):
+        # Reading block_status tells the three ranges apart: the old block still on the wire
+        # (busy, old latched length), the normal end (ready, nothing pending) and a next Cmd
+        # already prepared (ready with pending set).
+        phy   = _FakePHY()
+        dut   = SDCore(phy)
+        write = dut.fsm.ongoing("DATA-WRITE")
+
+        status = {}
+
+        def get_status():
+            vals = {}
+            vals["length"]  = (yield dut.block_status.fields.length)
+            vals["busy"]    = (yield dut.block_status.fields.busy)
+            vals["ready"]   = (yield dut.block_status.fields.ready)
+            vals["pending"] = (yield dut.block_status.fields.pending)
+            return vals
+
+        def host_gen():
+            yield
+            status["idle"] = yield from get_status()
+            yield dut.block_length.storage.eq(512)
+            yield dut.block_count.storage.eq(1)
+            yield
+            status["prepared"] = yield from get_status()
+            yield dut.cmd_command.fields.cmd_type.eq(SDCARD_CTRL_RESPONSE_SHORT)
+            yield dut.cmd_command.fields.data_type.eq(SDCARD_CTRL_DATA_TRANSFER_WRITE)
+            yield dut.cmd_command.fields.cmd.eq(24)
+            yield dut.cmd_send.wr_stb.eq(1)
+            yield
+            yield dut.cmd_send.wr_stb.eq(0)
+            for _ in range(2048):
+                if (yield write):
+                    break
+                yield
+            status["running"] = yield from get_status()
+            yield dut.block_length.storage.eq(513)
+            yield
+            status["running_prepared"] = yield from get_status()
+            for _ in range(4096):
+                if (yield dut.block_status.fields.ready):
+                    break
+                yield
+            status["ended"] = yield from get_status()
+
+        def cmdw_gen():
+            yield phy.cmdw.sink.ready.eq(1)
+            for _ in range(4096):
+                yield
+
+        def cmdr_gen():
+            for _ in range(2048):
+                if (yield phy.cmdr.sink.valid):
+                    break
+                yield
+            for i in range(6):
+                yield phy.cmdr.source.status.eq(SDCARD_STREAM_STATUS_OK)
+                yield phy.cmdr.source.last.eq(i == 5)
+                yield phy.cmdr.source.valid.eq(1)
+                yield
+            yield phy.cmdr.source.valid.eq(0)
+            for _ in range(4096):
+                yield
+
+        def dataw_gen():
+            yield phy.dataw.sink.ready.eq(1)
+            yield dut.sink.valid.eq(1)
+            for _ in range(4096):
+                yield
+
+        run_simulation(dut, [host_gen(), cmdw_gen(), cmdr_gen(), dataw_gen()])
+        self.assertEqual(status["idle"],          {"length": 0,   "busy": 0, "ready": 1, "pending": 0})
+        self.assertEqual(status["prepared"],      {"length": 0,   "busy": 0, "ready": 1, "pending": 1})
+        self.assertEqual(status["running"],       {"length": 512, "busy": 1, "ready": 0, "pending": 0})
+        self.assertEqual(status["running_prepared"], {"length": 512, "busy": 1, "ready": 0, "pending": 1})
+        self.assertEqual(status["ended"],         {"length": 512, "busy": 0, "ready": 1, "pending": 1})
 
     def _run_cmd_response(self, response, status=SDCARD_STREAM_STATUS_OK, crc=1, cmd_type=SDCARD_CTRL_RESPONSE_SHORT, data_type=SDCARD_CTRL_DATA_TRANSFER_NONE):
         phy = _FakePHY()

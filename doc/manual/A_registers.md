@@ -87,6 +87,15 @@ In `cmd_event`, a response timeout sets `timeout` and `error`, and a CRC7 mismat
 read or write timeout, `crc` a CRC16 error on a read or a `101` token on a write, and
 `error` the other rejected tokens of a write ([Core: commands, responses, CRC](#core)).
 
+`block_length` and `block_count` are the values the next command starts with. A command
+latches them when it starts and keeps them for all its blocks: writing new values while it
+runs prepares the next command without moving the boundary of the block still on the wire.
+`block_status` reports the boundary in effect: its `length` is the latched length (the
+running command's, or the last one's once idle), `busy` and `ready` tell whether a command
+and its data phase are still running or finished, and `pending` is 1 when the values in
+`block_length`/`block_count` differ from the latched ones. Two sets of equal values stay
+distinct: each has its own readable register.
+
 Bank `sdcard_core`.
 
 | Register | Offset | Bits | Access | Description |
@@ -99,6 +108,7 @@ Bank `sdcard_core`.
 | `data_event` | `0x0040` | 4 | ro | See the fields below. |
 | `block_length` | `0x0044` | 10 | rw | Data transfer Block Length (in bytes). Reset `0x0`. |
 | `block_count` | `0x0048` | 32 | rw | Data transfer Block Count. Reset `0x0`. |
+| `block_status` | `0x004c` | 13 | ro | Block boundary in effect for the running/last Cmd and readiness of the next Cmd. |
 
 Fields of `cmd_command`:
 
@@ -127,6 +137,15 @@ Fields of `data_event`:
 | `timeout` | 2 | Timeout Error. |
 | `crc` | 3 | CRC Error. |
 
+Fields of `block_status`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `length` | 9:0 | Block length of the running Cmd (latched when it started), of the last Cmd once idle. |
+| `busy` | 10 | 1 while a Cmd and its data phase run: the block boundary in effect is the latched one. |
+| `ready` | 11 | 1 in IDLE: the Cmd and its data phase are finished, the next Cmd can be sent. |
+| `pending` | 12 | 1 when `block_length`/`block_count` differ from those of the running/last Cmd, i.e. the next Cmd starts with them. |
+
 ## Block2mem DMA {#reg-sdcard-block2mem}
 
 Defined by `SDBlock2MemDMA` (`litesdcard/frontend/dma.py`).
@@ -144,13 +163,13 @@ Bank `sdcard_block2mem`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `dma_base` | `0x004c` | 64 | rw | DMA Writer base address. Reset `0x0`. |
-| `dma_length` | `0x0054` | 32 | rw | DMA Writer transfer length in bytes. Reset `0x0`. |
-| `dma_enable` | `0x0058` | 1 | rw | DMA Writer enable. Reset `0x0`. |
-| `dma_done` | `0x005c` | 1 | ro | DMA Writer transfer done. |
-| `dma_loop` | `0x0060` | 1 | rw | DMA Writer loop enable. Reset `0x0`. |
-| `dma_offset` | `0x0064` | 32 | ro | DMA Writer current transfer offset. |
-| `dma_error` | `0x0068` | 1 | ro | DMA Writer rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_base` | `0x0050` | 64 | rw | DMA Writer base address. Reset `0x0`. |
+| `dma_length` | `0x0058` | 32 | rw | DMA Writer transfer length in bytes. Reset `0x0`. |
+| `dma_enable` | `0x005c` | 1 | rw | DMA Writer enable. Reset `0x0`. |
+| `dma_done` | `0x0060` | 1 | ro | DMA Writer transfer done. |
+| `dma_loop` | `0x0064` | 1 | rw | DMA Writer loop enable. Reset `0x0`. |
+| `dma_offset` | `0x0068` | 32 | ro | DMA Writer current transfer offset. |
+| `dma_error` | `0x006c` | 1 | ro | DMA Writer rejected a non-word-aligned base or length. Cleared when disabled. |
 
 ## Mem2block DMA {#reg-sdcard-mem2block}
 
@@ -164,13 +183,13 @@ Bank `sdcard_mem2block`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `dma_base` | `0x006c` | 64 | rw | DMA Reader base address. Reset `0x0`. |
-| `dma_length` | `0x0074` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
-| `dma_enable` | `0x0078` | 1 | rw | DMA Reader enable. Reset `0x0`. |
-| `dma_done` | `0x007c` | 1 | ro | DMA Reader transfer done. |
-| `dma_loop` | `0x0080` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
-| `dma_offset` | `0x0084` | 32 | ro | DMA Reader current transfer offset. |
-| `dma_error` | `0x0088` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_base` | `0x0070` | 64 | rw | DMA Reader base address. Reset `0x0`. |
+| `dma_length` | `0x0078` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
+| `dma_enable` | `0x007c` | 1 | rw | DMA Reader enable. Reset `0x0`. |
+| `dma_done` | `0x0080` | 1 | ro | DMA Reader transfer done. |
+| `dma_loop` | `0x0084` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
+| `dma_offset` | `0x0088` | 32 | ro | DMA Reader current transfer offset. |
+| `dma_error` | `0x008c` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
 
 ## Events and interrupt {#reg-sdcard-ev}
 
@@ -191,9 +210,9 @@ Bank `sdcard_ev`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `status` | `0x008c` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
-| `pending` | `0x0090` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
-| `enable` | `0x0094` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
+| `status` | `0x0090` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
+| `pending` | `0x0094` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
+| `enable` | `0x0098` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
 
 Fields of `status`:
 

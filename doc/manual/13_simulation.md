@@ -22,7 +22,7 @@ the rest needs a board.
 | Bench SoC | The SoC plus SDRAM, Etherbone and a sampler | Emulator | `bench/sim.py` |
 | Hardware | A board with a slot or an eMMC | Real card | Not in CI |
 
-The suite collects 45 tests and runs in about 15 s. The Verilator simulations are not part of it:
+The suite collects 50 tests and runs in about 40 s. The Verilator simulations are not part of it:
 they are run by hand, and the CI does not run them.
 
 ## Running the tests {#sim-run}
@@ -77,7 +77,10 @@ system clock cycle, and compare the outputs the same way. The table lists what e
 | `test_phydatar_` `max_block_length` | A 1023-byte block on 4 lines: 1023 data and 8 CRC bytes, `last` on the final byte |
 | `test_csr_layout`, `test_data_width_` `capabilities` | The order of the PHY registers; the `support_4x`/`support_8x` constants and the `settings` reset for 1, 4 and 8 data lines |
 | `test_read_data_` `reception_starts_` `during_cmd_response` | The core asks the PHY for read data before the last response byte, then delivers the data byte |
-| `test_write_block_` `delimiter_512`, `_above_512` | Two write blocks of 512 and of 1023 bytes: `last` on the final byte of each |
+| `test_write_block_` `delimiter_511`, `_512`, `_513`, `_above_512` | Two write blocks of 511, 512, 513 and 1023 bytes: `last` on the final byte of each |
+| `test_write_block_` `delimiter_latched_` `against_next_cmd` | A different length and count written mid-block: the running command keeps its 512-byte boundary, `block_status` reads pending, and the write keeps one byte per card clock |
+| `test_write_dropped_` `block_then_next_cmd` | A write timeout mid-block drops the block with a determined result; the next command's first block ends at `block_length - 1` |
+| `test_block_status_` `ranges` | `block_status` tells the old block still on the wire (busy, old length), the normal end (ready) and a next command already prepared (pending) |
 | `test_cmd_event_crc_ok`, `_crc_error`, `_crc_long_response`, `_crc_check_disabled` | `cmd_event` after a short response with a good or bad CRC7, after an R2 (CRC7 over the CID only), and with the check off for an R3 |
 | `test_cmd_event_` `timeout`, `_timeout_data_cmd`, `_crc_error_data_cmd` | A response timeout sets `timeout` and `error`; on a data command, a timeout or a CRC7 error also sets `data_event.error` |
 | `test_write_timeout_` `sets_data_timeout` | A timeout status of the data writer ends a write with `data_event` done and timeout |

@@ -88,7 +88,8 @@ fields; the PHY streams are attributes of its engines (`phy.cmdw`, `phy.cmdr`, `
 The command reader sets `last` on the last byte of a response. The data reader sets `first` and
 `last` around each block including its CRC bytes, and `drop` on the CRC bytes, which the core
 discards. The write side carries no block marks: the core counts `block_length` bytes and marks
-the last byte of each block itself.
+the last byte of each block itself, on the length latched when the command started
+([Block boundary](#core-boundary)).
 
 The `status` field carries the same codes in every stream. They are the constants
 `SDCARD_STREAM_STATUS_<name>` of `litesdcard/common.py`:
@@ -128,7 +129,7 @@ names start with `sdcard_` followed by the block, as the table below groups them
 | PHY | `phy_dataw_status` | CRC status tokens of a write |
 | Core | `core_cmd_argument`, `core_cmd_command`, `core_cmd_send` | Command to send |
 | Core | `core_cmd_response`, `core_cmd_event`, `core_data_event` | Response and outcome |
-| Core | `core_block_length`, `core_block_count` | Data phase size |
+| Core | `core_block_length`, `core_block_count`, `core_block_status` | Data phase size of the next command, and boundary of the running one |
 | DMAs | `block2mem_dma_*`, `mem2block_dma_*` | Base, length, enable, done |
 | Events | `ev_status`, `ev_pending`, `ev_enable` | Interrupts built by `add_sdcard` |
 

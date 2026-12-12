@@ -54,6 +54,20 @@ class SDCore(LiteXModule):
         self.block_length = CSRStorage(10, description="Data transfer Block Length (in bytes).")
         self.block_count  = CSRStorage(32, description="Data transfer Block Count.")
 
+        # Block Boundary Status.
+        # block_length/block_count are the values the next Cmd uses; they may be written while a
+        # Cmd is running (a driver prepares the next one before the running block ends). The values
+        # in effect for the running Cmd are latched when it starts and are the ones reported here,
+        # so a driver can tell the boundary of the block still on the wire from the one of the Cmd
+        # it is preparing. `pending` compares the two sets of values: equal values stay distinct
+        # because each set has its own readable register (block_length/block_count and this one).
+        self.block_status = CSRStatus(fields=[
+            CSRField("length",  size=10, offset=0,  description="Block length of the running Cmd (latched when it started), of the last Cmd once idle."),
+            CSRField("busy",    size=1,  offset=10, description="1 while a Cmd and its data phase run: the block boundary in effect is the latched one."),
+            CSRField("ready",   size=1,  offset=11, description="1 in IDLE: the Cmd and its data phase are finished, the next Cmd can be sent."),
+            CSRField("pending", size=1,  offset=12, description="1 when `block_length`/`block_count` differ from those of the running/last Cmd, i.e. the next Cmd starts with them."),
+        ], description="Block boundary in effect for the running/last Cmd and readiness of the next Cmd.")
+
         # # #
 
         # Register Mapping -------------------------------------------------------------------------
@@ -65,6 +79,23 @@ class SDCore(LiteXModule):
         data_event   = self.data_event.status
         block_length = self.block_length.storage
         block_count  = self.block_count.storage
+
+        # Block boundary of the running Cmd ---------------------------------------------------------
+        # block_length/block_count can be rewritten while a Cmd runs (a driver prepares the next
+        # Cmd before the running block has left the wire). They are latched when a Cmd starts and
+        # the running Cmd only ever uses the latched values, so a prepared length never moves the
+        # end of a block that was already accepted, nor its last_beat/data/status. The state is one
+        # length and one count register (sized as the CSRs), independent of the block length and of
+        # the number of blocks.
+        self.cmd_block_length = cmd_block_length = Signal(len(block_length), reset=0)
+        self.cmd_block_count  = cmd_block_count  = Signal(len(block_count),  reset=0)
+        cmd_start             = Signal() # 1 in the cycle the FSM leaves IDLE for a Cmd.
+        self.sync += [
+            If(cmd_start,
+                cmd_block_length.eq(block_length),
+                cmd_block_count.eq(block_count),
+            )
+        ]
 
         # CRC Inserter/Checkers --------------------------------------------------------------------
         self.crc7_inserter  = crc7_inserter  = CRC(polynom=0x9, taps=7, dw=8)
@@ -118,17 +149,34 @@ class SDCore(LiteXModule):
             self.data_event.fields.error.eq(data_error),
             self.data_event.fields.timeout.eq(data_timeout),
             self.data_event.fields.crc.eq(data_crc),
+
+            # Block Boundary Status: the latched boundary of the running/last Cmd and whether the
+            # next Cmd is prepared with different values. `ready` is driven by the FSM (IDLE) and
+            # `busy` is its complement, so a driver tells a block still on the wire (busy, old
+            # latched length), a normal end (ready) and a next Cmd already prepared (pending).
+            self.block_status.fields.length.eq(cmd_block_length),
+            self.block_status.fields.pending.eq(
+                (block_length != cmd_block_length) | (block_count != cmd_block_count)),
         ]
+        self.comb += self.block_status.fields.busy.eq(~self.block_status.fields.ready)
 
         # Block delimiter for DATA-WRITE
+        # The counter delimits the block on the latched length of the running Cmd and is cleared
+        # when a Cmd starts and after the last byte of a block, so a block dropped by a PHY timeout
+        # (partial count) never moves the boundary of the next Cmd.
         count = Signal(len(block_length))
         self.sync += [
-            If(self.sink.valid & self.sink.ready,
-                count.eq(count + 1),
-                If(self.sink.last, count.eq(0))
+            If(cmd_start,
+                count.eq(0),
+            ).Elif(self.sink.valid & self.sink.ready,
+                If(self.sink.last,
+                    count.eq(0),
+                ).Else(
+                    count.eq(count + 1),
+                )
             )
         ]
-        self.comb += If(count == (block_length - 1), self.sink.last.eq(1))
+        self.comb += self.sink.last.eq(count == (cmd_block_length - 1))
 
         # IRQ / Generate IRQ on CMD done rising edge
         done_d     = Signal()
@@ -146,8 +194,12 @@ class SDCore(LiteXModule):
             NextValue(data_read_count, 0),
             data_read_fifo.reset.eq(1),
             crc7_inserter.reset.eq(1),
+            # The Cmd/data phase is finished: the next Cmd can be sent.
+            self.block_status.fields.ready.eq(1),
             # Wait for a valid Cmd.
             If(cmd_send,
+                # Latch the block boundary of the Cmd that starts now.
+                cmd_start.eq(1),
                 # Clear Cmd/Data Done/Error/Timeout.
                 NextValue(cmd_done,     0),
                 NextValue(cmd_error,    0),
@@ -211,9 +263,9 @@ class SDCore(LiteXModule):
             # Start looking for read data in parallel with the command response. Some cards
             # can drive DAT before the CMD response has fully completed.
             If(data_type == SDCARD_CTRL_DATA_TRANSFER_READ,
-                phy.datar.sink.valid.eq(data_read_count != block_count),
-                phy.datar.sink.block_length.eq(block_length),
-                phy.datar.sink.last.eq(data_read_count == (block_count - 1)),
+                phy.datar.sink.valid.eq(data_read_count != cmd_block_count),
+                phy.datar.sink.block_length.eq(cmd_block_length),
+                phy.datar.sink.last.eq(data_read_count == (cmd_block_count - 1)),
                 If(phy.datar.sink.ready,
                     NextValue(data_read_count, data_read_count + 1),
                 ),
@@ -236,7 +288,7 @@ class SDCore(LiteXModule):
                 # On last Cmd byte:
                 ).Elif(phy.cmdr.source.last,
                     # Send/Receive Data for Data Cmds (none when Block Count is 0).
-                    If(block_count == 0,
+                    If(cmd_block_count == 0,
                         NextState("IDLE")
                     ).Elif(data_type == SDCARD_CTRL_DATA_TRANSFER_WRITE,
                         NextState("DATA-WRITE")
@@ -276,7 +328,7 @@ class SDCore(LiteXModule):
         fsm.act("DATA-WRITE",
             # Send Data to the PHY.
             self.sink.connect(phy.dataw.sink),
-            phy.dataw.sink.last_block.eq(data_count == (block_count - 1)),
+            phy.dataw.sink.last_block.eq(data_count == (cmd_block_count - 1)),
             # On last PHY Data cycle:
             If(phy.dataw.sink.valid & phy.dataw.sink.ready & phy.dataw.sink.last,
                 # Incremennt Data Count.
@@ -304,9 +356,9 @@ class SDCore(LiteXModule):
         )
         fsm.act("DATA-READ",
             # Send Data Response information to the PHY.
-            phy.datar.sink.valid.eq(data_read_count != block_count),
-            phy.datar.sink.block_length.eq(block_length),
-            phy.datar.sink.last.eq(data_read_count == (block_count - 1)),
+            phy.datar.sink.valid.eq(data_read_count != cmd_block_count),
+            phy.datar.sink.block_length.eq(cmd_block_length),
+            phy.datar.sink.last.eq(data_read_count == (cmd_block_count - 1)),
             If(phy.datar.sink.ready,
                 NextValue(data_read_count, data_read_count + 1),
             ),
@@ -327,7 +379,7 @@ class SDCore(LiteXModule):
                         # Increment Data Count.
                         NextValue(data_count, data_count + 1),
                         # Transfer is Done when Data Count reaches Block Count.
-                        If(data_count == (block_count - 1),
+                        If(data_count == (cmd_block_count - 1),
                             NextState("IDLE")
                         )
                     ),
