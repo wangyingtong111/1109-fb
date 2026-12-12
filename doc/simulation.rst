@@ -15,6 +15,22 @@ A testbench can be run using the ``run_simulation`` function from ``migen.sim``;
 Passing the ``vcd_name="file.vcd"`` argument to ``run_simulation`` will cause it to write a VCD
 dump of the signals inside ``dut`` to ``file.vcd``.
 
+For a ``Module`` design, the dump follows the real submodule instance tree.  Signals with the
+same leaf name in different instances are therefore declared in separate nested
+``$scope`` blocks and remain unambiguous through their instance path.  Power-on values,
+including non-zero reset values of signals that never change, are written to the
+``$dumpvars`` section.  Time markers are written only when a traced signal changes at a new
+simulation time, while changes committed at the same time share one marker and keep a
+deterministic order.
+
+Use ``vcd_signals`` to export only a signal, a ``Record``, or a nested iterable of signals.
+When only one branch is selected, same-named signals from other branches are omitted.  Pass
+``vcd_hierarchical=False`` to keep the historical flat output with namespace-disambiguated
+names such as ``sample0`` and ``sample1``.  A raw FHDL fragment also uses the flat layout by
+default.  The lower-level ``migen.sim.vcd.VCDWriter`` two-argument call remains compatible
+with the original flat writer; hierarchical output can additionally be configured with
+``module``/``signals``, an explicit ``hierarchy`` mapping, or ``VCDWriter.add_signal``.
+
 Examples
 ********
 

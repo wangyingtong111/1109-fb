@@ -14,7 +14,7 @@ from migen.fhdl.simplify import MemoryToArray
 from migen.fhdl.specials import _MemoryLocation
 from migen.fhdl.module import Module
 from migen.genlib.resetsync import AsyncResetSynchronizer
-from migen.sim.vcd import VCDWriter, DummyVCDWriter
+from migen.sim.vcd import VCDWriter, DummyVCDWriter, flatten_signals
 
 
 class ClockState:
@@ -259,7 +259,8 @@ class DummyAsyncResetSynchronizer:
 # TODO: instances via Iverilog/VPI
 class Simulator:
     def __init__(self, fragment_or_module, generators, clocks={"sys": 10}, vcd_name=None,
-                 special_overrides={}):
+                 special_overrides={}, vcd_signals=None, vcd_hierarchical=None,
+                 vcd_writer=None, signals=None, vcd_hierarchy=None):
         if isinstance(fragment_or_module, _Fragment):
             self.fragment = fragment_or_module
         else:
@@ -301,19 +302,50 @@ class Simulator:
         self.evaluator = Evaluator(self.fragment.clock_domains,
                                    mta.replacements)
 
-        if vcd_name is None:
+        if vcd_writer is not None:
+            self.vcd = vcd_writer
+        elif vcd_name is None:
             self.vcd = DummyVCDWriter()
         else:
-            self.vcd = VCDWriter(vcd_name, module_name=type(fragment_or_module).__name__)
+            if vcd_signals is None:
+                vcd_signals = signals
+            if vcd_hierarchical is None and vcd_hierarchy is not None:
+                vcd_hierarchical = vcd_hierarchy
 
-            signals = list_signals(self.fragment)
-            for cd in self.fragment.clock_domains:
-                signals.add(cd.clk)
-                if cd.rst is not None:
-                    signals.add(cd.rst)
-            for memory_array in mta.replacements.values():
-                signals |= set(memory_array)
-            for signal in sorted(signals, key=lambda x: x.duid):
+            vcd_module = None if isinstance(fragment_or_module, _Fragment) else fragment_or_module
+            if vcd_hierarchical is None:
+                vcd_hierarchical = vcd_module is not None
+
+            selected_signals = None
+            if vcd_signals is not None:
+                selected_signals = []
+                seen_signals = set()
+                for selected_signal in flatten_signals(vcd_signals):
+                    if selected_signal not in seen_signals:
+                        seen_signals.add(selected_signal)
+                        selected_signals.append(selected_signal)
+                selected_signals.sort(key=lambda item: item.duid)
+                trace_signals = selected_signals
+            else:
+                traced_signals = list_signals(self.fragment)
+                for cd in self.fragment.clock_domains:
+                    traced_signals.add(cd.clk)
+                    if cd.rst is not None:
+                        traced_signals.add(cd.rst)
+                for memory_array in mta.replacements.values():
+                    traced_signals |= set(memory_array)
+                trace_signals = sorted(traced_signals, key=lambda item: item.duid)
+
+            writer_options = {"module_name": type(fragment_or_module).__name__}
+            if vcd_hierarchical:
+                writer_options.update(hierarchical=True, module=vcd_module,
+                                      signals=trace_signals)
+            else:
+                writer_options.update(
+                    selection=set(trace_signals) if selected_signals is not None else None)
+
+            self.vcd = VCDWriter(vcd_name, **writer_options)
+            for signal in trace_signals:
                 self.vcd.set(signal, signal.reset.value)
 
     def __enter__(self):
@@ -334,8 +366,11 @@ class Simulator:
             self.evaluator.execute(self.fragment.comb)
             modified = self.evaluator.commit()
             all_modified |= modified
-        for signal in all_modified:
+        for signal in sorted(all_modified, key=lambda item: item.duid):
             self.vcd.set(signal, self.evaluator.signal_values[signal])
+        flush = getattr(self.vcd, "flush", None)
+        if callable(flush):
+            flush()
 
     def _evalexec_nested_lists(self, x):
         if isinstance(x, list):
