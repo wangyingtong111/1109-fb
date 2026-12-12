@@ -541,6 +541,107 @@ class SerDesECP5SCIReconfig(LiteXModule):
         self.sync += last_fsm_state.eq(fsm.state)
         self.comb += first.eq(fsm.state != last_fsm_state)
 
+# SerDesECP5LoopbackStatus -------------------------------------------------------------------------
+
+class SerDesECP5LoopbackStatus(LiteXModule):
+    """Loopback self-test vs. remote link status, in the ``sys`` domain.
+
+    A Near-End serial loopback feeds the local TX back to the local RX while the physical RX pins
+    stay unconnected (the DCU keeps reporting loss of signal). The init FSM is allowed to reach
+    ready in this mode, so a ready/read success obtained in loopback must not be reported as a
+    working remote link:
+
+    - ``local_loopback``     : the current loopback selection acts locally (Near-End serial modes).
+    - ``self_test_passed``   : a ready state was observed while a local loopback was active.
+    - ``remote_signal``      : the real, resynchronized DCU loss of signal (signal present).
+    - ``remote_armed``       : a remote observation is accepted (no local loopback active).
+    - ``remote_valid``       : a real remote state has been observed since leaving the loopback.
+    - ``first_remote_valid`` : one-cycle pulse on the first real remote state after the loopback.
+    - ``recovering``         : loopback cleared, waiting for the first real remote state.
+
+    The remote inputs are double-registered (``MultiReg``): the first remote state is reported at
+    most three system cycles after the loopback is cleared, and data latched during the loopback
+    is never presented as the first remote state (the arming edge clears the previous capture).
+    The module only holds one-bit/2-bit status registers, no buffer: its footprint is fixed by the
+    physical port count and the wait state, independently of the traffic and of any backend read.
+    """
+    def __init__(self, loopback, rx_los, ready):
+        # Inputs.
+        self.loopback = loopback # 3-bit loopback selection (encoding of the other wrappers).
+        self.rx_los   = rx_los   # Raw (asynchronous) DCU loss of signal.
+        self.ready    = ready    # Init ready (local loopback data can make it reach ready).
+
+        # Status outputs.
+        self.local_loopback      = Signal()
+        self.self_test_passed    = Signal()
+        self.remote_signal       = Signal()
+        self.remote_armed        = Signal()
+        self.remote_valid        = Signal()
+        self.first_remote_valid  = Signal()
+        self.recovering          = Signal()
+
+        # # #
+
+        # A local (Near-End serial) loopback loops the local TX to the local RX. Far-End modes keep
+        # the RX watching the link partner and are not local self-tests.
+        local_loopback = Signal()
+        self.comb += [
+            local_loopback.eq((loopback == 0b001) | (loopback == 0b010)),
+            self.local_loopback.eq(local_loopback),
+        ]
+
+        # Real remote signal: the RX pins loss of signal, resynchronized to sys (two registers).
+        # The physical pins never change while the loopback is active.
+        rx_los_sys = Signal()
+        self.specials += MultiReg(rx_los, rx_los_sys)
+        self.comb += self.remote_signal.eq(~rx_los_sys)
+
+        # Arming edge: the cycle the local loopback gets cleared. Old loopback observations are
+        # invalidated on this edge so they can never become the first remote state.
+        local_loopback_d = Signal()
+        armed            = Signal()
+        arm_edge         = Signal()
+        first_remote     = Signal()
+        self.sync += [
+            local_loopback_d.eq(local_loopback),
+            # Disarmed while a local loopback is active; armed on the first cycle without it.
+            If(local_loopback,
+                armed.eq(0)
+            ).Else(
+                armed.eq(1)
+            ),
+        ]
+        self.comb += [
+            arm_edge.eq(local_loopback_d & ~local_loopback),
+            self.remote_armed.eq(armed),
+        ]
+
+        # Local self-test result: ready observed during a local loopback, held until the next
+        # loopback session (a backend stopping its reads does not clear or change it).
+        self.sync += If(local_loopback & ready,
+            self.self_test_passed.eq(1)
+        )
+
+        # First real remote state: only armed observations (no local loopback) are accepted, so the
+        # data latched during the loopback can never become the first remote state. The flag clears
+        # while a loopback is active / on the arming edge and sets on the first armed observation.
+        self.sync += [
+            If(local_loopback | arm_edge,
+                self.remote_valid.eq(0)
+            ).Elif(armed,
+                self.remote_valid.eq(1)
+            ),
+        ]
+        # One-cycle pulse marking the first accepted remote state of the new session (registered,
+        # so it follows the remote_valid set edge by one system cycle at most).
+        recovering = armed & ~self.remote_valid
+        self.sync += [
+            first_remote.eq(recovering),
+            # Recovering: loopback cleared, the first real remote state has not been observed yet.
+            self.recovering.eq(recovering),
+        ]
+        self.comb += self.first_remote_valid.eq(first_remote)
+
 # SerdesInit ---------------------------------------------------------------------------------------
 
 class SerdesInit(LiteXModule):
@@ -946,6 +1047,10 @@ class SerDesECP5(LiteXModule):
             tx_pcs_rst = init.pcs_rst
             rx_cdr_rst = init.rx_rst
             rx_pcs_rst = init.pcs_rst
+
+        # Loopback status: distinguish a local Near-End self-test success from a real remote link
+        # (the RX pins keep reporting loss of signal in the local loopback).
+        self.loopback_status = SerDesECP5LoopbackStatus(self.loopback, rx_los, rx_ready)
 
         # Clocking ---------------------------------------------------------------------------------
         self.cd_tx = ClockDomain()
@@ -1374,6 +1479,28 @@ class SerDesECP5(LiteXModule):
         self._loopback = CSRStorage(3, description="Loopback: 0b000: Disabled / 0b001, 0b010: Near-End serial (TX to RX) / 0b100: Far-End serial (RX to TX) / 0b110: Far-End parallel (RX to TX).")
         self.comb += self.loopback.eq(self._loopback.storage)
 
+    def add_loopback_status(self):
+        # Local Near-End self-test vs. real remote link status (the RX pins keep reporting loss of
+        # signal in the local loopback): the self-test success is never reported as a remote state.
+        status = self.loopback_status
+        self._loopback_status = CSRStatus(fields=[
+            CSRField("local_loopback",     size=1, description="Local Near-End serial loopback active (TX to RX, RX pins unused)."),
+            CSRField("self_test_passed",   size=1, description="Ready observed during a local loopback self-test (held until the next loopback)."),
+            CSRField("remote_signal",      size=1, description="Real remote signal present (resynchronized RX loss of signal)."),
+            CSRField("remote_armed",       size=1, description="Remote observation accepted: no local loopback active."),
+            CSRField("remote_valid",       size=1, description="A real remote state has been observed since leaving the local loopback."),
+            CSRField("first_remote_valid", size=1, description="Pulse on the first real remote state after the local loopback is cleared."),
+            CSRField("recovering",         size=1, description="Local loopback cleared, waiting for the first real remote state."),
+        ])
+        self.comb += [
+            self._loopback_status.fields.local_loopback.eq(status.local_loopback),
+            self._loopback_status.fields.self_test_passed.eq(status.self_test_passed),
+            self._loopback_status.fields.remote_signal.eq(status.remote_signal),
+            self._loopback_status.fields.remote_armed.eq(status.remote_armed),
+            self._loopback_status.fields.remote_valid.eq(status.remote_valid),
+            self._loopback_status.fields.first_remote_valid.eq(status.first_remote_valid),
+            self._loopback_status.fields.recovering.eq(status.recovering),
+        ]
 
     def add_controls(self, auto_enable=True, rx_prbs_errors_width=32):
         self.add_base_control(auto_enable)
