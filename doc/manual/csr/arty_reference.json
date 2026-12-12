@@ -72,10 +72,217 @@
    },
    {
     "access": "rw",
+    "description": "1: measure the pairs (start/end conditions) on the samples the trigger receives.",
+    "fields": [],
+    "name": "trigger_pair_enable",
+    "offset": 36,
+    "reset": 0,
+    "size": 1
+   },
+   {
+    "access": "rw",
+    "description": "Start condition mask, `data_width` bits: 1 for each bit the start compares.",
+    "fields": [],
+    "name": "trigger_pair_first_mask",
+    "offset": 40,
+    "reset": 0,
+    "size": 41
+   },
+   {
+    "access": "rw",
+    "description": "Start condition value, `data_width` bits, compared on the bits set in the start mask.",
+    "fields": [],
+    "name": "trigger_pair_first_value",
+    "offset": 48,
+    "reset": 0,
+    "size": 41
+   },
+   {
+    "access": "rw",
+    "description": "End condition mask, `data_width` bits: 1 for each bit the end compares.",
+    "fields": [],
+    "name": "trigger_pair_second_mask",
+    "offset": 56,
+    "reset": 0,
+    "size": 41
+   },
+   {
+    "access": "rw",
+    "description": "End condition value, `data_width` bits, compared on the bits set in the end mask.",
+    "fields": [],
+    "name": "trigger_pair_second_value",
+    "offset": 64,
+    "reset": 0,
+    "size": 41
+   },
+   {
+    "access": "rw",
+    "description": "Largest accepted distance in samples between a start and its end; a window of N accepts 1 to N.",
+    "fields": [],
+    "name": "trigger_pair_max_interval",
+    "offset": 72,
+    "reset": 0,
+    "size": 32
+   },
+   {
+    "access": "wo",
+    "description": "Write: drop the pending start; the wait is reported as cancelled (no write otherwise).",
+    "fields": [],
+    "name": "trigger_pair_cancel",
+    "offset": 76,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "rw",
+    "description": "Address of the pair record to read back in `trigger_pair_record_data`.",
+    "fields": [],
+    "name": "trigger_pair_record_addr",
+    "offset": 80,
+    "reset": 0,
+    "size": 3
+   },
+   {
+    "access": "ro",
+    "description": "1: a start matched and the end has not closed the window yet.",
+    "fields": [],
+    "name": "trigger_pair_waiting",
+    "offset": 84,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "1: the last outcome is a completed pair (`start` to `end`).",
+    "fields": [],
+    "name": "trigger_pair_complete",
+    "offset": 88,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "1: the last outcome is a window that closed without the end condition.",
+    "fields": [],
+    "name": "trigger_pair_timeout",
+    "offset": 92,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "1: the last outcome is a wait cancelled (cancel, new conditions or `trigger_pair_enable` cleared).",
+    "fields": [],
+    "name": "trigger_pair_cancelled",
+    "offset": 96,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "Sample index of the start of the reported pair, counted in the samples the trigger receives.",
+    "fields": [],
+    "name": "trigger_pair_start",
+    "offset": 100,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Sample index of the end of the reported pair.",
+    "fields": [],
+    "name": "trigger_pair_end",
+    "offset": 104,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "`end - start` of the reported pair, in samples.",
+    "fields": [],
+    "name": "trigger_pair_interval",
+    "offset": 108,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Version of the conditions that produced the reported pair (`trigger_pair_config` at its start).",
+    "fields": [],
+    "name": "trigger_pair_version",
+    "offset": 112,
+    "reset": null,
+    "size": 16
+   },
+   {
+    "access": "ro",
+    "description": "Version of the current pair conditions: every change of the conditions or of `trigger_pair_enable` bumps it.",
+    "fields": [],
+    "name": "trigger_pair_config",
+    "offset": 116,
+    "reset": null,
+    "size": 16
+   },
+   {
+    "access": "ro",
+    "description": "Pairs completed since reset.",
+    "fields": [],
+    "name": "trigger_pair_count",
+    "offset": 120,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Pairs completed after the record memory was full (their record was overwritten).",
+    "fields": [],
+    "name": "trigger_pair_lost",
+    "offset": 124,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Waits closed without the end condition since reset.",
+    "fields": [],
+    "name": "trigger_pair_timeouts",
+    "offset": 128,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Waits cancelled since reset.",
+    "fields": [],
+    "name": "trigger_pair_cancels",
+    "offset": 132,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Record of a pair: `start`, `end`, `version`, least significant field first.",
+    "fields": [],
+    "name": "trigger_pair_record_data",
+    "offset": 136,
+    "reset": null,
+    "size": 80
+   },
+   {
+    "access": "ro",
+    "description": "1: the record at `trigger_pair_record_addr` holds a pair (not overwritten).",
+    "fields": [],
+    "name": "trigger_pair_record_valid",
+    "offset": 148,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "rw",
     "description": "Subsampling factor minus one: one sample is kept every `value + 1` cycles, `subsampler_width` bits.",
     "fields": [],
     "name": "subsampler_value",
-    "offset": 36,
+    "offset": 152,
     "reset": 0,
     "size": 16
    },
@@ -84,7 +291,7 @@
     "description": "1: run-length encode the samples from the trigger on. Only with `with_rle=True`.",
     "fields": [],
     "name": "rle_enable",
-    "offset": 40,
+    "offset": 156,
     "reset": 0,
     "size": 1
    },
@@ -93,7 +300,7 @@
     "description": "Rising edge: flush the storage and start a capture. Keep at 1 while reading `storage_mem_data`.",
     "fields": [],
     "name": "storage_enable",
-    "offset": 44,
+    "offset": 160,
     "reset": 0,
     "size": 1
    },
@@ -102,7 +309,7 @@
     "description": "1: storage idle, capture complete or never started. Reads 0 from the rising edge of `storage_enable` on.",
     "fields": [],
     "name": "storage_done",
-    "offset": 48,
+    "offset": 164,
     "reset": null,
     "size": 1
    },
@@ -111,7 +318,7 @@
     "description": "Words of the capture, pre-trigger window included, `bits_for(depth)` bits; at most `depth`.",
     "fields": [],
     "name": "storage_length",
-    "offset": 52,
+    "offset": 168,
     "reset": 0,
     "size": 11
    },
@@ -120,7 +327,7 @@
     "description": "Pre-trigger window in words, `bits_for(depth)` bits; below `storage_length`. The trigger sample is at index `offset` of the capture.",
     "fields": [],
     "name": "storage_offset",
-    "offset": 56,
+    "offset": 172,
     "reset": 0,
     "size": 11
    },
@@ -129,7 +336,7 @@
     "description": "Words still in the storage memory, `bits_for(depth)` bits; read it once `storage_done` is 1. The last words of a capture, up to four, have then moved to the read path and are not counted.",
     "fields": [],
     "name": "storage_mem_level",
-    "offset": 60,
+    "offset": 176,
     "reset": null,
     "size": 11
    },
@@ -138,7 +345,7 @@
     "description": "Read port: next 32-bit sub-word of the capture, least significant first; each read pops it.",
     "fields": [],
     "name": "storage_mem_data",
-    "offset": 64,
+    "offset": 180,
     "reset": null,
     "size": 32
    }

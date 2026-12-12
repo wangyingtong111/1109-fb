@@ -167,29 +167,37 @@ class LiteScopeAnalyzerDriver:
         self.group = value
         self.mux_value.write(value)
 
+    def _encode_term(self, cond):
+        """Encode {signal: value string} into one (mask, value) term, group-aware."""
+        value = mask = 0
+        for k, v in cond.items():
+            # Check for binary/hexa expressions
+            mb = re.match("0b([01x]+)",  v)
+            mx = re.match("0x([0-fx]+)", v)
+            m  = mb or mx
+            if m is not None:
+                b = m.group(1)
+                v = 0
+                m = 0
+                for c in b:
+                    v <<= 4 if mx is not None else 1
+                    m <<= 4 if mx is not None else 1
+                    if c != "x":
+                        v |= int(c, 16 if mx is not None else 2 )
+                        m |= 0xf if mx is not None else 0b1
+                value |= self._signal_mask(k) & (self._signal_offset(k)*v)
+                mask  |= self._signal_mask(k) & (self._signal_offset(k)*m)
+            # Else convert to int
+            else:
+                value |= self._signal_mask(k) & (self._signal_offset(k)*int(v, 0))
+                mask  |= self._signal_mask(k)
+        return mask, value
+
     def add_trigger(self, value=0, mask=0, cond=None):
         if cond is not None:
-            for k, v in cond.items():
-                # Check for binary/hexa expressions
-                mb = re.match("0b([01x]+)",  v)
-                mx = re.match("0x([0-fx]+)", v)
-                m  = mb or mx
-                if m is not None:
-                    b = m.group(1)
-                    v = 0
-                    m = 0
-                    for c in b:
-                        v <<= 4 if mx is not None else 1
-                        m <<= 4 if mx is not None else 1
-                        if c != "x":
-                            v |= int(c, 16 if mx is not None else 2 )
-                            m |= 0xf if mx is not None else 0b1
-                    value |= self._signal_mask(k) & (self._signal_offset(k)*v)
-                    mask  |= self._signal_mask(k) & (self._signal_offset(k)*m)
-                # Else convert to int
-                else:
-                    value |= self._signal_mask(k) & (self._signal_offset(k)*int(v, 0))
-                    mask  |= self._signal_mask(k)
+            term_mask, term_value = self._encode_term(cond)
+            mask  |= term_mask
+            value |= term_value
         self.trigger_terms.append((mask, value))
 
     def add_rising_edge_trigger(self, name):
@@ -222,6 +230,69 @@ class LiteScopeAnalyzerDriver:
 
     def configure_trigger(self, value=0, mask=0, cond=None):
         self.add_trigger(value, mask, cond)
+
+    def configure_pair_trigger(self, first=None, second=None, max_interval=None,
+        enable=True):
+        """Measure the distance between two conditions (a start and an end) on the samples the
+        trigger receives, beside the term sequence.
+
+        `first` and `second` are dictionaries `{signal: value}` like `add_trigger(cond=...)`, so
+        the masks and values follow the selected group; `max_interval` is the largest accepted
+        distance in samples. The pair observer reads back through `get_pair()`; the plain trigger
+        (terms, `hit`) is not affected.
+        """
+        if not hasattr(self, "trigger_pair_enable"):
+            raise ValueError("Pair measurements are not available on this analyzer")
+        first_mask,  first_value  = self._encode_term(first  or {})
+        second_mask, second_value = self._encode_term(second or {})
+        self.trigger_pair_first_mask.write(first_mask)
+        self.trigger_pair_first_value.write(first_value)
+        self.trigger_pair_second_mask.write(second_mask)
+        self.trigger_pair_second_value.write(second_value)
+        if max_interval is not None:
+            if max_interval < 1:
+                raise ValueError("max_interval must be >= 1")
+            self.trigger_pair_max_interval.write(max_interval)
+        self.trigger_pair_enable.write(int(enable))
+
+    def cancel_pair(self):
+        self.trigger_pair_cancel.write(1)
+
+    def get_pair(self):
+        """Read the pair observer: the last outcome, the pair it reports and the counters."""
+        if not hasattr(self, "trigger_pair_complete"):
+            raise ValueError("Pair measurements are not available on this analyzer")
+        return {
+            "waiting"   : self.trigger_pair_waiting.read(),
+            "complete"  : self.trigger_pair_complete.read(),
+            "timeout"   : self.trigger_pair_timeout.read(),
+            "cancelled" : self.trigger_pair_cancelled.read(),
+            "start"     : self.trigger_pair_start.read(),
+            "end"       : self.trigger_pair_end.read(),
+            "interval"  : self.trigger_pair_interval.read(),
+            "version"   : self.trigger_pair_version.read(),
+            "config"    : self.trigger_pair_config.read(),
+            "count"     : self.trigger_pair_count.read(),
+            "lost"      : self.trigger_pair_lost.read(),
+            "timeouts"  : self.trigger_pair_timeouts.read(),
+            "cancels"   : self.trigger_pair_cancels.read(),
+        }
+
+    def get_pair_record(self, address=0):
+        """Read one record of the pair memory: {start, end, version, valid}."""
+        if not hasattr(self, "trigger_pair_record_data"):
+            raise ValueError("Pair measurements are not available on this analyzer")
+        self.trigger_pair_record_addr.write(address)
+        data  = self.trigger_pair_record_data.read()
+        width = getattr(self, "pair_interval_width", 32)
+        ver_w = getattr(self, "pair_version_width", 16)
+        mask  = (1 << width) - 1
+        return {
+            "valid"   : self.trigger_pair_record_valid.read(),
+            "start"   : data & mask,
+            "end"     : (data >> width) & mask,
+            "version" : (data >> (2*width)) & ((1 << ver_w) - 1),
+        }
 
     def configure_subsampler(self, value):
         if value < 1:
@@ -260,6 +331,10 @@ class LiteScopeAnalyzerDriver:
         self._load_trigger_terms()
         self.storage_offset.write(offset)
         self.storage_length.write(length)
+        # A new capture starts a new round: drop a start still waiting for its end from the
+        # previous one, so the two captures' markers are never paired together.
+        if hasattr(self, "trigger_pair_cancel"):
+            self.trigger_pair_cancel.write(1)
         # Storage arms on the rising edge of enable: clear it first so run() also re-arms
         # after a previous capture on the same driver instance.
         self.storage_enable.write(0)
@@ -274,6 +349,8 @@ class LiteScopeAnalyzerDriver:
         self.trigger_terms = []
         self.trigger_enable.write(0)
         self.storage_enable.write(0)
+        if hasattr(self, "trigger_pair_cancel"):
+            self.trigger_pair_cancel.write(1)
         if hasattr(self, "rle_enable"):
             self.rle_enable.write(0)
 

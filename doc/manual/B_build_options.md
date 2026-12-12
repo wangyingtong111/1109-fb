@@ -20,6 +20,9 @@ its registers join the bank named after that attribute.
 | `register` | `False` | Adds a register stage on each group, in `clock_domain`, before the multiplexer |
 | `with_rle` | `False` | Adds the run-length encoder and the `rle_enable` register |
 | `rle_length` | `256` | Longest run of one RLE word, at least 2 |
+| `pair_interval_width` | `32` | Width of the pair window and of the reported start, end and interval |
+| `pair_version_width` | `16` | Width of the pair configuration version |
+| `pair_depth` | `4` | Pairs kept in the pair record memory |
 | `csr_csv` | `"analyzer.csv"` | File written when the LiteX build returns; `None` writes none |
 
 A group accepts signals, records (flattened into their fields), finalized state machines (their
@@ -55,6 +58,10 @@ step and a progress bar.
 | `configure_trigger()` | Same as `add_trigger` |
 | `add_rising_edge_trigger(name)` | Appends two terms: the signal at 0, then at 1 |
 | `add_falling_edge_trigger(name)` | Appends two terms: the signal at 1, then at 0 |
+| `configure_pair_trigger(first, second, max_interval)` | Measures the distance between two `{signal: value}` conditions on the free-running samples |
+| `get_pair()` | Reads the pair outcome (`complete`, `timeout`, `cancelled`), the pair and the counters |
+| `get_pair_record(address)` | Reads a pair record: start, end, version, valid |
+| `cancel_pair()` | Drops the pending start (`run()` and `clear()` do it too) |
 | `configure_subsampler(n)` | Keeps one sample every `n` cycles, `n` from 1 to `2**subsampler_width` |
 | `configure_rle(enable)` | Enables the run-length encoder; raises on a build without RLE |
 | `run(offset=0, length=None)` | Loads the terms and arms; `offset` below `depth` and below `length`, `length` up to `depth` (default) |

@@ -13,6 +13,7 @@ from migen import *
 from litex.soc.interconnect import csr_bus
 
 from litescope import LiteScopeAnalyzer
+from litescope.core import _Trigger
 from litescope.software.dump.common import DumpData
 
 
@@ -855,6 +856,435 @@ class TestAnalyzerWideTrigger(unittest.TestCase):
             # The trigger sample sits at the locked position within the capture.
             self.assertEqual(samples[self.EXPECTED_TRIGGER_INDEX],
                              _wide_pattern(results["targets"][run]))
+
+
+# Paired observations -----------------------------------------------------------------------------
+#
+# A pair is a start condition followed by an end condition; the unit reports the two samples and
+# their interval instead of a single "matched" state. The samples drive a bare _Trigger (its sink,
+# normally fed by the storage) while the configuration goes through the CSRs, as a host would do.
+
+
+def _pair_capture(pattern, start=0xa1, end=0xb2, max_interval=4, scope_period=10, sys_period=10,
+                  reconfigure_at=None, reconfigure_window=None):
+    """Run `pattern` through a _Trigger, one sample per scope cycle, starting once the host-side
+    configuration has crossed to the scope domain.
+
+    Returns {"status": host-side snapshot after the run, "sampled": per-sample scope-side view}.
+    With `reconfigure_at`, the conditions are rewritten on that sample (same start/end, window
+    `reconfigure_window`), as a host changing its mind while a start waits for its end.
+    """
+    dut = Module()
+    valid  = Signal()
+    sample = Signal(8)
+    index  = Signal(16)
+    trigger = _Trigger(8, depth=4, pair_interval_width=16, pair_version_width=8, pair_depth=4)
+    dut.submodules.trigger = trigger
+    pair = trigger.pair
+    # The pair observer has its own sample input (the analyzer wires it to the free-running probe
+    # stream): drive it directly, with the trigger's own sink fed too.
+    dut.comb += [
+        trigger.sink.valid.eq(valid),
+        trigger.sink.data.eq(sample),
+        trigger.sample.eq(sample),
+        trigger.sample_valid.eq(valid),
+    ]
+    result = {"status": None, "sampled": []}
+
+    def configure_pair(window):
+        yield from pair.enable.write(1)
+        yield from pair.first_mask.write(0xff)
+        yield from pair.first_value.write(start)
+        yield from pair.second_mask.write(0xff)
+        yield from pair.second_value.write(end)
+        yield from pair.max_interval.write(window)
+
+    def sys_side():
+        yield from configure_pair(max_interval)
+        yield from trigger.enable.write(1)
+        if reconfigure_at is not None:
+            while (yield index) < reconfigure_at:
+                yield
+            yield from configure_pair(reconfigure_window)
+        # Let the whole pattern go through and the status cross back.
+        for _ in range(len(pattern) + 64):
+            yield
+        result["status"] = {
+            "waiting"   : (yield from pair.waiting.read()),
+            "complete"  : (yield from pair.complete.read()),
+            "timeout"   : (yield from pair.timeout.read()),
+            "cancelled" : (yield from pair.cancelled.read()),
+            "start"     : (yield from pair.start.read()),
+            "end"       : (yield from pair.end.read()),
+            "interval"  : (yield from pair.interval.read()),
+            "version"   : (yield from pair.version.read()),
+            "config"    : (yield from pair.config.read()),
+            "count"     : (yield from pair.count.read()),
+            "timeouts"  : (yield from pair.timeouts.read()),
+            "cancels"   : (yield from pair.cancels.read()),
+            "lost"      : (yield from pair.lost.read()),
+        }
+        yield from trigger.enable.write(0)
+
+    def scope_side():
+        # Wait until the configuration reached this domain (the MultiRegs of the unit), so the
+        # pattern is not consumed before the settings are in effect.
+        while not (yield pair.armed):
+            yield
+        for _ in range(8):
+            yield
+        yield valid.eq(1)
+        for i, value in enumerate(pattern):
+            yield sample.eq(value)
+            yield index.eq(i)
+            yield
+            result["sampled"].append(dict(
+                index     = i,
+                waiting   = (yield pair.waiting.status),
+                complete  = (yield pair.complete.status),
+                timeout   = (yield pair.timeout.status),
+                cancelled = (yield pair.cancelled.status),
+                start     = (yield pair.start.status),
+                end       = (yield pair.end.status),
+                interval  = (yield pair.interval.status),
+                count     = (yield pair.count.status),
+            ))
+        yield valid.eq(0)
+        yield sample.eq(0)
+        for _ in range(16):
+            yield
+
+    run_simulation(dut, {"sys": sys_side(), "scope": scope_side()},
+        {"sys": sys_period, "scope": scope_period})
+    return result
+
+
+class _Pat:
+    """A pattern of background samples with a start marker and end markers at given samples."""
+
+    def __init__(self, length, start, ends):
+        self.length = length
+        self.start  = start
+        self.ends   = ends
+
+    def build(self, start_value=0xa1, end_value=0xb2):
+        pattern = [0] * self.length
+        if self.start is not None:
+            pattern[self.start] = start_value
+        for end in self.ends:
+            pattern[end] = end_value
+        return pattern
+
+
+class TestAnalyzerPair(unittest.TestCase):
+    def test_interval_reported_for_every_distance(self):
+        # The same start (sample 29) followed by an end 2 or 27 samples later: the interval is
+        # reported, so the two cases are no longer the same "matched" state.
+        for end, interval in [(31, 2), (56, 27)]:
+            pattern = _Pat(end + 4, start=29, ends=[end]).build()
+            status  = _pair_capture(pattern, max_interval=64)["status"]
+            self.assertEqual(status["complete"], 1, msg=f"end={end}")
+            self.assertEqual(status["timeout"],  0, msg=f"end={end}")
+            self.assertEqual(status["interval"], interval, msg=f"end={end}")
+            self.assertEqual(status["end"] - status["start"], interval, msg=f"end={end}")
+            self.assertEqual(status["start"] % 64, 29 % 64, msg=f"end={end} {status}")
+            self.assertEqual(status["end"]   % 64, end  % 64, msg=f"end={end} {status}")
+
+    def test_window_boundary_is_legal_and_beyond_is_timeout(self):
+        # max_interval N accepts an end exactly N samples after the start; N+1 samples later is a
+        # timeout, with no completion (and the two outcomes are separately readable).
+        status = _pair_capture(_Pat(20, start=4, ends=[8]).build(), max_interval=4)["status"]
+        self.assertEqual(status["complete"], 1, msg=f"{status}")
+        self.assertEqual(status["interval"], 4)
+        status = _pair_capture(_Pat(20, start=4, ends=[9]).build(), max_interval=4)["status"]
+        self.assertEqual(status["complete"], 0, msg=f"{status}")
+        self.assertEqual(status["timeout"],  1, msg=f"{status}")
+        self.assertEqual(status["timeouts"], 1, msg=f"{status}")
+
+    def test_no_end_inside_the_window_times_out(self):
+        status = _pair_capture(_Pat(40, start=4, ends=[]).build(), max_interval=8)["status"]
+        self.assertEqual(status["complete"], 0, msg=f"{status}")
+        self.assertEqual(status["timeout"],  1, msg=f"{status}")
+        self.assertEqual(status["waiting"],  0, msg=f"{status}")
+        self.assertEqual(status["timeouts"], 1, msg=f"{status}")
+
+    def test_end_without_start_does_not_complete(self):
+        status = _pair_capture(_Pat(16, start=None, ends=[5]).build(), max_interval=8)["status"]
+        self.assertEqual(status["complete"], 0, msg=f"{status}")
+        self.assertEqual(status["timeout"],  0, msg=f"{status}")
+        self.assertEqual(status["count"],    0, msg=f"{status}")
+
+    def test_repeated_start_keeps_the_start_actually_used(self):
+        # A second start while waiting restarts the wait: the pair completes with the later start.
+        pattern = [0] * 24
+        pattern[2]  = 0xa1
+        pattern[6]  = 0xa1
+        pattern[10] = 0xb2
+        status = _pair_capture(pattern, max_interval=16)["status"]
+        self.assertEqual(status["complete"], 1, msg=f"{status}")
+        self.assertEqual(status["interval"], 4, msg=f"{status}")
+
+    def test_same_width_pulses_are_two_pairs(self):
+        # Two pulses of the same start/pulse/end shape are two pairs (not merged).
+        pattern = [0] * 32
+        for base in (4, 12):
+            pattern[base]     = 0xa1
+            pattern[base + 2] = 0xb2
+        status = _pair_capture(pattern, max_interval=8)["status"]
+        self.assertEqual(status["count"], 2, msg=f"{status}")
+
+    def test_reconfiguration_drops_the_previous_wait(self):
+        # A start belongs to an old round: the conditions are changed while waiting, and the end
+        # that arrives afterwards must not complete with that start.
+        status = _pair_capture(_Pat(40, start=4, ends=[20]).build(), max_interval=32,
+            reconfigure_at=8, reconfigure_window=8)["status"]
+        self.assertEqual(status["complete"],  0, msg=f"{status}")
+        self.assertEqual(status["cancelled"], 1, msg=f"{status}")
+        self.assertEqual(status["cancels"],   1, msg=f"{status}")
+        self.assertEqual(status["complete"],  0, msg=f"{status}")
+
+    def test_status_visible_within_two_samples_of_the_end(self):
+        status  = _pair_capture(_Pat(32, start=8, ends=[12]).build(), max_interval=16)
+        sampled = status["sampled"]
+        completed = [row["index"] for row in sampled if row["complete"]]
+        self.assertTrue(completed, sampled)
+        self.assertLessEqual(completed[0], 12 + 2, msg=f"first complete at {completed[0]}")
+
+    def test_every_sample_is_considered(self):
+        # One sample per cycle: the unit advances by one sample per cycle and reports the exact
+        # interval, whatever the scope-clock period.
+        for scope_period in (10, 30):
+            status = _pair_capture(_Pat(48, start=6, ends=[22]).build(), max_interval=32,
+                scope_period=scope_period)["status"]
+            self.assertEqual(status["interval"], 16, msg=f"scope_period={scope_period}: {status}")
+
+    def test_clock_ratio_shifts_values_by_one_sample_at_most(self):
+        # The reported start/end/interval are the real sample indices whatever the ratio of the
+        # scope and configuration clocks.
+        pattern   = _Pat(64, start=13, ends=[41]).build()
+        reference = _pair_capture(pattern, max_interval=48)["status"]
+        for sys_period in (5, 20):
+            status = _pair_capture(pattern, max_interval=48, sys_period=sys_period)["status"]
+            self.assertEqual(status["interval"], 28, msg=f"sys_period={sys_period}: {status}")
+            self.assertEqual(status["start"], reference["start"], msg=f"sys_period={sys_period}")
+            self.assertEqual(status["end"],   reference["end"],   msg=f"sys_period={sys_period}")
+
+    def test_plain_trigger_keeps_its_hit_semantics(self):
+        # The plain trigger (two terms) still fires after the last term matched, whatever the pair
+        # unit reports: the pair unit is a separate observer, not a replacement.
+        def generator(trigger):
+            # Disarm first (flushes the terms of the previous run), then load and run.
+            yield from trigger.enable.write(0)
+            yield from trigger.mem_mask.write(0xff)
+            yield from trigger.mem_value.write(0xa1)
+            yield from trigger.mem_write.write(1)
+            yield from trigger.mem_value.write(0xb2)
+            yield from trigger.mem_write.write(1)
+            for _ in range(8):
+                yield
+            yield from trigger.enable.write(1)
+            for _ in range(16):
+                yield
+        dut = Module()
+        valid = Signal()
+        sample = Signal(8)
+        dut.submodules.trigger = trigger = _Trigger(8, depth=4)
+        dut.comb += [trigger.sink.valid.eq(valid), trigger.sink.data.eq(sample)]
+        hits = []
+
+        def scope_side():
+            # The plain trigger sets hit while its term memory is empty: wait until the terms are
+            # in memory (hit low) before feeding samples, as the storage does by only feeding an
+            # armed trigger.
+            yield valid.eq(0)
+            for _ in range(256):
+                if not (yield trigger.source.hit):
+                    break
+                yield
+            else:
+                self.fail("terms never reached the term memory")
+            yield valid.eq(1)
+            for value in _Pat(64, start=29, ends=[31]).build():
+                yield sample.eq(value)
+                yield
+                hits.append((yield trigger.source.hit))
+        run_simulation(dut, {"sys": generator(trigger), "scope": scope_side()},
+            {"sys": 10, "scope": 10})
+        # Hit rises once the end term matched and stays set from there on: the plain trigger is
+        # unchanged by the pair unit.
+        fired = [index for index, hit in enumerate(hits) if hit]
+        self.assertTrue(fired)
+        self.assertEqual(fired, list(range(fired[0], len(hits))))
+        self.assertEqual(fired[0], 33)
+
+    def test_record_capacity_is_configured(self):
+        # The record memory keeps the last `depth` pairs; beyond it the overwritten ones are
+        # counted, so the window that can still be read back is known.
+        def run(depth, pairs):
+            dut = Module()
+            valid  = Signal()
+            sample = Signal(8)
+            trigger = _Trigger(8, depth=4, pair_interval_width=16, pair_version_width=8,
+                pair_depth=depth)
+            dut.submodules.trigger = trigger
+            pair = trigger.pair
+            dut.comb += [trigger.sink.valid.eq(valid), trigger.sink.data.eq(sample),
+                trigger.sample.eq(sample), trigger.sample_valid.eq(valid)]
+            result = {}
+
+            def sys_side():
+                yield from pair.enable.write(1)
+                yield from pair.first_mask.write(0xff)
+                yield from pair.first_value.write(0xa1)
+                yield from pair.second_mask.write(0xff)
+                yield from pair.second_value.write(0xb2)
+                yield from pair.max_interval.write(16)
+                for _ in range(32):
+                    yield
+                yield from trigger.enable.write(1)
+                for _ in range(8 * pairs + 64):
+                    yield
+                result["count"] = (yield from pair.count.read())
+                result["lost"]  = (yield from pair.lost.read())
+                result["records"] = []
+                for address in range(depth):
+                    yield from pair.record_addr.write(address)
+                    for _ in range(8):
+                        yield
+                    result["records"].append((
+                        (yield from pair.record_valid.read()),
+                        (yield from pair.record_data.read()),
+                    ))
+                yield from trigger.enable.write(0)
+
+            def scope_side():
+                while not (yield pair.armed):
+                    yield
+                for _ in range(8):
+                    yield
+                yield valid.eq(1)
+                for _ in range(pairs):
+                    for step in range(8):
+                        yield sample.eq(0xa1 if step == 1 else 0xb2 if step == 3 else 0)
+                        yield
+                yield valid.eq(0)
+                for _ in range(16):
+                    yield
+            run_simulation(dut, {"sys": sys_side(), "scope": scope_side()},
+                {"sys": 10, "scope": 10})
+            return result
+
+        result = run(depth=4, pairs=2)
+        self.assertEqual(result["count"], 2, msg=f"{result}")
+        self.assertEqual(result["lost"],  0, msg=f"{result}")
+        self.assertEqual([valid for valid, _ in result["records"]], [1, 1, 0, 0], msg=f"{result}")
+
+        result = run(depth=4, pairs=6)
+        self.assertEqual(result["count"], 6, msg=f"{result}")
+        self.assertEqual(result["lost"],  2, msg=f"{result}")
+        # Every entry of the ring holds a pair (the last four) and says so.
+        self.assertEqual([valid for valid, _ in result["records"]], [1, 1, 1, 1], msg=f"{result}")
+        # Each record is {version, end, start}: the pair is 2 samples wide and the ring holds the
+        # last four pairs (starts 17, 25, 33 and 41, in ring order).
+        records = [(data & 0xffff, (data >> 16) & 0xffff) for _, data in result["records"]]
+        self.assertEqual([end - start for start, end in records], [2, 2, 2, 2], msg=f"{records}")
+        self.assertEqual(sorted(start for start, _ in records), [17, 25, 33, 41], msg=f"{records}")
+
+
+class _PairWideDUT(Module):
+    # A wide analyzer (data_width 128) whose monitored word repeats a pulse on a 32-sample period:
+    # 0xe1 for one sample, then 0xe2 thirty samples later, then the counter keeps going. The
+    # start/end values select those two levels. The other words are constant.
+    PERIOD = 32
+
+    def __init__(self, data_width=128, depth=64):
+        self.counter = counter = Signal(32)
+        self.sync += counter.eq(counter + 1)
+        phase = Signal(5)
+        word  = Signal(32)
+        self.sync += If(phase == self.PERIOD - 1,
+            phase.eq(0)
+        ).Else(
+            phase.eq(phase + 1)
+        )
+        self.comb += word.eq(Mux(phase == 1, 0xe1, Mux(phase == 31, 0xe2, 0)))
+        self.phase = phase
+        probe = Signal(data_width)
+        self.comb += probe.eq(Cat(word, Constant(0, 32), Constant(0, 32), Constant(0, 32)))
+        self.submodules.analyzer = LiteScopeAnalyzer(probe, depth,
+            pair_interval_width = 32,
+            pair_version_width  = 16,
+            pair_depth          = 4,
+            csr_csv             = None)
+        self.bus = csr_bus.Interface(data_width=32, address_width=14)
+        self.submodules.bank = csr_bus.CSRBank(self.analyzer.get_csrs(), address=0, bus=self.bus)
+
+
+class TestAnalyzerPairOverCsrBus(unittest.TestCase):
+    # The pair observer is usable from a host through the CSR bus: conditions and window through
+    # the registers, then a pair read back (start/end/interval), like a driver would do it.
+    START_VALUE = 0xe1
+    END_VALUE   = 0xe2
+    INTERVAL    = 30 # 0xe1 at phase 1, 0xe2 at phase 31.
+
+    def _write_pair_conditions(self, dut, max_interval):
+        # Compare the lowest 32-bit word only (the pulse word); the other words are constant.
+        for name in ("trigger_pair_first_mask", "trigger_pair_second_mask"):
+            yield from _bus_csr_write(dut, name, 0xffffffff)
+        yield from _bus_csr_write(dut, "trigger_pair_first_value",  self.START_VALUE)
+        yield from _bus_csr_write(dut, "trigger_pair_second_value", self.END_VALUE)
+        yield from _bus_csr_write(dut, "trigger_pair_max_interval", max_interval)
+        yield from _bus_csr_write(dut, "trigger_pair_enable", 1)
+
+    def test_pair_read_back_over_csr_bus(self):
+        dut = _PairWideDUT()
+        result = {}
+
+        def generator():
+            yield
+            # Prepare the probe stream (subsampling off, a short storage so the plain trigger and
+            # storage are armed), then watch the free-running samples: the pair observer does not
+            # need a capture to run.
+            yield from _bus_csr_write(dut, "subsampler_value", 0)
+            yield from _bus_csr_write(dut, "storage_length", 8)
+            yield from _bus_csr_write(dut, "trigger_enable", 1)
+            yield from _bus_csr_write(dut, "storage_enable", 1)
+            yield from self._write_pair_conditions(dut, max_interval=64)
+            # Two pairs are enough: the pulse pattern repeats on a 32-sample period, and a real
+            # pulse pair (start/end, 30 samples apart) completes on each period.
+            for _ in range(2048):
+                if (yield from _bus_csr_read(dut, "trigger_pair_count")) >= 2:
+                    break
+                yield
+            result["complete"]  = (yield from _bus_csr_read(dut, "trigger_pair_complete"))
+            result["interval"]  = (yield from _bus_csr_read(dut, "trigger_pair_interval"))
+            result["count"]     = (yield from _bus_csr_read(dut, "trigger_pair_count"))
+            result["lost"]      = (yield from _bus_csr_read(dut, "trigger_pair_lost"))
+            result["config"]    = (yield from _bus_csr_read(dut, "trigger_pair_config"))
+            result["version"]   = (yield from _bus_csr_read(dut, "trigger_pair_version"))
+            result["records"]   = []
+            for address in range(4):
+                yield from _bus_csr_write(dut, "trigger_pair_record_addr", address)
+                for _ in range(8):
+                    yield
+                if (yield from _bus_csr_read(dut, "trigger_pair_record_valid")):
+                    data = (yield from _bus_csr_read(dut, "trigger_pair_record_data"))
+                    result["records"].append(((data >> 32) & 0xffffffff, data & 0xffffffff))
+
+        run_simulation(dut, {"sys": [generator()]}, {"sys": 10, "scope": 10}, vcd_name=None)
+
+        self.assertEqual(result["complete"], 1, msg=f"{result}")
+        self.assertEqual(result["interval"], self.INTERVAL, msg=f"{result}")
+        self.assertGreaterEqual(result["count"], 2, msg=f"{result}")
+        self.assertEqual(result["lost"], 0, msg=f"{result}")
+        # The repeated pulses are distinct pairs, one per 32-sample period.
+        self.assertGreaterEqual(len(result["records"]), 2, msg=f"{result}")
+        records = sorted(result["records"])[:2]
+        self.assertTrue(all(end - start == self.INTERVAL for end, start in records), msg=f"{result}")
+        self.assertEqual(records[1][1] - records[0][1], _PairWideDUT.PERIOD, msg=f"{result}")
+        # A produced pair carries the version of the conditions that produced it.
+        self.assertEqual(result["version"], result["config"], msg=f"{result}")
+        self.assertGreaterEqual(result["config"], 1, msg=f"{result}")
 
 
 if __name__ == "__main__":

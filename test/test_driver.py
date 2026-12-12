@@ -62,7 +62,7 @@ def write_config(filename, data_width=8, depth=16, samplerate=100000000,
                 f.write(f"enum,{group},{name},{value},{label}\n")
 
 
-def make_regs(name="analyzer", mem_level=0, mem_data=None, with_rle=False):
+def make_regs(name="analyzer", mem_level=0, mem_data=None, with_rle=False, with_pair=True):
     regs = {
         "mux_value":             FakeReg(),
         "trigger_mem_full":      FakeReg(),
@@ -79,6 +79,32 @@ def make_regs(name="analyzer", mem_level=0, mem_data=None, with_rle=False):
         "storage_mem_level":     FakeReg(mem_level),
         "storage_mem_data":      FakeReg(data=mem_data, addr=0x1234),
     }
+    if with_pair:
+        regs.update({
+            "trigger_pair_enable":       FakeReg(),
+            "trigger_pair_first_mask":   FakeReg(),
+            "trigger_pair_first_value":  FakeReg(),
+            "trigger_pair_second_mask":  FakeReg(),
+            "trigger_pair_second_value": FakeReg(),
+            "trigger_pair_max_interval": FakeReg(),
+            "trigger_pair_cancel":       FakeReg(),
+            "trigger_pair_record_addr":  FakeReg(),
+            "trigger_pair_waiting":      FakeReg(),
+            "trigger_pair_complete":     FakeReg(),
+            "trigger_pair_timeout":      FakeReg(),
+            "trigger_pair_cancelled":    FakeReg(),
+            "trigger_pair_start":        FakeReg(),
+            "trigger_pair_end":          FakeReg(),
+            "trigger_pair_interval":     FakeReg(),
+            "trigger_pair_version":      FakeReg(),
+            "trigger_pair_config":       FakeReg(),
+            "trigger_pair_count":        FakeReg(),
+            "trigger_pair_lost":         FakeReg(),
+            "trigger_pair_timeouts":     FakeReg(),
+            "trigger_pair_cancels":      FakeReg(),
+            "trigger_pair_record_data":  FakeReg(),
+            "trigger_pair_record_valid": FakeReg(),
+        })
     if with_rle:
         regs["rle_enable"] = FakeReg()
     return FakeRegs(name, regs)
@@ -417,6 +443,101 @@ class TestAnalyzerDriver(unittest.TestCase):
 
         self.assertEqual(driver.get_instant_value(0, "state"), 0b010)
         self.assertEqual(regs.d["analyzer_storage_length"].writes, [1])
+
+    def test_configure_pair_trigger_encodes_both_conditions(self):
+        driver, regs = self.make_driver()
+        self.clear_writes(regs)
+
+        driver.configure_pair_trigger(
+            first       = {"flag": "1", "state": "0b1x0"},
+            second      = {"flag": "0", "state": "0"},
+            max_interval = 16)
+
+        # Same encoding as add_trigger(cond=...): flag at bit 0 (compared), state at bits 1 to 3
+        # (its middle bit a don't care).
+        self.assertEqual(regs.d["analyzer_trigger_pair_first_mask"].writes,  [0xb])
+        self.assertEqual(regs.d["analyzer_trigger_pair_first_value"].writes, [0x9])
+        self.assertEqual(regs.d["analyzer_trigger_pair_second_mask"].writes, [0xf])
+        self.assertEqual(regs.d["analyzer_trigger_pair_second_value"].writes,[0x0])
+        self.assertEqual(regs.d["analyzer_trigger_pair_max_interval"].writes, [16])
+        self.assertEqual(regs.d["analyzer_trigger_pair_enable"].writes,      [1])
+        # The plain trigger terms are untouched (the pair observer is separate).
+        self.assertEqual(driver.trigger_terms, [])
+
+    def test_configure_pair_trigger_resolves_selected_group(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        config_csv  = os.path.join(self.tmpdir.name, "analyzer.csv")
+        with open(config_csv, "w") as f:
+            f.write("config,None,data_width,8\n")
+            f.write("config,None,depth,16\n")
+            f.write("config,None,samplerate,100000000\n")
+            f.write("signal,0,flag,1\n")
+            f.write("signal,0,shared,3\n")
+            f.write("signal,1,shared,3\n")
+        driver = LiteScopeAnalyzerDriver(make_regs(), "analyzer", config_csv=config_csv)
+
+        driver.configure_group(1)
+        driver.configure_pair_trigger(first={"shared": "0b101"}, second={"shared": "0b010"})
+        # Group 1: shared sits at bit 0.
+        self.assertEqual(driver.trigger_pair_first_mask.writes,  [0x7])
+        self.assertEqual(driver.trigger_pair_first_value.writes, [0x5])
+        self.assertEqual(driver.trigger_pair_second_mask.writes,  [0x7])
+        self.assertEqual(driver.trigger_pair_second_value.writes, [0x2])
+
+    def test_configure_pair_trigger_rejects_bad_values(self):
+        driver, regs = self.make_driver()
+        with self.assertRaises(ValueError):
+            driver.configure_pair_trigger(first={"flag": "1"}, max_interval=0)
+        with self.assertRaisesRegex(ValueError, "Signal wide not in group 0"):
+            driver.configure_pair_trigger(first={"wide": "1"})
+
+    def test_get_pair_reads_back_outcome(self):
+        driver, regs = self.make_driver()
+        regs.d["analyzer_trigger_pair_complete"].value  = 1
+        regs.d["analyzer_trigger_pair_start"].value     = 29
+        regs.d["analyzer_trigger_pair_end"].value       = 56
+        regs.d["analyzer_trigger_pair_interval"].value  = 27
+        regs.d["analyzer_trigger_pair_config"].value    = 4
+        regs.d["analyzer_trigger_pair_version"].value   = 4
+        regs.d["analyzer_trigger_pair_count"].value     = 1
+
+        pair = driver.get_pair()
+
+        self.assertTrue(pair["complete"])
+        self.assertEqual(pair["start"],    29)
+        self.assertEqual(pair["end"],      56)
+        self.assertEqual(pair["interval"], 27)
+        self.assertEqual(pair["config"],   4)
+
+    def test_get_pair_record_unpacks_fields(self):
+        driver, regs = self.make_driver()
+        driver.pair_interval_width = 32
+        driver.pair_version_width  = 16
+        regs.d["analyzer_trigger_pair_record_valid"].value = 1
+        regs.d["analyzer_trigger_pair_record_data"].value  = (7 << 64) | (56 << 32) | 29
+
+        record = driver.get_pair_record(address=2)
+
+        self.assertEqual(record, {"valid": 1, "start": 29, "end": 56, "version": 7})
+        self.assertEqual(regs.d["analyzer_trigger_pair_record_addr"].writes, [2])
+
+    def test_run_and_clear_cancel_the_pending_pair(self):
+        # A new capture starts a new round: the start still waiting from the previous one is
+        # dropped, so a marker of one capture is never paired with a marker of the next.
+        driver, regs = self.make_driver(depth=8)
+        self.clear_writes(regs)
+
+        driver.run(offset=0, length=8)
+        driver.clear()
+
+        self.assertIn(1, regs.d["analyzer_trigger_pair_cancel"].writes)
+        self.assertGreaterEqual(len(regs.d["analyzer_trigger_pair_cancel"].writes), 2)
+
+    def test_pair_cancel_pair(self):
+        driver, regs = self.make_driver()
+        self.clear_writes(regs)
+        driver.cancel_pair()
+        self.assertEqual(regs.d["analyzer_trigger_pair_cancel"].writes, [1])
 
     def test_upload_empty_raw_capture(self):
         driver, regs = self.make_driver(data_width=16, mem_level=0, mem_data=[0x12345678])

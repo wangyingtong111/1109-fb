@@ -37,6 +37,12 @@ The widths follow the parameters of the analyzer: `data_width` for the term regi
 The bank takes the name of the analyzer attribute of the SoC, and the driver must be
 given the same name ([Analyzer architecture](#analyzer-architecture)).
 
+The `trigger_pair_*` registers belong to the pair observer that runs beside the trigger
+([Paired observations](#trig-pairs)). `trigger_pair_interval_width` (32 bits by default)
+sizes `max_interval`, `start`, `end` and `interval`, and
+`2*trigger_pair_interval_width + trigger_pair_version_width` sizes a record.
+`trigger_pair_record_addr` is `bits_for(pair_depth)` bits (3 with the default depth of 4).
+
 Bank `analyzer`.
 
 | Register | Offset | Bits | Access | Description |
@@ -48,14 +54,37 @@ Bank `analyzer`.
 | `trigger_mem_` `mask` | `0x0010` | 41 | rw | Mask of the next term, `data_width` bits: 1 for each bit the term compares. Reset `0x0`. |
 | `trigger_mem_` `value` | `0x0018` | 41 | rw | Value of the next term, `data_width` bits, compared on the bits set in the mask. Reset `0x0`. |
 | `trigger_mem_` `full` | `0x0020` | 1 | ro | 1: term memory full (`trigger_depth + 1` terms, `trigger_depth` a power of two of at least 4); a write is lost. |
-| `subsampler_` `value` | `0x0024` | 16 | rw | Subsampling factor minus one: one sample is kept every `value + 1` cycles, `subsampler_width` bits. Reset `0x0`. |
-| `rle_enable` | `0x0028` | 1 | rw | 1: run-length encode the samples from the trigger on. Only with `with_rle=True`. Reset `0x0`. |
-| `storage_enable` | `0x002c` | 1 | rw | Rising edge: flush the storage and start a capture. Keep at 1 while reading `storage_mem_data`. Reset `0x0`. |
-| `storage_done` | `0x0030` | 1 | ro | 1: storage idle, capture complete or never started. Reads 0 from the rising edge of `storage_enable` on. |
-| `storage_length` | `0x0034` | 11 | rw | Words of the capture, pre-trigger window included, `bits_for(depth)` bits; at most `depth`. Reset `0x0`. |
-| `storage_offset` | `0x0038` | 11 | rw | Pre-trigger window in words, `bits_for(depth)` bits; below `storage_length`. The trigger sample is at index `offset` of the capture. Reset `0x0`. |
-| `storage_mem_` `level` | `0x003c` | 11 | ro | Words still in the storage memory, `bits_for(depth)` bits; read it once `storage_done` is 1. The last words of a capture, up to four, have then moved to the read path and are not counted. |
-| `storage_mem_` `data` | `0x0040` | 32 | ro | Read port: next 32-bit sub-word of the capture, least significant first; each read pops it. |
+| `trigger_pair_` `enable` | `0x0024` | 1 | rw | 1: measure the pairs (start/end conditions) on the samples the trigger receives. Reset `0x0`. |
+| `trigger_pair_` `first_mask` | `0x0028` | 41 | rw | Start condition mask, `data_width` bits: 1 for each bit the start compares. Reset `0x0`. |
+| `trigger_pair_` `first_value` | `0x0030` | 41 | rw | Start condition value, `data_width` bits, compared on the bits set in the start mask. Reset `0x0`. |
+| `trigger_pair_` `second_mask` | `0x0038` | 41 | rw | End condition mask, `data_width` bits: 1 for each bit the end compares. Reset `0x0`. |
+| `trigger_pair_` `second_value` | `0x0040` | 41 | rw | End condition value, `data_width` bits, compared on the bits set in the end mask. Reset `0x0`. |
+| `trigger_pair_` `max_interval` | `0x0048` | 32 | rw | Largest accepted distance in samples between a start and its end; a window of N accepts 1 to N. Reset `0x0`. |
+| `trigger_pair_` `cancel` | `0x004c` | 1 | wo | Write: drop the pending start; the wait is reported as cancelled (no write otherwise). |
+| `trigger_pair_` `record_addr` | `0x0050` | 3 | rw | Address of the pair record to read back in `trigger_pair_record_data`. Reset `0x0`. |
+| `trigger_pair_` `waiting` | `0x0054` | 1 | ro | 1: a start matched and the end has not closed the window yet. |
+| `trigger_pair_` `complete` | `0x0058` | 1 | ro | 1: the last outcome is a completed pair (`start` to `end`). |
+| `trigger_pair_` `timeout` | `0x005c` | 1 | ro | 1: the last outcome is a window that closed without the end condition. |
+| `trigger_pair_` `cancelled` | `0x0060` | 1 | ro | 1: the last outcome is a wait cancelled (cancel, new conditions or `trigger_pair_enable` cleared). |
+| `trigger_pair_` `start` | `0x0064` | 32 | ro | Sample index of the start of the reported pair, counted in the samples the trigger receives. |
+| `trigger_pair_` `end` | `0x0068` | 32 | ro | Sample index of the end of the reported pair. |
+| `trigger_pair_` `interval` | `0x006c` | 32 | ro | `end - start` of the reported pair, in samples. |
+| `trigger_pair_` `version` | `0x0070` | 16 | ro | Version of the conditions that produced the reported pair (`trigger_pair_config` at its start). |
+| `trigger_pair_` `config` | `0x0074` | 16 | ro | Version of the current pair conditions: every change of the conditions or of `trigger_pair_enable` bumps it. |
+| `trigger_pair_` `count` | `0x0078` | 32 | ro | Pairs completed since reset. |
+| `trigger_pair_` `lost` | `0x007c` | 32 | ro | Pairs completed after the record memory was full (their record was overwritten). |
+| `trigger_pair_` `timeouts` | `0x0080` | 32 | ro | Waits closed without the end condition since reset. |
+| `trigger_pair_` `cancels` | `0x0084` | 32 | ro | Waits cancelled since reset. |
+| `trigger_pair_` `record_data` | `0x0088` | 80 | ro | Record of a pair: `start`, `end`, `version`, least significant field first. |
+| `trigger_pair_` `record_valid` | `0x0094` | 1 | ro | 1: the record at `trigger_pair_record_addr` holds a pair (not overwritten). |
+| `subsampler_` `value` | `0x0098` | 16 | rw | Subsampling factor minus one: one sample is kept every `value + 1` cycles, `subsampler_width` bits. Reset `0x0`. |
+| `rle_enable` | `0x009c` | 1 | rw | 1: run-length encode the samples from the trigger on. Only with `with_rle=True`. Reset `0x0`. |
+| `storage_enable` | `0x00a0` | 1 | rw | Rising edge: flush the storage and start a capture. Keep at 1 while reading `storage_mem_data`. Reset `0x0`. |
+| `storage_done` | `0x00a4` | 1 | ro | 1: storage idle, capture complete or never started. Reads 0 from the rising edge of `storage_enable` on. |
+| `storage_length` | `0x00a8` | 11 | rw | Words of the capture, pre-trigger window included, `bits_for(depth)` bits; at most `depth`. Reset `0x0`. |
+| `storage_offset` | `0x00ac` | 11 | rw | Pre-trigger window in words, `bits_for(depth)` bits; below `storage_length`. The trigger sample is at index `offset` of the capture. Reset `0x0`. |
+| `storage_mem_` `level` | `0x00b0` | 11 | ro | Words still in the storage memory, `bits_for(depth)` bits; read it once `storage_done` is 1. The last words of a capture, up to four, have then moved to the read path and are not counted. |
+| `storage_mem_` `data` | `0x00b4` | 32 | ro | Read port: next 32-bit sub-word of the capture, least significant first; each read pops it. |
 
 ## IO probe {#reg-io}
 

@@ -17,6 +17,7 @@ capture. The concepts are introduced in [Embedded logic analysis in a nutshell](
 | Output | `hit` set on every sample after the last term has matched |
 | No terms | `hit` set at once: immediate capture |
 | Edges | Built by the driver as two-term sequences |
+| Pairs | A start/end observer beside the terms, with a distance limit and its own statuses |
 | Not in hardware | OR of terms, counters, timeouts, edge detection, external trigger |
 
 ## Terms and the term memory {#trig-memory}
@@ -168,6 +169,63 @@ Some cases change what the capture holds around the trigger:
 - The comparator spans the whole sample width: a wide group costs a wide comparison in the scope
   domain, see [Adding LiteScope to a SoC](#integration).
 
+## Paired observations {#trig-pairs}
+
+A term sequence only says that the samples matched in order: a start followed by an end 2 samples
+later and the same start followed by an end 27 samples later both leave `hit` set, and the real
+distance has to be read back from the raw capture. When that distance is the measurement, use the
+pair observer that runs beside the trigger.
+
+The observer compares its own two conditions with the samples, one sample per scope cycle:
+
+| Condition | Register | Meaning |
+|----------------|---------------------------------|----------------------------------------|
+| Start | `trigger_pair_first_mask`, `trigger_pair_first_value` | The sample that opens a pair |
+| End | `trigger_pair_second_mask`, `trigger_pair_second_value` | The sample that closes it |
+| Window | `trigger_pair_max_interval` | Largest accepted distance, in samples |
+
+The observer sees the free-running probe stream (the multiplexer output), not the samples that
+reach the storage: its time base is the sample clock itself, so a capture, the storage flush or a
+downstream that stops reading neither hides a marker nor ages a window. Its conditions and its
+`trigger_pair_enable` are independent of the term sequence (`trigger_enable`, the terms, `hit`),
+which keeps its original semantics.
+
+The outcomes are exclusive and each has its own flag, readable from `sys`:
+
+| Outcome | Flag | Meaning |
+|-----------------|-------------------------|---------------------------------------------------|
+| Waiting | `trigger_pair_waiting` | A start matched; the end has not closed the window yet |
+| Complete | `trigger_pair_complete` | The pair completed; `trigger_pair_start`, `_end`, `_interval` hold it |
+| Timeout | `trigger_pair_timeout` | The window passed without the end condition |
+| Cancelled | `trigger_pair_cancelled` | The wait was dropped (`trigger_pair_cancel`, new conditions, enable cleared) |
+
+A window of N samples accepts an end on the sample that is exactly N after the start; the first
+sample past N closes the wait, even when it matches the end condition. A repeated start restarts
+the wait from the new sample, so a pair keeps the start that really produced it and two pulses of
+the same width are two pairs.
+
+**Reconfiguration.** Every change of the conditions (or of `trigger_pair_enable`) bumps the
+configuration version, `trigger_pair_config`. A pair reports the version of the settings that
+produced it, `trigger_pair_version`. A change while a start waits drops the wait (reported as
+cancelled): an end that arrives after the change cannot complete with the start of the previous
+round. A new `run()` also cancels the pending wait (`run()` writes `trigger_pair_cancel`), so two
+captures' markers are never paired together.
+
+**Read-back.** The pair values only change on a completion, so a readback sees one pair; with a
+different scope clock the values appear at most one sample later, never shifted. The outcome and
+the pair are readable within two scope samples of the end. Time is counted in specimens of the
+sample clock: the interval `trigger_pair_interval` is `end - start` in samples.
+
+**Records.** The last `pair_depth` pairs stay in a small memory, each as `{version, end, start}`,
+read through `trigger_pair_record_addr` and `trigger_pair_record_data`. `trigger_pair_record_valid`
+says whether the addressed record still holds its pair, `trigger_pair_count` numbers the pairs, and
+`trigger_pair_lost` counts the pairs whose record was overwritten (a run longer than `pair_depth`
+pairs): a record that is still valid is a window that can be read back in full.
+
+The driver wraps the observer: `configure_pair_trigger(first, second, max_interval)` takes the same
+`{signal: value}` dictionaries as `add_trigger(cond=...)` (group-aware), `get_pair()` reads the
+outcome and the pair, `get_pair_record(address)`, and `cancel_pair()`.
+
 ## Registers {#trig-registers}
 
 | Register | Access | Meaning |
@@ -179,6 +237,13 @@ Some cases change what the capture holds around the trigger:
 | `trigger_mem_write` | rw | A write pushes the mask and value into the term memory |
 | `trigger_mem_full` | ro | Term memory full |
 
+The pair observer adds its own registers ([Paired observations](#trig-pairs)): the conditions
+(`trigger_pair_first_mask`, `_value`, `_second_mask`, `_value`), the window
+(`trigger_pair_max_interval`), the control (`trigger_pair_enable`, `_cancel`, `_record_addr`), the
+outcomes (`trigger_pair_waiting`, `_complete`, `_timeout`, `_cancelled`), the pair (`_start`,
+`_end`, `_interval`, `_version`, `_config`), the counters (`_count`, `_lost`, `_timeouts`,
+`_cancels`) and the records (`_record_data`, `_record_valid`).
+
 With the analyzer named `analyzer`, the registers are `analyzer_trigger_enable` and so on. When
 `data_width` is over 32 bits, the mask and value span several 32-bit words, most significant word
 first. [Register reference](#registers) gives the addresses.
@@ -188,7 +253,9 @@ first. [Register reference](#registers) gives the addresses.
 | Item | Place |
 |---------------------------------|-----------------------------------------------------------|
 | Term memory, comparator, `hit` | `_Trigger`, `litescope/core.py` |
+| Pair observer (conditions, window, records) | `_PairTrigger`, `litescope/core.py` |
 | Terms, edges, value strings | `add_trigger()`, `add_rising_edge_trigger()`, `add_falling_edge_trigger()` |
+| Pairs (driver side) | `configure_pair_trigger()`, `get_pair()`, `get_pair_record()`, `cancel_pair()` |
 | Reload on each capture | `_load_trigger_terms()`, called by `run()` |
 | Driver | `litescope/software/driver/analyzer.py` |
 

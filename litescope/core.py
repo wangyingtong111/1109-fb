@@ -40,10 +40,312 @@ class LiteScopeIO(LiteXModule):
 def core_layout(data_width):
     return [("data", data_width), ("hit", 1)]
 
+# LiteScope Analyzer Pair Trigger ------------------------------------------------------------------
+
+class _PairTrigger(LiteXModule):
+    """Report a pair of samples (a start and an end condition) with the interval between them.
+
+    The plain trigger only reports that its sequence of terms matched: a start followed by an end
+    2 samples later and the same start followed by an end 27 samples later both raise `hit`, so the
+    real interval has to be guessed back from the raw capture. This unit measures the pair:
+
+    - a start condition latches `waiting` and the index of the sample that matched it;
+    - an end condition on a later sample, within `max_interval` samples of the start, completes the
+      pair: `start`, `end` and `interval` are reported and the pair is recorded. The end condition
+      is legal on the sample at exactly `max_interval` (a window of N samples takes the intervals
+      1 to N);
+    - the window passing without an end condition reports `timeout`;
+    - a repeated start restarts the wait from the new sample: the pair keeps the start it really
+      used, so two pulses of the same width are two pairs and a repeated start is not paired
+      across the repeat;
+    - `cancel`, a change of the conditions or `enable` cleared while waiting reports `cancelled`
+      and drops the wait, so an end arriving after a reconfiguration can not complete with the
+      start of the previous round.
+
+    Time is counted in the samples presented on `sample` (the analyzer wires the free-running
+    probe stream there): a capture, the storage flush or a downstream that stops reading neither
+    hides a marker nor ages the wait, and the interval is the number of samples between the two
+    markers. The unit is independent of the term memory, of `hit` and of the source handshake: a
+    confirmed pair stays readable whatever the storage does with the samples.
+
+    Each confirmed pair carries the version of the conditions that produced it: every change of
+    the conditions (or of `enable`) bumps `config`, so a start/end read back after a
+    reconfiguration still says which settings it belongs to.
+    """
+
+    def __init__(self, data_width, interval_width=32, version_width=16, depth=4):
+        assert interval_width >= 1
+        assert version_width >= 1
+        assert depth >= 1
+
+        # Samples observed, one per scope cycle (wired by the analyzer to the free-running probe
+        # stream).
+        self.sample = Signal(data_width)
+        self.valid  = Signal()
+        # Re-synchronized enable: observing it tells when the configuration is in effect in the
+        # scope domain (the conditions are synchronized the same way).
+        self.armed  = Signal()
+
+        # Control.
+        self.enable       = CSRStorage()
+        self.first_mask   = CSRStorage(data_width)
+        self.first_value  = CSRStorage(data_width)
+        self.second_mask  = CSRStorage(data_width)
+        self.second_value = CSRStorage(data_width)
+        self.max_interval = CSRStorage(interval_width)
+        self.cancel       = CSR()
+        self.record_addr  = CSRStorage(bits_for(depth))
+
+        # Status.
+        self.waiting   = CSRStatus() # A start is waiting for its end.
+        self.complete  = CSRStatus() # The last outcome was a completed pair.
+        self.timeout   = CSRStatus() # The last outcome was a window closing without end.
+        self.cancelled = CSRStatus() # The last outcome was a cancelled wait.
+        self.start     = CSRStatus(interval_width)
+        self.end       = CSRStatus(interval_width)
+        self.interval  = CSRStatus(interval_width)
+        self.version   = CSRStatus(version_width) # Version of the reported pair.
+        self.config    = CSRStatus(version_width) # Version of the current conditions.
+        self.count     = CSRStatus(32)            # Completed pairs since reset.
+        self.lost      = CSRStatus(32)            # Pairs whose record was overwritten.
+        self.timeouts  = CSRStatus(32)            # Waits closed without an end.
+        self.cancels   = CSRStatus(32)            # Waits cancelled.
+
+        # Record memory: the last `depth` pairs, `{version, end, start}` each.
+        record_width      = 2*interval_width + version_width
+        self.record_data  = CSRStatus(record_width)
+        self.record_valid = CSRStatus()
+
+        # # #
+
+        # Control re-synchronization.
+        enable       = Signal()
+        first_mask   = Signal(data_width)
+        first_value  = Signal(data_width)
+        second_mask  = Signal(data_width)
+        second_value = Signal(data_width)
+        max_interval = Signal(interval_width)
+        record_addr  = Signal(bits_for(depth))
+        self.specials += [
+            MultiReg(self.enable.storage,       enable,       "scope"),
+            MultiReg(self.first_mask.storage,   first_mask,   "scope"),
+            MultiReg(self.first_value.storage,  first_value,  "scope"),
+            MultiReg(self.second_mask.storage,  second_mask,  "scope"),
+            MultiReg(self.second_value.storage, second_value, "scope"),
+            MultiReg(self.max_interval.storage, max_interval, "scope"),
+            MultiReg(self.record_addr.storage,  record_addr,  "scope"),
+        ]
+        cancel = PulseSynchronizer("sys", "scope")
+        self.submodules += cancel
+        self.comb += [
+            cancel.i.eq(self.cancel.re),
+            self.armed.eq(enable),
+        ]
+
+        # Registers.
+        start     = Signal(interval_width)
+        start_ver = Signal(version_width)
+        waiting   = Signal()
+        complete  = Signal()
+        timeout   = Signal()
+        cancelled = Signal()
+        version   = Signal(version_width)
+        count     = Signal(32)
+        lost      = Signal(32)
+        timeouts  = Signal(32)
+        cancels   = Signal(32)
+
+        # Confirmed pair: a snapshot that only changes on a completion, kept across cancels and
+        # reconfigurations, so a readback always sees one pair's values.
+        last_start     = Signal(interval_width)
+        last_end       = Signal(interval_width)
+        last_interval  = Signal(interval_width)
+        last_start_ver = Signal(version_width)
+
+        # Configuration version: a change of the conditions (or of `enable`) bumps it. A confirmed
+        # pair keeps the version it was found with and a wait does not survive the change.
+        enable_d       = Signal()
+        first_mask_d   = Signal(data_width)
+        first_value_d  = Signal(data_width)
+        second_mask_d  = Signal(data_width)
+        second_value_d = Signal(data_width)
+        max_interval_d = Signal(interval_width)
+        changed      = Signal()
+        version_next = Signal(version_width)
+        self.comb += [
+            changed.eq(
+                (enable       != enable_d)       |
+                (first_mask   != first_mask_d)   |
+                (first_value  != first_value_d)  |
+                (second_mask  != second_mask_d)  |
+                (second_value != second_value_d) |
+                (max_interval != max_interval_d)
+            ),
+            version_next.eq(version + 1),
+        ]
+
+        # Sample index: one step per sample the comparator sees. The counter is not reset by a
+        # configuration change, so a confirmed start/end keeps pointing at its samples.
+        index = Signal(interval_width)
+        self.sync.scope += If(self.valid, index.eq(index + 1))
+
+        # Detection, combinational on the presented sample (no handshake, one sample per cycle).
+        first_hit   = Signal()
+        second_hit  = Signal()
+        elapsed     = Signal(interval_width)
+        sample_now  = Signal()
+        start_now   = Signal()
+        end_now     = Signal()
+        self.comb += [
+            first_hit .eq((self.sample & first_mask)  == (first_value  & first_mask)),
+            second_hit.eq((self.sample & second_mask) == (second_value & second_mask)),
+            elapsed   .eq(index - start),
+            sample_now .eq(self.valid & enable),
+            start_now  .eq(sample_now & first_hit),
+            end_now    .eq(sample_now & second_hit),
+        ]
+
+        # The end closes the wait: completed within `max_interval` samples, timed out past it. A
+        # reconfiguration or a cancel takes precedence on the same sample. The end must not be the
+        # start sample itself: a pair is two real samples.
+        pair_now    = Signal()
+        timeout_now = Signal()
+        version_eff = Signal(version_width)
+        reconfig_now = Signal()
+        self.comb += [
+            reconfig_now.eq(cancel.o | changed),
+            version_eff .eq(Mux(changed, version_next, version)),
+            pair_now    .eq(end_now & waiting & ~reconfig_now & (elapsed != 0) & (elapsed <= max_interval)),
+            timeout_now .eq(sample_now & waiting & ~reconfig_now & ~pair_now & (elapsed > max_interval)),
+        ]
+
+        # Record memory: every completed pair is pushed; the ring keeps the last `depth` ones and
+        # `lost` counts the pairs whose record was overwritten (0: every pair is in the ring).
+        pair_mem = Memory(record_width, depth)
+        self.specials += pair_mem
+        pair_wr = pair_mem.get_port(write_capable=True, read_capable=False, clock_domain="scope")
+        pair_rd = pair_mem.get_port(clock_domain="scope")
+        self.specials += pair_wr, pair_rd
+        wr_addr = Signal(bits_for(depth))
+        records = Signal(bits_for(depth + 1))
+        self.comb += [
+            pair_wr.adr.eq(wr_addr),
+            pair_wr.dat_w.eq(Cat(start, index, start_ver)),
+            pair_wr.we.eq(pair_now),
+            pair_rd.adr.eq(record_addr),
+        ]
+
+        # Measurement. The three outcomes are exclusive and each has its own flag and counter;
+        # `complete`/`timeout`/`cancelled` report the last outcome until the next one.
+        self.sync.scope += [
+            enable_d.eq(enable),
+            first_mask_d.eq(first_mask),
+            first_value_d.eq(first_value),
+            second_mask_d.eq(second_mask),
+            second_value_d.eq(second_value),
+            max_interval_d.eq(max_interval),
+            If(changed,
+                version.eq(version_next)
+            ),
+            If(reconfig_now & waiting,
+                cancelled.eq(1),
+                complete.eq(0),
+                timeout.eq(0),
+                cancels.eq(cancels + 1),
+                waiting.eq(0)
+            ).Elif(reconfig_now & start_now,
+                # A start on the sample of the change belongs to the new round (new version).
+                waiting.eq(1),
+                start.eq(index),
+                start_ver.eq(version_next)
+            ).Elif(pair_now,
+                complete.eq(1),
+                timeout.eq(0),
+                cancelled.eq(0),
+                count.eq(count + 1),
+                last_start.eq(start),
+                last_end.eq(index),
+                last_interval.eq(elapsed),
+                last_start_ver.eq(start_ver),
+                If(records != depth,
+                    records.eq(records + 1)
+                ).Else(
+                    lost.eq(lost + 1)
+                ),
+                If(wr_addr == (depth - 1),
+                    wr_addr.eq(0)
+                ).Else(
+                    wr_addr.eq(wr_addr + 1)
+                ),
+                # An end that also matches the start opens the next pair from this sample.
+                waiting.eq(first_hit),
+                If(first_hit,
+                    start.eq(index),
+                    start_ver.eq(version_eff)
+                )
+            ).Elif(timeout_now,
+                timeout.eq(1),
+                complete.eq(0),
+                cancelled.eq(0),
+                timeouts.eq(timeouts + 1),
+                waiting.eq(first_hit),
+                If(first_hit,
+                    start.eq(index),
+                    start_ver.eq(version_eff)
+                )
+            ).Elif(start_now,
+                waiting.eq(1),
+                start.eq(index),
+                start_ver.eq(version_eff)
+            )
+        ]
+
+        # Readback. The statuses are the current outcome (so a completion is visible two samples
+        # after the end, the MultiRegs' depth) merged with the snapshot, and they cross to the
+        # host domain through MultiReg. The pair values switch to the completed pair on the
+        # completion sample and stay there: the snapshot only changes on a completion, so a
+        # readback never mixes two pairs, and the clock ratio shifts when a value appears by at
+        # most one sample, never its content.
+        # A cancel (or a reconfiguration) only counts when it drops a pending start; a start on
+        # the same sample belongs to the new round.
+        cancel_outcome = Signal()
+        self.comb += cancel_outcome.eq(reconfig_now & waiting & ~start_now)
+
+        pair_values = [
+            (Mux(pair_now, start,     last_start),     self.start),
+            (Mux(pair_now, index,     last_end),       self.end),
+            (Mux(pair_now, elapsed,   last_interval),  self.interval),
+            (Mux(pair_now, start_ver, last_start_ver), self.version),
+        ]
+        self.specials += [
+            MultiReg(waiting,             self.waiting.status),
+            MultiReg(complete | pair_now, self.complete.status),
+            MultiReg(timeout | timeout_now, self.timeout.status),
+            MultiReg(cancelled | cancel_outcome, self.cancelled.status),
+            MultiReg(version,             self.config.status),
+            MultiReg(count + pair_now,    self.count.status),
+            MultiReg(lost,                self.lost.status),
+            MultiReg(timeouts + timeout_now, self.timeouts.status),
+            MultiReg(cancels + cancel_outcome, self.cancels.status),
+            MultiReg(pair_rd.dat_r,       self.record_data.status),
+        ]
+        for signal, status in pair_values:
+            self.specials += MultiReg(signal, status.status)
+
+        # A record can be read back while the ring still holds it: `count` numbers the pairs, and
+        # with more than `depth` pairs the last `depth` ones stay readable (`lost` says how many
+        # were overwritten). Registered like the data, so the pair and its validity agree.
+        record_valid = Signal()
+        self.comb += record_valid.eq(
+            (record_addr < depth) & ((records == depth) | (record_addr < records))
+        )
+        self.specials += MultiReg(record_valid, self.record_valid.status)
+
+
 # LiteScope Analyzer Trigger -----------------------------------------------------------------------
 
 class _Trigger(LiteXModule):
-    def __init__(self, data_width, depth=16):
+    def __init__(self, data_width, depth=16, pair_interval_width=32, pair_version_width=16, pair_depth=4):
         self.sink   = sink   = stream.Endpoint(core_layout(data_width))
         self.source = source = stream.Endpoint(core_layout(data_width))
 
@@ -54,6 +356,19 @@ class _Trigger(LiteXModule):
         self.mem_mask  = CSRStorage(data_width)
         self.mem_value = CSRStorage(data_width)
         self.mem_full  = CSRStatus()
+
+        # Paired observations (see _PairTrigger). The unit has its own sample input, wired by the
+        # analyzer to the free-running probe stream: it advances on every sample of the scope
+        # clock, independently of the storage (a capture, its flush or a downstream that stops
+        # reading must neither hide a marker nor age the interval), and independently of the term
+        # sequence, so the plain trigger (`hit`, terms) keeps its semantics.
+        self.sample       = Signal(data_width)
+        self.sample_valid = Signal()
+        self.pair = _PairTrigger(data_width,
+            interval_width = pair_interval_width,
+            version_width  = pair_version_width,
+            depth          = pair_depth,
+        )
 
         # # #
 
@@ -125,6 +440,15 @@ class _Trigger(LiteXModule):
             # Done when all triggers have been consumed.
             done.eq(~mem.source.valid),
             source.hit.eq(done)
+        ]
+
+        # Paired observation: the unit has its own sample input (wired to the free-running probe
+        # stream by the analyzer), so its time base is the sample stream itself and no storage or
+        # trigger state shifts it. It sits on the sink side, so an outcome is ready two samples
+        # after the end.
+        self.comb += [
+            self.pair.sample.eq(self.sample),
+            self.pair.valid.eq(self.sample_valid),
         ]
 
 # LiteScope Analyzer SubSampler --------------------------------------------------------------------
@@ -444,19 +768,25 @@ class _Storage(LiteXModule):
 
 class LiteScopeAnalyzer(LiteXModule):
     def __init__(self, groups, depth,
-        samplerate       = 1e12,
-        clock_domain     = "sys",
-        trigger_depth    = 16,
-        subsampler_width = 16,
-        register         = False,
-        with_rle         = False,
-        rle_length       = 256,
-        csr_csv          = "analyzer.csv",
+        samplerate          = 1e12,
+        clock_domain        = "sys",
+        trigger_depth       = 16,
+        subsampler_width    = 16,
+        register            = False,
+        with_rle            = False,
+        rle_length          = 256,
+        pair_interval_width = 32,
+        pair_version_width  = 16,
+        pair_depth          = 4,
+        csr_csv             = "analyzer.csv",
     ):
         self.groups           = groups = self.format_groups(groups)
         self.depth            = depth
         self.samplerate       = int(samplerate)
         self.subsampler_width = subsampler_width
+        self.pair_interval_width = pair_interval_width
+        self.pair_version_width  = pair_version_width
+        self.pair_depth          = pair_depth
 
         self.data_width = data_width = max([sum([len(s) for s in g]) for g in groups.values()])
         self.with_rle   = with_rle
@@ -492,7 +822,11 @@ class LiteScopeAnalyzer(LiteXModule):
 
         # Frontend.
         # ---------
-        self.trigger    = _Trigger(data_width, depth=trigger_depth)
+        self.trigger    = _Trigger(data_width, depth=trigger_depth,
+            pair_interval_width = pair_interval_width,
+            pair_version_width  = pair_version_width,
+            pair_depth          = pair_depth,
+        )
         self.subsampler = _SubSampler(data_width, value_width=subsampler_width)
 
         # Storage.
@@ -511,9 +845,13 @@ class LiteScopeAnalyzer(LiteXModule):
         # The trigger only sees samples once the storage is armed (WAIT/RUN): a match during the
         # FLUSH of the storage (trigger armed by fast register writes) would otherwise consume
         # the terms and start the capture at the end of FLUSH, without the matching sample.
+        # The pair observer sees the free-running mux output (same samples, every cycle): its
+        # markers and its interval are counted in samples whatever the storage does.
         self.comb += [
             self.mux.source.connect(self.trigger.sink, omit={"valid"}),
             self.trigger.sink.valid.eq(self.mux.source.valid & self.storage.armed),
+            self.trigger.sample.eq(self.mux.source.data),
+            self.trigger.sample_valid.eq(self.mux.source.valid),
         ]
         pipeline = [
             self.trigger,

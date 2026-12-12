@@ -27,6 +27,7 @@ points to the chapter that explains it.
 | `litex_server` | Host program that owns the bridge and serves it to the host tools on a TCP port. See [Host tools: CLI, driver and GUI](#host-tools) |
 | Mask | The bits of a sample that a term compares. See [Trigger](#trigger) |
 | MultiReg | LiteX synchronizer: a chain of registers that brings a signal into another clock domain. See [Analyzer architecture](#analyzer-architecture) |
+| Pair | A start condition and an end condition with the distance between them, measured beside the terms with a maximum interval and its own outcomes. See [Trigger](#trig-pairs) |
 | Pre-trigger window | Samples kept before the trigger, set by `offset`. See [Storage and read-back](#storage) |
 | Probe | One signal given to the analyzer. See [Embedded logic analysis in a nutshell](#la-primer) |
 | PulseView | The graphical viewer of sigrok, which opens `.sr` files. See [Capture files](#file-formats) |
