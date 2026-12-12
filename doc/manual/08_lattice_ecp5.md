@@ -174,6 +174,13 @@ Two gearboxes cross between the clocks. The TX gearbox (`SerDesECP5TXGearbox`) s
 of each 40-bit word first; the RX gearbox (`SerDesECP5RXGearbox`) builds 40-bit words with the
 first received word in bits 0 to 19.
 
+The TX gearbox qualifies accepted input words with `sink_valid`/`sink_ready`. Each accepted word
+produces exactly two `source_valid` slots in order; idle slots are marked by `source_valid` low (or
+`source_padding` high). `source_first` and `source_last` delimit the two slots, so identical or zero
+words remain distinct. `source_ready` pauses after either slot without changing the pending word.
+For compatibility, `sink_valid` and `source_ready` reset high, preserving the previous unqualified
+fixed-data use.
+
 Both run in the `tx_full` and `rx_full` domains, the DCU word
 clocks, which have no reset. They find the phase of the half-rate clock from a register that
 toggles in the half-rate domain.

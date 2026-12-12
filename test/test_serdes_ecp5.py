@@ -200,6 +200,95 @@ class TestSerDesECP540Bit(unittest.TestCase):
         stream   = "".join(f"{w:05x}" for w in out)
         self.assertIn("".join(f"{w:05x}" for w in expected[:100]), stream)
 
+    def test_tx_gearbox_valid_padding_and_duplicates(self):
+        # Accepted wide words are qualified independently from their data: duplicate and zero
+        # values must produce their own two narrow slots, while idle slots are padding.
+        words = [0, 0, 0xc000b, 0xc000b, 0x12345, 0x6789aedcb]
+        dut   = SerDesECP5TXGearbox()
+        accepted = []
+        slots    = []
+
+        def half_gen():
+            yield dut.sink_valid.eq(0)
+            for word in words:
+                yield dut.sink.eq(word)
+                yield dut.sink_valid.eq(1)
+                while True:
+                    yield
+                    if (yield dut.sink_ready):
+                        accepted.append(word)
+                        break
+                yield dut.sink_valid.eq(0)
+                for _ in range(3):
+                    yield
+            for _ in range(16):
+                yield
+
+        def full_gen():
+            for _ in range(160):
+                slots.append((
+                    (yield dut.source_valid),
+                    (yield dut.source),
+                    (yield dut.source_first),
+                    (yield dut.source_last),
+                    (yield dut.source_padding),
+                ))
+                yield
+
+        run_simulation(dut, {"half": half_gen(), "full": full_gen()}, clocks=CLOCKS)
+
+        valid = [slot for slot in slots if slot[0]]
+        expected = [half for word in words for half in [word & 0xfffff, word >> 20]]
+        self.assertEqual([slot[1] for slot in valid], expected)
+        self.assertEqual([slot[2] for slot in valid], [1, 0] * len(words))
+        self.assertEqual([slot[3] for slot in valid], [0, 1] * len(words))
+        self.assertTrue(all(slot[4] == 0 for slot in valid))
+        self.assertTrue(any(slot[4] for slot in slots))
+
+    def test_tx_gearbox_backpressure_and_phases(self):
+        # A pause after the first narrow slot preserves the second slot and the pending words.
+        # Both common half/full phase relationships keep the full slot rate when not paused.
+        words = [((i*0x111) << 20) | (i*0x101) for i in range(24)]
+        for phase in [0, 4]:
+            with self.subTest(phase=phase):
+                dut      = SerDesECP5TXGearbox()
+                accepted = []
+                slots    = []
+
+                def half_gen():
+                    yield dut.sink_valid.eq(0)
+                    for word in words:
+                        yield dut.sink.eq(word)
+                        yield dut.sink_valid.eq(1)
+                        while True:
+                            yield
+                            if (yield dut.sink_ready):
+                                accepted.append(word)
+                                break
+                        yield dut.sink_valid.eq(0)
+                    for _ in range(64):
+                        yield
+
+                def full_gen():
+                    stall = 0
+                    for _ in range(600):
+                        if (yield dut.source_valid) and (yield dut.source_ready):
+                            slots.append((yield dut.source))
+                            if len(slots) == 1:
+                                yield dut.source_ready.eq(0)
+                                stall = 24
+                        elif stall:
+                            stall -= 1
+                            if stall == 0:
+                                yield dut.source_ready.eq(1)
+                        yield
+
+                run_simulation(dut, {"half": half_gen(), "full": full_gen()},
+                    clocks={"full": 4, "half": (8, phase)})
+
+                expected = [half for word in accepted for half in [word & 0xfffff, word >> 20]]
+                self.assertEqual(slots, expected)
+
     def check_rx_offset(self, offset):
         class DUT(LiteXModule):
             def __init__(self):

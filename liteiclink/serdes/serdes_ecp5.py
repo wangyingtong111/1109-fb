@@ -158,29 +158,118 @@ class SerDesECP5TXGearbox(LiteXModule):
     The full clock is the DCU TX clock and the half clock its CLKDIVF /2 output (frequency/phase
     related): the half clock phase is recovered from a toggle register sampled in the full clock
     domain, the first full cycle with a new 40-bit word transmits its LSBs.
+
+    ``sink_valid``/``sink_ready`` qualify accepted 40-bit words. ``source_valid`` qualifies the
+    20-bit slots (unqualified slots are padding), and ``source_ready`` can pause the two slots.
+    ``source_first``/``source_last`` identify the two slots of one accepted word. They are separate
+    from the data so adjacent identical words are not merged.
+
+    The previous unqualified interface remains usable: ``sink_valid`` and ``source_ready`` reset
+    high, so leaving them undriven transmits successive ``sink`` values as before.
     """
     def __init__(self, cd_full="full", cd_half="half"):
-        self.sink   = Signal(40) # i (half).
-        self.source = Signal(20) # o (full).
+        self.sink         = Signal(40) # i (half).
+        self.sink_valid   = Signal(reset=1) # i (half).
+        self.sink_ready   = Signal() # o (half).
+        self.source       = Signal(20) # o (full).
+        self.source_valid = Signal() # o (full).
+        self.source_ready = Signal(reset=1) # i (full).
+        self.source_first = Signal() # o (full): LSBs.
+        self.source_last  = Signal() # o (full): MSBs.
+
+        # Common aliases.
+        self.source_start   = self.source_first
+        self.source_done    = self.source_last
+        self.source_padding = Signal()
 
         # # #
 
-        toggle    = Signal()
-        toggle_r  = Signal()
-        toggle_d  = Signal()
+        req       = Signal()
+        ack       = Signal()
+        ack_r     = Signal()
+        credit    = Signal(max=3)
+        bank0     = Signal(40)
+        bank1     = Signal(40)
+        req_r     = Signal()
+        req_d     = Signal()
         word      = Signal(40)
+        word_d    = Signal(40)
+        active    = Signal()
+        phase     = Signal()
+        pending   = Signal()
+        pending_d = Signal(40)
+        started   = Signal()
+
         sync_half = getattr(self.sync, cd_half)
         sync_full = getattr(self.sync, cd_full)
-        sync_half += toggle.eq(~toggle)
+
+        bank_word = Signal(40)
+        full_done = Signal()
+        completed = Signal()
+        accepted  = Signal()
+        self.comb += [
+            bank_word.eq(Mux(req_d, bank1, bank0)),
+            full_done.eq(active & phase & self.source_ready),
+            completed.eq((ack != ack_r) & (credit != 0)),
+            accepted.eq(self.sink_valid & self.sink_ready),
+            self.sink_ready.eq(started & ((credit != 2) | completed)),
+            self.source_valid.eq(active),
+            self.source_first.eq(active & ~phase),
+            self.source_last.eq(active & phase),
+            self.source_padding.eq(~active),
+            self.source.eq(Mux(phase, word_d[20:], word[:20])),
+        ]
+
+        sync_half += [
+            ack_r.eq(ack),
+            started.eq(1),
+            If(started,
+                If(accepted,
+                    If(req,
+                        bank1.eq(self.sink),
+                    ).Else(
+                        bank0.eq(self.sink),
+                    ),
+                    req.eq(~req),
+                    If(~completed & (credit != 2),
+                        credit.eq(credit + 1),
+                    ),
+                ).Elif(completed & (credit != 0),
+                    credit.eq(credit - 1),
+                )
+            ),
+        ]
+
         sync_full += [
-            word.eq(self.sink),
-            toggle_r.eq(toggle),
-            toggle_d.eq(toggle_r),
-            If(toggle_r != toggle_d,
-                self.source.eq(word[:20])
-            ).Else(
-                self.source.eq(word[20:])
-            )
+            req_r.eq(req),
+            req_d.eq(req_r),
+            word_d.eq(word),
+            If(full_done,
+                ack.eq(~ack),
+            ),
+            If(req_r != req_d,
+                If(active & ~full_done,
+                    pending.eq(1),
+                    pending_d.eq(bank_word),
+                ).Else(
+                    word.eq(bank_word),
+                    active.eq(1),
+                    phase.eq(0),
+                    pending.eq(0),
+                ),
+            ).Elif(full_done,
+                If(pending,
+                    word.eq(pending_d),
+                    active.eq(1),
+                    phase.eq(0),
+                    pending.eq(0),
+                ).Else(
+                    active.eq(0),
+                ),
+            ),
+            If(active & ~phase & self.source_ready,
+                phase.eq(1),
+            ),
         ]
 
 class SerDesECP5RXGearbox(LiteXModule):
