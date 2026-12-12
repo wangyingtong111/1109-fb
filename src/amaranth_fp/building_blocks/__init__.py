@@ -1,5 +1,6 @@
 """Building block components (shifters, LZC, normalizer, etc.)."""
 from .branch_mux import *
+from .int_sqrt import *
 from .lzc import *
 from .lzoc3 import *
 from .normalizer import *

@@ -546,13 +546,13 @@ class TestFix2DNorm:
             ctx.set(dut.y, 64)
             await _tick(ctx, dut.latency + 1)
             result = ctx.get(dut.o)
-            # Uses upper-half approximation: (48^2+64^2) >> 8 = 6400 >> 8 = 25
-            assert result == 25, f"got {result}"
+            assert result == 80, f"got {result}"
+            assert ctx.get(dut.overflow) == 0
 
         _run_sim(dut, proc, vcd_name="test_fix_2d_norm_known.vcd")
 
     def test_unit_vector(self):
-        """Small unit-like vector."""
+        """The smallest nonzero raw component rounds to one output LSB."""
         dut = Fix2DNorm(msb_in=7, lsb_in=0)
 
         async def proc(ctx):
@@ -560,8 +560,8 @@ class TestFix2DNorm:
             ctx.set(dut.y, 0)
             await _tick(ctx, dut.latency + 1)
             result = ctx.get(dut.o)
-            # 1^2 + 0^2 = 1, upper half of 1 in 16-bit = 0
-            assert result == 0, f"got {result}"
+            assert result == 1, f"got {result}"
+            assert ctx.get(dut.overflow) == 0
 
         _run_sim(dut, proc, vcd_name="test_fix_2d_norm_unit.vcd")
 

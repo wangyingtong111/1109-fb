@@ -68,8 +68,9 @@ from .const_div3_for_sin_poly import ConstDiv3ForSinPoly
 from .exp import Exp
 from .ieee_float_format import IEEEFloatFormat
 from .log_sin_cos import LogSinCos  # separate from LNSLogSinCos in lns_atan_pow
-from .fix_2d_norm import Fix2DNorm
 from .fix_3d_norm import Fix3DNorm
+from .fix_2d_magnitude import Fix2DMagnitude
+from .fix_2d_norm import Fix2DNorm
 from .sort_wrapper import SortWrapper
 from .fix_constant import FixConstant
 
@@ -91,5 +92,6 @@ __all__ = [
     "FPAddSinglePath", "FixRealConstMult", "IntConstMultShiftAdd",
     "FixResize", "ShiftReg", "FixAtan2ByBivariateApprox", "FixAtan2ByCORDIC",
     "FixSinCosCORDIC", "ConstDiv3ForSinPoly", "Exp", "IEEEFloatFormat",
-    "LogSinCos", "Fix2DNorm", "Fix3DNorm", "SortWrapper", "FixConstant",
+    "LogSinCos", "Fix2DNorm", "Fix3DNorm", "Fix2DMagnitude",
+    "SortWrapper", "FixConstant",
 ]

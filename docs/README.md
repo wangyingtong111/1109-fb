@@ -403,7 +403,8 @@ Logarithmic Number System: `sign(1) | log_value(width-1)` in fixed-point.
 |---|---|---|---|
 | `FixNorm` | [`fix_norm.py`](../src/amaranth_fp/operators/fix_norm.py) | Fixed-point 2D/3D vector norm via Newton-Raphson sqrt | 6 |
 | `FixNormNaive` | [`fix_norm_naive.py`](../src/amaranth_fp/operators/fix_norm_naive.py) | Naive fixed-point norm | 4 |
-| `Fix2DNorm` | [`fix_2d_norm.py`](../src/amaranth_fp/operators/fix_2d_norm.py) | 2D vector norm | 6 |
+| `Fix2DNorm` | [`fix_2d_norm.py`](../src/amaranth_fp/operators/fix_2d_norm.py) | Exact rounded signed 2D norm with saturation, `o` legacy port, and streaming valid/ready | 3 |
+| `Fix2DMagnitude` | [`fix_2d_magnitude.py`](../src/amaranth_fp/operators/fix_2d_magnitude.py) | Same exact 2D magnitude datapath with full ready/valid streaming and overflow | 3 |
 | `Fix3DNorm` | [`fix_3d_norm.py`](../src/amaranth_fp/operators/fix_3d_norm.py) | 3D vector norm | 6 |
 | `Fix2DNormCORDIC` | [`fix_2d_norm_cordic.py`](../src/amaranth_fp/operators/fix_2d_norm_cordic.py) | CORDIC-based 2D norm | width+2 |
 | `Fix3DNormCORDIC` | [`fix_3d_norm_cordic.py`](../src/amaranth_fp/operators/fix_3d_norm_cordic.py) | CORDIC-based 3D norm | width+2 |
@@ -722,7 +723,8 @@ def test_my_mul():
 | | **Norms** | | |
 | 129 | `FixNorm` | `operators` | 6 |
 | 130 | `FixNormNaive` | `operators` | 4 |
-| 131 | `Fix2DNorm` | `operators` | 6 |
+| 131 | `Fix2DNorm` | `operators` | 3 |
+| 131b | `Fix2DMagnitude` | `operators` | 3 |
 | 132 | `Fix3DNorm` | `operators` | 6 |
 | 133 | `Fix2DNormCORDIC` | `operators` | width+2 |
 | 134 | `Fix3DNormCORDIC` | `operators` | width+2 |
