@@ -278,10 +278,53 @@ class AlignReplacer(Module):
 
 
 class Aligner(Module):
+    """Byte aligner for the 32-bit (four-octet) receive lane.
+
+    The PHY word boundary is arbitrary after reset or after the lane has slipped.  /R/ (K28.0)
+    is the only character that carries a byte-boundary reference here, and it is only a
+    candidate when the accompanying octet ``ctrl`` bit is set.  A payload octet that happens to
+    contain the /R/ bitmap is therefore never allowed to move the alignment.
+
+    Boundary selection and boundary confirmation are deliberately separate.  A single candidate
+    selects the rotation immediately (the data path keeps its original one-clock latency), but
+    the first word that straddles the old and new beats is reported as ``S_CANDIDATE``.  It
+    becomes ``S_LOCKED`` on the following accepted beat.  Several candidates in the same beat
+    are not resolved by priority: the rotation is left alone and ``S_CONFLICT`` is reported.
+
+    The four candidate positions, one pending position, one accepted data beat and one output
+    holding beat are the complete state.  No history is accumulated while the lane carries no
+    legal control characters, so a long marker-less interval cannot grow the storage.
+    """
+    # Per-output confirmation status.
+    S_HUNT      = 0b00
+    S_CANDIDATE = 0b01
+    S_CONFLICT  = 0b10
+    S_LOCKED    = 0b11
+
+    # Descriptive aliases for users that do not want to depend on the S_* spelling.
+    HUNT      = S_HUNT
+    CANDIDATE = S_CANDIDATE
+    CONFLICT  = S_CONFLICT
+    LOCKED    = S_LOCKED
+
     def __init__(self, data_width):
         assert data_width == 32
-        self.sink    = sink   = Record(link_layout(data_width))
-        self.source  = source = Record(link_layout(data_width))
+        octets_per_clock = data_width//8
+
+        # The output record carries the metadata with the data it describes.  The extra fields
+        # are ignored by the existing link-layout consumers through Record.eq's field matching.
+        source_layout = link_layout(data_width) + [
+            ("alignment",  2),
+            ("boundary",   2),
+            ("status",     2),
+            ("candidates", octets_per_clock),
+            ("conflict",   1),
+            ("valid",      1),
+            ("ready",      1),
+        ]
+        self.sink    = sink   = Record(link_layout(data_width) + [("ready", 1)])
+        self.source  = source = Record(source_layout)
+        source.ready.reset = 1 # Downstream is always ready unless a consumer deasserts it.
         self.latency = 1
 
         self.hold      = Signal()  # Freeze alignment updates (set once ILAS reception starts).
@@ -292,49 +335,214 @@ class Aligner(Module):
 
         alignment = self.alignment
 
+        # Public per-beat observations.
+        self.ready        = source.ready   # Consumer ready (input, default asserted).
+        self.source_valid = source.valid   # Always a valid output beat (input may be back-pressured).
+        self.valid        = source.valid
+        self.status       = source.status  # Status attached to the output beat.
+        self.state        = source.status
+        self.boundary     = source.boundary
+        self.conflict     = Signal()       # Pulse: more than one qualified /R/ in one input beat.
+        self.conflict_pulse = self.conflict
+        self.confirmed    = Signal()       # Pulse: pending candidate completed.
+        self.candidates   = Signal(octets_per_clock) # Qualified /R/ positions in the input beat.
+        self.sink_ready   = sink.ready
+        self.hunting      = Signal()
+        self.locked       = Signal()
+        self.candidate_valid = Signal()
+        self.candidate    = Signal(2)
+
+        # Internal state and output holding registers.
+        state        = Signal(2, reset=self.S_HUNT)
+        pending      = Signal()
+        pending_pos  = Signal(2)
+        have_lock    = Signal()
+        flush        = Signal() # Drop one beat when a new rotation would overlap old output.
+
         last_data = Signal(32, reset_less=True)
         last_ctrl = Signal(4,  reset_less=True)
 
-        # Register last data/ctrl
-        self.sync += [
-            last_data.eq(sink.data),
-            last_ctrl.eq(sink.ctrl)
+        hold_data       = Signal(data_width, reset_less=True)
+        hold_ctrl       = Signal(octets_per_clock, reset_less=True)
+        hold_boundary   = Signal(2, reset_less=True)
+        hold_status     = Signal(2, reset_less=True)
+        hold_candidates = Signal(octets_per_clock, reset_less=True)
+        hold_conflict   = Signal(reset_less=True)
+        holding         = Signal()
+
+        # Qualify every marker with its ctrl bit.  Keep the complete bitmap instead of reducing
+        # it in a priority chain, which used to make the last position win silently.
+        marker     = Signal(octets_per_clock)
+        any_marker = Signal()
+        multi      = Signal()
+        single     = Signal()
+        marker_pos = Signal(2)
+        for i in range(octets_per_clock):
+            self.comb += marker[i].eq(
+                sink.ctrl[i] & (sink.data[8*i:8*(i+1)] == control_characters["R"]))
+        self.comb += [
+            any_marker.eq(marker != 0),
+            multi.eq((marker != 0) & ((marker & (marker - 1)) != 0)),
+            single.eq((marker != 0) & ((marker & (marker - 1)) == 0)),
+            self.candidates.eq(marker),
+        ]
+        self.any_marker = any_marker
+        self.multiple   = multi
+        self.single     = single
+        self.pending    = pending
+        self.flush      = flush
+
+        marker_cases = {}
+        for i in range(octets_per_clock):
+            marker_cases[1 << i] = marker_pos.eq(i)
+        self.comb += [
+            marker_pos.eq(0),
+            Case(marker, marker_cases),
         ]
 
-        # Alignment detection. Updates are held once ILAS reception has started: the position is
-        # then locked by the first /R/, and a spurious decode hit during ILAS/DATA must not be
-        # allowed to permanently byte-rotate the lane.
-        detected       = Signal(2)
-        detected_valid = Signal()
-        for i in range(4):
-            self.comb += [
-                If(sink.ctrl[i] & (sink.data[8*i:8*(i+1)] == control_characters["R"]),
-                    detected_valid.eq(1),
-                    detected.eq(i),
-                )
-            ]
+        # Candidate / lock state.  A single marker selects a rotation immediately, but the
+        # status remains CANDIDATE until one more accepted beat has completed the first word.
+        # A conflict never selects a rotation and never erases an already proven lock.
         self.sync += [
             self.realign.eq(0),
-            If(detected_valid,
-                If(~self.hold,
-                    alignment.eq(detected)
-                ),
-                If(detected != alignment,
-                    self.realign.eq(1)
-                ),
+            self.conflict.eq(0),
+            self.confirmed.eq(0),
+            If(self.ready,
+                flush.eq(0),
+                If(multi,
+                    # Two or more competing candidate positions are not a boundary.
+                    self.conflict.eq(1),
+                    state.eq(self.S_CONFLICT),
+                    pending.eq(0),
+                ).Elif(single,
+                    If(~self.hold,
+                        If(marker_pos != alignment,
+                            # Moving to an earlier octet in the same beat would make the new
+                            # word overlap bytes already retired under the old rotation.
+                            If(marker_pos < alignment,
+                                flush.eq(1)
+                            ),
+                            alignment.eq(marker_pos),
+                            self.realign.eq(1),
+                            pending.eq(1),
+                            pending_pos.eq(marker_pos),
+                            have_lock.eq(0),
+                            state.eq(self.S_CANDIDATE),
+                        ).Elif(pending & (pending_pos == marker_pos),
+                            # The same boundary was seen again before its first word completed.
+                            pending.eq(0),
+                            have_lock.eq(1),
+                            state.eq(self.S_LOCKED),
+                            self.confirmed.eq(1),
+                        ).Elif(have_lock,
+                            # A normal /R/ at the current multiframe boundary re-confirms it.
+                            pending.eq(0),
+                            state.eq(self.S_LOCKED),
+                            self.confirmed.eq(1),
+                        ).Else(
+                            pending.eq(1),
+                            pending_pos.eq(marker_pos),
+                            state.eq(self.S_CANDIDATE),
+                        )
+                    ).Else(
+                        # Alignment is frozen for ILAS/data, but an unexpected marker remains
+                        # visible through realign and through the candidate bitmap.
+                        If(marker_pos != alignment,
+                            self.realign.eq(1)
+                        ),
+                        pending.eq(0),
+                        If(have_lock,
+                            state.eq(self.S_LOCKED)
+                        ).Else(
+                            state.eq(self.S_HUNT)
+                        ),
+                    )
+                ).Else(
+                    # No marker: a pending boundary completes on this beat.  If the only
+                    # interruption was a conflict, return to the previously proven state.
+                    If(pending,
+                        pending.eq(0),
+                        have_lock.eq(1),
+                        state.eq(self.S_LOCKED),
+                        self.confirmed.eq(1),
+                    ).Elif(state == self.S_CONFLICT,
+                        If(have_lock,
+                            state.eq(self.S_LOCKED)
+                        ).Else(
+                            state.eq(self.S_HUNT)
+                        )
+                    )
+                )
             )
         ]
 
-        # Data selection
+        # Data selection.  This is the original little-endian octet rotation and is kept
+        # unchanged, so fixed-alignment and steady-lock output ordering do not move.
+        self.sync += If(self.ready,
+            last_data.eq(sink.data),
+            last_ctrl.eq(sink.ctrl)
+        )
         data = Cat(last_data, sink.data)
         ctrl = Cat(last_ctrl, sink.ctrl)
+        raw_data = Signal(data_width)
+        raw_ctrl = Signal(octets_per_clock)
         cases = {}
-        for i in range(4):
+        for i in range(octets_per_clock):
             cases[i] = [
-                source.data.eq(data[8*i:]),
-                source.ctrl.eq(ctrl[i:]),
+                raw_data.eq(data[8*i:]),
+                raw_ctrl.eq(ctrl[i:]),
             ]
         self.comb += Case(alignment, cases)
+
+        # One-deep output holding register: a valid result and its metadata are frozen together
+        # while the downstream is stalled.  ``sink.ready`` freezes the accepted input as well.
+        self.comb += [
+            sink.ready.eq(self.ready),
+            If(holding,
+                source.valid.eq(1),
+                source.data.eq(hold_data),
+                source.ctrl.eq(hold_ctrl),
+                source.alignment.eq(hold_boundary),
+                source.boundary.eq(hold_boundary),
+                source.status.eq(hold_status),
+                source.candidates.eq(hold_candidates),
+                source.conflict.eq(hold_conflict),
+            ).Else(
+                source.valid.eq(~flush),
+                source.data.eq(Mux(flush, 0, raw_data)),
+                source.ctrl.eq(Mux(flush, 0, raw_ctrl)),
+                source.alignment.eq(alignment),
+                source.boundary.eq(alignment),
+                source.status.eq(state),
+                source.candidates.eq(marker),
+                source.conflict.eq(state == self.S_CONFLICT),
+            ),
+        ]
+        self.sync += [
+            If(self.ready,
+                If(holding,
+                    holding.eq(0)
+                )
+            ).Else(
+                If(~holding & ~flush,
+                    hold_data.eq(raw_data),
+                    hold_ctrl.eq(raw_ctrl),
+                    hold_boundary.eq(alignment),
+                    hold_status.eq(state),
+                    hold_candidates.eq(marker),
+                    hold_conflict.eq(state == self.S_CONFLICT),
+                    holding.eq(1),
+                )
+            )
+        ]
+
+        # Convenience queries for the confirmation state.
+        self.comb += [
+            self.hunting.eq(self.status == self.S_HUNT),
+            self.locked.eq(self.status == self.S_LOCKED),
+            self.candidate_valid.eq(pending),
+            self.candidate.eq(pending_pos),
+        ]
 
 # Code Group Synchronization -----------------------------------------------------------------------
 
