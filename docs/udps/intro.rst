@@ -83,3 +83,11 @@ To enable these UDPs, compile this RDL file prior to the rest of your design:
           of a field.
 
           See: :ref:`fixedpoint`.
+
+    *   - enum_check
+        - field
+        - boolean
+        - Rejects software writes that would load a reserved (non-enumerated)
+          encoding into an enum-encoded field.
+
+          See: :ref:`enum_check`.

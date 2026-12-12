@@ -115,3 +115,23 @@ class TestValidationErrors(BaseTestCase):
             "signed_enum.rdl",
             "The property is_signed=true is not supported for fields encoded as an enum."
         )
+
+    def test_enum_check_without_encode(self) -> None:
+        self.assert_validate_error(
+            "enum_check_without_encode.rdl",
+            "The 'enum_check' property is only valid on a field that is "
+            "encoded with a user-defined enumeration via the 'encode' property.",
+        )
+
+    def test_enum_check_onwrite(self) -> None:
+        self.assert_validate_error(
+            "enum_check_onwrite.rdl",
+            "The 'enum_check' property is only supported for fields "
+            "using the ordinary software write action.",
+        )
+
+    def test_enum_bad_reset(self) -> None:
+        self.assert_validate_error(
+            "enum_bad_reset.rdl",
+            r"its reset value 0 is not a legal member of that enumeration",
+        )

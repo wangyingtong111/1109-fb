@@ -452,6 +452,10 @@ If assigned a user-defined enumeration, the resulting package file will include
 its definition. Due to limitations from type-strictness rules in SystemVerilog,
 the field will remain as a ``logic`` datatype.
 
+By default any value can still be written into the field. To instead reject
+writes that load a reserved encoding not present in the enumeration, enable the
+:ref:`enum_check` user-defined property on the field.
+
 
 next
 ^^^^

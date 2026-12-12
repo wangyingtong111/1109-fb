@@ -56,6 +56,8 @@ class CombinationalStructGenerator(RDLStructGenerator):
             self.add_down_counter_members(node)
         if node.get_property('paritycheck'):
             self.add_member("parity_error")
+        if self.field_logic.is_enum_checked(node):
+            self.add_member("enum_err")
         self.pop_struct()
 
     def add_up_counter_members(self, node: 'FieldNode') -> None:
@@ -257,6 +259,7 @@ class FieldLogicGenerator(RDLForLoopGenerator):
             'get_resetsignal': self.exp.dereferencer.get_resetsignal,
             'get_input_identifier': self.exp.hwif.get_input_identifier,
             'ds': self.ds,
+            'enum_check': self.exp.enum_check,
         }
         self.add_content(self.field_storage_template.render(context))
 

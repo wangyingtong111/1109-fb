@@ -200,6 +200,22 @@ module {{ds.module_name}}
     end
 {%- endif %}
 
+{%- if ds.has_enum_check %}
+
+    //--------------------------------------------------------------------------
+    // Enum Mode-Constraint Error
+    // Combinational so that the bus error is asserted in the same cycle as the
+    // write acknowledgement of the offending transaction.
+    //--------------------------------------------------------------------------
+    always_comb begin
+        automatic logic err;
+        err = '0;
+        enum_error = '0;
+        {{enum_check_err.get_implementation()|indent(8)}}
+        enum_error = err;
+    end
+{%- endif %}
+
 {%- if ds.has_buffered_read_regs %}
 
     //--------------------------------------------------------------------------
@@ -225,8 +241,12 @@ module {{ds.module_name}}
     assign cpuif_wr_ack = decoded_req & decoded_req_is_wr;
 {%- endif %}
     // Writes are always granted with no error response
-    {%- if ds.err_if_bad_addr or ds.err_if_bad_rw %}
-    assign cpuif_wr_err = decoded_err;
+    {%- if ds.err_if_bad_addr or ds.err_if_bad_rw or ds.has_enum_check %}
+    assign cpuif_wr_err = decoded_err
+        {%- if ds.has_enum_check %}
+         | enum_error
+        {%- endif %}
+    ;
     {%- else %}
     assign cpuif_wr_err = '0;
     {%- endif %}

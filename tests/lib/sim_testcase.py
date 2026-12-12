@@ -58,6 +58,9 @@ class SimTestCase(BaseTestCase):
         # template path needs to be relative to the Jinja loader root
         template_path = os.path.join(self.get_testcase_dir(), self.tb_template_file)
         template_path = os.path.relpath(template_path, template_root_path)
+        # Jinja's FileSystemLoader addresses templates with '/' virtual paths,
+        # so normalize the OS-specific separator (e.g. '\\' on Windows).
+        template_path = template_path.replace(os.sep, "/")
         template = jj_env.get_template(template_path)
 
         output_path = os.path.join(self.get_run_dir(), "tb.sv")

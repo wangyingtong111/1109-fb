@@ -1,0 +1,8 @@
+addrmap top {
+    reg {
+        field {
+            enum_check;
+            sw = rw; hw = na;
+        } f[2:0] = 0;
+    } r1;
+};

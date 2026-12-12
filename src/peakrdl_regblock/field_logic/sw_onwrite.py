@@ -125,5 +125,33 @@ class Write(_OnWrite):
     comment = "SW write"
     onwritetype = None
 
+    def get_wr_biten_str(self, field: 'FieldNode') -> str:
+        accesswidth = field.parent.get_property("accesswidth")
+        sidx = field.low // accesswidth
+        biten = self.exp.field_logic.get_wr_biten(field, sidx)
+        if self.exp.field_logic.is_enum_checked(field):
+            # Mode-constrained field: suppress the write when the incoming
+            # encoding is reserved, so the previous legal mode is retained.
+            # Neighbouring fields keep their own, independent bit enables.
+            illegal = self.exp.enum_check.get_illegal_write_expr(field)
+            return f"({biten} & ~{{{field.width}{{ ({illegal}) }}}})"
+        return biten
+
     def get_onwrite_rhs(self, reg: str, data: str, strb: str) -> str:
         return f"({reg} & ~{strb}) | ({data} & {strb})"
+
+    def get_assignments(self, field: 'FieldNode') -> List[str]:
+        if not self.exp.field_logic.is_enum_checked(field):
+            return super().get_assignments(field)
+
+        # Reuse the standard write RHS, but with the bit enable locally gated
+        # so a reserved encoding is not latched into this field.
+        accesswidth = field.parent.get_property("accesswidth")
+        sidx = field.low // accesswidth
+        R = self.exp.field_logic.get_storage_identifier(field)
+        D = self.exp.field_logic.get_wr_data(field, sidx)
+        gated_biten = self.get_wr_biten_str(field)
+        return [
+            f"next_c = {self.get_onwrite_rhs(R, D, gated_biten)};",
+            "load_next_c = '1;",
+        ]

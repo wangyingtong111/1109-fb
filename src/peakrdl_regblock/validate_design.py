@@ -168,6 +168,54 @@ class DesignValidator(RDLListener):
                     node.inst_src_ref
                 )
 
+        self._check_enum_mode_constraint(node)
+
+    def _check_enum_mode_constraint(self, node: 'FieldNode') -> None:
+        encode = node.get_property('encode')
+        enum_check = node.get_property('enum_check')
+
+        if enum_check and encode is None:
+            self.msg.error(
+                "The 'enum_check' property is only valid on a field that is "
+                "encoded with a user-defined enumeration via the 'encode' property.",
+                node.property_src_ref.get('enum_check', node.inst_src_ref)
+            )
+            return
+
+        if encode is None:
+            return
+
+        if enum_check:
+            if not node.is_sw_writable:
+                self.msg.error(
+                    "The 'enum_check' property can only constrain software "
+                    "writes, so the field must be software-writable.",
+                    node.property_src_ref.get('enum_check', node.inst_src_ref)
+                )
+            if node.get_property('onwrite') is not None:
+                self.msg.error(
+                    "The 'enum_check' property is only supported for fields "
+                    "using the ordinary software write action. It is "
+                    "incompatible with an explicit 'onwrite' action such as "
+                    "wset/wclr/woset, whose next value is not the written "
+                    "encoding.",
+                    node.property_src_ref.get('enum_check', node.inst_src_ref)
+                )
+
+        legal_values = {member.value for member in encode}
+
+        # The soft (constant) reset value must resolve to one of the enum's
+        # legal encodings. Dynamic reset values are checked separately and are
+        # not synthesizable for async resets above.
+        reset = node.get_property('reset')
+        if isinstance(reset, int) and reset not in legal_values:
+            self.msg.error(
+                f"Field '{node.inst_name}' is encoded with enumeration "
+                f"'{encode.type_name}', but its reset value {reset} is not a "
+                "legal member of that enumeration. The reset value must be an "
+                "interpretable mode of the field.",
+                node.property_src_ref.get('reset', node.inst_src_ref)
+            )
 
     def exit_AddressableComponent(self, node: AddressableNode) -> None:
         if not isinstance(node, RegNode):

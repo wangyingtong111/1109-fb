@@ -282,6 +282,25 @@ class FieldLogic:
         path = get_indexed_path(self.top_node, field)
         return f"field_combo.{path}.parity_error"
 
+    def is_enum_checked(self, field: 'FieldNode') -> bool:
+        """
+        Returns True if the field carries an enumeration and has software
+        mode-constraint checking enabled via the 'enum_check' property.
+        """
+        return (
+            field.implements_storage
+            and field.get_property('encode') is not None
+            and field.get_property('enum_check')
+        )
+
+    def get_enum_check_identifier(self, field: 'FieldNode') -> str:
+        """
+        Returns the identifier for whether the current write transaction is
+        attempting to load a reserved encoding into a mode-constrained field.
+        """
+        path = get_indexed_path(self.top_node, field)
+        return f"field_combo.{path}.enum_err"
+
     def has_next_q(self, field: 'FieldNode') -> bool:
         """
         Some fields require a delayed version of their 'next' input signal in

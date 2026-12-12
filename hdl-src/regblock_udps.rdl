@@ -52,3 +52,8 @@ property fracwidth {
     type = longint unsigned;
     component = field;
 };
+
+property enum_check {
+    type = boolean;
+    component = field;
+};

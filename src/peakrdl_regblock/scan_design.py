@@ -119,3 +119,10 @@ class DesignScanner(RDLListener):
         encode = node.get_property("encode")
         if encode and encode not in self.ds.user_enums:
             self.ds.user_enums.append(encode)
+
+        if (
+            node.implements_storage
+            and encode is not None
+            and node.get_property("enum_check")
+        ):
+            self.ds.has_enum_check = True

@@ -3,6 +3,7 @@ from .rw_buffering import BufferReads, RBufferTrigger
 from .extended_swacc import ReadSwacc, WriteSwacc
 from .fixedpoint import IntWidth, FracWidth
 from .signed import IsSigned
+from .enum_check import EnumCheck
 
 ALL_UDPS = [
     BufferWrites,
@@ -14,4 +15,5 @@ ALL_UDPS = [
     IntWidth,
     FracWidth,
     IsSigned,
+    EnumCheck,
 ]

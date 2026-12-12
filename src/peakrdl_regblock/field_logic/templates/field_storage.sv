@@ -40,6 +40,10 @@ always_comb begin
     {{field_logic.get_field_combo_identifier(node, "next")}} = next_c;
     {{field_logic.get_field_combo_identifier(node, "load_next")}} = load_next_c;
 
+    {%- if field_logic.is_enum_checked(node) %}
+    {{enum_check.get_field_implementation(node)|indent}}
+    {%- endif %}
+
     {%- if node.get_property('paritycheck') %}
     {{field_logic.get_parity_error_identifier(node)}} = ({{field_logic.get_parity_identifier(node)}} != ^{{field_logic.get_storage_identifier(node)}});
     {%- endif %}

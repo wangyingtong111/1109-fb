@@ -1,0 +1,14 @@
+addrmap top {
+    enum mode_e {
+        m_a = 3;
+        m_b = 4;
+    };
+    reg {
+        field {
+            encode = mode_e;
+            enum_check;
+            onwrite = wset;
+            sw = rw; hw = na;
+        } f[2:0] = 3;
+    } r1;
+};

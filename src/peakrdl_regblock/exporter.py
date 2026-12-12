@@ -20,6 +20,7 @@ from .write_buffering import WriteBuffering
 from .read_buffering import ReadBuffering
 from .external_acks import ExternalWriteAckGenerator, ExternalReadAckGenerator
 from .parity import ParityErrorReduceGenerator
+from .enum_check import EnumCheckGenerator, EnumCheckErrorReduceGenerator
 from .sv_int import SVInt
 
 if TYPE_CHECKING:
@@ -161,6 +162,9 @@ class RegblockExporter:
         ext_write_acks = ExternalWriteAckGenerator(self)
         ext_read_acks = ExternalReadAckGenerator(self)
         parity = ParityErrorReduceGenerator(self)
+        enum_check = EnumCheckGenerator(self)
+        enum_check_err = EnumCheckErrorReduceGenerator(self)
+        self.enum_check = enum_check
 
         # Validate that there are no unsupported constructs
         DesignValidator(self).do_validate()
@@ -182,6 +186,8 @@ class RegblockExporter:
             "ext_write_acks": ext_write_acks,
             "ext_read_acks": ext_read_acks,
             "parity": parity,
+            "enum_check": enum_check,
+            "enum_check_err": enum_check_err,
             "get_always_ff_event": self.dereferencer.get_always_ff_event,
             "ds": self.ds,
             "kwf": kwf,
@@ -233,6 +239,10 @@ class RegblockExporter:
         # Parity check error output
         if self.ds.has_paritycheck:
             groups.append("output logic parity_error")
+
+        # Enum mode-constraint error output
+        if self.ds.has_enum_check:
+            groups.append("output logic enum_error")
 
         # CPU interface ports
         groups.append(self.cpuif.port_declaration)
@@ -296,6 +306,9 @@ class DesignState:
         self.has_external_addressable = False
 
         self.has_paritycheck = False
+
+        # Design contains at least one field with software mode-constraint checking
+        self.has_enum_check = False
 
         # Track any referenced enums
         self.user_enums = [] # type: List[Type[UserEnum]]
