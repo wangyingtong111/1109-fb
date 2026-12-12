@@ -546,8 +546,7 @@ class TestFix2DNorm:
             ctx.set(dut.y, 64)
             await _tick(ctx, dut.latency + 1)
             result = ctx.get(dut.o)
-            # Uses upper-half approximation: (48^2+64^2) >> 8 = 6400 >> 8 = 25
-            assert result == 25, f"got {result}"
+            assert result == 80, f"got {result}"
 
         _run_sim(dut, proc, vcd_name="test_fix_2d_norm_known.vcd")
 
@@ -560,10 +559,87 @@ class TestFix2DNorm:
             ctx.set(dut.y, 0)
             await _tick(ctx, dut.latency + 1)
             result = ctx.get(dut.o)
-            # 1^2 + 0^2 = 1, upper half of 1 in 16-bit = 0
-            assert result == 0, f"got {result}"
+            assert result == 1, f"got {result}"
 
         _run_sim(dut, proc, vcd_name="test_fix_2d_norm_unit.vcd")
+
+    def test_signed_symmetry_and_small_rounding(self):
+        """Sign changes and axis swaps do not change the distance."""
+        dut = Fix2DNorm(msb_in=7, lsb_in=0)
+
+        async def proc(ctx):
+            results = []
+            for x, y in ((47, 53), (47, -53), (-47, 53), (53, 47)):
+                ctx.set(dut.x, x)
+                ctx.set(dut.y, y)
+                await _tick(ctx, dut.latency + 1)
+                results.append(ctx.get(dut.o))
+            assert results == [71, 71, 71, 71], results
+
+            ctx.set(dut.x, 1)
+            ctx.set(dut.y, 1)
+            await _tick(ctx, dut.latency + 1)
+            assert ctx.get(dut.o) == 1
+
+        _run_sim(dut, proc, vcd_name="test_fix_2d_norm_symmetry.vcd")
+
+    def test_saturation_status(self):
+        """In-range and saturated results are distinguishable at the limit."""
+        dut = Fix2DNorm(msb_in=7, lsb_in=0)
+
+        async def proc(ctx):
+            ctx.set(dut.x, 89)
+            ctx.set(dut.y, 90)
+            await _tick(ctx, dut.latency + 1)
+            assert ctx.get(dut.o) == 127
+            assert ctx.get(dut.overflow) == 0
+
+            ctx.set(dut.x, 90)
+            ctx.set(dut.y, 90)
+            await _tick(ctx, dut.latency + 1)
+            assert ctx.get(dut.o) == 127
+            assert ctx.get(dut.overflow) == 1
+            assert ctx.get(dut.exc) == dut.EXC_OVERFLOW
+
+        _run_sim(dut, proc, vcd_name="test_fix_2d_norm_saturation.vcd")
+
+    def test_fractional_format(self):
+        """Fractional fixed-point scaling uses the same input LSB."""
+        dut = Fix2DNorm(msb_in=1, lsb_in=-8)
+
+        async def proc(ctx):
+            ctx.set(dut.x, 3 * 64)
+            ctx.set(dut.y, 4 * 64)
+            await _tick(ctx, dut.latency + 1)
+            assert ctx.get(dut.o) == 5 * 64
+            assert ctx.get(dut.overflow) == 0
+
+        _run_sim(dut, proc, vcd_name="test_fix_2d_norm_fractional.vcd")
+
+    def test_backpressure_holds_results(self):
+        """A stalled output holds accepted results and resumes in order."""
+        dut = Fix2DNorm(msb_in=7, lsb_in=0)
+
+        async def proc(ctx):
+            ctx.set(dut.valid_in, 1)
+            for _ in range(3):
+                ctx.set(dut.x, 3)
+                ctx.set(dut.y, 4)
+                await _tick(ctx)
+            ctx.set(dut.valid_in, 0)
+            ctx.set(dut.stall, 1)
+            for _ in range(4):
+                await _tick(ctx)
+                assert ctx.get(dut.o) == 5
+                assert ctx.get(dut.valid_out) == 1
+            ctx.set(dut.stall, 0)
+            resumed = []
+            for _ in range(2):
+                await _tick(ctx)
+                resumed.append(ctx.get(dut.o))
+            assert resumed == [5, 5], resumed
+
+        _run_sim(dut, proc, vcd_name="test_fix_2d_norm_backpressure.vcd")
 
 
 # ===================================================================
