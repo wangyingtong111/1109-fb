@@ -43,11 +43,11 @@ python3 -m pytest -v test/test_flash_model.py
 python3 -m pytest -v test/test_spi_mmap.py -k little_endian
 ```
 
-The suite collects 74 tests; many loop over opcodes, widths or idle times as subtests. The end
+The suite collects 75 tests; many loop over opcodes, widths or idle times as subtests. The end
 of a run of `python3 -m pytest -q` from the repository root reads:
 
 ```console
-74 passed, 754 subtests passed in 46.22s
+75 passed, 758 subtests passed in 46.22s
 ```
 
 ## The pin-level flash model {#sim-flash-model}
@@ -103,6 +103,12 @@ Verilog: `ODDRX1` and `IDDRX1` on a CrossLink-NX, `ODDR` and `IDDR` on an Artix-
 data ports for an UltraScale+ device. In the Migen simulations of these paths, the vendor
 instances are replaced by an empty module (`_IgnoreInstance`) and the tests check the transfers
 and the startup cycles on the PHY side.
+
+The DDR turnaround coverage also sweeps divisors 1, 2, 3 and 5 with `extra_latency` values of
+0, 0.5 and 1. One case starts the first read nibble half a cycle before the nominal handover
+point; the bench keeps the last address segment, the released gap and the first data word as
+separate phase records, checks that overlapping drivers agree on the shared bit, and verifies
+that the published result and valid strobe stay stable until the consumer is ready.
 
 ## A SoC with the BIOS: litex_sim {#sim-litex-sim}
 

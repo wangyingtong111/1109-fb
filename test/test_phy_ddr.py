@@ -620,6 +620,175 @@ class TestLiteSPIDDRPHY(unittest.TestCase):
         self.assertEqual(output, (command << 24) | address)
         self.assertEqual(len(input_edges), 8)
 
+    def test_early_turnaround_line_ownership(self):
+        # The nominal turnaround test reads a fixed sequence. This sweep exercises a flash
+        # response that starts half a cycle early and keeps the address tail, handover gap and
+        # first data word as separate phase records even when their line bitmaps are identical.
+        address = 0x123456
+        expected = 0x89ABCDEF
+        first_group = (expected >> 28) & 0xF
+        self.assertEqual(address & 1, first_group & 1)
+
+        cases = [
+            (1, 0,    False),
+            (2, 0,    True),
+            (3, 1,    True),
+            (5, 0.5,  False),
+        ]
+
+        for divisor, extra_latency, early_response in cases:
+            with self.subTest(divisor=divisor, extra_latency=extra_latency, early=early_response):
+                dut  = _LiteSPIDDRPHYDUT(width=4, extra_latency=extra_latency, default_divisor=divisor)
+                phy  = dut.phy
+                groups = [
+                    (expected >> shift) & 0xF
+                    for shift in range(28, -1, -4)
+                ]
+
+                phase          = ["command"]
+                phase_changes  = []
+                accept_phases  = []
+                complete_phases = []
+                hold_samples   = []
+                early_events   = []
+                direction_samples = []
+                data_active    = [False]
+                input_index    = [0]
+                result         = [None]
+                last_phase     = [""]
+
+                def stream_monitor():
+                    yield "passive"
+                    while True:
+                        yield
+                        if phase[0] != last_phase[0]:
+                            phase_changes.append(phase[0])
+                            last_phase[0] = phase[0]
+                        if phase[0] in ("address", "gap", "data"):
+                            current_oe = yield dut.bus.oe
+                            direction_samples.append((phase[0], current_oe))
+
+                def input_responder(negedge_index):
+                    yield "passive"
+                    while True:
+                        yield
+                        if data_active[0] and (yield phy.clkgen.negedge[negedge_index]):
+                            input_index[0] += 1
+                            if input_index[0] < len(groups):
+                                yield dut.bus.i.eq(groups[input_index[0]])
+
+                def simple_input_responder():
+                    yield "passive"
+                    index = 0
+                    while True:
+                        yield
+                        if data_active[0] and (yield dut.pads.clk):
+                            index += 1
+                            if index < len(groups):
+                                yield dut.bus.i.eq(groups[index])
+
+                def early_driver(negedge_index):
+                    yield "passive"
+                    address_edges = 0
+                    while True:
+                        yield
+                        if (early_response and phase[0] == "address"
+                                and (yield phy.clkgen.negedge[negedge_index])):
+                            address_edges += 1
+                            if address_edges == 24:
+                                oe   = yield dut.bus.oe
+                                line = yield dut.bus.o
+                                early_events.append((oe, line))
+                                yield dut.bus.i.eq(groups[0])
+
+                def generator():
+                    yield phy.source.ready.eq(1)
+                    yield phy.cs.eq(1)
+                    for _ in range(3):
+                        yield
+
+                    phase[0] = "command"
+                    yield from self._transfer(phy, 0x6B, 8, 1, 0x1)
+                    accept_phases.append("command")
+                    complete_phases.append("command")
+
+                    phase[0] = "address"
+                    yield from self._transfer(phy, address, 24, 1, 0x1)
+                    accept_phases.append("address")
+                    complete_phases.append("address")
+
+                    phase[0] = "gap"
+                    for _ in range(2):
+                        yield
+
+                    phase[0] = "data"
+                    data_active[0] = True
+                    yield phy.source.ready.eq(0)
+                    yield phy.sink.data.eq(0)
+                    yield phy.sink.len.eq(32)
+                    yield phy.sink.width.eq(4)
+                    yield phy.sink.mask.eq(0)
+                    yield phy.sink.clk_div.eq(0)
+                    if not early_response:
+                        yield dut.bus.i.eq(groups[0])
+                    yield phy.sink.valid.eq(1)
+                    while not (yield phy.sink.ready):
+                        yield
+                    yield phy.sink.valid.eq(0)
+                    accept_phases.append("data")
+
+                    while not (yield phy.source.valid):
+                        yield
+                    published = yield phy.source.data
+                    for _ in range(4):
+                        hold_samples.append(((yield phy.source.valid), (yield phy.source.data)))
+                        yield
+
+                    # The published word and valid strobe remain stable until the consumer takes it.
+                    yield phy.source.ready.eq(1)
+                    yield
+                    data_active[0] = False
+                    result[0] = published
+                    complete_phases.append("data")
+
+                    yield phy.cs.eq(0)
+                    for _ in range(3):
+                        yield
+
+                sys_generators = [generator(), stream_monitor(), early_driver(0)]
+                sys_n_generators = [early_driver(1)]
+                if divisor == 1:
+                    sys_n_generators.append(simple_input_responder())
+                else:
+                    sys_generators.append(input_responder(0))
+                    sys_n_generators.append(input_responder(1))
+
+                self._run(dut, {
+                    "sys":   sys_generators,
+                    "sys_n": sys_n_generators,
+                })
+
+                self.assertEqual(result[0], expected)
+                self.assertEqual(phase_changes, ["command", "address", "gap", "data"])
+                self.assertEqual(accept_phases, ["command", "address", "data"])
+                self.assertEqual(complete_phases, ["command", "address", "data"])
+                self.assertEqual(hold_samples, [(1, expected)] * 4)
+                self.assertIn(0x1, [oe for current_phase, oe in direction_samples
+                                    if current_phase == "address"])
+                self.assertTrue(all(oe in (0, 0x1) for current_phase, oe in direction_samples
+                                    if current_phase == "address"))
+                self.assertTrue(all(oe == 0 for current_phase, oe in direction_samples
+                                    if current_phase in ("gap", "data")))
+
+                if early_response:
+                    self.assertEqual(len(early_events), 1)
+                    oe, line = early_events[0]
+                    # The early nibble shares DQ0 with the last address bit; the driven values
+                    # agree on the only line still owned by the controller.
+                    self.assertTrue(oe & 0x1)
+                    self.assertEqual(line & 0x1, address & 0x1)
+                    self.assertEqual((line ^ first_group) & oe, 0)
+
 
 class TestLiteSPIDDRPHYElaboration(unittest.TestCase):
     @staticmethod
