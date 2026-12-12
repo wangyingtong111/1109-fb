@@ -634,6 +634,30 @@ class Server:
 
     check_compile = to_sync(check_compile_async)
 
+    def window_ledger_spec_source(self) -> str:
+        """Return the packaged reusable WindowLedger Lean specification."""
+        from .window_ledger import window_ledger_spec_source
+        return window_ledger_spec_source()
+
+    def install_window_ledger_spec(self) -> list[CompilationUnit]:
+        """Load the general WindowLedger theorems into this Lean session."""
+        from .window_ledger import install_spec_on_server
+        return install_spec_on_server(self)
+
+    def check_window_ledger_reports(
+            self,
+            reports: Union[list, tuple],
+            *,
+            install_spec: bool = True):
+        """Verify generated indexed window claims with this Pantograph server."""
+        from .window_ledger import verify_reports_on_server
+        return verify_reports_on_server(self, reports, install_spec=install_spec)
+
+    def load_window_ledger_reports(self, reports: Union[list, tuple]):
+        """Load generated per-index zero claims into this persistent session."""
+        from .window_ledger import load_reports_on_server
+        return load_reports_on_server(self, reports)
+
     async def load_sorry_async(
             self,
             src: str,
