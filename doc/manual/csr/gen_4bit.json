@@ -12,7 +12,7 @@
     "description": "DMA Writer base address.",
     "fields": [],
     "name": "dma_base",
-    "offset": 76,
+    "offset": 96,
     "reset": 0,
     "size": 64
    },
@@ -21,7 +21,7 @@
     "description": "DMA Writer transfer length in bytes.",
     "fields": [],
     "name": "dma_length",
-    "offset": 84,
+    "offset": 104,
     "reset": 0,
     "size": 32
    },
@@ -30,7 +30,7 @@
     "description": "DMA Writer enable.",
     "fields": [],
     "name": "dma_enable",
-    "offset": 88,
+    "offset": 108,
     "reset": 0,
     "size": 1
    },
@@ -39,7 +39,7 @@
     "description": "DMA Writer transfer done.",
     "fields": [],
     "name": "dma_done",
-    "offset": 92,
+    "offset": 112,
     "reset": null,
     "size": 1
    },
@@ -48,7 +48,7 @@
     "description": "DMA Writer loop enable.",
     "fields": [],
     "name": "dma_loop",
-    "offset": 96,
+    "offset": 116,
     "reset": 0,
     "size": 1
    },
@@ -57,7 +57,7 @@
     "description": "DMA Writer current transfer offset.",
     "fields": [],
     "name": "dma_offset",
-    "offset": 100,
+    "offset": 120,
     "reset": null,
     "size": 32
    },
@@ -66,7 +66,7 @@
     "description": "DMA Writer rejected a non-word-aligned base or length. Cleared when disabled.",
     "fields": [],
     "name": "dma_error",
-    "offset": 104,
+    "offset": 124,
     "reset": null,
     "size": 1
    }
@@ -242,6 +242,124 @@
     "offset": 72,
     "reset": 0,
     "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Lifecycle and retained result of zero-block control checks, separate from data completion.",
+    "fields": [
+     {
+      "description": "The command FSM is outside IDLE.",
+      "name": "busy",
+      "offset": 0,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "The current command started but its control response has not terminated.",
+      "name": "waiting",
+      "offset": 1,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "A zero-block control check terminated and its retained result is valid.",
+      "name": "control_done",
+      "offset": 2,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "The retained zero-block control response was legal and carried no payload.",
+      "name": "control_ok",
+      "offset": 3,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "The retained zero-block control response failed.",
+      "name": "control_error",
+      "offset": 4,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "The retained zero-block control response timed out.",
+      "name": "control_timeout",
+      "offset": 5,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "The retained zero-block control response had a CRC7 error.",
+      "name": "control_crc",
+      "offset": 6,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "The retained check used block_count=0 with a read/write data type.",
+      "name": "zero_block",
+      "offset": 7,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     }
+    ],
+    "name": "control_status",
+    "offset": 76,
+    "reset": null,
+    "size": 8
+   },
+   {
+    "access": "ro",
+    "description": "Identifier of the retained zero-block control check.",
+    "fields": [],
+    "name": "control_command_id",
+    "offset": 80,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Identifier of the current/last command started from IDLE.",
+    "fields": [],
+    "name": "command_id",
+    "offset": 84,
+    "reset": null,
+    "size": 32
+   },
+   {
+    "access": "ro",
+    "description": "Actual data progress owned by the current/last command.",
+    "fields": [
+     {
+      "description": "Blocks actually handed over by the current/last data command.",
+      "name": "blocks",
+      "offset": 0,
+      "reset": 0,
+      "size": 32,
+      "values": []
+     },
+     {
+      "description": "Block count latched for the current/last data command.",
+      "name": "block_count",
+      "offset": 32,
+      "reset": 0,
+      "size": 32,
+      "values": []
+     }
+    ],
+    "name": "data_progress",
+    "offset": 88,
+    "reset": null,
+    "size": 64
    }
   ],
   "sdcard_ev": [
@@ -291,7 +409,7 @@
      }
     ],
     "name": "status",
-    "offset": 140,
+    "offset": 160,
     "reset": null,
     "size": 5
    },
@@ -341,7 +459,7 @@
      }
     ],
     "name": "pending",
-    "offset": 144,
+    "offset": 164,
     "reset": null,
     "size": 5
    },
@@ -391,7 +509,7 @@
      }
     ],
     "name": "enable",
-    "offset": 148,
+    "offset": 168,
     "reset": 0,
     "size": 5
    }
@@ -402,7 +520,7 @@
     "description": "DMA Reader base address.",
     "fields": [],
     "name": "dma_base",
-    "offset": 108,
+    "offset": 128,
     "reset": 0,
     "size": 64
    },
@@ -411,7 +529,7 @@
     "description": "DMA Reader transfer length in bytes.",
     "fields": [],
     "name": "dma_length",
-    "offset": 116,
+    "offset": 136,
     "reset": 0,
     "size": 32
    },
@@ -420,7 +538,7 @@
     "description": "DMA Reader enable.",
     "fields": [],
     "name": "dma_enable",
-    "offset": 120,
+    "offset": 140,
     "reset": 0,
     "size": 1
    },
@@ -429,7 +547,7 @@
     "description": "DMA Reader transfer done.",
     "fields": [],
     "name": "dma_done",
-    "offset": 124,
+    "offset": 144,
     "reset": null,
     "size": 1
    },
@@ -438,7 +556,7 @@
     "description": "DMA Reader loop enable.",
     "fields": [],
     "name": "dma_loop",
-    "offset": 128,
+    "offset": 148,
     "reset": 0,
     "size": 1
    },
@@ -447,7 +565,7 @@
     "description": "DMA Reader current transfer offset.",
     "fields": [],
     "name": "dma_offset",
-    "offset": 132,
+    "offset": 152,
     "reset": null,
     "size": 32
    },
@@ -456,7 +574,7 @@
     "description": "DMA Reader rejected a non-word-aligned base or length. Cleared when disabled.",
     "fields": [],
     "name": "dma_error",
-    "offset": 136,
+    "offset": 156,
     "reset": null,
     "size": 1
    }

@@ -355,6 +355,8 @@ class TestSDCore(unittest.TestCase):
             idle = dut.fsm.ongoing("IDLE")
 
             data_done = []
+            control_observations = []
+            dataw_requests = []
 
             def host_gen():
                 yield dut.block_length.storage.eq(512)
@@ -375,6 +377,13 @@ class TestSDCore(unittest.TestCase):
                     yield
                 yield
                 data_done.append((yield dut.data_event.fields.done))
+                control_observations.append((
+                    (yield dut.control_status.fields.control_done),
+                    (yield dut.control_status.fields.control_ok),
+                    (yield dut.control_status.fields.zero_block),
+                    (yield dut.control_command_id.status),
+                    (yield dut.data_progress.fields.blocks),
+                ))
 
             def cmdw_gen():
                 yield phy.cmdw.sink.ready.eq(1)
@@ -393,8 +402,326 @@ class TestSDCore(unittest.TestCase):
                     yield
                 yield phy.cmdr.source.valid.eq(0)
 
-            run_simulation(dut, [host_gen(), cmdw_gen(), cmdr_gen()])
+            def dataw_monitor_gen():
+                for _ in range(200):
+                    if (yield phy.dataw.sink.valid):
+                        dataw_requests.append(1)
+                    yield
+
+            run_simulation(dut, [host_gen(), cmdw_gen(), cmdr_gen(), dataw_monitor_gen()])
             self.assertEqual(data_done, [1])
+            self.assertEqual(control_observations, [(1, 1, 1, 1, 0)])
+            self.assertEqual(dataw_requests, [])
+
+    def _run_zero_control_then_read(self, zero_status="ok", inject_stale=False):
+        phy  = _FakePHY()
+        dut  = SDCore(phy)
+        idle = dut.fsm.ongoing("IDLE")
+
+        observations        = []
+        read_data           = []
+        datar_command_ids   = []
+        stale_observations  = []
+        control_latency     = []
+        waiting_seen        = []
+
+        def host_gen():
+            # First command: a zero-block read used as a configuration control check.
+            yield dut.block_length.storage.eq(4)
+            yield dut.block_count.storage.eq(0)
+            yield dut.cmd_argument.storage.eq(0xAAAAAAAA)
+            yield dut.cmd_command.fields.cmd_type.eq(SDCARD_CTRL_RESPONSE_SHORT)
+            yield dut.cmd_command.fields.crc.eq(0)
+            yield dut.cmd_command.fields.data_type.eq(SDCARD_CTRL_DATA_TRANSFER_READ)
+            yield dut.cmd_command.fields.cmd.eq(18)
+            yield dut.cmd_send.wr_stb.eq(1)
+            yield
+            yield dut.cmd_send.wr_stb.eq(0)
+
+            for _ in range(128):
+                if (yield idle) == 0:
+                    break
+                yield
+            for _ in range(128):
+                if (yield idle) == 1:
+                    break
+                yield
+            for _ in range(4):
+                yield
+            observations.append({
+                "cmd_done":        (yield dut.cmd_event.fields.done),
+                "cmd_error":       (yield dut.cmd_event.fields.error),
+                "cmd_timeout":     (yield dut.cmd_event.fields.timeout),
+                "cmd_crc":         (yield dut.cmd_event.fields.crc),
+                "data_done":       (yield dut.data_event.fields.done),
+                "data_error":      (yield dut.data_event.fields.error),
+                "data_timeout":    (yield dut.data_event.fields.timeout),
+                "data_crc":        (yield dut.data_event.fields.crc),
+                "control_done":    (yield dut.control_status.fields.control_done),
+                "control_ok":       (yield dut.control_status.fields.control_ok),
+                "control_error":    (yield dut.control_status.fields.control_error),
+                "control_timeout": (yield dut.control_status.fields.control_timeout),
+                "control_crc":      (yield dut.control_status.fields.control_crc),
+                "control_id":       (yield dut.control_command_id.status),
+                "command_id":       (yield dut.command_id.status),
+                "data_blocks":      (yield dut.data_progress.fields.blocks),
+                "fifo_level":       (yield dut.data_read_fifo.level),
+            })
+
+            # Second command: one real read with its own address, count and payload range.
+            yield dut.block_length.storage.eq(4)
+            yield dut.block_count.storage.eq(1)
+            yield dut.cmd_argument.storage.eq(0xBBBBBBBB)
+            yield dut.cmd_command.fields.cmd_type.eq(SDCARD_CTRL_RESPONSE_SHORT)
+            yield dut.cmd_command.fields.crc.eq(0)
+            yield dut.cmd_command.fields.data_type.eq(SDCARD_CTRL_DATA_TRANSFER_READ)
+            yield dut.cmd_command.fields.cmd.eq(17)
+            yield dut.source.ready.eq(1)
+            yield dut.cmd_send.wr_stb.eq(1)
+            yield
+            yield dut.cmd_send.wr_stb.eq(0)
+
+            for _ in range(256):
+                if (yield idle) == 0:
+                    break
+                yield
+            for _ in range(256):
+                if (yield idle) == 1:
+                    break
+                yield
+            for _ in range(4):
+                yield
+            observations.append({
+                "cmd_done":        (yield dut.cmd_event.fields.done),
+                "cmd_error":       (yield dut.cmd_event.fields.error),
+                "cmd_timeout":     (yield dut.cmd_event.fields.timeout),
+                "cmd_crc":         (yield dut.cmd_event.fields.crc),
+                "data_done":       (yield dut.data_event.fields.done),
+                "data_error":      (yield dut.data_event.fields.error),
+                "data_timeout":    (yield dut.data_event.fields.timeout),
+                "data_crc":        (yield dut.data_event.fields.crc),
+                "control_done":    (yield dut.control_status.fields.control_done),
+                "control_ok":       (yield dut.control_status.fields.control_ok),
+                "control_error":    (yield dut.control_status.fields.control_error),
+                "control_timeout": (yield dut.control_status.fields.control_timeout),
+                "control_crc":      (yield dut.control_status.fields.control_crc),
+                "control_id":       (yield dut.control_command_id.status),
+                "command_id":       (yield dut.command_id.status),
+                "data_blocks":      (yield dut.data_progress.fields.blocks),
+                "fifo_level":       (yield dut.data_read_fifo.level),
+            })
+
+        def cmdw_gen():
+            yield phy.cmdw.sink.ready.eq(1)
+            for _ in range(512):
+                yield
+
+        def cmdr_gen():
+            responses = [
+                ("zero", 18, 0xAAAAAAAA, zero_status),
+                ("data", 17, 0xBBBBBBBB, "ok"),
+            ]
+            for _label, cmd, argument, status in responses:
+                for _ in range(128):
+                    if (yield phy.cmdr.sink.valid):
+                        break
+                    yield
+                if status == "timeout":
+                    response = [0x00]
+                    stream_status = SDCARD_STREAM_STATUS_TIMEOUT
+                else:
+                    response = [cmd << 6,
+                                (argument >> 24) & 0xff,
+                                (argument >> 16) & 0xff,
+                                (argument >> 8) & 0xff,
+                                argument & 0xff,
+                                0x00] # CRC check is disabled in this fixture.
+                    stream_status = SDCARD_STREAM_STATUS_OK
+                for i, byte in enumerate(response):
+                    yield phy.cmdr.source.data.eq(byte)
+                    yield phy.cmdr.source.status.eq(stream_status)
+                    yield phy.cmdr.source.last.eq(i == len(response) - 1)
+                    yield phy.cmdr.source.valid.eq(1)
+                    yield
+                    while (yield phy.cmdr.source.ready) == 0:
+                        yield
+                    yield phy.cmdr.source.valid.eq(0)
+                    yield
+                for _ in range(4):
+                    yield
+
+        def datar_gen():
+            # The zero-block command must never arm the PHY data reader. Wait for the real command.
+            for _ in range(256):
+                if (yield phy.datar.sink.valid):
+                    break
+                yield
+            for i, byte in enumerate([0xA1, 0xA2, 0xA3, 0xA4]):
+                yield phy.datar.source.data.eq(byte)
+                yield phy.datar.source.status.eq(SDCARD_STREAM_STATUS_OK)
+                yield phy.datar.source.drop.eq(0)
+                yield phy.datar.source.first.eq(i == 0)
+                yield phy.datar.source.last.eq(i == 3)
+                yield phy.datar.source.valid.eq(1)
+                yield
+                while (yield phy.datar.source.ready) == 0:
+                    yield
+                yield phy.datar.source.valid.eq(0)
+                yield
+            # PHY block-request acknowledgement after the final block beat.
+            yield phy.datar.sink.ready.eq(1)
+            yield
+            yield phy.datar.sink.ready.eq(0)
+
+        def source_gen():
+            for _ in range(320):
+                if (yield dut.source.valid):
+                    read_data.append((yield dut.source.data))
+                yield
+
+        def monitor_gen():
+            terminal_cycle = None
+            for cycle in range(280):
+                if (yield phy.datar.sink.valid):
+                    datar_command_ids.append((yield dut.command_id.status))
+                cmdr_valid = (yield phy.cmdr.source.valid)
+                cmdr_last  = (yield phy.cmdr.source.last)
+                cmdr_ready = (yield phy.cmdr.source.ready)
+                control_done = (yield dut.control_status.fields.control_done)
+                if (yield dut.control_status.fields.waiting):
+                    waiting_seen.append(1)
+                if cmdr_valid and cmdr_last and cmdr_ready:
+                    terminal_cycle = cycle
+                if terminal_cycle is not None and cycle <= terminal_cycle + 4:
+                    control_latency.append((cycle - terminal_cycle, control_done))
+                yield
+
+        def stale_readback_gen():
+            # A slow error readback is presented while the zero-block control command is active.
+            for _ in range(128):
+                if (yield dut.command_id.status) == 1:
+                    break
+                yield
+            for _ in range(10):
+                yield phy.datar.source.data.eq(0xEE)
+                yield phy.datar.source.status.eq(SDCARD_STREAM_STATUS_TIMEOUT)
+                yield phy.datar.source.drop.eq(0)
+                yield phy.datar.source.first.eq(1)
+                yield phy.datar.source.last.eq(1)
+                yield phy.datar.source.valid.eq(1)
+                stale_observations.append((
+                    (yield phy.datar.source.ready),
+                    (yield dut.data_read_fifo.level),
+                ))
+                yield
+            yield phy.datar.source.valid.eq(0)
+
+        generators = [host_gen(), cmdw_gen(), cmdr_gen(), datar_gen(), source_gen(), monitor_gen()]
+        if inject_stale:
+            generators.append(stale_readback_gen())
+        run_simulation(dut, generators)
+        return {
+            "observations":       observations,
+            "read_data":          read_data,
+            "datar_command_ids":  datar_command_ids,
+            "stale_observations": stale_observations,
+            "control_latency":    control_latency,
+            "waiting_seen":       waiting_seen,
+        }
+
+    def test_zero_control_completes_independently_before_real_read(self):
+        result = self._run_zero_control_then_read("ok")
+        zero, data = result["observations"]
+
+        # The historical standalone zero-block completion remains available through data_event.
+        self.assertEqual(zero["cmd_done"], 1)
+        self.assertEqual(zero["data_done"], 1)
+        self.assertEqual(zero["control_done"], 1)
+        self.assertEqual(zero["control_ok"], 1)
+        self.assertEqual(zero["control_error"], 0)
+        self.assertEqual(zero["control_timeout"], 0)
+        self.assertEqual(zero["control_crc"], 0)
+        self.assertEqual(zero["control_id"], 1)
+        self.assertEqual(zero["command_id"], 1)
+        self.assertEqual(zero["data_blocks"], 0)
+        self.assertEqual(zero["fifo_level"], 0)
+        self.assertTrue(any(offset <= 2 and done == 1
+                            for offset, done in result["control_latency"]))
+        self.assertTrue(result["waiting_seen"])
+
+        # Zero never arms the PHY data reader; every observed read request belongs to command 2.
+        self.assertTrue(result["datar_command_ids"])
+        self.assertEqual(set(result["datar_command_ids"]), {2})
+
+        # The following real read keeps its own command identity and delivers its four bytes.
+        self.assertEqual(data["cmd_done"], 1)
+        self.assertEqual(data["cmd_error"], 0)
+        self.assertEqual(data["cmd_timeout"], 0)
+        self.assertEqual(data["cmd_crc"], 0)
+        self.assertEqual(data["data_done"], 1)
+        self.assertEqual(data["data_error"], 0)
+        self.assertEqual(data["data_timeout"], 0)
+        self.assertEqual(data["data_crc"], 0)
+        self.assertEqual(data["command_id"], 2)
+        self.assertEqual(data["data_blocks"], 1)
+        self.assertEqual(data["fifo_level"], 0)
+        self.assertEqual(result["read_data"], [0xA1, 0xA2, 0xA3, 0xA4])
+
+        # The retained zero-control result is not overwritten by the later data command.
+        self.assertEqual(data["control_done"], 1)
+        self.assertEqual(data["control_ok"], 1)
+        self.assertEqual(data["control_error"], 0)
+        self.assertEqual(data["control_timeout"], 0)
+        self.assertEqual(data["control_crc"], 0)
+        self.assertEqual(data["control_id"], 1)
+
+    def test_zero_control_error_is_retained_before_real_read(self):
+        result = self._run_zero_control_then_read("timeout")
+        zero, data = result["observations"]
+
+        self.assertEqual(zero["cmd_done"], 1)
+        self.assertEqual(zero["cmd_error"], 1)
+        self.assertEqual(zero["cmd_timeout"], 1)
+        self.assertEqual(zero["data_done"], 1)
+        self.assertEqual(zero["data_error"], 1)
+        self.assertEqual(zero["data_timeout"], 0) # Response timeout reports cmd_timeout plus data_error.
+        self.assertEqual(zero["control_done"], 1)
+        self.assertEqual(zero["control_ok"], 0)
+        self.assertEqual(zero["control_error"], 1)
+        self.assertEqual(zero["control_timeout"], 1)
+        self.assertEqual(zero["control_crc"], 0)
+        self.assertEqual(zero["control_id"], 1)
+
+        self.assertEqual(data["cmd_done"], 1)
+        self.assertEqual(data["cmd_error"], 0)
+        self.assertEqual(data["cmd_timeout"], 0)
+        self.assertEqual(data["data_done"], 1)
+        self.assertEqual(data["data_error"], 0)
+        self.assertEqual(data["data_timeout"], 0)
+        self.assertEqual(data["data_crc"], 0)
+        self.assertEqual(data["command_id"], 2)
+        self.assertEqual(data["data_blocks"], 1)
+        self.assertEqual(result["read_data"], [0xA1, 0xA2, 0xA3, 0xA4])
+
+        # The failed zero-check result stays independently readable after the successful data read.
+        self.assertEqual(data["control_done"], 1)
+        self.assertEqual(data["control_ok"], 0)
+        self.assertEqual(data["control_error"], 1)
+        self.assertEqual(data["control_timeout"], 1)
+        self.assertEqual(data["control_crc"], 0)
+        self.assertEqual(data["control_id"], 1)
+
+    def test_late_zero_readback_cannot_enter_next_read_fifo(self):
+        result = self._run_zero_control_then_read("ok", inject_stale=True)
+
+        self.assertTrue(result["stale_observations"])
+        self.assertTrue(all(ready == 0 and fifo_level == 0
+                            for ready, fifo_level in result["stale_observations"]))
+        self.assertEqual(set(result["datar_command_ids"]), {2})
+        self.assertEqual(result["read_data"], [0xA1, 0xA2, 0xA3, 0xA4])
+        _zero, data = result["observations"]
+        self.assertEqual(data["data_blocks"], 1)
+        self.assertEqual(data["data_timeout"], 0)
 
     def _run_read_cmd_error(self, response, status):
         phy  = _FakePHY()

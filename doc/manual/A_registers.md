@@ -99,6 +99,10 @@ Bank `sdcard_core`.
 | `data_event` | `0x0040` | 4 | ro | See the fields below. |
 | `block_length` | `0x0044` | 10 | rw | Data transfer Block Length (in bytes). Reset `0x0`. |
 | `block_count` | `0x0048` | 32 | rw | Data transfer Block Count. Reset `0x0`. |
+| `control_status` | `0x004c` | 8 | ro | Lifecycle and retained result of zero-block control checks, separate from data completion. |
+| `control_` `command_id` | `0x0050` | 32 | ro | Identifier of the retained zero-block control check. |
+| `command_id` | `0x0054` | 32 | ro | Identifier of the current/last command started from IDLE. |
+| `data_progress` | `0x0058` | 64 | ro | Actual data progress owned by the current/last command. |
 
 Fields of `cmd_command`:
 
@@ -127,6 +131,26 @@ Fields of `data_event`:
 | `timeout` | 2 | Timeout Error. |
 | `crc` | 3 | CRC Error. |
 
+Fields of `control_status`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `busy` | 0 | The command FSM is outside IDLE. |
+| `waiting` | 1 | The current command started but its control response has not terminated. |
+| `control_done` | 2 | A zero-block control check terminated and its retained result is valid. |
+| `control_ok` | 3 | The retained zero-block control response was legal and carried no payload. |
+| `control_error` | 4 | The retained zero-block control response failed. |
+| `control_timeout` | 5 | The retained zero-block control response timed out. |
+| `control_crc` | 6 | The retained zero-block control response had a CRC7 error. |
+| `zero_block` | 7 | The retained check used block_count=0 with a read/write data type. |
+
+Fields of `data_progress`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `blocks` | 31:0 | Blocks actually handed over by the current/last data command. |
+| `block_count` | 63:32 | Block count latched for the current/last data command. |
+
 ## Block2mem DMA {#reg-sdcard-block2mem}
 
 Defined by `SDBlock2MemDMA` (`litesdcard/frontend/dma.py`).
@@ -144,13 +168,13 @@ Bank `sdcard_block2mem`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `dma_base` | `0x004c` | 64 | rw | DMA Writer base address. Reset `0x0`. |
-| `dma_length` | `0x0054` | 32 | rw | DMA Writer transfer length in bytes. Reset `0x0`. |
-| `dma_enable` | `0x0058` | 1 | rw | DMA Writer enable. Reset `0x0`. |
-| `dma_done` | `0x005c` | 1 | ro | DMA Writer transfer done. |
-| `dma_loop` | `0x0060` | 1 | rw | DMA Writer loop enable. Reset `0x0`. |
-| `dma_offset` | `0x0064` | 32 | ro | DMA Writer current transfer offset. |
-| `dma_error` | `0x0068` | 1 | ro | DMA Writer rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_base` | `0x0060` | 64 | rw | DMA Writer base address. Reset `0x0`. |
+| `dma_length` | `0x0068` | 32 | rw | DMA Writer transfer length in bytes. Reset `0x0`. |
+| `dma_enable` | `0x006c` | 1 | rw | DMA Writer enable. Reset `0x0`. |
+| `dma_done` | `0x0070` | 1 | ro | DMA Writer transfer done. |
+| `dma_loop` | `0x0074` | 1 | rw | DMA Writer loop enable. Reset `0x0`. |
+| `dma_offset` | `0x0078` | 32 | ro | DMA Writer current transfer offset. |
+| `dma_error` | `0x007c` | 1 | ro | DMA Writer rejected a non-word-aligned base or length. Cleared when disabled. |
 
 ## Mem2block DMA {#reg-sdcard-mem2block}
 
@@ -164,13 +188,13 @@ Bank `sdcard_mem2block`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `dma_base` | `0x006c` | 64 | rw | DMA Reader base address. Reset `0x0`. |
-| `dma_length` | `0x0074` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
-| `dma_enable` | `0x0078` | 1 | rw | DMA Reader enable. Reset `0x0`. |
-| `dma_done` | `0x007c` | 1 | ro | DMA Reader transfer done. |
-| `dma_loop` | `0x0080` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
-| `dma_offset` | `0x0084` | 32 | ro | DMA Reader current transfer offset. |
-| `dma_error` | `0x0088` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
+| `dma_base` | `0x0080` | 64 | rw | DMA Reader base address. Reset `0x0`. |
+| `dma_length` | `0x0088` | 32 | rw | DMA Reader transfer length in bytes. Reset `0x0`. |
+| `dma_enable` | `0x008c` | 1 | rw | DMA Reader enable. Reset `0x0`. |
+| `dma_done` | `0x0090` | 1 | ro | DMA Reader transfer done. |
+| `dma_loop` | `0x0094` | 1 | rw | DMA Reader loop enable. Reset `0x0`. |
+| `dma_offset` | `0x0098` | 32 | ro | DMA Reader current transfer offset. |
+| `dma_error` | `0x009c` | 1 | ro | DMA Reader rejected a non-word-aligned base or length. Cleared when disabled. |
 
 ## Events and interrupt {#reg-sdcard-ev}
 
@@ -191,9 +215,9 @@ Bank `sdcard_ev`.
 
 | Register | Offset | Bits | Access | Description |
 |----------------------------|-------------|--------|---------|----------------------------------------|
-| `status` | `0x008c` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
-| `pending` | `0x0090` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
-| `enable` | `0x0094` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
+| `status` | `0x00a0` | 5 | ro | This register contains the current raw level of the event trigger. Writes to this register have no effect. |
+| `pending` | `0x00a4` | 5 | rw | When an event occurs, the corresponding bit will be set in this register. To clear the Event, set the corresponding bit in this register. |
+| `enable` | `0x00a8` | 5 | rw | This register enables the corresponding events. Write a ``0`` to this register to disable individual events. Reset `0x0`. |
 
 Fields of `status`:
 

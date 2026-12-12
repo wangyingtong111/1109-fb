@@ -24,7 +24,7 @@ of each configuration is in the [status table](#intro-status).
 
 ## Registers {#core-registers}
 
-Software drives the core through eight registers. It writes the argument, the command word and,
+Software drives the core through twelve logical registers. It writes the argument, the command word and,
 for a data command, the block length and count; then it writes `cmd_send` and polls the two event
 registers. With `add_sdcard`, the registers are named `sdcard_core_` followed by the names below.
 
@@ -38,6 +38,10 @@ registers. With `add_sdcard`, the registers are named `sdcard_core_` followed by
 | `data_event` | 4 | ro | Data done, error, timeout, crc |
 | `block_length` | 10 | rw | Bytes per block |
 | `block_count` | 32 | rw | Blocks of the data phase; 0 skips the data phase |
+| `control_status` | 8 | ro | Current busy/waiting state and the retained zero-block control-check result |
+| `control_command_id` | 32 | ro | Identifier of the retained zero-block control check |
+| `command_id` | 32 | ro | Identifier of the current/last command started from IDLE |
+| `data_progress` | 64 | ro | Completed data blocks and the block count latched for the current/last command |
 
 The figure below shows the fields of `cmd_command` and of the two event registers. The command
 index goes in bits 13:8, so a driver writes the index shifted left by 8, ORed with the other
@@ -65,9 +69,11 @@ The `crc` field (bit 2, `SDCARD_CTRL_RESPONSE_CRC` in the BIOS) enables the CRC7
 response. It must stay clear for R3, the response to ACMD41 and CMD1, whose CRC field is all
 ones ([SD cards in a nutshell](#sd-primer)).
 
-The core reads `cmd_argument`, `cmd_command`, `block_length` and `block_count` while the command
-runs, not only when `cmd_send` is written. Software must leave them unchanged until the done bits
-are set again.
+When `cmd_send` is accepted in IDLE, the core latches `cmd_argument`, `cmd_command`,
+`block_length` and `block_count` and assigns the next `command_id`. The command frame, response
+handling and data phase use those latched values, so CSR writes made while a command runs prepare
+the next command and take effect at its command boundary. The legacy event registers are cleared at
+the same command start.
 
 ## Sending a command {#core-command}
 
@@ -234,6 +240,23 @@ phase and `data_event` reads `0x3`, done with the error bit, so a driver that on
 
 A `block_count` of 0 with a data type skips the data phase too: the core returns to IDLE after the
 response, and `data_event` reads `0x1`.
+
+Such a zero-block command is a control check rather than a data transfer: it terminates when its
+control response is accepted (or when that response times out or fails CRC7), and it never arms the
+read/write data engine or uses the 64-byte read FIFO. The historical `data_event.done` value is
+still provided for standalone zero-block commands. The separate `control_status` register records
+the latest zero-block check with `control_done`, `control_ok`, `control_error`,
+`control_timeout`, `control_crc` and `zero_block`; `control_command_id` gives its command
+identifier. Its `busy` and `waiting` bits describe the current FSM, while the result fields remain
+retained after the check.
+
+A following nonzero command gets a new `command_id` and resets `data_progress.blocks`; its actual
+block completions increment that counter only as blocks are handed over. The later data command
+does not overwrite the retained zero-block control result, so a slow observation or readback from
+the control check cannot be attributed to the next business data transfer. The read FIFO input is
+gated to an active nonzero read phase and flushed/reset at command boundaries; short zero-block
+sequences therefore do not create FIFO entries, and back-pressure bounds the existing FIFO to its
+configured depth.
 
 ### Limitations {#core-limitations}
 
