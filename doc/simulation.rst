@@ -15,6 +15,19 @@ A testbench can be run using the ``run_simulation`` function from ``migen.sim``;
 Passing the ``vcd_name="file.vcd"`` argument to ``run_simulation`` will cause it to write a VCD
 dump of the signals inside ``dut`` to ``file.vcd``.
 
+By default the dump is hierarchical: signals are grouped under ``$scope`` blocks
+that mirror the module instance tree, so two signals sharing a leaf name (for
+example a ``sample`` signal in two sibling submodules) keep distinct, fully
+qualified instance paths and can be opened independently in any standard
+waveform viewer. The initial (time zero) value of every traced signal is
+written to the ``$dumpvars`` section, including signals that hold a non-zero
+reset value and never change.
+
+Pass ``vcd_signals`` to restrict the dump to a chosen collection of signals;
+the values of any other signal are excluded from the file. Pass
+``vcd_hierarchical=False`` to keep the legacy flat output, where each signal is
+given a unique underscore-joined name and placed in a single scope.
+
 Examples
 ********
 

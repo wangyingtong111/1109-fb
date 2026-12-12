@@ -259,7 +259,7 @@ class DummyAsyncResetSynchronizer:
 # TODO: instances via Iverilog/VPI
 class Simulator:
     def __init__(self, fragment_or_module, generators, clocks={"sys": 10}, vcd_name=None,
-                 special_overrides={}):
+                 special_overrides={}, vcd_signals=None, vcd_hierarchical=True):
         if isinstance(fragment_or_module, _Fragment):
             self.fragment = fragment_or_module
         else:
@@ -304,17 +304,41 @@ class Simulator:
         if vcd_name is None:
             self.vcd = DummyVCDWriter()
         else:
-            self.vcd = VCDWriter(vcd_name, module_name=type(fragment_or_module).__name__)
+            if isinstance(fragment_or_module, _Fragment):
+                module_name = "top"
+            else:
+                module_name = type(fragment_or_module).__name__
+            if vcd_signals is None:
+                signals = list_signals(self.fragment)
+                for cd in self.fragment.clock_domains:
+                    signals.add(cd.clk)
+                    if cd.rst is not None:
+                        signals.add(cd.rst)
+                for memory_array in mta.replacements.values():
+                    signals |= set(memory_array)
+                signals = sorted(signals, key=lambda x: x.duid)
+            else:
+                signals = sorted(set(vcd_signals), key=lambda x: x.duid)
 
-            signals = list_signals(self.fragment)
-            for cd in self.fragment.clock_domains:
-                signals.add(cd.clk)
-                if cd.rst is not None:
-                    signals.add(cd.rst)
-            for memory_array in mta.replacements.values():
-                signals |= set(memory_array)
-            for signal in sorted(signals, key=lambda x: x.duid):
-                self.vcd.set(signal, signal.reset.value)
+            # The DUT instance is named by the first variable-name frame of
+            # every regular signal's backtrace. When the whole fragment is
+            # traced that frame is collapsed into the wrapping module scope;
+            # with an explicit signal selection the backtraces may start at a
+            # submodule, so collapsing is disabled to preserve ownership.
+            regular = [s for s in signals
+                       if s.name_override is None and len(s.backtrace) > 1]
+            root_names = {s.backtrace[1][0] for s in regular}
+            if vcd_signals is None and len(root_names) == 1:
+                root_name = next(iter(root_names))
+            else:
+                root_name = None
+
+            self.vcd = VCDWriter(
+                vcd_name,
+                module_name=module_name,
+                signals=signals,
+                hierarchical=vcd_hierarchical,
+                root_name=root_name)
 
     def __enter__(self):
         return self
