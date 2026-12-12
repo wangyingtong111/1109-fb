@@ -259,6 +259,13 @@ For example, consider a simple serializer that accepts a stream of multi-bit dat
 
     test_output_serializer()
 
+DDR buffers use the same convention as :class:`Pin`: slot 0 of :py:`i` and :py:`o` is the
+rising-edge sample and slot 1 is the falling-edge sample. With a :class:`SimulationPort`,
+:class:`DDRBuffer` implements this convention directly, including per-bit polarity inversion.
+:class:`DDRSampleObserver` can qualify the resulting pair when the testbench also knows which
+edges carried a new beat, whether the interface is currently receiving, and whether the physical
+differential state is complete.
+
 
 Ports
 -----
@@ -277,3 +284,5 @@ Buffers
 .. autoclass:: Buffer(direction, port)
 .. autoclass:: FFBuffer(direction, port, *, i_domain=None, o_domain=None)
 .. autoclass:: DDRBuffer(direction, port, *, i_domain=None, o_domain=None)
+.. autoclass:: DDRSampleState
+.. autoclass:: DDRSampleObserver(width, *, domain="sync")

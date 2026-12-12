@@ -1335,3 +1335,188 @@ class PinTestCase(FHDLTestCase):
         self.assertEqual(pin.name, "a__b")
         self.assertEqual(pin.path, ("a", "b"))
         self.assertEqual(pin.i0.name, "a__b__i0")
+
+
+class DDRSimulationTestCase(FHDLTestCase):
+    def test_input_polarity_and_edge_order(self):
+        pairs = [
+            (0b10, 0b10),
+            (0b01, 0b11),
+            (0b11, 0b00),
+            (0b00, 0b01),
+        ]
+        for polarity in ((False, True), (True, False)):
+            with self.subTest(polarity=polarity):
+                port = SimulationPort(Direction.Input, 2, invert=polarity,
+                                      name="samples")
+                dut = DDRBuffer(Direction.Input, port)
+                invert_mask = sum(int(inverted) << bit
+                                  for bit, inverted in enumerate(polarity))
+                observed = []
+
+                async def testbench(ctx):
+                    ctx.set(port.i, pairs[0][0])
+                    await ctx.tick()
+                    for index, (rising, falling) in enumerate(pairs):
+                        ctx.set(port.i, falling)
+                        await ctx.delay(Period(us=0.5))
+                        await ctx.delay(Period(us=0))
+                        if index + 1 < len(pairs):
+                            ctx.set(port.i, pairs[index + 1][0])
+                        await ctx.tick()
+                        observed.append((ctx.get(dut.i[0]), ctx.get(dut.i[1])))
+
+                sim = Simulator(dut)
+                sim.add_clock(Period(MHz=1))
+                sim.add_testbench(testbench)
+                sim.run()
+
+                self.assertEqual(observed, [
+                    (rising ^ invert_mask, falling ^ invert_mask)
+                    for rising, falling in pairs
+                ])
+
+    def test_output_polarity_and_edges(self):
+        rising_value = 0b10
+        falling_value = 0b01
+        for direction in (Direction.Output, Direction.Bidir):
+            for polarity in ((False, True), (True, False)):
+                with self.subTest(direction=direction, polarity=polarity):
+                    port = SimulationPort(direction, 2, invert=polarity, name="dout")
+                    dut = DDRBuffer(direction, port)
+                    invert_mask = sum(int(inverted) << bit
+                                      for bit, inverted in enumerate(polarity))
+                    observed = {}
+
+                    async def testbench(ctx):
+                        ctx.set(dut.o[0], rising_value)
+                        ctx.set(dut.o[1], falling_value)
+                        ctx.set(dut.oe, 1)
+                        await ctx.tick()
+                        await ctx.delay(Period(us=0.1))
+                        observed["rising"] = (ctx.get(port.o), ctx.get(port.oe))
+                        await ctx.delay(Period(us=0.4))
+                        await ctx.delay(Period(us=0.1))
+                        observed["falling"] = (ctx.get(port.o), ctx.get(port.oe))
+
+                    sim = Simulator(dut)
+                    sim.add_clock(Period(MHz=1))
+                    sim.add_testbench(testbench)
+                    sim.run()
+
+                    self.assertEqual(observed["rising"],
+                                     (rising_value ^ invert_mask, 0b11))
+                    self.assertEqual(observed["falling"],
+                                     (falling_value ^ invert_mask, 0b11))
+
+    def test_direction_specific_members(self):
+        input_port = SimulationPort(Direction.Input, 1)
+        input_buffer = DDRBuffer(Direction.Input, input_port)
+        with self.assertRaises(AttributeError):
+            input_port.o
+        with self.assertRaises(AttributeError):
+            input_port.oe
+        Simulator(input_buffer)
+
+        output_port = SimulationPort(Direction.Output, 1)
+        output_buffer = DDRBuffer(Direction.Output, output_port)
+        with self.assertRaises(AttributeError):
+            output_port.i
+        Simulator(output_buffer)
+
+    def test_bidir_direction_change_does_not_mix_pair(self):
+        port = SimulationPort(Direction.Bidir, 2, invert=(False, True), name="bidir")
+        dut = DDRBuffer(Direction.Bidir, port)
+        observed = []
+
+        async def testbench(ctx):
+            ctx.set(dut.o[0], 0b10)
+            ctx.set(dut.o[1], 0b01)
+            ctx.set(dut.oe, 1)
+            await ctx.tick()
+            await ctx.delay(Period(us=0.5))
+            await ctx.delay(Period(us=0))
+            await ctx.tick()
+            await ctx.tick()
+            observed.append((ctx.get(dut.i[0]), ctx.get(dut.i[1])))
+
+            ctx.set(dut.oe, 0)
+            ctx.set(port.i, 0b01)
+            await ctx.tick()
+            await ctx.delay(Period(us=0.5))
+            await ctx.delay(Period(us=0))
+            await ctx.tick()
+            await ctx.tick()
+            observed.append((ctx.get(dut.i[0]), ctx.get(dut.i[1])))
+
+        sim = Simulator(dut)
+        sim.add_clock(Period(MHz=1))
+        sim.add_testbench(testbench)
+        sim.run()
+
+        self.assertEqual(observed, [(0b10, 0b01), (0b11, 0b11)])
+
+    def test_observer_states(self):
+        observer = DDRSampleObserver(8)
+        cases = [
+            ((0xA5, 0xA5), 0b11, 1, 1, 1,
+             (0xA5, 0xA5), 0b11, DDRSampleState.COMPLETE),
+            ((0x5A, 0x11), 0b01, 1, 1, 1,
+             (0x5A, 0x00), 0b01, DDRSampleState.PARTIAL),
+            ((0x22, 0xC3), 0b10, 1, 1, 1,
+             (0x00, 0xC3), 0b10, DDRSampleState.PARTIAL),
+            ((0x77, 0x88), 0b11, 0, 1, 1,
+             (0x00, 0xC3), 0b00, DDRSampleState.DIRECTION),
+            ((0x99, 0xAA), 0b11, 1, 0, 1,
+             (0x00, 0xC3), 0b00, DDRSampleState.DIFFERENTIAL),
+            ((0x12, 0x34), 0b11, 1, 1, 1,
+             (0x12, 0x34), 0b11, DDRSampleState.COMPLETE),
+            ((0x56, 0x78), 0b11, 1, 1, 0,
+             (0x12, 0x34), 0b11, DDRSampleState.IDLE),
+            ((0x9A, 0xBC), 0b00, 1, 1, 1,
+             (0x00, 0x00), 0b00, DDRSampleState.EMPTY),
+        ]
+        observed = []
+
+        async def testbench(ctx):
+            for pair, edge_valid, enabled, differential, beat, *_ in cases:
+                ctx.set(observer.pair[0], pair[0])
+                ctx.set(observer.pair[1], pair[1])
+                ctx.set(observer.edge_valid, edge_valid)
+                ctx.set(observer.input_enabled, enabled)
+                ctx.set(observer.differential_valid, differential)
+                ctx.set(observer.beat_valid, beat)
+                await ctx.tick()
+                observed.append((
+                    ctx.get(observer.sample[0]),
+                    ctx.get(observer.sample[1]),
+                    ctx.get(observer.available),
+                    ctx.get(observer.state),
+                ))
+
+        sim = Simulator(observer)
+        sim.add_clock(Period(MHz=1))
+        sim.add_testbench(testbench)
+        sim.run()
+
+        self.assertEqual(observed, [
+            (sample[0], sample[1], available, state)
+            for *_, sample, available, state in cases
+        ])
+
+    def test_observer_construct_validation(self):
+        with self.assertRaisesRegex(TypeError,
+                r"^Width must be a non-negative integer, not -1$"):
+            DDRSampleObserver(-1)
+        with self.assertRaisesRegex(TypeError,
+                r"^Domain must be a string, not 12$"):
+            DDRSampleObserver(2, domain=12)
+
+    def test_simulation_model_is_latch_free(self):
+        from amaranth.back import rtlil
+
+        observer_netlist = rtlil.convert(DDRSampleObserver(2))
+        buffer_netlist = rtlil.convert(
+            DDRBuffer(Direction.Input, SimulationPort(Direction.Input, 2)))
+        self.assertNotIn("$dlatch", observer_netlist)
+        self.assertNotIn("$dlatch", buffer_netlist)

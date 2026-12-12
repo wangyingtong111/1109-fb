@@ -69,6 +69,8 @@ Standard library changes
 * Added: :py:`payload_init=` argument in :class:`amaranth.lib.stream.Signature`.
 * Added: :meth:`enum.EnumView.matches`. (`RFC 71`_)
 * Added: :class:`data.Field`, :class:`data.Layout` and :class:`data.Const` are hashable.
+* Added: portable simulation support for :class:`io.DDRBuffer`, including per-edge polarity.
+* Added: :class:`io.DDRSampleObserver` and :class:`io.DDRSampleState` for qualifying retained DDR pairs.
 * Changed: (deprecated in 0.5.1) providing :meth:`io.PortLike.__add__` is now mandatory. (`RFC 69`_)
 * Deprecated: :meth:`data.View.eq`, :meth:`enum.EnumView.eq` and :meth:`wiring.connect` coercing :class:`ValueCastable` arguments to plain values. (`RFC 73`_)
 * Removed: (deprecated in 0.5.0) :mod:`amaranth.lib.coding`. (`RFC 63`_)

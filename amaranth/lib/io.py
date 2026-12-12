@@ -12,7 +12,7 @@ from .. import tracer
 
 __all__ = [
     "Direction", "PortLike", "SingleEndedPort", "DifferentialPort", "SimulationPort",
-    "Buffer", "FFBuffer", "DDRBuffer",
+    "Buffer", "FFBuffer", "DDRBuffer", "DDRSampleState", "DDRSampleObserver",
     "Pin",
 ]
 
@@ -813,7 +813,8 @@ class FFBuffer(wiring.Component):
 class DDRBuffer(wiring.Component):
     """A double data rate I/O buffer component.
 
-    This buffer is only available on platforms that support double data rate I/O.
+    This buffer is available on platforms that support double data rate I/O, and can be used
+    with a :class:`SimulationPort` in simulation.
 
     The following diagram defines the timing relationship between the underlying core I/O value
     (for differential ports, the core I/O value of the true half) and the :py:`i`, :py:`o`, and
@@ -885,11 +886,11 @@ class DDRBuffer(wiring.Component):
 
         This limitation may be lifted in the future.
 
-    .. warning::
-
-        Double data rate I/O buffers are not compatible with :class:`SimulationPort`.
-
-        This limitation may be lifted in the future.
+    When used with :class:`SimulationPort`, a portable edge-accurate DDR model is used. It
+    preserves the rising/falling sample order and per-bit :py:`invert` polarity, and models the
+    one-cycle realignment latency of the input pair. Platform-specific pipelines and output
+    phase details may still differ; the platform overrides above remain the authoritative
+    synthesis behavior.
 
     Parameters
     ----------
@@ -1004,9 +1005,227 @@ class DDRBuffer(wiring.Component):
             return platform.get_io_buffer(self)
 
         if isinstance(self._port, SimulationPort):
-            raise NotImplementedError(f"DDR buffers are not supported in simulation") # :nocov:
+            return self._elaborate_simulation()
 
         raise NotImplementedError(f"DDR buffers are not supported on {platform!r}") # :nocov:
+
+    def _elaborate_simulation(self):
+        """Build a portable, edge-accurate DDR model for :class:`SimulationPort`.
+
+        The model follows the edge convention used by the platform DDR buffers: ``i[0]`` and
+        ``o[0]`` belong to the rising clock edge, and ``i[1]`` and ``o[1]`` belong to the falling
+        clock edge. Both input samples are presented together on the rising edge, matching the
+        one-cycle realignment of a same-edge-pipelined hardware DDR input register.
+
+        All state is bounded by the port width: only the two captured edge values and their
+        registered copies are retained. No history of previous beats is kept.
+        """
+        m = Module()
+        port = self._port
+        width = len(port)
+        invert_mask = sum(int(inverted) << bit for bit, inverted in enumerate(port.invert))
+
+        needs_input = self.direction is not Direction.Output
+        needs_output = self.direction is not Direction.Input
+
+        falling_domains = {}
+
+        def add_falling_domain(base):
+            name = f"{base}__ddr_falling"
+            if name not in falling_domains:
+                domain = ClockDomain(name, clk_edge="neg", reset_less=True)
+                m.domains += domain
+                m.d.comb += domain.clk.eq(ClockSignal(base))
+                falling_domains[name] = domain
+            return name
+
+        input_falling = add_falling_domain(self.i_domain) if needs_input else None
+        output_falling = add_falling_domain(self.o_domain) if needs_output else None
+
+        if needs_output:
+            oe_ff = Signal(init=int(self.direction is Direction.Output))
+            rise_ff = Signal(width, reset_less=True)
+            fall_hold = Signal(width, reset_less=True)
+            fall_ff = Signal(width, reset_less=True)
+            oe_changed = Signal()
+
+            m.d[self.o_domain] += [
+                oe_ff.eq(self.oe),
+                rise_ff.eq(self.o[0] ^ invert_mask),
+                fall_hold.eq(self.o[1] ^ invert_mask),
+            ]
+            m.d[output_falling] += fall_ff.eq(fall_hold)
+
+            m.d.comb += [
+                port.oe.eq(oe_ff.replicate(width)),
+                port.o.eq(Mux(ClockSignal(self.o_domain), rise_ff, fall_ff)),
+                oe_changed.eq(self.oe != oe_ff),
+            ]
+
+        if needs_input:
+            rise_capture = Signal(width, reset_less=True)
+            fall_capture = Signal(width, reset_less=True)
+            rise_sample = Signal(width, reset_less=True)
+            fall_sample = Signal(width, reset_less=True)
+
+            rise_value = port.i
+            fall_value = port.i
+            if self.direction is Direction.Bidir:
+                # A simulation port has separate input and output wires rather than a single
+                # tristate line. Mirror the combinational loopback performed by `Buffer` so
+                # that a bidirectional port observes the value it drives when `oe` is asserted.
+                if self.i_domain == self.o_domain:
+                    rise_value = Mux(self.oe, self.o[0] ^ invert_mask, port.i)
+                    fall_value = Mux(oe_ff, fall_hold, port.i)
+                else:
+                    rise_value = Mux(port.oe, port.o, port.i)
+                    fall_value = rise_value
+
+            m.d[self.i_domain] += rise_capture.eq(rise_value)
+            m.d[input_falling] += fall_capture.eq(fall_value)
+            # Present both halves to the fabric together, as a same-edge-pipelined DDR input
+            # primitive does. The pair is captured from the two preceding clock edges.
+            if self.direction is Direction.Bidir and self.i_domain == self.o_domain:
+                # Do not combine one half sampled before a direction change with one half
+                # sampled after it. Keep the previous complete pair until a full cycle has
+                # been observed in the new direction.
+                with m.If(~oe_changed):
+                    m.d[self.i_domain] += [
+                        rise_sample.eq(rise_capture),
+                        fall_sample.eq(fall_capture),
+                    ]
+            else:
+                m.d[self.i_domain] += [
+                    rise_sample.eq(rise_capture),
+                    fall_sample.eq(fall_capture),
+                ]
+            m.d.comb += [
+                self.i[0].eq(rise_sample ^ invert_mask),
+                self.i[1].eq(fall_sample ^ invert_mask),
+            ]
+
+        return m
+
+
+class DDRSampleState:
+    """Qualification states reported by :class:`DDRSampleObserver`.
+
+    The values are stable constants written to the observer's :py:`state` output.
+    """
+
+    #: No edge of the current beat is valid.
+    EMPTY = 0
+    #: Exactly one edge of the current beat is valid.
+    PARTIAL = 1
+    #: Both edges of the current beat are valid.
+    COMPLETE = 2
+    #: No new beat is being offered; the previously published pair is retained.
+    IDLE = 3
+    #: The interface is currently in its output direction, so input samples are unavailable.
+    DIRECTION = 4
+    #: The physical pair has not formed a valid differential state.
+    DIFFERENTIAL = 5
+
+
+class DDRSampleObserver(wiring.Component):
+    """Qualify and retain an ordered DDR sample pair.
+
+    A :class:`DDRBuffer` presents the rising-edge sample in slot 0 and the falling-edge sample
+    in slot 1. A packed word alone cannot show which half of a beat was absent, and two equal
+    adjacent samples look the same as a single retained sample. This component keeps the edge,
+    lane, availability, and validity information separate while retaining only the most recent
+    pair.
+
+    All inputs are sampled together in :py:`domain`. Invalid direction or differential state has
+    priority over edge qualification and clears :py:`available`; an idle beat keeps the last
+    published pair and mask unchanged. A new beat with a clear edge slot publishes zero in that
+    slot and clears its availability bit.
+
+    Parameters
+    ----------
+    width : :class:`int`
+        Number of independent data lanes in the DDR interface.
+    domain : :class:`str`
+        Clock domain used for the observer registers. Defaults to :py:`"sync"`.
+
+    Members
+    -------
+    pair : :py:`In(data.ArrayLayout(width, 2))`
+        Ordered DDR pair, normally connected to :py:`DDRBuffer.i`.
+    edge_valid : :py:`In(2, init=0b11)`
+        Per-edge validity mask. Bit 0 qualifies the rising-edge slot and bit 1 qualifies the
+        falling-edge slot.
+    input_enabled : :py:`In(1, init=1)`
+        Whether the current interface direction permits reception.
+    differential_valid : :py:`In(1, init=1)`
+        Whether the physical pair currently forms a complete differential state.
+    beat_valid : :py:`In(1, init=1)`
+        Whether :py:`pair` is a new beat. When low, the previous result is retained.
+    sample : :py:`Out(data.ArrayLayout(width, 2))`
+        Qualified ordered pair. Slots whose availability bit is clear read as zero.
+    available : :py:`Out(2)`
+        Per-edge availability mask for :py:`sample`.
+    state : :py:`Out(3)`
+        One of the :class:`DDRSampleState` constants.
+    """
+    def __init__(self, width, *, domain="sync"):
+        if not isinstance(width, int) or width < 0:
+            raise TypeError(f"Width must be a non-negative integer, not {width!r}")
+        if not isinstance(domain, str):
+            raise TypeError(f"Domain must be a string, not {domain!r}")
+        self._width = width
+        self._domain = domain
+        super().__init__({
+            "pair":               wiring.In(data.ArrayLayout(width, 2)),
+            "edge_valid":         wiring.In(2, init=0b11),
+            "input_enabled":      wiring.In(1, init=1),
+            "differential_valid": wiring.In(1, init=1),
+            "beat_valid":         wiring.In(1, init=1),
+            "sample":             wiring.Out(data.ArrayLayout(width, 2)),
+            "available":          wiring.Out(2, init=0),
+            "state":              wiring.Out(3, init=DDRSampleState.EMPTY),
+        })
+
+    @property
+    def width(self):
+        return self._width
+
+    @property
+    def domain(self):
+        return self._domain
+
+    def elaborate(self, platform):
+        m = Module()
+        mask = self.edge_valid & 0b11
+
+        with m.If(~self.input_enabled):
+            m.d[self._domain] += [
+                self.available.eq(0),
+                self.state.eq(DDRSampleState.DIRECTION),
+            ]
+        with m.Elif(~self.differential_valid):
+            m.d[self._domain] += [
+                self.available.eq(0),
+                self.state.eq(DDRSampleState.DIFFERENTIAL),
+            ]
+        with m.Elif(~self.beat_valid):
+            m.d[self._domain] += self.state.eq(DDRSampleState.IDLE)
+        with m.Else():
+            m.d[self._domain] += self.available.eq(mask)
+            for edge in range(2):
+                with m.If(mask[edge]):
+                    m.d[self._domain] += self.sample[edge].eq(self.pair[edge])
+                with m.Else():
+                    m.d[self._domain] += self.sample[edge].eq(0)
+
+            with m.If(mask == 0b11):
+                m.d[self._domain] += self.state.eq(DDRSampleState.COMPLETE)
+            with m.Elif(mask != 0):
+                m.d[self._domain] += self.state.eq(DDRSampleState.PARTIAL)
+            with m.Else():
+                m.d[self._domain] += self.state.eq(DDRSampleState.EMPTY)
+
+        return m
 
 
 class Pin(wiring.PureInterface):
