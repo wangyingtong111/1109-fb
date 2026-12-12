@@ -121,7 +121,10 @@ NOTES = {
         "([Lattice ECP5 DCU](#ecp5-controls)). The `sci_reconfig_` registers",
         "are always present: they give software byte access to the SCI configuration registers",
         "of the DCU (`sel` 0 for the channel, 1 for the dual), and `pause` stops the hardware",
-        "reconfiguration sequence while software uses them.",
+        "reconfiguration sequence while software uses them. The `rx_settings_` registers are one",
+        "bank per channel for the receive profile in force, the candidate waiting and the range",
+        "([Receive settings](#ecp5-rx-settings)); `state` reports the last outcome and counts the",
+        "profiles applied and the reports ignored.",
     ],
     "serdes_gtr12": [
         "The GTR12 wrapper has no `add_controls()`: `add_status_csr()` adds `status` and",

@@ -18,7 +18,7 @@ The common interface of all wrappers is in [SerDes wrapper architecture](#serdes
 | Line coding | 8b/10b in the fabric, DCU in raw 10-bit mode |
 | Comma alignment | Fabric (OOB and 40-bit modes); DCU state machine enabled in the default mode, not validated |
 | Test patterns | Square wave, fixed pattern, PRBS7/15/31 |
-| Runtime controls | Enables, TX inhibit, PRBS, loopback (four modes), raw register access (SCI) |
+| Runtime controls | Enables, TX inhibit, PRBS, loopback (four modes), raw register access (SCI), receive settings bank |
 | Not provided | Swing and de-emphasis registers, runtime polarity registers |
 
 The hardware status of the family is in the [status table](#intro-status) of the introduction.
@@ -307,6 +307,46 @@ does for its receive settings. The soft PHY of LitePCIe sets the PCI Express mod
 receiver detection ports and its analog attributes this way (`litepcie/phy/soft/serdes/ecp5.py`),
 as it does on the Xilinx wrappers: the wrapper has no PCI Express option.
 
+## Receive settings {#ecp5-rx-settings}
+
+The CDR maximum rate of the channel (`CHX_CDR_MAX_RATE`) bounds the line rate the receiver locks
+to: 1.25 Gbps for SGMII, 2.5 Gbps for PCIe Gen1, 5 Gbps for PCIe Gen2 and USB 3. Two instances
+generated for two boards therefore keep two different values, and the value written later in the
+`serdes_params` dictionary does not change the `DCUA` instance of a design already finalized. A
+receiver that reads the dictionary reports a change the channel does not run.
+
+Each wrapper adds one receive settings bank per channel, `rx_settings`, to report the value the
+channel actually runs and the candidate software is asking for:
+
+| Signal | Role |
+|-----------------------|--------------------------------------------------------|
+| `applied` | CDR maximum rate in force, from the DCU instance (10 Mbps units) |
+| `pending` | Candidate saved by the last request, not in force yet (0: none) |
+| `range` | Lowest line rate of the targets and profile in force |
+| `settling` | 1 while the channel re-settles after a programming report |
+| `waiting` | 1 while a candidate waits for a programming report |
+
+A profile is the rate in 10 Mbps units: 125 for 1.25 Gbps, 250 for 2.5 Gbps, 500 for 5 Gbps. The
+reset value of `applied` is the `CHX_CDR_MAX_RATE` of the `DCUA` instance. The range in force runs
+from 125, the lowest line rate the ECP5 targets configure, to the profile in force. A request is
+accepted up to `profile_max`, the highest profile the channel accepts: the instance value, at most
+the 500 of the DCU.
+
+Software writes `candidate` and then any value to `request`. The outcome is readable on the next
+`sys` cycle: `rejected` when the candidate is out of the range, `pending` cleared when it is
+already in force, and `waiting` otherwise. A rejected candidate stays in `pending` and the profile
+in force does not move.
+
+The integration programs the channel and reports the result on the signals the bank exports,
+`program` (pulse), `program_profile` and `program_seq`. The bank only accepts a report that
+carries the sequence number of the current request and names the candidate waiting; a report of an
+earlier request is counted in `stale` and cannot complete the current one. After an accepted
+report the channel re-settles for `settle` cycles: `applied` and the range keep the previous
+profile until the end of that time, so data received meanwhile belongs to the profile shown.
+
+A design that leaves the report signals at zero, as a fixed board bench does, never changes the
+profile in force: the bank then only reports the DCU instance configuration.
+
 ## Control registers {#ecp5-controls}
 
 `add_controls()` adds the base, PRBS and loopback registers of the common interface, and
@@ -369,6 +409,7 @@ manual of LitePCIe.
 | `SerDesECP5RXGearbox` | 20 to 40 bits, 40-bit mode |
 | `SerDesECP5SCI` | SCI port driver |
 | `SerDesECP5SCIReconfig` | SCI loop and software access registers |
+| `SerDesECP5RXSettings` | Receive settings bank, one per channel |
 
 All are in `liteiclink/serdes/serdes_ecp5.py`. The bench targets are `bench/serdes/ecpix5.py` and
 `bench/serdes/versa_ecp5.py`; the unit tests are in `test/test_serdes_ecp5.py`.

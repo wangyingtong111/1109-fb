@@ -17,7 +17,8 @@ from litex.soc.cores.code_8b10b import Encoder, Decoder
 
 from liteiclink.serdes.serdes_ecp5 import SerDesECP5PLL, SerDesECP5, SerDesECP5WordAligner
 from liteiclink.serdes.serdes_ecp5 import SerDesECP5TXGearbox, SerDesECP5RXGearbox
-from liteiclink.serdes.serdes_ecp5 import SerDesECP5SymbolAligner
+from liteiclink.serdes.serdes_ecp5 import SerDesECP5SymbolAligner, SerDesECP5RXSettings
+from liteiclink.serdes.serdes_ecp5 import rx_profile_from_params, RX_PROFILE_MIN
 
 
 class TestSerDesECP5(unittest.TestCase):
@@ -242,6 +243,375 @@ class TestSerDesECP540Bit(unittest.TestCase):
         for offset in range(40):
             with self.subTest(offset=offset):
                 self.check_rx_offset(offset)
+
+
+# Receive Settings ---------------------------------------------------------------------------------
+
+class TestSerDesECP5RXSettings(unittest.TestCase):
+    @staticmethod
+    def settings(**kwargs):
+        return SerDesECP5RXSettings(**kwargs)
+
+    @staticmethod
+    def request(dut, profile):
+        # A software request: `candidate` then the `request` strobe.
+        yield dut._candidate.storage.eq(profile)
+        yield dut._request.wr_stb.eq(1)
+        yield
+        yield dut._request.wr_stb.eq(0)
+        yield
+
+    @staticmethod
+    def report(dut, profile, seq):
+        # A programming report of the integration.
+        yield dut.apply_profile.eq(profile)
+        yield dut.apply_seq.eq(seq)
+        yield dut.apply.eq(1)
+        yield
+        yield dut.apply.eq(0)
+        yield
+
+    def test_profile_from_params(self):
+        # The attribute of the DCU instance gives the profile in force, in 10 Mbps units.
+        for value, profile in [("1.25", 125), ("2.5", 250), ("5.0", 500), ("1.0", 100), (2.5, 250)]:
+            with self.subTest(value=value):
+                self.assertEqual(rx_profile_from_params(value), profile)
+        # Unreadable values keep the default.
+        self.assertEqual(rx_profile_from_params("TBD"), 500)
+        self.assertEqual(rx_profile_from_params(None, default=250), 250)
+
+    def test_instance_profile_wins_over_dictionary(self):
+        # The probe of the task: two instances generated with 1.25 and 2.5, then a "1.0" candidate in
+        # the dictionary: the profile in force reports the generated value of each instance.
+        observations = []
+        for rate in ["1.25", "2.5"]:
+            serdes = TestSerDesECP5.serdes(with_oob=True, data_width=40)
+            serdes.serdes_params["p_CHX_CDR_MAX_RATE"] = rate
+            serdes.finalize()
+            applied = serdes.rx_settings.applied.reset.value
+            serdes.serdes_params["p_CHX_CDR_MAX_RATE"] = "1.0"
+            observations.append((applied, serdes.rx_settings.applied.reset.value))
+        self.assertEqual(observations, [(125, 125), (250, 250)])
+
+    def test_wrapper_settings_follow_the_instance(self):
+        # The wrapper builds one bank per channel, from the DCU instance: same profile in force and
+        # range, position of the channel reported, nothing in flight after reset.
+        serdes = TestSerDesECP5.serdes()
+        serdes.serdes_params["p_CHX_CDR_MAX_RATE"] = "2.5"
+        serdes.do_finalize = lambda: None # No DCUA instance in simulation.
+        bank  = serdes.rx_settings
+        values = {}
+        def generator():
+            for _ in range(2):
+                yield
+            values.update(
+                applied = (yield bank.applied),
+                pending = (yield bank.pending),
+                rmin    = (yield bank._range.fields.min),
+                rmax    = (yield bank._range.fields.max),
+                busy    = (yield bank.busy),
+                dual    = (yield bank._port.fields.dual),
+                channel = (yield bank._port.fields.channel),
+            )
+        run_simulation(serdes, generator(),
+            clocks={cd: 10 for cd in ["sys", "tx", "rx", "tx_full", "rx_full"]})
+        self.assertEqual(values, dict(applied=500, pending=0, rmin=125, rmax=500,
+                                      busy=0, dual=0, channel=0))
+
+    def test_wrapper_programs_the_channel_on_report(self):
+        # The bank asks the integration to program the channel, then applies the profile after the
+        # re-settling time; the request and report ports are exported by the wrapper.
+        serdes = TestSerDesECP5.serdes()
+        serdes.do_finalize = lambda: None # No DCUA instance in simulation.
+        bank   = serdes.rx_settings
+        rows   = []
+        def generator():
+            yield
+            # Candidate.
+            yield from self.request(bank, 125)
+            seq = (yield bank.seq)
+            # The integration reports that it programmed the channel.
+            yield from self.report(bank, 125, seq)
+            # Programming request, one pulse, and the candidate that goes with it.
+            rows.append(((yield serdes.rx_settings_program),
+                         (yield serdes.rx_settings_program_profile),
+                         (yield serdes.rx_settings_program_seq)))
+            yield
+            for _ in range(2):
+                rows.append(((yield bank.applied), (yield bank.pending), (yield bank.settling)))
+                yield
+            for _ in range(5):
+                yield
+            rows.append(((yield bank.applied), (yield bank.pending), (yield bank.changes)))
+        run_simulation(serdes, generator(),
+            clocks={cd: 10 for cd in ["sys", "tx", "rx", "tx_full", "rx_full"]})
+        self.assertEqual(rows[0], (1, 125, 1))
+        # Re-settling: the request pulse is over and the profile in force is still the instance one.
+        self.assertEqual(rows[1], (500, 125, 1))
+        self.assertEqual(rows[2], (500, 125, 1))
+        # Settled: the candidate is in force.
+        self.assertEqual(rows[3], (125, 0, 1))
+
+    def test_wrapper_does_not_program_without_report(self):
+        # A fixed board design that leaves the report ports at zero keeps the DCU instance profile:
+        # no request reaches the programming outputs.
+        serdes = TestSerDesECP5.serdes()
+        serdes.do_finalize = lambda: None # No DCUA instance in simulation.
+        bank   = serdes.rx_settings
+        rows   = []
+        def generator():
+            yield
+            for _ in range(8):
+                rows.append(((yield serdes.rx_settings_program), (yield bank.applied),
+                             (yield bank.pending), (yield bank.busy)))
+                yield
+        run_simulation(serdes, generator(),
+            clocks={cd: 10 for cd in ["sys", "tx", "rx", "tx_full", "rx_full"]})
+        self.assertTrue(all(row == (0, 500, 0, 0) for row in rows))
+
+    def test_wrapper_bank_profile_from_instance(self):
+        # Once finalized, the bank of the wrapper reports the profile and the range of the DCU
+        # instance, and not the value later written in the dictionary.
+        serdes = TestSerDesECP5.serdes(with_oob=True, data_width=40)
+        serdes.serdes_params["p_CHX_CDR_MAX_RATE"] = "1.25"
+        serdes.finalize()
+        self.assertEqual(serdes.rx_settings.applied.reset.value,     125)
+        self.assertEqual(serdes.rx_settings.range_max.reset.value,   125)
+        self.assertEqual(serdes.rx_settings.profile_max.reset.value, 125)
+        serdes.serdes_params["p_CHX_CDR_MAX_RATE"] = "1.0"
+        self.assertEqual(serdes.rx_settings.applied.reset.value, 125)
+
+    def test_wrapper_keeps_the_legacy_interface(self):
+        # The fixed board configuration keeps its interface: the DCU instance parameters and the
+        # existing attributes are unchanged by the settings bank.
+        serdes = TestSerDesECP5.serdes(with_oob=True, data_width=40)
+        serdes.serdes_params["p_CHX_CDR_MAX_RATE"] = "2.5"
+        serdes.finalize()
+        items = {item.name: item.value for item in serdes.dcu0.items if hasattr(item, "value")}
+        self.assertEqual(items["CH0_CDR_MAX_RATE"], "2.5")
+        self.assertTrue(hasattr(serdes, "sci_reconfig"))
+        self.assertTrue(hasattr(serdes, "tx_ready"))
+        self.assertTrue(hasattr(serdes, "rx_ready"))
+
+    def test_range_in_force(self):
+        # The range in force follows the profile in force: same minimum, applied profile as maximum,
+        # and whatever the instance accepts as the highest accepted profile.
+        dut = self.settings(profile=250, min_rate=RX_PROFILE_MIN, max_rate=500)
+        values = {}
+        def generator():
+            for _ in range(2):
+                yield
+            values.update(
+                rmin    = (yield dut._range.fields.min),
+                rmax    = (yield dut._range.fields.max),
+                applied = (yield dut._applied.status),
+                pmax    = (yield dut.profile_max),
+                port    = (yield dut._port.fields.dual),
+            )
+        run_simulation(dut, generator())
+        self.assertEqual(values, dict(rmin=125, rmax=250, applied=250, pmax=500, port=0))
+
+    def test_range_follows_applied_profile(self):
+        # Once the candidate is applied, the maximum of the range in force is the new profile.
+        dut = self.settings(profile=250, min_rate=125, max_rate=500, settle=2)
+        rows = []
+        def generator():
+            yield
+            yield from self.request(dut, 125)
+            seq = (yield dut.seq)
+            yield from self.report(dut, 125, seq)
+            for _ in range(4):
+                yield
+            rows.append(((yield dut._range.fields.max), (yield dut._applied.status)))
+        run_simulation(dut, generator())
+        self.assertEqual(rows, [(125, 125)])
+
+    def test_request_waiting_apply(self):
+        dut = self.settings(profile=250, settle=3)
+        rows = []
+        def generator():
+            yield
+            # Candidate accepted, waiting for the programming report.
+            yield from self.request(dut, 125)
+            for _ in range(2):
+                rows.append(((yield dut.applied), (yield dut.pending), (yield dut.waiting),
+                             (yield dut.busy), (yield dut._applied.status)))
+                yield
+            seq = (yield dut.seq)
+            # Report of this request: the channel re-settles, the previous profile stays in force.
+            yield from self.report(dut, 125, seq)
+            for _ in range(2):
+                rows.append(((yield dut.applied), (yield dut.pending), (yield dut.settling),
+                             (yield dut.busy), (yield dut._applied.status)))
+                yield
+            # End of the re-settling time: the candidate becomes the profile in force.
+            for _ in range(5):
+                yield
+            rows.append(((yield dut.applied), (yield dut.pending), (yield dut.settling),
+                         (yield dut.busy), (yield dut._applied.status)))
+            rows.append(((yield dut.changes), (yield dut.profile_max)))
+        run_simulation(dut, generator())
+        # Waiting: profile in force untouched.
+        for row in rows[:2]:
+            self.assertEqual(row, (250, 125, 1, 1, 250))
+        # Re-settling: still the previous profile, still busy.
+        for row in rows[2:4]:
+            self.assertEqual(row, (250, 125, 1, 1, 250))
+        # Settled: the candidate is in force, nothing waits.
+        self.assertEqual(rows[4], (125, 0, 0, 0, 125))
+        self.assertEqual(rows[5], (1, 500))
+
+    def test_rejected_candidate_keeps_profile(self):
+        # Out of the range accepted by the channel: the candidate stays readable in `pending`, the
+        # profile in force does not move.
+        dut = self.settings(profile=250, min_rate=125, max_rate=400)
+        rows = []
+        def generator():
+            yield
+            for profile in [100, 450, 0]:
+                yield from self.request(dut, profile)
+                rows.append(((yield dut.applied), (yield dut.pending), (yield dut.waiting),
+                             (yield dut.rejected)))
+        run_simulation(dut, generator())
+        self.assertEqual(rows, [
+            (250, 100, 0, 1),
+            (250, 450, 0, 1),
+            (250,   0, 0, 1),
+        ])
+
+    def test_candidate_equal_to_profile_needs_nothing(self):
+        dut = self.settings(profile=250)
+        rows = []
+        def generator():
+            yield
+            yield from self.request(dut, 250)
+            rows.append(((yield dut.applied), (yield dut.pending), (yield dut.waiting),
+                         (yield dut.rejected), (yield dut.busy)))
+        run_simulation(dut, generator())
+        self.assertEqual(rows, [(250, 0, 0, 0, 0)])
+
+    def test_late_report_does_not_complete_current_request(self):
+        dut = self.settings(profile=250, settle=2)
+        rows = []
+        def generator():
+            yield
+            yield from self.request(dut, 125)
+            old_seq = (yield dut.seq)
+            # A newer candidate is requested before the report of the previous one arrives.
+            yield from self.request(dut, 500)
+            new_seq = (yield dut.seq)
+            # The report of the first request arrives late: it is counted, not applied.
+            yield from self.report(dut, 125, old_seq)
+            rows.append(((yield dut.applied), (yield dut.pending), (yield dut.waiting),
+                         (yield dut.stale), (yield dut.changes)))
+            # The report of the current request applies.
+            yield from self.report(dut, 500, new_seq)
+            for _ in range(4):
+                yield
+            rows.append(((yield dut.applied), (yield dut.pending), (yield dut.waiting),
+                         (yield dut.stale), (yield dut.changes)))
+        run_simulation(dut, generator())
+        self.assertEqual(rows[0], (250, 500, 1, 1, 0))
+        self.assertEqual(rows[1], (500, 0, 0, 1, 1))
+
+    def test_report_of_another_profile_is_stale(self):
+        dut = self.settings(profile=250, settle=2)
+        rows = []
+        def generator():
+            yield
+            yield from self.request(dut, 125)
+            seq = (yield dut.seq)
+            yield from self.report(dut, 500, seq)
+            rows.append(((yield dut.applied), (yield dut.pending), (yield dut.waiting),
+                         (yield dut.settling), (yield dut.stale)))
+        run_simulation(dut, generator())
+        self.assertEqual(rows, [(250, 125, 1, 0, 1)])
+
+    def test_reads_do_not_change_state(self):
+        # Reads of the bank do not advance the re-settling time, complete the candidate or touch
+        # the profile in force; a stalled request stays waiting.
+        dut = self.settings(profile=250, settle=2)
+        rows = []
+        def generator():
+            yield
+            yield from self.request(dut, 125)
+            before = ((yield dut.applied), (yield dut.pending), (yield dut.waiting),
+                      (yield dut.settling), (yield dut.changes))
+            for _ in range(4):
+                yield dut._applied.rd_stb.eq(1)
+                yield dut._pending.rd_stb.eq(1)
+                yield dut._range.rd_stb.eq(1)
+                yield dut._state.rd_stb.eq(1)
+                yield
+                yield dut._applied.rd_stb.eq(0)
+                yield dut._pending.rd_stb.eq(0)
+                yield dut._range.rd_stb.eq(0)
+                yield dut._state.rd_stb.eq(0)
+                yield
+            rows.append(before)
+            rows.append(((yield dut.applied), (yield dut.pending), (yield dut.waiting),
+                         (yield dut.settling), (yield dut.changes)))
+        run_simulation(dut, generator())
+        self.assertEqual(rows[0], (250, 125, 1, 0, 0))
+        self.assertEqual(rows[0], rows[1])
+
+    def test_outcome_visible_in_three_cycles(self):
+        # The outcome of a request (rejected, waiting) is readable at most three `sys` cycles after
+        # a legal update of the register interface.
+        dut = self.settings(profile=250, max_rate=400)
+        rows = {}
+        def generator():
+            yield
+            for profile in [125, 450]:
+                yield dut._candidate.storage.eq(profile)
+                yield dut._request.wr_stb.eq(1)
+                yield
+                yield dut._request.wr_stb.eq(0)
+                for cycle in range(3):
+                    yield
+                    rows[(profile, cycle)] = ((yield dut.waiting), (yield dut.rejected))
+        run_simulation(dut, generator())
+        for profile, waiting, rejected in [(125, 1, 0), (450, 0, 1)]:
+            for cycle in range(3):
+                self.assertEqual(rows[(profile, cycle)], (waiting, rejected))
+
+    def test_channels_are_independent(self):
+        # Two banks (two physical channels) with the same profile: a change on one leaves the other
+        # on its own profile.
+        class Pair(LiteXModule):
+            def __init__(self):
+                self.left  = SerDesECP5RXSettings(profile=250, dual=0, channel=0, settle=2)
+                self.right = SerDesECP5RXSettings(profile=250, dual=1, channel=1, settle=2)
+        dut = Pair()
+        left, right = dut.left, dut.right
+        rows = []
+        def generator():
+            yield
+            yield from self.request(left, 125)
+            seq = (yield left.seq)
+            yield from self.report(left, 125, seq)
+            for _ in range(3):
+                yield
+            rows.append(((yield left.applied), (yield right.applied), (yield right.pending),
+                         (yield right.waiting), (yield right._port.fields.dual),
+                         (yield right._port.fields.channel)))
+        run_simulation(dut, generator())
+        self.assertEqual(rows, [(125, 250, 0, 0, 1, 1)])
+
+    def test_no_throughput_change_without_request(self):
+        # No request: the profile in force stays the generated one and nothing is busy, whatever the
+        # number of reads, so the datapath is not disturbed.
+        dut = self.settings(profile=125, settle=2)
+        rows = []
+        def generator():
+            for _ in range(16):
+                yield dut._state.rd_stb.eq(1)
+                yield
+                yield dut._state.rd_stb.eq(0)
+                yield
+                rows.append(((yield dut.applied), (yield dut.busy), (yield dut.changes)))
+        run_simulation(dut, generator())
+        self.assertTrue(all(row == (125, 0, 0) for row in rows))
 
 
 if __name__ == "__main__":

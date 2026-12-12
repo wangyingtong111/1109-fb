@@ -541,6 +541,169 @@ class SerDesECP5SCIReconfig(LiteXModule):
         self.sync += last_fsm_state.eq(fsm.state)
         self.comb += first.eq(fsm.state != last_fsm_state)
 
+# ECP5 SerDes Receive Settings ---------------------------------------------------------------------
+
+# Receive profiles are the CDR maximum rates of the DCU in units of 10 Mbps: 125 for the 1.25 Gbps
+# of SGMII and 250 for the 2.5 Gbps of PCIe Gen1, two of the rates the bench targets configure
+# (bench/serdes/ecpix5.py, bench/serdes/versa_ecp5.py); 500 for the 5 Gbps of PCIe Gen2/USB3.
+RX_PROFILE_MIN = 125 # 1.25 Gbps: lowest line rate the ECP5 targets configure.
+RX_PROFILE_MAX = 500 # 5 Gbps: highest line rate of the DCU (D_TX_MAX_RATE and CHX_CDR_MAX_RATE).
+
+def rx_profile_from_params(value, default=RX_PROFILE_MAX):
+    """Profile (10 Mbps units) of a `CHX_CDR_MAX_RATE` attribute value, as in the DCU parameters:
+    "2.5" for 250, "1.25" for 125, "1.0" for 100. Unreadable values keep `default`."""
+    try:
+        profile = int(round(float(value)*100))
+    except (TypeError, ValueError):
+        return default
+    return min(max(profile, 0), 2**9 - 1)
+
+class SerDesECP5RXSettings(LiteXModule):
+    """Receive settings bank of one DCU channel: profile in force, candidate waiting, range in force.
+
+    A profile is the CDR maximum rate of the channel in 10 Mbps units: the value of the
+    `CHX_CDR_MAX_RATE` attribute of the DCU instance, which fixes the highest line rate the
+    receiver locks to. The bank reports, for one physical channel:
+
+    - the profile in force (`applied`), whose reset value is the attribute of the instance, not
+      the `serdes_params` dictionary, which software can rewrite after the design is finalized
+      without changing the instance;
+    - the candidate written by software (`pending`), kept apart from the profile in force;
+    - the receive range in force, `range`: its `min` is the lowest line rate the ECP5 targets
+      configure and its `max` the profile in force. `profile_max` is the highest profile the
+      channel accepts, which bounds a request.
+
+    A request is accepted in `sys` and its outcome is readable on the next cycle: `rejected` when
+    the candidate is outside the range, `pending` cleared when it is the profile in force, and
+    `waiting` otherwise. The profile in force only changes on a programming report carrying the
+    sequence number of the current request (`apply`, `apply_profile`, `apply_seq`), followed by
+    the re-settling time (`settle`). Until the end of that time `busy` is set and `applied` keeps
+    the previous profile, so data received meanwhile is not attributed to the candidate. A report
+    of an earlier request is counted in `stale` and cannot complete the current one; a report that
+    names another profile than the candidate waiting, or arrives without a candidate, is counted
+    there too.
+
+    One bank per wrapper: the state is bound to the `dual`/`channel` position of the channel and
+    two channels keep their own profile, candidate and counters. Reading a register has no effect
+    on the bank or on the channel; the storage is one candidate slot, the counters and the
+    re-settling timer.
+    """
+    def __init__(self, profile=RX_PROFILE_MAX, min_rate=RX_PROFILE_MIN, max_rate=RX_PROFILE_MAX,
+        settle=4, dual=0, channel=0):
+        assert 0 < settle < 2**8
+        assert 0 < min_rate <= max_rate <= 2**9 - 1
+        assert profile <= max_rate
+        assert dual in [0, 1] and channel in [0, 1]
+        self.applied = applied = Signal(9, reset=profile)            # o: Profile in force.
+        self.pending = pending = Signal(9)                           # o: Candidate waiting (0: none).
+        self.range_min   = range_min   = Signal(9, reset=min_rate)   # o: Range in force, minimum.
+        self.range_max   = range_max   = Signal(9, reset=profile)    # o: Range in force, maximum.
+        self.profile_max = profile_max = Signal(9, reset=max_rate)   # o: Highest profile accepted.
+        self.waiting   = Signal()                                    # o: Candidate waiting.
+        self.settling  = Signal()                                    # o: Channel re-settling.
+        self.rejected  = Signal()                                    # o: Last candidate outside the range.
+        self.busy      = busy = Signal()                             # o: Candidate in flight.
+        self.changes   = Signal(8)                                   # o: Profiles applied.
+        self.stale     = Signal(8)                                   # o: Reports ignored.
+        self.seq       = Signal(8)                                   # o: Sequence of the current request.
+        self.apply         = Signal()                                # i: Programming report (pulse).
+        self.apply_profile = Signal(9)                               # i: Profile programmed.
+        self.apply_seq     = Signal(8)                               # i: Request it served.
+        self.program         = Signal()                              # o: Program the channel (pulse).
+        self.program_profile = Signal(9)                             # o: Profile to program.
+        self.program_seq     = Signal(8)                             # o: Request being programmed.
+
+        # CSRs.
+        self._port = CSRStatus(fields=[
+            CSRField("dual",    size=1, description="DCU (dual channel unit) index of the channel."),
+            CSRField("channel", size=1, description="Channel index in the DCU."),
+        ])
+        self._applied = CSRStatus(9, description="Receive profile in force (CDR maximum rate, 10 Mbps units), from the DCU instance.")
+        self._pending = CSRStatus(9, description="Candidate saved by the last `request`, not in force yet (0: none).")
+        self._range = CSRStatus(fields=[
+            CSRField("min", size=9, description="Lowest line rate the ECP5 targets configure (10 Mbps units)."),
+            CSRField("max", size=9, description="Highest profile the channel accepts (10 Mbps units)."),
+        ])
+        self._candidate = CSRStorage(9, description="Receive profile to request (CDR maximum rate, 10 Mbps units).")
+        self._request   = CSR()
+        self._request.description = "Write strobe: submit `candidate` to this channel."
+        self._state = CSRStatus(fields=[
+            CSRField("waiting",  size=1, description="1: a candidate waits for a programming report."),
+            CSRField("settling", size=1, description="1: programmed, the channel re-settles."),
+            CSRField("rejected", size=1, description="1: the last candidate was outside the range."),
+            CSRField("changes",  size=8, description="Number of profiles applied."),
+            CSRField("stale",    size=8, description="Number of programming reports ignored (late or not matching)."),
+        ])
+        self._settle = CSRStorage(8, reset=settle, description="Re-settling time after a programming report, in `sys` cycles.")
+
+        # # #
+
+        settle_count = Signal(8)
+        in_flight    = Signal(9) # Candidate of the request being programmed.
+        programming  = Signal()   # One-cycle request to the integration's programming sequencer.
+
+        self.comb += [
+            busy.eq(self.waiting | self.settling),
+            self.program_profile.eq(in_flight),
+            self.program.eq(programming),
+            self.program_seq.eq(self.seq),
+            self._port.fields.dual.eq(dual),
+            self._port.fields.channel.eq(channel),
+            self._applied.status.eq(applied),
+            self._pending.status.eq(pending),
+            self._range.fields.min.eq(range_min),
+            self._range.fields.max.eq(range_max),
+            self._state.fields.waiting.eq(self.waiting),
+            self._state.fields.settling.eq(self.settling),
+            self._state.fields.rejected.eq(self.rejected),
+            self._state.fields.changes.eq(self.changes),
+            self._state.fields.stale.eq(self.stale),
+        ]
+
+        # Request: a new candidate supersedes the one in flight (the report of that request becomes
+        # a report of an earlier one) and is classified against the range. The profile in force is
+        # left untouched: a rejected candidate stays visible in `pending`, and a candidate equal to
+        # the profile in force needs nothing.
+        self.sync += [
+            If(self._request.wr_stb,
+                self.seq.eq(self.seq + 1),
+                self.rejected.eq(0),
+                self.waiting.eq(0),
+                self.settling.eq(0),
+                self.pending.eq(self._candidate.storage),
+                If((self._candidate.storage < range_min) | (self._candidate.storage > profile_max),
+                    self.rejected.eq(1),
+                ).Elif(self._candidate.storage == applied,
+                    self.pending.eq(0),
+                ).Else(
+                    self.waiting.eq(1),
+                )
+            ).Elif(self.apply,
+                # Only the report of the current request, for the candidate waiting, counts.
+                If(self.waiting & (self.apply_seq == self.seq) & (self.apply_profile == pending),
+                    self.waiting.eq(0),
+                    self.settling.eq(1),
+                    settle_count.eq(self._settle.storage),
+                    in_flight.eq(pending),
+                    programming.eq(1), # Program the channel now.
+                ).Else(
+                    self.stale.eq(self.stale + 1),
+                )
+            ).Elif(self.settling,
+                # The profile in force stays until the channel has re-settled; the report of the
+                # candidate only reaches it at the end of the re-settling time.
+                If(settle_count == 0,
+                    self.settling.eq(0),
+                    self.applied.eq(in_flight),
+                    self.range_max.eq(in_flight),
+                    self.pending.eq(0),
+                    self.changes.eq(self.changes + 1),
+                ).Else(
+                    settle_count.eq(settle_count - 1),
+                )
+            )
+        ]
+
 # SerdesInit ---------------------------------------------------------------------------------------
 
 class SerdesInit(LiteXModule):
@@ -1222,6 +1385,18 @@ class SerDesECP5(LiteXModule):
             # tx_inhibit always idles the TX output.
             self.serdes_params["i_CHX_FFC_EI_EN"] = (tx_idle & ~self.tx_raw_enable) | tx_inhibit
 
+        # Receive Settings -------------------------------------------------------------------------
+        # Per-channel bank: profile in force (from the DCU instance), candidate waiting and range in
+        # force; the profile in force only follows a reported programming of this channel.
+        self.rx_settings = SerDesECP5RXSettings(dual=dual, channel=channel)
+        # The bank requests a programming of the channel (`program_profile`); the integration
+        # programs it and reports back on `rx_settings.apply` (`apply_profile`, `apply_seq`). The
+        # request and report ports stay at zero when the design does not drive them, so that a
+        # fixed board design keeps its DCU configuration: the bank then only reports it.
+        self.rx_settings_program         = self.rx_settings.program
+        self.rx_settings_program_profile = self.rx_settings.program_profile
+        self.rx_settings_program_seq     = self.rx_settings.program_seq
+
         # TX Datapath and PRBS ---------------------------------------------------------------------
         self.tx_prbs = ClockDomainsRenamer("tx")(PRBSTX(data_width, reverse=True))
         self.comb += self.tx_prbs.config.eq(tx_prbs_config)
@@ -1405,3 +1580,10 @@ class SerDesECP5(LiteXModule):
         self.specials.dcu0 = Instance("DCUA", **serdes_params)
         self.dcu0.attr.add(("LOC", "DCU{}".format(self.dual)))
         self.dcu0.attr.add(("CHAN", "CH{}".format(self.channel)))
+        # Receive settings: the profile in force, the range in force and the highest accepted profile
+        # come from the CDR maximum rate of the DCU instance, not from the serdes_params dictionary,
+        # which software can rewrite after the design is finalized without reaching the instance.
+        profile = rx_profile_from_params(serdes_params["p_CH{}_CDR_MAX_RATE".format(self.channel)])
+        self.rx_settings.applied.reset     = Constant(profile, 9)
+        self.rx_settings.range_max.reset   = Constant(profile, 9)
+        self.rx_settings.profile_max.reset = Constant(profile, 9)

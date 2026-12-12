@@ -239,7 +239,10 @@ mapped to the DCU loopbacks, and `tx_inhibit` puts the TX output in electrical i
 ([Lattice ECP5 DCU](#ecp5-controls)). The `sci_reconfig_` registers
 are always present: they give software byte access to the SCI configuration registers
 of the DCU (`sel` 0 for the channel, 1 for the dual), and `pause` stops the hardware
-reconfiguration sequence while software uses them.
+reconfiguration sequence while software uses them. The `rx_settings_` registers are one
+bank per channel for the receive profile in force, the candidate waiting and the range
+([Receive settings](#ecp5-rx-settings)); `state` reports the last outcome and counts the
+profiles applied and the reports ignored.
 
 Bank `serdes_ecp5`.
 
@@ -253,19 +256,51 @@ Bank `serdes_ecp5`.
 | `sci_reconfig_` `adr` | `0x0014` | 6 | rw | Access address. Reset `0x0`. |
 | `sci_reconfig_` `dat_w` | `0x0018` | 8 | rw | Access Write data. Reset `0x0`. |
 | `sci_reconfig_` `dat_r` | `0x001c` | 8 | ro | Access Read data. |
-| `tx_enable` | `0x0020` | 1 | rw | `0b0`: TX disabled. `0b1`: TX enabled. Reset `0x1`. |
-| `tx_ready` | `0x0024` | 1 | ro | `0b0`: TX not initialized. `0b1`: TX initialized and ready. |
-| `tx_inhibit` | `0x0028` | 1 | rw | `0b0`: Normal operation. `0b1`: TX inhibited. Reset `0x0`. |
-| `tx_produce_` `square_wave` | `0x002c` | 1 | rw | `0b0`: Normal operation. `0b1`: TX square wave generation enabled (linerate observation/checks). Reset `0x0`. |
-| `rx_enable` | `0x0030` | 1 | rw | `0b0`: RX disabled. `0b1`: RX enabled. Reset `0x1`. |
-| `rx_ready` | `0x0034` | 1 | ro | `0b0`: RX not initialized. `0b1`: RX initialized and ready. |
-| `tx_prbs_config` | `0x0038` | 2 | rw | `0b00`: PRBS Disabled. `0b01`: PRBS7 Enabled. `0b10`: PRBS15 Enabled. `0b11`: PRBS31 Enabled. Reset `0x0`. |
-| `rx_prbs_config` | `0x003c` | 3 | rw | See the fields below. Reset `0x0`. |
-| `rx_prbs_errors` | `0x0040` | 32 | ro | RX PRBS errors. |
-| `loopback` | `0x0044` | 3 | rw | Loopback: 0b000: Disabled / 0b001, 0b010: Near-End serial (TX to RX) / 0b100: Far-End serial (RX to TX) / 0b110: Far-End parallel (RX to TX). Reset `0x0`. |
-| `clock_latch` | `0x0048` | 1 | rw | Write to latch TX/RX clock cycles. Reset `0x0`. |
-| `clock_tx_cycles` | `0x004c` | 32 | ro | TX clock cycles. |
-| `clock_rx_cycles` | `0x0050` | 32 | ro | RX clock cycles. |
+| `rx_settings_` `port` | `0x0020` | 2 | ro | See the fields below. |
+| `rx_settings_` `applied` | `0x0024` | 9 | ro | Receive profile in force (CDR maximum rate, 10 Mbps units), from the DCU instance. |
+| `rx_settings_` `pending` | `0x0028` | 9 | ro | Candidate saved by the last `request`, not in force yet (0: none). |
+| `rx_settings_` `range` | `0x002c` | 18 | ro | See the fields below. |
+| `rx_settings_` `candidate` | `0x0030` | 9 | rw | Receive profile to request (CDR maximum rate, 10 Mbps units). Reset `0x0`. |
+| `rx_settings_` `request` | `0x0034` | 1 | wo | Write strobe: submit `candidate` to this channel. |
+| `rx_settings_` `state` | `0x0038` | 19 | ro | See the fields below. |
+| `rx_settings_` `settle` | `0x003c` | 8 | rw | Re-settling time after a programming report, in `sys` cycles. Reset `0x4`. |
+| `tx_enable` | `0x0040` | 1 | rw | `0b0`: TX disabled. `0b1`: TX enabled. Reset `0x1`. |
+| `tx_ready` | `0x0044` | 1 | ro | `0b0`: TX not initialized. `0b1`: TX initialized and ready. |
+| `tx_inhibit` | `0x0048` | 1 | rw | `0b0`: Normal operation. `0b1`: TX inhibited. Reset `0x0`. |
+| `tx_produce_` `square_wave` | `0x004c` | 1 | rw | `0b0`: Normal operation. `0b1`: TX square wave generation enabled (linerate observation/checks). Reset `0x0`. |
+| `rx_enable` | `0x0050` | 1 | rw | `0b0`: RX disabled. `0b1`: RX enabled. Reset `0x1`. |
+| `rx_ready` | `0x0054` | 1 | ro | `0b0`: RX not initialized. `0b1`: RX initialized and ready. |
+| `tx_prbs_config` | `0x0058` | 2 | rw | `0b00`: PRBS Disabled. `0b01`: PRBS7 Enabled. `0b10`: PRBS15 Enabled. `0b11`: PRBS31 Enabled. Reset `0x0`. |
+| `rx_prbs_config` | `0x005c` | 3 | rw | See the fields below. Reset `0x0`. |
+| `rx_prbs_errors` | `0x0060` | 32 | ro | RX PRBS errors. |
+| `loopback` | `0x0064` | 3 | rw | Loopback: 0b000: Disabled / 0b001, 0b010: Near-End serial (TX to RX) / 0b100: Far-End serial (RX to TX) / 0b110: Far-End parallel (RX to TX). Reset `0x0`. |
+| `clock_latch` | `0x0068` | 1 | rw | Write to latch TX/RX clock cycles. Reset `0x0`. |
+| `clock_tx_cycles` | `0x006c` | 32 | ro | TX clock cycles. |
+| `clock_rx_cycles` | `0x0070` | 32 | ro | RX clock cycles. |
+
+Fields of `rx_settings_port`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `dual` | 0 | DCU (dual channel unit) index of the channel. |
+| `channel` | 1 | Channel index in the DCU. |
+
+Fields of `rx_settings_range`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `min` | 8:0 | Lowest line rate the ECP5 targets configure (10 Mbps units). |
+| `max` | 17:9 | Highest profile the channel accepts (10 Mbps units). |
+
+Fields of `rx_settings_state`:
+
+| Field | Bits | Description |
+|------------------------|---------|------------------------------------------------------|
+| `waiting` | 0 | 1: a candidate waits for a programming report. |
+| `settling` | 1 | 1: programmed, the channel re-settles. |
+| `rejected` | 2 | 1: the last candidate was outside the range. |
+| `changes` | 10:3 | Number of profiles applied. |
+| `stale` | 18:11 | Number of programming reports ignored (late or not matching). |
 
 Fields of `rx_prbs_config`:
 

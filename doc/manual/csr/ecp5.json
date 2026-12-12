@@ -77,6 +77,153 @@
     "size": 8
    },
    {
+    "access": "ro",
+    "description": "",
+    "fields": [
+     {
+      "description": "DCU (dual channel unit) index of the channel.",
+      "name": "dual",
+      "offset": 0,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "Channel index in the DCU.",
+      "name": "channel",
+      "offset": 1,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     }
+    ],
+    "name": "rx_settings_port",
+    "offset": 32,
+    "reset": null,
+    "size": 2
+   },
+   {
+    "access": "ro",
+    "description": "Receive profile in force (CDR maximum rate, 10 Mbps units), from the DCU instance.",
+    "fields": [],
+    "name": "rx_settings_applied",
+    "offset": 36,
+    "reset": null,
+    "size": 9
+   },
+   {
+    "access": "ro",
+    "description": "Candidate saved by the last `request`, not in force yet (0: none).",
+    "fields": [],
+    "name": "rx_settings_pending",
+    "offset": 40,
+    "reset": null,
+    "size": 9
+   },
+   {
+    "access": "ro",
+    "description": "",
+    "fields": [
+     {
+      "description": "Lowest line rate the ECP5 targets configure (10 Mbps units).",
+      "name": "min",
+      "offset": 0,
+      "reset": 0,
+      "size": 9,
+      "values": []
+     },
+     {
+      "description": "Highest profile the channel accepts (10 Mbps units).",
+      "name": "max",
+      "offset": 9,
+      "reset": 0,
+      "size": 9,
+      "values": []
+     }
+    ],
+    "name": "rx_settings_range",
+    "offset": 44,
+    "reset": null,
+    "size": 18
+   },
+   {
+    "access": "rw",
+    "description": "Receive profile to request (CDR maximum rate, 10 Mbps units).",
+    "fields": [],
+    "name": "rx_settings_candidate",
+    "offset": 48,
+    "reset": 0,
+    "size": 9
+   },
+   {
+    "access": "wo",
+    "description": "Write strobe: submit `candidate` to this channel.",
+    "fields": [],
+    "name": "rx_settings_request",
+    "offset": 52,
+    "reset": null,
+    "size": 1
+   },
+   {
+    "access": "ro",
+    "description": "",
+    "fields": [
+     {
+      "description": "1: a candidate waits for a programming report.",
+      "name": "waiting",
+      "offset": 0,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "1: programmed, the channel re-settles.",
+      "name": "settling",
+      "offset": 1,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "1: the last candidate was outside the range.",
+      "name": "rejected",
+      "offset": 2,
+      "reset": 0,
+      "size": 1,
+      "values": []
+     },
+     {
+      "description": "Number of profiles applied.",
+      "name": "changes",
+      "offset": 3,
+      "reset": 0,
+      "size": 8,
+      "values": []
+     },
+     {
+      "description": "Number of programming reports ignored (late or not matching).",
+      "name": "stale",
+      "offset": 11,
+      "reset": 0,
+      "size": 8,
+      "values": []
+     }
+    ],
+    "name": "rx_settings_state",
+    "offset": 56,
+    "reset": null,
+    "size": 19
+   },
+   {
+    "access": "rw",
+    "description": "Re-settling time after a programming report, in `sys` cycles.",
+    "fields": [],
+    "name": "rx_settings_settle",
+    "offset": 60,
+    "reset": 4,
+    "size": 8
+   },
+   {
     "access": "rw",
     "description": "",
     "fields": [
@@ -99,7 +246,7 @@
      }
     ],
     "name": "tx_enable",
-    "offset": 32,
+    "offset": 64,
     "reset": 1,
     "size": 1
    },
@@ -126,7 +273,7 @@
      }
     ],
     "name": "tx_ready",
-    "offset": 36,
+    "offset": 68,
     "reset": null,
     "size": 1
    },
@@ -153,7 +300,7 @@
      }
     ],
     "name": "tx_inhibit",
-    "offset": 40,
+    "offset": 72,
     "reset": 0,
     "size": 1
    },
@@ -180,7 +327,7 @@
      }
     ],
     "name": "tx_produce_square_wave",
-    "offset": 44,
+    "offset": 76,
     "reset": 0,
     "size": 1
    },
@@ -207,7 +354,7 @@
      }
     ],
     "name": "rx_enable",
-    "offset": 48,
+    "offset": 80,
     "reset": 1,
     "size": 1
    },
@@ -234,7 +381,7 @@
      }
     ],
     "name": "rx_ready",
-    "offset": 52,
+    "offset": 84,
     "reset": null,
     "size": 1
    },
@@ -269,7 +416,7 @@
      }
     ],
     "name": "tx_prbs_config",
-    "offset": 56,
+    "offset": 88,
     "reset": 0,
     "size": 2
    },
@@ -312,7 +459,7 @@
      }
     ],
     "name": "rx_prbs_config",
-    "offset": 60,
+    "offset": 92,
     "reset": 0,
     "size": 3
    },
@@ -321,7 +468,7 @@
     "description": "RX PRBS errors.",
     "fields": [],
     "name": "rx_prbs_errors",
-    "offset": 64,
+    "offset": 96,
     "reset": null,
     "size": 32
    },
@@ -330,7 +477,7 @@
     "description": "Loopback: 0b000: Disabled / 0b001, 0b010: Near-End serial (TX to RX) / 0b100: Far-End serial (RX to TX) / 0b110: Far-End parallel (RX to TX).",
     "fields": [],
     "name": "loopback",
-    "offset": 68,
+    "offset": 100,
     "reset": 0,
     "size": 3
    },
@@ -339,7 +486,7 @@
     "description": "Write to latch TX/RX clock cycles.",
     "fields": [],
     "name": "clock_latch",
-    "offset": 72,
+    "offset": 104,
     "reset": 0,
     "size": 1
    },
@@ -348,7 +495,7 @@
     "description": "TX clock cycles.",
     "fields": [],
     "name": "clock_tx_cycles",
-    "offset": 76,
+    "offset": 108,
     "reset": null,
     "size": 32
    },
@@ -357,7 +504,7 @@
     "description": "RX clock cycles.",
     "fields": [],
     "name": "clock_rx_cycles",
-    "offset": 80,
+    "offset": 112,
     "reset": null,
     "size": 32
    }
