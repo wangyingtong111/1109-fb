@@ -115,17 +115,18 @@ class AXIStreamIn(axi.AxiStreamIn, _MutexFunction):
             tlast = None
 
         _ = self.read_data(cond=rcond)
-        fsm.If(self.tdata.tvalid)(
+        ack = vtypes.Ands(self.tdata.tvalid, self.tdata.tready)
+        fsm.If(ack)(
             tdata(self.tdata.tdata),
         )
         if self.tdata.tlast is not None:
-            fsm.If(self.tdata.tvalid)(
+            fsm.If(ack)(
                 tlast(self.tdata.tlast),
             )
-        self.seq.If(fsm.here, self.tdata.tvalid)(
+        self.seq.If(fsm.here, ack)(
             self.read_data_busy(0)
         )
-        fsm.If(self.tdata.tvalid).goto_next()
+        fsm.If(ack).goto_next()
 
         return tdata, tlast
 
@@ -246,20 +247,21 @@ class AXIStreamIn(axi.AxiStreamIn, _MutexFunction):
 
         # Data state 1
         ram_cond = vtypes.Ands(data_fsm.here, self.read_op_sel_buf == op_id)
+        ack = vtypes.Ands(self.tdata.tvalid, self.tdata.tready)
         ram_method(self.read_local_addr_buf, self.read_local_stride_buf,
                    self.read_local_size_buf, 1,
-                   self.tdata.tdata, self.tdata.tvalid, False,
+                   self.tdata.tdata, ack, False,
                    port=port, cond=ram_cond)
         data_fsm.goto_next()
 
         # Data state 2
         _ = self.read_data(cond=data_fsm)
-        self.seq.If(data_fsm.here, self.tdata.tvalid)(
+        self.seq.If(data_fsm.here, ack)(
             self.read_local_size_buf.dec()
         )
 
-        data_fsm.If(self.tdata.tvalid, self.read_local_size_buf <= 1).goto_init()
-        self.seq.If(data_fsm.here, self.tdata.tvalid, self.read_local_size_buf <= 1)(
+        data_fsm.If(ack, self.read_local_size_buf <= 1).goto_init()
+        self.seq.If(data_fsm.here, ack, self.read_local_size_buf <= 1)(
             self.read_data_busy(0)
         )
 
@@ -327,27 +329,28 @@ class AXIStreamIn(axi.AxiStreamIn, _MutexFunction):
         # Data state 2
         _ = self.read_data(cond=data_fsm)
         cond = self.read_op_sel_buf == op_id
+        ack = vtypes.Ands(self.tdata.tvalid, self.tdata.tready)
 
         data_fsm.If(cond)(
             wvalid(0)
         )
-        data_fsm.If(cond, self.tdata.tvalid, count < pack_size - 1)(
+        data_fsm.If(cond, ack, count < pack_size - 1)(
             count.inc(),
             wdata(vtypes.Cat(self.tdata.tdata, wdata[self.datawidth:])),
             wvalid(0),
         )
-        data_fsm.If(cond, self.tdata.tvalid, count == pack_size - 1)(
+        data_fsm.If(cond, ack, count == pack_size - 1)(
             count(0),
             wdata(vtypes.Cat(self.tdata.tdata, wdata[self.datawidth:])),
             wvalid(1)
         )
-        self.seq.If(data_fsm.here, cond, self.tdata.tvalid, count == pack_size - 1)(
+        self.seq.If(data_fsm.here, cond, ack, count == pack_size - 1)(
             self.read_local_size_buf.dec()
         )
 
-        data_fsm.If(cond, self.tdata.tvalid, self.read_local_size_buf <= 1,
+        data_fsm.If(cond, ack, self.read_local_size_buf <= 1,
                     count == pack_size - 1).goto_init()
-        self.seq.If(data_fsm.here, cond, self.tdata.tvalid, self.read_local_size_buf <= 1,
+        self.seq.If(data_fsm.here, cond, ack, self.read_local_size_buf <= 1,
                     count == pack_size - 1)(
             self.read_data_busy(0)
         )
@@ -418,15 +421,16 @@ class AXIStreamIn(axi.AxiStreamIn, _MutexFunction):
         cond = self.read_op_sel_buf == op_id
         rcond = vtypes.Ands(data_fsm.here, cond, count == 0)
         _ = self.read_data(cond=rcond)
+        ack = vtypes.Ands(self.tdata.tvalid, self.tdata.tready)
         data_fsm.If(cond)(
             wvalid(0)
         )
-        data_fsm.If(cond, self.tdata.tvalid, count == 0)(
+        data_fsm.If(cond, ack, count == 0)(
             count.inc(),
             wdata(self.tdata.tdata),
             wvalid(1),
         )
-        self.seq.If(data_fsm.here, cond, self.tdata.tvalid, count == 0)(
+        self.seq.If(data_fsm.here, cond, ack, count == 0)(
             self.read_local_size_buf.dec()
         )
         data_fsm.If(cond, count > 0)(
@@ -444,13 +448,13 @@ class AXIStreamIn(axi.AxiStreamIn, _MutexFunction):
         data_fsm.If(self.read_local_size_buf <= 1,
                     cond, count > 0).goto_init()
         data_fsm.If(self.read_local_size_buf <= 1,
-                    cond, self.tdata.tvalid, count == 0).goto_init()
+                    cond, ack, count == 0).goto_init()
         self.seq.If(data_fsm.here, self.read_local_size_buf <= 1,
                     cond, count > 0)(
             self.read_data_busy(0)
         )
         self.seq.If(data_fsm.here, self.read_local_size_buf <= 1,
-                    cond, self.tdata.tvalid, count == 0)(
+                    cond, ack, count == 0)(
             self.read_data_busy(0)
         )
 
@@ -671,19 +675,20 @@ class AXIStreamInFifo(AXIStreamIn):
         read_cond = vtypes.Ands(data_fsm.here, vtypes.Not(fifo.almost_full),
                                 self.read_op_sel_buf == op_id)
         _ = self.read_data(cond=read_cond)
+        ack = vtypes.Ands(self.tdata.tvalid, self.tdata.tready)
 
-        self.seq.If(data_fsm.here, self.tdata.tvalid, vtypes.Not(fifo.almost_full))(
+        self.seq.If(data_fsm.here, ack, vtypes.Not(fifo.almost_full))(
             self.read_local_size_buf.dec()
         )
 
-        fifo_cond = vtypes.Ands(data_fsm.here, self.tdata.tvalid,
+        fifo_cond = vtypes.Ands(data_fsm.here, ack,
                                 vtypes.Not(fifo.almost_full), self.read_op_sel_buf == op_id)
         fifo.enq_rtl(self.tdata.tdata, cond=fifo_cond)
 
-        data_fsm.If(self.tdata.tvalid, vtypes.Not(fifo.almost_full),
+        data_fsm.If(ack, vtypes.Not(fifo.almost_full),
                     self.read_local_size_buf <= 1).goto_init()
 
-        self.seq.If(data_fsm.here, self.tdata.tvalid, vtypes.Not(fifo.almost_full),
+        self.seq.If(data_fsm.here, ack, vtypes.Not(fifo.almost_full),
                     self.read_local_size_buf <= 1)(
             self.read_data_busy(0)
         )
@@ -745,30 +750,31 @@ class AXIStreamInFifo(AXIStreamIn):
         _ = self.read_data(cond=read_cond)
 
         cond = vtypes.Ands(vtypes.Not(fifo.almost_full), self.read_op_sel_buf == op_id)
+        ack = vtypes.Ands(self.tdata.tvalid, self.tdata.tready)
 
         data_fsm.If(cond)(
             wvalid(0)
         )
-        data_fsm.If(cond, self.tdata.tvalid, count < pack_size - 1)(
+        data_fsm.If(cond, ack, count < pack_size - 1)(
             count.inc(),
             wdata(vtypes.Cat(self.tdata.tdata, wdata[self.datawidth:])),
             wvalid(0),
         )
-        data_fsm.If(cond, self.tdata.tvalid, count == pack_size - 1)(
+        data_fsm.If(cond, ack, count == pack_size - 1)(
             count(0),
             wdata(vtypes.Cat(self.tdata.tdata, wdata[self.datawidth:])),
             wvalid(1)
         )
-        self.seq.If(data_fsm.here, cond, self.tdata.tvalid, count == pack_size - 1)(
+        self.seq.If(data_fsm.here, cond, ack, count == pack_size - 1)(
             self.read_local_size_buf.dec()
         )
 
         fifo_cond = wvalid
         fifo.enq_rtl(wdata, cond=fifo_cond)
 
-        data_fsm.If(cond, self.tdata.tvalid, self.read_local_size_buf <= 1,
+        data_fsm.If(cond, ack, self.read_local_size_buf <= 1,
                     count == pack_size - 1).goto_init()
-        self.seq.If(data_fsm.here, cond, self.tdata.tvalid, self.read_local_size_buf <= 1,
+        self.seq.If(data_fsm.here, cond, ack, self.read_local_size_buf <= 1,
                     count == pack_size - 1)(
             self.read_data_busy(0)
         )
@@ -831,16 +837,17 @@ class AXIStreamInFifo(AXIStreamIn):
 
         cond = vtypes.Ands(vtypes.Not(fifo.almost_full),
                            self.read_op_sel_buf == op_id)
+        ack = vtypes.Ands(self.tdata.tvalid, self.tdata.tready)
 
         data_fsm.If(cond)(
             wvalid(0)
         )
-        data_fsm.If(cond, self.tdata.tvalid, count == 0)(
+        data_fsm.If(cond, ack, count == 0)(
             count.inc(),
             wdata(self.tdata.tdata),
             wvalid(1),
         )
-        self.seq.If(data_fsm.here, cond, self.tdata.tvalid, count == 0)(
+        self.seq.If(data_fsm.here, cond, ack, count == 0)(
             self.read_local_size_buf.dec()
         )
         data_fsm.If(cond, count > 0)(

@@ -1730,7 +1730,7 @@ class AxiStreamInData(AxiStreamInterfaceBase):
         _connect_ready(self.tready._get_module(), self.tready, val)
 
         data = self.tdata
-        valid = self.tvalid
+        valid = vtypes.Ands(self.tvalid, self.tready)
         last = self.tlast
         _id = self.tid
         user = self.tuser
