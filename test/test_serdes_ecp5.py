@@ -200,6 +200,97 @@ class TestSerDesECP540Bit(unittest.TestCase):
         stream   = "".join(f"{w:05x}" for w in out)
         self.assertIn("".join(f"{w:05x}" for w in expected[:100]), stream)
 
+    def test_tx_gearbox_stream_cadence(self):
+        # A qualified word always yields two ordered halves, including zeros and repeated
+        # words. Cycles with no qualified word stay visible as padding (source.valid low).
+        words = [
+            0,
+            0,
+            0x111 | (0x222 << 20),
+            0x111 | (0x222 << 20),
+            0x333 | (0x444 << 20),
+        ]
+        for phase in [0, 2, 10]:
+            with self.subTest(phase=phase):
+                dut    = SerDesECP5TXGearbox()
+                beats  = []
+                valids = []
+                def half_gen():
+                    for word in words:
+                        yield dut.sink.eq(word)
+                        yield dut.sink_valid.eq(1)
+                        yield
+                        yield dut.sink_valid.eq(0)
+                        yield
+                def full_gen():
+                    for _ in range(4*len(words) + 8):
+                        yield
+                        valid = (yield dut.source.valid)
+                        valids.append(valid)
+                        if valid:
+                            beats.append((
+                                (yield dut.source.first),
+                                (yield dut.source.last),
+                                (yield dut.source),
+                            ))
+                run_simulation(dut, {"half": half_gen(), "full": full_gen()},
+                    clocks={"full": 10, "half": (20, phase)})
+                expected = [
+                    beat
+                    for word in words
+                    for beat in [
+                        (1, 0, word & 0xfffff),
+                        (0, 1, word >> 20),
+                    ]
+                ]
+                self.assertEqual(beats, expected)
+                self.assertIn(0, valids)
+
+    def test_tx_gearbox_backpressure(self):
+        # Stop after both words are accepted, keep them across an output pause, then drain.
+        words = [
+            0x111 | (0x222 << 20),
+            0x333 | (0x444 << 20),
+        ]
+        for phase in [0, 2, 10]:
+            with self.subTest(phase=phase):
+                dut   = SerDesECP5TXGearbox()
+                beats = []
+                def half_gen():
+                    for word in words:
+                        while not (yield dut.sink.ready):
+                            yield
+                        yield dut.sink.eq(word)
+                        yield dut.sink_valid.eq(1)
+                        yield
+                    yield dut.sink_valid.eq(0)
+                    for _ in range(10):
+                        yield
+                def full_gen():
+                    yield dut.source.ready.eq(0)
+                    for _ in range(12):
+                        yield
+                    yield dut.source.ready.eq(1)
+                    for _ in range(20):
+                        yield
+                        if (yield dut.source.valid):
+                            beats.append((
+                                (yield dut.source.first),
+                                (yield dut.source.last),
+                                (yield dut.source),
+                            ))
+                run_simulation(dut, {"half": half_gen(), "full": full_gen()},
+                    clocks={"full": 10, "half": (20, phase)})
+                expected = [
+                    beat
+                    for word in words
+                    for beat in [
+                        (1, 0, word & 0xfffff),
+                        (0, 1, word >> 20),
+                    ]
+                ]
+                self.assertEqual(beats, expected)
+
     def check_rx_offset(self, offset):
         class DUT(LiteXModule):
             def __init__(self):

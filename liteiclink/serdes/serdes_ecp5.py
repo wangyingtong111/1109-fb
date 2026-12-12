@@ -158,29 +158,166 @@ class SerDesECP5TXGearbox(LiteXModule):
     The full clock is the DCU TX clock and the half clock its CLKDIVF /2 output (frequency/phase
     related): the half clock phase is recovered from a toggle register sampled in the full clock
     domain, the first full cycle with a new 40-bit word transmits its LSBs.
+
+    The optional stream signals qualify the physical data:
+      - ``sink.valid``/``sink.ready`` accept one complete 40-bit word on the half clock.
+      - ``source.valid`` marks real 20-bit halves; cycles without a real half are padding.
+      - ``source.first``/``source.last`` frame the LSB/MSB halves of one accepted word.
+      - ``source.ready`` pauses the output without losing the pending half or word.
+
+    The valid/ready signals reset high so existing fixed-data users that leave them unconnected
+    keep transmitting every half clock. Both half-clock phases are supported; an accepted word
+    is only ever emitted as its LSB half followed by its MSB half.
     """
     def __init__(self, cd_full="full", cd_half="half"):
-        self.sink   = Signal(40) # i (half).
-        self.source = Signal(20) # o (full).
+        self.sink   = sink   = Signal(40) # i (half).
+        self.source = source = Signal(20) # o (full).
+
+        # Stream qualification (the data signals stay directly accessible as ``sink``/``source``
+        # for the historical fixed-data interface).
+        sink.data       = sink
+        sink.valid      = Signal(reset=1, name="sink_valid")
+        sink.ready      = Signal(name="sink_ready")
+        source.data     = source
+        source.valid    = Signal(name="source_valid")
+        source.ready    = Signal(reset=1, name="source_ready")
+        source.first    = Signal(name="source_first")
+        source.last     = Signal(name="source_last")
+
+        self.sink_valid   = sink.valid
+        self.sink_ready   = sink.ready
+        self.source_valid = source.valid
+        self.source_ready = source.ready
+        self.source_first = source.first
+        self.source_last  = source.last
+        self.source_start = source.first
+        self.source_done  = source.last
+
+        # Synchronous exit/restart: discard a partially emitted word. Halves already emitted stay
+        # visible as valid beats; the remaining halves are not fabricated.
+        self.restart = Signal()
+        self.flush   = self.restart
+        self.abort   = self.restart
 
         # # #
 
-        toggle    = Signal()
-        toggle_r  = Signal()
-        toggle_d  = Signal()
-        word      = Signal(40)
+        toggle     = Signal()
+        toggle_r   = Signal()
+        toggle_d   = Signal()
+        current    = Signal(40)
+        following  = Signal(40)
+        current_v  = Signal()
+        following_v = Signal()
+        high       = Signal()
         sync_half = getattr(self.sync, cd_half)
         sync_full = getattr(self.sync, cd_full)
         sync_half += toggle.eq(~toggle)
+
+        edge     = Signal()
+        accept   = Signal()
+        beat     = Signal()
+        done     = Signal()
+        low_beat = Signal()
+        self.comb += [
+            edge.eq(toggle_r != toggle_d),
+            beat.eq(source.valid & source.ready),
+            done.eq(beat & high),
+            low_beat.eq(beat & ~high),
+            sink.ready.eq((~following_v | done) & ~self.restart),
+        ]
+        self.comb += [
+            accept.eq(edge & sink.valid & sink.ready),
+        ]
+
         sync_full += [
-            word.eq(self.sink),
             toggle_r.eq(toggle),
             toggle_d.eq(toggle_r),
-            If(toggle_r != toggle_d,
-                self.source.eq(word[:20])
+
+            # Output side: ``high`` is the half currently registered in ``source``. A low beat
+            # only advances to the high half once the low beat has really been accepted; a high
+            # beat completes the word.
+            If(done,
+                If(following_v,
+                    source.eq(following[:20]),
+                    source.valid.eq(1),
+                    source.first.eq(1),
+                    source.last.eq(0),
+                ).Elif(accept,
+                    source.eq(sink[:20]),
+                    source.valid.eq(1),
+                    source.first.eq(1),
+                    source.last.eq(0),
+                ).Else(
+                    source.valid.eq(0),
+                    source.first.eq(0),
+                    source.last.eq(0),
+                ),
+                high.eq(0),
+            ).Elif(low_beat,
+                source.eq(current[20:]),
+                source.valid.eq(1),
+                source.first.eq(0),
+                source.last.eq(1),
+                high.eq(1),
+            ).Elif(source.valid,
+                # A legal output pause holds the registered half until it is accepted.
+            ).Elif(current_v,
+                source.eq(current[:20]),
+                source.valid.eq(1),
+                source.first.eq(1),
+                source.last.eq(0),
+                high.eq(0),
+            ).Elif(accept & ~following_v,
+                source.eq(sink[:20]),
+                source.valid.eq(1),
+                source.first.eq(1),
+                source.last.eq(0),
+                high.eq(0),
             ).Else(
-                self.source.eq(word[20:])
-            )
+                source.valid.eq(0),
+                source.first.eq(0),
+                source.last.eq(0),
+            ),
+
+            # Input side: keep the word in the output stage and at most one following word.
+            # This sustains full rate in either half-clock phase and preserves both halves across
+            # a legal output pause.
+            If(accept,
+                If(done,
+                    If(following_v,
+                        current.eq(following),
+                        current_v.eq(1),
+                        following.eq(sink),
+                        following_v.eq(1),
+                    ).Else(
+                        current.eq(sink),
+                        current_v.eq(1),
+                    ),
+                ).Elif(~current_v,
+                    current.eq(sink),
+                    current_v.eq(1),
+                ).Elif(~following_v,
+                    following.eq(sink),
+                    following_v.eq(1),
+                ),
+            ).Elif(done,
+                If(following_v,
+                    current.eq(following),
+                    current_v.eq(1),
+                    following_v.eq(0),
+                ).Else(
+                    current_v.eq(0),
+                ),
+            ),
+
+            If(self.restart,
+                current_v.eq(0),
+                following_v.eq(0),
+                high.eq(0),
+                source.valid.eq(0),
+                source.first.eq(0),
+                source.last.eq(0),
+            ),
         ]
 
 class SerDesECP5RXGearbox(LiteXModule):
@@ -1242,7 +1379,13 @@ class SerDesECP5(LiteXModule):
             self.sync.tx += tx_data_d.eq(tx_data)
             if data_width == 40:
                 self.tx_gearbox = tx_gearbox = SerDesECP5TXGearbox(cd_full="tx_full", cd_half="tx")
-                self.comb += tx_gearbox.sink.eq(tx_data_d)
+                self.comb += [
+                    tx_gearbox.sink.eq(tx_data_d),
+                    # The pattern/PRBS/raw fixed-data modes always produce a word every half
+                    # clock; leave the qualification inputs asserted for the historical interface.
+                    tx_gearbox.sink_valid.eq(1),
+                    tx_gearbox.source_ready.eq(1),
+                ]
                 tx_bus_data = tx_gearbox.source
             else:
                 tx_bus_data = tx_data_d

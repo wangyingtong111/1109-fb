@@ -174,6 +174,14 @@ Two gearboxes cross between the clocks. The TX gearbox (`SerDesECP5TXGearbox`) s
 of each 40-bit word first; the RX gearbox (`SerDesECP5RXGearbox`) builds 40-bit words with the
 first received word in bits 0 to 19.
 
+The TX gearbox also qualifies the physical data. `sink.valid`/`sink.ready` accept one complete
+40-bit word on the 40-bit clock; `source.valid` marks the two real 20-bit halves and is low while
+the line only repeats padding. `source.first` and `source.last` frame the LSB and MSB halves, so
+adjacent identical words still have distinct start and completion events. `source.ready` pauses
+the output without dropping a half already presented or the unsent word. The signals default high,
+so fixed PRBS/pattern/raw users that leave them unconnected keep the previous continuous cadence.
+`restart` aborts a partially emitted word; only the halves already accepted stay valid.
+
 Both run in the `tx_full` and `rx_full` domains, the DCU word
 clocks, which have no reset. They find the phase of the half-rate clock from a register that
 toggles in the half-rate domain.
