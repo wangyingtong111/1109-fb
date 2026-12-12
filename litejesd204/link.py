@@ -277,64 +277,281 @@ class AlignReplacer(Module):
             ]
 
 
+# Aligner word statuses. Until a boundary is proven the words are HUNT; once proven a word is
+# NORMAL (no marker at the boundary), CONFIRMED (a real /R/ starts the word at the proven boundary)
+# or CONFLICT (this word also exposed another candidate). The three never share the encoding of
+# ordinary data, so reading the status number alone tells a confirmed boundary, a candidate clash
+# and plain data apart.
+aligner_statuses = {
+    "HUNT":      0, # No proven boundary yet (or relock window expired).
+    "NORMAL":    1, # Proven, word carries no /R/ at the boundary.
+    "CONFIRMED": 2, # Proven, word starts with a real /R/ at the confirmed boundary.
+    "CONFLICT":  3, # Another candidate competes with the confirmed boundary in this word.
+}
+
+# Finite pairing window after the lock is lost: beats during which the already-observed part of
+# the last proven boundary stays readable. Bounded, so an idle lane with no legal control character
+# never grows any retention, and a pending candidate never spills into a fresh HUNT round.
+aligner_relock_window = 2
+
+
 class Aligner(Module):
+    """Octet alignment on /R/ with bounded multi-candidate tracking.
+
+    The PHY delivers four octets per beat and may place the first octet of a frame in any of the
+    four positions. A boundary candidate is a *real* /R/ control character: its K flag must be set
+    and its value must be K28.0, so an ordinary data octet equal to 0x1c without the K flag is never
+    mistaken for a marker.
+
+    A lone /R/ immediately establishes the boundary (standard JESD204B behaviour). Up to four
+    candidates are tracked in parallel, one slot per octet position: when two markers arrive in the
+    same beat the proven boundary is kept and the word is tagged CONFLICT instead of silently
+    rotating to the last one. After the lock is lost, a finite relock window keeps the already
+    proven part readable; a candidate does not carry over to the next HUNT round and a half word of
+    the old group is never merged into a freshly completed one.
+
+    A two-word skid buffer on the sink back-pressures the PHY when the downstream stops reading and
+    keeps an already accepted word on its real boundary; the legacy rolling-window mux follows it
+    unchanged, preserving the 1-beat latency and bit-order in normal flow. The resources (four
+    candidate slots, two skid words and the finite window) stay bounded however long the lane goes
+    without a legal control character.
+    """
     def __init__(self, data_width):
         assert data_width == 32
+        octets_per_clock = data_width//8
         self.sink    = sink   = Record(link_layout(data_width))
         self.source  = source = Record(link_layout(data_width))
         self.latency = 1
 
-        self.hold      = Signal()  # Freeze alignment updates (set once ILAS reception starts).
-        self.alignment = Signal(2) # Current byte alignment (diagnostics).
-        self.realign   = Signal()  # Pulse: /R/ seen at a position != current alignment.
+        self.hold      = Signal()   # Freeze boundary updates (set once ILAS reception starts).
+        self.alignment = Signal(2)  # Current proven byte alignment (diagnostics).
+        self.realign   = Signal()   # Pulse: /R/ candidate at a position != current alignment.
+        self.lose_lock = Signal()   # Pulse: the confirmed boundary was lost (link restart/error).
+
+        # Flow: the sink is back-pressured once the two-word skid buffer is full.
+        self.sink_ready   = Signal(reset=1)
+        self.source_valid = Signal()
+        # Per-word boundary actually used, and its confirmation status (see aligner_statuses).
+        self.source_boundary = Signal(2)
+        self.source_status   = Signal(2)
 
         # # #
 
-        alignment = self.alignment
+        # ---- Sink skid buffer (head register + one overflow slot) ----------
+        # In normal flow no head is held and the live sink word passes through combinationally, so
+        # the alignment pipeline keeps the exact legacy single-register latency and bit-order. When
+        # the reader stalls, the in-flight word is latched as the held head and one more word may be
+        # parked in the overflow slot; a full pair back-pressures the sink. The reader drains head
+        # then overflow, so nothing is lost or duplicated and every word keeps its real boundary.
+        sk_head_v = Signal()
+        sk_head_d = Signal(data_width, reset_less=True)
+        sk_head_c = Signal(octets_per_clock, reset_less=True)
+        sk_over_v = Signal()
+        sk_over_d = Signal(data_width, reset_less=True)
+        sk_over_c = Signal(octets_per_clock, reset_less=True)
+        source_ready = Signal(reset=1)
 
-        last_data = Signal(32, reset_less=True)
-        last_ctrl = Signal(4,  reset_less=True)
+        pass_through = Signal()
+        self.comb += pass_through.eq(~sk_head_v)
+        # The lane presents a beat every cycle it is not back-pressured. In bypass (empty queue)
+        # that live beat is the source; once the input stream ends the testbench stops clocking
+        # accepted beats, so validity tracks queue occupancy or a present (ready) bypass beat.
+        bypass_valid = Signal()
+        self.comb += bypass_valid.eq(pass_through & self.sink_ready)
+        sk_level = Signal(max=3)
+        self.comb += sk_level.eq(sk_head_v + sk_over_v)
+        # The sink can present unless both retention registers are occupied.
+        self.comb += self.sink_ready.eq(sk_level < 2)
+        sk_pop = sk_head_v & source_ready
+        bypass_consumed = bypass_valid & source_ready
+        # A beat enters the alignment pipeline when the held head or the bypass word is consumed.
+        accept = Signal()
+        self.comb += accept.eq(sk_pop | bypass_consumed)
+        sk_enq = self.sink_ready & ~bypass_consumed
 
-        # Register last data/ctrl
-        self.sync += [
-            last_data.eq(sink.data),
-            last_ctrl.eq(sink.ctrl)
-        ]
-
-        # Alignment detection. Updates are held once ILAS reception has started: the position is
-        # then locked by the first /R/, and a spurious decode hit during ILAS/DATA must not be
-        # allowed to permanently byte-rotate the lane.
-        detected       = Signal(2)
-        detected_valid = Signal()
-        for i in range(4):
-            self.comb += [
-                If(sink.ctrl[i] & (sink.data[8*i:8*(i+1)] == control_characters["R"]),
-                    detected_valid.eq(1),
-                    detected.eq(i),
-                )
-            ]
-        self.sync += [
-            self.realign.eq(0),
-            If(detected_valid,
-                If(~self.hold,
-                    alignment.eq(detected)
-                ),
-                If(detected != alignment,
-                    self.realign.eq(1)
-                ),
+        in_data = Signal(data_width)
+        in_ctrl = Signal(octets_per_clock)
+        self.comb += [
+            If(pass_through,
+                in_data.eq(sink.data),
+                in_ctrl.eq(sink.ctrl),
+            ).Else(
+                in_data.eq(sk_head_d),
+                in_ctrl.eq(sk_head_c),
             )
         ]
 
-        # Data selection
-        data = Cat(last_data, sink.data)
-        ctrl = Cat(last_ctrl, sink.ctrl)
+        self.sync += [
+            # Bounded two-slot queue; matches a software head/overflow FIFO under all push/pop
+            # combinations, including simultaneous dequeue+enqueue (no dropped or duplicated word).
+            Case(sk_level, {
+                0: [
+                    If(sk_enq,
+                        sk_head_v.eq(1),
+                        sk_head_d.eq(sink.data),
+                        sk_head_c.eq(sink.ctrl),
+                    )
+                ],
+                1: [
+                    If(sk_pop,
+                        If(sk_enq,
+                            # Head drained and a new word arrives: replace the head.
+                            sk_head_v.eq(1),
+                            sk_head_d.eq(sink.data),
+                            sk_head_c.eq(sink.ctrl),
+                        ).Else(
+                            sk_head_v.eq(0),
+                        )
+                    ).Elif(sk_enq,
+                        sk_over_v.eq(1),
+                        sk_over_d.eq(sink.data),
+                        sk_over_c.eq(sink.ctrl),
+                    )
+                ],
+                2: [
+                    # Full: sink_ready is low, so no enqueue; a pop promotes the overflow word.
+                    If(sk_pop,
+                        sk_head_v.eq(1),
+                        sk_head_d.eq(sk_over_d),
+                        sk_head_c.eq(sk_over_c),
+                        sk_over_v.eq(0),
+                    )
+                ],
+            })
+        ]
+
+        # ---- Candidate detection (real /R/ only: K flag set AND K28.0) ----
+        candidate = Signal(octets_per_clock)
+        for i in range(octets_per_clock):
+            self.comb += candidate[i].eq(
+                in_ctrl[i] & (in_data[8*i:8*(i+1)] == control_characters["R"]))
+        n_candidates = Signal(max=octets_per_clock + 1)
+        self.comb += n_candidates.eq(sum(candidate))
+        multi_candidate = Signal()
+        self.comb += multi_candidate.eq(n_candidates >= 2)
+        candidate_pos = Signal(2)
+        for i in range(octets_per_clock):
+            self.comb += If(candidate[i], candidate_pos.eq(i))
+
+        # ---- Bounded phase / candidate state -------------------------------
+        HUNT_P, LOCKED_P, RELOCK_P = range(3)
+        phase = Signal(2, reset=HUNT_P)
+        proven = Signal()
+        self.comb += proven.eq(phase != HUNT_P)
+        alignment = self.alignment
+        relock_left = Signal(max=aligner_relock_window + 1)
+        cand_pending = Signal(octets_per_clock)
+        seen_array = Array([cand_pending[i] for i in range(octets_per_clock)])
+        pair_match = Signal()
+        self.comb += pair_match.eq((n_candidates == 1) & seen_array[candidate_pos])
+        set_pending = {i: cand_pending[i].eq(1) for i in range(octets_per_clock)}
+
+        # ---- Rolling window + output mux (legacy bit-order/latency) --------
+        last_data = Signal(32, reset_less=True)
+        last_ctrl = Signal(4,  reset_less=True)
+        data = Cat(last_data, in_data)
+        ctrl = Cat(last_ctrl, in_ctrl)
+        mux_data = Signal(data_width)
+        mux_ctrl = Signal(octets_per_clock)
         cases = {}
-        for i in range(4):
+        for i in range(octets_per_clock):
             cases[i] = [
-                source.data.eq(data[8*i:]),
-                source.ctrl.eq(ctrl[i:]),
+                mux_data.eq(data[8*i:]),
+                mux_ctrl.eq(ctrl[i:]),
             ]
         self.comb += Case(alignment, cases)
+
+        # Per-word status from the aligned output word, so metadata always matches the data shown.
+        out_is_r = Signal()
+        self.comb += out_is_r.eq(
+            mux_ctrl[0] & (mux_data[0:8] == control_characters["R"]))
+        out_r_terms = [
+            mux_ctrl[i] & (mux_data[8*i:8*(i+1)] == control_characters["R"])
+            for i in range(octets_per_clock)
+        ]
+        out_r_count = Signal(max=octets_per_clock + 1)
+        self.comb += out_r_count.eq(sum(out_r_terms))
+        mux_status = Signal(2)
+        self.comb += [
+            If(~proven,
+                If(multi_candidate,
+                    mux_status.eq(aligner_statuses["CONFLICT"])
+                ).Else(
+                    mux_status.eq(aligner_statuses["HUNT"])
+                )
+            ).Elif(out_is_r & (out_r_count == 1),
+                mux_status.eq(aligner_statuses["CONFIRMED"])
+            ).Elif(out_r_count >= 1,
+                mux_status.eq(aligner_statuses["CONFLICT"])
+            ).Else(
+                mux_status.eq(aligner_statuses["NORMAL"])
+            )
+        ]
+
+        # ---- Source (the mux is the output; valid while the pipeline has a word) ---------------
+        self.comb += [
+            self.source_valid.eq(sk_head_v | bypass_valid),
+            source.data.eq(mux_data),
+            source.ctrl.eq(mux_ctrl),
+            self.source_boundary.eq(alignment),
+            self.source_status.eq(mux_status),
+        ]
+        self.source.ready = source_ready
+
+        self.sync += [
+            If(accept,
+                last_data.eq(in_data),
+                last_ctrl.eq(in_ctrl),
+            ),
+            self.realign.eq(0),
+            If(accept,
+                If(self.lose_lock,
+                    phase.eq(RELOCK_P),
+                    relock_left.eq(aligner_relock_window),
+                    cand_pending.eq(0)
+                ).Elif(~self.hold,
+                    If(phase == HUNT_P,
+                        If(multi_candidate,
+                            self.realign.eq(1)
+                        ).Elif(n_candidates == 1,
+                            phase.eq(LOCKED_P),
+                            alignment.eq(candidate_pos),
+                            cand_pending.eq(0)
+                        )
+                    ).Elif(phase == RELOCK_P,
+                        If(relock_left != 0,
+                            relock_left.eq(relock_left - 1)
+                        ),
+                        If(multi_candidate,
+                            self.realign.eq(1)
+                        ).Elif(n_candidates == 1,
+                            If(pair_match,
+                                phase.eq(LOCKED_P),
+                                relock_left.eq(0),
+                                cand_pending.eq(0)
+                            ).Else(
+                                Case(candidate_pos, set_pending)
+                            )
+                        ),
+                        If(relock_left == 0,
+                            phase.eq(HUNT_P),
+                            cand_pending.eq(0)
+                        )
+                    ).Else(
+                        If(n_candidates >= 1,
+                            If(multi_candidate,
+                                self.realign.eq(1)
+                            ).Else(
+                                alignment.eq(candidate_pos),
+                                If(candidate_pos != alignment,
+                                    self.realign.eq(1)
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        ]
 
 # Code Group Synchronization -----------------------------------------------------------------------
 
