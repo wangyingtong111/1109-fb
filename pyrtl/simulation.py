@@ -20,6 +20,7 @@ from pyrtl.helperfuncs import (
     val_to_signed_integer,
 )
 from pyrtl.importexport import _VerilogSanitizer
+from pyrtl.memdiagnostics import MemoryDiagnostics, coerce_memory_diagnostics
 from pyrtl.memory import MemBlock, RomBlock
 from pyrtl.pyrtlexceptions import PyrtlError, PyrtlInternalError
 from pyrtl.wire import Const, Input, Output, Register, WireVector
@@ -137,6 +138,7 @@ class Simulation:
         memory_value_map: dict[MemBlock, dict[int, int]] | None = None,
         default_value: int = 0,
         block: Block = None,
+        memory_diagnostics: MemoryDiagnostics | bool | dict | None = None,
     ):
         """Creates a new circuit simulator.
 
@@ -164,6 +166,13 @@ class Simulation:
             specified ``reset_value``, and isn't found in the ``register_value_map``.
         :param block: The hardware :class:`Block` to be simulated (which might be of
             type :class:`PostSynthBlock`). Defaults to the :ref:`working_block`.
+        :param memory_diagnostics: Optional :class:`~pyrtl.memdiagnostics.MemoryDiagnostics`
+            recorder (or ``True`` for a default-capacity recorder, or a dict of recorder
+            options) that records accepted multi-port writes and readback attribution
+            with real addresses and cycle/clock indices. When ``None`` (the default)
+            no diagnostic work is performed and simulation behavior and speed are
+            unchanged. The recorder can also be attached after construction with
+            :meth:`enable_memory_diagnostics`.
         """
         # Creates object and initializes it with self._initialize. register_value_map,
         # memory_value_map, and default_value are passed on to _initialize.
@@ -178,6 +187,12 @@ class Simulation:
         if tracer is True:
             tracer = SimulationTrace()
         self.tracer = tracer
+        self.memory_diagnostics = coerce_memory_diagnostics(memory_diagnostics)
+        self._cycle_count = 0
+        self._current_cycle = 0
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.backend = "simulation"
+            self.memory_diagnostics.bind_block(self.block)
         self._initialize(register_value_map, memory_value_map)
 
     def _initialize(self, register_value_map=None, memory_value_map=None):
@@ -241,6 +256,44 @@ class Simulation:
             self.tracer._set_initial_values(
                 self.default_value, register_value_map, memory_value_map
             )
+
+    def enable_memory_diagnostics(
+        self,
+        event_capacity: int = 10_000,
+        *,
+        name: str = "simulation-memory-diagnostics",
+        **options,
+    ) -> MemoryDiagnostics:
+        """Attach (or return the existing) memory access diagnostics recorder.
+
+        The recorder observes the real write-application order and read values of
+        this simulator without changing any memory semantics.  It may be enabled
+        before or after some steps have run; events already recorded are retained.
+
+        :param event_capacity: Maximum number of complete events kept in the
+            bounded window (see :class:`~pyrtl.memdiagnostics.MemoryDiagnostics`).
+        :param name: Recorder name used in exported reports.
+        :param options: Additional keyword arguments forwarded to
+            :class:`~pyrtl.memdiagnostics.MemoryDiagnostics`.
+        :return: The attached recorder, also available as ``sim.memory_diagnostics``.
+        """
+        if self.memory_diagnostics is None:
+            self.memory_diagnostics = MemoryDiagnostics(
+                event_capacity, name=name, **options
+            )
+            self.memory_diagnostics.backend = "simulation"
+            self.memory_diagnostics.bind_block(self.block)
+        return self.memory_diagnostics
+
+    def pause_memory_diagnostics(self) -> None:
+        """Pause recording; previously recorded events remain fully readable."""
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.pause()
+
+    def resume_memory_diagnostics(self) -> None:
+        """Resume recording after :meth:`pause_memory_diagnostics`."""
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.resume()
 
     def step(self, provided_inputs: dict[str, int] | None = None):
         """Take the simulation forward one cycle.
@@ -323,12 +376,25 @@ class Simulation:
 
         self.value.update(self.regvalue)  # apply register updates from previous step
 
+        cycle = self._cycle_count
+        self._cycle_count += 1
+        self._current_cycle = cycle
+        diag = self.memory_diagnostics
+        if diag is not None:
+            diag.begin_cycle(cycle)
+
         for net in self.ordered_nets:
             self._execute(net)
 
         # Do all of the mem operations based off the new values changed in _execute()
         for net in self.mem_update_nets:
             self._mem_update(net)
+
+        # Classify the cycle's accepted writes and readback attribution against the
+        # real post-edge memory store.  This is observation only; _mem_update above
+        # is the single place where memory state actually changes.
+        if diag is not None:
+            diag.end_cycle(cycle, store=self.memvalue)
 
         # at the end of the step, record the values to the trace
         if self.tracer is not None:
@@ -613,6 +679,16 @@ class Simulation:
 
         self.value[net.dests[0]] = self._sanitize(result, net.dests[0])
 
+        if net.op == "m" and self.memory_diagnostics is not None:
+            # Record the value actually delivered to the read destination at this
+            # pre-write time point, using the real runtime address.
+            self.memory_diagnostics.record_read_net(
+                net,
+                read_addr,
+                self.value[net.dests[0]],
+                cycle=self._current_cycle,
+            )
+
     def _mem_update(self, net):
         """Handle the mem update for the simulation of the given net (which is a
         memory).
@@ -629,6 +705,19 @@ class Simulation:
         write_enable = self.value[net.args[2]]
         if write_enable:
             self.memvalue[memid][write_addr] = write_val
+
+        # Observe every write port, including masked ones, in the exact order in
+        # which this backend applies the @ nets.  The recorder classifies accepted
+        # writes and resolves same-address winners from this ordered sequence and
+        # the post-edge store; it never changes the update above.
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.record_write_net(
+                net,
+                write_addr,
+                write_val,
+                write_enable,
+                cycle=self._current_cycle,
+            )
 
 
 # ----------------------------------------------------------------
@@ -727,6 +816,7 @@ class FastSimulation:
         tracer: SimulationTrace = True,
         block: Block = None,
         code_file: str | None = None,
+        memory_diagnostics: MemoryDiagnostics | bool | dict | None = None,
     ):
         """
         The interfaces for ``FastSimulation`` and :class:`Simulation` are nearly
@@ -745,6 +835,12 @@ class FastSimulation:
 
         :param code_file: The name of the file in which to store a copy of the generated
             Python code. By default, the generated code is not saved.
+        :param memory_diagnostics: Optional
+            :class:`~pyrtl.memdiagnostics.MemoryDiagnostics` recorder (or ``True`` /
+            options dict). When enabled, the generated one-cycle function is
+            instrumented to return per-port write and read observations; with the
+            default ``None`` the generated code is exactly the ordinary fast path and
+            keeps its speed.
         """
 
         if memory_value_map is None:
@@ -764,7 +860,54 @@ class FastSimulation:
         self.mems = {}
         self.regs = {}
         self.internal_names = _PythonSanitizer("_fastsim_tmp_")
+        self.memory_diagnostics = coerce_memory_diagnostics(memory_diagnostics)
+        self._cycle_count = 0
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.backend = "fast"
+            self.memory_diagnostics.bind_block(self.block)
         self._initialize(register_value_map, memory_value_map)
+
+    def enable_memory_diagnostics(
+        self,
+        event_capacity: int = 10_000,
+        *,
+        name: str = "fast-simulation-memory-diagnostics",
+        **options,
+    ) -> MemoryDiagnostics:
+        """Attach diagnostics and regenerate the instrumented fast simulation function.
+
+        Unlike :class:`Simulation`, ``FastSimulation`` executes generated code, so
+        enabling diagnostics after construction recompiles the one-cycle function.
+        This must be done before running the simulation for the cleanest state; the
+        current register/memory contents are preserved.
+        """
+        if self.memory_diagnostics is None:
+            self.memory_diagnostics = MemoryDiagnostics(
+                event_capacity, name=name, **options
+            )
+            self.memory_diagnostics.backend = "fast"
+            self.memory_diagnostics.bind_block(self.block)
+        self._compile_sim_func()
+        return self.memory_diagnostics
+
+    def pause_memory_diagnostics(self) -> None:
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.pause()
+
+    def resume_memory_diagnostics(self) -> None:
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.resume()
+
+    def _compile_sim_func(self) -> None:
+        """Generate (and optionally save) the one-cycle function and exec it."""
+        s = self._compiled()
+        if self.code_file is not None:
+            with open(self.code_file, "w") as file:
+                file.write(s)
+        context = {}
+        logic_creator = compile(s, "<string>", "exec")
+        exec(logic_creator, context)
+        self.sim_func = context["sim_func"]
 
     def _initialize(self, register_value_map=None, memory_value_map=None):
         if memory_value_map is None:
@@ -784,20 +927,12 @@ class FastSimulation:
 
         self._initialize_mems(memory_value_map)
 
-        s = self._compiled()
-        if self.code_file is not None:
-            with open(self.code_file, "w") as file:
-                file.write(s)
-
         if self.tracer is not None:
             self.tracer._set_initial_values(
                 self.default_value, register_value_map, memory_value_map
             )
 
-        context = {}
-        logic_creator = compile(s, "<string>", "exec")
-        exec(logic_creator, context)
-        self.sim_func = context["sim_func"]
+        self._compile_sim_func()
 
     def _initialize_mems(self, memory_value_map):
         for mem, mem_map in memory_value_map.items():
@@ -833,10 +968,29 @@ class FastSimulation:
         inputs.update(self.mems)
 
         # propagate through logic
-        self.regs, self.outs, mem_writes = self.sim_func(inputs)
+        cycle = self._cycle_count
+        self._cycle_count += 1
+        diag = self.memory_diagnostics
+        if diag is not None:
+            diag.begin_cycle(cycle)
+            result = self.sim_func(inputs)
+            if len(result) == 4:
+                self.regs, self.outs, mem_writes, mem_diag = result
+            else:  # pragma: no cover - defensive: instrumented builds always return 4
+                self.regs, self.outs, mem_writes = result
+                mem_diag = []
+            self._feed_memory_diag(cycle, mem_diag)
+        else:
+            self.regs, self.outs, mem_writes = self.sim_func(inputs)
+            mem_diag = []
 
         for mem, addr, value in mem_writes:
             self.mems[mem][addr] = value
+
+        if diag is not None:
+            # Cross-check the classification against the real applied store.
+            store = self._memory_store_snapshot()
+            diag.end_cycle(cycle, store=store)
 
         # for tracer compatibility
         self.context = self.outs.copy()
@@ -846,6 +1000,73 @@ class FastSimulation:
 
         # check the rtl assertions
         check_rtl_assertions(self)
+
+    def _memory_store_snapshot(self) -> dict[int, dict[int, int]]:
+        """Map MemBlock id -> current address/value dict for diagnostic verification."""
+        snapshot = {}
+        for net in self.block.logic_subset("m@"):
+            mem = net.op_param[1]
+            var_name = self._mem_varname(mem)
+            store = self.mems.get(var_name)
+            if isinstance(store, dict):
+                snapshot[mem.id] = store
+        return snapshot
+
+    def _feed_memory_diag(self, cycle: int, records: list[tuple]) -> None:
+        """Feed code-generated raw port records into the shared classifier.
+
+        Record tuples are ``("w", mem_var, port, addr, data, enable)`` for every
+        write port and ``("r", mem_var, port, addr, value)`` for every read port,
+        emitted in generated-net order (which is also the write-application order).
+        """
+        diag = self.memory_diagnostics
+        if diag is None:
+            return
+        mem_by_var = {
+            self._mem_varname(mem): mem
+            for net in self.block.logic_subset("m@")
+            for mem in [net.op_param[1]]
+        }
+        write_order = 0
+        for record in records:
+            kind = record[0]
+            mem = mem_by_var.get(record[1])
+            if mem is None:
+                continue
+            if kind == "w":
+                _, _mem_var, port, addr, data, enable = record
+                diag.record_write(
+                    cycle=cycle,
+                    memory_id=mem.id,
+                    memory_name=mem.name,
+                    port=port,
+                    address=addr,
+                    value=data,
+                    enable=enable,
+                    address_wire=mem.writeport_nets[port].args[0].name
+                    if port < len(mem.writeport_nets) else "",
+                    data_wire=mem.writeport_nets[port].args[1].name
+                    if port < len(mem.writeport_nets) else "",
+                    enable_wire=mem.writeport_nets[port].args[2].name
+                    if port < len(mem.writeport_nets) else "",
+                    backend="fast",
+                    order=write_order,
+                )
+                write_order += 1
+            elif kind == "r":
+                _, _mem_var, port, addr, value = record
+                diag.record_read(
+                    cycle=cycle,
+                    memory_id=mem.id,
+                    memory_name=mem.name,
+                    port=port,
+                    address=addr,
+                    value=value,
+                    read_wire=mem.readport_nets[port].dests[0].name
+                    if port < len(mem.readport_nets) and mem.readport_nets[port].dests
+                    else "",
+                    backend="fast",
+                )
 
     def step_multiple(
         self,
@@ -1013,12 +1234,26 @@ class FastSimulation:
         # Dev Note: Because of fast locals in functions in both CPython and PyPy,
         # getting a function to execute makes the code a few times faster than just
         # executing it in the global exec scope.
+        diag_enabled = self.memory_diagnostics is not None
         prog = [
             "def sim_func(d):",
             "    regs = {}",
             "    outs = {}",
             "    mem_ws = []",
         ]
+        if diag_enabled:
+            # Extra observation sink; only present when diagnostics are requested so
+            # the ordinary generated path keeps its exact shape and speed.
+            prog.append("    mem_diag = []")
+
+        # Stable port ordinals keyed by net identity for diagnostic records.
+        write_port_ids: dict[int, int] = {}
+        read_port_ids: dict[int, int] = {}
+        for mem_obj in {net.op_param[1] for net in self.block.logic_subset("m@")}:
+            for index, port_net in enumerate(getattr(mem_obj, "writeport_nets", [])):
+                write_port_ids[id(port_net)] = index
+            for index, port_net in enumerate(getattr(mem_obj, "readport_nets", [])):
+                read_port_ids[id(port_net)] = index
 
         simple_func = {
             "w": lambda x: x,
@@ -1074,10 +1309,19 @@ class FastSimulation:
                         f"{read_addr}, {self.default_value})"
                     )
             elif net.op == "@":
-                mem = self._mem_varname(net.op_param[1])
+                mem_obj = net.op_param[1]
+                mem = self._mem_varname(mem_obj)
                 write_addr, write_val, write_enable = (
                     self._arg_varname(a) for a in net.args
                 )
+                if diag_enabled:
+                    port_index = write_port_ids.get(id(net), 0)
+                    # Unconditional per-port record so masked ports are visible too;
+                    # emitted before the accepted-write append, preserving order.
+                    prog.append(
+                        f'    mem_diag.append(("w", "{mem}", {port_index}, '
+                        f"{write_addr}, {write_val}, {write_enable}))"
+                    )
                 prog.append(f"    if {write_enable}:")
                 prog.append(
                     f'        mem_ws.append(("{mem}", {write_addr}, {write_val}))'
@@ -1091,6 +1335,15 @@ class FastSimulation:
                 expr = f"{expr} & {net.dests[0].bitmask}"
             prog.append(f"    {self._dest_varname(net.dests[0])} = {expr}")
 
+            if diag_enabled and net.op == "m":
+                mem_obj = net.op_param[1]
+                port_index = read_port_ids.get(id(net), 0)
+                dest_name = self._dest_varname(net.dests[0])
+                prog.append(
+                    f'    mem_diag.append(("r", "{self._mem_varname(mem_obj)}", '
+                    f"{port_index}, {read_addr}, {dest_name}))"
+                )
+
         # Add all traced wires to `outs`.
         if self.tracer is not None:
             for wire_name in self.tracer.trace:
@@ -1103,7 +1356,10 @@ class FastSimulation:
                     )
                     prog.append(f'    outs["{wire_name}"] = {value}')
 
-        prog.append("    return regs, outs, mem_ws")
+        if diag_enabled:
+            prog.append("    return regs, outs, mem_ws, mem_diag")
+        else:
+            prog.append("    return regs, outs, mem_ws")
         return "\n".join(prog)
 
 

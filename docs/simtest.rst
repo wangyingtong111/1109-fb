@@ -22,6 +22,26 @@ Compiled (JIT to C) Simulation
     :members:
     :exclude-members: run, InputMetadata, OutputMetadata
 
+Memory Access Diagnostics
+-------------------------
+
+All three simulators accept an opt-in
+:class:`~pyrtl.memdiagnostics.MemoryDiagnostics` recorder (constructor argument
+``memory_diagnostics=True`` or a recorder instance/options dict, or
+``sim.enable_memory_diagnostics()``).  It classifies masked ports, single writes,
+distinct-address parallel writes, identical same-address writes, and
+same-address conflicts -- reporting the value that actually took effect under
+the original arbitration together with every source -- and attributes each
+readback to the write that produced it at the read time point.  The bounded
+event window reports which sequence numbers remain fully readable after
+capacity exhaustion, and the report exports to JSON.  See
+:ref:`memory-diagnostics` in the :doc:`regmem` chapter for the full guide and
+the ``examples/memory_collision_diagnostics.py`` walkthrough.
+
+.. autoclass:: pyrtl.MemoryDiagnostics
+    :members:
+    :special-members: __init__
+
 Simulation Trace
 ----------------
 

@@ -14,6 +14,7 @@ from typing import TextIO
 
 from pyrtl.core import Block, working_block
 from pyrtl.helperfuncs import infer_val_and_bitwidth
+from pyrtl.memdiagnostics import MemoryDiagnostics, coerce_memory_diagnostics
 from pyrtl.memory import MemBlock, RomBlock
 from pyrtl.pyrtlexceptions import PyrtlError, PyrtlInternalError
 from pyrtl.simulation import (
@@ -121,6 +122,7 @@ class CompiledSimulation:
         memory_value_map: dict[MemBlock, dict[int, int]] | None = None,
         default_value: int = 0,
         block: Block = None,
+        memory_diagnostics: MemoryDiagnostics | bool | dict | None = None,
     ):
         if memory_value_map is None:
             memory_value_map = {}
@@ -141,6 +143,15 @@ class CompiledSimulation:
         self._uid_counter = 0
         self.var_names = {}  # Map from WireVectors and MemBlocks to C variable names.
 
+        self.memory_diagnostics = coerce_memory_diagnostics(memory_diagnostics)
+        self._cycle_count = 0
+        self._diag_count = None
+        self._diag_get = None
+        self._diag_reset = None
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.backend = "compiled"
+            self.memory_diagnostics.bind_block(self.block)
+
         for reg in self.block.wirevector_subset(Register):
             reset_value = register_value_map.get(reg, reg.reset_value)
             if reset_value is None:
@@ -153,6 +164,38 @@ class CompiledSimulation:
 
         self._create_dll()
         self._initialize_mems()
+
+    def enable_memory_diagnostics(
+        self,
+        event_capacity: int = 10_000,
+        *,
+        name: str = "compiled-memory-diagnostics",
+        **options,
+    ) -> MemoryDiagnostics:
+        """Attach diagnostics and rebuild the compiled C simulation with instrumentation.
+
+        The C backend is generated and compiled at construction time, so enabling
+        diagnostics afterwards regenerates and recompiles the shared library and
+        re-initializes memories.  Prefer passing ``memory_diagnostics=...`` to the
+        constructor before running steps.
+        """
+        if self.memory_diagnostics is None:
+            self.memory_diagnostics = MemoryDiagnostics(
+                event_capacity, name=name, **options
+            )
+            self.memory_diagnostics.backend = "compiled"
+            self.memory_diagnostics.bind_block(self.block)
+        self._create_dll()
+        self._initialize_mems()
+        return self.memory_diagnostics
+
+    def pause_memory_diagnostics(self) -> None:
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.pause()
+
+    def resume_memory_diagnostics(self) -> None:
+        if self.memory_diagnostics is not None:
+            self.memory_diagnostics.resume()
 
     def inspect_mem(self, mem: MemBlock) -> dict[int, int]:
         return DllMemInspector(self, mem)
@@ -307,7 +350,14 @@ class CompiledSimulation:
 
         # Run the simulation with `inputs_array` and `outputs_array`. This invokes the
         # compiled C `sim_run_all` function.
+        diag = self.memory_diagnostics
+        base_cycle = self._cycle_count
+        if diag is not None and self._diag_reset is not None:
+            self._diag_reset()
         self._sim_run_all(steps, inputs_array, outputs_array)
+        if diag is not None:
+            self._drain_memory_diagnostics(steps, base_cycle)
+            self._cycle_count += steps
 
         # Copy values for any traced wires from `outputs_array` and `inputs_array` to
         # the SimulationTrace.
@@ -334,6 +384,94 @@ class CompiledSimulation:
                     value = (value << 64) | array[index]
                 values.append(value)
                 start += array_length
+
+    #: Capacity of the C-side diagnostic transport ring (must match the generated C).
+    _DIAG_CAPACITY = 4096
+
+    def _drain_memory_diagnostics(self, steps: int, base_cycle: int) -> None:
+        """Read C-ring access records for the just-run cycles into the recorder."""
+        diag = self.memory_diagnostics
+        if diag is None or self._diag_count is None:
+            return
+        count = int(self._diag_count())
+        if count == 0:
+            return
+        out = (ctypes.c_uint64 * 7)()
+        # The C ring wraps; when a single batched run emitted more records than the
+        # ring capacity only the newest ``_DIAG_CAPACITY`` logical records survive.
+        readable = min(count, self._DIAG_CAPACITY)
+        first_logical = count - readable
+        records = []
+        for logical in range(first_logical, count):
+            self._diag_get(logical, out)
+            records.append(tuple(int(x) for x in out))
+
+        mem_by_id: dict[int, MemBlock] = {}
+        for net in self.block.logic_subset("m@"):
+            mem = net.op_param[1]
+            mem_by_id.setdefault(mem.id, mem)
+
+        by_cycle: dict[int, list[tuple]] = {}
+        for cyc_local, mem_id, port, kind, flags, addr, value in records:
+            global_cycle = base_cycle + int(cyc_local)
+            by_cycle.setdefault(global_cycle, []).append(
+                (int(mem_id), int(port), int(kind), int(flags), int(addr), int(value))
+            )
+
+        for global_cycle, cycle_records in by_cycle.items():
+            diag.begin_cycle(global_cycle)
+            write_order = 0
+            for mem_id, port, kind, flags, addr, value in cycle_records:
+                mem = mem_by_id.get(mem_id)
+                mem_name = mem.name if mem is not None else f"memory_{mem_id}"
+                if kind == 2:  # write port attempt (enabled and masked)
+                    addr_wire = data_wire = enable_wire = ""
+                    if mem is not None and port < len(mem.writeport_nets):
+                        wnet = mem.writeport_nets[port]
+                        addr_wire, data_wire, enable_wire = (
+                            wnet.args[0].name,
+                            wnet.args[1].name,
+                            wnet.args[2].name,
+                        )
+                    diag.record_write(
+                        cycle=global_cycle,
+                        memory_id=mem_id,
+                        memory_name=mem_name,
+                        port=port,
+                        address=addr,
+                        value=value,
+                        enable=flags & 1,
+                        address_wire=addr_wire,
+                        data_wire=data_wire,
+                        enable_wire=enable_wire,
+                        backend="compiled",
+                        order=write_order,
+                    )
+                    write_order += 1
+                elif kind == 1:  # read port observation
+                    read_wire = ""
+                    if (
+                        mem is not None
+                        and port < len(mem.readport_nets)
+                        and mem.readport_nets[port].dests
+                    ):
+                        read_wire = mem.readport_nets[port].dests[0].name
+                    diag.record_read(
+                        cycle=global_cycle,
+                        memory_id=mem_id,
+                        memory_name=mem_name,
+                        port=port,
+                        address=addr,
+                        value=value,
+                        read_wire=read_wire,
+                        backend="compiled",
+                    )
+            store = {
+                mem_id: self.inspect_mem(mem)
+                for mem_id, mem in mem_by_id.items()
+                if not isinstance(mem, RomBlock)
+            }
+            diag.end_cycle(global_cycle, store=store)
 
     def _traceable(self, wire: WireVector) -> bool:
         """Check if wire is able to be traced.
@@ -395,6 +533,17 @@ class CompiledSimulation:
         self._initialize_mems.restype = None
         self._mem_lookup = self._dll.lookup
         self._mem_lookup.restype = ctypes.POINTER(ctypes.c_uint64)
+        if self.memory_diagnostics is not None:
+            self._diag_count = self._dll.pyrtl_diag_count
+            self._diag_count.restype = ctypes.c_uint64
+            self._diag_reset = self._dll.pyrtl_diag_reset
+            self._diag_reset.restype = None
+            self._diag_get = self._dll.pyrtl_diag_get
+            self._diag_get.argtypes = [
+                ctypes.c_uint64,
+                ctypes.POINTER(ctypes.c_uint64),
+            ]
+            self._diag_get.restype = None
 
     def _limbs(self, wire: WireVector) -> int:
         """Number of 64-bit words needed to store a WireVector's value."""
@@ -1100,6 +1249,60 @@ class CompiledSimulation:
         length: int
         """Number of 64-bit limbs used to store this ``Output``."""
 
+    def _write_diag_c_prologue(self, write: Callable) -> None:
+        """Emit the opt-in C transport ring for memory access diagnostics.
+
+        The ring is a fixed-size, wrap-around buffer of raw per-port records that
+        Python drains after each ``run`` call.  It is compiled only when a
+        :class:`~pyrtl.memdiagnostics.MemoryDiagnostics` recorder is attached, so the
+        ordinary generated C is unchanged.
+        """
+        cap = self._DIAG_CAPACITY
+        write(
+            f"""
+/* PyRTL memory access diagnostics transport ring (opt-in). */
+#define PYRTL_DIAG_CAP {cap}
+typedef struct {{
+    uint64_t cycle;
+    uint32_t memory_id;
+    uint32_t port;
+    uint32_t kind;   /* 1 = read port, 2 = write port attempt */
+    uint32_t flags;  /* bit 0 = write enable */
+    uint64_t address;
+    uint64_t value;  /* observed low 64 bits of data/read value */
+}} pyrtl_diag_rec_t;
+static pyrtl_diag_rec_t pyrtl_diag_ring[PYRTL_DIAG_CAP];
+static uint64_t pyrtl_diag_head = 0;
+static uint64_t pyrtl_diag_cycle = 0;
+static void pyrtl_diag_set_cycle(uint64_t c) {{ pyrtl_diag_cycle = c; }}
+static void pyrtl_diag_emit(uint32_t memory_id, uint32_t port, uint32_t kind,
+                            uint32_t flags, uint64_t address, uint64_t value) {{
+    uint64_t idx = pyrtl_diag_head % PYRTL_DIAG_CAP;
+    pyrtl_diag_ring[idx].cycle = pyrtl_diag_cycle;
+    pyrtl_diag_ring[idx].memory_id = memory_id;
+    pyrtl_diag_ring[idx].port = port;
+    pyrtl_diag_ring[idx].kind = kind;
+    pyrtl_diag_ring[idx].flags = flags;
+    pyrtl_diag_ring[idx].address = address;
+    pyrtl_diag_ring[idx].value = value;
+    pyrtl_diag_head++;
+}}
+EXPORT uint64_t pyrtl_diag_count(void) {{ return pyrtl_diag_head; }}
+EXPORT void pyrtl_diag_reset(void) {{ pyrtl_diag_head = 0; }}
+EXPORT void pyrtl_diag_get(uint64_t i, uint64_t out[7]) {{
+    uint64_t idx = i % PYRTL_DIAG_CAP;
+    pyrtl_diag_rec_t *r = &pyrtl_diag_ring[idx];
+    out[0] = r->cycle;
+    out[1] = (uint64_t)r->memory_id;
+    out[2] = (uint64_t)r->port;
+    out[3] = (uint64_t)r->kind;
+    out[4] = (uint64_t)r->flags;
+    out[5] = r->address;
+    out[6] = r->value;
+}}
+"""
+        )
+
     def _create_code(self, write):
         write("#include <stdint.h>")
         write("#include <stdlib.h>")
@@ -1131,6 +1334,9 @@ class CompiledSimulation:
         if machine in mul_asm:
             write(f"#define mul128(t0, t1, pl, ph) __asm__({mul_asm[machine]})")
 
+        if self.memory_diagnostics is not None:
+            self._write_diag_c_prologue(write)
+
         # Declare memories.
         self._declare_mem_helpers(write)
 
@@ -1153,6 +1359,19 @@ class CompiledSimulation:
 
         self._declare_roms(write, romblocks)
         self._declare_mems(write, memblocks)
+
+        # Stable port ordinals (creation order on each MemBlock) for diag records.
+        diag_enabled = self.memory_diagnostics is not None
+        write_port_ids: dict[int, int] = {}
+        read_port_ids: dict[int, int] = {}
+        if diag_enabled:
+            for mem_obj in memblocks | romblocks:
+                write_nets = getattr(mem_obj, "writeport_nets", [])
+                read_nets = getattr(mem_obj, "readport_nets", [])
+                for index, port_net in enumerate(write_nets):
+                    write_port_ids[id(port_net)] = index
+                for index, port_net in enumerate(read_nets):
+                    read_port_ids[id(port_net)] = index
 
         # Define `sim_run_step`, which simulates one cycle. `step_inputs` and
         # `step_outputs` are arrays of the step's input and output values, respectively.
@@ -1214,16 +1433,33 @@ class CompiledSimulation:
             write(f"// net {op} : {args_names} -> {dest_name}")
             op_builders[op](write, op, op_param, args, dest)
 
+            if diag_enabled and op == "m":
+                read_mem = op_param[1]
+                read_port = read_port_ids.get(id(net), 0)
+                read_addr_expr = self._limb_name(args[0], 0)
+                read_value_expr = self._limb_name(dest, 0)
+                write(
+                    f"pyrtl_diag_emit({read_mem.id}u, {read_port}u, 1u, 0u, "
+                    f"{read_addr_expr}, {read_value_expr});"
+                )
+
         # Write memories.
         for write_net in self.block.logic_subset("@"):
             mem = write_net.op_param[1]
             write_enabled = self._limb_name(write_net.args[2], 0)
-            write(f"if ({write_enabled}) {{")
             # This code assumes write addresses are 64-bits or less.
             if self._limbs(write_net.args[0]) > 1:
                 msg = "Write addresses longer than 64 bits are not supported."
                 raise PyrtlInternalError(msg)
             write_addr = self._limb_name(write_net.args[0], 0)
+            if diag_enabled:
+                write_port = write_port_ids.get(id(write_net), 0)
+                write_data = self._limb_name(write_net.args[1], 0)
+                write(
+                    f"pyrtl_diag_emit({mem.id}u, {write_port}u, 2u, "
+                    f"({write_enabled} ? 1u : 0u), {write_addr}, {write_data});"
+                )
+            write(f"if ({write_enabled}) {{")
             write(
                 f"insert({self.var_names[mem]}, {write_addr}, "
                 f"{self.var_names[write_net.args[1]]});"
@@ -1281,6 +1517,8 @@ class CompiledSimulation:
         )
         write("uint64_t input_index = 0, output_index = 0;")
         write("for (uint64_t step = 0; step < nsteps; step++) {")
+        if diag_enabled:
+            write("pyrtl_diag_set_cycle(step);")
         write("sim_run_step(inputs + input_index, outputs + output_index);")
         write(f"input_index += {self._inputs_array_length};")
         write(f"output_index += {self._outputs_array_length};")

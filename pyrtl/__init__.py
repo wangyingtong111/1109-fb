@@ -88,6 +88,24 @@ from .corecircuits import (
 # memory blocks
 from .memory import MemBlock, RomBlock
 
+# memory access provenance / collision diagnostics
+from .memdiagnostics import (
+    CONFLICT,
+    DISTINCT_ADDRESSES,
+    FORMAT_NAME,
+    FORMAT_VERSION,
+    PORT_MASKED,
+    READ,
+    SAME_VALUE,
+    SINGLE,
+    WRITE,
+    ARBITRATION_LAST_APPLIED,
+    MemAccessEvent,
+    MemoryDiagnostics,
+    coerce_memory_diagnostics,
+    export_memory_diagnostics,
+)
+
 # conditional updates
 from .conditional import conditional_assignment, otherwise, currently_under_condition
 
@@ -228,6 +246,21 @@ __all__ = [
     # memory
     "MemBlock",
     "RomBlock",
+    # memory diagnostics / multi-port write attribution
+    "MemoryDiagnostics",
+    "MemAccessEvent",
+    "coerce_memory_diagnostics",
+    "export_memory_diagnostics",
+    "FORMAT_NAME",
+    "FORMAT_VERSION",
+    "PORT_MASKED",
+    "WRITE",
+    "READ",
+    "SINGLE",
+    "DISTINCT_ADDRESSES",
+    "SAME_VALUE",
+    "CONFLICT",
+    "ARBITRATION_LAST_APPLIED",
     # conditional
     "conditional_assignment",
     "otherwise",

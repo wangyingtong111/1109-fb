@@ -5,6 +5,15 @@ Notable PyRTL changes are documented in this file. Only published PyPI releases 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Added `pyrtl.MemoryDiagnostics` and `pyrtl.MemAccessEvent`, an opt-in bounded provenance recorder for multi-port `MemBlock` accesses. It emits explicit events for a masked write port (`port_masked`), a single accepted write (`single`), parallel writes to different addresses (`distinct_addresses`), same-address writes with identical data (`same_address_same_value`), and same-address conflicts with different data (`same_address_conflict`). Conflict events report both source ports/values and the value that actually took effect under PyRTL's original write-application order, cross-checked against the real post-edge memory cell.
+- Read events record the value seen at each read port's pre-write time point with real addresses and zero-based cycle / one-based clock indices, and attribute the readback to the retained write event that produced it while linking same-cycle writes that were not yet visible.
+- `Simulation`, `FastSimulation`, and `CompiledSimulation` accept `memory_diagnostics` (a recorder, `True`, or an options dict) and gain `enable_memory_diagnostics`, `pause_memory_diagnostics`, and `resume_memory_diagnostics`. The `FastSimulation` and `CompiledSimulation` generated paths are instrumented only when diagnostics are enabled; the default generated code, port behavior, and speed are unchanged.
+- The diagnostic window is bounded by `event_capacity`; `MemoryDiagnostics.window_status` reports the contiguous sequence range of complete events still readable after eviction. Reports export to JSON via `to_json`, `write_json`, and `pyrtl.export_memory_diagnostics`, with a text replay via `render_text`. Added `examples/memory_collision_diagnostics.py` and the "Multi-Port Write Diagnostics" section of the memory documentation.
+
 ## [1.0.3] - 2026-08-04
 
 ### Added
